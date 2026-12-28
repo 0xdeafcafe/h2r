@@ -27,9 +27,8 @@ pub(crate) fn caption_text(ui: &Ui, dl: &Paint, at: [f32; 2], colour: [f32; 4], 
 }
 
 /// The line height of the caption font.
-pub(crate) fn caption_line(ui: &Ui) -> f32 {
-    let _font = push_caption(ui);
-    ui.text_line_height()
+pub(crate) fn caption_line(_ui: &Ui) -> f32 {
+    super::super::tokens::size::CAPTION_LINE
 }
 
 /// `text` cut to `max` points of the caption font.
@@ -145,7 +144,7 @@ pub(crate) fn push_medium(ui: &Ui) -> Option<FontStackToken<'_>> {
     theme::MEDIUM_FONT.get().map(|f| ui.push_font(f))
 }
 
-/// Push the bold font (SemiBold 13) while the token lives.
+/// Push the bold font (SemiBold 12) while the token lives.
 pub(crate) fn push_bold(ui: &Ui) -> Option<FontStackToken<'_>> {
     theme::BOLD_FONT.get().map(|f| ui.push_font(f))
 }
@@ -155,7 +154,7 @@ pub(crate) fn push_code(ui: &Ui) -> Option<FontStackToken<'_>> {
     theme::CODE_FONT.get().map(|f| ui.push_font(f))
 }
 
-/// Push the caption font (12) while the token lives.
+/// Push the caption font (11) while the token lives.
 pub(crate) fn push_caption(ui: &Ui) -> Option<FontStackToken<'_>> {
     theme::CAPTION_FONT.get().map(|f| ui.push_font(f))
 }

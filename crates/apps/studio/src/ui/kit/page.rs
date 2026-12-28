@@ -876,10 +876,10 @@ fn rows(ui: &Ui, fonts: &Fonts, s: &mut Sample) {
         Column { title: "What is wrong", width: 0.0, right: false },
         Column { title: "Line", width: 60.0, right: true },
     ];
-    scroll(ui, "##kit-table", [700.0, size::BAND + 3.0 * size::row() + 2.0], || {
+    scroll(ui, "##kit-table", [700.0, size::BAND + 3.0 * row::TableRow::Standard.height() + 2.0], || {
         row::table_head(ui, "kit-table-head", &columns, Some((0, true)));
         for (n, cells) in [["spawns", "Two spawns are inside a wall", "4"], ["warthog", "It hangs over the ground", "12"], ["flag", "It has no base", "31"]].iter().enumerate() {
-            row::table_row(ui, &format!("kit-table-{n}"), &columns, cells, n == 1, true, None);
+            row::TableRow::Standard.show(ui, &format!("kit-table-{n}"), &columns, cells, n == 1, true, None);
         }
     });
     heading(ui, "What is wrong");

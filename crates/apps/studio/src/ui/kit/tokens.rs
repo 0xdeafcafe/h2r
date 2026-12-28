@@ -2,7 +2,7 @@
 //! and what its text is set in. The colours are the theme's
 //! (`crate::theme`), under the names the components use.
 //!
-//! Sizes stand on 4 points; a form has 4 between two of its boxes
+//! Sizes stand on 4 points; a form has 2 between two of its boxes
 //! (docs/apps/studio/component-kit.md, "Sizes").
 
 pub(crate) mod density;
@@ -81,6 +81,8 @@ pub(crate) const VALUE: [f32; 4] = [0.122, 0.29, 0.42, 1.0];
 /// The entries picked in a list.
 pub(crate) const PICKED: [f32; 4] = [0.145, 0.322, 0.502, 1.0];
 /// A value set for one level alone.
+pub(crate) const LIMIT_FULL: [f32; 4] = rgb(113, 51, 47);
+pub(crate) const LIMIT_WARN: [f32; 4] = rgb(116, 97, 45);
 pub(crate) const GOLD: [f32; 4] = WARN;
 /// A category band's top edge.
 pub(crate) const BAND_EDGE: [f32; 4] = [0.29, 0.29, 0.31, 1.0];
@@ -219,6 +221,7 @@ pub(crate) fn wash(fill: [f32; 4]) -> ([f32; 4], [f32; 4]) {
 
 /// Glass over the picture. Small badges take its dark end alone.
 pub(crate) const GLASS: [f32; 4] = [40.0 / 255.0, 40.0 / 255.0, 44.0 / 255.0, 192.0 / 255.0];
+pub(crate) const JOB_FACE: [f32; 4] = [GLASS[0], GLASS[1], GLASS[2], 240.0 / 255.0];
 pub(crate) const GLASS_TOP: [f32; 4] = [60.0 / 255.0, 60.0 / 255.0, 66.0 / 255.0, 200.0 / 255.0];
 pub(crate) const GLASS_EDGE: [f32; 4] = crate::theme::white(38.0 / 255.0);
 
@@ -236,12 +239,169 @@ pub(crate) mod rich_menu;
 
 /// Sizes, in points.
 pub(crate) mod size {
+    /// Line boxes, independent of the font's em and its raster scale.
+    pub(crate) const BODY_LINE: f32 = 16.0;
+    pub(crate) const CAPTION_LINE: f32 = 14.0;
+    pub(crate) const STARTER_PICTURE: [f32; 2] = [144.0, 84.0];
+    pub(crate) const OPEN_PICTURE: [f32; 2] = [48.0, 28.0];
+    pub(crate) const DIALOG_KIND_ROW: f32 = 36.0;
     pub(crate) const FACT_LABEL: [f32; 2] = [84.0, 124.0];
     pub(crate) const LEVEL_CARD: f32 = 168.0;
     pub(crate) const LEVEL_PICTURE: f32 = 84.0;
 
+    // World, browser and document tools.
+    pub(crate) const WORLD_SIDE: f32 = 400.0;
+    pub(crate) const DOC_MIN: f32 = 352.0;
+    pub(crate) const BROWSER_ERROR: f32 = 320.0;
+    pub(crate) const SCENE_SEARCH: f32 = 220.0;
+    pub(crate) const CONCEPT_PREVIEW: f32 = 112.0;
+    pub(crate) const LOOK_PREVIEW: f32 = 140.0;
+    pub(crate) const PROBLEM_SOURCE: f32 = 140.0;
+    pub(crate) const REFERENCE_EVIDENCE: f32 = 520.0;
+    pub(crate) const REVIEW_PICTURE: f32 = 220.0;
+    pub(crate) const PLAY_GRIP: f32 = 220.0;
+    pub(crate) const STRING_ID_USES: f32 = 64.0;
+    pub(crate) const ADD_MENU_MIN: f32 = 320.0;
+    pub(crate) const NUMBER_WELL: f32 = 64.0;
+    pub(crate) const MOVE_FIELD: f32 = 56.0;
+    pub(crate) const CURVE_HEIGHTS: [f32; 2] = [110.0, 190.0];
+    pub(crate) const CHECKS_PANE: f32 = 192.0;
+    pub(crate) const LEVEL_CHOOSER: f32 = 148.0;
+    pub(crate) const OBJECT_CLOCK: f32 = 84.0;
+    pub(crate) const OBJECT_BACKDROP: f32 = 82.0;
+    pub(crate) const AI_PROMPT: f32 = 132.0;
+    pub(crate) const MAKE_PACKAGE_STRIP: f32 = 120.0;
+    pub(crate) const PACKAGE_THUMB: [f32; 2] = [76.0, 76.0];
+    pub(crate) const SURFACE_PICTURE: [f32; 2] = [64.0, 48.0];
+    pub(crate) const SKY_PICTURE: [f32; 2] = [88.0, 44.0];
+    pub(crate) const WATER_PICTURE: [f32; 2] = [88.0, 52.0];
+    pub(crate) const PLACE_PICTURE: f32 = 68.0;
+
+    // Settings, package files and history.
+    pub(crate) const SETTINGS_PROVIDER: f32 = 196.0;
+    pub(crate) const SETTINGS_COMPARISON: f32 = 188.0;
+    pub(crate) const SETTINGS_FORM: f32 = 612.0;
+    pub(crate) const HISTORY_PANE: f32 = 332.0;
+    pub(crate) const HISTORY_FILTERS: [f32; 3] = [100.0, 88.0, 138.0];
+    pub(crate) const PACKAGE_SHELF: f32 = 192.0;
+    pub(crate) const SHELF_SEARCH: f32 = 180.0;
+    pub(crate) const PACKAGE_DESCRIPTION: f32 = 52.0;
+    pub(crate) const PACKAGE_PICTURE: f32 = 104.0;
+    pub(crate) const SHARING_COLUMNS: [f32; 3] = [256.0, 128.0, 128.0];
+    pub(crate) const RECENT_PICTURE: [f32; 2] = [68.0, 40.0];
+    pub(crate) const CAPTURES_PANE: f32 = 264.0;
+    pub(crate) const FILM_PLAYER: f32 = 128.0;
+    pub(crate) const FILM_SCORE: f32 = 48.0;
+    pub(crate) const FILM_TIMELINE: f32 = 150.0;
+    pub(crate) const CAPTURE_ORDER: f32 = 104.0;
+    pub(crate) const CAPTURE_CARD: f32 = 196.0;
+    pub(crate) const FILE_ROLE: f32 = 152.0;
+    pub(crate) const UPSCALE_PANE: f32 = 320.0;
+    pub(crate) const UPSCALE_SIZE: f32 = 86.0;
+    pub(crate) const STRINGS_FOOT: f32 = 408.0;
+    pub(crate) const LANGUAGE_FIELD: f32 = 116.0;
+    pub(crate) const WORDS_FIELD: f32 = 54.0;
+    pub(crate) const FONT_SHEET: f32 = 352.0;
+    pub(crate) const FONT_ZOOM: f32 = 64.0;
+    pub(crate) const FONT_SAMPLE: f32 = 44.0;
+    pub(crate) const FONT_BRUSH: f32 = 68.0;
+    pub(crate) const FONT_LINE: f32 = 156.0;
+    pub(crate) const SHORTCUTS_PLACE: f32 = 220.0;
+    pub(crate) const SHORTCUTS_TOOLS: [f32; 3] = [148.0, 144.0, 232.0];
+    pub(crate) const SHORTCUTS_CONFLICT: f32 = 32.0;
+    pub(crate) const OPEN_GAME: f32 = 128.0;
+
+    // Game setup, scripts and guide.
+    pub(crate) const PRESET_SEARCH: f32 = 132.0;
+    pub(crate) const TEST_LEVEL_PICTURE: [f32; 2] = [64.0, 36.0];
+    pub(crate) const SCENARIOS_PANE: f32 = 164.0;
+    pub(crate) const SCRIPT_GROUP_BY: f32 = 140.0;
+    pub(crate) const SCRIPT_PICTURE: f32 = 180.0;
+    pub(crate) const FORGE_PREVIEW: [f32; 2] = [220.0, 128.0];
+    pub(crate) const PLAYLIST_SLOT: f32 = 32.0;
+    pub(crate) const ROTATION_PICTURE: [f32; 2] = [140.0, 64.0];
+    pub(crate) const GAMES_SEARCH: f32 = 220.0;
+    pub(crate) const GAMES_LEVELS: f32 = 238.0;
+    pub(crate) const GAMES_COMPACT: f32 = 900.0;
+    pub(crate) const LEVEL_NOTE: f32 = 680.0;
+    pub(crate) const LEVEL_DETAILS: [f32; 2] = [288.0, 162.0];
+    pub(crate) const BROWSER_EMPTY: f32 = 210.0;
+    pub(crate) const OBJECT_SHELF: f32 = 316.0;
+    pub(crate) const OBJECT_PICTURE: [f32; 2] = [164.0, 68.0];
+    pub(crate) const PLACEMENT_PICTURE: f32 = 180.0;
+    pub(crate) const GAME_TYPE_CARD: f32 = 340.0;
+    pub(crate) const DAMAGE_FIELD: f32 = 104.0;
+    pub(crate) const GUIDE_SOUND_DETAIL: f32 = 150.0;
+    pub(crate) const GUIDE_SOUND_ARTICLE: f32 = 936.0;
+    pub(crate) const GUIDE_DIAGRAM: f32 = 400.0;
+    pub(crate) const GUIDE_ARTICLE: f32 = 1080.0;
+
+    // Menus, HUD and sandbox.
+    pub(crate) const GRAPH_SEARCH: f32 = 180.0;
+    pub(crate) const MENU_SPLIT: f32 = 104.0;
+    pub(crate) const MENU_MOMENT: f32 = 116.0;
+    pub(crate) const MENU_SPEED: f32 = 76.0;
+    pub(crate) const MENU_VIEWS: f32 = 132.0;
+    pub(crate) const MENU_DESTINATION: f32 = 256.0;
+    pub(crate) const MENU_STATE: f32 = 232.0;
+    pub(crate) const HUD_STATE: f32 = 364.0;
+    pub(crate) const VIEWS_PANE: f32 = 196.0;
+    pub(crate) const ANIMATION_PANE: f32 = 204.0;
+    pub(crate) const MENU_SHELF: f32 = 228.0;
+    pub(crate) const VITAL_SAMPLE: [f32; 2] = [196.0, 72.0];
+    pub(crate) const VITAL_STATE: f32 = 348.0;
+    pub(crate) const WEAPON_STATE: f32 = 496.0;
+    pub(crate) const SANDBOX_PROPERTIES: f32 = 264.0;
+    pub(crate) const MATRIX_COLUMNS: [f32; 2] = [172.0, 156.0];
+
+    // Assistant, devices and performance.
+    pub(crate) const ASSISTANT_PANE: f32 = 396.0;
+    pub(crate) const ASSISTANT_SCOPE: f32 = 180.0;
+    pub(crate) const DEVICE_CHART: f32 = 52.0;
+    pub(crate) const LOG_ACTIONS: f32 = 216.0;
+    pub(crate) const DEVICE_OUTPUT: f32 = 134.0;
+    pub(crate) const MEMORY_PLOT: f32 = 136.0;
+    pub(crate) const DEVICE_LOG: f32 = 298.0;
+    pub(crate) const VR_REFRESH: f32 = 172.0;
+    pub(crate) const VR_GRIP: f32 = 370.0;
+    pub(crate) const TRAINING_PLOT: f32 = 284.0;
+    pub(crate) const TRAINING_MATCH: f32 = 204.0;
+    pub(crate) const TRAINING_LEVEL: [f32; 2] = [220.0, 116.0];
+    pub(crate) const PROFILER_RECORDINGS: f32 = 488.0;
+    pub(crate) const PROFILER_MEMORY: f32 = 76.0;
+    pub(crate) const FRAME_CHART: f32 = 144.0;
+    pub(crate) const COSTS_PANE: f32 = 264.0;
+    pub(crate) const MEAN_COLUMN: f32 = 108.0;
+    pub(crate) const CHANGE_COLUMN: f32 = 104.0;
+    pub(crate) const DIFFERENCE_COLUMN: f32 = 172.0;
+    pub(crate) const RUNNING_MEMORY: f32 = 206.0;
+    pub(crate) const RUNNING_ARRAY: f32 = 176.0;
+
+    // Model, material and tag inspectors.
+    pub(crate) const MODEL_START: f32 = 400.0;
+    pub(crate) const MODEL_FOOT: f32 = 304.0;
+    pub(crate) const LOOKS_FOOT: f32 = 184.0;
+    pub(crate) const LOOKS_PART: f32 = 136.0;
+    pub(crate) const DAMAGE_COLUMNS: [f32; 2] = [144.0, 142.0];
+    pub(crate) const WEAPON_SHEET: f32 = 628.0;
+    pub(crate) const WRAP_MATERIAL: f32 = 108.0;
+    pub(crate) const UV_PLOT: f32 = 152.0;
+    pub(crate) const TAG_PREVIEW: f32 = 316.0;
+    pub(crate) const DRIVE_PANEL: f32 = 152.0;
+    pub(crate) const DRIVE_GRAPH: f32 = 86.0;
+    pub(crate) const DRIVE_MIN: f32 = 310.0;
+    pub(crate) const MATERIAL_TOOLS: [f32; 3] = [132.0, 68.0, 84.0];
+    pub(crate) const MATERIAL_FOOT: f32 = 448.0;
+    pub(crate) const MATERIAL_SCOPE: f32 = 104.0;
+    pub(crate) const MATERIAL_PREVIEW: f32 = 292.0;
+    pub(crate) const MATERIAL_PICTURE: [f32; 2] = [96.0, 64.0];
+    pub(crate) const MATERIAL_REPAIR: f32 = 232.0;
+    pub(crate) const MATERIAL_PROBLEMS: f32 = 156.0;
+
     /// A tree's or a list's row, and a level of its indent.
     pub(crate) const ROW: f32 = 20.0;
+    pub(crate) const TABLE_ROW: f32 = 24.0;
+    pub(crate) const TWO_LINE_ROW: f32 = 44.0;
     pub(crate) const INDENT: f32 = 16.0;
     /// The room a row's arrow takes.
     pub(crate) const ARROW: f32 = 20.0;
@@ -288,7 +448,7 @@ pub(crate) mod size {
     pub(crate) const FLAG: f32 = 20.0;
     /// A tag form: its row, how far down it the field starts, its label
     /// column (less a rail for each level) and its one value column.
-    pub(crate) const FORM_ROW: f32 = 24.0;
+    pub(crate) const FORM_ROW: f32 = PROPERTY;
     pub(crate) const FORM_FIELD: f32 = (FORM_ROW - FIELD) * 0.5;
     pub(crate) const FORM_LABEL_W: f32 = 208.0;
     pub(crate) const FORM_W: f32 = 440.0;
@@ -309,7 +469,7 @@ pub(crate) mod size {
     draw_number!("size", dialog_footer, DIALOG_FOOT);
     pub(crate) const DIALOG_WIDTH: f32 = 480.0;
     draw_number!("size", modal_width, DIALOG_WIDTH);
-    pub(crate) const DIALOG_CREATION: f32 = 668.0;
+    pub(crate) const DIALOG_CREATION: f32 = 672.0;
     draw_number!("size", dialog_creation, DIALOG_CREATION);
     pub(crate) const DIALOG_REPORT: f32 = 560.0;
     draw_number!("size", dialog_report, DIALOG_REPORT);
@@ -317,13 +477,13 @@ pub(crate) mod size {
     draw_number!("size", dialog_wide, DIALOG_WIDE);
     pub(crate) const DIALOG_PREVIEW: f32 = 280.0;
     draw_number!("size", dialog_preview, DIALOG_PREVIEW);
-    pub(crate) const DIALOG_ROW: f32 = 22.0;
+    pub(crate) const DIALOG_ROW: f32 = 28.0;
     draw_number!("size", dialog_row, DIALOG_ROW);
-    pub(crate) const DIALOG_CONTROL: f32 = 22.0;
+    pub(crate) const DIALOG_CONTROL: f32 = DIALOG_BUTTON[1];
     draw_number!("size", dialog_control, DIALOG_CONTROL);
-    pub(crate) const DIALOG_MIN_BUTTON: f32 = 88.0;
+    pub(crate) const DIALOG_MIN_BUTTON: f32 = DIALOG_BUTTON[0];
     draw_number!("size", dialog_min_button, DIALOG_MIN_BUTTON);
-    pub(crate) const DIALOG_LABEL: f32 = 112.0;
+    pub(crate) const DIALOG_LABEL: f32 = 104.0;
     draw_number!("size", dialog_label, DIALOG_LABEL);
     pub(crate) const DIALOG_INSET: f32 = 16.0;
     draw_number!("size", dialog_inset, DIALOG_INSET);
@@ -391,6 +551,9 @@ pub(crate) mod size {
 
 /// The space between things, in points.
 pub(crate) mod space {
+    pub(crate) const WRAP_GRID: f32 = 6.0;
+    pub(crate) const MOVE_GAP: f32 = 6.0;
+    pub(crate) const GUIDE_COLUMNS: f32 = 32.0;
     pub(crate) const CHEVRON_MARK: f32 = 6.0;
     pub(crate) const FIELD_LAUNCHER_TRAIL: f32 = 32.0;
     pub(crate) const FIELD_LAUNCHER_ARROW: f32 = 19.0;

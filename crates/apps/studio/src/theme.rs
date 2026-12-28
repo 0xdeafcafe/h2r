@@ -599,7 +599,7 @@ pub const VIEWPORT_BG: [f32; 4] = rgb(20, 20, 22);
 /// The plate under text on the viewport.
 pub const SCRIM: [f32; 4] = rgba(16, 16, 16, 0.70);
 /// The dim behind a modal (`ModalWindowDimBg`).
-pub const MODAL_DIM: [f32; 4] = rgba(0, 0, 0, 0.50);
+pub const MODAL_DIM: [f32; 4] = rgba(0, 0, 0, 119.0 / 255.0);
 /// The dark ring round a mark drawn over a picture.
 pub const SHADOW: [f32; 4] = rgb(8, 8, 8);
 
@@ -1303,7 +1303,7 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         (C::TableRowBgAlt, clear),
         (C::TextSelectedBg, FILTER_MARK),
         (C::NavCursor, ACCENT),
-        (C::ModalWindowDimBg, if is_light() { black(0.32) } else { MODAL_DIM }),
+        (C::ModalWindowDimBg, if is_light() { rgba(16, 19, 28, 0.32) } else { MODAL_DIM }),
     ]
 }
 

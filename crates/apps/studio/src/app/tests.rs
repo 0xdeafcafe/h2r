@@ -1483,7 +1483,7 @@ fn items_package(dir: &Path) {
     std::fs::create_dir_all(dir.join("scripts")).unwrap();
     std::fs::create_dir_all(dir.join("edits")).unwrap();
     std::fs::create_dir_all(dir.join("sound/invented")).unwrap();
-    let wave = sound_edit::Wave { channels: 1, rate: 22_050, pcm: vec![1000; 640] };
+    let wave = ::sound_edit::Wave { channels: 1, rate: 22_050, pcm: vec![1000; 640] };
     std::fs::write(dir.join("sound/invented/line.wav"), wave.to_wav()).unwrap();
     std::fs::write(
         dir.join("package.toml"),

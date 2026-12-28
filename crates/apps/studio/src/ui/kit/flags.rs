@@ -289,7 +289,7 @@ impl Flags<'_> {
         let named = self.list.iter().filter(|f| !f.name.is_empty()).count();
         let unnamed = self.list.len() - named;
         let fold = open || named > WHOLE || unnamed > 0;
-        let across = across(ui, self.list, width);
+        let across = across(ui, if open { self.list } else { &shown }, width);
         let cell = ((width - 2.0) / across as f32).floor();
         let first = shown.first().map(|f| Target::Bit(f.bit));
         let fallback = first.or(fold.then_some(Target::Fold));
@@ -436,7 +436,7 @@ impl Flags<'_> {
     }
 }
 
-/// Keep the column count steady during searches and folds.
+/// Size compact columns from visible flags. Keep the open grid steady during search.
 fn across(ui: &Ui, list: &[Flag<'_>], width: f32) -> usize {
     let widest = list
         .iter()

@@ -5,10 +5,10 @@ use dear_imgui_rs::Ui;
 
 use super::Over;
 use crate::theme;
-use crate::ui::kit::bar::glass;
+use crate::ui::kit::bar::{glass, glass_face};
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{fill, mid, text};
+use crate::ui::kit::touch::{fill, line, mid, text};
 
 /// How near the pointer takes the line.
 const LINE_HIT: f32 = 7.0;
@@ -19,8 +19,9 @@ const KNOB_AT: f32 = 0.72;
 /// How far in the knob of a level line stands, in points, after the name of
 /// what is under it.
 const KNOB_IN: f32 = 14.0;
-/// The colours of a [`Over::scale`]: how wide and how tall.
-const SCALE: [f32; 2] = [90.0, 6.0];
+const VEHICLE_SCALE: f32 = 128.0;
+const WEAPON_SCALE: f32 = 110.0;
+const SCALE_H: f32 = 10.0;
 
 impl Over {
     /// Whether the pointer takes the line that stands `along` the picture.
@@ -51,9 +52,28 @@ impl Over {
                 dl.add_poly(&[[at + tip * 3.0, knob[1]], [at, knob[1] - 3.0], [at, knob[1] + 3.0]], theme::ink(t::DOCUMENT));
             }
         }
-        let top = self.min[1] + space::WORD;
-        self.chip(ui, [self.min[0] + space::WORD, top], left, t::TEXT);
-        self.chip(ui, [self.max[0], top], right, t::TEXT);
+        self.comparison_labels(ui, [left, right]);
+    }
+
+    /// Two glass labels, inset equally from the top corners of a comparison.
+    pub(crate) fn comparison_labels(&self, ui: &Ui, words: [&str; 2]) {
+        let room = self.max[0] - self.min[0] - 3.0 * space::WORD;
+        if room <= 4.0 * space::WORD || self.max[1] - self.min[1] < size::TOOL + 2.0 * space::WORD {
+            return;
+        }
+        let [a, b] = words.map(|w| ui.calc_text_size(w)[0].ceil() + 2.0 * space::WORD);
+        let left = a.min(room - b.min(room * 0.5));
+        let right = b.min(room - left);
+        let y = self.min[1] + space::WORD;
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        for (x, width, words) in [
+            (self.min[0] + space::WORD, left, words[0]),
+            (self.max[0] - space::WORD - right, right, words[1]),
+        ] {
+            glass_face(&dl, [x, y], [x + width, y + size::TOOL]);
+            text(ui, &dl, x + space::WORD, y, size::TOOL, (width - 2.0 * space::WORD).max(0.0), t::TEXT, words);
+        }
     }
 
     /// Whether the pointer takes the level line that lies `down` the picture.
@@ -88,23 +108,43 @@ impl Over {
         self.chip(ui, [self.min[0] + space::WORD, y - size::TOOL * 0.5], under, t::TEXT);
     }
 
-    /// What the colours go from and to, in a chip at the foot on the left.
-    pub(crate) fn scale(&self, ui: &Ui, [from, to]: [&str; 2], inks: &[[f32; 4]]) {
+    /// Vehicle-width colour scale in a chip at the foot on the left.
+    pub(crate) fn scale(&self, ui: &Ui, labels: [&str; 2], inks: &[[f32; 4]]) {
+        self.draw_scale(ui, labels, inks, VEHICLE_SCALE);
+    }
+
+    /// Colour scale for stacked weapon views.
+    pub(crate) fn weapon_scale(&self, ui: &Ui, labels: [&str; 2], inks: &[[f32; 4]]) {
+        self.draw_scale(ui, labels, inks, WEAPON_SCALE);
+    }
+
+    fn draw_scale(&self, ui: &Ui, [from, to]: [&str; 2], inks: &[[f32; 4]], ideal: f32) {
         let [a, b] = [from, to].map(|w| ui.calc_text_size(w)[0].ceil());
-        let w = a + b + SCALE[0] + 4.0 * space::WORD;
+        let room = self.max[0] - self.min[0] - a - b - 6.0 * space::WORD;
+        if room < 2.0 || self.max[1] - self.min[1] < size::TOOL + 2.0 * space::WORD {
+            return;
+        }
+        let ramp = room.min(ideal);
+        let w = a + b + ramp + 4.0 * space::WORD;
         let [x, y] = [self.min[0] + space::WORD, self.max[1] - space::WORD - size::TOOL];
-        ui.set_cursor_screen_pos([x, y]);
-        glass(ui, [w, size::TOOL]);
         let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        glass_face(&dl, [x, y], [x + w, y + size::TOOL]);
         text(ui, &dl, x + space::WORD, y, size::TOOL, a + 1.0, t::LABEL, from);
         let left = x + a + 2.0 * space::WORD;
-        let top = mid(y, size::TOOL, SCALE[1]);
-        let steps = inks.len().max(1) as f32;
-        for (n, ink) in inks.iter().enumerate() {
-            let edge = |n: f32| left + SCALE[0] * n / steps;
-            fill(&dl, [edge(n as f32), top], [edge(n as f32 + 1.0), top + SCALE[1]], *ink);
+        let top = mid(y, size::TOOL, SCALE_H);
+        if let [ink] = inks {
+            fill(&dl, [left, top], [left + ramp, top + SCALE_H], *ink);
         }
-        text(ui, &dl, left + SCALE[0] + space::WORD, y, size::TOOL, b + 1.0, t::LABEL, to);
+        let steps = inks.len().saturating_sub(1).max(1) as f32;
+        for (n, pair) in inks.windows(2).enumerate() {
+            let edge = |n: usize| left + ramp * n as f32 / steps;
+            dl.add_rect_across([edge(n), top], [edge(n + 1), top + SCALE_H], theme::ink(pair[0]), theme::ink(pair[1]));
+        }
+        if !inks.is_empty() {
+            line(&dl, [left, top], [left + ramp, top + SCALE_H], t::MARK_EDGE);
+        }
+        text(ui, &dl, left + ramp + space::WORD, y, size::TOOL, b + 1.0, t::LABEL, to);
     }
 
     /// The chip at its foot on the left: a line about what is picked, after

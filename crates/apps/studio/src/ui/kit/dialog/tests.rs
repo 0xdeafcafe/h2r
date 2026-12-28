@@ -2,23 +2,30 @@ use super::*;
 
 #[test]
 fn head_body_and_foot_follow_the_sheet() {
-    assert_eq!(layout([1200.0, 900.0], false), Layout { width: 480.0, head: 32.0, body_max: 788.0, foot: 48.0 });
-    assert_eq!(layout([1200.0, 900.0], true).width, 760.0);
-    assert_eq!((size::dialog_inset(), size::dialog_min_button(), size::dialog_control()), (16.0, 88.0, 22.0));
+    let viewport = [1200.0, 900.0];
+    assert_eq!(layout(viewport, Frame::Standard), Layout { width: 480.0, head: 32.0, body_max: 788.0, foot: 48.0 });
+    assert_eq!(layout(viewport, Frame::New).width, 672.0);
+    assert_eq!(layout(viewport, Frame::Open).width, 760.0);
+    assert_eq!(layout(viewport, Frame::Report), Layout { width: 560.0, head: 28.0, body_max: 791.0, foot: 49.0 });
+    assert_eq!(size::dialog_inset(), 16.0);
+    assert_eq!((size::dialog_min_button(), size::dialog_control()), (80.0, 24.0));
+    for frame in [Frame::New, Frame::Open, Frame::Report] {
+        assert_eq!(frame.body_top(), 12.0);
+    }
 }
 
 #[test]
 fn one_three_and_fifty_rows_fit_then_scroll() {
-    assert_eq!(list_height(1, false), 26.0);
-    assert_eq!(list_height(3, false), 70.0);
-    assert_eq!(list_height(3, true), 78.0);
+    assert_eq!(list_height(1, false), 32.0);
+    assert_eq!(list_height(3, false), 88.0);
+    assert_eq!(list_height(3, true), 96.0);
     assert_eq!(list_height(50, false), 256.0);
 }
 
 #[test]
 fn narrow_windows_shrink_both_widths_and_only_the_body() {
-    for preview in [true, false] {
-        assert_eq!(layout([340.0, 240.0], preview), Layout { width: 308.0, head: 32.0, body_max: 128.0, foot: 48.0 });
+    for frame in [Frame::Standard, Frame::New, Frame::Open, Frame::Preview] {
+        assert_eq!(layout([340.0, 240.0], frame), Layout { width: 308.0, head: 32.0, body_max: 128.0, foot: 48.0 });
     }
 }
 
@@ -164,7 +171,7 @@ fn dismissing_a_nested_picker_keeps_the_decision_dialog_and_its_inset() {
                     outer.body(|| {
                         let at = ui.cursor_screen_pos();
                         if frame >= 3 {
-                            assert_eq!(at, [origin[0] + 16.0, origin[1] + 32.0 + 16.0]);
+                            assert_eq!(at, [origin[0] + 16.0, origin[1] + 32.0 + 8.0]);
                             assert_eq!(ui.window_size(), [468.0, 248.0]);
                             assert!(ui.scroll_max_y() > 0.0);
                         }

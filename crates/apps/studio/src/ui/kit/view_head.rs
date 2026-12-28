@@ -89,6 +89,10 @@ pub(crate) fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
 /// do the same, in the commands' order.
 pub(crate) fn page_header_told(ui: &Ui, head: &PageHead<'_>, does: &[(&str, Bound)]) -> Option<usize> {
     use crate::ui::tags::grid;
+    if !head.title.is_empty() && head.path.is_empty() && head.kind.is_empty() && head.actions.is_empty() && head.write.is_none() {
+        super::page_head::page_head(ui, head.glyph, head.title, "", 0.0).end();
+        return None;
+    }
     let top = grid::head_top(ui);
     let gap = crate::ui::kit::tokens::density::space().item_spacing[0];
     let left = ui.cursor_pos()[0];

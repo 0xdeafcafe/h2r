@@ -15,7 +15,7 @@ use super::field::TextField;
 use super::icon::{self, Icon};
 use super::tips::Tip;
 use super::tokens as t;
-use super::touch::{Touch, aside, fill, label, line, still, text, tight, touch};
+use super::touch::{Touch, aside, fill, glass, label, line, still, text, tight, touch};
 use crate::theme::{self, Paint, motion};
 
 /// Between two dots of the sheet, and what a node's place snaps to.
@@ -46,8 +46,10 @@ const WORDS: f32 = 0.4;
 const EDGE: f32 = 32.0;
 const FRAME: f32 = 12.0;
 /// A menu has room for a controller glyph beside a full row, and a 4:3 preview.
-pub(crate) const SCREEN_WIDTH: f32 = 184.0;
-const SCREEN: f32 = (SCREEN_WIDTH - 2.0 * PREVIEW_INSET) * 0.75;
+pub(crate) const SCREEN_WIDTH: f32 = 180.0;
+const AREA_WIDTH: f32 = 196.0;
+const LEGEND_INSET: f32 = 12.0;
+const LEGEND_GAP: f32 = 12.0;
 /// A broken line: so much of it drawn, and so much left out, on the screen.
 const DASH: [f32; 2] = [7.0, 5.0];
 
@@ -381,45 +383,52 @@ struct Place {
     clip: Option<[f32; 2]>,
 }
 
-/// Put the key below the panning surface. A narrow pane wraps between entries.
+/// An inset key below the panning surface. Narrow panes wrap between entries.
 /// Returns the room left for the canvas, with the cursor at its top left.
 pub(crate) fn legend(ui: &Ui, room: [f32; 2], parts: &[(&str, [f32; 4])]) -> [f32; 2] {
     let corner = ui.cursor_screen_pos();
-    let width = room[0] - 2.0 * t::space::EDGE;
-    let (mut x, mut y) = (0.0, 0.0);
-    let mut entries = Vec::with_capacity(parts.len());
-    for &(words, colour) in parts {
-        let w = ui.calc_text_size(words)[0].ceil() + t::size::ICON;
-        if x > 0.0 && x + w > width {
-            x = 0.0;
-            y += t::size::ROW;
-        }
-        entries.push((x, y, words, colour));
-        x += w + 2.0 * t::space::WORD;
-    }
-    let height = y + t::size::ROW + t::space::FIELD * 2.0;
-    if height + t::size::ROW > room[1] {
+    let pad = t::space::EDGE;
+    let width = room[0] - 2.0 * (LEGEND_INSET + pad);
+    let marker = t::size::ICON;
+    if parts.is_empty() || width <= marker {
         return room;
     }
-    let top = corner[1] + room[1] - height;
-    ui.set_cursor_screen_pos([corner[0], top]);
-    super::bar::ground(ui, room[0], height);
+    let (mut x, mut y, mut used) = (0.0, 0.0, 0.0_f32);
+    let mut entries = Vec::with_capacity(parts.len());
+    for &(words, colour) in parts {
+        let w = (ui.calc_text_size(words)[0].ceil() + marker).min(width);
+        if x > 0.0 && x + w > width {
+            x = 0.0;
+            y += t::size::BAND;
+        }
+        entries.push((x, y, w, words, colour));
+        used = used.max(x + w);
+        x += w + LEGEND_GAP;
+    }
+    let height = y + t::size::BAND;
+    let reserved = height + LEGEND_INSET;
+    if reserved + t::size::ROW > room[1] {
+        return room;
+    }
+    let top = corner[1] + room[1] - reserved;
+    let left = corner[0] + LEGEND_INSET;
     let dl = theme::paint();
-    for (x, y, words, colour) in entries {
-        let left = corner[0] + t::space::EDGE + x;
-        let y = top + t::space::FIELD + y;
-        let mid = y + t::size::ROW * 0.5;
+    fill(&dl, [corner[0], top], [corner[0] + room[0], corner[1] + room[1]], t::DOCUMENT);
+    glass(&dl, [left, top], [left + used + 2.0 * pad, top + height]);
+    for (x, y, w, words, colour) in entries {
+        let x = left + pad + x;
+        let y = top + y;
+        let mid = y + t::size::BAND * 0.5;
         if colour == t::DIM {
             for dx in [0.0, 7.0] {
-                dl.add_line([left + dx, mid], [left + dx + 4.0, mid], theme::ink(colour)).thickness(1.5).build();
+                dl.add_line([x + dx, mid], [x + dx + 4.0, mid], theme::ink(colour)).thickness(1.5).build();
             }
         } else {
-            dl.add_circle([left + 5.0, mid], 4.0, theme::ink(colour)).filled(colour != t::ERROR).thickness(2.0).build();
+            dl.add_circle([x + 5.0, mid], 4.0, theme::ink(colour)).filled(colour != t::ERROR).thickness(2.0).build();
         }
-        text(ui, &dl, left + t::size::ICON, y, t::size::ROW, width - x - t::size::ICON, t::LABEL, words);
+        text(ui, &dl, x + marker, y, t::size::BAND, w - marker, t::LABEL, words);
     }
-    ui.set_cursor_screen_pos(corner);
-    [room[0], room[1] - height]
+    [room[0], room[1] - reserved]
 }
 
 impl Place {
@@ -1519,9 +1528,13 @@ fn row_text(ui: &Ui, n: &Node<'_>, row: usize, left: f32, right: f32, zoom: f32)
     (a, b - output - gap, output)
 }
 
+fn node_width(n: &Node<'_>) -> f32 {
+    if folded(n) { AREA_WIDTH } else if n.screen { SCREEN_WIDTH } else { canvas::WIDTH }
+}
+
 /// A usual preview or the 4:3 view of a whole screen.
 fn picture_height(n: &Node<'_>) -> f32 {
-    if n.screen { SCREEN } else { canvas::PICTURE }
+    if n.screen { (node_width(n) - 2.0 * PREVIEW_INSET) * 0.75 } else { canvas::PICTURE }
 }
 
 /// The CSS preview has a top inset and its rows start immediately below it.
@@ -1541,7 +1554,7 @@ pub(crate) fn dot_at(n: &Node<'_>, end: End) -> [f32; 2] {
     }
     let place = if end.gives { canvas::output } else { canvas::input };
     let [x, y] = place(n.at, end.row, n.picture.is_some());
-    let edge = if n.screen { SCREEN_WIDTH - canvas::WIDTH } else if end.gives { -1.0 } else { 1.0 };
+    let edge = if n.screen { node_width(n) - canvas::WIDTH } else if end.gives { -1.0 } else { 1.0 };
     [x + edge, y + 1.0 + picture_delta(n)]
 }
 
@@ -1549,9 +1562,7 @@ pub(crate) fn dot_at(n: &Node<'_>, end: End) -> [f32; 2] {
 pub(crate) fn rect(n: &Node<'_>) -> Rect {
     let rows = if folded(n) { 1 } else { n.takes.len().max(n.gives.len()) };
     let mut r = canvas::node(n.at, rows, n.picture.is_some());
-    if n.screen {
-        r.size[0] = SCREEN_WIDTH;
-    }
+    r.size[0] = node_width(n);
     r.size[1] += picture_delta(n);
     r
 }
@@ -1559,7 +1570,7 @@ pub(crate) fn rect(n: &Node<'_>) -> Rect {
 /// The corners of the picture of `n`, whose corner is `a`, on the screen.
 fn picture_at(n: &Node<'_>, a: [f32; 2], zoom: f32) -> ([f32; 2], [f32; 2]) {
     let p = [a[0] + PREVIEW_INSET * zoom, a[1] + (canvas::TITLE + PREVIEW_INSET) * zoom];
-    let width = if n.screen { SCREEN_WIDTH } else { canvas::WIDTH };
+    let width = node_width(n);
     (p, [p[0] + (width - 2.0 * PREVIEW_INSET) * zoom, p[1] + picture_height(n) * zoom])
 }
 
@@ -1728,7 +1739,8 @@ mod tests {
                 let wide = legend(ui, [500.0, 380.0], &parts);
                 let narrow = legend(ui, [160.0, 380.0], &parts);
                 assert_eq!(ui.cursor_screen_pos(), at);
-                assert!(narrow[1] < wide[1] && wide[1] <= 380.0 - t::size::ROW);
+                assert_eq!(wide, [500.0, 344.0]);
+                assert!(narrow[1] < wide[1]);
                 let mut screen = node(1, [0.0; 2], 1, 2);
                 screen.screen = true;
                 screen.takes[0].name = "In";
@@ -1792,10 +1804,20 @@ mod tests {
     }
 
     #[test]
+    fn material_screen_and_folded_area_nodes_use_their_drawn_widths() {
+        let material = node(1, [0.0; 2], 1, 1);
+        let screen = Node { screen: true, ..material.clone() };
+        let area = Node { icon: Icon::Folder, ..screen.clone() };
+        assert_eq!([&material, &screen, &area].map(|n| rect(n).size[0]), [148.0, 180.0, 196.0]);
+        assert_eq!(dot_at(&area, end(1, 0, true)), rect(&area).right());
+        assert_eq!(dot_at(&screen, end(1, 0, true))[0], rect(&screen).right()[0]);
+    }
+
+    #[test]
     fn a_whole_screens_picture_moves_the_rows_down() {
         let small = Node { picture: Some(None), ..node(1, [0.0, 0.0], 1, 1) };
         let whole = Node { screen: true, ..small.clone() };
-        let more = SCREEN - canvas::PICTURE;
+        let more = picture_height(&whole) - picture_height(&small);
         assert_eq!(rect(&whole).size[1], rect(&small).size[1] + more);
         assert_eq!(dot_at(&whole, end(1, 0, true))[1], dot_at(&small, end(1, 0, true))[1] + more);
         let (p, q) = picture_at(&whole, [0.0; 2], 2.0);

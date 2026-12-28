@@ -631,7 +631,7 @@ impl Lay {
         for (n, said) in rows.into_iter().enumerate() {
             let about = said.about.map(What::Wrong);
             let on = about.is_some() && self.picked == about;
-            let hit = Row::new(&format!("lay-check-{n}"), &said.words).icon(said.icon).list().height(size::TOOL).note(&said.note).does(said.does).selected(on, true).show(ui);
+            let hit = Row::new(&format!("lay-check-{n}"), &said.words).icon(said.icon).list().pitch(size::TOOL).note(&said.note).does(said.does).selected(on, true).show(ui);
             if about.is_some() {
                 if hit.at.hovered {
                     self.next = about;

@@ -19,9 +19,10 @@ use super::touch::{end_at, fill, label, line, mid, text, tight, touch};
 use crate::theme::{self, Paint};
 
 /// A line of a paragraph, and a key's cap in it.
-const LINE: f32 = 19.0;
-const CAP: f32 = 16.0;
-const CAP_PAD: f32 = 5.0;
+const LINE: f32 = 16.0;
+use super::keys::cap::HEIGHT as CAP;
+const HEADING_SIZE: f32 = 16.0;
+const HEADING_LINE: f32 = 20.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Face {
@@ -86,8 +87,7 @@ fn piece_width(ui: &Ui, piece: &Piece) -> f32 {
 }
 
 fn cap_width(ui: &Ui, chord: &str) -> f32 {
-    let _small = crate::ui::kit::words::push_caption(ui);
-    (ui.calc_text_size(chord)[0] + 2.0 * CAP_PAD).ceil().max(CAP + 2.0)
+    super::keys::cap::width(ui, chord)
 }
 
 /// Where each of `all` goes in lines `width` wide, `between` apart: how far
@@ -118,11 +118,7 @@ fn places(all: &[(f32, bool)], width: f32, between: f32) -> Vec<(f32, usize)> {
 fn cap(ui: &Ui, dl: &Paint, x: f32, y: f32, tall: f32, chord: &str) -> f32 {
     let w = cap_width(ui, chord);
     let top = mid(y, tall, CAP);
-    fill(dl, [x, top], [x + w, top + CAP], t::WELL);
-    line(dl, [x, top], [x + w, top + CAP], t::BUTTON_LINE);
-    let _small = crate::ui::kit::words::push_caption(ui);
-    let words_w = ui.calc_text_size(chord)[0];
-    text(ui, dl, x + ((w - words_w) * 0.5).floor(), top, CAP, words_w + 1.0, t::TEXT, chord);
+    super::keys::cap::draw(ui, dl, [[x, top], [x + w, top + CAP]], chord);
     w
 }
 
@@ -177,14 +173,18 @@ pub(crate) fn say(ui: &Ui, ink: [f32; 4], said: &str, width: f32) {
     end_at(ui, [x, y + tall]);
 }
 
-/// A heading of a page.
+/// A section heading within an article.
 pub(crate) fn head(ui: &Ui, words: &str, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
-    let _bold = crate::ui::kit::words::push_bold(ui);
+    let _heading = super::words::push_title_at(ui, HEADING_SIZE);
     // A key in a heading is written out, as `What Cmd+S keeps`.
     let words: Vec<String> = words.split(' ').map(|w| if w.contains("Cmd+") { host_shell::words::keys(w) } else { w.to_owned() }).collect();
-    text(ui, &theme::paint(), x, y, size::TITLE, width, t::TEXT, &words.join(" "));
-    end_at(ui, [x, y + size::TITLE]);
+    let lines = super::words::wrap_lines(ui, &words.join(" "), width);
+    let dl = theme::paint();
+    for (row, words) in lines.iter().enumerate() {
+        text(ui, &dl, x, y + row as f32 * HEADING_LINE, HEADING_LINE, width, t::TEXT, words);
+    }
+    end_at(ui, [x, y + lines.len() as f32 * HEADING_LINE]);
 }
 
 /// Step `n` of a list: its number, its name in bold when it has one, and
@@ -226,37 +226,42 @@ pub(crate) fn notes(ui: &Ui, all: &[&str], width: f32) {
     end_at(ui, [x, foot]);
 }
 
-/// How many names stand side by side in `width`.
+const NAMES_MIN: f32 = 185.0;
+const NAMES_GAP: f32 = 20.0;
+const NAMES_ROW_GAP: f32 = 10.0;
+
+/// How many names stand side by side in `width`, including the gaps.
 pub(crate) fn names_across(width: f32) -> usize {
-    ((width / 200.0) as usize).clamp(1, 4)
+    (((width + NAMES_GAP) / (NAMES_MIN + NAMES_GAP)) as usize).clamp(1, 4)
 }
 
 /// Names, each with what it is under it, in rows across `width`.
 pub(crate) fn names(ui: &Ui, all: &[(&str, &str)], width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     let across = names_across(width);
-    let w = ((width - (across - 1) as f32 * 2.0 * INSET) / across as f32).floor();
+    let w = ((width - (across - 1) as f32 * NAMES_GAP) / across as f32).floor();
     let dl = theme::paint();
     let mut top = y;
     for row in all.chunks(across) {
         let mut tall = 0.0f32;
         for (n, (name, about)) in row.iter().enumerate() {
-            let left = x + n as f32 * (w + 2.0 * INSET);
+            let left = x + n as f32 * (w + NAMES_GAP);
             let name = put(ui, Some(&dl), [left, top], w, t::TEXT, &format!("*{name}*"));
             tall = tall.max(name + put(ui, Some(&dl), [left, top + name], w, t::LABEL, about));
         }
-        top += tall + INSET;
+        top += tall + NAMES_ROW_GAP;
     }
-    end_at(ui, [x, (top - INSET).max(y)]);
+    end_at(ui, [x, (top - NAMES_ROW_GAP).max(y)]);
 }
 
 /// A table of keys: each row the keys that do it, and what they do.
 pub(crate) fn keys(ui: &Ui, all: &[(Vec<String>, &str)], width: f32) {
-    const PAD: f32 = 2.0;
+    const PAD: f32 = 5.0;
+    const KEYS_MIN: f32 = 128.0;
     let [x, y] = ui.cursor_screen_pos();
     let caps = |keys: &[String]| keys.iter().map(|k| cap_width(ui, k) + space::ICON).sum::<f32>();
-    let left = all.iter().map(|(keys, _)| caps(keys)).fold(60.0, f32::max).min(width * 0.45);
-    let room = (width - left - 2.0 * INSET - space::WORD).max(1.0);
+    let left = all.iter().map(|(keys, _)| caps(keys)).fold(KEYS_MIN, f32::max).min(width * 0.45);
+    let room = (width - left - 3.0 * INSET).max(1.0);
     let rows: Vec<(Vec<(f32, usize)>, f32)> = all
         .iter()
         .map(|(keys, does)| {
@@ -279,7 +284,7 @@ pub(crate) fn keys(ui: &Ui, all: &[(Vec<String>, &str)], width: f32) {
         for (key, (at, row)) in keys.iter().zip(places) {
             cap(ui, &dl, x + INSET + at, top + PAD + *row as f32 * LINE, LINE, key);
         }
-        put(ui, Some(&dl), [x + INSET + left + space::WORD, top + PAD], room, t::TEXT, does);
+        put(ui, Some(&dl), [x + 2.0 * INSET + left, top + PAD], room, t::TEXT, does);
         top += tall;
     }
     end_at(ui, [x, foot]);
@@ -299,16 +304,21 @@ pub(crate) struct StepCard<'a> {
     pub off: Option<&'a str>,
 }
 
-const CARD_GAP: f32 = 8.0;
-const CARD_PAD: f32 = 8.0;
+const GRID_INSET: f32 = space::EDGE;
+const CARD_GAP: f32 = space::EDGE;
+const STEP_PAD: f32 = space::EDGE;
 /// The least a step's card is wide, and how tall its picture is.
 const STEP_LEAST: f32 = 168.0;
-const STEP_PICTURE: f32 = 76.0;
+const STEP_PICTURE: f32 = size::LEVEL_PICTURE;
 
 /// How many cards of steps stand side by side: never three and one.
 pub(crate) fn steps_across(width: f32) -> usize {
-    let fits = |n: usize| (width - 2.0 * CARD_PAD - (n - 1) as f32 * CARD_GAP) / n as f32 >= STEP_LEAST;
+    let fits = |n: usize| card_width(width, n) >= STEP_LEAST;
     [4, 2].into_iter().find(|n| fits(*n)).unwrap_or(1)
+}
+
+fn card_width(width: f32, across: usize) -> f32 {
+    ((width - 2.0 * GRID_INSET - (across - 1) as f32 * CARD_GAP) / across as f32).floor().max(1.0)
 }
 
 /// The cards of the steps, in rows across `width`. The first that is not
@@ -316,21 +326,21 @@ pub(crate) fn steps_across(width: f32) -> usize {
 pub(crate) fn step_cards(ui: &Ui, cards: &[StepCard<'_>], done: &[bool], width: f32) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     let across = steps_across(width);
-    let w = ((width - 2.0 * CARD_PAD - (across - 1) as f32 * CARD_GAP) / across as f32).floor();
-    let room = w - 2.0 * CARD_PAD;
+    let w = card_width(width, across);
+    let room = w - 2.0 * STEP_PAD;
     let said = cards.iter().map(|c| put(ui, None, [0.0; 2], room, t::LABEL, c.said)).fold(0.0, f32::max);
     let head = STEP_PICTURE + space::WORD + start::MARK + space::ICON;
     let act = size::dialog_button_height();
-    let tall = head + said + space::WORD + act + CARD_PAD;
+    let tall = head + said + space::WORD + act + STEP_PAD;
     let mut hit = None;
     for (n, card) in cards.iter().enumerate() {
-        let at = [x + CARD_PAD + (n % across) as f32 * (w + CARD_GAP), y + CARD_PAD + (n / across) as f32 * (tall + CARD_GAP)];
+        let at = [x + GRID_INSET + (n % across) as f32 * (w + CARD_GAP), y + GRID_INSET + (n / across) as f32 * (tall + CARD_GAP)];
         let stage = start::stage(done, n);
         let dl = theme::paint();
         fill(&dl, at, [at[0] + w, at[1] + tall], t::PANE);
         start::picture(ui, &dl, at, [w, STEP_PICTURE], card.picture, card.icon);
         line(&dl, at, [at[0] + w, at[1] + tall], if stage == Stage::Next { t::LINK } else { t::LINE });
-        let left = at[0] + CARD_PAD;
+        let left = at[0] + STEP_PAD;
         let top = at[1] + STEP_PICTURE + space::WORD;
         start::mark(ui, &dl, [left, top], n, stage);
         {
@@ -340,14 +350,14 @@ pub(crate) fn step_cards(ui: &Ui, cards: &[StepCard<'_>], done: &[bool], width: 
         put(ui, Some(&dl), [left, at[1] + head], room, t::LABEL, card.said);
         let button = Button::new(card.id, card.act.0, card.act.1).off(card.off);
         let next = stage == Stage::Next;
-        let foot = at[1] + tall - CARD_PAD;
+        let foot = at[1] + tall - STEP_PAD;
         ui.set_cursor_screen_pos([left, foot - if next { act } else { mid(0.0, act, size::BUTTON) + size::BUTTON }]);
         if if next { button.tone(Tone::Primary).wide(ui).show(ui) } else { button.tone(Tone::Link).show(ui) } {
             hit = Some(n);
         }
     }
     let rows = cards.len().div_ceil(across) as f32;
-    end_at(ui, [x, y + 2.0 * CARD_PAD + rows * tall + (rows - 1.0).max(0.0) * CARD_GAP]);
+    end_at(ui, [x, y + 2.0 * GRID_INSET + rows * tall + (rows - 1.0).max(0.0) * CARD_GAP]);
     hit
 }
 
@@ -384,12 +394,23 @@ pub(crate) enum MakeHit {
 
 /// The least a card of something to make is wide.
 const MAKE_LEAST: f32 = 132.0;
+const MAKE_PAD: f32 = space::ICON;
+const MAKE_COPY_PAD: f32 = 2.0;
+const MAKE_ROW_GAP: f32 = space::ICON;
+const MAKE_DESC: f32 = 50.0;
+const MAKE_PICTURE: f32 = 88.0;
+const MAKE_LINK_GAP: f32 = 12.0;
 
 /// How many cards of things to make stand side by side: five, three or two,
 /// so ten of them never leave one alone for want of a little room.
 pub(crate) fn makes_across(width: f32) -> usize {
-    let fits = |n: usize| (width - 2.0 * CARD_PAD - (n - 1) as f32 * CARD_GAP) / n as f32 >= MAKE_LEAST;
+    let fits = |n: usize| card_width(width, n) >= MAKE_LEAST;
     [5, 3, 2].into_iter().find(|n| fits(*n)).unwrap_or(1)
+}
+
+fn make_picture(width: f32) -> [f32; 2] {
+    let room = (width - 2.0 * MAKE_PAD).max(1.0);
+    [room, (room * 9.0 / 16.0).round().clamp(1.0, MAKE_PICTURE)]
 }
 
 /// The cards of what can be made, in rows across `width`. The ids are `{id}`, `{id}-read` and
@@ -397,18 +418,25 @@ pub(crate) fn makes_across(width: f32) -> usize {
 pub(crate) fn make_cards(ui: &Ui, cards: &[MakeCard<'_>], width: f32) -> Option<MakeHit> {
     let [x, y] = ui.cursor_screen_pos();
     let across = makes_across(width);
-    let w = ((width - 2.0 * CARD_PAD - (across - 1) as f32 * CARD_GAP) / across as f32).floor();
-    let room = w - 2.0 * CARD_PAD;
-    let picture = (room * 0.5625).round().min(140.0);
+    let w = card_width(width, across);
+    let [picture_w, picture_h] = make_picture(w);
+    let room = (picture_w - 2.0 * MAKE_COPY_PAD).max(1.0);
     let name_room = room - size::ICON - space::ICON;
     let bold = |c: &MakeCard<'_>| format!("*{}*", c.tip.name);
-    let sizes: Vec<(f32, f32)> = cards.iter().map(|c| (put(ui, None, [0.0; 2], name_room, t::TEXT, &bold(c)), put(ui, None, [0.0; 2], room, t::LABEL, c.said))).collect();
+    let sizes: Vec<(f32, f32)> = cards.iter().map(|c| {
+        let name = put(ui, None, [0.0; 2], name_room, t::TEXT, &bold(c));
+        let said = (put(ui, None, [0.0; 2], room, t::LABEL, c.said) + MAKE_COPY_PAD).max(MAKE_DESC);
+        (name, said)
+    }).collect();
     let words = sizes.iter().map(|(name, said)| name + said).fold(0.0, f32::max);
-    let picks = CARD_PAD + picture + space::ICON + words + space::ICON;
-    let tall = picks + size::BUTTON + space::WORD;
+    let picks = MAKE_PAD + picture_h + MAKE_COPY_PAD + words;
+    let links = |words| Button::new("", words, "").tone(Tone::Link).natural(ui);
+    let side_by_side = links("Read") + MAKE_LINK_GAP + links("Try it") <= room;
+    let actions = if side_by_side { size::button() } else { 2.0 * size::button() };
+    let tall = picks + actions + MAKE_PAD;
     let mut hit = None;
     for (n, (card, (name_h, _))) in cards.iter().zip(&sizes).enumerate() {
-        let at = [x + CARD_PAD + (n % across) as f32 * (w + CARD_GAP), y + CARD_PAD + (n / across) as f32 * (tall + CARD_GAP)];
+        let at = [x + GRID_INSET + (n % across) as f32 * (w + CARD_GAP), y + GRID_INSET + (n / across) as f32 * (tall + MAKE_ROW_GAP)];
         ui.set_cursor_screen_pos(at);
         let on = tight(ui, || touch(ui, &label(card.tip.name, card.id), [w, picks], &card.tip));
         let dl = theme::paint();
@@ -418,12 +446,13 @@ pub(crate) fn make_cards(ui: &Ui, cards: &[MakeCard<'_>], width: f32) -> Option<
         if card.selected || on.hovered {
             line(&dl, at, foot, if card.selected { t::LINK } else { t::BUTTON_LINE });
         }
-        let left = at[0] + CARD_PAD;
-        start::picture(ui, &dl, [left, at[1] + CARD_PAD], [room, picture], card.picture, card.icon);
-        let top = at[1] + CARD_PAD + picture + space::ICON;
+        let picture_at = [at[0] + MAKE_PAD, at[1] + MAKE_PAD];
+        start::picture(ui, &dl, picture_at, [picture_w, picture_h], card.picture, card.icon);
+        let left = picture_at[0] + MAKE_COPY_PAD;
+        let top = picture_at[1] + picture_h + MAKE_COPY_PAD;
         icon::draw(ui, card.icon, [left, mid(top, LINE, size::ICON)]);
         put(ui, Some(&dl), [left + size::ICON + space::ICON, top], name_room, t::TEXT, &bold(card));
-        put(ui, Some(&dl), [left, top + name_h], room, t::LABEL, card.said);
+        put(ui, Some(&dl), [left, top + name_h + MAKE_COPY_PAD], room, t::LABEL, card.said);
         on.ring(ui, &dl, false);
         if on.clicked {
             hit = Some(MakeHit::Pick(n));
@@ -431,38 +460,42 @@ pub(crate) fn make_cards(ui: &Ui, cards: &[MakeCard<'_>], width: f32) -> Option<
         let read = format!("{}-read", card.id);
         let read = Button::new(&read, "Read", "Opens its page of the guide").key(Bound::Own("Space")).tone(Tone::Link);
         ui.set_cursor_screen_pos([left, at[1] + picks]);
-        if read.show(ui) {
+        if read.width(read.natural(ui).min(room)).show(ui) {
             hit = Some(MakeHit::Read(n));
         }
         let try_id = format!("{}-try", card.id);
-        ui.set_cursor_screen_pos([left + read.natural(ui) + 2.0 * space::WORD, at[1] + picks]);
-        if Button::new(&try_id, "Try it", card.tries).key(Bound::Own("Enter")).tone(Tone::Link).off(card.off).show(ui) {
+        let try_at = if side_by_side { [left + read.natural(ui) + MAKE_LINK_GAP, at[1] + picks] } else { [left, at[1] + picks + size::button()] };
+        ui.set_cursor_screen_pos(try_at);
+        let try_it = Button::new(&try_id, "Try it", card.tries).key(Bound::Own("Enter")).tone(Tone::Link).off(card.off);
+        if try_it.width(try_it.natural(ui).min(room)).show(ui) {
             hit = Some(MakeHit::Try(n));
         }
     }
     let rows = cards.len().div_ceil(across) as f32;
-    end_at(ui, [x, y + 2.0 * CARD_PAD + rows * tall + (rows - 1.0).max(0.0) * CARD_GAP]);
+    end_at(ui, [x, y + 2.0 * GRID_INSET + rows * tall + (rows - 1.0).max(0.0) * MAKE_ROW_GAP]);
     hit
 }
 
 /// One thing of a list with a note at its right: what opens, what is
 /// needed. The note goes under the name where both do not fit.
 pub(crate) fn thing(ui: &Ui, icon: Icon, name: &str, note: &str, width: f32) {
+    const ROW: f32 = size::CHIP;
     let [x, y] = ui.cursor_screen_pos();
     let left = size::ICON + space::WORD;
     let room = width - left;
     let (name_w, note_w) = (ui.calc_text_size(name)[0], ui.calc_text_size(note)[0]);
     let dl = theme::paint();
-    icon::draw(ui, icon, [x, mid(y, size::ROW, size::ICON)]);
-    let name_h = put(ui, Some(&dl), [x + left, y], room, t::TEXT, name);
+    icon::draw(ui, icon, [x, mid(y, ROW, size::ICON)]);
     let beside = name_w + 2.0 * space::WORD + note_w <= room;
+    let top = mid(y, ROW, LINE);
+    let name_h = put(ui, Some(&dl), [x + left, top], room, t::TEXT, name);
     let foot = if note.is_empty() || beside {
-        text(ui, &dl, x + width - note_w, y, LINE, note_w + 1.0, t::DIM, note);
-        y + name_h
+        text(ui, &dl, x + width - note_w, top, LINE, note_w, t::DIM, note);
+        top + name_h
     } else {
-        y + name_h + put(ui, Some(&dl), [x + left, y + name_h], room, t::DIM, note)
+        top + name_h + put(ui, Some(&dl), [x + left, top + name_h], room, t::DIM, note)
     };
-    end_at(ui, [x, foot.max(y + size::ROW) + space::ICON]);
+    end_at(ui, [x, (foot + (top - y)).max(y + ROW)]);
 }
 
 #[cfg(test)]
@@ -503,5 +536,11 @@ mod tests {
         assert_eq!([1000.0, 820.0, 600.0, 300.0].map(steps_across), [4, 4, 2, 1]);
         assert_eq!([900.0, 420.0, 150.0].map(names_across), [4, 2, 1]);
         assert_eq!([1200.0, 734.0, 600.0, 320.0, 200.0].map(makes_across), [5, 5, 3, 2, 1]);
+    }
+
+    #[test]
+    fn make_pictures_match_the_drawn_card_and_shrink_with_it() {
+        assert_eq!(make_picture(164.0), [156.0, 88.0]);
+        assert_eq!(make_picture(132.0), [124.0, 70.0]);
     }
 }

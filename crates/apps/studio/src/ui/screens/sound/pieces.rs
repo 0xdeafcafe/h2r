@@ -171,7 +171,7 @@ impl Arrangement {
         let dot = |colour| Dot { name: "", does: "A path through the loop", colour, joined: true, ..Dot::default() };
         let nodes: Vec<_> = pieces.iter().enumerate().map(|(n, &((i, p), _))| {
             let detail = i == DETAIL;
-            let colour = if !detail && p >= 3 { crate::ui::kit::tokens::VIOLET } else { ink::SOUND };
+            let colour = if !detail && p >= 3 { ink::THING } else { ink::SOUND };
             let at = if detail { [32.0 + (p % 3) as f32 * 288.0, 430.0 + (p / 3) as f32 * 112.0] } else { PLACES[p] };
             Node {
                 id: n as u32, at, icon: Icon::Sound, name: &names[n],

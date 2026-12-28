@@ -7,7 +7,7 @@ use dear_imgui_rs::Ui;
 
 use super::icon::{self, Icon};
 use super::tips::Tip;
-use super::tokens::{self as t, space};
+use super::tokens::{self as t, size, space};
 use super::touch::{aside, end_at, fill, mid, text, touch};
 use crate::theme::{self, Paint};
 
@@ -31,8 +31,8 @@ pub(crate) struct Stop<'a> {
     pub mark: Mark,
 }
 
-const MARK: f32 = 18.0;
-const LINE: f32 = 16.0;
+const MARK: f32 = size::ICON;
+const LINE: f32 = size::BODY_LINE;
 const BAR: f32 = 2.0;
 
 /// Which stage has its words where there is only room for one: the one
@@ -42,35 +42,42 @@ fn told(marks: &[Mark]) -> usize {
     now.or_else(|| marks.iter().rposition(|m| *m == Mark::Done)).unwrap_or(0)
 }
 
-fn mark(ui: &Ui, dl: &Paint, at: [f32; 2], mark: Mark) {
-    let r = MARK * 0.5;
-    let middle = [at[0] + r, at[1] + r];
+fn mark(ui: &Ui, dl: &Paint, at: [f32; 2], side: f32, mark: Mark) {
+    let half = side * 0.5;
+    let r = (half - 1.0).max(0.0);
+    let middle = [at[0] + half, at[1] + half];
     let disc = |r, ink| dl.add_circle(middle, r, theme::ink(ink)).filled(true).build();
     match mark {
-        Mark::Done => icon::draw_at(ui, Icon::Done, at, MARK, 1.0),
-        Mark::Failed => icon::draw_at(ui, Icon::Error, at, MARK, 1.0),
+        Mark::Done => icon::draw_on(ui, dl, Icon::Done, at, side, 1.0),
+        Mark::Failed => icon::draw_on(ui, dl, Icon::Error, at, side, 1.0),
         Mark::Now(_) => {
             disc(r, t::ACCENT);
             disc(r * 0.4, t::ON_SELECTED);
         }
         Mark::Waits => {
             disc(r, t::BUTTON_LINE);
-            disc(r - 1.5, t::DOCUMENT);
+            disc((r - 1.0).max(0.0), t::DOCUMENT);
         }
     }
 }
 
 /// The line on from a stage between `x` and `end`.
 fn on(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], end: f32, mark: Mark) {
+    if end <= x {
+        return;
+    }
     fill(dl, [x, y], [end, y + BAR], if mark == Mark::Done { t::OK } else { t::LINE });
     match mark {
         Mark::Now(Some(share)) => fill(dl, [x, y], [x + (end - x) * share.clamp(0.0, 1.0), y + BAR], t::ACCENT_HOVER),
         Mark::Now(None) => {
-            let along = (ui.time() % 1.6 / 1.6) as f32;
+            let reduced = theme::motion::reduced();
+            let along = if reduced { 0.5 } else { (ui.time() % 1.6 / 1.6) as f32 };
             let part = (end - x) * 0.4;
             let at = x - part + (end - x + part) * along;
             fill(dl, [at.max(x), y], [(at + part).min(end), y + BAR], t::ACCENT_HOVER);
-            crate::perf::keep_drawing("stages");
+            if !reduced {
+                crate::perf::keep_drawing("stages");
+            }
         }
         Mark::Waits | Mark::Done | Mark::Failed => {}
     }
@@ -81,7 +88,11 @@ fn on(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], end: f32, mark: Mark) {
 pub(crate) fn line(ui: &Ui, id: &str, stops: &[Stop<'_>], width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     let height = MARK + space::icon() + 2.0 * LINE;
+    let width = width.max(1.0);
     let cell = width / stops.len().max(1) as f32;
+    let side = MARK.min(cell);
+    let dl = theme::paint();
+    let _clip = dl.clip([x, y], [x + width, y + height]);
     let wide = |stop: &Stop<'_>| ui.calc_text_size(stop.tip.name)[0].max(ui.calc_text_size(stop.note)[0]).ceil();
     let all = stops.iter().all(|s| wide(s) + space::WORD <= cell);
     let marks: Vec<Mark> = stops.iter().map(|s| s.mark).collect();
@@ -90,10 +101,9 @@ pub(crate) fn line(ui: &Ui, id: &str, stops: &[Stop<'_>], width: f32) {
         let left = x + n as f32 * cell;
         ui.set_cursor_screen_pos([left, y]);
         aside(ui, || touch(ui, &format!("##{id}-{n}"), [cell.max(1.0), height], &stop.tip));
-        let dl = theme::paint();
-        mark(ui, &dl, [left, y], stop.mark);
+        mark(ui, &dl, [left, mid(y, MARK, side)], side, stop.mark);
         if n + 1 < stops.len() {
-            on(ui, &dl, [left + MARK + space::icon(), mid(y, MARK, BAR)], left + cell - space::icon(), stop.mark);
+            on(ui, &dl, [left + side + space::ICON, mid(y, MARK, BAR)], left + cell - space::ICON, stop.mark);
         }
         if !all && n != one {
             continue;

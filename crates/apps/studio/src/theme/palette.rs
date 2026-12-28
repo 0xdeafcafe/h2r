@@ -42,14 +42,14 @@ palette! {
     0x007acc => 0x007acc, 0xffffff, 4.5; // Accent
     0x1c97ea => 0x005da8, 0xffffff, 4.5; // Primary hover
     0x0061a3 => 0x00558f, 0xffffff, 4.5; // Primary press
-    0x55aaff => 0x0048b8, 0x2d2d30, 4.5; // Link and focus
+    0x55aaff => 0x005596, 0x2d2d30, 4.5; // Link and focus
     0x2a76c9 => 0x006cba, 0xffffff, 4.5; // Picked row
     0x307dd1 => 0x0063ae, 0xffffff, 4.5; // Picked hover
     0x2266b4 => 0x005491, 0xffffff, 4.5; // Picked press
     0xe6f1fd => 0xffffff, 0x2a76c9, 4.5; // Picked note
-    0xf1f1f1 => 0x0b0c0e, 0x2d2d30, 7.0; // Text
-    0xd0d0d0 => 0x1c1e22, 0x2d2d30, 7.0; // Label and icon
-    0xa0a0a0 => 0x41444a, 0x2d2d30, 4.5; // Secondary text
+    0xf1f1f1 => 0x101014, 0x2d2d30, 7.0; // Text
+    0xd0d0d0 => 0x303038, 0x2d2d30, 7.0; // Label and icon
+    0xa0a0a0 => 0x535660, 0x2d2d30, 4.5; // Secondary text
     0x7a7a7a => 0x62636b, 0x2d2d30, 4.5; // Disabled
     0xe8c15a => 0x795300, 0x2d2d30, 4.5; // Warning, keyframe
     0x7cc36e => 0x206329, 0x2d2d30, 4.5; // Success, place
@@ -99,6 +99,8 @@ palette! {
     0xb4b4b8 => 0x50535c, 0x2d2d30, 4.5; // Dialog label
     0xc25548 => 0xa32920, 0x3f3f46, 3.0; // Destructive outline
     0xffb4a8 => 0x841c16, 0x3f3f46, 4.5; // Destructive action
+    0x71332f => 0xffe9e6, 0xf1f1f1, 0.0; // Full meter
+    0x74612d => 0xfff2d2, 0xf1f1f1, 0.0; // Warning meter
     0xff9d8f => 0x962119, 0x2d2d30, 4.5; // Dialog error
     0xe9c15a => 0xe9c15a, 0x141416, 4.5; // Stage guide
     0x56aaff => 0x56aaff, 0x141416, 4.5; // Stage link
@@ -293,7 +295,7 @@ mod tests {
             assert!(contrast(quiet, on) > contrast(off, on));
             assert!(contrast(link, on) > contrast(off, on));
         }
-        assert!(link[2] - link[1] > 0.4 && link[1] > link[0]);
+        assert_eq!([text, label, quiet, off, link].map(key), [0x101014, 0x303038, 0x535660, 0x62636b, 0x005596]);
     }
 
     #[test]
@@ -324,7 +326,7 @@ mod tests {
         }
         let kit_roles = [
             kit::GRIP, kit::GRIP_FOCUSED, kit::ON_ACCENT_HOVER, kit::SELECTED_CARD,
-            kit::SELECTED_IDLE, kit::ROW_LIT, kit::ROW_HOVER, kit::PICKED, kit::VALUE,
+            kit::SELECTED_IDLE, kit::ROW_LIT, kit::ROW_HOVER, kit::PICKED, kit::VALUE, kit::LIMIT_FULL, kit::LIMIT_WARN,
             kit::LIST, kit::BAND_EDGE, kit::TRACK_SUB, kit::KEYFRAME,
             kit::wire::COLOUR, kit::wire::NUMBER, kit::wire::DIRECTION, kit::wire::PLACE,
             kit::ink::PARTICLE, kit::ink::SOUND, kit::ink::LIGHT, kit::ink::PICTURE,

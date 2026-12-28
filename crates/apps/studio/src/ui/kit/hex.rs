@@ -20,6 +20,15 @@ use crate::theme;
 const PAD: f32 = 4.0;
 const HALVES: f32 = 8.0;
 const APART: f32 = 16.0;
+const ADDRESS_LANE: f32 = 64.0;
+const ADDRESS_DIGITS: u32 = 6;
+// Tag Bytes supplies the outer pane inset before the grid.
+const LEAD_INSET: f32 = space::EDGE;
+const TRAIL_INSET: f32 = space::EDGE * 2.0;
+const PICK_HEIGHT: f32 = 18.0;
+const OFFSET_INK: [f32; 4] = theme::rgb(119, 119, 124);
+const ZERO_INK: [f32; 4] = theme::rgb(106, 106, 110);
+const HEADER_RULE: [f32; 4] = theme::rgb(51, 51, 51);
 /// The ground under a byte that was changed, or that a search found.
 const CHANGED: f32 = 0.28;
 const FOUND: f32 = 0.34;
@@ -148,7 +157,7 @@ impl Geom {
     }
 
     fn first(self) -> f32 {
-        self.digits as f32 * self.cw + APART
+        ADDRESS_LANE + self.digits.saturating_sub(ADDRESS_DIGITS) as f32 * self.cw
     }
 
     fn step(self) -> f32 {
@@ -197,12 +206,12 @@ impl Geom {
 /// How many digits say how far in a row of `bytes` starts: at least six.
 fn digits(bytes: u32) -> u32 {
     let bits = 32 - bytes.saturating_sub(1).leading_zeros();
-    bits.div_ceil(4).max(6)
+    bits.div_ceil(4).max(ADDRESS_DIGITS)
 }
 
-/// How wide a grid of `bytes` is at `cols` to a row, with its scrollbar.
+/// The room for `cols` to a row. The scrollbar shares the trailing inset.
 pub(crate) fn width(ui: &Ui, bytes: u32, cols: u32) -> f32 {
-    (Geom::of(ui, bytes, cols).width() + space::edge() + ui.clone_style().scrollbar_size()).ceil()
+    (LEAD_INSET + Geom::of(ui, bytes, cols).width() + TRAIL_INSET.max(ui.clone_style().scrollbar_size())).ceil()
 }
 
 /// The grid. Arrows move the caret, Shift picks, digits type over, Tab
@@ -226,27 +235,39 @@ impl HexGrid<'_> {
     /// right-click menu.
     pub(crate) fn show(&self, ui: &Ui, caret: &mut Caret, [w, h]: [f32; 2], menu: impl FnOnce()) -> Option<HexHit> {
         caret.fit(self.bytes);
-        let geom = Geom::of(ui, self.bytes, self.cols);
         let [x, y] = ui.cursor_screen_pos();
+        let left = x + LEAD_INSET;
+        let right = x + w - TRAIL_INSET;
+        if right <= left || h <= 0.0 {
+            end_at(ui, [x, y + h]);
+            return None;
+        }
+        let geom = Geom::of(ui, self.bytes, self.cols);
         let over = size::BAND + space::icon();
-        let body = [w, (h - over).max(size::row())];
         let (mut hit, mut pointed) = (None, None);
-        ui.set_cursor_screen_pos([x, y + over]);
-        scroll(ui, &format!("##{}-rows", self.id), body, || {
-            hit = self.rows(ui, caret, geom, body[1], &mut pointed, menu);
-        });
+        if h > over {
+            let body = [w - LEAD_INSET, h - over];
+            ui.set_cursor_screen_pos([left, y + over]);
+            scroll(ui, &format!("##{}-rows", self.id), body, || {
+                hit = self.rows(ui, caret, geom, [right, body[1]], &mut pointed, menu);
+            });
+        }
         let _code = crate::ui::kit::words::push_code(ui);
         let dl = theme::paint();
-        for k in 0..self.cols {
-            let ink = if pointed.is_some_and(|p| p % self.cols == k) { t::TEXT } else { t::DIM };
-            text(ui, &dl, x + geom.cell(k) + PAD, y, size::BAND, geom.step(), ink, &format!("{k:02X}"));
+        {
+            let _clip = dl.clip([left, y], [right, y + size::BAND.min(h)]);
+            for k in 0..self.cols {
+                let ink = if pointed.is_some_and(|p| p % self.cols == k) { t::TEXT } else { offset_ink() };
+                text(ui, &dl, left + geom.cell(k) + PAD, y, size::BAND, geom.step(), ink, &format!("{k:02X}"));
+            }
+            let rule = if theme::is_light() { t::LINE } else { HEADER_RULE };
+            fill(&dl, [left, y + size::BAND - 1.0], [right, y + size::BAND], rule);
         }
-        fill(&dl, [x, y + size::BAND - 1.0], [x + geom.width().min(w), y + size::BAND], t::LINE);
         end_at(ui, [x, y + h]);
         hit
     }
 
-    fn rows(&self, ui: &Ui, caret: &mut Caret, geom: Geom, h: f32, pointed: &mut Option<u32>, menu: impl FnOnce()) -> Option<HexHit> {
+    fn rows(&self, ui: &Ui, caret: &mut Caret, geom: Geom, [right, h]: [f32; 2], pointed: &mut Option<u32>, menu: impl FnOnce()) -> Option<HexHit> {
         // The rows move, and the grid's one part stays over what is in
         // sight of them.
         let [x, top] = ui.cursor_screen_pos();
@@ -259,12 +280,15 @@ impl HexGrid<'_> {
         }
         let mouse = ui.io().mouse_pos();
         let row = ((mouse[1] - top) / size::row()).floor();
-        let inside = crate::ui::kit::touch::posed().is_none() && ui.is_window_hovered() && row >= 0.0;
+        let room = ui.content_region_avail()[0].min(right - x);
+        if room <= 0.0 {
+            return None;
+        }
+        let inside = crate::ui::kit::touch::posed().is_none() && ui.is_window_hovered() && row >= 0.0 && mouse[0] < x + room;
         *pointed = geom.under(mouse[0] - x).filter(|_| inside).map(|k| row as u32 * self.cols + k).filter(|b| *b < self.bytes);
 
         let (name, does) = (self.names)(*pointed);
         ui.set_cursor_screen_pos([x, top + seen]);
-        let room = ui.content_region_avail()[0];
         let on = tight(ui, || touch(ui, &format!("##{}-bytes", self.id), [room, h], &Tip::new(&name, &does)));
         let mut hit = None;
         if on.hovered && ui.is_mouse_clicked(MouseButton::Right) {
@@ -279,7 +303,11 @@ impl HexGrid<'_> {
         }
         hit = self.pressed(ui, caret, geom, &on, *pointed, [mouse[0] - x, row]).or(hit);
         hit = self.keyed(ui, caret, &on, h).or(hit);
-        self.paint(ui, caret, geom, [x, top], [seen, h], *pointed, on.focused || caret.keys);
+        {
+            let dl = theme::paint();
+            let _clip = dl.clip([x, top + seen], [x + room, top + seen + h]);
+            self.paint(ui, caret, geom, [x, top], [seen, h], *pointed, on.focused || caret.keys);
+        }
         on.ring(ui, &theme::paint(), false);
         end_at(ui, [x, top + rows as f32 * size::row()]);
         hit
@@ -393,20 +421,25 @@ impl HexGrid<'_> {
             let put = |at: f32, ink: [f32; 4], words: &str| dl.add_text([x + at, y + down], theme::ink(ink), words);
             words.clear();
             let _ = write!(words, "{start:0width$X}", width = geom.digits as usize);
-            put(0.0, t::DIM, &words);
+            put(0.0, offset_ink(), &words);
+            let pick_top = mid(y, size::row(), PICK_HEIGHT);
             for (k, &b) in row.iter().enumerate() {
                 let (k, at) = (k as u32, start + k as u32);
                 let look = (self.look)(at, b);
                 let picked = (caret.span[0]..=caret.span[1]).contains(&at);
-                let boxes = [[geom.cell(k), geom.step()], [geom.text() + k as f32 * geom.cw, geom.cw]];
-                for [left, w] in boxes.map(|[left, w]| [x + left, w]) {
+                let hex = geom.cell(k);
+                let ascii = geom.text() + k as f32 * geom.cw;
+                let ground = match (picked, look.found, look.changed) {
+                    (true, ..) => theme::FLAT_BUTTON,
+                    (_, true, _) => theme::faded(t::GOLD, FOUND),
+                    (_, _, true) => theme::faded(t::LINK, CHANGED),
+                    _ => theme::FLAT_BUTTON,
+                };
+                if picked {
+                    fill(&dl, [x + hex, pick_top], [x + hex + geom.step(), pick_top + PICK_HEIGHT], t::SELECTED);
+                }
+                for (left, w) in [(x + hex, geom.step()), (x + ascii, geom.cw)] {
                     let (a, b) = ([left, y], [left + w, y + size::row()]);
-                    let ground = match (picked, look.found, look.changed) {
-                        (true, ..) => t::SELECTED,
-                        (_, true, _) => theme::faded(t::GOLD, FOUND),
-                        (_, _, true) => theme::faded(t::LINK, CHANGED),
-                        _ => theme::FLAT_BUTTON,
-                    };
                     fill(&dl, a, b, ground);
                     if pointed == Some(at) {
                         fill(&dl, a, b, t::OVER_ANY);
@@ -414,19 +447,37 @@ impl HexGrid<'_> {
                 }
                 words.clear();
                 let _ = write!(words, "{b:02X}");
-                put(geom.cell(k) + PAD, if picked { t::ON_SELECTED } else { look.ink }, &words);
+                let ink = if picked { t::ON_SELECTED } else { byte_ink(look.ink) };
+                put(hex + PAD, ink, &words);
                 words.clear();
                 words.push(if b.is_ascii_graphic() || b == b' ' { b as char } else { '\u{b7}' });
-                put(geom.text() + k as f32 * geom.cw, if picked { t::ON_SELECTED } else { t::DIM }, &words);
+                put(ascii, t::DIM, &words);
                 if at == caret.at && mine {
-                    let left = x + geom.cell(k);
-                    line(&dl, [left, y], [left + geom.step(), y + size::row()], t::ON_SELECTED);
+                    let left = x + hex;
+                    line(&dl, [left, pick_top], [left + geom.step(), pick_top + PICK_HEIGHT], t::ON_SELECTED);
                     // Under the digit the next one typed takes.
                     let digit = left + PAD + if caret.low { geom.cw } else { 0.0 };
-                    fill(&dl, [digit, y + size::row() - 4.0], [digit + geom.cw, y + size::row() - 3.0], t::ON_SELECTED);
+                    let underline = pick_top + PICK_HEIGHT - 3.0;
+                    fill(&dl, [digit, underline], [digit + geom.cw, underline + 1.0], t::ON_SELECTED);
                 }
             }
         }
+    }
+}
+
+fn offset_ink() -> [f32; 4] {
+    if theme::is_light() { t::DIM } else { OFFSET_INK }
+}
+
+fn byte_ink(ink: [f32; 4]) -> [f32; 4] {
+    if theme::is_light() {
+        ink
+    } else if ink == t::DISABLED {
+        ZERO_INK
+    } else if ink == theme::BYTES_PAD {
+        OFFSET_INK
+    } else {
+        ink
     }
 }
 
@@ -451,12 +502,13 @@ fn in_sight(seen: f32, y: f32, h: f32) -> Option<f32> {
 /// What each colour of the bytes is, two to a row.
 pub(crate) fn colours(ui: &Ui, list: &[([f32; 4], &str)]) {
     let [x, y] = ui.cursor_screen_pos();
+    let y = y + space::GROUP;
     let half = ((ui.content_region_avail()[0] - space::edge()) * 0.5).floor();
     let dl = theme::paint();
     for (n, (colour, words)) in list.iter().enumerate() {
         let (left, top) = (x + space::edge() + half * (n % 2) as f32, y + size::row() * (n / 2) as f32);
         let at = [left, mid(top, size::row(), SWATCH)];
-        fill(&dl, at, at.map(|v| v + SWATCH), *colour);
+        fill(&dl, at, at.map(|v| v + SWATCH), byte_ink(*colour));
         let gap = SWATCH + space::WORD;
         text(ui, &dl, left + gap, top, size::row(), half - gap - space::icon(), t::LABEL, words);
     }
@@ -474,9 +526,10 @@ mod tests {
     #[test]
     fn a_press_finds_its_byte_in_the_bytes_and_in_the_text() {
         let g = Geom { cw: 7.0, digits: 6, cols: 16 };
-        assert_eq!((g.first(), g.step()), (58.0, 22.0));
+        assert_eq!((g.first(), g.step()), (64.0, 22.0));
         assert_eq!(g.under(20.0), None, "how far in the row is");
-        assert_eq!(g.under(59.0), Some(0));
+        assert_eq!(g.under(63.0), None);
+        assert_eq!(g.under(64.0), Some(0));
         assert_eq!(g.under(g.cell(7) + 21.0), Some(7));
         assert_eq!(g.under(g.cell(8) - 1.0), None, "between the halves");
         assert_eq!(g.under(g.cell(15)), Some(15));
@@ -488,6 +541,9 @@ mod tests {
         assert_eq!(g.width(), g.first() + 8.0 * 22.0 + APART + 8.0 * 7.0);
         assert_eq!((g.under(g.cell(7)), g.nearest(9e3)), (Some(7), 7));
         assert_eq!([digits(20), digits(0x100_0000), digits(0x100_0001)], [6, 6, 7]);
+        let g = Geom { digits: 8, ..g };
+        assert_eq!(g.first(), 78.0);
+        assert_eq!(g.under(g.first()), Some(0));
     }
 
     #[test]
