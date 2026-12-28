@@ -13,7 +13,7 @@ use std::path::Path;
 use studio_proto::code;
 
 pub struct Design;
-const RESULT: &str = r#"{"playback":"object","size":"string","width":"integer","position":"string","view":"string","picture_view":"now|before","follow":"boolean","game":"string","panel":"string","panels":"[string]","piece":"string|null","pieces":"[object]","weapon":"string|null","fit":"object","state":"object","undo":"boolean","redo":"boolean"}"#;
+const RESULT: &str = r#"{"playback":"object","size":"string","width":"integer","position":"string","view":"string","picture_view":"now|before","follow":"boolean","hold":"boolean","game":"string","panel":"string","panels":"[string]","piece":"string|null","pieces":"[object]","weapon":"string|null","fit":"object","state":"object","undo":"boolean","redo":"boolean"}"#;
 
 pub(super) const TOUR_HUD_COMPARE: MethodDef = def(
     "tour.hud_compare",
@@ -87,7 +87,7 @@ impl Provider for Design {
             def(
                 "hud.design",
                 "Open Design, Weapons or Compare. Set a view, play or seek a HUD example and render a local PNG.",
-                r#"{"game?":"halo1|halo2|halo3","view?":"design|weapons|compare","picture_view?":"now|before","follow?":"boolean","weapon?":"string","piece?":"string","panel?":"string","state?":"object","size?":"string","width?":"integer","position?":"edges|centred","playback?":"hit|recharge|pause|resume|stop","at?":"number","out?":"string"}"#,
+                r#"{"game?":"halo1|halo2|halo3","view?":"design|weapons|compare","picture_view?":"now|before","follow?":"boolean","hold?":"boolean","weapon?":"string","piece?":"string","panel?":"string","state?":"object","size?":"string","width?":"integer","position?":"edges|centred","playback?":"hit|recharge|pause|resume|stop","at?":"number","out?":"string"}"#,
                 RESULT,
                 r#"{"game":"halo1","view":"design"}"#,
             ),
@@ -319,6 +319,18 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         } else {
             view == Mode::Design && app.sandbox_design.follow_player
         };
+        let hold = if p.has("hold") {
+            let hold = p.bool("hold")?;
+            if hold && view != Mode::Design {
+                return Err(refused("Hold in game is available in HUD Design".into()));
+            }
+            if hold && let Some(why) = desk::hold_off(app) {
+                return Err(refused(why.into()));
+            }
+            hold
+        } else {
+            view == Mode::Design && desk::editing(app) && app.sandbox_design.hold_in_game
+        };
         let clip = playback(app, p)?;
         desk::open(app, view, i, p.opt_str("weapon")?).map_err(refused)?;
         hud::state(app, p)?;
@@ -337,6 +349,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         app.sandbox_design.playback = clip;
         app.sandbox_design.before = before;
         app.sandbox_design.follow_player = follow;
+        app.sandbox_design.hold_in_game = hold;
         if let Some(file) = p.opt_str("out")? {
             let path = Path::new(file);
             super::docs::outside_git(path)?;
@@ -419,6 +432,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         "view":match d.mode {Mode::Compare=>"compare",Mode::Weapons=>"weapons",_=>"design"},
         "picture_view":if d.before {"before"} else {"now"},
         "follow":d.follow_player,
+        "hold":d.hold_in_game,
         "game":GAMES[i],"panel":h.name,"panels":panels,"piece":d.pick.map(id_of),
         "pieces":h.widgets.iter().map(|w|json!({"id":id_of(w.key),"name":w.name,"offset":w.offset(app.hud.state.mode),"dirty":w.is_dirty()})).collect::<Vec<_>>(),
         "weapon":d.weapons.selected.map(|i|&d.weapons.rows[i].path),

@@ -309,6 +309,7 @@ pub struct LinkView {
     pub stop_ends: bool,
     /// Whether a play copy can be loaded by this game or by relaunching it.
     pub(crate) reload_off: Option<String>,
+    pub(crate) hud_hold_off: Option<String>,
     /// No game runs and one is about to: the level's game is being prepared,
     /// or its restart is due. `game.stop` calls that off.
     pub start_due: bool,
@@ -392,6 +393,7 @@ pub struct Play {
     /// When the own game in Forge's object pool is read next
     /// (`play::forge::pool_due`).
     next_forge_pool: Instant,
+    sandbox_hold: hud_hold::SandboxHold,
     /// Scenario datum from edit.map, for the placement paths in edit.batch.
     scenario_tag: Option<String>,
     pub session: Option<SessionKind>,
@@ -607,6 +609,7 @@ impl Play {
             next_live_status: Instant::now(),
             terrain: terrain::Sent::default(),
             next_forge_pool: Instant::now(),
+            sandbox_hold: Default::default(),
             scenario_tag: None,
 
             session: None,
@@ -922,6 +925,7 @@ impl Play {
             can_stop: self.child.is_some() || self.own_game() || self.builds_for_play(),
             stop_ends: Self::stop_ends(app),
             reload_off: paired.then(|| self.play_copy_refusal(app)).flatten(),
+            hud_hold_off: self.hud_hold_off(),
             start_due: self.rest_due.is_some() || self.rest_copy.is_some() || self.builds_package()
                 || app.pairing.requests.contains(&Request::StartAtRest),
             own: self.own_view(),
@@ -1059,6 +1063,7 @@ impl Play {
 
     fn start(&mut self, app: &mut App, endpoint: Endpoint, options: Options) {
         self.close_presence();
+        app.sandbox_design.hold_in_game = false;
         self.roster.clear();
         self.presence = Default::default();
         self.feedback.clear_moves();
@@ -2354,6 +2359,7 @@ impl Play {
         self.poll_package(app);
         self.drive_play_due(app, now);
         self.take_requests(app, now);
+        self.drive_sandbox_hold(app);
         self.observe_possession(app);
         self.poll_rest_copy(app);
         self.drive_package(app);
@@ -2731,6 +2737,7 @@ impl Play {
     fn disconnect(&mut self, app: &mut App) {
         app.pairing.resolver.end();
         self.close_presence();
+        app.sandbox_design.hold_in_game = false;
         self.roster.clear();
         self.presence = Default::default();
         self.feedback.clear_moves();
@@ -2994,6 +3001,8 @@ impl Play {
                     app.error("game link closed before the player move was acknowledged");
                 }
                 self.presence.transport_lost();
+                self.sandbox_hold.lost();
+                app.sandbox_design.hold_in_game = false;
                 self.feedback.clear_moves();
                 self.retry = self.link.take().map(|l| l.endpoint.clone()).or(self.retry.take());
                 self.controller = false;
@@ -3244,6 +3253,7 @@ impl Play {
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
             (Purpose::ForgeTool, result) => self.forge_tool_answer(app, method, result),
             (Purpose::ForgeCapacity, result) => self.forge_capacity_answer(app, result),
+            (Purpose::SandboxHudHold(released), result) => self.sandbox_hold_answer(app, released, result),
             (Purpose::Film(what), result) => self.film_answer(app, what, result),
             (Purpose::Other, _) if method == agent_proto::editor::method::MARKS => {}
             (Purpose::Other, Ok(v)) if method == agent_proto::method::MAPS_RESCAN => {

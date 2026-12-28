@@ -35,6 +35,7 @@ pub(crate) enum Mode {
 pub(crate) struct Desk {
     pub(crate) playback: playback::Playback,
     pub(crate) follow_player: bool,
+    pub(crate) hold_in_game: bool,
     pub(crate) mode: Mode,
     pub(crate) game: usize,
     pub(crate) pick: Option<WidgetKey>,
@@ -75,6 +76,10 @@ pub(crate) struct Sandbox;
 
 pub(crate) fn editing(app: &App) -> bool {
     app.sandbox_design.mode != Mode::Off && app.front_doc() == Some(Doc::Hud)
+}
+
+pub(crate) fn hold_off(app: &App) -> Option<&str> {
+    app.pairing.link.as_ref().map_or(Some("No game is paired"), |link| link.hud_hold_off.as_deref())
 }
 
 pub(crate) fn history(app: &App) -> (bool, bool) {
@@ -119,6 +124,7 @@ pub(crate) fn enter(app: &mut App, mode: Mode) {
     }
     if mode != Mode::Design {
         app.sandbox_design.follow_player = false;
+        app.sandbox_design.hold_in_game = false;
     }
     app.sandbox_design.mode = mode;
     let (name, left, right) = match mode {
@@ -133,6 +139,7 @@ pub(crate) fn enter(app: &mut App, mode: Mode) {
 }
 pub(crate) fn exit(app: &mut App) {
     app.sandbox_design.playback = Default::default();
+    app.sandbox_design.hold_in_game = false;
     app.sandbox_design.follow_player = false;
     app.sandbox_design.mode = Mode::Off;
     app.sandbox_design.before = false;

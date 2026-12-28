@@ -99,6 +99,8 @@ pub enum Purpose {
     ForgeTool,
     /// The own game in Forge's `forge.capacity`: its object pool (`play::forge`).
     ForgeCapacity,
+    /// The Sandbox State pane applied or released the preview inputs.
+    SandboxHudHold(bool),
     /// One `vr.grip.set` or `vr.grip.reset` of the grip inspector (`play::grip`).
     Grip(u64),
     Possession(u64),

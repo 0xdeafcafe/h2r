@@ -795,7 +795,7 @@ fn preview_state(cx: &mut Cx<'_, '_>, game: usize) {
     let mut use_game = false;
     Area::here(ui, cx.room).scroll(ui, "##state", |column| column.put(|width| {
         if !weapons && !comparing {
-            bar::action_group(ui, |row| {
+            bar::action_group_spaced(ui, space::TAB, |row| {
                 use_game = row.show(Button::new("sandbox-state-take", "From the game", "Copy the player's shield and health once")
                     .off(player_off));
                 let following = cx.app.sandbox_design.follow_player;
@@ -805,6 +805,17 @@ fn preview_state(cx: &mut Cx<'_, '_>, game: usize) {
                 row.item(width, |ui| {
                     button::check(ui, "sandbox-state-follow", &tip, &mut cx.app.sandbox_design.follow_player, false, off);
                 });
+                let held = cx.app.sandbox_design.hold_in_game;
+                let (name, does) = if held {
+                    ("Release", "Show the game's own HUD values again")
+                } else {
+                    ("Hold in game", "Show the preview values in the game's HUD")
+                };
+                if row.show(Button::new("sandbox-state-hold", name, does)
+                    .key(Bound::Focused("Return")).off(super::hold_off(cx.app)))
+                {
+                    cx.app.sandbox_design.hold_in_game = !held;
+                }
             });
         }
         let weapon = || {

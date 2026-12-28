@@ -108,6 +108,7 @@ open level's source has no squads to recast.
 | Pieces | Select a widget in the list or picture. Drag or use arrows to move it. Shift moves ten pixels. Properties edits the selected widget. |
 | State and Behaviour | Hit and Recharge play on all three HUDs. Pause or drag the playhead to inspect a piece's visibility and values. Stop restores the manual inputs. |
 | Follow | In Design, read shield and health as they change in the paired game. Turn Follow off or leave Design to return to the hand-set values. Rounds and grenades stay editable. |
+| Hold in game | Show the State preview values in the paired game's HUD. Release or leave Design to restore the game's values. The player's state stays unchanged. |
 | View | Choose the window size, one, two or four players, language, word treatment and panel. On a wide screen, Edges follows the window sides and Centred keeps the HUD in a central 4:3 frame. |
 | Now, Before | Show the draft or the HUD and weapon art from the opened level. Hold B over the preview to see Before temporarily. |
 | Weapons | Pick a weapon in the left tab. In Now, drag inside the inset to move the picture or pull a corner to size it. |

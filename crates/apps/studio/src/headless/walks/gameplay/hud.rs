@@ -247,6 +247,7 @@ fn hud(name: &'static str, game: usize) -> Result<()> {
             w.app.pairing.shown = None;
             tested
         });
+        w.step("hold-in-game", |w| hold_in_game(w, game));
         drop(w);
 
         let mut w = run.open()?;
@@ -272,6 +273,39 @@ fn hud(name: &'static str, game: usize) -> Result<()> {
         });
         Ok(())
     })
+}
+
+fn hold_in_game(w: &mut Walk<'_>, index: usize) -> Result<()> {
+    use agent_proto::{Endpoint, method::HUD_INPUTS_SET, sim::SessionKind};
+    use std::{sync::{Arc, Mutex}, time::Duration};
+
+    let game = crate::play::testing::fake::Game::start(&format!("hud-hold-{index}"), LEVEL, SessionKind::Local);
+    let inputs = Arc::new(Mutex::new(Vec::new()));
+    let recorded = inputs.clone();
+    game.agent.add_method(HUD_INPUTS_SET, agent::Access::Act, move |p| {
+        recorded.lock().unwrap().push(p.clone());
+        Ok(json!({"held": p["inputs"]}))
+    });
+    let limit = Duration::from_secs(8);
+    w.h.studio.play.play.pair(&mut w.app, Endpoint::Unix(game.path.clone()));
+    let tested = (|| {
+        w.until_for(limit, "the paired game's HUD control", |w| crate::ui::sandbox::hold_off(&w.app).is_none())?;
+        let manual = w.app.hud.state.clone();
+        w.click("###sandbox-state-hold")?;
+        w.until_for(limit, "preview values sent to the game", |_| inputs.lock().unwrap().len() == 1)?;
+        let first = inputs.lock().unwrap()[0]["inputs"].clone();
+        ensure!(first["16"] == json!(manual.input(16).0), "Hold sent a different shield value");
+        ensure!(first["17"] == json!(manual.input(17).0), "Hold sent a different health value");
+        ensure!(w.app.hud.state == manual, "Hold changed the editor's manual state");
+        w.click("###sandbox-state-hold")?;
+        w.until_for(limit, "preview values released", |_| inputs.lock().unwrap().len() == 2)?;
+        ensure!(inputs.lock().unwrap()[1]["inputs"].as_object().is_some_and(|v| {
+            v.values().all(serde_json::Value::is_null)
+        }), "Release did not clear the held inputs");
+        Ok(())
+    })();
+    w.h.studio.play.play.unpair(&mut w.app);
+    tested
 }
 
 #[test]

@@ -118,7 +118,9 @@ check the piece's drawn position and its draft offset.
 
 Each walk also clicks Follow and feeds a test player sample to the paired
 readout. It checks that shield and health follow the sample and that
-the hand-set values return when Follow is turned off.
+the hand-set values return when Follow is turned off. With a test game socket,
+it also clicks Hold in game and Release and checks the renderer inputs
+sent on the connection.
 
 Playlists uses the offline Live fixture for admin access. The walk opens
 and saves through the editor, then reopens the file from the command pane's
