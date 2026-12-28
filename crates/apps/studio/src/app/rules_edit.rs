@@ -767,7 +767,7 @@ impl RulesEditor {
         self.conflict = None;
         // The game goes on with what it has: another script goes in when it
         // is asked to.
-        self.live = live::Live { as_typed: self.live.as_typed, ..live::Live::default() };
+        self.live = self.live.afresh();
         self.jumps.clear();
         if self.watch.as_ref().is_some_and(|w| self.path.as_ref() != Some(&w.path)) {
             self.watch = None;

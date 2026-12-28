@@ -65,5 +65,5 @@ pub(crate) struct Live {
     pub note: &'static str,
     /// Technical details for a tooltip only.
     pub detail: Option<String>,
-    pub(super) sampler: Sampler,
+    pub(crate) sampler: Sampler,
 }

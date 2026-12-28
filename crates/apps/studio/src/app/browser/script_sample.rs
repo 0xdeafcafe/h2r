@@ -2,7 +2,7 @@
 use super::{App, script_live::Live};
 
 #[derive(Default)]
-pub(super) struct Sampler;
+pub(crate) struct Sampler;
 
 impl Live {
     pub(crate) fn update(&mut self, _app: &mut App) {

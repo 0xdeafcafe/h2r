@@ -178,7 +178,7 @@ fn read(client: &mut Client, map: &str, since: &mut u64) -> Answer {
 }
 
 #[derive(Default)]
-pub(super) struct Sampler {
+pub(crate) struct Sampler {
     source: Option<Source>,
     waiting: Option<Receiver<Answer>>,
     worker: Option<Sender<Sender<Answer>>>,

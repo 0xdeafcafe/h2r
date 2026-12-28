@@ -90,6 +90,11 @@ fn in_place(old: &str, new: &str) -> bool {
 }
 
 impl Live {
+    /// Nothing sent yet, and the person's choice of when it goes in kept.
+    pub fn afresh(&self) -> Self {
+        Self { as_typed: self.as_typed, ..Self::default() }
+    }
+
     /// `text` was sent.
     pub fn sent(&mut self, text: &str) {
         self.sending = Some(text.to_owned());
