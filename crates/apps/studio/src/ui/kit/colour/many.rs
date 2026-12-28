@@ -95,6 +95,13 @@ pub(crate) enum Told {
     Scope(usize),
     /// Show where in the level this one is.
     Flash(String),
+    /// The pointer is on this picture's card, or on none any more: every
+    /// face that wears it is lit.
+    Over(Option<String>),
+    /// Look at where the level wears this picture.
+    Look(String),
+    /// Open this picture to paint it.
+    Paint(String),
 }
 
 /// Whose colours the sheet can have: the words, what they mean, and why
@@ -147,6 +154,9 @@ struct Open {
     copies: Option<String>,
     /// The ready-made gradients under the pointer.
     trying: Option<usize>,
+    /// The card under the pointer and since when, and the one that was told.
+    over: Option<(usize, f64)>,
+    lit: Option<usize>,
     /// Greys, and what tells the teams apart, stay as they are.
     leave: [bool; 2],
     typed: String,
@@ -190,6 +200,8 @@ pub(crate) fn open(title: &str, items: Vec<Item>) {
         textures: false,
         copies: None,
         trying: None,
+        over: None,
+        lit: None,
         leave,
         typed: String::new(),
         close_to: ([0.5; 3], 100.0),
@@ -457,6 +469,9 @@ impl Open {
         if press(Key::X) {
             SHOWS.set(SHOWS.get().next());
         }
+        if self.textures {
+            self.texture_keys(ui);
+        }
         // While a part has the ring these are its own.
         if !steer::steering() {
             if press(Key::Space) && let Some(n) = self.picked.filter(|n| self.items[*n].off.is_none()) {
@@ -473,6 +488,60 @@ impl Open {
             self.put_back();
         }
         None
+    }
+}
+
+impl Open {
+    /// The keys of Textures that no other sheet has.
+    fn texture_keys(&mut self, ui: &Ui) {
+        if ui.io().key_alt() {
+            return;
+        }
+        let press = |key| ui.is_key_pressed_with_repeat(key, false);
+        for (key, stuff) in [(Key::Key1, Stuff::Ground), (Key::Key2, Stuff::Rock), (Key::Key3, Stuff::Leaves), (Key::Key4, Stuff::Bark)] {
+            if press(key) {
+                sheet::only(stuff);
+            }
+        }
+        if press(Key::Equal) || press(Key::KeypadAdd) {
+            self.add_stop();
+        }
+        if press(Key::F) && let Some(n) = self.picked {
+            tell(Told::Look(self.items[n].key.clone()));
+        }
+        // While a part has the ring the arrows are its own.
+        if steer::steering() {
+            return;
+        }
+        let by = i32::from(ui.is_key_pressed(Key::RightArrow)) - i32::from(ui.is_key_pressed(Key::LeftArrow));
+        if by != 0 && let Some(n) = self.beside(by) {
+            self.picked = Some(n);
+            tell(Told::Flash(self.items[n].key.clone()));
+        }
+    }
+
+    /// The card `by` further on the sheet than the one that is picked, the
+    /// first with none.
+    fn beside(&self, by: i32) -> Option<usize> {
+        let cards = self.in_order();
+        let at = self.picked.and_then(|n| cards.iter().position(|c| *c == n));
+        let to = at.map_or(0, |at| at.saturating_add_signed(by as isize).min(cards.len().saturating_sub(1)));
+        cards.get(to).copied()
+    }
+
+    /// Which card the pointer is on, once a frame: one it rests on is lit
+    /// in the level.
+    fn light(&mut self, now: f64, on: Option<usize>) {
+        const RESTS: f64 = 0.2;
+        self.over = on.map(|n| self.over.filter(|(was, _)| *was == n).unwrap_or((n, now)));
+        let lit = self.over.filter(|(_, since)| now - since >= RESTS).map(|(n, _)| n);
+        if self.over.is_some() && lit.is_none() {
+            crate::perf::keep_drawing("a card the pointer rests on");
+        }
+        if lit != self.lit {
+            self.lit = lit;
+            tell(Told::Over(lit.map(|n| self.items[n].key.clone())));
+        }
     }
 }
 
@@ -630,6 +699,28 @@ mod tests {
         assert_eq!(o.on, [false, true, true, false]);
         o.on[2] = false;
         assert_eq!(o.last, (o.worn(), o.on.clone(), o.own.clone(), o.leave));
+    }
+
+    #[test]
+    fn the_arrows_go_from_card_to_card_and_a_card_rested_on_is_lit() {
+        open("", vec![item("sky")]);
+        for_textures();
+        let of = |key: &str, group: &str| Item { group: group.into(), ..picture(key) };
+        add(vec![of("a", "Ground"), of("b", "Rock"), of("c", "Ground")]);
+        let mut o = OPEN.with(|o| o.borrow_mut().take()).unwrap();
+        let mut seen = Vec::new();
+        for by in [1, 1, 1, 1, -1] {
+            o.picked = o.beside(by);
+            seen.push(o.items[o.picked.unwrap()].name.clone());
+        }
+        assert_eq!(seen, ["a", "c", "b", "b", "c"], "as the groups lie");
+        told();
+        o.light(1.0, Some(1));
+        assert!(told().is_empty(), "it only passed");
+        o.light(1.5, Some(1));
+        o.light(1.6, Some(1));
+        o.light(1.7, None);
+        assert_eq!(told(), [Told::Over(Some("a".into())), Told::Over(None)]);
     }
 
     #[test]

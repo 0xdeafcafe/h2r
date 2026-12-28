@@ -237,9 +237,10 @@ impl Together {
         let card = if same {
             whole
         } else {
-            self.faces.show(cx, &format!("{}-card", tag.0), &[before, now], |[before, now]| cornered(&worn.small, before, now, worn.size))
+            self.faces.show(cx, &format!("{}-card", tag.0), &[before.clone(), now], |[before, now]| cornered(&worn.small, before, now, worn.size))
         };
-        Face { card, now: whole, elsewhere }
+        let was = if same { whole } else { self.faces.show(cx, &format!("{}-was", tag.0), &[before.clone(), before.clone()], |[_, how]| recoloured(&worn.small, how)) };
+        Face { card, now: whole, was, elsewhere }
     }
 
     /// The level as it was over the World's picture, whose room is `size`

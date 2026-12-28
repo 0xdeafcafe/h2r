@@ -121,6 +121,8 @@ pub(crate) struct Pictures {
     /// The draft waits, and the World wears what is kept.
     hidden: bool,
     flash: Option<Flash>,
+    /// The picture whose card the pointer rests on: lit as long as it does.
+    over: Option<u32>,
     /// What the World is to wear, and what the painter was last asked for,
     /// which has a flash over it.
     worn: Recipes,
@@ -152,6 +154,11 @@ impl Pictures {
     /// The recipe the World wears of each picture that has one.
     pub(crate) fn worn(&self) -> &Recipes {
         &self.worn
+    }
+
+    /// Lights every face that wears `tag`, or none any more.
+    pub(super) fn over(&mut self, tag: Option<TagId>) {
+        self.over = tag.map(|tag| tag.0);
     }
 
     /// Shows what is kept in the draft's place, or the draft again.
@@ -355,6 +362,9 @@ impl App {
             now.insert(flash.tag, loud());
             crate::perf::keep_drawing("a picture shown where it is");
         }
+        if let Some(over) = p.over.filter(|_| !p.hidden) {
+            now.insert(over, loud());
+        }
         if now == p.asked {
             return;
         }
@@ -402,6 +412,20 @@ impl App {
     /// Shows where in the level picture `tag` is, for a moment.
     pub(super) fn pictures_flash(&mut self, tag: TagId) {
         self.colours.pictures.flash = Some(Flash { tag: tag.0, since: Instant::now() });
+    }
+
+    /// Brings the camera to the largest face of the level itself that wears
+    /// picture `tag`, and lights it for a moment.
+    pub(super) fn pictures_look(&mut self, tag: TagId) -> Result<(), String> {
+        let all = self.colours.pictures.all();
+        let worn = all.iter().find(|w| w.tag == tag).ok_or("The level does not wear this picture")?;
+        let (centre, radius) = worn.at.ok_or_else(|| format!("{} is only on things that stand in the level", worn.name()))?;
+        let to = crate::camera::frame_sphere(self.session.camera(), centre, radius);
+        let camera = self.session.camera_mut();
+        *camera = to;
+        camera.exact = None;
+        self.pictures_flash(tag);
+        Ok(())
     }
 
     /// Keeps the draft in the package, as one step of Undo. Answers what to

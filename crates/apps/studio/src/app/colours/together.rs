@@ -15,7 +15,9 @@ use super::found::{self, Found, Place};
 use super::pictures::{Kind, Stage, Worn};
 use super::{RUNS, Whose, sheet};
 use super::sheet::of_a_team;
+use crate::app::Doc;
 use crate::app::edit_target::TagsOf;
+use crate::app::shell::Dest;
 use crate::app::tag_doc::ManyWrites;
 use crate::app::{App, TagAction, tag_api};
 use crate::ui::kit::colour::Colour;
@@ -249,6 +251,27 @@ impl App {
             return;
         }
         for told in told {
+            // What is only looked at changes nothing.
+            match &told {
+                Told::Over(key) => {
+                    self.colours.pictures.over(key.as_deref().and_then(picture_of));
+                    continue;
+                }
+                Told::Look(key) => {
+                    let looked = picture_of(key).ok_or_else(|| "Pick a picture to look at".to_owned()).and_then(|tag| self.pictures_look(tag));
+                    if let Err(why) = looked {
+                        self.info(why);
+                    }
+                    continue;
+                }
+                Told::Paint(key) => {
+                    if let Some(Err(why)) = picture_of(key).map(|tag| self.go(Dest::Doc(Doc::Tag(tag)))) {
+                        self.error(why);
+                    }
+                    continue;
+                }
+                _ => {}
+            }
             // Nothing is told to a level that is showing what it was.
             self.colours_compare_leave();
             self.colours.compare.told();
@@ -271,6 +294,7 @@ impl App {
                     }
                     Ok(())
                 }
+                Told::Over(_) | Told::Look(_) | Told::Paint(_) => Ok(()),
             };
             if let Err(why) = done {
                 self.error(why);
@@ -287,6 +311,7 @@ impl App {
     fn colours_end(&mut self) {
         self.colours.many = None;
         self.colours.compare = Default::default();
+        self.colours.pictures.over(None);
         self.pictures_draft([]);
     }
 

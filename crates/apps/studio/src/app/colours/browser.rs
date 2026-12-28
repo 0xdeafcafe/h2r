@@ -146,7 +146,7 @@ pub(crate) fn serve(app: &mut App) {
                 return;
             }
             Told::Back => return,
-            Told::Scope(_) | Told::Flash(_) => {}
+            Told::Scope(_) | Told::Flash(_) | Told::Over(_) | Told::Look(_) | Told::Paint(_) => {}
         }
     }
     if many::is_open() {

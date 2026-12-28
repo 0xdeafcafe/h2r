@@ -35,13 +35,14 @@ const PAIR: [f32; 2] = [20.0, 28.0];
 const PAIR_H: f32 = 18.0;
 const TEXTURE_SEARCH_W: f32 = 160.0;
 const CATEGORY_MENU_W: f32 = 104.0;
-const CATEGORIES: [(Option<Stuff>, &str, &str); 6] = [
+const CATEGORIES: [(Option<Stuff>, &str, &str); 7] = [
     (None, "All", "Shows all texture categories"),
-    (Some(Stuff::Ground), "Ground", "Shows ground textures"),
-    (Some(Stuff::Rock), "Rock", "Shows rock textures"),
-    (Some(Stuff::Leaves), "Leaves", "Shows leaves and grass textures"),
-    (Some(Stuff::Bark), "Bark", "Shows bark and wood textures"),
+    (Some(Stuff::Ground), "Ground", "Shows ground textures. The 1 key does it too"),
+    (Some(Stuff::Rock), "Rock", "Shows rock textures. The 2 key does it too"),
+    (Some(Stuff::Leaves), "Leaves", "Shows leaves and grass textures. The 3 key does it too"),
+    (Some(Stuff::Bark), "Bark", "Shows bark and wood textures. The 4 key does it too"),
     (Some(Stuff::Made), "Built", "Shows buildings and objects"),
+    (Some(Stuff::Detail), "Detail", "Shows the fine grain laid over other textures"),
 ];
 
 thread_local! {
@@ -56,6 +57,11 @@ pub(crate) fn sheet(ui: &Ui, room: [f32; 2], faces: &mut Faces<'_>) {
         o.sheet(ui, room, faces);
         None
     });
+}
+
+/// Shows the textures of `stuff` alone, or all again when it does already.
+pub(super) fn only(stuff: Stuff) {
+    CATEGORY.set((CATEGORY.get() != Some(stuff)).then_some(stuff));
 }
 
 /// How different two colours look, in hundredths: the eye takes green for
@@ -121,8 +127,11 @@ impl Open {
         let search_w = TEXTURE_SEARCH_W.min(w * 0.6).max(1.0);
         bar::pane_bar(ui, "colour-many-texture-tools", w, search_w, |end, room| match end {
             bar::End::Left => {
-                let words = CATEGORIES.map(|(_, name, does)| (name, does));
-                let names = CATEGORIES.map(|(_, name, _)| name);
+                let all = format!("All {}", self.items.iter().filter(|i| i.picture).count());
+                let mut names = CATEGORIES.map(|(_, name, _)| name);
+                names[0] = &all;
+                let mut words = CATEGORIES.map(|(_, name, does)| (name, does));
+                words[0].0 = &all;
                 let tips = CATEGORIES.map(|(_, _, does)| does);
                 let active = CATEGORIES.iter().position(|(stuff, ..)| *stuff == CATEGORY.get()).unwrap_or(0);
                 let [x, y] = ui.cursor_screen_pos();
@@ -178,6 +187,19 @@ impl Open {
         if found.is_empty() && self.waits.is_none() {
             said(ui, if self.textures { "No matching textures" } else if self.items.is_empty() { "Nothing here has a colour" } else { "No colour here is like that" });
         }
+        let groups = self.grouped(found);
+        if self.textures {
+            self.texture_groups(ui, &groups, faces);
+        } else {
+            self.colour_groups(ui, &groups, faces);
+        }
+        if let Some(words) = &self.waits {
+            said(ui, words);
+        }
+    }
+
+    /// `found` by their groups, as the sheet has them.
+    fn grouped(&self, found: Vec<usize>) -> Vec<(String, Vec<usize>)> {
         let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
         for n in found {
             let name = &self.items[n].group;
@@ -187,14 +209,13 @@ impl Open {
                 groups.push((name.clone(), vec![n]));
             }
         }
-        if self.textures {
-            self.texture_groups(ui, &groups, faces);
-        } else {
-            self.colour_groups(ui, &groups, faces);
-        }
-        if let Some(words) = &self.waits {
-            said(ui, words);
-        }
+        groups
+    }
+
+    /// The cards that show, one after the other as they lie.
+    pub(super) fn in_order(&self) -> Vec<usize> {
+        let groups = self.grouped(self.found());
+        groups.into_iter().filter(|(name, _)| !self.folded.contains(name)).flat_map(|(_, here)| here).collect()
     }
 
     fn colour_groups(&mut self, ui: &Ui, groups: &[(String, Vec<usize>)], faces: &mut Faces<'_>) {
@@ -237,6 +258,7 @@ impl Open {
     fn texture_groups(&mut self, ui: &Ui, groups: &[(String, Vec<usize>)], faces: &mut Faces<'_>) {
         let [x, y] = ui.cursor_screen_pos();
         let mut grid = PictureGrid::new(ui.content_region_avail()[0]);
+        let mut rests = None;
         for (name, here) in groups {
             let open = !self.folded.contains(name);
             let ([left, top], width) = grid.place(here.len(), open);
@@ -249,11 +271,14 @@ impl Open {
                     let tile = [at[0] + dx, at[1] + size::BAND + ROW_GAP + dy];
                     let end = [tile[0] + grid.cell, tile[1] + PictureGrid::row_height()];
                     if ui.is_rect_visible_min_max(tile, end) {
-                        self.texture_card(ui, n, tile, grid.cell, faces);
+                        if self.texture_card(ui, n, tile, grid.cell, faces) {
+                            rests = Some(n);
+                        }
                     }
                 }
             }
         }
+        self.light(ui.time(), rests);
         if !groups.is_empty() {
             end_at(ui, [x, y + grid.bottom()]);
         }

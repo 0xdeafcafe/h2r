@@ -247,7 +247,7 @@ impl Ready {
             Stuff::Rock => self.rock,
             Stuff::Leaves => self.leaves,
             Stuff::Bark => self.bark,
-            Stuff::Other | Stuff::Ground | Stuff::Made | Stuff::Detail =>| Stuff::Ground | Stuff::Made => &[],
+            Stuff::Other | Stuff::Ground | Stuff::Made | Stuff::Detail => &[],
         };
         if own.is_empty() { self.all } else { own }
     }

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use dear_imgui_rs::{TextureId, Ui};
+use dear_imgui_rs::{MouseButton, TextureId, Ui};
 
 use super::{Faces, Open, Own, Told, tell};
 use crate::theme;
@@ -40,8 +40,9 @@ const NAMED: usize = 12;
 pub(crate) struct Face {
     /// As it is to be, but for the corner ([`in_corner`]).
     pub card: Option<TextureId>,
-    /// All of it as it is to be.
+    /// All of it as it is to be, and as it was when that is another.
     pub now: Option<TextureId>,
+    pub was: Option<TextureId>,
     /// The other levels that have the picture.
     pub elsewhere: Arc<Vec<String>>,
 }
@@ -63,6 +64,11 @@ fn shown([w, h]: [u32; 2], aspect: f32) -> [f32; 4] {
 /// `size`, is in the corner of its card that stays as it was.
 pub(crate) fn in_corner(at: [f32; 2], size: [u32; 2]) -> bool {
     corner_value(at, shown(size, SHEET_ASPECT)) < 1.0
+}
+
+/// Whether `at`, 0 to 1 over a card's picture, is in that corner.
+fn in_corner_of([u, v]: [f32; 2]) -> bool {
+    u >= 0.0 && v >= 0.0 && corner_value([u, v], [0.0, 0.0, 1.0, 1.0]) < 1.0
 }
 
 fn corner_value([u, v]: [f32; 2], [left, top, right, bottom]: [f32; 4]) -> f32 {
@@ -164,11 +170,12 @@ impl Open {
         end_at(ui, [x, y + APART + here.len().div_ceil(across) as f32 * tall]);
     }
 
-    pub(super) fn texture_card(&mut self, ui: &Ui, n: usize, at: [f32; 2], width: f32, faces: &mut Faces<'_>) {
-        self.card(ui, n, at, [width, SHEET_PICTURE], faces);
+    /// Whether the pointer is on it.
+    pub(super) fn texture_card(&mut self, ui: &Ui, n: usize, at: [f32; 2], width: f32, faces: &mut Faces<'_>) -> bool {
+        self.card(ui, n, at, [width, SHEET_PICTURE], faces)
     }
 
-    fn card(&mut self, ui: &Ui, n: usize, [x, y]: [f32; 2], [w, h]: [f32; 2], faces: &mut Faces<'_>) {
+    fn card(&mut self, ui: &Ui, n: usize, [x, y]: [f32; 2], [w, h]: [f32; 2], faces: &mut Faces<'_>) -> bool {
         let item = self.items[n].clone();
         let face = faces(&item.key);
         let now = self.to_be(n, &self.last.0);
@@ -227,8 +234,16 @@ impl Open {
         }
 
         ui.set_cursor_screen_pos([x, y]);
-        let does = item.off.as_deref().unwrap_or("Press to see where it is in the level. The corner is as it was");
-        let tip = Tip::new(&item.name, does).note(&item.note).picture(face.now);
+        let does = if self.textures {
+            "Press to see where it is in the level, twice to paint it. The corner is as it was"
+        } else {
+            "Press to see where it is in the level. The corner is as it was"
+        };
+        let does = item.off.as_deref().unwrap_or(does);
+        // On its corner the tip has it as it was.
+        let [px, py] = ui.io().mouse_pos();
+        let corner = in_corner_of([(px - x) / w, (py - y) / h]);
+        let tip = Tip::new(&item.name, does).note(&item.note).picture(if corner { face.was.or(face.now) } else { face.now });
         let on = tight(ui, || touch(ui, &format!("##colour-many-card-{n}"), [w, foot - y], &tip));
         let ink = match (picked, item.off.is_some()) {
             (true, _) => t::ON_SELECTED,
@@ -243,8 +258,12 @@ impl Open {
             self.picked = Some(n);
             tell(Told::Flash(item.key.clone()));
         }
+        if self.textures && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+            tell(Told::Paint(item.key.clone()));
+        }
         swatches::carry(ui, &on, now);
         self.menu(ui, n, &item, now, &[&on]);
+        on.hovered
     }
 
     /// The gold mark of one that does not go with the others, at the cursor.
