@@ -16,6 +16,7 @@ mod put;
 mod side;
 mod tracks;
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use dear_imgui_rs::{Key, MouseButton, StyleVar, Ui};
@@ -32,7 +33,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::two_up::Names;
-use crate::ui::kit::{bar, tabs};
+use crate::ui::kit::{bar, form, tabs};
 use crate::ui::pose::{self, Who, short_name};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -50,11 +51,11 @@ const JOINS: &str = "joins";
 /// How tall the panes at the foot start.
 const WHO_H: f32 = 232.0;
 const RECORDING_H: f32 = 176.0;
-const JOINS_H: f32 = 156.0;
+const JOINS_H: f32 = 210.0;
 /// How wide the choices in the bar are.
 const SHOW_W: f32 = 132.0;
 const HOLDING_W: f32 = 148.0;
-const TIMELINE_H: f32 = 260.0;
+const TIMELINE_H: f32 = 304.0;
 
 const VIEWS: Names<'static> = Names([
     ("Side by side", "You and the character next to each other. Drag the line between them"),
@@ -147,6 +148,21 @@ fn pressed(ui: &Ui, key: Key) -> bool {
     ui.is_key_pressed_with_repeat(key, false)
 }
 
+/// The section heads of a pane that a press opened or folded. All are open
+/// at first.
+#[derive(Default)]
+struct Folds(BTreeMap<&'static str, bool>);
+
+impl Folds {
+    /// The head `id`, with `note` after its words. Whether what is under it
+    /// is drawn.
+    fn band(&mut self, ui: &Ui, id: &'static str, words: &str, note: &str) -> bool {
+        let open = self.0.entry(id).or_insert(true);
+        form::band(ui, id, words, note, open);
+        *open
+    }
+}
+
 #[derive(Default)]
 pub(in crate::ui) struct Mocap {
     who: Option<(usize, Rc<Who>)>,
@@ -160,7 +176,7 @@ pub(in crate::ui) struct Mocap {
 
 /// What he holds: nothing, or one of the weapons of this level.
 fn holding(ui: &Ui, app: &mut App) {
-    bar::word(ui, "Holding:");
+    bar::word(ui, "Holding");
     let read = app.mocap_weapons();
     let off = match &read {
         None => Some("The weapons of this level are being read".to_owned()),
@@ -287,7 +303,7 @@ impl Mocap {
         }
         if app.mocap.step == Step::CleanUp {
             bar::gap(ui);
-            bar::word(ui, "Show:");
+            bar::word(ui, "Show");
             let on = Show::ALL.iter().position(|s| *s == app.mocap.show).unwrap_or(0);
             let words = Show::ALL.map(|s| s.words().0);
             let tip = Tip::new("Show", Show::ALL[on].words().1);

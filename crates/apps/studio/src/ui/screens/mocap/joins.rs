@@ -13,7 +13,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::timeline::{Clip, Clock, Hit, Span, Timeline, Track, ink};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, feedback};
 use crate::ui::shell::Cx;
 
@@ -22,6 +22,7 @@ const SIDE_W: f32 = 132.0;
 /// Yours: the number of its bar.
 const YOURS: u32 = 1;
 const BEFORE: u32 = 2;
+const BLEND: &str = "Drag a white line to blend for longer";
 
 pub(super) struct Joins {
     span: Span,
@@ -30,7 +31,7 @@ pub(super) struct Joins {
 
 impl Default for Joins {
     fn default() -> Self {
-        Self { span: Span::editor_ruler(size::LEFT.0), held: false }
+        Self { span: Span::editor_ruler(size::LEFT.0).tall_rows(), held: false }
     }
 }
 
@@ -55,6 +56,12 @@ fn around(app: &mut App) -> Vec<(String, Option<String>)> {
     all
 }
 
+/// What a clip is asked for by, of its whole name: `combat:rifle:idle` is his
+/// `idle`.
+fn asked_for(name: &str) -> &str {
+    name.rsplit(':').next().unwrap_or(name)
+}
+
 /// The two ends of yours that go over, as shares of its seconds.
 fn fades(app: &App) -> [f32; 2] {
     let joined = app.mocap.joined();
@@ -73,9 +80,15 @@ impl Joins {
         let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         pane.top(size::TOOLBAR, |head| {
             bar::ground(ui, head.width(), head.height());
-            bar::tools(ui, "mocap-joins-more", head.width(), 0.0, |end, _| {
-                if end == bar::End::Left {
-                    self.bar(ui, app);
+            let wide = ui.calc_text_size(BLEND)[0].ceil() + space::EDGE + size::TOOL;
+            bar::tools(ui, "mocap-joins-more", head.width(), wide, |end, _| match end {
+                bar::End::Left => self.bar(ui, app),
+                bar::End::Right => {
+                    bar::word(ui, BLEND);
+                    bar::next(ui);
+                    if Tool::new("mocap-joins-fit", Icon::Fit, "Show all of it", "Puts what comes before, yours and what comes after in sight").show(ui) {
+                        self.span.fit();
+                    }
                 }
             });
         });
@@ -152,8 +165,6 @@ impl Joins {
                 self.held = true;
             }
         }
-        bar::gap(ui);
-        bar::word(ui, "Drag a white line to blend for longer");
     }
 
     fn lanes(&mut self, ui: &Ui, app: &App, joining: &Joining, room: [f32; 2]) -> Vec<Hit> {
@@ -168,8 +179,9 @@ impl Joins {
         let tracks = [
             Track {
                 id: 1,
-                icon: Some(Icon::Film),
+                icon: Some(Icon::Clip),
                 name: "Before",
+                note: asked_for(&before),
                 does: "What he does until yours starts",
                 wrong: wrongs[0].as_deref(),
                 clips: vec![Clip { id: BEFORE, from: 0.0, to: lead + into.min(mine), fades: Some([0.0, into.min(mine)]), name: &before, ..beside }],
@@ -186,8 +198,9 @@ impl Joins {
             },
             Track {
                 id: 3,
-                icon: Some(Icon::Film),
+                icon: Some(Icon::Clip),
                 name: "After",
+                note: asked_for(&after),
                 does: "What he does once yours is over",
                 wrong: wrongs[1].as_deref(),
                 clips: vec![Clip { id: 3, from: lead + mine - out.min(mine), to: lead + mine + tail, fades: Some([out.min(mine), 0.0]), name: &after, ..beside }],
@@ -210,5 +223,16 @@ impl Joins {
             off: None,
         };
         timeline.show(ui, room, &mut self.span)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_of_a_clips_name_is_what_it_is_asked_for_by() {
+        assert_eq!(asked_for("combat:rifle:idle"), "idle");
+        assert_eq!(asked_for("wave"), "wave");
     }
 }

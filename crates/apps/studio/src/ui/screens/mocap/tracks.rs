@@ -328,15 +328,16 @@ impl Tracks {
             name: part_words(g.part),
             does: "It was not seen here. The movement goes on from before it to after it",
             colour: t::GOLD,
+            warns: true,
             ..Clip::default()
         });
         let count = solved.guesses.len().to_string();
-        let note = if by_hand { "by hand" } else { "found" };
+        let note = if by_hand { "by hand" } else { "on the floor" };
         let does = "When it is on the floor. A double click where there is no bar puts it down there";
         let mut tracks = vec![
             Track { id: GUESSED, icon: Some(Icon::Warning), name: "Camera guessed", does: "What it did not see, and when", note: &count, clips: guesses.collect(), ..Track::default() },
-            Track { id: LEFT, icon: Some(Icon::Ground), name: "Left foot", does, note, clips: foot(Foot::Left), ..Track::default() },
-            Track { id: RIGHT, icon: Some(Icon::Ground), name: "Right foot", does, note, clips: foot(Foot::Right), ..Track::default() },
+            Track { id: LEFT, icon: Some(Icon::Lock), name: "Left foot", does, note, clips: foot(Foot::Left), ..Track::default() },
+            Track { id: RIGHT, icon: Some(Icon::Lock), name: "Right foot", does, note, clips: foot(Foot::Right), ..Track::default() },
         ];
         if let Some(clean) = clean
             && self.curves.as_ref().is_none_or(|(of, _)| of != clean)
@@ -361,8 +362,8 @@ impl Tracks {
                 Show::After => vec![curve.after.clone()],
                 Show::Before => vec![curve.before.clone()],
             };
-            let note = if *group == Group::Travel { far.as_str() } else { "" };
-            tracks.push(Track { id, icon: Some(Icon::Curve), name, does, note, under: of, folds: Some(tall), high: if tall { CURVE } else { 0.0 }, lines, inks, ..Track::default() });
+            let (icon, note) = if *group == Group::Travel { (Icon::Move, far.as_str()) } else { (Icon::Bone, "") };
+            tracks.push(Track { id, icon: Some(icon), name, does, note, under: of, folds: Some(tall), high: if tall { CURVE } else { 0.0 }, lines, inks, ..Track::default() });
         }
         let timeline = Timeline {
             id: "mocap-timeline",

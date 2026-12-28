@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::motion::{Rig, sample};
+use super::names::{class_words, mode_words};
 use super::with;
 use crate::app::App;
 use crate::app::anim::{AnimSummary, AnimationPlacement, DraftPlacement, SavedAnimation};
@@ -87,6 +88,8 @@ pub(crate) struct Written {
 pub struct Put {
     /// What is typed over the list of clips.
     pub find: String,
+    /// The list goes to the clip it replaces, or to yours.
+    pub(crate) seek: bool,
     /// The clip of his that yours takes the place of is looked at.
     pub his: bool,
     /// Seconds from the start of the clip before.
@@ -216,8 +219,8 @@ fn use_of(words: &str) -> Option<(Set, &str)> {
 
 /// A place in the graph in words: `combat, rifle, br`.
 pub(crate) fn set_words(set: &Set) -> String {
-    let parts = [&set.mode, &set.class, &set.kind];
-    let words: Vec<&str> = parts.into_iter().map(String::as_str).filter(|w| *w != "any").collect();
+    let parts = [(&set.mode, mode_words(&set.mode)), (&set.class, class_words(&set.class)), (&set.kind, class_words(&set.kind))];
+    let words: Vec<String> = parts.into_iter().filter(|(code, _)| *code != "any").map(|(_, words)| words).collect();
     if words.is_empty() { "anything".to_owned() } else { words.join(", ") }
 }
 
@@ -692,6 +695,7 @@ mod tests {
         assert_eq!(use_of("suspension"), None);
         assert_eq!(set_words(&Set::new("combat", "rifle", "any")), "combat, rifle");
         assert_eq!(set_words(&Set::new("any", "any", "any")), "anything");
+        assert_eq!(set_words(&Set::new("warthog_g", "any", "any")), "Warthog gunner");
     }
 
     #[test]

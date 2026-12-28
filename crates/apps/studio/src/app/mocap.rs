@@ -17,6 +17,7 @@
 pub(crate) mod kept;
 pub(crate) mod hold;
 mod motion;
+pub(crate) mod names;
 pub(crate) mod put;
 #[cfg(all(test, feature = "native"))]
 mod tests;
@@ -574,12 +575,15 @@ pub fn unseen(frame: &Frame) -> Option<&'static str> {
     }
 }
 
+/// What the list says of a take the camera lost nothing of.
+pub const WHOLE: &str = "Seen all through";
+
 /// What the list says of a take: how much of the person was seen.
 pub fn take_words(take: &Take) -> String {
     let all = take.frames.len().max(1);
     let missed = PARTS.iter().map(|(name, joints)| (*name, take.frames.iter().filter(|f| !seen(f, joints)).count()));
     match missed.max_by_key(|(_, n)| *n).filter(|(_, n)| *n > 0) {
-        None => "Seen all through".to_owned(),
+        None => WHOLE.to_owned(),
         Some((name, n)) => format!("{name} not seen for {}%", (n * 100).div_ceil(all)),
     }
 }

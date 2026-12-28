@@ -2,25 +2,22 @@
 //! camera sees of you, and what is cleaned of a take. Where the clip goes is in
 //! [`put`](super::put).
 
-use std::collections::BTreeMap;
-
 use dear_imgui_rs::{StyleVar, Ui};
 use mocap::{Clean, FPS, Foot, Hand, Joint};
 use mocap_desk::Rules;
 
 use super::super::model::parts::property;
-use super::super::parts::{Held, fact, inset, words_in};
+use super::super::parts::{Held, fact, fact_state, words_in};
+use super::put::tick_row;
 use super::tracks::{feet, in_hand};
-use super::{act, told};
+use super::{Folds, act, told};
 use crate::app::App;
 use crate::app::mocap::{Act, PARTS, seen};
-use crate::ui::kit::button::check;
-use crate::ui::kit::field::{Boxed, Combo, Number, Slider};
-use crate::ui::kit::form;
-use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock, Pad};
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::field::{Boxed, Combo, Number};
+use crate::ui::kit::layout::{Area, Dock, Len, across};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
 use crate::ui::pose::{Who, short_name};
 use crate::ui::shell::Cx;
@@ -34,15 +31,15 @@ const HANDS: [(&str, Hand); 3] = [("Open", Hand::Open), ("Relaxed", Hand::Relaxe
 
 #[derive(Default)]
 pub(super) struct Side {
-    /// The bands a press opened or folded.
-    open: BTreeMap<&'static str, bool>,
+    folds: Folds,
     /// The name while it is typed.
     typed: Held,
     pub(super) held: bool,
 }
 
-fn yes(on: bool) -> &'static str {
-    if on { "Yes" } else { "No" }
+/// Whether the camera sees a part of the person, as a state.
+fn sees(on: bool) -> (Level, &'static str) {
+    if on { (Level::Done, "Yes") } else { (Level::Warning, "Not in view") }
 }
 
 impl Side {
@@ -52,9 +49,7 @@ impl Side {
     }
 
     pub(super) fn band(&mut self, ui: &Ui, id: &'static str, words: &str) -> bool {
-        let open = self.open.entry(id).or_insert(true);
-        form::band(ui, id, words, "", open);
-        *open
+        self.folds.band(ui, id, words, "")
     }
 
     fn edit(&mut self, app: &mut App, name: &str, change: impl FnOnce(&mut Clean)) {
@@ -92,7 +87,8 @@ impl Side {
             return;
         };
         for (n, (name, joints)) in PARTS.iter().enumerate() {
-            fact(ui, &format!("mocap-sees-{n}"), name, "Whether every joint of it is in the picture", yes(seen(frame, joints)));
+            let (level, words) = sees(seen(frame, joints));
+            fact_state(ui, &format!("mocap-sees-{n}"), name, "Whether every joint of it is in the picture", level, words);
         }
         if seen(frame, &[Joint::Root]) {
             let far = format!("{:.1} m", frame.root[2].abs());
@@ -179,13 +175,13 @@ impl Side {
             let mut changed = false;
             property(ui, &format!("mocap-smooth-row-{n}"), tip, "", None, |w| {
                 let id = format!("mocap-smooth-{n}");
-                changed = Slider { id: &id, tip, width: w, ends: [0.0, 100.0], decimals: 0, unit: "%", usual, off: None }.show(ui, &mut value);
+                changed = Number::new(&id, tip, w).step(0.5, 0).unit("%").usual(usual).ends([0.0, 100.0]).show(ui, &mut value);
             });
             if changed {
                 self.edit(app, "Smooth", |c| *of(c) = (value / 100.0).clamp(0.0, 1.0));
             }
         }
-        self.tick(ui, app, "mocap-snap-kept", "Keep the snap in quick moves", "A punch or a flick is not smoothed away", clean.keep_snap, |c| &mut c.keep_snap);
+        self.tick(ui, app, "mocap-snap-kept", "Keep the snap", "in quick moves", "A punch or a flick is not smoothed away", clean.keep_snap, |c| &mut c.keep_snap);
     }
 
     /// The bar that is picked in the timeline.
@@ -205,16 +201,17 @@ impl Side {
         let long = app.mocap.taken().map_or(0.0, |t| t.length());
         let mut next = plant.clone();
         let ends = [("Lands", "When it is on the floor from", plant.from as f32, [0.0, plant.to as f32]), ("Lifts", "When it leaves the floor", plant.to as f32, [plant.from as f32, long])];
-        for (k, (name, does, mut at, room)) in ends.into_iter().enumerate() {
-            let tip = Tip::new(name, does);
-            property(ui, &format!("mocap-foot-row-{k}"), tip, "", None, |w| {
-                if Number::new(["mocap-lands", "mocap-lifts"][k], tip, w).step(0.01, 2).unit("s").ends(room).show(ui, &mut at) {
+        let tip = Tip::new("On the floor", "From when it lands to when it leaves the floor, in the take");
+        property(ui, "mocap-foot-row", tip, "", None, |w| {
+            across(ui, [w, size::FIELD], &[Len::REST; 2], space::ICON, |k, area| {
+                let (name, does, mut at, room) = ends[k];
+                if Number::new(["mocap-lands", "mocap-lifts"][k], Tip::new(name, does), area.width()).step(0.01, 2).unit("s").ends(room).show(ui, &mut at) {
                     if k == 0 { next.from = at.into() } else { next.to = at.into() }
                 }
             });
-        }
+        });
         let tip = Tip::new("Hold it still", "The foot does not slide while it is down");
-        inset(ui, Pad::sides(space::EDGE, space::ICON), |_| check(ui, "mocap-foot-still", &tip, &mut next.hold, !plant.hold, None));
+        tick_row(ui, "mocap-foot-still", tip, "no sliding", &mut next.hold, true, None);
         let off = (!next.hold).then_some("Only a foot that is held still is eased");
         let tip = Tip::new("Ease in and out", "How many frames it takes to come to rest, and to go on");
         let mut ease = plant.ease as f32;
@@ -251,7 +248,7 @@ impl Side {
                 self.edit(app, "Trim", |c| if n == 0 { c.trim_start = Some(at.into()) } else { c.trim_end = Some(at.into()) });
             }
         }
-        self.tick(ui, app, "mocap-loops", "Goes round", "Its end is joined to its start, for a clip that repeats", clean.looping, |c| &mut c.looping);
+        self.tick(ui, app, "mocap-loops", "Goes round", "", "Its end is joined to its start, for a clip that repeats", clean.looping, |c| &mut c.looping);
         let mut join = clean.join as f32;
         let off = (!clean.looping).then_some("Only a clip that goes round is joined");
         let tip = Tip::new("Join over", "How many frames at its end go over to its start");
@@ -262,7 +259,7 @@ impl Side {
         if changed {
             self.edit(app, "Join", |c| c.join = join.round().max(0.0) as u32);
         }
-        self.tick(ui, app, "mocap-spot", "Stays on the spot", "He does not go where you went. The game moves him", clean.stay_on_spot, |c| &mut c.stay_on_spot);
+        self.tick(ui, app, "mocap-spot", "Stays on the spot", "", "He does not go where you went. The game moves him", clean.stay_on_spot, |c| &mut c.stay_on_spot);
     }
 
     fn hands(&mut self, ui: &Ui, app: &mut App, clean: &Clean) {
@@ -276,7 +273,7 @@ impl Side {
             let tip = Tip::new(name, "The camera sees no fingers: this is how they are held all through");
             let mut picked = None;
             property(ui, &format!("mocap-hand-row-{n}"), tip, "", None, |w| {
-                picked = Combo::new(["mocap-hand-left", "mocap-hand-right"][n], tip, HANDS[on].0, w).icon(Icon::Hand).choose(ui, &HANDS.map(|(words, _)| words), on);
+                picked = Combo::new(["mocap-hand-left", "mocap-hand-right"][n], tip, HANDS[on].0, w).choose(ui, &HANDS.map(|(words, _)| words), on);
             });
             if let Some(to) = picked {
                 self.edit(app, name, |c| *of(c) = HANDS[to].1);
@@ -288,17 +285,17 @@ impl Side {
         if !self.band(ui, "mocap-limits", "Limits") {
             return;
         }
-        self.tick(ui, app, "mocap-bends", "Elbows and knees never bend back", "What the camera got wrong is put right", clean.limit_bends, |c| &mut c.limit_bends);
-        self.tick(ui, app, "mocap-arms-out", "Arms stay out of his body", "His chest may be wider than yours", clean.keep_arms_out, |c| &mut c.keep_arms_out);
+        self.tick(ui, app, "mocap-bends", "Elbows and knees", "never bend back", "What the camera got wrong is put right", clean.limit_bends, |c| &mut c.limit_bends);
+        self.tick(ui, app, "mocap-arms-out", "Arms", "stay out of his body", "His chest may be wider than yours", clean.keep_arms_out, |c| &mut c.keep_arms_out);
     }
 
-    /// A setting that is on or off.
+    /// A setting that is on or off, and what it says of its name after the
+    /// tick.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn tick(&mut self, ui: &Ui, app: &mut App, id: &str, name: &str, does: &str, now: bool, of: fn(&mut Clean) -> &mut bool) {
+    pub(super) fn tick(&mut self, ui: &Ui, app: &mut App, id: &str, name: &str, words: &str, does: &str, now: bool, of: fn(&mut Clean) -> &mut bool) {
         let mut on = now;
         let usual = *of(&mut Clean::default());
-        let hit = inset(ui, Pad::sides(space::EDGE, space::ICON), |_| check(ui, id, &Tip::new(name, does), &mut on, now != usual, None));
-        if hit {
+        if tick_row(ui, id, Tip::new(name, does), words, &mut on, usual, None) {
             self.edit(app, name, |c| *of(c) = on);
         }
     }
