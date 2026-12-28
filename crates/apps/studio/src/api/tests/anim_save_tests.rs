@@ -161,19 +161,24 @@ fn anim_save_replaces_a_source_clip_and_refusals_leave_the_package_alone() {
     );
     assert_eq!(std::fs::read(&source).unwrap(), before);
 
-    // The editor won't overwrite a source that has no matching item.
+    // The editor won't overwrite a file no item names that is not this clip.
+    let items = || ::workspace::Loaded::from_dir(&dir).unwrap().package.manifest.items.len();
     import_tests::package(&dir, "mine");
-    assert_eq!(
-        code_of(api.call(&mut app, m::ANIM_SAVE, params)),
-        code::REFUSED
-    );
-    assert_eq!(std::fs::read(source).unwrap(), before);
-    assert!(
-        ::workspace::Loaded::from_dir(&dir)
-            .unwrap()
-            .package
-            .manifest
-            .items
-            .is_empty()
-    );
+    let theirs = String::from_utf8(before.clone()).unwrap().replace("combat:idle", "combat:other");
+    for other in [theirs.as_str(), "somebody's notes"] {
+        assert_ne!(other.as_bytes(), before);
+        std::fs::write(&source, other).unwrap();
+        assert_eq!(
+            code_of(api.call(&mut app, m::ANIM_SAVE, params.clone())),
+            code::REFUSED
+        );
+        assert_eq!(std::fs::read(&source).unwrap(), other.as_bytes());
+        assert_eq!(items(), 0);
+    }
+    // The clip itself, left behind when its item was taken out, is taken up
+    // again.
+    std::fs::write(&source, &before).unwrap();
+    assert_eq!(call(&mut api, &mut app, m::ANIM_SAVE, params), saved);
+    assert_eq!(std::fs::read(&source).unwrap(), before);
+    assert_eq!(items(), 1);
 }

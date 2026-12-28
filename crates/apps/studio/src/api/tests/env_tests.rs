@@ -887,7 +887,7 @@ fn env_tab_picks_the_section() {
     let (mut app, mut api) = ready(&t);
     let v = call(&mut api, &mut app, m::ENV_TAB, json!({}));
     assert_eq!(v["tab"], "sun");
-    assert_eq!(v["tabs"], json!(["sun", "sky", "clouds", "fog", "world", "bounce", "more"]));
+    assert_eq!(v["tabs"], json!(["sun", "sky", "clouds", "fog", "world", "weather", "air", "bounce", "more"]));
     assert_eq!(code_of(api.call(&mut app, m::ENV_TAB, json!({"tab":"bake"}))), code::REFUSED);
     let v = call(&mut api, &mut app, m::ENV_TAB, json!({"tab": "Sky"}));
     assert_eq!(v["tab"], "sky");

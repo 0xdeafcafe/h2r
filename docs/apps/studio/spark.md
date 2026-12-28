@@ -119,7 +119,8 @@ Press him, or **Help > Guilty Spark** (Shift+F1).
 - With the person's own Claude or Codex connected
   ([assistant.md](assistant.md)), the question goes to a conversation of its
   own with his manner, six examples and the names of the controls on the page.
-  No picture or sound goes. An answer that ends in a `steps` block is followed
+  No picture or sound goes. A question asked before ick knows whether one is
+  connected waits until it does. An answer that ends in a `steps` block is followed
   as a walk.
 - Without one, a ready-made walk is found by the question's words
   (`spark_guide::ask`), 12 in all. Else he gives the guide's page and how to

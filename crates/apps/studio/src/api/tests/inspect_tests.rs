@@ -90,6 +90,9 @@ fn inspect_other_hits_shows_the_object_behind_the_picked_face() {
     h.frames(&mut app, 4).unwrap();
     app.land_pick(&canned_pick(), [0.5, 0.25], true);
     h.frames(&mut app, 4).unwrap();
+    // A pixel's passes are in front at the foot, its other hits a tab beside.
+    app.frame.panes.show("world", "inspect-hits", crate::app::panes::Place::Foot);
+    h.frames(&mut app, 3).unwrap();
     assert!(h.scene.find("###inspect-hit-0").is_err(), "the selected face is absent");
     let object = "###inspect-hit-1";
     assert!(h.scene.find(object).is_ok(), "the object behind the face remains");

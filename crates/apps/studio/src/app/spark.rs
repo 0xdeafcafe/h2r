@@ -17,6 +17,7 @@ use spark_motion::Mood;
 use super::App;
 use super::kept::Kept;
 use super::world_tool::WorldTool;
+use crate::assistant::connect::Standing;
 use crate::assistant::conversation::Entry;
 use crate::assistant::wire::Message;
 
@@ -63,6 +64,9 @@ pub(crate) struct Asked {
     pub answer: String,
     /// The guide's page for it.
     pub page: Option<&'static str>,
+    /// Whether Claude or Codex can answer is still being looked up: it is
+    /// asked once that is known.
+    looks: bool,
     /// The conversation an assistant answers in, and how many entries it had.
     waits: Option<(String, usize)>,
 }
@@ -186,7 +190,7 @@ impl Spark {
     }
 
     pub(crate) fn thinks(&self) -> bool {
-        self.asked.waits.is_some()
+        self.asked.looks || self.asked.waits.is_some()
     }
 
     pub(crate) fn mood(&self, fresh: bool) -> Mood {
@@ -420,7 +424,12 @@ impl App {
         self.spark.talk = Some(Talk::Ask);
         self.spark.asked = Asked { typed: question.to_owned(), ..Asked::default() };
         let walk = spark_guide::ask::walk(question);
-        if self.spark.choices().asks && self.spark_answers() {
+        let stands = if self.spark.choices().asks { self.spark_standing() } else { Standing::Missing };
+        if stands == Standing::Looking {
+            self.spark.asked.looks = true;
+            return;
+        }
+        if stands.ready() {
             return match self.spark_send(question) {
                 Ok(waits) => self.spark.asked.waits = Some(waits),
                 Err(why) => {
@@ -440,11 +449,11 @@ impl App {
     }
 
     /// Whether the person's own Claude or Codex can answer now.
-    pub(crate) fn spark_answers(&mut self) -> bool {
+    fn spark_standing(&mut self) -> Standing {
         self.assistant_open();
         let settings = self.assistant.settings();
         let choice = settings.choice;
-        self.assistant.links.standing(choice, settings.keyed(choice)).ready()
+        self.assistant.links.standing(choice, settings.keyed(choice))
     }
 
     /// Sends the question to a conversation of its own, and says which.
@@ -470,6 +479,13 @@ impl App {
 
     /// Takes the assistant's answer once it is whole.
     fn spark_answer(&mut self) {
+        if self.spark.asked.looks {
+            if self.spark_standing() != Standing::Looking {
+                let question = self.spark.asked.typed.clone();
+                self.spark_ask(&question);
+            }
+            return;
+        }
         let Some((id, from)) = self.spark.asked.waits.clone() else { return };
         if self.assistant.working(&id) {
             return;
@@ -522,7 +538,7 @@ impl App {
         self.spark.told = Some(Told { control: found.id.clone(), words: words.to_owned(), place, done, from: self.spark_changes() });
         self.spark.talk = Some(Talk::Words(words.to_owned()));
         self.spark.bring = true;
-        Ok(json!({"control": found}))
+        Ok(json!({"control": found.id}))
     }
 
     /// `spark.state`.
@@ -608,10 +624,16 @@ mod tests {
         let (mut app, _dir) = app();
         let fake = Fakes::install(&mut app);
         saw(&mut app, &["Ground"], None);
-        while !app.spark_answers() {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        // The first question of the day: nobody has looked for the assistant yet.
         app.spark_ask("Where is the ground?");
+        assert!(app.spark.thinks(), "it is not answered before he knows who can");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while fake.sent().is_empty() {
+            assert!(std::time::Instant::now() < until, "it was never sent: {:?}", app.spark.asked);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            app.poll_assistant();
+            saw(&mut app, &["Ground"], None);
+        }
         assert!(app.spark.thinks());
         let sent = fake.sent().join("\n");
         assert!(sent.contains("Where is the ground?") && sent.contains("strip/ground"), "{sent}");
