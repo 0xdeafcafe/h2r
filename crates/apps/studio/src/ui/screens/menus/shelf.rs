@@ -36,8 +36,8 @@ const AGAIN: f64 = 2.0;
 const SOON: f64 = 0.25;
 const GAP: f32 = space::WORD;
 const NEARBY: usize = 4;
-const SHELF_W: f32 = size::SCREEN_STRIP[1];
-const SHELF_PICTURE: f32 = size::FORM_INLINE_MIN;
+const SHELF_W: f32 = size::MENU_SHELF;
+const SHELF_PICTURE: f32 = size::MENU_SHELF_PICTURE;
 
 /// Protect a 4:3 picture at actual size when there is room. On a
 /// portrait canvas keep the names below, leaving at least one visible.
@@ -333,7 +333,7 @@ impl Shelf {
             let fit = if compact {
                 1
             } else if beside {
-                (available_h / Plate::beside_height(min)).round() as usize
+                (available_h / Plate::beside_height(SHELF_PICTURE)).round() as usize
             } else {
                 ((room.width() - GAP) / (max + GAP)) as usize
             };
@@ -350,7 +350,7 @@ impl Shelf {
                     let image = if compact {
                         0.0
                     } else if beside {
-                        let by_height = (list.height() / nearby as f32 - 2.0 * space::edge()) / 0.75;
+                        let by_height = (list.height() / nearby as f32 - (size::MENU_SHELF_ROW - SHELF_PICTURE * 0.75)) / 0.75;
                         by_height.clamp(1.0, SHELF_PICTURE).min(available * 0.6).floor().max(1.0)
                     } else {
                         ((list.height() - 2.0 * gap - size::row()) / 0.75).floor().clamp(1.0, max).min(available)

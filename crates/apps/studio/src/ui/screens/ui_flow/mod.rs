@@ -43,7 +43,7 @@ const MENU: &str = "##menu-flow-menu";
 const SEND: &str = "##menu-flow-send";
 const FOUND: &str = "##menu-flow-found";
 const OUT: &str = "##menu-flow-out";
-const FIND_W: f32 = size::LEVEL_CARD;
+const FIND_W: f32 = size::GRAPH_SEARCH;
 /// The list of screens a button can be sent to, and the one of findings.
 const LIST_W: f32 = size::DIALOG_PREVIEW;
 const LIST_ROWS: usize = 14;

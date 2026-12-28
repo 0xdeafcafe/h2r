@@ -193,7 +193,7 @@ impl FlowView {
                 let tip = Tip::new(&graph.screens[to].name, "Follow this button to its destination").key(Bound::Focused("Return"));
                 let plate = Plate { id: "flow-destination", tip, picture, nothing, mark: None, selected: false };
                 layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |column| {
-                    let width = column.width().min(size::DIALOG_CAP);
+                    let width = column.width().min(size::MENU_DESTINATION);
                     let height = Plate::height(width);
                     column.band(height, |row| {
                         row.stick(Stick::Top, [width, height]).draw(ui, |area| {

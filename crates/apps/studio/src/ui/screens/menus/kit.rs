@@ -52,9 +52,9 @@ pub(super) const KEY: &str = "kit/";
 /// A part's picture is this wide at the least.
 pub(super) const WIDE: f32 = size::LIST_SIDE_MIN;
 /// The height an icon is shown at on what it stands on.
-const STAND: f32 = size::VALUE_ROW_INLINE;
-const STAND_W: f32 = size::VALUE_ROW_NUMBER;
-const VIEW_PICTURE: f32 = size::SCREEN_THUMB[1];
+const STAND_W: f32 = size::MENU_ICON_TRIAL[0];
+const STAND: f32 = size::MENU_ICON_TRIAL[1];
+const VIEW_PICTURE: f32 = size::MENU_VIEWS;
 
 pub(super) struct Kit {
     tab: Tab,

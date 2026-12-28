@@ -193,7 +193,7 @@ returns to the level render. Game and Difference keep their own captures.
 | The picture | 640 by 480 at 100 %. It opens fitted; zooms are 25 % to 800 % |
 | A grip | 7 across, 14 to hit |
 | Snap | 6 points on the screen, whatever the zoom |
-| State | 296 high |
+| State | 364 high for a HUD, 232 for a menu |
 
 | Gesture | Does |
 |---|---|
@@ -324,8 +324,9 @@ In a package's HUD a piece under another has that one's pixels.
 
 ## Moments
 
-**Animation** at the foot has a track for each piece over the moment picked
-(`app/menus/moments.rs`). Its bar gives the time in milliseconds. The status bar
+**Animation** has a 204-point default drawer and a track for each piece
+over the moment picked (`app/menus/moments.rs`). Its bar gives the time
+in milliseconds. The status bar
 shows game ticks for opening and closing animations. Space plays the moment
 and **At rest** restores the picture.
 
@@ -429,8 +430,8 @@ the list, over the views of the kit
 ### Views
 
 Every view is drawn with sample words, and the one the open screen is on is marked.
-In Design the horizontal **Views** strip stays open under a menu while Kit
-shows Parts or Icons. Choosing a picture opens its trial in Kit.
+In Design the horizontal **Views** strip has a 196-point default drawer
+and stays open under a menu while Kit shows Parts or Icons. Choosing a picture opens its trial in Kit.
 The options under a view are tried on its picture first: options that don't go together
 say why there. **Use it on this screen** puts the screen on it with those options. Its
 words and its rows stay, and what it placed by hand goes. A screen the view has no room

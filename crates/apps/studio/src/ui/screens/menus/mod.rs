@@ -52,8 +52,7 @@ const KIT: &str = "kit";
 const MOVING: &str = "timeline";
 /// The panes of the table of every string.
 const STRING: [&str; 2] = ["string", "unsaved"];
-const DRAWER_H: f32 = size::LEFT.1[0];
-const STRINGS_H: f32 = size::FORM_W;
+const STRINGS_H: f32 = size::STRINGS_FOOT;
 const NO_DISC: &str = "The game's own screens are read from its disc";
 
 const VIEWS: [(&str, &str); 3] = [
@@ -379,7 +378,7 @@ impl Screen for Menus {
             preview::draw(cx, front.as_ref());
         });
         if let Some((level, words)) = preview::missing(cx, front.as_ref()) {
-            page.top(size::row(), |notice| crate::ui::kit::feedback::message(ui, level, &words, notice.width()));
+            page.top(size::MESSAGE_ROW, |notice| crate::ui::kit::feedback::message(ui, level, &words, notice.width()));
         }
         page.fill(|area| {
             cx.room = area.size();
@@ -414,7 +413,7 @@ impl Screen for Menus {
         let designs = app.menus_view() == View::Design;
         let layout = designs.then(|| app.frame.panes.layout("menus-design"));
         let kit = layout.as_ref().and_then(|layout| layout.front.get(&Place::Left)).is_some_and(|id| id == KIT);
-        let views = layout.as_ref().and_then(|layout| layout.front.get(&Place::Foot)).is_some_and(|id| id == "views");
+        let foot = layout.as_ref().and_then(|layout| layout.front.get(&Place::Foot)).map(String::as_str);
         let mut panes = vec![Pane::new(TREE, "Screens", Icon::Layers, Place::Left)];
         if designs {
             panes.extend(self.hud.panes(app).into_iter().map(|mut pane| {
@@ -429,16 +428,18 @@ impl Screen for Menus {
         }
         panes.push(Pane::new(KIT, "Kit", Icon::Package, Place::Left));
         if designs && app.menus_picked().as_ref().is_some_and(Front::is_menu) {
-            panes.push(Pane::new("views", "Views", Icon::Layers, Place::Foot).size(DRAWER_H));
+            panes.push(Pane::new("views", "Views", Icon::Layers, Place::Foot).size(size::VIEWS_PANE));
         }
         if app.menus_view() != View::Flow {
-            panes.push(Pane::new(MOVING, "Animation", Icon::Clip, Place::Foot).size(DRAWER_H));
+            panes.push(Pane::new(MOVING, "Animation", Icon::Clip, Place::Foot).size(size::ANIMATION_PANE));
             panes.push(Pane::new(STRINGS, "Strings", Icon::Text, Place::Foot).size(STRINGS_H));
         }
-        if views {
+        // The first pane in the dock supplies its default height.
+        let dock_height = foot.and_then(|id| panes.iter().find(|pane| pane.id == id && pane.place == Place::Foot)).map(|pane| pane.size);
+        if let Some(height) = dock_height {
             for pane in &mut panes {
                 if pane.place == Place::Foot {
-                    *pane = pane.size(DRAWER_H);
+                    *pane = pane.size(height);
                 }
             }
         }
