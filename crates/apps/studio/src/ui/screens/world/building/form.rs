@@ -33,21 +33,22 @@ const WAIT: &str = "Wait for the work that runs";
 const STILL: f32 = 0.1;
 
 pub(super) struct Form {
-    /// Which parts are open: what can be pulled, what fits, the checks, how
+    /// Which parts are open: what can be pulled, the checks, how
     /// it was made, the map's, the storeys, and the openings.
-    open: [bool; 7],
+    open: [bool; 6],
     /// Looking at it from higher up.
     above: bool,
     /// The heights of the storeys on their way to the building.
     heights: Vec<land::Draft<f32>>,
-    /// What the list of what fits is about: another scrolls into view.
-    fits_for: Option<String>,
+    view: usize,
+    floor: usize,
+    find: String,
     name: Option<Draft<(u64, String)>>,
 }
 
 impl Default for Form {
     fn default() -> Self {
-        Self { open: [true, true, true, false, true, true, true], above: false, heights: Vec::new(), fits_for: None, name: None }
+        Self { open: [true, false, false, true, true, true], above: false, heights: Vec::new(), view: 0, floor: 0, find: String::new(), name: None }
     }
 }
 
@@ -97,23 +98,24 @@ impl Form {
         name(cx, &mut self.name, files);
         acts(cx);
 
-        self.fits(cx, hand);
         form::band(ui, "building-parts", "Ends and wings", "", &mut self.open[0]);
         if self.open[0]
             && let Some(asked) = handles(ui, hand, cx.app.building.is_busy())
         {
             run(cx.app, &asked);
         }
-        let mut marked = None;
-        form::band(ui, "building-storeys", "Storeys and roof", "", &mut self.open[5]);
-        if self.open[5]
+        let mut marked = if self.view == 0 { None } else {
+            hand.parts.iter().filter(|p| p.kind == Kind::Storey).nth(self.floor).map(|p| p.id.clone())
+        };
+        form::band(ui, "building-storeys", "Storeys and roof", "", &mut self.open[4]);
+        if self.open[4]
             && let Some(asked) = self.storeys(ui, hand, cx.app.building.is_busy(), &mut marked)
         {
             run(cx.app, &asked);
         }
         let holes = hand.parts.iter().filter(|p| matches!(p.kind, Kind::Opening | Kind::Stairs)).count();
-        form::band(ui, "building-openings", "Openings and stairs", &holes.to_string(), &mut self.open[6]);
-        if self.open[6] {
+        form::band(ui, "building-openings", "Openings and stairs", &holes.to_string(), &mut self.open[5]);
+        if self.open[5] {
             add(ui, cx.app);
             if let Some(asked) = openings(ui, hand, cx.app.building.is_busy(), &mut marked) {
                 run(cx.app, &asked);
@@ -122,15 +124,15 @@ impl Form {
         cx.studio.viewport.tools.building.marked = marked;
         let wrong = hand.checks.iter().filter(|c| !c.ok).count();
         let note = if wrong > 0 { format!("{wrong} wrong") } else { String::new() };
-        form::band(ui, "building-checks", "Checks", &note, &mut self.open[2]);
-        if self.open[2] {
+        form::band(ui, "building-checks", "Checks", &note, &mut self.open[1]);
+        if self.open[1] {
             for check in &hand.checks {
                 let icon = if check.ok { Level::Done } else { Level::Warning }.icon();
                 parts::lines(ui, icon, t::TEXT, &format!("{}: {}", check.name, check.says));
             }
         }
-        form::band(ui, "building-made", "How it was made", "", &mut self.open[3]);
-        if self.open[3] {
+        form::band(ui, "building-made", "How it was made", "", &mut self.open[2]);
+        if self.open[2] {
             let base = &hand.ready.styled.sources[hand.held.base].key;
             parts::lines(ui, Icon::Building, t::TEXT, &format!("Begun as {base}, as the game has it"));
             for did in hand.says() {
@@ -139,12 +141,50 @@ impl Form {
         }
     }
 
-    /// Its picture, from its front or from higher up.
+    pub(super) fn options(&mut self, ui: &Ui, hand: &InHand) {
+        use crate::ui::kit::{bar, field::Combo, menu::MenuRow};
+        let storeys: Vec<_> = hand.parts.iter().filter(|p| p.kind == Kind::Storey).collect();
+        if storeys.is_empty() { self.view = 0; return }
+        self.floor = self.floor.min(storeys.len() - 1);
+        let views = ["Outside", "Inside", "Cutaway"];
+        let tips = ["See the whole building", "Look down into this floor", "See this floor at an angle without its ceiling"];
+        Combo::new("building-view", Tip::new("Building preview", "How the right pane shows this building"), views[self.view], 92.0).bar().list(ui, || {
+            for (i, label) in views.iter().enumerate() {
+                if MenuRow::new(&format!("building-view-{i}"), label).mark(self.view == i).does(tips[i]).show(ui) {
+                    self.view = i;
+                }
+            }
+        });
+        if self.view != 0 && storeys.len() > 1 {
+            bar::next(ui);
+            let name = hand.called_part(storeys[self.floor]);
+            Combo::new("building-floor", Tip::new("Floor", "Highlight a floor and show its measurements"), &name, 105.0).bar().list(ui, || {
+                for (n, floor) in storeys.iter().enumerate() {
+                    if MenuRow::new(&format!("building-floor-{n}"), &hand.called_part(floor)).mark(n == self.floor)
+                        .does("Show this storey in the preview").show(ui) { self.floor = n }
+                }
+            });
+        }
+        bar::gap(ui);
+    }
+
+    /// The outside or the actual line work between two floors.
     fn look(&mut self, cx: &mut Cx<'_, '_>, hand: &InHand) {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let w = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(1.0);
         let h = (w / 1.6).round();
+        if self.view != 0 && let Some(floor) = hand.parts.iter().filter(|p| p.kind == Kind::Storey).nth(self.floor) {
+            let (low, high) = (floor.block.low, floor.block.high);
+            let heights = [hand.frame.point(low)[2], hand.frame.point(high)[2] - 0.001];
+            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+            crate::ui::kit::section_view::show(ui, "##building-section", [w, h], &hand.lines, heights, self.view == 2);
+            end_at(ui, [x, y + h + 2.0 * space::ICON]);
+            let size = super::size(std::array::from_fn(|i| high[i] - low[i]));
+            let holes = hand.parts.iter().filter(|p| p.kind == Kind::Opening && p.block.low[2] < high[2] && p.block.high[2] > low[2]).count();
+            parts::lines(ui, Icon::Building, t::TEXT, &format!("{} · {size} · {holes} openings", hand.called_part(floor)));
+            return;
+        }
         let shown = picture(cx, "hand", hand.pictures[usize::from(self.above)].as_ref());
         let (name, does) =
             if self.above { ("From above", "Press to see it from its front") } else { ("From its front", "Press to see it from above") };
@@ -191,46 +231,49 @@ impl Form {
     }
 
     /// What else fits at the handle that was asked for.
-    fn fits(&mut self, cx: &mut Cx<'_, '_>, hand: &InHand) {
+    pub(super) fn fits(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let Some(fitting) = cx.app.building.fitting() else {
-            self.fits_for = None;
-            return;
-        };
+        let (Some(fitting), Some(hand)) = (cx.app.building.fitting(), cx.app.building.hand()) else { return };
         let handle = fitting.handle.clone();
-        if self.fits_for.as_ref() != Some(&handle) {
-            // It was asked for from a row further down.
-            ui.set_scroll_here_y(0.0);
-            self.fits_for = Some(handle.clone());
-        }
-        let list: Vec<_> = fitting.list.iter().map(|(fit, shown)| (fit.step.says(), facts(&fit.held.judged), shown.clone())).collect();
         let at = hand.called_by(&handle);
-        form::band(ui, "building-fits", "What fits", &at, &mut self.open[1]);
-        if !self.open[1] {
-            return;
-        }
+        let tip = Tip::new("Find a piece", "Match the change, size or triangle count");
+        crate::ui::kit::field::search(ui, "building-fits-find", tip, &format!("Search pieces for {at}"), &mut self.find, cx.room[0]);
+        let list: Vec<_> = fitting.list.iter().enumerate().filter_map(|(n, (fit, shown))| {
+            let (says, note) = (fit.step.says(), facts(&fit.held.judged));
+            (self.find.trim().is_empty() || crate::ui::kit::find::fits(&format!("{says} {note}"), self.find.trim()).is_some())
+                .then(|| (n, says, note, shown.clone()))
+        }).collect();
         if list.is_empty() {
-            land::say(ui, Level::Info, "Nothing else of this style meets it all the way round there");
+            let why = if fitting.list.is_empty() { "Nothing else of this style meets it all the way round there" } else { "No matching pieces" };
+            land::say(ui, Level::Info, why);
             return;
         }
+        let room = [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)];
+        scroll(ui, "##building-fits", room, || self.cards(cx, &handle, &list));
+    }
+
+    pub(super) fn clear_find(&mut self) { self.find.clear() }
+
+    fn cards(&mut self, cx: &mut Cx<'_, '_>, handle: &str, list: &[(usize, String, String, Option<Arc<super::Picture>>)]) {
+        let ui = cx.ui;
         let gap = space::ICON;
         let across = (((ui.content_region_avail()[0] - space::EDGE) / (FIT_W + gap)).floor() as usize).max(1);
         let [x, y] = ui.cursor_screen_pos();
         let off = cx.app.building.is_busy().then_some(WAIT);
         let mut pressed = None;
-        for (n, (says, note, shown)) in list.iter().enumerate() {
-            let picture = picture(cx, &format!("fit-{n}"), shown.as_ref());
+        for (n, (index, says, note, shown)) in list.iter().enumerate() {
+            let picture = picture(cx, &format!("fit-{index}"), shown.as_ref());
             ui.set_cursor_screen_pos([x + space::EDGE + (n % across) as f32 * (FIT_W + gap), y + gap + (n / across) as f32 * (SMALL[1] + gap)]);
-            let id = format!("building-fit-{n}");
+            let id = format!("building-fit-{index}");
             let tip = Tip::new(says, "Takes it for what is there now").note(note);
             let card = Card { id: &id, tip, note, picture, icon: Icon::Building, selected: false, off };
             if card.small(ui, FIT_W, "").clicked {
-                pressed = Some(n);
+                pressed = Some(*index);
             }
         }
         end_at(ui, [x, y + gap + list.len().div_ceil(across) as f32 * (SMALL[1] + gap)]);
         if let Some(n) = pressed.filter(|_| off.is_none()) {
-            let done = cx.app.building_step(&handle, Move::Swap(n));
+            let done = cx.app.building_step(handle, Move::Swap(n));
             told(cx.app, done);
         }
     }
@@ -241,8 +284,8 @@ impl Form {
             return;
         }
         let ui = cx.ui;
-        form::band(ui, "building-files", "In this map", &files.len().to_string(), &mut self.open[4]);
-        if !self.open[4] {
+        form::band(ui, "building-files", "In this map", &files.len().to_string(), &mut self.open[3]);
+        if !self.open[3] {
             return;
         }
         let off = cx.app.building.is_busy().then_some(WAIT);

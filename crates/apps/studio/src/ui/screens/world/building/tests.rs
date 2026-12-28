@@ -59,7 +59,14 @@ fn a_handle_is_pulled_from_its_row_and_undo_takes_it_back() {
     h.step(&mut app, &Step::Wait(2)).unwrap();
     click(&mut h, &mut app, "pane-world-building>###building-x-high-fits");
     done(&mut h, &mut app);
-    assert!(h.scene.find("pane-world-building>###building-fit-0").is_ok());
+    let first = "pane-world-building-fits>###building-fit-0";
+    assert!(h.scene.find(first).is_ok());
+    click(&mut h, &mut app, "pane-world-building-fits>##building-fits-find");
+    h.step(&mut app, &Step::Type("zzzz-no-such-piece".into())).unwrap();
+    h.step(&mut app, &Step::Wait(2)).unwrap();
+    assert!(h.scene.find(first).is_err());
+    assert!(app.building.fitting().is_some());
+    assert_eq!(long(&app), was);
 }
 
 #[test]
@@ -83,7 +90,7 @@ fn an_opening_is_added_with_a_press_and_taken_away_from_its_row() {
     h.studio.viewport.tools.building.asked = Some(Asked::Adds(Puts::Opening, front(&app)));
     h.step(&mut app, &Step::Wait(2)).unwrap();
     done(&mut h, &mut app);
-    click(&mut h, &mut app, "pane-world-building>###building-fit-0");
+    click(&mut h, &mut app, "pane-world-building-fits>###building-fit-0");
     done(&mut h, &mut app);
     assert_eq!(app.building.hand().unwrap().held.judged.openings, 1);
     click(&mut h, &mut app, "pane-world-building>##building-opening-1-close");

@@ -49,6 +49,7 @@ fn printed(chord: Chord) -> String {
 
 // Keys handled by the focused kit control, outside the global bindings.
 const WORLD_KEYS: &[(&str, &str)] = &[
+    ("Return", "Building · Choose a view, floor or fitting piece on the focused row"),
     ("Return", "Paint · Choose a layer or material, toggle visibility or open the plant brush"),
     ("Control + drag", "Paint · Remove hand paint"),
     ("Option + click", "Paint · Pick the layer under the pointer"),
