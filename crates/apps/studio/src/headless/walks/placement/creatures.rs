@@ -32,6 +32,7 @@ fn set_flock_population() -> Result<()> {
             Ok(())
         });
         let mut expected = w.app.session.flocks().to_vec();
+        ensure!(expected.len() == first + 1, "the new flock has no population to edit");
         w.step("entry-and-preview", |w| {
             let item = format!("###level-flock-{first}-source-0");
             w.reveal("##level-rows", &item)?;

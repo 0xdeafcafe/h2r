@@ -63,7 +63,7 @@ fn resize_and_link_trigger() -> Result<()> {
         let original = frame(&w, index)?;
         let mut expected = original;
         expected.size[0] += 0.75;
-        expected.origin[0] -= 0.75;
+        expected.origin[0] -= expected.size[0] - original.size[0];
         w.step("move-near-face", |w| {
             w.click("tools-world>###volume-faces")?;
             w.click("tools-world>###volume-isolate")?;
