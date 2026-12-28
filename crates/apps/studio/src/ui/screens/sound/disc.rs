@@ -50,15 +50,15 @@ pub(super) fn panes(app: &App) -> Vec<Pane> {
         panes.push(Pane::new(SOUND, title, icon, Place::Left).size(size::LEFT.0));
         #[cfg(feature = "native")]
         if key.group == lsnd::LSND {
-            panes.push(Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(248.0));
+            panes.push(Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(size::DIALOG_CAP));
         }
         if !app.frame.aside_folded && tag::entry(app).is_some() {
             panes.extend(tag::side::panes(key.group, false).into_iter().filter(|p| p.id != "preview"));
         }
     }
     let height = match app.front_page() {
-        Page::Doc(Doc::Sound(id)) if app.mixes.get(id).is_ok_and(|m| m.project().tracks.is_empty()) => 120.0,
-        _ => 220.0,
+        Page::Doc(Doc::Sound(id)) if app.mixes.get(id).is_ok_and(|m| m.project().tracks.is_empty()) => size::FORM_INLINE_MIN,
+        _ => size::SCREEN_STRIP[1],
     };
     panes.push(Pane::new(TAKES, "Takes", Icon::Wave, Place::Foot).size(height));
     panes
