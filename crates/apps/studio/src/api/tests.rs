@@ -32,6 +32,7 @@ mod stage_tests;
 mod playtest_tests;
 mod training_tests;
 mod image_gen_tests;
+mod controls_tests;
 #[cfg(unix)] // fakes Codex with a Unix-permission script (codex_link::tests)
 mod new_asset_tests;
 mod review_tests;
@@ -331,6 +332,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         call(api, app, m, p);
     };
     match name {
+        m::CONTROLS_NEW | m::CONTROLS_SET | m::CONTROLS_UNDO | m::CONTROLS_DELETE
+        | m::CONTROLS_DISCARD | m::CONTROLS_SAVE => {
+            controls_tests::example(api, app, name);
+        }
         // The examples use the same fake program as the assistant's own tests.
         m::SHELL_COMMAND | "assistant.send" => {
             crate::assistant::tests::Fakes::install(app);
