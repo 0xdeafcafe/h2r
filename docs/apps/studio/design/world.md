@@ -315,8 +315,12 @@ picture does not have its model, so the ghost shows it where it stands.
 
 ### Ground
 
-Sixteen tools: raise, dig, cut out, cliff, smooth, flatten, ramp, roughen, erode, new land, copy, pull
-up, slice, mirror, water, lock. Size, strength and soft edge are in the options bar;
+The grid has Raise, Dig, Smooth, Flatten, Ramp, Roughen, Erode, Copy, Pull up,
+Slice, Mirror and Lock. **More** holds Cut out, Cliff, Hole, Cave, New land,
+Water and Edge. Without a ground sheet, choose **Edit geometry** for the
+current structure or **Lay ground sheet** to make one.
+
+Size, strength and soft edge are in the options bar.
 `[` and `]` change the size, with ⇧ the strength. ⌃ digs and ⇧ smooths while
 held.
 
