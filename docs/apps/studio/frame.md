@@ -389,7 +389,7 @@ level. Closing `home` or `world` through `shell.close` is refused. A chain
 close that would drop Home is also refused (`chain.close`).
 
 A setup tab asks first in the pending-edits
-list (Cancel, Discard, Save and close), named in it ("closing the Skulls tab"),
+list (Save and close, Discard, Cancel), named in it ("closing the Skulls tab"),
 about only the drafts the close leaves with no editor (`App::doc_edits`):
 a skull set's or a campaign's edits (`PendingEdit::Doc`), and on the game
 type page its file, rules and presets in one row with its own Save and
@@ -839,10 +839,11 @@ map's fog colour when it has fog ([editor-scenario.md](editor-scenario.md),
 picture runs flush to the pane's left, right and bottom edges under a 34 pt
 strip (8 pt in, 4 pt above and below its row).
 
-Cmd/Ctrl+F is the search of the [Level pane](#the-level-pane). **Areas drawn**
-in **Properties**, with nothing selected, lists each BSP as a rich row under **Switch BSP** (its clusters and faces, the open one
-current) and **Draw BSP switch volume…**, then the area picker. Double-click
-a BSP row or a surface to enter geometry editing.
+Cmd/Ctrl+F searches the [Level pane](#the-level-pane). In World, Tab takes
+**Geometry**. Its **Level structure** pane lists clusters and instance
+definitions with face counts. Click to browse, double-click or press Return
+to work on one part. [The Geometry tool](bsp-editing.md#the-geometry-tool)
+describes the stage, the operation rail and Wrap.
 
 **New tag** in the Library creates a tag source scoped to all maps.
 **New scenario tag…** (⇧⌘N) scopes it to the open Halo 2

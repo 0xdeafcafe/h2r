@@ -3,7 +3,11 @@
 //! the kinds beside it open in a screen of their own
 //! (docs/apps/studio/design/effect.md).
 
-use crate::ui::kit::words;
+use crate::ui::kit::field::{Change, Number, TagField, TagHit};
+use crate::ui::kit::form::{Property, sheet::Grid};
+use crate::ui::kit::icon::Icon;
+use crate::ui::tags::{class, preview as peek};
+use tags::repo::TagKey;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -12,7 +16,6 @@ use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
 use serde_json::{Value, json};
 
-use super::rich::ViewCx;
 use super::{PanelState, colour};
 use crate::ui::kit::colour::ColourField;
 use crate::ui::kit::tips;
@@ -22,7 +25,6 @@ use crate::app::fx::{self, Effect, Particle, Read, preview, render};
 use crate::app::map_pack::Picture;
 use crate::app::{Action, NavAction, TagAction, TagDoc, tag_api};
 use crate::theme;
-use crate::ui::kit::button::{Button, Tone};
 use crate::viewport::Gpu;
 
 pub mod sky;
@@ -132,15 +134,6 @@ fn first_burst(effect: &Effect) -> Option<f32> {
         .find(|&t| !preview::effect(effect, t).is_empty())
 }
 
-/// A view of the family where only a panel shows the tag: the Effect screen
-/// has the whole of it.
-pub fn placeholder(ui: &Ui, _app: &App, tag: TagId, _cx: &mut ViewCx<'_, '_>, actions: &mut Vec<Action>) {
-    words::muted(ui, "It opens in a tab of its own.");
-    if Button::new("fx-open", "Open", "Opens the effect in a tab of its own").show(ui) {
-        open(actions, tag);
-    }
-}
-
 // ---- shared rows -----------------------------------------------------
 
 /// A bitmap's thumbnail as a texture, decoded once per map.
@@ -164,30 +157,48 @@ pub(super) fn thumb(
     pictures.picture(gpu, &format!("fx-thumb-{:x}", id.0), &pic)
 }
 
-/// A tag reference as words and **Open**: `label  name  [Open]`.
+/// Align every value in this view. In a narrow pane use inspector labels.
+fn row(ui: &Ui, id: &str, tip: Tip<'_>, field: impl FnOnce(f32)) {
+    let property = Property { id, tip, fixed: true, ..Default::default() };
+    if Grid::inset(ui.content_region_avail()[0], 0.0).stacked {
+        property.show(ui, |w, _| field(w));
+    } else {
+        property.form(ui, |w, _| field(w));
+    }
+}
+
+/// One reference with Open and the same hover card as the form.
 pub(super) fn tag_row(ui: &Ui, doc: &TagDoc, label: &str, id: TagId, actions: &mut Vec<Action>) {
     tag_row_with_thumb(ui, doc, label, id, actions, None);
 }
 
-/// The same reference row with its thumbnail, when one is available.
+/// A bitmap's thumbnail belongs to the tooltip, never a second line.
 pub(super) fn tag_row_with_thumb(
     ui: &Ui, doc: &TagDoc, label: &str, id: TagId, actions: &mut Vec<Action>, thumb: Option<(dear_imgui_rs::TextureId, f32)>,
 ) {
     let _id = ui.push_id(format!("fx-ref-{label}-{:x}", id.0).as_str());
-    let value = doc.tag_label(id.0);
-    crate::ui::kit::bar::action_group(ui, |row| {
-        if let Some((texture, side)) = thumb {
-            row.item(side, |ui| crate::ui::kit::tile::media_image(ui, texture, [side; 2]));
+    let tag = doc.tag(id);
+    let missing = id != TagId::NULL && tag.is_none();
+    let path = tag.map_or(if missing { "Missing tag" } else { "" }, |t| t.name.as_str());
+    let class = tag.map(|t| tags::defs::fourcc_text(t.group)).unwrap_or_default();
+    let tip = Tip::new(label, "Open the referenced tag").note(path).picture(thumb.map(|(texture, _)| texture));
+    row(ui, "fx-reference", tip, |width| {
+        let hit = TagField {
+            id: "fx-tag",
+            tip,
+            icon: tag.map_or(Icon::Label, |t| class::icon(t.group)),
+            path,
+            class: &class,
+            missing,
+            takes: &[],
+            width,
+            change: Change::None,
+            off: Some("Choose another tag in Form"),
+        }.show(ui);
+        if let Some(tag) = tag {
+            peek::offer(ui, &TagKey::new(tag.group, &tag.name), "Open the referenced tag");
         }
-        row.item(ui.calc_text_size(label)[0], |ui| {
-            ui.align_text_to_frame_padding();
-            words::muted(ui, label);
-        });
-        row.item(ui.calc_text_size(&value)[0], |ui| {
-            ui.align_text_to_frame_padding();
-            words::body(ui, &value);
-        });
-        if id != TagId::NULL && row.show(Button::new("open", "Open", "Shows this tag").tone(Tone::Link)) {
+        if tag.is_some() && hit == Some(TagHit::Open) {
             open(actions, id);
         }
     });
@@ -221,7 +232,7 @@ pub(super) fn write(
     }
 }
 
-/// A number field: written when typing ends.
+/// Dragging previews each change and makes one undo step on release.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn number_row(
     ui: &Ui,
@@ -234,19 +245,23 @@ pub(super) fn number_row(
     actions: &mut Vec<Action>,
 ) {
     let mut v = value;
-    let tip = crate::ui::kit::tips::Tip::new(label, "Type a number and press Return");
-    crate::ui::kit::field::input_f32(ui, &format!("{label}##{path}"), tip, &mut v, 120.0);
-    if ui.is_item_deactivated_after_edit() && v.is_finite() && v != value {
-        write(doc, tag, path, &json!(v), panel, actions);
-    }
+    let (name, unit) = label.strip_suffix(" (wu)").map_or((label, ""), |name| (name, "wu"));
+    let tip = Tip::new(name, "Drag to change the value or type a number and press Return");
+    row(ui, path, tip, |width| {
+        let field = Number::new(path, tip, width).step(0.01, 3).unit(unit).off(doc.refusal(tag));
+        if field.show(ui, &mut v) && v.is_finite() && v != value {
+            match tag_api::set_field(doc, tag, path, &json!(v)) {
+                Ok(edit) => actions.push(Action::Tag(edit)),
+                Err(why) => panel.problem = Some(why),
+            }
+        }
+        if ui.is_item_deactivated_after_edit() || crate::ui::kit::number::number_settled() {
+            actions.push(Action::Tag(TagAction::Seal));
+        }
+    });
 }
 
-/// A colour as wide as its picker has to be told apart from the numbers
-/// under it.
-const COLOUR: f32 = 220.0;
-
-/// A tag's colour field with its name after it (`element`, `offset` name
-/// the field).
+/// A tag's colour field (`element`, `offset` name the field).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn colour_row(
     ui: &Ui,
@@ -262,17 +277,17 @@ pub(super) fn colour_row(
     let address = at + field.offset;
     let Some(bytes) = doc.read(tag, address, colour::width(form) as u32) else { return };
     let id = format!("fx-colour-{}", fx::path(element, offset));
-    let row = crate::ui::kit::form::Settings::new(ui, &[label]);
-    let (wrote, done) = row.show(ui, label, |width| {
-        let of = ColourField::new(&id, Tip::new(label, field.doc.as_deref().unwrap_or_default()), width.min(COLOUR), colour::kept(field)).off(doc.refusal(tag));
-        colour::edit(ui, of, form, &bytes)
+    let tip = Tip::new(label, field.doc.as_deref().unwrap_or("Choose a colour"));
+    row(ui, &id, tip, |width| {
+        let of = ColourField::new(&id, tip, width, colour::kept(field)).off(doc.refusal(tag));
+        let (wrote, done) = colour::edit(ui, of, form, &bytes);
+        if let Some(bytes) = wrote {
+            actions.push(super::write_action(tag, address, bytes, &field.name));
+        }
+        if done {
+            actions.push(Action::Tag(TagAction::Seal));
+        }
     });
-    if let Some(bytes) = wrote {
-        actions.push(super::write_action(tag, address, bytes, &field.name));
-    }
-    if done {
-        actions.push(Action::Tag(TagAction::Seal));
-    }
 }
 
 /// A screen rectangle: origin and size.

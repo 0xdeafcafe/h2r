@@ -445,8 +445,7 @@ pub struct Server {
 const TAKEN: [&str; 6] = [super::MCP, "workspace", "computer-use", "claude-in-chrome", "claude-preview", "claude-browser"];
 
 impl Server {
-    /// The server that `line`, a command or a link, is.
-    pub fn of(name: &str, line: &str) -> Result<Self, String> {
+    pub(crate) fn checked_name(name: &str) -> Result<&str, String> {
         let name = name.trim();
         if name.is_empty() || name.len() > 32 || plain(name) != name {
             return Err("A name has small letters, numbers and dashes".to_owned());
@@ -454,6 +453,12 @@ impl Server {
         if TAKEN.contains(&name) {
             return Err(format!("{name} is a name of ick's or of the assistant's own"));
         }
+        Ok(name)
+    }
+
+    /// The server that `line`, a command or a link, is.
+    pub fn of(name: &str, line: &str) -> Result<Self, String> {
+        let name = Self::checked_name(name)?;
         let line = line.trim();
         let runs = if line.contains("://") {
             let near = ["http://localhost", "http://127.0.0.1", "http://[::1]"];

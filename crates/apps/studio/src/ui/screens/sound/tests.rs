@@ -107,7 +107,10 @@ fn a_new_sound_asks_for_one() {
     page("sound-new", |h, app, _| {
         app.dispatch(act(MixAction::New));
         frames(h, app, 3);
-        assert!(h.scene.find("screen-sound>###sound-import").is_ok());
+        for id in ["sound-import", "sound-library", "sound-mic", "sound-voice"] {
+            assert!(h.scene.find(&format!("screen-sound>###{id}")).is_ok(), "{id}");
+        }
+        assert!(h.scene.find("win:pane-sound-takes").is_ok());
         assert!(h.scene.find("pane-sound-properties>###sound-whole-even").is_ok(), "its place and its finish can be set first");
     });
 }
@@ -441,4 +444,139 @@ fn one_escape_lowers_the_ring_and_clears_the_sound_selection() {
         assert!(!crate::ui::kit::keys::steering());
         assert!(app.mixes.get(id).unwrap().stretch.is_none());
     });
+}
+
+fn disc_page(bytes: Vec<u8>, tag: &str, check: impl FnOnce(&mut Headless, &mut App)) {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("sound-page");
+    let (mut app, ..) = crate::app::tag_tests::app_with_registry(&dir.0, bytes, tags::registry::Registry::builtin());
+    app.audition.headless = true;
+    app.frame.world_beside = Some(false);
+    app.dispatch(Action::OpenAsset { asset: format!("tag:{tag}"), map: None });
+    // The test map's third tag is its only recording. Warm the same
+    // reader as sound.read so that frames do not race the worker.
+    app.sound_rows(scenario_edit::fixture::id(2)).unwrap();
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 5);
+    check(&mut h, &mut app);
+}
+
+#[test]
+fn fading_a_disc_take_keeps_its_destination_and_undo() {
+    disc_page(crate::api::sound::tests::sound_map(), r"snd!:objects\test\blaster", |h, app| {
+        for part in ["###sound-wave-clip-1", "##sound-perm-0-0", "###sound-replace", "##sound-play"] {
+            assert!(h.scene.find(part).is_ok(), "{part}");
+        }
+        press(h, app, "tools-sound>##sound-rise");
+        let id = front(app).expect("the editable sound");
+        let target = app.mixes.get(id).unwrap().project().target.as_ref().unwrap();
+        assert_eq!(target.tag, r"objects\test\blaster");
+        assert_eq!((target.range, target.permutation), (0, 0));
+        assert_eq!(clips(app, id)[0].fade_in.len, 38_400);
+        undo(h, app);
+        assert_eq!(clips(app, id)[0].fade_in.len, 0);
+        assert!(h.scene.find("###sound-clip-").is_ok());
+    });
+}
+
+#[test]
+fn cutting_a_stretch_of_a_disc_wave_opens_one_undoable_edit() {
+    disc_page(crate::api::sound::tests::sound_map(), r"snd!:objects\test\blaster", |h, app| {
+        let ([x, y, right, bottom], _) = h.scene.find("###sound-wave-clip-1").unwrap();
+        for (f, down) in [(0.25, false), (0.25, true), (0.5, true), (0.75, true), (0.75, false)] {
+            h.mouse([x + f * (right - x), y + 0.6 * (bottom - y)], down);
+            frames(h, app, 2);
+        }
+        press(h, app, "tools-sound>##sound-cut");
+        let id = front(app).expect("a stretch was cut on tracks");
+        let end = app.mixes.get(id).unwrap().end();
+        assert!((18_000..20_400).contains(&end), "{end} frames after cutting the middle half");
+        undo(h, app);
+        assert_eq!(app.mixes.get(id).unwrap().end(), 38_400);
+    });
+}
+
+#[test]
+fn two_pieces_using_one_recording_are_separate_on_the_clock() {
+    use crate::api::lsnd::tests::{LSND, music_map};
+    disc_page(music_map(), LSND, |h, app| {
+        assert!(h.scene.find("###sound-pieces-clip-1").is_ok());
+        press(h, app, "###sound-pieces-clip-2");
+        press(h, app, "###sound-whole-loop");
+        let mix = app.mixes.get(front(app).unwrap()).unwrap();
+        assert_eq!(mix.project().target.as_ref().unwrap().looping, Some(Looping::track(0, false)));
+        assert!(mix.project().loop_points.is_some());
+    });
+}
+
+#[test]
+fn a_dialogue_uses_assigned_lines_even_after_an_empty_slot() {
+    use scenario_edit::fixture::{INDEX, META, META_FILE, id, put};
+    let mut map = crate::api::lsnd::tests::music_map();
+    let group = map::FourCC(*b"udlg").as_u32();
+    put(&mut map, INDEX + 32 + 4 * 12, group);
+    put(&mut map, INDEX + 32 + 5 * 12 + 4 * 16, group);
+    let at = META_FILE + 0x1500;
+    map[at..at + 0x100].fill(0);
+    put(&mut map, at + 12, 2);
+    put(&mut map, at + 16, META + 0x1540);
+    put(&mut map, at + 0x4c, u32::MAX);
+    put(&mut map, at + 0x58, map::FourCC(*b"snd!").as_u32());
+    put(&mut map, at + 0x5c, id(2).0);
+    disc_page(map, r"udlg:sound\music\test_loop", |h, app| {
+        assert!(h.scene.find("###sound-line-0").is_ok());
+        assert!(h.scene.find("###sound-line-1").is_err());
+        assert!(h.scene.find("###sound-wave-clip-1").is_ok());
+        assert!(h.scene.find("##sound-perm-0-0").is_ok());
+        press(h, app, "###sound-tracks");
+        let mix = app.mixes.get(front(app).unwrap()).unwrap();
+        assert_eq!(mix.project().target.as_ref().unwrap().tag, r"objects\test\blaster");
+    });
+}
+
+/// Exercise actual disc maps through Studio's tag entry points, including
+/// the executable tables for the menu music and shared dialogue resources.
+#[test]
+#[ignore = "requires H2_DISC or disc/halo2.iso"]
+fn retail_sound_music_and_dialogue_open_on_recordings() {
+    use serde_json::json;
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let disc = std::env::var_os("H2_DISC").map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"));
+    let dir = Temp::new("sound-disc");
+    let mut app = App::new();
+    app.session.build_scenes = false;
+    app.set_data_root(dir.0.join("data"));
+    app.audition.headless = true;
+    app.dispatch(Action::OpenSource(disc));
+    app.frame.world_beside = Some(false);
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let mut api = crate::api::Api::new();
+    api.call(&mut app, "shell.open", json!({"map":"05a_deltaapproach"})).unwrap();
+    let all = api.call(&mut app, "tag.list", json!({"group":"udlg"})).unwrap();
+    assert!(all["total"].as_u64().unwrap() > 0);
+    let lines = app.shown_tags().tags().iter().find(|t| {
+        t.group.0 == *b"udlg" && !matches!(t.access, crate::app::tag_doc::Access::None(_))
+            && disc::recorded_lines(app.shown_tags(), t.id) > 0
+    }).expect("a character with recordings").id;
+    api.call(&mut app, "tag.open", json!({"tag":lines.0,"tab":"lines"})).unwrap();
+    let mut check = |app: &mut App, wave: &str, other: &str| {
+        for _ in 0..600 {
+            frames(&mut h, app, 1);
+            if h.scene.find(wave).is_ok() && h.scene.find(other).is_ok() && h.scene.find("###sound-replace").is_ok() {
+                return;
+            }
+        }
+        panic!("missing {wave}, {other} or the take controls on {:?}", app.front_doc());
+    };
+    check(&mut app, "###sound-wave-clip-1", "###sound-line-0");
+    let sound = r"snd!:sound\dialog\levels\05_deltatemple\cinematics\x05_0110_mir";
+    api.call(&mut app, "tag.open", json!({"tag":sound,"tab":"wave"})).unwrap();
+    let info = api.call(&mut app, "sound.read", json!({"tag":sound})).unwrap();
+    assert!(info["selected"]["frames"].as_u64().unwrap() > 0);
+    check(&mut app, "###sound-wave-clip-1", "##sound-perm-0-0");
+    api.call(&mut app, "shell.open", json!({"map":"mainmenu"})).unwrap();
+    let music = r"lsnd:sound\ui\main_menu_music\main_menu_music";
+    api.call(&mut app, "tag.open", json!({"tag":music,"tab":"music"})).unwrap();
+    check(&mut app, "###sound-pieces-clip-1", "##music-mute-2");
 }

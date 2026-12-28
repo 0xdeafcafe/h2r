@@ -83,7 +83,23 @@ fn head(ui: &Ui, analysis: &Analysis) {
     }
 }
 
-fn report(ui: &Ui, side: &mut Side, rep: &CheckReport, starts: &[String], quick: &[String], go: &mut Option<String>) {
+/// Count only markers which have a known representation in the scenario.
+fn count_flags(session: &scenario_edit::Session, label: &str) -> Option<usize> {
+    use scenario_edit::{BlockKind, geometry::Gameplay, marker_view::{flag_kind, game_markers::Kind}};
+    let scenario = session.scenario()?;
+    let wanted = Kind::of_label(label)?;
+    let mut count = 0;
+    for marker in session.markers().iter().filter(|m| m.block == BlockKind::NetgameFlags) {
+        if let Some(custom) = scenario.flag_label(marker.index) {
+            count += usize::from(custom.kind.text() == label);
+        } else if let Some(kind) = Gameplay::of(Some(scenario), marker).flag_type.and_then(flag_kind) {
+            count += usize::from(kind == wanted);
+        }
+    }
+    Some(count)
+}
+
+fn report(ui: &Ui, session: &scenario_edit::Session, side: &mut Side, rep: &CheckReport, starts: &[String], quick: &[String], go: &mut Option<String>) {
     let mut band = |n: usize, id: &str, words: &str, note: usize| {
         let mut open = !side.shut[n];
         let shows = opens(ui, id, words, &if note == 0 { String::new() } else { note.to_string() }, &mut open);
@@ -104,7 +120,12 @@ fn report(ui: &Ui, side: &mut Side, rep: &CheckReport, starts: &[String], quick:
     }
     if band(1, "rules-check-map", "What it needs of a map", rep.labels.len()) {
         for (n, l) in rep.labels.iter().enumerate() {
-            Row::new(&format!("rules-label-{n}"), &l.text).list().icon(Icon::Flag).note(&how_many(l)).does(&l.needs).show(ui);
+            let need = how_many(l);
+            let name = scenario_edit::marker_view::game_markers::Kind::of_label(&l.text)
+                .map_or_else(|| crate::fields::row::words(&l.text), |kind| crate::fields::row::words(kind.name()));
+            let note = count_flags(session, &l.text).map_or_else(|| need.clone(), |count| format!("{count} found · {need}"));
+            let help = format!("{} · {}", l.text, l.needs);
+            Row::new(&format!("rules-label-{n}"), &name).list().icon(Icon::Flag).note(&note).does(&help).show(ui);
         }
         if rep.labels.is_empty() {
             words_in(ui, "Nothing: any multiplayer map plays it");
@@ -153,6 +174,11 @@ fn is_handler(name: &str, detail: &str, event: &str) -> bool {
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
     let ui = cx.ui;
+    let picture = cx.app.session.map_name().map(str::to_owned).and_then(|map| {
+        let pic = cx.app.test_level_picture(&map)?;
+        let tex = cx.studio.map_list.picture(cx.gpu, &format!("script-level:{map}"), &pic)?;
+        Some((tex, [pic.width as f32, pic.height as f32], cx.app.name_of_map(&map)))
+    });
     let r = &mut cx.app.rules;
     let mut go = None;
     scroll(ui, "##rules-check", cx.room, || {
@@ -162,7 +188,11 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
             return words_in(ui, "What it needs and costs is worked out once it compiles.");
         };
         let section = script_section(check).unwrap_or_default();
-        report(ui, side, rep, &section.settings, &section.quick, &mut go);
+        if !rep.labels.is_empty() && let Some((tex, pixels, name)) = picture {
+            crate::ui::kit::row::group(ui, &name);
+            crate::ui::kit::card::picture::in_well(ui, 112.0, pixels, tex);
+        }
+        report(ui, &cx.app.session, side, rep, &section.settings, &section.quick, &mut go);
         if let Some(hash) = &check.hash {
             let [x, y] = ui.cursor_screen_pos();
             ui.set_cursor_screen_pos([x + space::EDGE, y + space::WORD]);

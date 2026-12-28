@@ -510,6 +510,7 @@ impl App {
         if let Some(word) = key.strip_prefix("game-content:") {
             use crate::app::game_setup::game_content::Origin;
             let origin = Origin::of(word).ok_or_else(|| format!("{key}: Game content has no game types from {word} (built-in, example or package)"))?;
+            self.game_setup.objects.show = Some(false);
             self.game_setup.content_origin = Some(origin);
             self.open_single(Doc::GameContent);
             return Ok(());

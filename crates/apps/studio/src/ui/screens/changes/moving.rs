@@ -2,7 +2,7 @@
 //! of the history is called. A tag's Save asks them too
 //! (`ui::tags::receipt`).
 
-use dear_imgui_rs::{MouseButton, StyleVar, Ui};
+use dear_imgui_rs::Ui;
 
 use ::workspace::journal::{Change, Row as Did};
 
@@ -10,21 +10,12 @@ use super::parts::counted;
 use crate::app::App;
 use crate::app::changes_rows::RowKey;
 use crate::app::package_journal::ChangeRef;
-use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{TextField, search};
-use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu;
-use crate::ui::kit::row::Row;
+use crate::app::working_package::new_package;
+use crate::ui::kit::dialog::Dialog;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::kit::words::paragraph;
 
 const MOVE: &str = "Move to a package###changes-moving";
 const RENAME: &str = "Name the change###changes-naming";
-/// How many packages the list shows at once.
-const SHOWN: usize = 8;
-
 enum What {
     /// Changes of a package, as it holds them.
     Rows(Vec<RowKey>),
@@ -37,18 +28,30 @@ pub(in crate::ui) struct Move {
     from: String,
     what: What,
     find: String,
+    focus: bool,
     /// The package picked; none for a new one.
     to: Option<String>,
     name: String,
     why: Option<String>,
-    asked: bool,
 }
 
 impl Move {
     fn new(app: &App, from: &str, what: What) -> Self {
         let working = app.working_summary().id;
-        let to = if working != from { Some(working) } else { app.package_summaries().iter().find(|s| s.id != from).map(|s| s.id.clone()) };
-        Self { from: from.to_owned(), what, find: String::new(), to, name: String::new(), why: None, asked: true }
+        let to = if working != from {
+            Some(working)
+        } else {
+            app.package_summaries().iter().find(|s| s.id != from).map(|s| s.id.clone())
+        };
+        Self {
+            from: from.to_owned(),
+            what,
+            focus: false,
+            find: String::new(),
+            to,
+            name: String::new(),
+            why: None,
+        }
     }
 
     pub(super) fn rows(app: &App, from: &str, rows: Vec<RowKey>) -> Self {
@@ -104,65 +107,56 @@ impl Move {
     /// The question, while there is one. Whether they were moved.
     pub(in crate::ui) fn ask(slot: &mut Option<Self>, ui: &Ui, app: &mut App) -> bool {
         let Some(open) = slot.as_mut() else { return false };
-        if std::mem::take(&mut open.asked) {
-            ui.open_popup(MOVE);
-        }
-        let mut answer = Some(false);
-        if let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, MOVE, None) {
-            answer = open.draw(ui, app);
-            if answer == Some(true)
-                && let Err(why) = open.go(app)
-            {
-                open.why = Some(why);
-                answer = None;
+        let count = counted(open.count(), "change");
+        let verb = if open.count() == 1 { "leaves" } else { "leave" };
+        let lead = format!("*{count}* {verb} *{}* for the package you pick.", app.package_name(&open.from));
+        let mut want = true;
+        let mut moved = false;
+        Dialog::new(MOVE).lead(&lead).show(ui, &mut want, |d| {
+            d.body(|| {
+                if d.search("changes-move-find", "Find a package", &mut open.find) {
+                    open.why = None;
+                }
+                let needle = open.find.trim().to_lowercase();
+                let rows = app.package_summaries();
+                let rows = rows
+                    .iter()
+                    .filter(|s| s.id != open.from && s.name.to_lowercase().contains(&needle))
+                    .map(|s| {
+                        (
+                            s.id.as_str(),
+                            s.name.as_str(),
+                            if s.changes == 0 { "Empty".to_owned() } else { counted(s.changes, "change") },
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let issue = open.why.clone().or_else(|| {
+                    if open.name.trim().is_empty() { None } else { new_package(&open.name, &app.known_packages()).refusal() }
+                });
+                if crate::ui::package_dialogs::packages(
+                    d, &rows, &mut open.to, &mut open.name, &mut open.focus, true, issue.as_deref(),
+                ) {
+                    open.why = None;
+                }
+                if open.to.is_some() && let Some(why) = &open.why {
+                    d.error(why);
+                }
+            });
+            let off = open.to.is_none().then(|| new_package(&open.name, &app.known_packages()).refusal()).flatten();
+            match d.action("changes-move", "Move", false, off.as_deref()) {
+                Some(true) => match open.go(app) {
+                    Ok(()) => moved = true,
+                    Err(why) => open.why = Some(why),
+                },
+                Some(false) => return true,
+                None => {}
             }
-            if answer.is_some() {
-                ui.close_current_popup();
-            }
-        }
-        if answer.is_some() {
+            moved
+        });
+        if !want {
             *slot = None;
         }
-        answer == Some(true)
-    }
-
-    fn draw(&mut self, ui: &Ui, app: &App) -> Option<bool> {
-        let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-        let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
-        let words = format!("{} of {} go to the package you pick, and out of this one.", counted(self.count(), "change"), app.package_name(&self.from));
-        paragraph(ui, &words, t::TEXT, w);
-        gap(ui);
-        let find = "Find a package";
-        search(ui, "changes-move-find", Tip::new(find, "Lists only the packages with these words in their name"), find, &mut self.find, w);
-        let mut twice = false;
-        let needle = self.find.trim().to_lowercase();
-        scroll(ui, "##changes-move-to", [w, SHOWN as f32 * size::row()], || {
-            let new = Row::new("changes-move-new", "A new package").icon(Icon::New).list().selected(self.to.is_none(), true);
-            if new.does("Makes a package and puts them in it").show(ui).clicked {
-                self.to = None;
-            }
-            for s in app.package_summaries().iter().filter(|s| s.id != self.from && s.name.to_lowercase().contains(&needle)) {
-                let (id, count) = (format!("changes-move-to-{}", s.id), counted(s.changes, "change"));
-                let on = self.to.as_deref() == Some(s.id.as_str());
-                let hit = Row::new(&id, &s.name).icon(Icon::Package).note(&count).list().selected(on, true).does("They go to this package").show(ui);
-                if hit.clicked {
-                    self.to = Some(s.id.clone());
-                }
-                twice |= hit.at.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
-            }
-        });
-        if self.to.is_none() {
-            gap(ui);
-            let tip = Tip::new("Name", "What the new package is called");
-            TextField::new("changes-move-name", tip, "The new package's name", w).show(ui, &mut self.name);
-        }
-        if let Some(why) = &self.why {
-            gap(ui);
-            feedback::explain(ui, Level::Error, why, w);
-        }
-        gap(ui);
-        let off = (self.to.is_none() && self.name.trim().is_empty()).then_some("Name the new package");
-        menu::dialog_foot(ui, "changes-move", "Move", false, off).or(twice.then_some(true))
+        moved
     }
 }
 
@@ -171,55 +165,43 @@ pub(in crate::ui) struct Rename {
     change: ChangeRef,
     name: String,
     why: Option<String>,
-    asked: bool,
 }
 
 impl Rename {
     pub(in crate::ui) fn new(change: ChangeRef) -> Self {
-        Self { name: change.name.clone(), change, why: None, asked: true }
+        Self {
+            name: change.name.clone(),
+            change,
+            why: None,
+        }
     }
 
     /// The question, while there is one. The change, once it has its name.
     pub(in crate::ui) fn ask(slot: &mut Option<Self>, ui: &Ui, app: &mut App) -> Option<Change> {
         let open = slot.as_mut()?;
-        let first = std::mem::take(&mut open.asked);
-        if first {
-            ui.open_popup(RENAME);
-        }
-        let mut answer = Some(false);
+        let mut want = true;
         let mut named = None;
-        if let Some(_dialog) = crate::ui::kit::dialog::auto_dialog(ui, RENAME, None) {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
-            if first {
-                ui.set_keyboard_focus_here();
-            }
-            TextField::new("changes-rename-name", Tip::new("Name", "What the change is called in the history"), "Name", w).show(ui, &mut open.name);
-            if let Some(why) = &open.why {
-                gap(ui);
-                feedback::explain(ui, Level::Error, why, w);
-            }
-            gap(ui);
-            let off = open.name.trim().is_empty().then_some("Give it a name");
-            answer = menu::dialog_foot(ui, "changes-rename", "Rename", false, off);
-            if answer == Some(true) {
-                match app.change_rename(&open.change.package, &open.change.id, &open.name) {
-                    Ok(change) => named = Some(change),
-                    Err(why) => (open.why, answer) = (Some(why), None),
+        Dialog::new(RENAME).lead("Rename this change in the package history.").show(ui, &mut want, |d| {
+            d.body(|| {
+                let tip = Tip::new("Name", "What the change is called in the history");
+                if d.input("Name", "changes-rename-name", tip, "Name", &mut open.name, open.why.as_deref()) {
+                    open.why = None;
                 }
+            });
+            let off = open.name.trim().is_empty().then_some("Give it a name");
+            match d.action("changes-rename", "Rename", false, off) {
+                Some(true) => match app.change_rename(&open.change.package, &open.change.id, &open.name) {
+                    Ok(change) => named = Some(change),
+                    Err(why) => open.why = Some(why),
+                },
+                Some(false) => return true,
+                None => {}
             }
-            if answer.is_some() {
-                ui.close_current_popup();
-            }
-        }
-        if answer.is_some() {
+            named.is_some()
+        });
+        if !want {
             *slot = None;
         }
         named
     }
-}
-
-fn gap(ui: &Ui) {
-    let [x, y] = ui.cursor_screen_pos();
-    end_at(ui, [x, y + space::edge()]);
 }

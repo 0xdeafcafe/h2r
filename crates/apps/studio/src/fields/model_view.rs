@@ -26,10 +26,6 @@ use crate::viewport::Gpu;
 /// The tab's id (`tag.view`'s `tab`).
 pub const ID: &str = "model";
 
-/// The tab's row in the views table: the Model screen draws it.
-#[cfg(feature = "native")]
-pub fn placeholder(_: &Ui, _: &App, _: TagId, _: &mut super::rich::ViewCx<'_, '_>, _: &mut Vec<crate::app::Action>) {}
-
 /// The picture uploaded, and what it was drawn from.
 enum Texture {
     Gpu { id: ExternalTextureId, _texture: wgpu::Texture },

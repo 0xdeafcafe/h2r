@@ -896,7 +896,7 @@ fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> Ma
             c.needs = vec![need(PACKAGE, f.package)];
         }
         (K::Model, R::Ai) => {
-            c.none = Some("ick has no model generator: ai.generate's model kind has no provider");
+            c.none = Some(super::model_view::blank::NO_MODEL_MAKER);
         }
         (K::Shader, R::Classic) => {
             c.maker = "New tag (shad), then the shader editor";

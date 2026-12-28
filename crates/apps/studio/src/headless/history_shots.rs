@@ -1,4 +1,4 @@
-//! Package History, the tag's receipt and its aside, over an invented map.
+//! Package History and the tag's last save in Changes, over an invented map.
 //! Each state writes one PNG under `<temp>/studio-frame-shots/history-tab/`
 //! at 1440x900 and 1100x760 before the test reports missing UI.
 use super::*;
@@ -139,19 +139,25 @@ fn package_saves_and_tag_links_at_two_windows() {
         let fixture = Temp::new(&format!("history-shot-{}", size[0]));
         let mut app = with_changes(&mut h, &fixture.path("."), &context, &mut missing);
 
+        h.frames(&mut app, 4).unwrap();
+        click(&mut h, &mut app, "##status-row>###tag-save-outcome", &context, &mut missing);
+        expect(&h, "win:###pane-tag-changes", &context, &mut missing);
+        click(&mut h, &mut app, "###tag-last-save", &context, &mut missing);
         shot(&mut h, &mut app, &dir, "receipt", size, &mut missing);
-        for id in ["###tag-receipt-rename", "###tag-receipt-move", "###tag-receipt-history"] {
+        for id in ["###menu-tag-receipt-rename", "###menu-tag-receipt-move", "###menu-tag-receipt-history"] {
             expect(&h, id, &context, &mut missing);
         }
-        click(&mut h, &mut app, "###tag-receipt-move", &context, &mut missing);
+        click(&mut h, &mut app, "###menu-tag-receipt-move", &context, &mut missing);
         shot(&mut h, &mut app, &dir, "move", size, &mut missing);
         expect(&h, "##changes-move-ok", &context, &mut missing);
         click(&mut h, &mut app, "##changes-move-cancel", &context, &mut missing);
-        click(&mut h, &mut app, "###tag-receipt-rename", &context, &mut missing);
+        click(&mut h, &mut app, "###tag-last-save", &context, &mut missing);
+        click(&mut h, &mut app, "###menu-tag-receipt-rename", &context, &mut missing);
         shot(&mut h, &mut app, &dir, "rename", size, &mut missing);
         expect(&h, "##changes-rename-name", &context, &mut missing);
         click(&mut h, &mut app, "##changes-rename-cancel", &context, &mut missing);
-        click(&mut h, &mut app, "###tag-receipt-history", &context, &mut missing);
+        click(&mut h, &mut app, "###tag-last-save", &context, &mut missing);
+        click(&mut h, &mut app, "###menu-tag-receipt-history", &context, &mut missing);
         shot(&mut h, &mut app, &dir, "fields", size, &mut missing);
         if app.front_page() != crate::app::shell::Page::Link(crate::app::shell::LinkPage::History)
             || app.changes_page.entry.as_deref() != Some("c-0002")

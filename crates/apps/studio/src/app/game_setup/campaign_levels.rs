@@ -150,3 +150,195 @@ impl App {
         Ok(Played { mission, started: false, on: None })
     }
 }
+
+/// An openable multiplayer level. Keep the catalogue's chosen source with
+/// the row so the picture and the action always refer to the same disc.
+pub(crate) struct TestLevel {
+    pub map: String,
+    pub name: String,
+    pub current: bool,
+    pub picture: Option<std::sync::Arc<crate::app::map_pack::Picture>>,
+    open: crate::app::level_catalog::OpenWith,
+}
+
+impl TestLevel {
+    pub(crate) fn open(self, _app: &mut App, actions: &mut Vec<Action>) {
+        // The frame dispatches this through the usual unsaved edits check.
+        actions.push(self.open.action());
+    }
+}
+
+impl App {
+    /// Match setup offers only Halo 2 levels that can open without an import.
+    pub(crate) fn test_levels(&mut self) -> Vec<TestLevel> {
+        use crate::app::level_catalog::What;
+        self.level_catalog("").tabs.into_iter()
+            .filter(|t| t.key == "halo2")
+            .flat_map(|t| t.groups)
+            .flat_map(|g| g.entries)
+            .filter(|e| e.mode == level_sources::Mode::Multiplayer)
+            .filter_map(|e| {
+                let What::Open(open) = e.what else { return None };
+                Some(TestLevel { map: e.stem, name: e.title, current: e.current, picture: e.picture.cloned(), open })
+            })
+            .collect()
+    }
+
+    pub(crate) fn test_level_picture(&self, map: &str) -> Option<std::sync::Arc<crate::app::map_pack::Picture>> {
+        self.halo2_card(map).and_then(|c| c.picture.clone())
+            .or_else(|| self.campaign_level_picture("halo2", map))
+            .or_else(|| self.pack_map_named(map)?.picture.clone())
+    }
+
+    pub(crate) fn match_play_off(&self) -> Option<String> {
+        (!self.session.is_open()).then(|| "Open a level first".to_owned())
+    }
+
+    pub(crate) fn match_forge_action() -> Option<Action> {
+        Some(Action::OpenForge)
+    }
+
+    pub(crate) fn match_forge_off(&self) -> Option<&'static str> {
+        self.test_level_off()
+    }
+
+    pub(crate) fn test_level_off(&self) -> Option<&'static str> {
+        if self.forge_mode_on() {
+            return Some("Leave Forge mode before opening another level");
+        }
+        self.loads.busy().then_some("A level is opening")
+    }
+}
+
+/// A test match uses the same renderer as the World, but has its own eye
+/// and clock. Neither writes to the level or to the paired game.
+#[derive(Default)]
+pub(crate) struct MatchView {
+    open: Option<MatchLevel>,
+    texture: Option<dear_imgui_wgpu::ExternalTextureId>,
+}
+
+struct MatchLevel {
+    key: [u64; 3],
+    viewport: scenario_edit::render::Viewport,
+    view: crate::viewport::level::LevelView,
+    drawn: Option<(scenario_edit::geometry::Camera, [u32; 2], u64, crate::viewport::level::Inputs)>,
+}
+
+impl MatchView {
+    pub(crate) fn close(&mut self, gpu: &mut crate::viewport::Gpu<'_>) {
+        self.open = None;
+        if let Some(texture) = self.texture.take() {
+            let _ = gpu.renderer.unregister_external_texture(texture);
+        }
+    }
+
+    pub(crate) fn draw(
+        &mut self,
+        app: &mut App,
+        _studio: &mut crate::ui::Studio,
+        gpu: &mut crate::viewport::Gpu<'_>,
+        camera: scenario_edit::geometry::Camera,
+        size: [u32; 2],
+        hour: Option<i32>,
+    ) -> Option<dear_imgui_rs::TextureId> {
+        use scenario_edit::render::{HostedBase, Viewport};
+        use crate::app::environment;
+        let ctx = gpu.ctx?;
+        let key = [app.session.world_rev(), app.session.art_rev(), app.session.bake_rev()];
+        if self.open.as_ref().is_none_or(|o| o.key != key) {
+            self.close(gpu);
+            if !app.session.build_scenes {
+                return None;
+            }
+            let loads = app.session.native_world().filter(|l| !l.is_empty())?;
+            let mut viewport = Viewport::new(gpu.device);
+            viewport.set_overlays(false);
+            viewport.set_native(gpu.device, gpu.queue, loads);
+            if let Some(scene) = app.session.scene() {
+                viewport.set_scene(gpu.device, gpu.queue, scene);
+            }
+            self.open = Some(MatchLevel { key, viewport, view: Default::default(), drawn: None });
+        }
+        let open = self.open.as_mut()?;
+        let mut inputs = environment::level_inputs(app, timeline::host_clock::Instant::now());
+        inputs.look = scenario_edit::native_view::Lighting::Game;
+        if let Some(h) = hour {
+            inputs.sun = level_frame::Sun::Hour((h % 24) as f32);
+        }
+        let frame = (camera, size, app.session.placement_rev(), inputs);
+        if open.drawn.as_ref() == Some(&frame) {
+            return self.texture.map(|id| id.texture_id());
+        }
+        let base = open.view.draw(ctx, &app.session, &open.viewport, &Default::default(), &frame.3, &camera, size, app.session.collision())?;
+        let (w, h) = base.size;
+        let hosted = HostedBase { colour: &base.colour, depth: &base.depth, size: [w, h] };
+        let resized = open.viewport.render_over(gpu.device, gpu.queue, &camera, size, Some(&hosted));
+        let view = open.viewport.ui_view()?;
+        let texture = match self.texture {
+            Some(id) if resized => gpu.renderer.update_external_texture(id, view).ok().map(|()| id)?,
+            Some(id) => id,
+            None => gpu.renderer.register_external_texture(view).ok()?,
+        };
+        self.texture = Some(texture);
+        if open.view.warming {
+            open.drawn = None;
+            crate::perf::keep_drawing("the match preview's sky and objects");
+        } else {
+            open.drawn = Some(frame);
+        }
+        Some(texture.texture_id())
+    }
+}
+
+impl App {
+    pub(crate) fn show_mission_level(&mut self, map: &str, actions: &mut Vec<Action>) {
+        use crate::app::level_catalog::What;
+        let action = self.level_catalog("").tabs.into_iter().filter(|t| t.key == "halo2")
+            .flat_map(|t| t.groups).flat_map(|g| g.entries)
+            .find_map(|e| match e.what {
+                What::Open(open) if e.stem.eq_ignore_ascii_case(map) => Some(open.action()),
+                _ => None,
+            });
+        if let Some(action) = action {
+            actions.push(action);
+        } else {
+            self.info("The level is no longer available. Open its disc to try again.");
+        }
+    }
+}
+
+impl App {
+    pub(crate) fn skull_tint(tier: content::skull_about::SkullTier) -> [f32; 3] {
+        match tier {
+            content::skull_about::SkullTier::Gold => boot::skulls_model::GOLD_BONE,
+            content::skull_about::SkullTier::Silver => boot::skulls_model::SILVER_BONE,
+        }
+    }
+
+    /// Ask the game's skull loader for its campaign model from the editor's
+    /// disc. Opening the files belongs to the art worker, never the frame.
+    pub(crate) fn read_skull(&self) -> Result<impl FnOnce() -> Result<crate::ui::kit::skull_art::Model, String> + Send + 'static, String> {
+        let sources = self.halo2_sources();
+        let fallback = if sources.is_empty() { self.whole_disc() } else { None };
+        Ok(move || {
+            use crate::ui::kit::skull_art::Model;
+            let source = sources.iter().filter_map(|path| {
+                let root = crate::app::halo2_disc::shared(path).unwrap_or_else(|| path.clone());
+                editor_core::MapSource::open(&root).ok()
+            }).find(|s| s.map_names().iter().any(|name| boot::skulls_model::gpu::MAPS.iter().any(|m| name.eq_ignore_ascii_case(m))))
+                .or(fallback).ok_or("No campaign disc")?;
+            let model = boot::skulls_model::gpu::load_with(&|name| {
+                let (path, region) = source.location(name).map_err(|why| why.to_string())?;
+                let reader: Box<dyn map::MapReader> = Box::new(std::io::BufReader::new(hostfs::File::open(path)?));
+                let map = match region {
+                    Some((offset, len)) => map::Map::from_region(reader, offset, len)?,
+                    None => map::Map::from_reader(reader)?,
+                };
+                let files = level_read::looks::files(&source, name).map_err(|why| why.to_string())?;
+                Ok((map, files))
+            })?;
+            Ok(Model { mesh: model.mesh, bases: model.bases })
+        })
+    }
+}

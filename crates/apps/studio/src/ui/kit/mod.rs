@@ -5,6 +5,7 @@
 
 pub(crate) mod adjust;
 pub(crate) mod anchored;
+pub(crate) mod arena;
 pub(crate) mod art;
 pub(crate) mod audit;
 pub(crate) mod bar;
@@ -18,6 +19,11 @@ pub(crate) mod control_preview;
 pub(crate) mod control_tiles;
 pub(crate) mod control_canvas;
 pub(crate) mod curve;
+pub(crate) mod coin;
+pub(crate) mod mission;
+pub(crate) mod event_strip;
+pub(crate) mod call_map;
+pub(crate) mod skull_art;
 pub(crate) mod day;
 pub(crate) mod delta;
 pub(crate) mod device;
@@ -96,6 +102,7 @@ pub(crate) mod unwrap;
 pub(crate) mod view_head;
 pub(crate) mod waveform;
 pub(crate) mod when;
+pub(crate) mod weight;
 pub(crate) mod words;
 pub(crate) mod works;
 

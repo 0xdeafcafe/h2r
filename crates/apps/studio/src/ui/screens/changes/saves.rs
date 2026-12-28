@@ -124,21 +124,26 @@ fn groups(mut entries: Vec<&Entry>, sort: Sort, now: u64) -> Vec<Group<String>> 
 }
 
 impl Saves {
-    pub(in crate::ui::screens) fn dialog(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(in crate::ui::screens) fn show(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let mut open = cx.app.past.page.saves_open;
-        crate::ui::kit::dialog::dialog(ui, "Saved entries###history-saved-entries", &mut open, [620.0, 420.0], [1120.0, 720.0], || {
-            let outer = (cx.room, cx.focused);
-            cx.room = ui.content_region_avail();
-            cx.focused = ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::ROOT_AND_CHILD_WINDOWS);
-            self.inside(cx);
-            (cx.room, cx.focused) = outer;
-            false
-        });
+        crate::ui::kit::dialog::Dialog::new("Saved entries###history-saved-entries").preview()
+            .lead("Choose a save to review its changes or edit its name.")
+            .show(ui, &mut open, |d| {
+                d.panel("##history-saved-body", |room| {
+                    let outer = (cx.room, cx.focused);
+                    cx.room = room;
+                    cx.focused = ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::ROOT_AND_CHILD_WINDOWS);
+                    self.inside(cx, d);
+                    (cx.room, cx.focused) = outer;
+                });
+                let close = Button::new("history-saved-close", "Close", "Returns to History");
+                d.buttons(&[(crate::ui::kit::dialog::Foot::Leaves, close)]).is_some()
+            });
         cx.app.past.page.saves_open = open;
     }
 
-    fn inside(&mut self, cx: &mut Cx<'_, '_>) {
+    fn inside(&mut self, cx: &mut Cx<'_, '_>, d: &crate::ui::kit::dialog::Body<'_>) {
         let Some(id) = cx.app.past.page.package_id.clone() else { return };
         if cx.app.changes_show(&id).is_err() {
             return;
@@ -153,6 +158,7 @@ impl Saves {
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = cx.room;
         let mut ask = None;
+        let mut finding = false;
         bar::tools(ui, "history-saves-tools", w, 180.0, |end, _| match end {
             bar::End::Left => {
                 let on = By::ALL.iter().position(|by| *by == cx.app.changes_page.by).unwrap_or(0);
@@ -171,9 +177,7 @@ impl Saves {
             bar::End::Right => bar::centred(ui, size::SEARCH, || {
                 let tip = Tip::new("Find a save", "Finds a save by name, author, level or changed field");
                 search(ui, "history-saves-find", tip, "Find a save", &mut cx.app.changes_page.find, 180.0);
-                if (ui.is_item_active() || ui.is_item_deactivated()) && ui.is_key_pressed_with_repeat(K::Escape, false) {
-                    interact::consume_escape();
-                }
+                finding = ui.is_item_active();
             }),
         });
         ui.set_cursor_screen_pos([x, y + size::toolbar()]);
@@ -182,8 +186,9 @@ impl Saves {
         let (hit, list_focused) = self.draw(cx, &pack, [w, list_h]);
         let list_keys = list_focused && !interact::text_active(ui) && !ui.is_any_item_active()
             && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID);
-        if list_keys && !crate::ui::kit::keys::steering() {
-            let by = isize::from(ui.is_key_pressed(K::DownArrow)) - isize::from(ui.is_key_pressed(K::UpArrow));
+        if finding || (list_keys && !crate::ui::kit::keys::steering()) {
+            let (down, up) = d.arrows();
+            let by = isize::from(down) - isize::from(up);
             if by != 0 && let Some(id) = beside(&self.keys(), cx.app.changes_page.entry.as_ref(), by).cloned() {
                 cx.app.changes_page.entry = Some(id);
                 self.go();

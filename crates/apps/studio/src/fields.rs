@@ -1,8 +1,7 @@
 //! The field panel: every field of a tag element, named, with the part of
-//! the kit (`ui::kit`) its type takes, reusable by any tool that edits tags
-//! (the Tags tool; a HUD editor showing one widget's element).
+//! the kit (`ui::kit`) its type takes.
 //!
-//! [`panel`] draws the element at a path from a tag's root and pushes
+//! [`panel_with_marks`] draws the element at a path from a tag's root and pushes
 //! [`Action::Tag`] commands; it never writes itself. It draws the rows of
 //! [`row::rows`] ([`mod@rows`], docs/apps/studio/component-kit.md, "Tag
 //! forms"): the bar of a changed value, the name, the field in the one
@@ -759,31 +758,9 @@ const SHOW_AS: &str = "Show as";
 /// Bytes of a data reference shown and editable as hex.
 const DATA_SHOWN: u32 = 4096;
 
-/// Draw the element at `path` (per step, a block field's offset and the
-/// element index) of `tag`'s root: every field, editable where the tag
-/// may be written. The empty path is the root.
-pub fn panel(
-    ui: &Ui,
-    doc: &TagDoc,
-    tag: TagId,
-    path: &[(u32, u32)],
-    st: &mut PanelState,
-    actions: &mut Vec<Action>,
-) {
-    panel_with_marks(
-        ui,
-        doc,
-        tag,
-        path,
-        st,
-        actions,
-        PanelRoot::Element,
-        &mut |_, _| {},
-    );
-}
-
-/// The Tags panel can jump to Scene for the scenario it edits.
-pub fn tag_panel(
+/// Test fixtures without a document shell or game issue marks.
+#[cfg(test)]
+pub(crate) fn tag_panel(
     ui: &Ui,
     doc: &TagDoc,
     tag: TagId,
@@ -798,19 +775,13 @@ pub fn tag_panel(
         &[],
         st,
         actions,
-        PanelRoot::Tags(scene),
+        scene,
         &mut |_, _| {},
     );
 }
 
-pub(crate) enum PanelRoot<'a> {
-    /// The Tags tool: the one-page form ([`form`]).
-    Tags(Option<&'a Scenario>),
-    /// A tool's own panel over one element ([`panel`]).
-    Element,
-}
-
-/// The panel gives its caller each field address just after the widget is drawn.
+/// The tag form, rooted at an entry for Open alone. The panel gives
+/// its caller each field address just after the widget is drawn.
 pub(crate) fn panel_with_marks(
     ui: &Ui,
     doc: &TagDoc,
@@ -818,7 +789,7 @@ pub(crate) fn panel_with_marks(
     path: &[(u32, u32)],
     st: &mut PanelState,
     actions: &mut Vec<Action>,
-    root: PanelRoot<'_>,
+    scene: Option<&Scenario>,
     mark_field: &mut dyn FnMut(TagId, u32),
 ) {
     st.drawn.clear();
@@ -833,10 +804,6 @@ pub(crate) fn panel_with_marks(
         crate::ui::kit::words::muted(ui, "Nothing to show: the element is not in the map's metadata.");
         return;
     };
-    let (scene, form) = match root {
-        PanelRoot::Tags(scene) => (scene, true),
-        PanelRoot::Element => (None, false),
-    };
     let mut cx = Cx {
         ui,
         doc,
@@ -849,30 +816,25 @@ pub(crate) fn panel_with_marks(
         body_x: ui.cursor_screen_pos()[0],
         jump_y: None,
         depth: 0,
-        form,
+        form: true,
         row: None,
         math_asked: None,
     };
     let _id = ui.push_id(tag.0 as usize);
     let density = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Form);
-    crate::ui::kit::form::framed(ui, if form { "tag-form" } else { "tag-element" }, || {
-        if form {
-            cx.st.begin_rows(ui, tag);
-            cx.form_head(&layout);
-            // The rows have the keys: Tab is theirs, not the ring's.
-            crate::ui::kit::keys::hold_tab();
-            cx.element(at, &layout);
-            cx.st.cursor.finish();
-            if let Some(y) = cx.jump_y {
-                ui.set_scroll_from_pos_y(y - ui.window_pos()[1], 0.5);
-            }
-        } else {
-            cx.element(at, &layout);
+    crate::ui::kit::form::framed(ui, "tag-form", || {
+        cx.st.begin_rows(ui, tag);
+        cx.form_head(&layout);
+        // The rows have the keys: Tab is theirs, not the ring's.
+        crate::ui::kit::keys::hold_tab();
+        cx.element(at, &layout);
+        cx.st.cursor.finish();
+        if let Some(y) = cx.jump_y {
+            ui.set_scroll_from_pos_y(y - ui.window_pos()[1], 0.5);
         }
     });
     drop(density);
     picker::draw(ui, doc, st, actions);
-    curve::draw(ui, doc, st, actions);
     paste::draw(ui, doc, tag, st, actions);
 }
 
@@ -1916,7 +1878,7 @@ mod tests {
                             if indent > 0.0 {
                                 ui.indent_by(indent);
                             }
-                            panel(ui, doc, tag_tests::weap_id(), path, st, &mut actions);
+                            panel_with_marks(ui, doc, tag_tests::weap_id(), path, st, &mut actions, None, &mut |_, _| {});
                             if indent > 0.0 {
                                 ui.unindent_by(indent);
                             }
@@ -1956,6 +1918,52 @@ mod tests {
             dir
         }
 
+        fn frame(h: &mut Headless, app: &mut crate::App, st: &mut PanelState) {
+            let mut actions = Vec::new();
+            h.draw(|ui| {
+                ui.window("Fields###fields-test")
+                    .position([0.0, 0.0], Condition::Always)
+                    .size([800.0, 900.0], Condition::Always)
+                    .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
+                    .build(|| tag_panel(ui, &app.tags, tag_tests::weap_id(), None, st, &mut actions));
+            }).unwrap();
+            for action in actions {
+                app.dispatch(action);
+            }
+        }
+
+        fn click(h: &mut Headless, app: &mut crate::App, st: &mut PanelState, label: &str) {
+            let pos = h.scene.find(label).expect(label).1;
+            for down in [false, true, false, false, false] {
+                h.mouse(pos, down);
+                frame(h, app, st);
+            }
+        }
+
+        #[test]
+        fn reference_pick_waits_for_use_it_and_undo_restores_the_reference() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("pick-reference");
+            let (mut app, ..) = tag_tests::app(&dir);
+            let tag = tag_tests::weap_id();
+            let mut st = PanelState::default();
+            st.settings.form.set_open(tag, "parts", true);
+            for _ in 0..3 {
+                frame(&mut h, &mut app, &mut st);
+            }
+            let read = |app: &crate::App| app.tags.read(tag, tag_tests::PARTS + 4, 4).unwrap();
+            let before = read(&app);
+            click(&mut h, &mut app, &mut st, "##ref-pick");
+            click(&mut h, &mut app, &mut st, "No tag##pick-none");
+            assert_eq!(read(&app), before);
+            click(&mut h, &mut app, &mut st, "###pick-use");
+            assert_eq!(read(&app), u32::MAX.to_le_bytes());
+            assert!(h.scene.find("###pick-use").is_err());
+            app.dispatch(Action::Undo);
+            assert_eq!(read(&app), before);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
         /// A choice opens its list over its field, the one in effect where
         /// the pointer is. Picking a row writes its value as one undo step
         /// and closes the list.
@@ -1965,31 +1973,11 @@ mod tests {
             let dir = temp("combo");
             let (mut app, ..) = tag_tests::app_with_registry(&dir, tag_tests::kinds_source(), tag_tests::kinds_registry());
             let mut st = PanelState::default();
-            let frame = |h: &mut Headless, app: &mut crate::App, st: &mut PanelState| {
-                let mut actions = Vec::new();
-                h.draw(|ui| {
-                    ui.window("Fields###fields-test")
-                        .position([0.0, 0.0], Condition::Always)
-                        .size([800.0, 900.0], Condition::Always)
-                        .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
-                        .build(|| tag_panel(ui, &app.tags, tag_tests::weap_id(), None, st, &mut actions));
-                }).unwrap();
-                for action in actions {
-                    app.dispatch(action);
-                }
-            };
             for _ in 0..3 {
                 frame(&mut h, &mut app, &mut st);
             }
             let field = rect(&h, "Needler###choice");
             assert!(h.scene.find("Shotgun###menu-choice-1").is_err());
-            let click = |h: &mut Headless, app: &mut crate::App, st: &mut PanelState, label: &str| {
-                let pos = h.scene.find(label).expect(label).1;
-                for down in [false, true, false, false, false] {
-                    h.mouse(pos, down);
-                    frame(h, app, st);
-                }
-            };
             click(&mut h, &mut app, &mut st, "Needler###choice");
             let on = rect(&h, "Needler###menu-choice-2");
             assert!(on[1] < field[3] && on[3] > field[1], "the choice in effect is over the field: {field:?} {on:?}");
@@ -2232,6 +2220,16 @@ group weap 0x10
                 assert!(entries(&h) <= 24, "{width}: {} rows of 300", entries(&h));
                 inside(&h, width);
             }
+            let mut view = st.settings.form.table(tag, "parts");
+            view.table = true;
+            st.settings.form.set_table(tag, "parts", view);
+            crate::probe::want(vec!["##table-filter".into()]);
+            draw(&mut h, &app.tags, &[], &mut st, 900.0, 0.0);
+            crate::probe::want(Vec::new());
+            assert_eq!(entries(&h), 0, "the table replaces the compact entries");
+            assert!(h.scene.find("##table-filter").is_ok());
+            part(&h, &format!("entry-{:x}-150", tag_tests::WEAP + 8));
+            assert!(st.drawn.iter().any(|d| d.path == "parts[150].value"));
             let _ = std::fs::remove_dir_all(&dir);
         }
 

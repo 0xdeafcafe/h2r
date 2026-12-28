@@ -287,7 +287,7 @@ impl Screen for History {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         interact::panel(cx.ui, interact::Panel::Page);
         self.ready(cx);
-        self.saves.dialog(cx);
+        self.saves.show(cx);
         self.keys(cx);
         if cx.app.past.book.is_none() {
             feedback::empty(cx.ui, "history-coming", Icon::Clock, "Reading what was done\u{2026}", "The newest shows first", None, cx.room);

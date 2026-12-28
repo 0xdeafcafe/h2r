@@ -97,16 +97,20 @@ impl Repository {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let mut open = self.open;
-        crate::ui::kit::dialog::dialog(ui, "Keep the package in Git###package-repository", &mut open, [480.0, 360.0], [1080.0, 660.0], || {
-            let outer = cx.room;
-            let focused = cx.focused;
-            cx.room = ui.content_region_avail();
-            cx.focused = ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::ROOT_AND_CHILD_WINDOWS);
-            self.draw_inside(cx);
-            cx.room = outer;
-            cx.focused = focused;
-            false
-        });
+        let title = "Keep the package in Git###package-repository";
+        crate::ui::kit::dialog::Dialog::new(title).preview()
+            .lead("Review files, branches and commits for this package.")
+            .show(ui, &mut open, |d| {
+                d.panel("##package-repository-body", |room| {
+                    let outer = (cx.room, cx.focused);
+                    cx.room = room;
+                    cx.focused = ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::ROOT_AND_CHILD_WINDOWS);
+                    self.draw_inside(cx);
+                    (cx.room, cx.focused) = outer;
+                });
+                let close = Button::new("package-repository-close", "Close", "Returns to the package");
+                d.buttons(&[(crate::ui::kit::dialog::Foot::Leaves, close)]).is_some()
+            });
         self.open = open;
     }
 

@@ -12,8 +12,8 @@ Switch: `H2_STUDIO` (the socket path).
 | `ui` | `palette {query, run?}`, `screens`, `pick {screen, state \| retail}`, `press {input}`, `widgets`, `render {out}`, `select_folder {folder \| root}`, `sheet {folder?, root?, states?, columns?, out?}`; the shown screen's edits, of our screens or a retail one: `select {id?}`, `move {id, dx, dy}`, `set_rect {id, rect}`, `set_text {id, text}`, `revert {id?}`, `undo`, `redo`, `edits`, `save`, `animate {phase, frames?, out?}` ([ui-builder.md](../../../extensions/game/ui-builder.md#editing-in-the-editor)); `check {screen?, state?, aspect?}` ([Content checks](agent-api-media.md#content-checks)) |
 | `card` | `list {store?}`, `render {level, camera?, out?, size?, store?, discard?}`: Halo 1 levels' menu pictures, built from the tag store and drawn from their card cameras at 880x828; `NO_GPU` with no renderer ([level-cards.md](../../../games/h1/level-cards.md)) |
 | `fx` | `read {tag}`: an `effe`, `prt3`, `deca`, `sky `, `lens` or `ligh` as its Studio tab shows it, each value with its `tag.set` path (an effect's events with `start` and `end`, parts, systems and emitters; a particle's curves and sprites; a sky's fog and lights with their direction), or a scenario's placed decals ([rich-editors.md](../rich-editors.md#effects-particles-decals-and-sky)) |
-| `effect` | `timeline {tag}`, `item {tag, item}`, `edit {tag, edits, run?}`, `copy {tag, items}`, `paste {tag, at, template?}`, `start {tag, template}`, `fit {tag, at, shape}`, `kinds`; planned: `fire {tag, loop?, at?}`: an `effe` as items on a line of time with their curves ([Effects and shaders as documents](#effects-and-shaders-as-documents)) |
-| `shader` | the slots of a `shad`: `read`, `set`, `preview`, `code`, `override`, `push`, `revert` (below); as nodes and wires: `view {tag, lod?}`, `edit {tag, edits, run?}`; shaders of our own: `graph.new {template?, name?}`, `graph.open {path}`, `graph.list`, `graph.read {graph}`, `graph.edit {graph, edits, run?}`, `graph.undo {graph, redo?}`, `graph.tidy {graph, nodes?}`, `graph.copy {graph, nodes}`, `graph.kinds {words?, gives?, takes?}`, `graph.compile {graph, show?}`, `graph.render {graph, show?, shape?, object?, material?, size?, time?, yaw?, pitch?, out?}`, `graph.save {graph, path?}`, `graph.close {graph, discard?}` ([Effects and shaders as documents](#effects-and-shaders-as-documents)) |
+| `effect` | `timeline {tag}`, `item {tag, item}`, `edit {tag, edits, run?}`, `copy {tag, items}`, `paste {tag, at, template?}`, `start {tag, template}`, `fit {tag, at, shape}`, `kinds`; planned game call `effect.play` (see [engine needs](../engine-needs.md)): an `effe` as items on a line of time with their curves ([Effects and shaders as documents](#effects-and-shaders-as-documents)) |
+| `shader` | the slots of a `shad`: `read`, `set`, `preview`, `code`, `override`, `push`, `revert` (below); as nodes and wires: `view {tag, lod?}`, `edit {tag, edits, run?}`; shaders of our own: `graph.new {template?, name?, object?}`, `graph.open {path}`, `graph.list`, `graph.read {graph}`, `graph.edit {graph, edits, run?}`, `graph.undo {graph, redo?}`, `graph.tidy {graph, nodes?}`, `graph.copy {graph, nodes}`, `graph.kinds {words?, gives?, takes?}`, `graph.compile {graph, show?}`, `graph.render {graph, show?, shape?, object?, material?, size?, time?, yaw?, pitch?, out?}`, `graph.save {graph, path?}`, `graph.close {graph, discard?}` ([Effects and shaders as documents](#effects-and-shaders-as-documents)) |
 | `font` | `list {disc?, path?}`, `read {font?, units?, text?, out?}`, `glyph.set {unit, pixels? \| png?, advance?, x_offset?, y_offset?, kerning?}`, `import {ttf?, size?, range?, italic?}`, `save {out}`: Halo 2's packed fonts (files under `maps/fonts`, not tags), a glyph's pixels and metrics, the kerning table, a TTF or OTF import and the italic slant ([fonts.md](../fonts.md)) |
 | `controls` | `list`, `open`, `read`, `new`, `set`, `delete`, `undo`, `discard`, `preview`, `save` for [Cursors and buttons](#cursors-and-buttons) in the working package |
 | `strings` | `list {tag?, language?, query?, limit?, offset?}`: every `unic` string of the open map by name and language, with the write target's overrides laid over; `set {id, language, text, package?}`, `reset {id, language, package?}`: override a string in a package's `strings` item, or take the override out ([rich-editors.md](../rich-editors.md#strings)) |
@@ -289,8 +289,7 @@ Notes on some:
   head has its own geometry. A missing actor or a sound with no mouth
   ticks returns `REFUSED`. Combining `tag` with `weight`, a weight outside 0 to 1 or a zoom of 0
   or less is `INVALID_PARAMS`.
-- **Music.** `lsnd.read` gives an `lsnd` tag as the Music window draws
-  it: its `tracks`, each with its flags (and `flag_names`), gain, fades,
+- **Music.** `lsnd.read` describes the Music view of an `lsnd` tag, including its `tracks`, each with its flags (and `flag_names`), gain, fades,
   alternate crossfade, `muted` and `soloed`, and its seven `pieces` in
   the engine's segment order. Each piece has its `sound`, `length_ms`
   and `source`: `decoded`, `swap`, or `schematic` with `why` (timed by
@@ -321,6 +320,16 @@ as the documents of `effect-edit` and `shader-edit`
 [shader-documents.md](../../../tools/shader-edit/shader-documents.md)). The
 code is `api/effect.rs` and `api/shader_graph.rs`, over
 `app/effect_edit.rs`, `app/shader_edit.rs` and `app/tag_record.rs`.
+
+For a view of the document in `shell.capture`, these choices belong to
+the page. They start no trial and make no package edit.
+
+| Call | View |
+|---|---|
+| `world.tool {"tool":"place","inspect":"<key>"}` | Select a local cut from `structure.pack` in Properties without placing it |
+| `shader.graph.new {"template":"metal","object":"<tag>"}` | Check the object before creating the graph. Use `shell.front` with `material:<graph>` to see the ball and that object |
+| `tag.view {"tag":"<vehicle>","preview":"drive"}` | Expand the trial in Tag data. Also takes `damage` or `fire` for compatible tags. Use `preview.try` to start it |
+| `tag.view {"tag":"<effect>","preview":"game"}` | Keep the timeline under the paired picture. Refuses a stale or different level. Use `local` to return to the local preview |
 
 | What | Read | Edit | Undo |
 |---|---|---|---|

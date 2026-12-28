@@ -109,6 +109,7 @@ pub mod game_setup {
     pub mod campaign;
     pub mod firefight;
     pub mod game_content;
+    pub mod objects;
     pub mod game_type;
     mod map_mode;
     mod one_open;
@@ -118,6 +119,7 @@ pub mod game_setup {
     pub mod steps;
     pub mod variant_doc;
     pub use super::campaign_levels::LevelsFrom;
+    pub(crate) use super::campaign_levels::MatchView;
     pub use super::map_setup::Saved;
     pub use super::rules_edit::Resolve;
     pub use super::script_page::{GameSetup, SetupAction};
@@ -268,6 +270,9 @@ pub mod rendered_bsp {
 }
 pub mod rules_edit;
 pub mod script_edit;
+pub(crate) mod script_live;
+#[path = "browser/script_sample.rs"]
+pub(crate) mod script_sample;
 pub mod scripts;
 pub mod shader;
 pub mod shader_edit;

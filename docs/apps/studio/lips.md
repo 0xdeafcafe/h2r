@@ -8,18 +8,19 @@ A `snd!` that is speech opens with **Wave** and **Lips** at its top. Lips
 shows the face of who says the line over its words, the shape for each part
 of them and the curve the game plays.
 
-**Preview settings** holds **Speaker**, **Take** when there are several, and
-**Seen from**. **Show** picks what is drawn over the face.
+The bar over the face holds **Speaker** and **Seen from**. **Show** picks
+what is drawn over the face. The timeline's **Take** switches the sound
+and mouth together, stopping the line and returning to the start.
 
 ```text
- Wave|Lips  | from the sound, or from, from the words | undo      Preview settings | Show | light
+ Wave|Lips | Speaker | from the sound, or from, from the words | undo | Seen from | Show | light
 +-------------+--------------------------------------------------+--------------------+
 | Lines       |                                                  | Properties         |
 | by scene    |              the speaker's face                  |  Mouth at 0.42 s   |
-| or speaker  |                                                  |  The words         |
-| search      |  0.42 s                "the line, as it is said" |  Whole line        |
+| or speaker  |                                                  |  Face              |
+| search      |  0.42 s                "the line, as it is said" |  The words         |
 | v x05     4 |--------------------------------------------------+--------------------|
-|   a line    | The line      loudness                           |                    |
+|   a line    | The line      loudness                           |  Whole line        |
 |   a line    | Words         [ To ][ war ]                      |                    |
 | v c05     2 | Mouth shapes  [t][o][w][ar]                      |                    |
 |   a line    | Mouth open    o----o--o-----o                    |                    |
@@ -131,8 +132,9 @@ there goes to the first.
 ## The face
 
 The speaker is the one picked for the sound, else the one the sound names
-([rich-editors.md](rich-editors.md#lipsync-face) has how). With neither the
-screen asks, over the picture. A face whose model has no mouth that moves
+([rich-editors.md](rich-editors.md#lipsync-face) has how). **Face** in
+Properties says how the speaker was found. With neither, the picture points
+to **Speaker** or explains that this level has no faces. A face whose model has no mouth that moves
 says so, and the line gets its curve all the same.
 
 The picture is drawn at twice the size it is shown and only when something in
@@ -180,7 +182,7 @@ Shapes are in [agent-api-methods-assets.md](agent-api/agent-api-methods-assets.m
 | The shapes on the face | the picture and the game show how far open the mouth is. The shapes make that curve and are kept with the words |
 | Pictures in the grid of mouths | icons |
 | **Looks at**, **Brows**, **Blinks** | not there: the sound's facial sequence is neither read nor written |
-| **Between keys** | straight lines, a byte a tick |
+| **Between keys** | shows how hand-drawn keys join, always in straight lines, a byte a tick |
 | A slower line | not there: it plays at the speed it has |
 | Another length | not there: a curve is as long as its line |
 | A line whose mouth is in a shared cache | changed for the level that is open, not for every level at once. Most lines of the campaign are |

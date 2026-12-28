@@ -22,7 +22,7 @@ and the panes at the foot and `RAISED` for controls.
 
 | Detail | Treatment |
 |---|---|
-| Front pane, popup or dialog | `FRONT_PANE` mixes equal parts of `PANE` and `RAISED` |
+| Front pane or popup | `FRONT_PANE` mixes equal parts of `PANE` and `RAISED` |
 | Pane edge | 1 pt `LINE_STRONG` along the top and left, 1 pt `CHROME` along the bottom and right |
 | Between regions | A 1 pt hairline. Keep the splitter's hit area wider than its line |
 | Within a pane | `LINE_SOFT` for row and cell lines, `RULE` under a section title |
@@ -32,11 +32,12 @@ and the panes at the foot and `RAISED` for controls.
 
 | Size | Value |
 |---|---|
-| Type | Inter: micro Medium 11 (chips, badges, key caps; `fonts.micro`), caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, pane title SemiBold 15 (`Tags`, `Imports`, a dialog's title; `fonts.pane_title`), title SemiBold 18 (a page's or a document's, one per region), hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
+| Type | Inter: micro Medium 11 (chips, badges, key caps; `fonts.micro`), caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head and dialog title SemiBold 13, pane title SemiBold 15 (`Tags`, `Imports`, `fonts.pane_title`), title SemiBold 18 (a page's or a document's, one per region), hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
 | Controls and rows | Heights are 26 comfortable, 24 on Tag data and 22 compact (`theme::control_h`, `theme::row_h`). With a gap the pitches are 30, 28 and 26 respectively. Flush lists use the row height. The global bar is 32 high (`BAR`), the viewport strip and bench head rows 34 (`STRIP_H`). Bar ends have 12 pt of padding |
 | Radius | Use the [corner roles](#corner-roles) in `theme.rs` |
-| Heads | Pages, panels and dialogs share a 56 pt head and a 12 pt left inset |
+| Heads | Pages and panels have a 56 pt head and a 12 pt left inset |
+| [Dialogs](component-kit.md#dialog-commands) | 480 pt wide or 760 with a preview, fitted to the window. A 32 pt head with Close and a 48 pt foot stay in place. The body scrolls between them. The title, lead and controls start 16 pt in. The main action comes first and Cancel last |
 | Cards | 8 pt apart (`CARD_GAP`). A single rule separates the 30 pt head (26 compact) from the body. The body has 12 × 8 pt padding |
 | [Spacing](design-standards.md#spacing) | Items and cells [8, 4], inner spacing [4, 4], windows and popups [12, 8], indent 16, section gap 8, toolbar and raised command sides 8 |
 | Tag data | Section insets [8, 8]. Element tables add 4 pt above and below a 24 pt control for a 32 pt pitch |
@@ -92,7 +93,7 @@ Every surface takes its radius from one role constant in `theme.rs`, in points:
 |---|---|---:|---|
 | Control | `CONTROL_R`, `FRAME_R`, `FORM_R`, `CHECK_R`, `CHILD_R`, `GRAB_R` | 3 | Buttons, tabs, checks, native and Tag data wells, child wells, slider grabs |
 | Full-width row | `ROW_R` | 3 | Tree, list and pane rows |
-| Container | `CONTAINER_R`, `CARD_R`, `POPUP_R`, `PANE_R` | 4 | Cards, pictures, Home tiles, menus, popups, dialogs, toasts, panes |
+| Container | `CONTAINER_R`, `CARD_R`, `POPUP_R`, `PANE_R` | 4 | Cards, pictures, Home tiles, menus, popups, toasts, panes |
 | Tooltip | `TOOLTIP_R` | 4 | Native and painted tooltips |
 | Pill | `BADGE_R`, `SCROLLBAR_R`, `pill_r` | Half height | Chips, badges, meters, progress bars, scrollbars |
 
@@ -352,6 +353,7 @@ everything (`ui/palette.rs`, the kit's
 
 ```
 +---------------------------------------------------------------+
+| Command pane                                               ×   |
 | (search) warthog                                   34 matches |
 | Everything  Tags #  In this level @  Fields :  Commands >  .. |
 +---------------------------------------+-----------------------+
@@ -367,7 +369,7 @@ everything (`ui/palette.rs`, the kit's
 |                                       | ⇥   Search inside it  |
 |                                       | ⌘U  List what uses it |
 +---------------------------------------+-----------------------+
-| ↑↓ move   ⇥ go inside   esc closes      ⌘K or ⌘P from anywhere |
+| 34 results                                   [Open] [Cancel] |
 +---------------------------------------------------------------+
 ```
 
@@ -439,6 +441,7 @@ The toolbar's **Saves to** box (`ui/package_bar.rs`) and the package page carry 
 | **Saves to**: the working package every save goes to (its tooltip adds its ID, its changes and the unsaved edits; **Unsorted** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first save; nothing asks first) | the menu lists the working package, **Unsorted**, the five packages written last, **All packages...**, **New package...**, **Save to** and **Open package** ([frame.md](frame.md#saves-to)) |
 | The package's page | Packages at the left in load order, with **New** and **Import**. The centre shows what this package changes and what it is made of. **Its history** opens History for the package. |
 | N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
+| **Where saves go** and **Move to a package** | **New package…** is the first row. Selecting it turns that row into the name field. Move filters the other packages by name. A double click on an existing package chooses it |
 | Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |
 
 A toggle rebuilds only the maps the package's patches reach

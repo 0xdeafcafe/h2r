@@ -409,10 +409,7 @@ impl Screen for Cinematic {
         match id {
             TREE => self.tree.draw(cx),
             TIMELINE => self.tracks.draw(cx),
-            DRAFT => {
-                let room = cx.room;
-                super::parts::old(cx.ui, "##cine-draft", room, || crate::ui::cinematic_drafts::draw(cx.ui, cx.app, cx.actions));
-            }
+            DRAFT => crate::ui::cinematic_drafts::pane(cx),
             _ => self.side.draw(cx),
         }
     }
