@@ -117,7 +117,7 @@ fn read(folder: &Path) -> Result<Bench, String> {
         height: kept.height,
         next: kept.next.max(last.unwrap_or(0) + 1),
         edits: History::new(kept.edits),
-        put: Put { written: kept.written, ..Put::default() },
+        put: Put::kept(kept.written),
         taken,
         ..Bench::default()
     })

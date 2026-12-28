@@ -112,6 +112,13 @@ pub struct Put {
     pub(crate) written: Vec<Written>,
 }
 
+impl Put {
+    /// As it was left, with what it wrote.
+    pub(super) fn kept(written: Vec<Written>) -> Self {
+        Self { written, ..Self::default() }
+    }
+}
+
 /// A clip either side of yours.
 #[derive(Clone)]
 pub(crate) struct Side {

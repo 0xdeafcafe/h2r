@@ -142,6 +142,11 @@ fn inks(blend: f32) -> [f32; 2] {
 }
 
 impl TwoUp {
+    /// Two pictures that open standing this way.
+    pub(crate) fn standing(stand: Stand) -> Self {
+        Self { stand, ..Self::default() }
+    }
+
     /// How large each picture is drawn on a page of `room`, none for one
     /// that is not. A page that makes its picture makes it this large.
     pub(crate) fn sizes(&self, room: [f32; 2]) -> [[f32; 2]; 2] {

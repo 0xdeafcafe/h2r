@@ -385,7 +385,7 @@ impl Default for Bench {
             of: None,
             unread: None,
             step: Step::SetUp,
-            two: TwoUp { stand: Stand::Over, ..TwoUp::default() },
+            two: TwoUp::standing(Stand::Over),
             points: true,
             mirror: false,
             text: true,
