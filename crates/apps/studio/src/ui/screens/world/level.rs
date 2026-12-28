@@ -494,7 +494,8 @@ impl Tree<'_> {
             return;
         }
         let (name, what) = parts::called(app, kind, i);
-        let (words, note) = if depth > 2 { (format!("#{i}"), String::new()) } else { (name.clone(), what) };
+        let words = if depth > 2 && own().is_empty() { format!("#{i}") } else { name.clone() };
+        let note = if depth > 2 { String::new() } else { what };
         let path = app.session.scenario().and_then(|s| s.tag_name(s.object_tag(kind, i)?.id)).unwrap_or_default();
         let selected = app.session.is_selected(entry);
         let hit = Row::new(&id, &words).icon(icon).note(&note).tree(depth, None).selected(selected, self.focused).does(path).dim(!app.layers.placement(kind)).show(ui);

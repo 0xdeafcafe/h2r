@@ -286,7 +286,7 @@ impl Properties {
                     self.piece(cx, &picked);
                 }
             }),
-            About::Placed => scroll(ui, "##world-properties-placed", room, || self.placed.draw(cx)),
+            About::Placed => self.placed.draw(cx),
             About::Volume(index) => scroll(ui, "##world-properties-volume", room, || self.volume.draw(cx, index)),
             #[cfg(feature = "native")]
             About::Structure => scroll(ui, "##world-properties-structure", room, || {

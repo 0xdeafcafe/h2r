@@ -935,6 +935,9 @@ fn a_placement_shows_its_own_rows_and_its_mark_puts_a_value_back() {
         for part in ["###placed", "###placed-type", "###placed-team", "###placed-position", "###placed-facing", "###placed-go", "##placed-next"] {
             assert!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), "{part}");
         }
+        let top = |id| h.scene.find(&format!("{PROPERTIES}>{id}")).unwrap().0[1];
+        assert!(top("###placed-go") < top("##placed-search"));
+        assert!(top("##placed-search") < top("###placed"));
         let was = position(app, BlockKind::NetgameFlags, 0);
         type_in(h, app, "##placed-position-2", "7.5");
         assert_eq!(position(app, BlockKind::NetgameFlags, 0), [was[0], was[1], 7.5]);

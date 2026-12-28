@@ -177,7 +177,9 @@ The view keeps the way it looks.
 Name and kind, then what it is, where it is, when it comes back, which game
 types have it, and its state in the running game with **Put it back**. Many
 picked at once show the values they share. The rest say "differ" and a typed
-value goes to all. **Search properties** finds a placement field by label or
+value goes to all. For a placement with a script name, edit **Name** and
+press Return. The tools above the search frame, delete, drop, turn or steer
+the selection and step between placements of one kind. **Search properties** finds a placement field by label or
 file name, including fields in the closed **Every field** group. The Camera
 tool draws the level's camera handles. The Cinematics overlay of shot points
 and direction lines stays off the World picture unless a package cinematic is on display. A trigger volume has its box and what uses it.
