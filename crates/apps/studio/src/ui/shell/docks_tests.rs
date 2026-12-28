@@ -452,10 +452,15 @@ fn nothing_hides_the_names_at_the_left() {
     let Some(mut rig) = Rig::new() else { return };
     let app = App::new();
     let shell = Shell::new();
-    for page in [Page::World, Page::Link(crate::app::shell::LinkPage::Home), Page::Link(crate::app::shell::LinkPage::Settings), Page::Doc(crate::app::Doc::Package)] {
-        let left: Vec<_> = shell.items(None, &app, page, false).iter().filter(|i| i.pane.place == Place::Left).map(|i| i.pane.id).collect();
-        assert_eq!(left, [LIBRARY, "package"], "{page:?}");
+    let left = |n: Option<usize>, page: Page| -> Vec<&'static str> {
+        shell.items(n, &app, page, false).iter().filter(|i| i.pane.place == Place::Left).map(|i| i.pane.id).collect()
+    };
+    for page in [Page::World, Page::Link(crate::app::shell::LinkPage::Home), Page::Link(crate::app::shell::LinkPage::Settings)] {
+        assert_eq!(left(None, page), [LIBRARY, "package"], "{page:?}");
     }
+    // A package's own page has the list of them all in the Package's place.
+    let own = Page::Doc(crate::app::Doc::Package);
+    assert_eq!(left(shell.screen_of(&app, own), own), [LIBRARY, crate::app::panes::PACKAGES]);
     let names = ["##edge-side>###edge-places", "##edge-side>###edge-library", "##edge-side>###edge-package"];
     assert!(rig.rect(names[1]).is_none(), "docked, they are its tabs");
     rig.app.frame.panes.put_away("shortcuts", Place::Left);
