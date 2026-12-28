@@ -731,6 +731,9 @@ mod walks;
 mod xbox_disc;
 
 #[cfg(all(test, unix))]
+mod bsp_disc;
+
+#[cfg(all(test, unix))]
 mod tag_bsp_shots;
 
 #[cfg(all(test, unix))]

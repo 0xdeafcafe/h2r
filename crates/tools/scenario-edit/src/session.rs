@@ -21,6 +21,7 @@ use std::sync::atomic::AtomicU64;
 
 mod area;
 mod collision;
+mod bsp;
 mod flocks;
 mod fog;
 mod ground;
@@ -319,6 +320,7 @@ pub struct BakeRoots {
 /// The editor state over one map.
 pub struct Session {
     doc: Option<Doc>,
+    current_bsp: Option<usize>,
     /// The read-only map shown when no map is open for editing.
     reference: Option<Reference>,
     disc_maps: Vec<(String, MapSource)>,
@@ -410,6 +412,7 @@ impl Session {
     pub fn new() -> Self {
         Self {
             doc: None,
+            current_bsp: None,
             reference: None,
             disc_maps: Vec::new(),
             #[cfg(feature = "native-preview")]
@@ -752,6 +755,7 @@ impl Session {
             reference.markers.len()
         );
         self.reference = Some(reference);
+        self.current_bsp = None;
         self.world_rev += 1;
         self.refresh_markers();
     }
@@ -779,6 +783,7 @@ impl Session {
         self.stood_selected = None;
         self.drag = None;
         self.gesture = None;
+        self.current_bsp = None;
         self.world_rev += 1;
         self.refresh_markers();
     }
@@ -1291,6 +1296,7 @@ impl Session {
         }
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         command.ops = doc.scenario.with_flag_rules(command.ops);
+        bsp::place(&doc.scenario, &doc.collision, self.current_bsp, &mut command);
         let can_grow = command.ops.iter().any(crate::edit::Op::can_grow);
         doc.history.share_steps(&self.steps);
         doc.history.apply(&mut doc.scenario, command)?;
@@ -1597,6 +1603,7 @@ impl Session {
         };
         let mut next = state.now.clone();
         let out = edit(&mut next, limits)?;
+        bsp::encounters(&state.now, &mut next, &doc.collision, self.pathfinding(), self.current_bsp)?;
         if next == state.now {
             return Ok(out);
         }

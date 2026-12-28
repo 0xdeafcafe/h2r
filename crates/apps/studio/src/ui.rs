@@ -1531,7 +1531,9 @@ impl Studio {
             play.level_game(ui, app, gpu, &mut self.viewport, &mut self.hint, cancel, actions);
             areas::rendered_note(ui, app, [x, y, w, h]);
         } else if shown.level {
+            let [[x, y], [w, h]] = [ui.cursor_screen_pos(), ui.content_region_avail()];
             play.level_drawn(ui, app, gpu, &mut self.viewport, &mut self.hint, cancel, actions);
+            areas::rendered_note(ui, app, [x, y, w, h]);
         } else {
             // The footer owns the cancellable read.
             self.viewport.hide_surface();

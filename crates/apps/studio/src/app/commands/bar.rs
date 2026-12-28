@@ -214,14 +214,14 @@ fn add_rendered_bsps(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
         return;
     };
     for b in list.iter() {
-        let detail = if rendered.shown() == Some(b.index) {
-            "Rendered BSP: the game renders it"
+        let detail = if rendered.current == Some(b.index) {
+            "Hold the current part of the level"
         } else {
-            "Rendered BSP: the game loads it, then the camera frames it"
+            "Go here and hold until Follow me is on again"
         };
         let action = Action::Area(crate::app::bsp_areas::AreaAction::Render(b.index));
         add(
-            BarEntry::new(format!("render-bsp:{}", b.index), "command", format!("Switch BSP\u{2026} {}", b.name), detail, BarTarget::Action(action)),
+            BarEntry::new(format!("render-bsp:{}", b.index), "command", format!("Switch BSP\u{2026} {}", b.plain()), detail, BarTarget::Action(action)),
             0,
         );
     }

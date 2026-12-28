@@ -139,6 +139,7 @@ pub mod plan_marks;
 pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod rendered_bsp;
+pub(crate) mod bsp_problems;
 pub mod bsp_build;
 pub mod bsp_edit;
 pub mod bsp_surface;
@@ -939,6 +940,7 @@ pub enum Action {
     /// (`app::flag_rules`).
     FixLeftOutFlags,
     MoveBlockedStart(problems::Problem),
+    FixBsps(Option<String>),
     /// Show a file in the Finder (`open -R`): a job's log (`app::jobs`).
     RevealPath(String),
     /// Run `game.preview` for a document (the front one without `doc`),
@@ -2631,6 +2633,7 @@ impl App {
             Action::OpenProblem(index) => self.open_problem(index),
             Action::MoveBlockedStart(p) => self.show_placement_problem(&p, true),
             Action::FixLeftOutFlags => self.fix_left_out_flags(),
+            Action::FixBsps(one) => self.fix_bsps(one),
             Action::RevealPath(path) => self.reveal_path(&path),
             Action::PreviewInGame(doc) => self.preview_in_game(doc),
             Action::OpenDoc(doc) => self.open_tab(doc),

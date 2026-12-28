@@ -1,7 +1,7 @@
 # Editing the level's geometry in the Geometry tool
 
 Status: Partly built (the whole BSP: the tool with its bar, pane and keys, the operations, selection, soft shaping, the viewport gizmo, retexturing, painting and a shader dropped on the surface are built; re-clustering and face-only paint are not, see the [plan](notes/2026-12-07-whole-bsp-editing.md)). The [proof walk](proof-walks.md) targets a base wall on Coagulation. A game run with a saved geometry patch remains unverified.
-Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/screens/world/geometry/` (`Geometry`, `Form`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc/map_patch.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `rebuild_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/app/bsp_build.rs` (`BuildOp`, `BuildTools`), `crates/tools/geometry-edit/src/{whole_build,health}.rs`, `crates/apps/studio/src/app/bsp_surface.rs` (`surface_plan`, `surface_apply`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. The rendered BSP: `crates/apps/studio/src/app/rendered_bsp.rs` (`RenderedBsp`, `camera_bsp`), `crates/apps/studio/src/play/rendered_bsp.rs` (`Play::pump_rendered_bsp`), `crates/apps/studio/src/ui/areas/cells.rs` (`picker`), `crates/apps/studio/src/ui/areas.rs` (`bsp_picker`, `rendered_note`, `level_details_row`), `crates/apps/studio/src/api/areas.rs` (`area.rendered`, `area.render`). Tests: `app::rendered_bsp::tests`, `ui::areas::tests`, `ui::screens::world::geometry::stage_tests`, `ui::uv::tests`, `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::screens::world::geometry::tests`, `app::bsp_build::tests`, `viewport::bsp_build::tests`, `geometry_edit::session::health::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`, `agent::sim::tests` (`a_queued_bsp_switch_answers_at_once_and_sim_bsps_reads_it_pending_until_the_switch`).
+Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/screens/world/geometry/` (`Geometry`, `Form`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc/map_patch.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `rebuild_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/app/bsp_build.rs` (`BuildOp`, `BuildTools`), `crates/tools/geometry-edit/src/{whole_build,health}.rs`, `crates/apps/studio/src/app/bsp_surface.rs` (`surface_plan`, `surface_apply`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. The rendered BSP: `crates/apps/studio/src/app/rendered_bsp.rs` (`RenderedBsp`, `App::update_bsp`), `crates/apps/studio/src/play/rendered_bsp.rs` (`Play::pump_rendered_bsp`), `crates/apps/studio/src/ui/areas/cells.rs` (`bsp_menu`, `picker`), `crates/apps/studio/src/ui/areas.rs` (`bsp_picker`, `rendered_note`, `level_details_row`), `crates/apps/studio/src/api/areas.rs` (`area.rendered`, `area.render`). Tests: `app::rendered_bsp::tests`, `ui::areas::tests`, `ui::screens::world::geometry::stage_tests`, `ui::uv::tests`, `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::screens::world::geometry::tests`, `app::bsp_build::tests`, `viewport::bsp_build::tests`, `geometry_edit::session::health::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`, `agent::sim::tests` (`a_queued_bsp_switch_answers_at_once_and_sim_bsps_reads_it_pending_until_the_switch`).
 Switch: none (Edit > Allow unverified geometry writes gates the save).
 
 World → Geometry opens the level as one mesh. Pick a point, edge, face
@@ -235,42 +235,68 @@ In a browser the disc's worker makes the patch and Unsorted keeps it
 level opens there, and what is left out, is in
 [viewport-desk.md](../studio-web/viewport-desk.md#geometry-in-a-page).
 
+## Which BSP a placement uses
+
+Offsets are within one scenario row. See `map::scenario_layout`,
+`scenario_core::encounters`, `content::level_doc::encounters` and
+`native_render::level_world::clusters::in_bsp`.
+
+| Placement | Field | Game use | Studio write |
+|---|---|---|---|
+| Squad | Initial zone +0x38 | Names a zone, no independent BSP | Keeps a matching zone or chooses the nearest in the structure, -1 if absent |
+| AI starting location | Position +4, reference frame +0x10 | Spawns relative to the frame or in world space | Copies the last start or uses frame -1, sets position and facing |
+| Zone | Manual BSP +0x24 | Fixes the zone to a structure, -1 leaves it open | Uses current for an empty new zone, follows its positions when they agree |
+| Area | Parent zone, mean +0x24 | Groups firing positions in the zone | Recomputes mean and range |
+| Firing position | Frame +0xc, cluster +0x12, sector +0x14 | Cluster and pathfinding belong to the zone's structure | Writes the leaf cluster and binds only a sector in the same structure |
+| Placed object | Origin +0x2c, policy +0x30, mask +0x26 | Policy 0 uses origin (-1 allows all), 1 allows all, 2 uses mask | Sets default origin on add and move, preserves all-structure objects and manual policies |
+| Light fixture | Same header | Can light across structures | Origin -1 |
+| Player start | BSP +0x12 | Structure of the start | Sets the resolved structure on add and move |
+| Trigger, decal, netgame flag and item spawner | World position or volume | No placement BSP in the editor layout | Writes geometry, leaves switch links separate |
+| Flock | Structure index | Places the flock in that structure | Resolves at creation, defaults to 0 |
+
 ## The rendered BSP
 
-A campaign level is several structure BSPs; the game holds one at a
-time, its active BSP (in retail switched by switch volumes and the
-scripts' `switch_bsp`). Studio's own drawing holds them all. Which one
-the live World shows is the game's, read back from it; picking an area
-(`area.select`) never changes it.
+On a level with several structures, **Shift+L** or the name in the
+World bar opens the list. The dot marks the current structure. Picking
+one frames it immediately. **Only this BSP** in Level filters placements,
+triggers in world space, squads and the structure tree. **Here** marks
+squads in this structure. The game reads a single structure at a time.
 
-In **Level structure**, **Rendered BSP** selects the part to load in the
-paired game. **Follow camera** keeps it with the editor camera. On a
-multi-part level **Draw BSP switch volume** takes the Volume tool.
-Draw the trigger, then set **Change structure here** in Properties.
+**Follow me** is on by default. It gives priority
+to the playing game, the shot at the playhead, the latest selection and
+finally the camera. Moving the camera releases a selection's hold. A
+manual pick lasts until Follow me resumes. Play always owns the game.
 
-| Step | What happens | Code |
-|---|---|---|
-| Pick a BSP (Level structure, palette `Switch BSP… bsp_03`, `area.render`) | `AreaAction::Render(index)`: the switch is queued | `App::render_bsp` |
-| Send | `sim.bsp.switch {bsp, queue: true}`: the game's own `switch_bsp` body stores the request, so the sim, lighting and objects follow at its switch point; answered at once, so the link is not held through the load | `Play::pump_rendered_bsp` |
-| Wait | Level structure and the World's top-left read `Loading bsp_03…` until the game's status (`at.bsp`) reads 3; 60 s without it is an error line | `App::rendered_bsp_tick`, `ui::areas::rendered_note` |
-| Done | the camera frames the BSP's bounds (its areas' union); the line says `The game renders bsp_03` | `App::frame_bsp` |
-| Refused | a co-op or lab game, a build without `sim.bsp.switch`, a map load: the error line; with no game on the level the camera frames the BSP and says why nothing switched | `App::rendered_bsp_refused` |
+`LevelCollision::locate` walks each structure's collision tree to its
+leaf and cluster. At overlaps the nearest floor below wins, then the
+current structure. Outside all leaves it tries every structure's floor.
+The camera keeps a 0.1 unit margin at seams. Bounds are for framing.
 
-The camera's own switch. In a game held at rest (`--editor-hold`), the
-editor camera's eye (the pose the game draws from) leaving the rendered
-BSP's bounds and entering another's switches the game to it, without
-framing; the rendered BSP keeps the camera where the bounds overlap, and
-two switches are at least 2 s apart. It is automatic in a held game
-because nothing else switches it there: no player crosses a switch
-volume. While the game plays, its volumes and scripts own the switch, so
-the World offers a **Render bsp_03** button instead. **Follow the camera**
-turns the automatic switch off (`area.render {follow: false}`).
+`Play::pump_rendered_bsp` sends `sim.bsp.switch {bsp, queue: true}`
+only to a held game. Studio keeps the level drawing through the switch,
+until status names the target and a new game frame arrives. After a
+refusal or 60 seconds without confirmation, **Try again** retries the
+current target. Only one request goes out at a time.
 
-| Control | Action | API |
-|---|---|---|
-| Toolbar `Rendered BSP: …` rows, Level details' Rendered BSP | `AreaAction::Render` | `area.render {bsp}` |
-| Follow the camera | `AreaAction::Follow` | `area.render {follow}` |
-| The label, the status line, the BSP list | `RenderedBsp::label`, `status_line` | `area.rendered` |
+`area.rendered` separates Studio's `current` from the game's `rendered`.
+`area.render` accepts a name or index in `bsp`, or `follow: true`.
+**Draw BSP switch volume** in Level structure still takes the Volume
+tool. Draw the trigger, then set **Change structure here** in Properties.
+
+### Problems
+
+Check again in Problems lists misplaced default-policy objects, fixed
+zones and squads assigned to a zone in another structure. A squad's only
+structure record is its initial zone, so there is one squad check.
+A row requires a unique leaf for every point, agreement across all
+members and no relative reference frame. Unchanged source assignments,
+manual object masks and all-structure objects are left alone.
+
+**Fix** and **Fix all** change the references in one undo step. A zone
+repair also rebinds its clusters and sectors. A squad takes a matching
+zone or drops the wrong initial zone if there is no match. Its orders
+stay intact. The ignored `headless::bsp_disc` tests count raw mismatches
+and source exclusions per campaign level.
 
 ## Interfaces
 

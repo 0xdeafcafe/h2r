@@ -20,21 +20,56 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::words;
 
+pub(in crate::ui) const BSP_WIDTH: f32 = 112.0;
+
+pub(in crate::ui) fn bsp_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    use crate::ui::kit::{bar, field::Combo, menu::{self, MenuRow}, tips::Tip};
+    let list = app.scenario_bsps();
+    if list.len() < 2 { return; }
+    let r = &mut app.areas.rendered;
+    let shown = r.label();
+    let note = if r.follow { "Following the game, shot, selection or camera" } else { "Held here until Follow me is on again" };
+    let tip = Tip::new(&shown, "Choose which part of the level to work in").note(note).key(Bound::Shell(Command::Tool("bsps")));
+    let menu = r.open_menu.take();
+    Combo::new("world-bsp", tip, &shown, BSP_WIDTH).bar().open(menu == Some(true)).list(ui, || {
+        if menu == Some(false) {
+            ui.close_current_popup();
+            return;
+        }
+        if MenuRow::new("bsp-follow", "Follow me").check(r.follow).does("Follow the shot, selection or camera, or hold here").show(ui) {
+            actions.push(Action::Area(AreaAction::Follow(!r.follow)));
+        }
+        menu::rule(ui);
+        for b in list.iter() {
+            if MenuRow::new(&format!("bsp-pick-{}", b.index), &b.plain()).radio(r.current == Some(b.index))
+                .does("Go here and hold until Follow me is on again").show(ui)
+            {
+                actions.push(Action::Area(AreaAction::Render(b.index)));
+            }
+        }
+    });
+    bar::next(ui);
+}
+
 /// The supplied ID keeps the tree's folds with the pane that owns it.
 pub(in crate::ui) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>) {
     let _id = ui.push_id(id);
     let groups = app.bsp_groups();
-    if app.scenario_bsps().len() > 1 {
+    let list = app.scenario_bsps();
+    if list.len() > 1 {
         switch_volume(ui, app);
     }
     let edit_off = app.world_tool_off(WorldTool::Geometry);
     for group in groups.iter() {
+        let here = list.iter().any(|b| b.tag == group.tag && Some(b.index) == app.bsp_now());
+        if app.bsp_only() && !here { continue; }
         let picked = app.areas.selected.is_some_and(|t| t.tag == group.tag);
         let mut flags = TreeNodeFlags::empty();
         if groups.len() == 1 || picked || app.bsp.whole.as_ref().is_some_and(|w| w.tag == group.tag) {
             flags |= TreeNodeFlags::DEFAULT_OPEN;
         }
-        let label = format!("{} · {}", group.label, faces_label(group.faces()));
+        let mark = if here && list.len() > 1 { " · current" } else { "" };
+        let label = format!("{} · {}{mark}", group.label, faces_label(group.faces()));
         let Some(_tree) = tree_node(ui, &format!("structure-{:08x}", group.tag.0), &label, flags) else {
             continue;
         };

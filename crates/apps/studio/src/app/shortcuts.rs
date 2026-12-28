@@ -693,7 +693,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("I"), X::Scene, C::Tool("inspect"), "Inspect mode"),
     shell(alt("G"), X::Scene, C::Tool("ground"), "Build AI ground"),
     shell(alt("L"), X::Scene, C::Tool("path"), "Path tool: repeat pieces along a curve"),
-    shell(shift("L"), X::Scene, C::Tool("bsps"), "BSPs list (narrow strip)"),
+    shell(shift("L"), X::Scene, C::Tool("bsps"), "Choose a BSP or turn Follow me on or off"),
     shell(shift("M"), X::Scene, C::Tool("map-text"), "Add map text"),
     shell(shift_cmd("N"), X::Scene, C::Tool("new-tag"), "New level tag"),
     shell(shift_cmd("E"), X::Scene, C::ExportMap, "Export the map"),
@@ -1764,6 +1764,7 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
             // Focused kit controls share Return. These describe their local action
             // without binding another command over the viewport.
             if context == Context::Scene {
+                lines.push(("Tab, Enter".into(), "Show only this BSP in Level, retry a switch, fix a problem or fix all BSP problems".into()));
                 lines.push(("Tab, Enter".into(), "Structures: filter style, inspect a cut, follow matching ends or place at view centre".into()));
             }
             if context == Context::Skybox {

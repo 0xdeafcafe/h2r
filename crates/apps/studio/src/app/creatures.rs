@@ -14,7 +14,7 @@ use scenario_edit::volumes::Frame;
 use super::encounters::{Refusal, fresh_name};
 use super::interact::asset_tag;
 use super::tag_tree::leaf;
-use super::{App, rendered_bsp};
+use super::App;
 use crate::viewport::desk::Desk;
 
 pub mod file;
@@ -417,9 +417,7 @@ impl App {
 
     /// The structure `at` is in, 0 where none says so.
     fn structure_at(&mut self, at: Vec3) -> i16 {
-        let list = self.scenario_bsps();
-        let held = list.iter().find(|b| b.bounds.is_some_and(|b| rendered_bsp::inside(b, at)));
-        held.and_then(|b| i16::try_from(b.index).ok()).unwrap_or(0)
+        self.bsp_at(at).and_then(|i| i16::try_from(i).ok()).unwrap_or(0)
     }
 
     /// Run `action`. Answers what it made or selected, if anything.

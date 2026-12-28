@@ -737,6 +737,16 @@ pub fn pick(
     ray: &Ray,
     shown: impl Fn(LayerId) -> bool,
 ) -> Option<(f32, NavPick)> {
+    pick_in(None, path, bots, ray, shown)
+}
+
+pub fn pick_in(
+    bsp: Option<usize>,
+    path: Option<&LevelPathfinding>,
+    bots: Option<&BotNav>,
+    ray: &Ray,
+    shown: impl Fn(LayerId) -> bool,
+) -> Option<(f32, NavPick)> {
     if let Some(b) = bots {
         if shown(LayerId::BotSpots)
             && let Some((t, i)) = b.pick_spot(ray)
@@ -759,6 +769,7 @@ pub fn pick(
             p.sectors
                 .iter()
                 .enumerate()
+                .filter(|(_, s)| bsp.is_none_or(|b| b == s.bsp))
                 .filter_map(|(i, s)| {
                     ring_hit(&lifted(&s.ring, s.normal, PATHFINDING_LIFT), ray).map(|t| (t, i))
                 })
@@ -776,6 +787,17 @@ pub fn pick(
 /// a link within `within` of its line, else the polygon or sector the
 /// point lies over within `within` of its plane (a bot polygon first).
 pub fn at_point(
+    path: Option<&LevelPathfinding>,
+    bots: Option<&BotNav>,
+    p: Vec3,
+    within: f32,
+    shown: impl Fn(LayerId) -> bool,
+) -> Option<(f32, NavPick)> {
+    at_point_in(None, path, bots, p, within, shown)
+}
+
+pub fn at_point_in(
+    bsp: Option<usize>,
     path: Option<&LevelPathfinding>,
     bots: Option<&BotNav>,
     p: Vec3,
@@ -814,7 +836,9 @@ pub fn at_point(
         }
     }
     path.filter(|_| shown(LayerId::Pathfinding))
-        .and_then(|l| l.at_point(p, within))
+        .and_then(|l| best(&mut l.sectors.iter().enumerate()
+            .filter(|(_, s)| bsp.is_none_or(|b| s.bsp == b))
+            .filter_map(|(i,s)| s.distance(p).map(|d| (d,i)))))
         .map(|(d, i)| (d, NavPick::Sector(i)))
 }
 

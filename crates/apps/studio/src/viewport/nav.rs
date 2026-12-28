@@ -74,12 +74,13 @@ pub(super) fn ring_lines(lines: &mut Lines, ring: &[Vec3], color: [f32; 3]) {
 /// boundary brighter; the selected sector outlined in the selection
 /// colour.
 fn pathfinding(
+    bsp: Option<usize>,
     p: &LevelPathfinding,
     selected: Option<usize>,
 ) -> (Vec<render::Vertex>, Vec<render::Vertex>) {
     let up = [0.0, 0.0, PATHFINDING_LIFT];
     let (mut tris, mut lines) = (Vec::new(), Lines(Vec::new()));
-    for s in &p.sectors {
+    for s in p.sectors.iter().filter(|s| bsp.is_none_or(|b| s.bsp == b)) {
         let ring = nav_view::lifted(&s.ring, s.normal, PATHFINDING_LIFT);
         tris.extend(faces(
             &ring,
@@ -89,7 +90,7 @@ fn pathfinding(
     }
     let shared = theme::layer_color(LayerId::Pathfinding);
     let edge = shared.map(|c| (c * 1.3).min(1.0));
-    for l in &p.links {
+    for l in p.links.iter().filter(|l| bsp.is_none_or(|b| l.bsp == b)) {
         let color = if l.left.is_some() && l.right.is_some() {
             shared
         } else {
@@ -97,7 +98,7 @@ fn pathfinding(
         };
         lines.segment(add(l.a, up), add(l.b, up), color);
     }
-    if let Some(s) = selected.and_then(|i| p.sectors.get(i)) {
+    if let Some(s) = selected.and_then(|i| p.sectors.get(i)).filter(|s| bsp.is_none_or(|b| s.bsp == b)) {
         let ring = nav_view::lifted(&s.ring, s.normal, PATHFINDING_LIFT * 2.0);
         ring_lines(&mut lines, &ring, theme::VOLUME_SELECTED);
     }
@@ -204,6 +205,7 @@ pub(crate) fn upload(vp: &mut Viewport, device: &wgpu::Device, desk: &Desk<'_>) 
         .filter(|_| shown(LayerId::Pathfinding))
     {
         Some(p) => pathfinding(
+            session.current_bsp(),
             p,
             match selected {
                 Some(NavPick::Sector(i)) => Some(i),

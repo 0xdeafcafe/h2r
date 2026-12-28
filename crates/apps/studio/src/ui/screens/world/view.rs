@@ -59,6 +59,7 @@ const FOVS: [f32; 5] = [50.0, 60.0, 70.0, 85.0, 100.0];
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>, #[cfg(feature = "native")] separate_preview: bool) {
     let ui = cx.ui;
+    crate::ui::areas::bsp_menu(ui, cx.app, cx.actions);
     let tip = Tip::new("View", "Where the level is seen from, and how the camera moves");
     Combo::new("world-view", tip, "Perspective", VIEW_W).bar().list(ui, || {
         view_rows(cx, true);
