@@ -655,6 +655,11 @@ impl ImageGen {
         if matches!(job.state, State::Running(_)) {
             return Err(format!("image {id} is still being generated"));
         }
+        // A picture picked on the Make page is authorised for that press
+        // only. Replaying a job must never silently resend its attachments.
+        if job.spec.references.iter().any(|r| r.origin == RefOrigin::Picked) {
+            return Err("ai.disc_upload: Press Make in Picture AI to use those pictures again".into());
+        }
         let spec = Spec { from: Some(id), ..job.spec.clone() };
         self.start_member(spec)
     }

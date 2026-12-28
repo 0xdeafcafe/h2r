@@ -2,6 +2,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, mpsc};
 
 use serde_json::{Value, json};
 use tags::{PixelFormat, repo::TagKey};
@@ -11,7 +12,7 @@ use crate::app::map_pack::Picture;
 use crate::asset_maker::references::{
     Draft, MAX_REFERENCES, Media, Origin, Output, Part, Reference, Role, Run, Send, Target, access,
 };
-use crate::imagegen::{Alpha, RefOrigin, Reference as Attachment, Spec, fit};
+use crate::imagegen::{Alpha, GenError, RefOrigin, Reference as Attachment, Spec, Stop, fit};
 
 const MAX_PNG: u64 = 72 * 1024 * 1024;
 
@@ -88,7 +89,9 @@ impl App {
         self.open_page("make")?;
         self.make_show(View::Like);
         self.maker.ui.said = None;
+        self.maker.next_reference += 1;
         self.maker.ui.picture = Some(Draft {
+            serial: self.maker.next_reference,
             target,
             update,
             references,
@@ -120,6 +123,10 @@ impl App {
         let path = path
             .canonicalize()
             .map_err(|why| format!("{}: {why}", path.display()))?;
+        let pack = self.data_root().join(texture_upscale::DIR);
+        if path.starts_with(&pack) || pack.canonicalize().is_ok_and(|dir| path.starts_with(dir)) {
+            return Err("ai.disc_upload: Upscaled pictures stay on this computer".into());
+        }
         let bytes = read_reference(&path)?;
         let name = path
             .file_name()
@@ -157,7 +164,8 @@ impl App {
             draft.tag = suggested_path(&reference.name, false);
         }
         draft.references.push(reference);
-        draft.run = None;
+        // References and notes describe the next request. The current
+        // generation keeps running, and its results remain available.
         Ok(())
     }
 
@@ -389,6 +397,7 @@ impl App {
             path,
             words_only: protected,
             send_pixels: true,
+            picked: !self.maker.from_api,
             traits,
             bytes: bytes.into(),
             origin,
@@ -397,8 +406,13 @@ impl App {
         })
     }
 
+    pub fn make_picture_source(&self) -> &'static str {
+        self.maker.ui.picture.as_ref().and_then(|d| d.provider)
+            .unwrap_or_else(|| self.imagegen.source_name())
+    }
+
     pub fn make_picture_source_account(&self) -> &'static str {
-        match self.imagegen.source_name() {
+        match self.make_picture_source() {
             "codex" => "Your Codex account",
             "claude" => "Your Claude account",
             "openai" => "Your OpenAI API account",
@@ -410,6 +424,16 @@ impl App {
     pub fn make_picture_quote(&mut self) -> Result<Value, String> {
         let draft = self.maker.ui.picture.as_ref().ok_or("Open Make first")?;
         let size = draft_size(draft)?;
+        let alternatives = if matches!(&draft.target, Some(Target::Material { .. })) {
+            0
+        } else {
+            crate::asset_maker::MAX_CANDIDATES
+        };
+        let source = self.make_picture_source();
+        let cost = match self.image_source(source)? {
+            Some(provider) => provider.picture_cost(),
+            None => self.imagegen.picture_cost(),
+        };
         let map_available = self.session.is_open();
         let update = draft.target.as_ref().filter(|_| draft.update).cloned();
         let (used_by, limitation) = match update {
@@ -441,8 +465,8 @@ impl App {
             None => (None, None),
         };
         Ok(json!({
-            "source": self.imagegen.source_name(), "account": self.make_picture_source_account(),
-            "size": size, "count": 1, "cost": self.imagegen.picture_cost(),
+            "source": source, "account": self.make_picture_source_account(),
+            "size": size, "count": 1, "alternatives": alternatives, "cost": cost,
             "map_available": map_available, "used_by": used_by, "limitation": limitation,
         }))
     }
@@ -458,6 +482,9 @@ impl App {
 
     /// Only the window's Make button or its keyboard shortcut uses this.
     pub(crate) fn make_picture_start_window(&mut self) -> Result<u64, String> {
+        if self.maker.from_api {
+            return self.make_picture_start();
+        }
         self.start_picture_draft(Send::WindowMake, false)
     }
 
@@ -476,13 +503,15 @@ impl App {
             .map(|r| {
                 let mode = if !r.send_pixels || (r.words_only && protected_words) {
                     Send::Words
+                } else if send == Send::WindowMake && r.words_only && !r.picked {
+                    return Err("ai.disc_upload: Pick this picture yourself before pressing Make");
                 } else {
                     send
                 };
                 access(r.origin, &r.bytes, Media::Picture, mode)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        if self.image_jobs().busy() {
+        if self.make_picture_tick() || self.imagegen.busy() {
             return Err("A picture is still being made".into());
         }
         if map_target(draft.target.as_ref()) && self.session.world_rev() != draft.world {
@@ -530,7 +559,13 @@ impl App {
         if parts.is_empty() || parts.len() > MAX_REFERENCES {
             return Err("This material needs one to ten pictures".into());
         }
-        let grid = atlas_grid(parts.len());
+        let grid = atlas_grid(if material.is_some() {
+            parts.len()
+        } else {
+            crate::asset_maker::MAX_CANDIDATES
+        });
+        let source = self.make_picture_source();
+        let provider = self.image_source(source)?;
         let target_game = draft
             .original
             .as_ref()
@@ -603,7 +638,8 @@ impl App {
         if material.is_some() {
             material_prompt(&mut prompt, &parts, grid);
         } else {
-            prompt.push_str("\nDraw a single bitmap with no border or caption.");
+            prompt.push('\n');
+            prompt.push_str(crate::asset_maker::references::ALTERNATIVE_SHEET);
             if alpha != Alpha::Opaque {
                 prompt.push_str(" Keep the background genuinely transparent around the subject.");
             }
@@ -627,14 +663,17 @@ impl App {
             "kind": "Studio Make picture", "rect": draft.rect,
             "references": reference_records, "disc_sent": disc_sent,
             "made_from_halo_picture": !disc_sent.is_empty(),
-            "recipient": self.imagegen.source_name(),
+            "recipient": source,
             "account": self.make_picture_source_account(),
             "sent_unix": crate::ai::budget::now(),
             "brief": brief.as_ref().map(|b| json!({"stamp": b.stamp(), "cards": b.cards})),
         });
         std::fs::write(dir.join("make-picture.json"), provenance.to_string())
             .map_err(|e| e.to_string())?;
-        let job = self.imagegen.start(spec)?;
+        let job = match provider {
+            Some(provider) => self.imagegen.start_with(spec, provider)?,
+            None => self.imagegen.start(spec)?,
+        };
         debug_assert_eq!(id, job);
         self.maker.pictures.push(Run {
             job,
@@ -643,6 +682,13 @@ impl App {
             grid,
             material,
             outputs: Vec::new(),
+            alternatives: Vec::new(),
+            picked: 0,
+            part: draft.part,
+            mask: draft.mask.clone(),
+            fitting: None,
+            revision: 0,
+            stop: Stop::default(),
             preview: None,
             why: None,
             kept: None,
@@ -657,79 +703,230 @@ impl App {
             .retain(|run| imagegen.job(run.job).is_some());
         if let Some(draft) = self.maker.ui.picture.as_mut() {
             draft.run = Some(job);
+            draft.ready = false;
+            draft.before = false;
+            if draft.tag.trim().is_empty() && !draft.update {
+                draft.tag = format!(r"pictures\picture_{job}");
+            }
         }
         Ok(job)
     }
 
+    /// Continue collecting results when the person switches to a different
+    /// page. Splitting, fitting and compositing large pictures run off-thread.
+    pub(crate) fn make_picture_tick(&mut self) -> bool {
+        self.imagegen.poll();
+        let mut busy = false;
+        for i in 0..self.maker.pictures.len() {
+            let run = &self.maker.pictures[i];
+            if run.stop.asked() || run.why.is_some() || run.kept.is_some() {
+                continue;
+            }
+            let changed = self.maker.ui.picture.as_ref()
+                .is_some_and(|d| d.run == Some(run.job) && !same_mask(run, d));
+            if run.preview.is_some() && !changed {
+                continue;
+            }
+            let Some(job) = self.imagegen.job(run.job) else { continue };
+            if job.error().is_some() {
+                continue;
+            }
+            self.finish_picture_draft(i);
+            let run = &self.maker.pictures[i];
+            busy |= run.preview.is_none() && run.why.is_none();
+        }
+        busy
+    }
+
+    fn picture_job_index(&self, id: u64) -> Result<usize, String> {
+        self.maker.pictures.iter().position(|run| run.job == id)
+            .ok_or_else(|| format!("No picture run {id}"))
+    }
+
     pub fn make_picture_result(&mut self, id: u64) -> Result<Value, String> {
         self.imagegen.poll();
-        let run = self
-            .maker
-            .pictures
-            .iter()
-            .position(|run| run.job == id)
-            .ok_or_else(|| format!("No picture run {id}"))?;
-        self.finish_picture_draft(run)?;
-        let run = &self.maker.pictures[run];
+        let index = self.picture_job_index(id)?;
+        self.finish_picture_draft(index);
+        let run = &self.maker.pictures[index];
         let job = self.imagegen.job(id).ok_or("The image job is gone")?;
-        let why = run
-            .why
-            .as_deref()
-            .or_else(|| job.error().map(|e| e.message()));
-        let state = if why.is_some() {
+        let why = run.why.as_deref().or_else(|| job.error().map(GenError::message));
+        let state = if run.stop.asked() || matches!(job.error(), Some(GenError::Stopped)) {
+            "stopped"
+        } else if why.is_some() {
             "failed"
         } else if run.preview.is_some() {
             "done"
         } else {
             "running"
         };
-        let outputs = run
-            .parts
-            .iter()
-            .enumerate()
-            .map(|(i, part)| {
-                json!({
-                    "role": part.role, "state": state, "path": run.outputs.get(i).map(|o| &o.path),
-                })
-            })
-            .collect::<Vec<_>>();
-        Ok(
-            json!({"id": id, "state": state, "outputs": outputs, "preview": run.preview, "why": why, "kept": run.kept}),
-        )
+        let outputs = run.parts.iter().enumerate().map(|(i, part)| {
+            json!({"role": part.role, "state": state, "path": run.outputs.get(i).map(|o| &o.path)})
+        }).collect::<Vec<_>>();
+        let alternatives = run.alternatives.iter().map(|o| json!({"path": o.path})).collect::<Vec<_>>();
+        Ok(json!({
+            "id": id, "state": state, "outputs": outputs, "preview": run.preview,
+            "alternatives": alternatives, "picked": run.picked, "why": why, "kept": run.kept,
+            "error": if run.stop.asked() { Some("stopped") } else { job.error().map(GenError::kind) },
+        }))
     }
 
-    fn finish_picture_draft(&mut self, index: usize) -> Result<(), String> {
-        let run = &self.maker.pictures[index];
-        if run.preview.is_some() || run.why.is_some() {
+    pub fn make_picture_stop(&mut self, id: u64) -> Result<(), String> {
+        let index = self.picture_job_index(id)?;
+        let run = &mut self.maker.pictures[index];
+        if run.stop.asked() || run.preview.is_some() || run.why.is_some() {
             return Ok(());
         }
-        let job = self.imagegen.job(run.job).ok_or("The image job is gone")?;
-        let Some(outcome) = job.outcome() else {
-            return Ok(());
+        if self.imagegen.stop(id) || self.imagegen.job(id).is_some_and(|job| job.outcome().is_some()) {
+            run.stop.ask();
+            run.fitting = None;
+        }
+        Ok(())
+    }
+
+    pub fn make_picture_pick(&mut self, id: u64, index: usize) -> Result<(), String> {
+        let at = self.picture_job_index(id)?;
+        let draft = self.maker.ui.picture.as_mut().filter(|d| d.run == Some(id))
+            .ok_or("This draft has changed. Choose a result from it instead")?;
+        let run = &mut self.maker.pictures[at];
+        if run.kept.is_some() {
+            return Err("This picture has already been kept".into());
+        }
+        if !same_mask(run, draft) {
+            return Err("The selected part is still being prepared".into());
+        }
+        let output = run.alternatives.get(index).ok_or("Choose a finished picture")?;
+        run.preview = Some(output.path.clone());
+        run.outputs = vec![output.clone()];
+        run.picked = index;
+        draft.before = false;
+        Ok(())
+    }
+
+    /// Picking a result here only prepares another reference. It never
+    /// sends the picture or starts a job.
+    pub fn make_picture_more(&mut self, id: u64) -> Result<(), String> {
+        self.picture_reference_room()?;
+        let at = self.picture_job_index(id)?;
+        let run = &self.maker.pictures[at];
+        let draft = self.maker.ui.picture.as_ref().filter(|d| d.run == Some(id))
+            .ok_or("Choose a picture from the open draft")?;
+        if draft.before || !same_mask(run, draft) {
+            return Err("Choose a finished picture first".into());
+        }
+        let output = run.alternatives.get(run.picked).ok_or("Choose a finished picture")?;
+        let bytes = read_reference(&output.path)?;
+        let name = format!("Result {}", run.picked + 1);
+        let origin = if run.provenance["made_from_halo_picture"] == true {
+            Origin::Disc
+        } else {
+            Origin::Own
         };
+        let reference = self.make_reference(&name, Role::Style, origin, &bytes, None, 0, None)?;
+        self.push_picture_reference(reference)
+    }
+
+    fn finish_picture_draft(&mut self, index: usize) {
+        let run = &mut self.maker.pictures[index];
+        if run.stop.asked() || run.why.is_some() || run.kept.is_some() {
+            return;
+        }
+        let Some(job) = self.imagegen.job(run.job) else { return };
+        let Some(outcome) = job.outcome() else { return };
+        let draft = self.maker.ui.picture.as_ref().filter(|d| d.run == Some(run.job));
+        if let Some(d) = draft.filter(|d| !same_mask(run, d)) {
+            // Do not race a previous fit writing its cells. Discard its
+            // answer, then fit only the most recent selection.
+            if let Some(rx) = &run.fitting && matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+                return;
+            }
+            run.fitting = None;
+            run.mask = d.mask.clone();
+            run.part = d.part;
+            run.preview = None;
+            run.outputs.clear();
+            run.alternatives.clear();
+        }
+        if run.preview.is_some() {
+            return;
+        }
+        let Some(rx) = &run.fitting else {
+            let original = draft.and_then(|d| d.original.as_ref());
+            let mask = match &run.mask {
+                Some(mask) => {
+                    let Some(source) = original.filter(|_| run.material.is_none()) else {
+                        run.why = Some("Choose a picture to limit the change to a part".into());
+                        return;
+                    };
+                    Some((source.bytes.clone(), mask.clone()))
+                }
+                None => None,
+            };
+            run.revision += 1;
+            let fit = Fit {
+                size: run.size,
+                grid: run.grid,
+                parts: run.parts.clone(),
+                material: run.material.is_some(),
+                mask,
+                revision: run.revision,
+                stop: run.stop.clone(),
+                protect: run.mask.is_some() && original.is_some_and(|r| r.words_only),
+            };
+            let (raw, dir) = (outcome.raw.clone(), job.dir.clone());
+            let (tx, rx) = mpsc::channel();
+            let started = std::thread::Builder::new().name("fit-picture-results".into()).spawn(move || {
+                let _ = tx.send(draft_outputs(&fit, &raw, &dir));
+            });
+            if started.is_ok() {
+                run.fitting = Some(rx);
+            } else {
+                run.why = Some("Could not start fitting the pictures".into());
+            }
+            return;
+        };
+        let finished = match rx.try_recv() {
+            Ok(answer) => answer,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => Err("The picture could not be fitted".into()),
+        };
+        run.fitting = None;
         let mut provenance = run.provenance.clone();
         provenance["job"] = job.provenance();
-        let baked = draft_outputs(run, &outcome.raw, &job.dir).and_then(|outputs| {
+        provenance["part"] = json!(run.part);
+        provenance["masked_disc"] = json!(run.mask.is_some() && draft.and_then(|d| d.original.as_ref()).is_some_and(|r| r.words_only));
+        provenance["made_from_halo_picture"] = json!(
+            provenance["masked_disc"] == true
+                || provenance["disc_sent"].as_array().is_some_and(|sent| !sent.is_empty())
+        );
+        let run = &self.maker.pictures[index];
+        let baked = finished.and_then(|outputs| {
             let preview = if let Some(material) = &run.material {
                 if !material.starts_with("graph:") && self.session.world_rev() != run.world {
                     return Err("The map changed before the material could be previewed".into());
                 }
                 self.make_material_preview(material, &outputs)?
             } else {
-                outputs[0].path.clone()
+                outputs.get(run.picked).ok_or("No picture was made")?.path.clone()
             };
             Ok((outputs, preview))
         });
         let run = &mut self.maker.pictures[index];
         match baked {
             Ok((outputs, preview)) => {
-                run.outputs = outputs;
+                if run.material.is_some() {
+                    run.outputs = outputs;
+                } else {
+                    run.outputs = vec![outputs[run.picked].clone()];
+                    run.alternatives = outputs;
+                }
                 run.preview = Some(preview);
                 run.provenance = provenance;
+                if let Some(draft) = self.maker.ui.picture.as_mut().filter(|d| d.run == Some(run.job)) {
+                    draft.ready = true;
+                }
             }
             Err(why) => run.why = Some(why),
         }
-        Ok(())
     }
 
     pub fn make_picture_keep(
@@ -758,8 +955,14 @@ impl App {
             .filter(|d| d.run == Some(id))
             .ok_or("The draft changed. Make it again")?
             .clone();
+        if draft.before || !same_mask(run, &draft) {
+            return Err("Choose a finished picture before keeping it".into());
+        }
         let mut outputs = run.outputs.clone();
-        let provenance = run.provenance.clone();
+        let mut provenance = run.provenance.clone();
+        if !run.alternatives.is_empty() {
+            provenance["picked"] = json!(run.picked);
+        }
         if (map_target(draft.target.as_ref()) || draft.map_only)
             && draft.world != self.session.world_rev()
         {
@@ -948,15 +1151,62 @@ fn material_prompt(prompt: &mut String, parts: &[Part], (columns, rows): (u32, u
     }
 }
 
-fn draft_outputs(run: &Run, raw: &Path, dir: &Path) -> Result<Vec<Output>, String> {
+fn same_mask(run: &Run, draft: &Draft) -> bool {
+    run.part == draft.part && match (&run.mask, &draft.mask) {
+        (None, None) => true,
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        _ => false,
+    }
+}
+
+/// A fit owns only the image inputs it needs, so switching pages, editing
+/// the draft or cancelling a job cannot change an in-flight result.
+struct Fit {
+    size: (u32, u32),
+    grid: (u32, u32),
+    parts: Vec<Part>,
+    material: bool,
+    mask: Option<(Arc<[u8]>, Arc<[u8]>)>,
+    revision: u64,
+    stop: Stop,
+    protect: bool,
+}
+
+fn composite(original: &[u8], pixels: &mut [u8], mask: &[u8]) -> Result<(), String> {
+    if original.len() != pixels.len() || original.len() != mask.len() * 4 {
+        return Err("The selected part no longer fits the picture".into());
+    }
+    for ((old, new), &weight) in original.chunks_exact(4).zip(pixels.chunks_exact_mut(4)).zip(mask) {
+        let weight = u32::from(weight);
+        for (src, dst) in old.iter().zip(new) {
+            *dst = ((u32::from(*src) * (255 - weight) + u32::from(*dst) * weight + 127) / 255) as u8;
+        }
+    }
+    Ok(())
+}
+
+fn draft_outputs(run: &Fit, raw: &Path, dir: &Path) -> Result<Vec<Output>, String> {
     let bytes = read_reference(raw)?;
     let (width, height, source) = bitmap_edit::decode_png(&bytes).map_err(|e| e.to_string())?;
-    run.parts
-        .iter()
-        .enumerate()
-        .map(|(index, part)| {
+    let original = match &run.mask {
+        Some((bytes, mask)) => {
+            let (w, h, rgba) = bitmap_edit::decode_png(bytes).map_err(|why| why.to_string())?;
+            if (w, h) != run.size || mask.len() != (w * h) as usize || !mask.iter().any(|&a| a != 0) {
+                return Err("The selected part does not cover this picture".into());
+            }
+            Some((rgba, mask))
+        }
+        None => None,
+    };
+    let count = if run.material { run.parts.len() } else { crate::asset_maker::MAX_CANDIDATES };
+    (0..count)
+        .map(|index| {
+            if run.stop.asked() {
+                return Err("Stopped".into());
+            }
+            let part = &run.parts[if run.material { index } else { 0 }];
             let (width, height, pixels) = atlas_cell(&source, (width, height), run.grid, index)?;
-            let size = if run.material.is_some() {
+            let size = if run.material {
                 part.traits
                     .as_ref()
                     .map_or(run.size, |t| (t.width, t.height))
@@ -966,7 +1216,7 @@ fn draft_outputs(run: &Run, raw: &Path, dir: &Path) -> Result<Vec<Output>, Strin
             let (w, h) = check_size(size)?;
             let bumps = part.role.starts_with("bumps") || part.format == Some(PixelFormat::P8Bump);
             let alpha = if part.traits.as_ref().is_some_and(|p| p.transparent == 0.0)
-                || run.material.is_some()
+                || run.material
             {
                 Alpha::Opaque
             } else if part.traits.as_ref().is_some_and(|p| p.transparent > 0.0)
@@ -980,7 +1230,7 @@ fn draft_outputs(run: &Run, raw: &Path, dir: &Path) -> Result<Vec<Output>, Strin
             } else {
                 Alpha::Auto
             };
-            let mut pixels = if run.material.is_some() {
+            let mut pixels = if run.material {
                 bitmap_edit::resample(&pixels, width, height, w, h).map_err(|e| e.to_string())?
             } else {
                 fit::fit(
@@ -1003,8 +1253,12 @@ fn draft_outputs(run: &Run, raw: &Path, dir: &Path) -> Result<Vec<Output>, Strin
                     match_edges(&mut pixels, w as usize, h as usize);
                 }
             }
+            if let Some((original, mask)) = &original {
+                composite(original, &mut pixels, mask)?;
+            }
             let png = bitmap_edit::encode_png(w, h, &pixels).map_err(|e| e.to_string())?;
-            let path = dir.join(format!("made-{index}.png"));
+            let png = if run.protect { marked_picture(&png)? } else { png };
+            let path = dir.join(format!("made-{}-{index}.png", run.revision));
             std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display()))?;
             Ok(Output {
                 role: part.role.clone(),
@@ -1066,6 +1320,130 @@ fn match_edges(pixels: &mut [u8], w: usize, h: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::imagegen::fake::FakeSource;
+
+    #[test]
+    fn keep_writes_only_the_picked_alternative_and_undo_removes_it() {
+        use crate::app::level_file::tests::Temp;
+        use std::time::{Duration, Instant};
+
+        let temp = Temp::with("keep-picked-result", &scenario_edit::fixture::fixture_at_end());
+        let mut app = temp.open();
+        let package = temp.package("mine");
+        app.imagegen.set_source(Arc::new(FakeSource::new()));
+        app.imagegen.set_root(temp.data().join("jobs"));
+        app.make_picture_open(None, false).unwrap();
+        let draft = app.maker.ui.picture.as_mut().unwrap();
+        draft.notes = "An orange roundel".into();
+        draft.tag = r"pictures\roundel".into();
+        draft.package = "mine".into();
+        draft.size = Some((16, 16));
+        draft.provider = Some("claude");
+        assert_eq!(app.make_picture_quote().unwrap()["source"], "claude");
+        assert_eq!(app.imagegen.source_name(), "fake");
+        app.maker.ui.picture.as_mut().unwrap().provider = None;
+        let id = app.make_picture_start_window().unwrap();
+        assert!(app.imagegen.wait(id, Duration::from_secs(5)));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.make_picture_tick() {
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert!(app.maker.ui.picture.as_ref().unwrap().ready);
+        app.make_picture_pick(id, 3).unwrap();
+        let report = app.make_picture_result(id).unwrap();
+        let png = std::fs::read(report["preview"].as_str().unwrap()).unwrap();
+        let other = std::fs::read(report["alternatives"][0]["path"].as_str().unwrap()).unwrap();
+        assert_ne!(png, other);
+        let made = app.make_picture_keep(id, None).unwrap();
+        assert_eq!(made["pictures"].as_array().unwrap().len(), 1);
+        let file = package.join(made["pictures"][0]["source"].as_str().unwrap());
+        assert_eq!(
+            bitmap_edit::decode_png(&std::fs::read(&file).unwrap()).unwrap(),
+            bitmap_edit::decode_png(&png).unwrap(),
+        );
+        assert!(app.make_picture_pick(id, 1).is_err());
+        app.change_revert("mine", made["change"].as_str().unwrap()).unwrap();
+        assert!(!file.exists());
+        app.make_picture_open(None, false).unwrap();
+        assert!(app.make_picture_more(id).is_err());
+    }
+
+    #[test]
+    fn four_alternatives_preserve_pixels_outside_the_picked_part() {
+        let folder = tempfile::tempdir().unwrap();
+        let raw = folder.path().join("sheet.png");
+        let sheet = (0u8..4).flat_map(|y| {
+            (0u8..4).flat_map(move |x| [20 + x / 2 + 2 * (y / 2), 0, 0, 255])
+        }).collect::<Vec<_>>();
+        std::fs::write(&raw, bitmap_edit::encode_png(4, 4, &sheet).unwrap()).unwrap();
+        let original = bitmap_edit::encode_png(2, 2, &[8, 21, 33, 99].repeat(4)).unwrap();
+        let mut fit = Fit {
+            size: (2, 2),
+            grid: (2, 2),
+            parts: vec![Part {
+                role: "picture".into(), slot: None, format: None, tile: false, traits: None,
+            }],
+            material: false,
+            mask: Some((original.into(), Arc::from([255, 0, 0, 0]))),
+            revision: 1,
+            stop: Stop::default(),
+            protect: true,
+        };
+        let outputs = draft_outputs(&fit, &raw, folder.path()).unwrap();
+        assert_eq!(outputs.len(), 4);
+        for (i, output) in outputs.iter().enumerate() {
+            let bytes = read_reference(&output.path).unwrap();
+            assert!(content::disc_mark::holds(&bytes));
+            let (w, h, rgba) = bitmap_edit::decode_png(&bytes).unwrap();
+            assert_eq!((w, h), (2, 2));
+            assert_eq!(&rgba[..4], &[20 + i as u8, 0, 0, 255]);
+            assert_eq!(rgba[4..], [8, 21, 33, 99].repeat(3));
+        }
+        fit.mask = None;
+        fit.protect = false;
+        fit.revision += 1;
+        let full = draft_outputs(&fit, &raw, folder.path()).unwrap();
+        assert_ne!(outputs[0].path, full[0].path);
+        let (_, _, rgba) = bitmap_edit::decode_png(&read_reference(&full[0].path).unwrap()).unwrap();
+        assert_eq!(rgba, [20, 0, 0, 255].repeat(4));
+        fit.stop.ask();
+        assert!(draft_outputs(&fit, &raw, folder.path()).is_err());
+    }
+
+    #[test]
+    fn a_pack_is_never_a_reference_and_a_pick_cannot_be_replayed() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.set_data_root(folder.path().to_owned());
+        let source = Arc::new(FakeSource::new());
+        app.imagegen.set_source(source.clone());
+        app.imagegen.set_root(folder.path().join("jobs"));
+        app.make_picture_open(None, false).unwrap();
+        let pack = app.data_root().join(texture_upscale::DIR);
+        std::fs::create_dir_all(&pack).unwrap();
+        let png = bitmap_edit::encode_png(1, 1, &[200, 80, 5, 255]).unwrap();
+        let path = pack.join("local.png");
+        std::fs::write(&path, &png).unwrap();
+        assert!(app.make_picture_add_file(&path, Role::Style).unwrap_err().starts_with("ai.disc_upload"));
+        let disc = marked_picture(&png).unwrap();
+        app.maker.from_api = true;
+        app.make_picture_add_bytes("Floor", &disc, Role::Shape).unwrap();
+        app.maker.from_api = false;
+        assert!(app.make_picture_start_window().unwrap_err().starts_with("ai.disc_upload"));
+        app.maker.ui.picture.as_mut().unwrap().references.clear();
+        app.make_picture_add_bytes("Floor", &disc, Role::Shape).unwrap();
+        assert!(app.make_picture_start().unwrap_err().starts_with("ai.disc_upload"));
+        assert!(source.requests.lock().unwrap().is_empty());
+        let id = app.make_picture_start_window().unwrap();
+        assert!(app.imagegen.wait(id, std::time::Duration::from_secs(5)));
+        assert!(app.imagegen.again(id).unwrap_err().starts_with("ai.disc_upload"));
+        assert_eq!(source.requests.lock().unwrap().len(), 1);
+        // The source is done but nothing has yet collected the result.
+        app.make_picture_stop(id).unwrap();
+        assert_eq!(app.make_picture_result(id).unwrap()["state"], "stopped");
+        assert!(app.make_picture_keep(id, None).is_err());
+    }
 
     #[test]
     fn updating_one_sprite_keeps_other_atlas_pixels() {
