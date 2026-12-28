@@ -15,7 +15,9 @@ use super::{Does, View, off};
 use crate::app::App;
 use crate::app::extract::{Item, Kind, Options, Planned, Written};
 use crate::app::frame::plural;
+use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{Row, Rows};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -84,7 +86,7 @@ fn role(kind: Kind, leaf: &str) -> String {
         (".strings.json", "Strings"), (".strings.csv", "Strings"),
         (".collision.glb", "Collision"), (".collision.obj", "Collision"),
         (".physics.glb", "Physics"), (".physics.obj", "Physics"),
-        (".mtl", "Materials"), (".dds", "DDS copy"), (".cross.png", "Cube cross"),
+        (".mtl", "Materials"), (".dds", "All sizes"), (".cross.png", "Cube cross"),
     ] {
         if leaf.ends_with(ending) {
             return what.into();
@@ -97,7 +99,8 @@ fn role(kind: Kind, leaf: &str) -> String {
                 && let Some((range, take)) = rest.split_once(".p")
                 && let (Ok(r), Ok(p)) = (range.parse::<u32>(), take.split('.').next().unwrap_or_default().parse::<u32>())
             {
-                return format!("Range {}, take {}", r.saturating_add(1), p.saturating_add(1));
+                let take = p.saturating_add(1);
+                return if r == 0 { format!("Take {take}") } else { format!("Range {}, take {take}", r.saturating_add(1)) };
             }
             "Sound"
         }
@@ -240,7 +243,7 @@ impl Files {
         let full = out.to_string_lossy();
         let show = host_shell::words::show_in_manager();
         let root = Row::new("extract-written-root", &full).list().icon(Icon::Folder)
-            .does(&full).note(show).trail(Icon::FolderOpen, show, "Opens the folder this run wrote into").show(ui);
+            .does(&full).note("Show folder").trail(Icon::FolderOpen, show, "Opens the folder this run wrote into").show(ui);
         room[1] = (room[1] - size::row()).max(1.0);
         if root.clicked || root.trail {
             return Some(Does::Reveal);
@@ -268,7 +271,8 @@ pub(super) fn result(rows: &[Written]) -> (Level, String) {
     let failed = rows.iter().filter(|r| r.error.is_some()).count();
     let good = plural(rows.len() - failed, "tag", "tags");
     if failed == 0 {
-        (Level::Done, format!("{good} extracted"))
+        let files = plural(rows.iter().map(|row| row.files.len()).sum(), "file", "files");
+        (Level::Done, format!("{good} wrote {files}"))
     } else {
         (Level::Error, format!("{good} extracted, {failed} failed"))
     }
@@ -293,20 +297,32 @@ fn draw(
         for (n, l) in lines.iter().enumerate() {
             let parts = !l.files.is_empty() || !l.notes.is_empty() || l.error.is_some();
             let mut is = parts && (made != toggled.contains(l.id));
-            if sight.has(ui, size::row()) {
+            let height = if made { size::BAND } else { size::row() };
+            if sight.has(ui, height) {
                 let id = format!("extract-line-{n}");
-                let look = if l.error.is_some() { Icon::Error } else { icon(l.kind) };
-                let mut row =
-                    Row::new(&id, short_name(l.id)).tree(0, parts.then_some(is)).icon(look).note(&l.note).selected(false, focused);
-                row = row.does(l.id);
-                if !made || !l.files.is_empty() {
-                    row = row.trail(trail.0, trail.1, trail.2);
-                }
-                let hit = row.show(ui);
-                if hit.trail || (!made && hit.at.key(ui, dear_imgui_rs::Key::Delete)) {
+                let (toggled_row, action) = if made {
+                    let trail_id = format!("{id}-trail");
+                    let reveal = Button::new(&trail_id, trail.1, trail.2).icon(trail.0).tone(Tone::Link);
+                    let show = !l.files.is_empty();
+                    let width = if show { reveal.natural(ui) } else { 0.0 };
+                    let mut action = false;
+                    let flipped = form::band_with(ui, &id, short_name(l.id), &l.note, &mut is, width, || {
+                        action = reveal.show(ui);
+                    });
+                    (flipped, action)
+                } else {
+                    let look = if l.error.is_some() { Icon::Error } else { icon(l.kind) };
+                    let hit = Row::new(&id, short_name(l.id)).tree(0, parts.then_some(is)).icon(look).note(&l.note)
+                        .selected(false, focused).does(l.id).trail(trail.0, trail.1, trail.2).show(ui);
+                    let flipped = hit.clicked || hit.fold.is_some();
+                    if flipped {
+                        is = hit.fold.unwrap_or(!is);
+                    }
+                    (flipped, hit.trail || hit.at.key(ui, dear_imgui_rs::Key::Delete))
+                };
+                if action {
                     asked = Some(Hit::Trail(n));
-                } else if parts && (hit.clicked || hit.fold.is_some()) {
-                    is = hit.fold.unwrap_or(!is);
+                } else if parts && toggled_row {
                     if is != made {
                         toggled.insert(l.id.to_owned());
                     } else {
@@ -377,7 +393,8 @@ mod tests {
     #[test]
     fn roles_keep_distinct_files_and_sound_takes_clear() {
         assert_eq!(short_name(r"mode:objects\vehicles\jeep"), "jeep");
-        assert_eq!(role(Kind::Sound, "start.r0.p1.engine.wav"), "Range 1, take 2");
+        assert_eq!(role(Kind::Sound, "start.r0.p1.engine.wav"), "Take 2");
+        assert_eq!(role(Kind::Sound, "start.r1.p1.engine.wav"), "Range 2, take 2");
         assert_eq!(role(Kind::Sound, "start.sound.json"), "Sound settings");
         assert_eq!(role(Kind::Model, "jeep.physics.glb"), "Physics");
         assert_eq!(role(Kind::Model, "jeep.collision.obj"), "Collision");
@@ -395,7 +412,7 @@ mod tests {
         };
         let rows = [row(&["/out/a.wav", "/out/a.json"], None), row(&[], Some("no samples"))];
         assert_eq!(result(&rows), (Level::Error, "1 tag extracted, 1 failed".to_owned()));
-        assert_eq!(result(&rows[..1]), (Level::Done, "1 tag extracted".to_owned()));
+        assert_eq!(result(&rows[..1]), (Level::Done, "1 tag wrote 2 files".to_owned()));
         assert_eq!((line_of(&rows[0]).note.as_str(), line_of(&rows[1]).note.as_str()), ("2 files", "Not written"));
         assert_eq!(under(Path::new("/out"), Path::new("/out/a/b.wav")), "a/b.wav");
         assert_eq!(under(Path::new("/out"), Path::new("/else/b.wav")), "/else/b.wav");

@@ -15,7 +15,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::scroll;
 use crate::ui::screens::parts::{opens, says, words_in};
 use crate::ui::shell::Cx;
 
@@ -84,28 +84,24 @@ impl Options {
             }
             let next = if extract.job.is_some() || !extract.last.is_empty() { "Next run" } else { "" };
             if opens(ui, "extract-folder", "Destination", next, &mut self.folder) {
-                let [x, y] = ui.cursor_screen_pos();
-                let width = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(1.0);
-                let path = if extract.out.trim().is_empty() { default.clone() } else { extract.out.clone() };
-                let tip = Tip::new("Destination", "Clear the field to use the default folder");
-                ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
-                // Keep the full path in the tip while the text box clips it.
-                TextField::new("extract-out", tip.note(&path), &default, width).show(ui, &mut extract.out);
-                let choose = Button::new("extract-pick-folder", "Choose\u{2026}", CHOOSE)
-                    .icon(Icon::Folder)
-                    .key(Bound::Own("O"))
-                    .off((!dialogs).then_some(NO_DIALOGS));
-                let show = Button::new("extract-show-folder", host_shell::words::show_in_manager(), REVEAL).icon(Icon::FolderOpen);
-                ui.set_cursor_screen_pos([x + space::EDGE, ui.item_rect_max()[1] + space::EDGE]);
-                bar::action_group_spaced(ui, space::WORD, |group| {
-                    if group.show(choose) {
-                        asked = Some(Does::Choose);
-                    }
-                    if group.show(show) {
-                        asked = Some(Does::RevealDestination);
-                    }
+                crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |width| {
+                    let path = if extract.out.trim().is_empty() { default.clone() } else { extract.out.clone() };
+                    let tip = Tip::new("Destination", "Clear the field to use the default folder").note(&path);
+                    TextField::new("extract-out", tip, &default, width).show(ui, &mut extract.out);
+                    let choose = Button::new("extract-pick-folder", "Choose\u{2026}", CHOOSE)
+                        .icon(Icon::Folder)
+                        .key(Bound::Own("O"))
+                        .off((!dialogs).then_some(NO_DIALOGS));
+                    let show = Button::new("extract-show-folder", host_shell::words::show_in_manager(), REVEAL).icon(Icon::FolderOpen);
+                    bar::action_group_spaced(ui, space::WORD, |group| {
+                        if group.show(choose) {
+                            asked = Some(Does::Choose);
+                        }
+                        if group.show(show) {
+                            asked = Some(Does::RevealDestination);
+                        }
+                    });
                 });
-                end_at(ui, [x, ui.item_rect_max()[1] + space::EDGE]);
             }
             let o = &mut extract.options;
             if has(Kind::Sound) && opens(ui, "extract-sounds", "Sounds", "WAV", &mut self.sounds) {
@@ -183,7 +179,7 @@ impl Options {
                 }
             }
             let o = &mut extract.options;
-            if has(Kind::Bitmap) && opens(ui, "extract-bitmaps", "Bitmaps", "PNG", &mut self.bitmaps) {
+            if has(Kind::Bitmap) && opens(ui, "extract-bitmaps", "Pictures", "PNG", &mut self.bitmaps) {
                 let of = [
                     ("Six faces", "Writes a cube map as six pictures, one a side", Cube::Faces),
                     ("A cross", "Writes a cube map as one picture, its sides laid out 4 by 3", Cube::Cross),

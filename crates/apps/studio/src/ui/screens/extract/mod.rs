@@ -342,15 +342,26 @@ impl Screen for Extract {
             });
         }
         let n = app.extract.picked.len();
-        if n > 0 && self.view == View::Written {
-            cells.push(Cell { id: "picked", words: "Show picks".into(), does: "Preview the files before extracting", acts: true });
+        if n > 0 {
+            let picked = crate::app::frame::plural(n, "tag", "tags");
+            cells.push(Cell { id: "picked", words: format!("{picked} picked"), does: "Preview the files before extracting", acts: self.view == View::Written });
+        }
+        if self.view == View::Written && app.extract.job.is_none() && !app.extract.last.is_empty() {
+            let count = app.extract.last.iter().map(|row| row.files.len()).sum();
+            let files = crate::app::frame::plural(count, "file", "files");
+            cells.push(Cell { id: "written", words: format!("{files} written"), does: "Files from the last run", acts: false });
+        }
+        if let Some(map) = app.shown_map_name() {
+            cells.push(Cell { id: "level", words: app.name_of_map(map), does: "The level whose tags are listed", acts: false });
         }
         let hint = if self.list.all().is_empty() {
             "Choose a level in Picked to see its tags."
         } else if n == 0 {
             "Shift-click picks a range. F finds tags and K cycles through kinds."
+        } else if self.view == View::Written {
+            "Space picks a tag. E writes the files. Click a file to show it in its folder."
         } else {
-            "E extracts the files. X clears the picks. Choose formats in Properties."
+            "Space picks a tag. E writes the files. Choose formats in Properties."
         };
         Status { hint: hint.into(), cells }
     }

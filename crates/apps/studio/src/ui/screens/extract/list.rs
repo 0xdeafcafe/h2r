@@ -25,6 +25,10 @@ use crate::ui::shell::Cx;
 const KIND_W: f32 = 112.0;
 const FIND: &str = "Find tags";
 
+fn kind_name(kind: Kind) -> &'static str {
+    if kind == Kind::Bitmap { "Pictures" } else { kind.label() }
+}
+
 pub(super) fn icon(kind: Kind) -> Icon {
     match kind {
         Kind::Sound => Icon::Sound,
@@ -208,7 +212,7 @@ impl List {
                 });
             }
             bar::End::Right => {
-                let words: Vec<&str> = std::iter::once("Every kind").chain(Kind::ALL.map(Kind::label)).collect();
+                let words: Vec<&str> = std::iter::once("Every kind").chain(Kind::ALL.map(kind_name)).collect();
                 let kinds = &mut cx.app.extract.kinds;
                 let on = match kinds.as_slice() {
                     [] => 0,
@@ -274,7 +278,7 @@ impl List {
                 }
                 let note = format!("{checked} of {count} picked");
                 let mut open = !self.folded.contains(&kind);
-                if band(ui, &format!("extract-kind-{}", kind.id()), kind.label(), &note, &mut open) {
+                if band(ui, &format!("extract-kind-{}", kind.id()), kind_name(kind), &note, &mut open) {
                     match open {
                         true => self.folded.retain(|k| *k != kind),
                         false => self.folded.push(kind),
@@ -330,7 +334,7 @@ impl List {
                         if MenuRow::new("extract-one", words).does(does).icon(Icon::Done).show(ui) {
                             take = Some(Pick::One(item.tag));
                         }
-                        let kinds = kind.label().to_lowercase();
+                        let kinds = kind_name(kind).to_lowercase();
                         let words = format!("Pick these {kinds}");
                         let does = "Picks every one of the kind that the list shows";
                         if MenuRow::new("extract-these", &words).does(does).icon(icon(kind)).show(ui) {
