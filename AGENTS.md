@@ -147,3 +147,9 @@ path that a doc names, update that doc in the same branch.
   your report, not in `docs/`.
 - Run `cargo xtask docs-check <the docs you touched>`. Clear what
   it prints, or say in your report why a finding stands.
+
+## The port
+
+Moving the original game code into Rust follows one page:
+[docs/dev/port-spec.md](docs/dev/port-spec.md). Read it before any port
+work. It supersedes every other port plan, handoff plan and layout proposal.

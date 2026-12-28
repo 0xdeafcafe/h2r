@@ -573,6 +573,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 ## Working on the repository (`dev/`)
 
 - [crate-structure.md](dev/crate-structure.md): crate domains, dependency checks, composition and the crate table
+- [port-spec.md](dev/port-spec.md): the one plan for moving the original game code into Rust: rules, layout, method and score
 - [multi-game.md](dev/multi-game.md): other games in the engine: the `games` domain, `<game>-<role>` names and the seams
 - [cross-game-data.md](dev/cross-game-data.md): one game's content in another's sandbox: facets a converter fills once, gaps the build fills by role, steps routed by the match's model; the pairwise patches it replaces
 - [game-capabilities.md](dev/game-capabilities.md): each game's manifest of what it can and can't do, the answers (own, host, derive, borrow, off) and the one bridge every object crosses, Halo 2's included
