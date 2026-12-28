@@ -210,6 +210,7 @@ pub mod scope;
 pub mod seams;
 mod shell;
 mod shell_capture;
+pub(crate) mod tour_state;
 pub mod server;
 pub(crate) mod sound;
 pub(crate) mod lsnd;
@@ -1037,8 +1038,8 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::SHELL_CAPTURE,
         "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. In serve mode a current sketch is enough by default, and `settle` waits for the whole picture. In serve mode, `menu` opens a menu of the menu row in this capture only, by its title in any case. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale` and `frames` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; In a serve capture `panels` lists each docked panel the frame drew with its `rect` and `width`, `items` every labelled widget with its `label`, `window` and `rect` (`items: false` leaves them out), and `body` the body drawn (as shell.tabs). the call waits for the frame (15 s at most). NO_GPU with no renderer",
-        r#"{"theme?":"dark|light|system (serve only, for this picture)","size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","settle?":"boolean (serve only, default false)","settle_timeout_ms?":"1..120000 (serve only; draw until the shell is ready or the wait expires)","out?":"string (a path outside Git)","menu?":"file|edit|view|level|tag|game|animate|tools|window|help","components?":"comfortable|compact","items?":"boolean (default true)","paint?":"boolean (serve only, default false)"}"#,
-        r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","body":"string|null","windows":"[{name,rect,docked,transient}]","panels":"[{id,rect,width}]","panes":"[{id,place,rect}]","items":"[{label,window,rect}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]","settled?":"boolean (with settle_timeout_ms)","settle_ms?":"integer","pending?":"[string]","errors?":"[string]","paint?":"{size,text,boxes,structures} (with paint: true)"}"#,
+        r#"{"theme?":"dark|light|system (serve only, for this picture)","size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","settle?":"boolean (serve only, default false)","settle_timeout_ms?":"1..120000 (serve only; draw until the shell is ready or the wait expires)","out?":"string (a path outside Git)","menu?":"file|edit|view|level|tag|game|animate|tools|window|help","components?":"comfortable|compact","items?":"boolean (default true)","paint?":"boolean (serve only, default false)","pose?":"{focus?,scroll?:{target,window?,align?},folds?:[{target,window?,open}],lights?} (isolated serve only)"}"#,
+        r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","body":"string|null","windows":"[{name,rect,docked,transient}]","panels":"[{id,rect,width}]","panes":"[{id,place,rect}]","items":"[{label,window,rect}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]","settled?":"boolean (with settle_timeout_ms)","settle_ms?":"integer","pending?":"[string]","errors?":"[string]","paint?":"{size,text,boxes,structures} (with paint: true)","state?":"visible document and pane state (with paint or pose)","pose?":"{problems:[string]} (with pose)"}"#,
         r#"{"size":[1024,700],"scale":2,"out":"$OUT/shell.png"}"#,
     ),
     def(
@@ -1704,6 +1705,8 @@ impl MethodTable {
 /// The API's state over an [`App`]: its providers and a GPU for renders.
 pub struct Api {
     commands: command::CommandBar,
+    /// Fixture provider registration is the marker for a private serve process.
+    tour_pose: Option<std::rc::Rc<std::cell::Cell<tour_state::Pose>>>,
     /// Answer ahead of the built-in methods (the seams' lanes).
     providers: Vec<Box<dyn Provider>>,
     /// Only the providers installed by `new` have fixed definitions.
@@ -1758,6 +1761,7 @@ impl Api {
     pub fn new() -> Self {
         let mut api = Api {
             commands: Default::default(),
+            tour_pose: None,
             providers: Vec::new(),
             builtin_count: 0,
             gpu: None,
@@ -1780,6 +1784,19 @@ impl Api {
         api.register(Box::new(vr_desk::VrApi));
         api.builtin_count = api.providers.len();
         api
+    }
+
+    /// API for a private, isolated serve process, with no external devices.
+    pub fn isolated() -> Self {
+        let mut api = Self::new();
+        let pose = std::rc::Rc::new(std::cell::Cell::new(tour_state::Pose::default()));
+        api.register(Box::new(tour_state::StandIns::new(pose.clone())));
+        api.tour_pose = Some(pose);
+        api
+    }
+
+    fn isolated_serve(&self) -> bool {
+        !self.window && self.tour_pose.is_some()
     }
 
     /// Adds a provider: it answers its methods ahead of the built-in ones
@@ -1939,7 +1956,18 @@ impl Api {
             "shell" if method == m::SHELL_DIALOGS => shell::dialogs(app),
             "shell" if method == m::SHELL_DIALOG => shell::dialog(app, self.window, &p),
             "shell" if method == m::SHELL_THEME => shell_capture::theme(&p),
-            "shell" if method == m::SHELL_CAPTURE => shell_capture::call(app, self.window, self.lent.as_mut(), &mut self.gpu, &p),
+            "shell" if method == m::SHELL_CAPTURE => {
+                let isolated = self.isolated_serve();
+                let pose = self.tour_pose.as_ref().map(|pose| pose.get()).filter(|_| isolated);
+                let mut draw = |app: &mut App| {
+                    shell_capture::call(app, self.window, isolated, self.lent.as_mut(), &mut self.gpu, &p)
+                };
+                if let Some(pose) = pose {
+                    tour_state::capture(pose, app, draw)
+                } else {
+                    draw(app)
+                }
+            },
             "shell" => shell::call(app, method, &p),
             "asset" | "assets" => assets::call(app, method, &p),
             "package" => packages::call(app, method, &p),

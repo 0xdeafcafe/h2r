@@ -749,6 +749,9 @@ fn bar_with_labels(
         let over_bar = pointer && labels.iter().any(|(_, _, head)| ui.is_mouse_hovering_rect(head.min, head.max));
         popup_anchor::place_next_popup_against(ui, &list, anchor);
         if let Some(_menu) = begin_popup(ui, &list) {
+            if id == "menus" {
+                crate::paint_probe::pose::menu(&labels[n].0);
+            }
             rows(ui, n);
             if !over_bar
                 && ui.is_mouse_released(MouseButton::Left)

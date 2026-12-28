@@ -13,6 +13,22 @@ use std::ffi::{CStr, CString, c_char, c_void};
 
 use dear_imgui_rs::sys;
 
+pub(crate) mod pose;
+
+/// Popup windows drawn on the last headless frame, back to front.
+pub(crate) fn popups() -> Vec<String> {
+    // SAFETY: the capture's ImGui context owns the popup stack and windows.
+    unsafe {
+        let Some(ctx) = sys::igGetCurrentContext().as_ref() else { return Vec::new() };
+        let open = &ctx.OpenPopupStack;
+        (0..open.Size).filter_map(|i| {
+            let w = (*open.Data.add(i as usize)).Window;
+            w.as_ref().filter(|w| w.Active && !w.Hidden)?;
+            Some(name_of(w))
+        }).collect()
+    }
+}
+
 /// A labelled widget the last frame drew: its full label (with any `##`
 /// id), the name of the window it is in, and its rectangle in points
 /// (`[x0, y0, x1, y1]`).
