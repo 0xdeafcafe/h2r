@@ -36,7 +36,8 @@ use crate::ui::kit::row::{Row, RowHit};
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::selection::{self, Bounds, Drag, Follow};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::words;
 use crate::ui::kit::{bar, feedback, field, touch};
 use crate::ui::outliner;
 use crate::ui::shell::{Cx, Pane, Place, SharedPane};
@@ -77,6 +78,7 @@ fn fold_id(key: &str, group: Fold<'_>) -> String {
 enum Named {
     Object(Entry),
     Volume(usize),
+    Event(usize),
     Squad(usize),
 }
 
@@ -234,6 +236,7 @@ pub(in crate::ui) struct Level {
     sweep: Option<Drag<Vec<Entry>>>,
     seen_camera: Option<usize>,
     seen_volume: Option<usize>,
+    seen_tool: WorldTool,
     naming: Option<Draft<Named>>,
     named_world: u64,
     seen_structure: Option<u32>,
@@ -248,11 +251,12 @@ pub(in crate::ui) struct Level {
 impl Default for Level {
     fn default() -> Self {
         let mut open: BTreeSet<String> = [KINDS[0].0, KINDS[2].0, KINDS[3].0].map(|k| k.name().to_owned()).into();
+        open.insert("level-root".into());
         open.insert("path-placed".into());
         open.insert("level-cameras".into());
         open.extend(VOLUME_USES.map(|(_, key, _, _)| key.to_owned()));
         Self { classified: None, here: BTreeSet::new(), open, whole: BTreeSet::new(), seen: None, visible: Vec::new(), anchor: None, cursor: None,
-            sweep: None, seen_camera: None, seen_volume: None, naming: None, named_world: 0, seen_structure: None, to: None, short: true, folds: true }
+            sweep: None, seen_camera: None, seen_volume: None, seen_tool: WorldTool::Select, naming: None, named_world: 0, seen_structure: None, to: None, short: true, folds: true }
     }
 }
 
@@ -906,6 +910,31 @@ impl Tree<'_> {
         }
     }
 
+    fn events(&mut self, app: &App, now: &EventsNow) {
+        if now.reading != Reading::Ready {
+            return;
+        }
+        let events = &now.list.events;
+        let mut found = if app.bsp_only() { super::events::scope::here(app, events) } else { (0..events.len()).collect() };
+        if self.finding() {
+            found.retain(|&i| outliner::matches(self.find, "Events", &events[i].name, i));
+        }
+        let group = Group {
+            key: "level-events", icon: Icon::Event, words: "Events", does: "What happens during a match",
+            count: events.len(), found: found.len(), unread: false, held: 0, shown: None,
+        };
+        let Some((true, _)) = self.group(&group) else { return };
+        for &i in self.few(group.key, &found) {
+            let selected = app.world_tool() == WorldTool::Event && app.events.selected == Some(i);
+            let hit = Row::new(&format!("level-event-{i}"), &events[i].name).tree(2, None)
+                .icon(Icon::Event).selected(selected, self.focused).does("Opens this event and what it does").show(self.ui);
+            if hit.clicked || hit.opened {
+                self.did.push(Did::Event(i));
+            }
+        }
+        self.rest(group.key, found.len(), 2);
+    }
+
     fn flocks(&mut self, app: &App) {
         let flocks = app.session.flocks();
         if flocks.is_empty() {
@@ -921,7 +950,8 @@ impl Tree<'_> {
         let Some((true, _)) = self.group(&group) else { return };
         let picked = app.desk().creature_selected().map(|p| p.flock());
         for &i in self.few("level-flocks", &found) {
-            let hit = Row::new(&format!("level-flock-{i}"), &names[i])
+            let count = flocks[i].count[1].to_string();
+            let hit = Row::new(&format!("level-flock-{i}"), &names[i]).note(&count)
                 .icon(Icon::Creature).tree(2, None).selected(picked == Some(i), self.focused)
                 .does("Shows the flock, its entries, exits and behaviour").show(self.ui);
             if hit.clicked || hit.opened {
@@ -942,7 +972,7 @@ impl Tree<'_> {
             Group { key: "squads", icon: Icon::Squad, words: "Squads", does: "The characters that fight together", count: names.len(), found: found.len(), unread: false, held: 0, shown: None };
         let Some((true, _)) = self.group(&group) else { return };
         for &i in self.few("squads", &found) {
-            let on = app.encounters.selected == Some(SquadTarget::Squad(i));
+            let on = matches!(app.encounters.selected, Some(SquadTarget::Squad(s) | SquadTarget::Start(s, _)) if s == i);
             let starts = state.now.squads[i].starts.len();
             let note = super::squads::structure(app, SquadTarget::Squad(i))
                 .map_or_else(|| starts.to_string(), |name| format!("{name} · {starts}"));
@@ -1150,6 +1180,17 @@ impl Level {
     /// Open the way to what was selected elsewhere, once, and ask for its
     /// row to be in view.
     fn follow(&mut self, app: &App) {
+        let tool = app.world_tool();
+        if self.seen_tool != tool {
+            self.seen_tool = tool;
+            let groups: &[&str] = match tool {
+                WorldTool::Event | WorldTool::Squad => &["squads", "level-events"],
+                WorldTool::Creature => &["level-flocks"],
+                WorldTool::Volume => &["volumes"],
+                _ => &[],
+            };
+            self.open.extend(groups.iter().map(|key| (*key).to_owned()));
+        }
         let now = app.session.selected();
         if now != self.seen {
             self.seen = now;
@@ -1192,9 +1233,12 @@ impl Level {
                 self.to = Some(format!("volume-{i}"));
             }
         }
+        if self.to.is_some() {
+            self.open.insert("level-root".into());
+        }
     }
 
-    fn tools(&mut self, cx: &mut Cx<'_, '_>, did: &mut Vec<Did>) {
+    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if Tool::new("level-home", Icon::Home, "The whole level", "Moves back until all of it is in the picture").key(Bound::Shell(Command::FrameAll)).show(ui) {
             cx.actions.push(Action::FrameAll);
@@ -1205,15 +1249,25 @@ impl Level {
         {
             cx.actions.push(Action::FocusSelected);
         }
-        bar::gap(ui);
+        bar::next(ui);
+        if Tool::new("level-show", Icon::Show, "Show", "Chooses what is marked in the picture").show(ui) {
+            menu::open_below(ui, "##level-layers", false);
+        }
+        if let Some(_menu) = menu::popup(ui, "##level-layers") {
+            super::view::show_rows(cx);
+        }
+        bar::next(ui);
         if Tool::new("level-folds", Icon::Group, "One row for the same things", "Puts many of one thing under one row").switch(self.folds).show(ui) {
             self.folds = !self.folds;
         }
-        bar::next(ui);
+        bar::gap(ui);
         if Tool::new("level-short", Icon::Filter, "Only what the level has", "Leaves out the kinds with nothing in them").switch(self.short).show(ui) {
             self.short = !self.short;
         }
-        bar::gap(ui);
+    }
+
+    fn add(cx: &mut Cx<'_, '_>, did: &mut Vec<Did>) {
+        let ui = cx.ui;
         let add = Tool::new("level-add", Icon::Add, "Add", "Puts something new in the level").more();
         if let Some(hit) = add.answer(ui) {
             let held = hit == ToolHit::More && ui.is_mouse_down(MouseButton::Left);
@@ -1230,14 +1284,12 @@ impl Level {
     }
 
     /// The level itself, and what it has one of.
-    fn heads(ui: &Ui, app: &App, did: &mut Vec<Did>) {
-        let words = super::land::level(app);
-        Row::new("level-root", &words).icon(Icon::Level).tree(0, None).does("The level that is open").show(ui);
+    fn heads(ui: &Ui, app: &App, focused: bool, did: &mut Vec<Did>) {
         let sky = app.world_tool() == WorldTool::Sky;
         if Row::new("level-sky", "Sky and air")
             .icon(Icon::Sky)
             .tree(1, None)
-            .selected(sky, false)
+            .selected(sky, focused)
             .does("The time of day, the sky, the clouds and the air: takes the Sky tool")
             .show(ui)
             .clicked
@@ -1249,7 +1301,7 @@ impl Level {
             .icon(Icon::Fog)
             .note(&far)
             .tree(1, None)
-            .selected(fog, false)
+            .selected(fog, focused)
             .does("How far one sees, and mist on the ground: takes the Fog tool")
             .show(ui)
             .clicked
@@ -1272,7 +1324,7 @@ impl Level {
             true => "A press on the ground or a wall picks that part of it. Press again to stop",
             false => "The ground, walls and roofs the level is made of. Press to pick parts of it in the picture",
         };
-        let row = Row::new("level-structure", "Structure").icon(Icon::Mesh).note(&faces).tree(1, None).dim(!shown).selected(on, false).does(does);
+        let row = Row::new("level-structure", "Structure").icon(Icon::Mesh).note(&faces).tree(1, None).dim(!shown).selected(on, focused).does(does);
         let row = if shown {
             row.eye(true, "Hide", "Leaves it out of the picture")
         } else {
@@ -1303,14 +1355,25 @@ impl Level {
         let find = cx.app.filter.trim().to_owned();
         cx.app.desk_mut().paths_follow();
         let cameras = cx.app.level_cameras();
-        let event_areas = if (self.open.contains("volumes") || !find.is_empty())
-            && cx.app.rules.opened
-            && cx.app.session.volumes().is_some_and(|volumes| !volumes.triggers.is_empty())
-        {
-            event_volume_labels(&cx.app.events_now())
-        } else {
-            BTreeSet::new()
-        };
+        let events = cx.app.rules.opened.then(|| cx.app.events_now());
+        let event_areas = events.as_deref().filter(|_| self.open.contains("volumes") || !find.is_empty())
+            .map(event_volume_labels).unwrap_or_default();
+        if find.is_empty() {
+            let open = self.open.contains("level-root");
+            let name = super::land::level(cx.app);
+            let hit = {
+                words::gap_after_item(ui, space::GROUP);
+                let _bold = words::push_bold(ui);
+                Row::new("level-root", &name).icon(Icon::Level).tree(0, Some(open)).does("The level that is open").show(ui)
+            };
+            if let Some(next) = hit.fold.or_else(|| hit.clicked.then_some(!open)) {
+                self.fold("level-root", next);
+            }
+            if !self.open.contains("level-root") {
+                self.sweep = None;
+                return;
+            }
+        }
         if cx.app.scenario_bsps().len() > 1 {
             let tip = Tip::new("Only this BSP", "Limit placements, triggers and squads to the current part of the level").key(Bound::Focused("Enter"));
             crate::ui::kit::button::check(ui, "level-only-bsp", &tip, &mut cx.app.areas.rendered.only, false, None);
@@ -1323,7 +1386,7 @@ impl Level {
             self.classified = Some(key);
         }
         if find.is_empty() {
-            Self::heads(ui, cx.app, did);
+            Self::heads(ui, cx.app, cx.focused, did);
         }
         let origin = ui.cursor_screen_pos();
         let view = selection::window(ui);
@@ -1361,6 +1424,10 @@ impl Level {
         if let Some((sweep, Follow::Waiting)) = &sweep {
             tree.level.sweep = Some(sweep.clone());
         }
+        let tool = app.world_tool();
+        if tool == WorldTool::Event && let Some(now) = &events {
+            tree.events(app, now);
+        }
         #[cfg(feature = "native")]
         tree.structures(app, cx.actions);
         tree.textures(app);
@@ -1371,6 +1438,18 @@ impl Level {
             tree.paths(app);
         }
         tree.waters(app);
+        if tool == WorldTool::Creature {
+            tree.flocks(app);
+        }
+        if matches!(tool, WorldTool::Squad | WorldTool::Event) {
+            tree.squads(app);
+        }
+        if matches!(tool, WorldTool::Volume | WorldTool::Event) {
+            tree.volumes(app, cx.actions, &event_areas);
+        }
+        if matches!(tool, WorldTool::Volume | WorldTool::Squad) && let Some(now) = &events {
+            tree.events(app, now);
+        }
         for kind in KINDS {
             tree.placements(app, cx.actions, kind);
         }
@@ -1380,9 +1459,18 @@ impl Level {
         if app.world_tool() != WorldTool::Camera {
             tree.cameras(app, &cameras);
         }
-        tree.volumes(app, cx.actions, &event_areas);
-        tree.squads(app);
-        tree.flocks(app);
+        if !matches!(tool, WorldTool::Volume | WorldTool::Event) {
+            tree.volumes(app, cx.actions, &event_areas);
+        }
+        if !matches!(tool, WorldTool::Squad | WorldTool::Event) {
+            tree.squads(app);
+        }
+        if tool != WorldTool::Creature {
+            tree.flocks(app);
+        }
+        if !matches!(tool, WorldTool::Volume | WorldTool::Squad | WorldTool::Event) && let Some(now) = &events {
+            tree.events(app, now);
+        }
         tree.brushes(app);
         tree.goals(app, cx.actions);
         let any = tree.any;
@@ -1588,6 +1676,7 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
                 cx.show_pane("flocks");
             }
         }
+        Did::Event(i) => super::events::follow(cx, i, None),
         Did::Squad(i) => {
             if take(app, WorldTool::Squad) {
                 cx.actions.push(Action::Encounter(EncounterAction::Select(Some(SquadTarget::Squad(i)))));
@@ -1622,10 +1711,9 @@ impl SharedPane for Level {
         interact::panel(ui, interact::Panel::Outliner);
         let mut did = Vec::new();
         let [w, h] = cx.room;
-        bar::pane_bar(ui, "level-more", w, 0.0, |end, _| {
-            if end == bar::End::Left {
-                self.tools(cx, &mut did);
-            }
+        bar::pane_bar(ui, "level-more", w, size::TOOL, |end, _| match end {
+            bar::End::Left => self.tools(cx),
+            bar::End::Right => Self::add(cx, &mut did),
         });
         let tip = Tip::new("Search", "Finds things by their name, their tag or their number").key(Bound::Shell(Command::Find));
         touch::tight(ui, || {
@@ -1641,7 +1729,7 @@ impl SharedPane for Level {
         if ready && cx.app.session.scenario().is_some() {
             self.follow(cx.app);
             let room = [w, (h - size::PANE_TOOLS - size::SEARCH).max(1.0)];
-            crate::ui::kit::row::Rows::default().rooted().actions().scroll(ui, "##level-rows", room, || self.rows(cx, &mut did));
+            crate::ui::kit::row::Rows::default().actions().scroll(ui, "##level-rows", room, || self.rows(cx, &mut did));
             self.select_visible(cx, room[1]);
         }
         for asked in did {

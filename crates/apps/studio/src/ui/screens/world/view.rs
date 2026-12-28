@@ -27,7 +27,7 @@ const VIEW_W: f32 = 100.0;
 pub(in crate::ui::screens) const NAV_W: f32 = VIEW_W + bar::NEXT + SHOW_W;
 pub(in crate::ui::screens) const SHOW_W: f32 = 68.0;
 #[cfg(feature = "native")]
-const MODE_W: f32 = 72.0;
+const MODE_W: f32 = SHOW_W;
 /// The switch between this game and the original.
 #[cfg(feature = "native")]
 const AS_W: f32 = 104.0;
@@ -362,7 +362,7 @@ fn flip(layers: &mut Layers, ids: &[LayerId]) {
     }
 }
 
-fn show_rows(cx: &mut Cx<'_, '_>) {
+pub(super) fn show_rows(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let mut layers = cx.app.layers.clone();
     if MenuRow::new("show-names", "Names").does("Writes its name beside everything marked").check(layers.all_labels).show(ui) {

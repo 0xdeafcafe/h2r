@@ -99,6 +99,21 @@ fn a_level_opens_with_its_tools_its_options_and_its_panes() {
 }
 
 #[test]
+fn the_level_root_folds_and_a_new_selection_opens_it() {
+    world("world-root", |h, app| {
+        let root = "pane-world-level>###level-root";
+        let scenery = "pane-world-level>###scenery";
+        let y = |id| h.scene.find(id).unwrap().0[1];
+        assert_eq!(y(root) - y("pane-world-level>##find-in-level"), size::SEARCH + space::GROUP);
+        press(h, app, root);
+        assert!(h.scene.find(scenery).is_err());
+        app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+        frames(h, app, 3);
+        assert!(h.scene.find(scenery).is_ok());
+    });
+}
+
+#[test]
 fn a_tool_pressed_is_in_hand_with_its_handles_and_escape_puts_place_away() {
     world("world-tools", |h, app| {
         press(h, app, "strip-world>##rotate");

@@ -4,7 +4,7 @@
 
 mod form;
 mod list;
-mod scope;
+pub(super) mod scope;
 mod sheet;
 
 use std::sync::Arc;

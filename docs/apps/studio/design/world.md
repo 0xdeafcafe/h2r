@@ -154,6 +154,9 @@ The view keeps the way it looks.
 
 | Part | Does |
 |---|---|
+| Level name | Folds the tree. A search still finds rows inside it |
+| Show | Chooses the same marks as **Show** above the picture |
+| Events | Lists events in the open script. Pick one to open its inspector and the events list |
 | A placement's row | Its name and kind on one line. The name shortens first. Hover for both in full |
 | Numbered placements | **One row for the same things** folds a series such as `palm_01`, `palm_02` under **palm** with its count, including variations of the same model. Expand it to pick one by its script name |
 | A group's row | Its count lines up with the counts at every depth. **Only what the level has** starts on and hides empty groups. Counts from items and water still to be read stay visible. A group with no rows has no triangle |
