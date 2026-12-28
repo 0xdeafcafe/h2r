@@ -788,13 +788,11 @@ impl Studio {
             self.install_native_menu(app);
             appkit::set_rules_focus(rules_front && app.rules_view.focus_owner == "editor");
         }
-        // Under an open menu or list the system's bar is not in use, and every
-        // command's state is a good part of a frame: it follows at the pace of
-        // an idle window, so the menu follows the pointer. A pick from the
-        // system's bar asks again whether its command is on.
+        // Every command's state is a good part of a frame, so the system's bar
+        // follows at the pace of an idle window. A pick from it asks again
+        // whether its command is on.
         let (now, tick) = (ui.time(), crate::perf::TICK.as_secs_f64());
-        let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
-        if popup && (0.0..tick).contains(&(now - self.native_synced)) {
+        if (0.0..tick).contains(&(now - self.native_synced)) {
             return;
         }
         self.native_synced = now;
