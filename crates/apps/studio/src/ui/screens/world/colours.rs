@@ -114,10 +114,16 @@ pub(super) fn status(app: &App) -> Option<(String, Cell)> {
     let kind = if many::textures_open() { "pictures" } else { "colours" };
     let cell = Cell { id: "world-colours", words: format!("{changed} of {all} {kind}, this level only"), does, acts: false };
     #[cfg(feature = "native")]
-    let hint = "The level follows as you drag. Keep makes it one step of Undo.";
+    let hint = "The level follows as you drag. Keep makes it one undo step.";
     #[cfg(not(feature = "native"))]
     let hint = "Keep applies the colours in one undo step.";
     Some((hint.to_owned(), cell))
+}
+
+/// The comparison commands are the World's main tools while Change many is in front.
+#[cfg(feature = "native")]
+pub(super) fn in_front(app: &App) -> bool {
+    app.level_colours_open() && !many::textures_open() && app.frame.panes.rect(CHANGES).is_some()
 }
 
 /// How wide [`Together::tools`] is, none while it is put away.
@@ -141,6 +147,11 @@ pub(super) fn tools(ui: &Ui, app: &App) {
     if !app.level_colours_open() {
         return;
     }
+    let textures = many::textures_open();
+    if !textures {
+        eyedropper(ui);
+        bar::gap(ui);
+    }
     bar::word(ui, "Shows");
     let on = Shows::ALL.iter().position(|s| *s == many::shows()).unwrap_or(1);
     let off = app.colours_no_picture();
@@ -152,21 +163,26 @@ pub(super) fn tools(ui: &Ui, app: &App) {
             many::show(Shows::ALL[n]);
         }
     }
-    bar::gap(ui);
-    let does = "Takes a colour from anything in the window, the level's picture included";
-    if Tool::new("world-dropper", Icon::Dropper, "Eyedropper", does).key(dropper::KEY).off(dropper::why_not()).show(ui) {
-        dropper::start();
-    }
-    if many::textures_open() {
+    if textures {
+        bar::gap(ui);
+        eyedropper(ui);
         bar::next(ui);
         bar::said(ui, "Pick from the level");
     }
     bar::gap(ui);
 }
 
+#[cfg(feature = "native")]
+fn eyedropper(ui: &Ui) {
+    let does = "Takes a colour from anything in the window, the level's picture included";
+    if Tool::new("world-dropper", Icon::Dropper, "Eyedropper", does).key(dropper::KEY).off(dropper::why_not()).show(ui) {
+        dropper::start();
+    }
+}
+
 impl Together {
     /// Once a frame, before the picture. The panes come with the first.
-    pub(super) fn follow(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(super) fn follow(&mut self, cx: &mut Cx<'_, '_>, showing_environment: bool) {
         let open = cx.app.level_colours_open();
         if open {
             many::hold(cx.ui);
@@ -177,6 +193,10 @@ impl Together {
             return;
         }
         if open {
+            // Let an already requested Sky or Lighting section have its frame.
+            if showing_environment {
+                return;
+            }
             cx.show_pane(SHEET);
             cx.show_pane(CHANGES);
         }

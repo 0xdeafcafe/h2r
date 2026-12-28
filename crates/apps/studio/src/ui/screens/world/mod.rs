@@ -503,16 +503,17 @@ impl Screen for World {
         }
         let ui = cx.ui;
         let area = Area::here(ui, cx.room);
-        self.colours.follow(cx);
         if let Some(id) = self.bring.take() {
             cx.show_pane(id);
         }
         cx.app.follow_outlines();
         // A part of the sky or of the light is asked for: its pane comes in
         // front, opens it and has done with it.
-        if cx.app.env_tab.want.is_some_and(|id| env_tab::tab_of(id) == LevelTab::of_tool(self.held)) {
+        let showing_environment = cx.app.env_tab.want.is_some_and(|id| env_tab::tab_of(id) == LevelTab::of_tool(self.held));
+        if showing_environment {
             cx.show_pane(if self.held == WorldTool::Light { "light" } else { "sky" });
         }
+        self.colours.follow(cx, showing_environment);
         // Cmd+L is the search of the tags, and Place asks for the pieces. The
         // pane clears both.
         if cx.app.frame.library.focus || cx.app.world.pieces_asked {
@@ -695,13 +696,20 @@ impl Screen for World {
         let rests = playing(cx.app);
         let _rests = crate::ui::kit::touch::disabled::off(ui, rests);
         #[cfg(feature = "native")]
-        let colours = if round { 0.0 } else { colours::width(ui, cx.app) };
+        let shows_first = !round && colours::in_front(cx.app);
+        #[cfg(feature = "native")]
+        let colours = if round || shows_first { 0.0 } else { colours::width(ui, cx.app) };
         #[cfg(feature = "native")]
         let right = right_width + colours;
         #[cfg(not(feature = "native"))]
         let right = right_width;
         bar::tools(ui, "world-more", w, right, |end, room| match end {
             bar::End::Left => {
+                #[cfg(feature = "native")]
+                if shows_first {
+                    colours::tools(ui, cx.app);
+                    return;
+                }
                 let whole = std::mem::replace(&mut cx.room[0], room);
                 #[cfg(feature = "native")]
                 if round {
@@ -714,7 +722,7 @@ impl Screen for World {
             }
             bar::End::Right => {
                 #[cfg(feature = "native")]
-                if !round {
+                if !round && !shows_first {
                     colours::tools(ui, cx.app);
                 }
                 view::draw(cx, round);

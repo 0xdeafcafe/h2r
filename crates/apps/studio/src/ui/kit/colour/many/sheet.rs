@@ -10,7 +10,8 @@ use super::cards::{PictureGrid, ROW_GAP};
 use super::{Faces, Item, Open, Own, Stuff, Told, W, tell, with};
 use crate::theme;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, Tone, tick};
+use crate::ui::kit::button::{Button, Tone, Tool, tick};
+use crate::ui::kit::colour::dropper;
 use crate::ui::kit::colour::field::ColourField;
 use crate::ui::kit::colour::picker::{self, Of};
 use crate::ui::kit::colour::value::{Colour, Kept};
@@ -95,13 +96,18 @@ impl Open {
 
     /// Whose, how near to which colour, and by name.
     fn finder(&mut self, ui: &Ui, w: f32) {
-        bar::pane_tools(ui, w, size::SHELF_SEARCH, |end| match end {
+        bar::pane_bar(ui, "colour-many-tools", w, size::SHELF_SEARCH, |end, _| match end {
             bar::End::Left => {
                 if self.scopes.len() > 1 {
                     self.scopes(ui);
                     bar::gap(ui);
                 }
                 self.near_tools(ui);
+                bar::gap(ui);
+                let does = "Takes a colour from anything in the window, the level's picture included";
+                if Tool::new("colour-many-dropper", Icon::Dropper, "Eyedropper", does).off(dropper::why_not()).show(ui) {
+                    dropper::start();
+                }
             }
             bar::End::Right => {
                 let hint = "Search colours";
@@ -325,7 +331,7 @@ impl Open {
             });
         });
         let words = format!("{} to {}. {}", was.words(), now.words(), item.note);
-        let pair = row.cut(Edge::Left, Len::Is(PAIR[0] + PAIR[1]));
+        let pair = row.gap(space::FIELD).cut(Edge::Left, Len::Is(PAIR[0] + PAIR[1]));
         let pair = pair.stick(Stick::Centre, [pair.width(), PAIR_H]);
         let cells = pair.columns(&PAIR.map(Len::Is), 0.0);
         let before = cells[0].draw(ui, |cell| {

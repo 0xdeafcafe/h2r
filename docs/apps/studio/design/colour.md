@@ -136,8 +136,11 @@ The frame loop draws that one frame into a picture it can read back
 **Level > Change colours together** (⌥⌘R) opens the level's, and **Change
 these together...** in a set's menu opens a tag's. In the World, the Colours
 drawer opens at 240 points and Change many sits to the right of the level.
-**Both** compares the level as it was with the level as it is to be. A tag has
-one window.
+While Change many is in front, the eyedropper and **Shows** lead the World
+toolbar. Selecting the Sky or Lighting pane gives its tool the bar again.
+**Both** compares the level as it was with the level as it is to be. The
+Colours drawer has its own eyedropper beside the colour filter. A tag has
+one floating window.
 
 ```text
  +-- the level ---- Shows [Before|Now|Both] --+  +-- Change many ---------+
@@ -145,7 +148,7 @@ one window.
  |  before            |<> now                 |  | Pull together          |
  |                    |                       |  | Move them all          |
  +-- Colours ---------------------------------+  | Leave alone            |
- | [What is picked | This level]  near  find  |  | Ready-made             |
+ | [What is picked | This level] near  find   |  | Ready-made             |
  | v Sky     [x] was|now  name                |  | Copies                 |
  | v Rock    cards of its pictures            |  |                        |
  +--------------------------------------------+  | [Put back] [Keep 12]   |
@@ -167,13 +170,16 @@ one window.
 - Colours are written as they move, pictures are a draft. **Keep** makes all
   of it one step of Undo, across the histories it is in
   ([click-to-edit.md](../click-to-edit.md#undo-save-and-live-apply)).
+- The World puts **Put back** and **Keep** beneath the colour controls. A
+  floating window and the Recolour pane keep them at the foot while scrolling.
 - Colours start ticked and pictures do not. The **Textures** row of the Level
   pane opens it the other way round: the pictures of what grows and of the
   ground are ticked, and what was built is not. The **Recolour** heading
   shows the number of pictures changed, as in the status bar. The tab
   keeps the short name.
-- Before is a still, true for one place of the camera. It is taken again when
-  the camera rests (`app::colours::compare`).
+- Before is a still, true for one place of the camera. While the colours
+  match the original, Studio caches the settled view. It takes another when
+  the camera rests in a new place (`app::colours::compare`).
 
 ## The level's pictures
 

@@ -57,7 +57,7 @@ thread_local! {
 
 /// What is done to them, over the room a screen's pane has.
 pub(crate) fn changes(ui: &Ui, room: [f32; 2]) {
-    with(ui, |ui, o| o.changes(ui, room));
+    with(ui, |ui, o| o.changes(ui, room, false));
 }
 
 /// Ready-made gradient `n` for pictures of `stuff`, laid `how_far`, or far
@@ -88,7 +88,14 @@ fn number(ui: &Ui, id: &str, tip: Tip<'_>, usual: f32, value: &mut f32, ends: [f
     let was = format!("{usual:.decimals$}{unit}");
     let row = Property { id, tip, change, was: &was, off, ..Property::default() };
     let hit = row.show(ui, |w, _| {
-        Number::new(id, tip, w).ends(ends).step((ends[1] - ends[0]) / 200.0, decimals).unit(unit).off(off).show(ui, value);
+        // The middle is neutral even on an asymmetric scale such as Strength.
+        let meter = if usual > ends[0] && usual < ends[1] {
+            let half = if *value < usual { usual - ends[0] } else { ends[1] - usual };
+            [usual - half, usual + half]
+        } else {
+            ends
+        };
+        Number::new(id, tip, w).ends(ends).step((ends[1] - ends[0]) / 200.0, decimals).unit(unit).off(off).show_meter(ui, value, Some(meter));
     });
     if hit.reset {
         *value = usual;
@@ -117,11 +124,13 @@ fn flag(ui: &Ui, id: &str, tip: Tip<'_>, says: &str, on: &mut bool) {
 
 impl Open {
     /// Answers what was pressed at the foot, if anything was.
-    pub(super) fn changes(&mut self, ui: &Ui, room: [f32; 2]) -> Option<Told> {
+    pub(super) fn changes(&mut self, ui: &Ui, room: [f32; 2], floating: bool) -> Option<Told> {
         let mut told = None;
         self.trying = None;
         let mut dock = Dock::new(ui, Area::here(ui, room));
-        let foot = dock.cut(Edge::Bottom, Len::Is(size::BUTTON + 2.0 * space::EDGE));
+        let foot_height = size::BUTTON + 2.0 * space::EDGE;
+        // A floating window or Recolour keeps its actions in view while scrolling.
+        let fixed_foot = (self.textures || floating).then(|| dock.cut(Edge::Bottom, Len::Is(foot_height)));
         dock.rest().scroll(ui, "##colour-many-changes", |body| {
             body.put(|_| {
                 if !self.textures {
@@ -132,8 +141,13 @@ impl Open {
                     self.wheel_panel(ui);
                 }
             });
+            if fixed_foot.is_none() {
+                body.band(foot_height, |area| told = self.foot(ui, area.pad(Pad::all(space::EDGE))));
+            }
         });
-        foot.pad(Pad::all(space::EDGE)).draw(ui, |area| told = self.foot(ui, area));
+        if let Some(foot) = fixed_foot {
+            foot.pad(Pad::all(space::EDGE)).draw(ui, |area| told = self.foot(ui, area));
+        }
         told
     }
 
@@ -213,14 +227,15 @@ impl Open {
 
         let dl = theme::paint();
         wheel::face(&dl, centre, r, 1.0);
-        if wear.shift.toward.how_far > 0.0 {
+        if matches!(HAND.get(), Some(Hand::Towards)) {
             let to = at(Colour::plain(wear.shift.toward.colour));
             dl.add_arc(to, 9.0, 0.0, std::f32::consts::TAU, crate::theme::ink(t::MARK_EDGE), 2.0);
         }
-        for (_, from, now) in &dots {
+        for (n, from, now) in &dots {
             let to = at(*now);
             dl.add_line(*from, to, crate::theme::ink(t::MARK_EDGE)).thickness(1.5).build();
-            dl.add_circle(*from, 2.5, crate::theme::ink(t::MARK_EDGE)).build();
+            dl.add_circle(*from, 3.0, wheel::whole(self.was(*n).shown)).build();
+            dl.add_circle(*from, 3.0, crate::theme::ink(t::MARK_EDGE)).filled(false).build();
         }
         for (n, _, now) in &dots {
             let to = at(*now);
@@ -295,9 +310,12 @@ impl Open {
             });
             self.bands[4] = open;
             if open {
-                for n in SHOWN {
-                    self.ready(ui, n);
-                }
+                column(ui, |body| {
+                    for n in SHOWN {
+                        body.put(|_| self.ready(ui, n));
+                    }
+                    body.space(space::ICON);
+                });
             }
         }
         if let Some(words) = self.copies.clone().or_else(|| self.textures.then(|| "Keep applies the recipes to this level only. Other levels keep their pictures.".to_owned()))
@@ -370,7 +388,7 @@ impl Open {
         let dl = theme::paint();
         fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS));
         text(ui, &dl, x + space::edge(), y, size::BAND, NAME_W, t::LABEL, name);
-        let (a, b) = ([x + space::edge() + NAME_W, y + 5.0], [x + w - space::edge(), y + size::BAND - 5.0]);
+        let (a, b) = ([x + space::edge() + NAME_W + space::WORD, y + 5.0], [x + w - space::edge(), y + size::BAND - 5.0]);
         let place = |at: f64| a[0] + (b[0] - a[0]) * (at / BRIGHTEST) as f32;
         for pair in stops.windows(2) {
             dl.add_rect_across([place(pair[0].0), a[1]], [place(pair[1].0), b[1]], wheel::whole(ink(pair[0].1)), wheel::whole(ink(pair[1].1)));
