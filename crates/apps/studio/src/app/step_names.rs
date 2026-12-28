@@ -194,7 +194,9 @@ impl App {
             Doc::Sound(id) => self.mixes.get(id).map_or_else(|_| Vec::new(), |mix| own(mix.step_names(undo), most)),
             Doc::Skulls => {
                 let skulls = &self.game_setup.skulls;
-                differ(skulls.steps.changes(&skulls.set, undo), most, skulls_change)
+                differ(skulls.steps.changes(&skulls.snapshot(), undo), most, |a, b| {
+                    if a.copy_depth != b.copy_depth { "duplicate the skull set".to_owned() } else { skulls_change(&a.set, &b.set) }
+                })
             }
             Doc::Campaigns => self.game_setup.campaign.step_names(undo, most),
             Doc::Forge => {

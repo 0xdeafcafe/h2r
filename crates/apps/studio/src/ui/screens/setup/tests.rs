@@ -68,6 +68,60 @@ fn a_skulls_box_puts_it_in_the_set_and_its_card_only_picks_it() {
 }
 
 #[test]
+fn filtering_skulls_keeps_their_real_indices_and_never_changes_the_set() {
+    page("skulls", |h, app| {
+        let shown = |h: &Headless, key: &str| h.scene.find(&format!("{SKULLS}###skull-card-{key}")).is_ok();
+        press(h, app, "tools-skulls>###skulls-show-2");
+        assert!(shown(h, "famine") && shown(h, "blind") && shown(h, "low_gravity"));
+        assert!(!shown(h, "iron") && !shown(h, "acrophobia"));
+        press(h, app, &format!("{SKULLS}###skull-card-famine"));
+        step(h, app, Step::Key(Key::RightArrow, 1));
+        assert_eq!(app.game_setup.skulls.selected, 6, "Blind follows Famine here");
+        step(h, app, Step::Key(Key::Space, 1));
+        assert_eq!(app.game_setup.skulls.set.on, ["blind"]);
+        press(h, app, "tools-skulls>###skulls-show-1");
+        assert!(shown(h, "blind") && !shown(h, "famine"));
+        press(h, app, "tools-skulls>###skulls-show-0");
+        press(h, app, "tools-skulls>##skulls-find");
+        step(h, app, Step::Type("OUTskirts blind".into()));
+        assert!(shown(h, "blind") && !shown(h, "iron"));
+        assert_eq!(app.game_setup.skulls.set.on, ["blind"]);
+        step(h, app, Step::Key(Key::Escape, 1));
+        assert!(shown(h, "iron"));
+        assert_eq!(app.game_setup.skulls.selected, 6);
+    });
+}
+
+#[test]
+fn duplicating_a_set_keeps_the_original_and_undo_returns_to_its_file() {
+    page("skulls", |h, app| {
+        press(h, app, &format!("{SKULLS}##skull-card-iron-has"));
+        let package = app.save_package(None).unwrap();
+        let path = app.skulls_save(&package).unwrap();
+        h.frames(app, 3).unwrap();
+        press(h, app, "tools-skulls>###skulls-copy");
+        let page = &app.game_setup.skulls;
+        assert_eq!(page.set.name, "My skulls 2");
+        assert_eq!(page.set.on, ["iron"]);
+        assert_eq!(page.selected, 11);
+        assert!(page.source.is_none() && page.dirty());
+        assert_ne!(app.skulls_destination(&package).path, path);
+        assert_eq!(app.edit_steps(true, 1), ["Duplicate the skull set"]);
+        press(h, app, "tools-skulls>###skulls-show-1");
+        assert!(h.scene.find("screen-skulls>###skull-card-iron").is_ok());
+        assert!(h.scene.find("screen-skulls>###skull-card-blind").is_err());
+        let copy = app.skulls_save(&package).unwrap();
+        assert_ne!(copy, path);
+        assert!(app.game_setup.skulls.step(true));
+        assert_eq!(app.skulls_destination(&package).path, path);
+        assert!(!app.game_setup.skulls.dirty());
+        assert!(app.game_setup.skulls.step(false));
+        assert_eq!(app.skulls_destination(&package).path, copy);
+        assert!(!app.game_setup.skulls.dirty());
+    });
+}
+
+#[test]
 fn a_dial_shows_that_it_was_moved_and_goes_back() {
     page("skulls", |h, app| {
         press(h, app, &format!("{SKULLS}###skull-card-low_gravity"));

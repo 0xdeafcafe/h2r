@@ -73,16 +73,30 @@ index 15 (`content::skull_set::KEYS`).
 
 ```
 +------------------+--------------------------------------------+----------------------+
-| Skull sets       | New                                        | Properties           |
-|  Floaty        2 | Halo 2's skulls                            | v Skull set  2 skulls|
+| Skull sets       | New  Duplicate set  All / In this set / MP | Properties           |
+| [ Find a set ]   |                           [ Find a skull ] |                      |
+|  Floaty        2 | Halo 2                                     | v Skull set  2 skulls|
 |  Winter Storm  1 | [ Anger      [x] ] [ Assassins       [ ] ] |   Name  [Floaty    ] |
 |                  | [ Black Eye  [ ] ] [ Blind           [ ] ] |   Saves to  skulls/..|
-|                  | This game's skulls                         | v Low gravity        |
+|                  | Extra skulls                               | v Low gravity        |
 |                  | [ Low gravity [x]] [ Fall damage     [ ] ] |   In the set  [x] On |
 |                  |                                            | v Effect             |
 |                  |                                            |   Gravity  [0.30 x]= |
 +------------------+--------------------------------------------+----------------------+
 ```
+
+**Find a set** filters the saved sets by name. **New** (N) starts empty.
+**Duplicate set** (Cmd+D) makes a draft with the same skulls, dials
+and selection, including unsaved edits. It takes a free numbered name
+in the target package. Nothing is written until Save. Undo returns to
+the original draft and its own save destination. Redo brings back the
+copy and its destination.
+
+**All**, **In this set** and **Multiplayer** choose which skulls to
+show. **Find a skull** (/) narrows those results by name, effect and
+level. Every word has to match. Neither search changes the set.
+With the grid in focus the arrows pick a visible skull and Space
+switches it on or off.
 
 A card has the skull's name, what it does, and at its right the box that
 says whether the set has it (`Card::member`). A press on the box turns the
