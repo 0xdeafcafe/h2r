@@ -67,12 +67,11 @@ struct Layout {
     foot: f32,
 }
 
-fn layout([w, h]: [f32; 2], preview: bool) -> Layout {
+fn layout([w, h]: [f32; 2], frame: Frame) -> Layout {
     let margin = space::dialog_margin() * 2.0;
-    let preferred = if preview { size::dialog_wide() } else { size::modal_width() };
-    let width = preferred.min(w - margin).max(1.0);
-    let head = size::dialog_title();
-    let foot = size::dialog_footer();
+    let width = frame.width().min(w - margin).max(1.0);
+    let head = frame.title_height();
+    let foot = frame.footer_height();
     Layout { width, head, body_max: (h - margin - head - foot).max(1.0), foot }
 }
 
@@ -86,13 +85,14 @@ pub(crate) struct Dialog<'a> {
     id: &'a str,
     title: &'a str,
     lead: &'a str,
-    width: Option<f32>,
+    frame: Frame,
     close_id: &'a str,
 }
 
 impl<'a> Dialog<'a> {
     pub(crate) fn new(id: &'a str) -> Self {
-        Self { id, title: id.split("##").next().unwrap_or(id), lead: "", width: None, close_id: "dialog-close" }
+        let frame = if id == crate::ui::OPEN_DIALOG { Frame::Open } else { Frame::Standard };
+        Self { id, title: id.split("##").next().unwrap_or(id), lead: "", frame, close_id: "dialog-close" }
     }
 
     pub(crate) fn close_id(mut self, id: &'a str) -> Self {
@@ -112,26 +112,26 @@ impl<'a> Dialog<'a> {
     }
 
     pub(crate) fn preview(mut self) -> Self {
-        self.width = Some(size::dialog_wide());
+        if self.frame != Frame::Open { self.frame = Frame::Preview; }
         self
     }
 
     /// One size for every kind in File > New.
     pub(crate) fn creation(mut self) -> Self {
-        self.width = Some(size::dialog_creation());
+        self.frame = Frame::New;
         self
     }
 
     /// A summary with two columns of facts and a checklist.
     pub(crate) fn report(mut self) -> Self {
-        self.width = Some(size::dialog_report());
+        self.frame = Frame::Report;
         self
     }
 
     /// An inert instance for the component sheet. It shares the live
     /// head, body and footer without taking focus or opening a popup.
     pub(super) fn specimen(self, ui: &Ui, at: [f32; 2], height: f32, draw: impl FnOnce(&Body<'_>)) {
-        let bounds = layout([size::modal_width() + 2.0 * space::dialog_margin(), height + 2.0 * space::dialog_margin()], false);
+        let bounds = layout([self.frame.width() + 2.0 * space::dialog_margin(), height + 2.0 * space::dialog_margin()], self.frame);
         let end = [at[0] + bounds.width, at[1] + height];
         let dl = theme::paint();
         fill(&dl, at, end, t::WINDOW);
@@ -140,14 +140,14 @@ impl<'a> Dialog<'a> {
         super::touch::still(ui, self.id, [bounds.width, height], || {
             drop(padding);
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
-            head(ui, self.title, self.close_id, &bounds);
+            head(ui, self.title, self.close_id, &bounds, self.frame);
             let d = Body {
-                ui, id: ui.get_id(self.id).raw(), bounds, lead: self.lead, under: true, close: false, appearing: false,
+                ui, id: ui.get_id(self.id).raw(), bounds, frame: self.frame, lead: self.lead, under: true, close: false, appearing: false,
                 escaped: Cell::new(false), foot: Cell::new(false), accept: Cell::new(false), note: Default::default(),
             };
             draw(&d);
         });
-        line(&dl, at, end, t::DIALOG_LINE);
+        line(&dl, at, end, self.frame.border());
     }
 
     pub(crate) fn show(self, ui: &Ui, want: &mut bool, draw: impl FnOnce(&Body<'_>) -> bool) {
@@ -169,10 +169,7 @@ impl<'a> Dialog<'a> {
         let viewport = ui.main_viewport();
         let [x, y] = viewport.work_pos();
         let [w, h] = viewport.work_size();
-        let mut bounds = layout([w, h], self.width.is_some());
-        if let Some(width) = self.width {
-            bounds.width = bounds.width.min(width);
-        }
+        let bounds = layout([w, h], self.frame);
         let width = bounds.width;
         popup_anchor::next_window_bounds([width, 0.0], [width, bounds.head + bounds.body_max + bounds.foot]);
         // SAFETY: next-window request on the current UI thread.
@@ -200,13 +197,18 @@ impl<'a> Dialog<'a> {
         let _density = t::density::density(ui, t::density::Density::Comfortable);
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
         let under = covered(ui);
-        let close = head(ui, self.title, self.close_id, &bounds);
+        let at = ui.window_pos();
+        let window = ui.window_size();
+        let end = [at[0] + window[0], at[1] + window[1]];
+        self.frame.shadow(at, end);
+        let close = head(ui, self.title, self.close_id, &bounds, self.frame);
         let d = Body {
-            ui, id, bounds, lead: self.lead, under, close, appearing: ui.is_window_appearing(),
+            ui, id, bounds, frame: self.frame, lead: self.lead, under, close, appearing: ui.is_window_appearing(),
             escaped: Cell::new(false), foot: Cell::new(false), accept: Cell::new(false), note: Default::default(),
         };
         let done = draw(&d);
         let cancel = if !d.foot.get() { d.dismiss() } else { d.cancelled() };
+        line(&theme::paint(), at, end, self.frame.border());
         if done || cancel {
             forget(id);
             ui.close_current_popup();
@@ -219,7 +221,7 @@ fn covered(ui: &Ui) -> bool {
     ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID)
 }
 
-fn head(ui: &Ui, title: &str, close_id: &str, bounds: &Layout) -> bool {
+fn head(ui: &Ui, title: &str, close_id: &str, bounds: &Layout, frame: Frame) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let (w, h) = (bounds.width, bounds.head);
     let inset = size::dialog_inset();
@@ -228,19 +230,20 @@ fn head(ui: &Ui, title: &str, close_id: &str, bounds: &Layout) -> bool {
     crate::paint_probe::structure("band", title, [x, y, x + w, y + h], &[]);
     {
         let _paint = crate::paint_probe::role("band");
-        dl.add_rect_down([x, y], [x + w, y + h], theme::ink(t::DIALOG_HEAD), theme::ink(t::WINDOW));
+        let [top, bottom] = frame.title_fill();
+        dl.add_rect_down([x, y], [x + w, y + h], theme::ink(top), theme::ink(bottom));
         let _font = words::push_bold(ui);
         text(ui, &dl, x + inset, y, h, (w - inset - side - space::edge()).max(0.0), t::TEXT, title);
     }
     let top = mid(y, h, side);
-    ui.set_cursor_screen_pos([x + w - side - (top - y), top]);
+    ui.set_cursor_screen_pos([x + w - side - frame.close_inset(), top]);
     let tip = Tip::new("Close", "Dismisses this dialog").key(Bound::Own("Escape"));
     let label = super::touch::label("", close_id);
     let on = touch(ui, &label, [side; 2], &tip);
     if on.hovered || on.held {
         fill(&dl, on.min, on.max, t::BUTTON);
     }
-    let glyph = size::ICON;
+    let glyph = frame.close_glyph();
     icon::draw_at(ui, Icon::Close, [mid(on.min[0], side, glyph), mid(top, side, glyph)], glyph, 1.0);
     on.ring(ui, &dl, false);
     end_at(ui, [x, y + h]);
@@ -257,6 +260,7 @@ pub(crate) struct Body<'a> {
     ui: &'a Ui,
     id: u32,
     bounds: Layout,
+    frame: Frame,
     lead: &'a str,
     under: bool,
     close: bool,
@@ -288,7 +292,7 @@ impl Body<'_> {
             let old = FIRST.replace(Some(self.appearing && !self.under));
             let _space = ui.push_style_var(StyleVar::ItemSpacing([space::edge(); 2]));
             let [x, y] = ui.cursor_screen_pos();
-            let top = if self.lead.is_empty() { pad } else { space::icon() };
+            let top = if self.lead.is_empty() { self.frame.body_top() } else { space::icon() };
             end_at(ui, [x, y + top]);
             if !self.lead.is_empty() {
                 prose::lead(ui, self.lead, self.width());
@@ -712,12 +716,19 @@ impl Body<'_> {
         let [x, y] = ui.cursor_screen_pos();
         let (w, h) = (self.bounds.width, self.bounds.foot);
         let dl = theme::paint();
-        fill(&dl, [x, y], [x + w, y + h], t::DIALOG_FOOT);
-        fill(&dl, [x, y], [x + w, y + size::dialog_border()], t::DIALOG_RULE);
+        let [min_width, control_height] = self.frame.footer_button();
+        let [background, rule] = self.frame.footer_fill();
+        let rule_height = size::dialog_border();
+        fill(&dl, [x, y], [x + w, y + h], background);
+        fill(&dl, [x, y], [x + w, y + rule_height], rule);
         let inset = size::dialog_inset();
         let gap = space::edge();
         let room = (w - inset * 2.0).max(1.0);
-        let measured = buttons.iter().map(|(what, b)| (*what, b.foot(), b.foot().natural(ui).max(size::dialog_min_button())));
+        let measured = buttons.iter().map(|(what, b)| {
+            let b = b.foot();
+            let b = if self.frame.uses_large_buttons() { b.big() } else { b };
+            (*what, b, b.natural(ui).max(min_width))
+        });
         let gaps = buttons.len().saturating_sub(1) as f32 * gap;
         let wanted = measured.clone().map(|(_, _, w)| w).sum::<f32>();
         let scale = ((room - gaps) / wanted.max(1.0)).clamp(0.0, 1.0);
@@ -750,7 +761,8 @@ impl Body<'_> {
                 button = button.key(Bound::Own("Escape"));
             }
             let left = if split && i == 0 { x + inset } else { at };
-            ui.set_cursor_screen_pos([left, mid(y, h, size::dialog_control())]);
+            let top = mid(y + rule_height, h - rule_height, control_height);
+            ui.set_cursor_screen_pos([left, top]);
             let width = (width * scale).max(1.0);
             if button.width(width).show(ui) && button.enabled() {
                 chosen = Some(i);
@@ -795,4 +807,6 @@ pub(crate) fn close_popup_unshown(id: &str) {
 mod tests;
 
 mod choice;
+mod frame;
 pub(crate) use choice::Choice;
+use frame::Frame;
