@@ -860,6 +860,8 @@ fn shader_edits_texture_softness() -> Result<()> {
     }
     const FIELD: &str = "postprocess[0].bitmaps[0].lod_offset";
     const CONTROL: &str = "postprocess[0].bitmaps[0].bitmap";
+    /// How often the base map goes across.
+    const TILING: &str = "##postprocess[0].vectors[1].vector-0";
     let widget = format!("##{FIELD}");
     walk("assets-shader", |run| {
         let mut w = open_level(run)?;
@@ -882,7 +884,15 @@ fn shader_edits_texture_softness() -> Result<()> {
             drawn(w)
         });
         let saved = Values::read(&w, id, FIELD, CONTROL)?;
-        w.step("shader-picture", |w| stage_change(w, &reference, "###material-stage"));
+        // Which copy the Xbox loads is not seen here; how often the picture
+        // goes round is.
+        w.step("shader-picture", |w| {
+            number_type(w, TILING, "4")?;
+            drawn(w)?;
+            stage_change(w, &reference, "###material-stage")?;
+            w.shortcut(Key::Z, false)?;
+            saved.check(w, id, FIELD, CONTROL)
+        });
         w.step("undo", |w| {
             w.shortcut(Key::Z, false)?;
             dragged.check(w, id, FIELD, CONTROL)
@@ -903,7 +913,7 @@ fn shader_edits_texture_softness() -> Result<()> {
             game(
                 w,
                 MATERIAL,
-                "The frag grenade's metal material shows its bumps sharper, from the same texture.",
+                "The frag grenade looks as it did, and nothing about its material is refused.",
             )
         });
         Ok(())
