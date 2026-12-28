@@ -17,7 +17,7 @@ use crate::ui::kit::popup_anchor::{self, AnchoredPopup, Rect};
 
 /// The popup's one point border, and [`END`] over its first row and under its
 /// last.
-const POPUP_INSET: [f32; 2] = [1.0, 1.0 + END];
+pub(super) const POPUP_INSET: [f32; 2] = [1.0, 1.0 + END];
 /// What the first row reaches up and the last row down ([`reaching`]), so the
 /// pointer is on a row all the way to the border.
 const END: f32 = 4.0;
@@ -108,6 +108,8 @@ thread_local! {
     static SUBMENU_FOCUS: Cell<Option<(usize, u32)>> = const { Cell::new(None) };
     /// The popup that is a drop-down's list: its rows are [`size::PICK_ROW`].
     static LIST: Cell<u32> = const { Cell::new(0) };
+    /// The kit's page draws one ([`list_face`]).
+    static SHOWN_LIST: Cell<bool> = const { Cell::new(false) };
     /// Give a pointer moving into a child time to cross the parent.
     static AIM: Cell<Option<(u32, f64)>> = const { Cell::new(None) };
 }
@@ -464,7 +466,7 @@ impl<'a> MenuRow<'a> {
             flags & sys::ImGuiWindowFlags_ChildWindow != 0 && flags & sys::ImGuiWindowFlags_ChildMenu == 0
         };
         let list = LIST.get() != 0 && popup_press(ui).0 == Some(LIST.get());
-        let height = if list { size::PICK_ROW } else if picker { size::dialog_row() } else { size::MENU_ROW };
+        let height = if list || SHOWN_LIST.get() { size::PICK_ROW } else if picker { size::dialog_row() } else { size::MENU_ROW };
         let available = ui.content_region_avail()[0];
         let w = if picker { available.max(1.0) } else { natural.max(available).max(LEAST_W).ceil() };
         let off = crate::ui::kit::touch::disabled::off(ui, self.off);
@@ -935,6 +937,13 @@ fn submenu_owns_arrow(ui: &Ui, popup: u32, step: i32) -> bool {
         let nested = ctx.OpenPopupStack.Size > depth + 1 && (*ctx.OpenPopupStack.Data.add(depth as usize)).PopupId == popup;
         nested || (step > 0 && SUBMENU_FOCUS.get().is_some_and(|(frame, id)| frame + 1 == ui.frame_count() && id == ctx.NavId))
     }
+}
+
+/// [`popup_face`] of a drop-down's open list.
+pub(crate) fn list_face(ui: &Ui, body: impl FnOnce()) {
+    SHOWN_LIST.set(true);
+    popup_face(ui, body);
+    SHOWN_LIST.set(false);
 }
 
 /// A popup's face drawn in place around `body`, for the kit's page.

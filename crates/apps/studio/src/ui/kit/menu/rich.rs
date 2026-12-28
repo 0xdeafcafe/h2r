@@ -311,8 +311,7 @@ pub fn rich_row<K>(ui: &Ui, item: &MenuItem<K>, width: f32) -> bool {
         submenu: item.submenu,
     };
     let _off = crate::ui::kit::touch::disabled::off(ui, item.off.as_deref());
-    let keys = host_shell::words::keys(&item.shortcut);
-    let tip = row_tip(&item.title, &item.explain, &keys);
+    let tip = row_tip(&item.title, &item.explain);
     draw_row(ui, &item.label(), width, &look, &tip).0
 }
 
@@ -329,7 +328,7 @@ pub fn rich_tiles<K: Clone>(ui: &Ui, items: &[MenuItem<K>], columns: usize) -> O
         }
         let colour = item.colour.unwrap_or(t::DIM);
         let _off = crate::ui::kit::touch::disabled::off(ui, item.off.as_deref());
-        let tip = row_tip(&item.title, &item.explain, "");
+        let tip = row_tip(&item.title, &item.explain);
         let (clicked, _) = draw_tile(ui, &item.label(), (item.icon, colour), &item.title, item.mark == MenuMark::Current, &tip);
         if clicked && picked.is_none() {
             picked = Some(item.key.clone());
@@ -501,13 +500,13 @@ fn menu_row_trail(ui: &Ui, shortcut: &str, checked: bool, switch: bool) -> f32 {
 /// disabled block fades all of it. Whether it was clicked, and whether
 /// the title or explainer was cut to fit.
 pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) -> (bool, bool) {
-    let keys = host_shell::words::keys(row.shortcut);
-    let tip = row_tip(row.title, row.explain, &keys);
+    let tip = row_tip(row.title, row.explain);
     draw_row(ui, label, width, row, &tip)
 }
 
-fn row_tip<'a>(title: &'a str, does: &'a str, keys: &'a str) -> Tip<'a> {
-    Tip::new(if title.is_empty() { "Menu item" } else { title }, does).note(keys)
+/// The shortcut is at the right of the row and is not said again.
+fn row_tip<'a>(title: &'a str, does: &'a str) -> Tip<'a> {
+    Tip::new(if title.is_empty() { "Menu item" } else { title }, does)
 }
 
 fn caption_line(ui: &Ui) -> f32 {
@@ -632,7 +631,7 @@ pub(crate) fn menu_rule(ui: &Ui, width: f32) {
 /// the selected fill when `current`. `label` is its
 /// ID. Whether it was clicked, and whether the title was cut to fit.
 pub(crate) fn menu_tile(ui: &Ui, label: &str, glyph: (&str, [f32; 4]), title: &str, current: bool) -> (bool, bool) {
-    let tip = row_tip(title, "Selects this option", "");
+    let tip = row_tip(title, "Selects this option");
     draw_tile(ui, label, glyph, title, current, &tip)
 }
 

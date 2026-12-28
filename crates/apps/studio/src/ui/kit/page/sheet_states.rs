@@ -235,7 +235,7 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
         }
     });
     table.row("Document tab", 22.0, |state, at| document(ui, at, state));
-    table.row("Menu item", 26.0, |state, at| menu_item(ui, at, state));
+    table.row("Menu item", size::MENU_ROW + 2.0, |state, at| menu_item(ui, at, state));
     table.row("Link", 16.0, |state, [x, y]| {
         if state == Wrong {
             return;

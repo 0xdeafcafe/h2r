@@ -755,11 +755,9 @@ impl Studio {
         crate::ui::kit::popup_anchor::paint_edges();
         // The text field being typed in keeps one steady outline.
         crate::ui::kit::focus::active_field_ring();
-        // A popup or tooltip that opened fades in; then, while any
-        // transition is still under way, the next frame is drawn at full
-        // rate, and a settled window idles (docs/apps/studio/design-standards.md,
-        // "Motion").
-        crate::ui::kit::popup_anchor::fade();
+        // While any transition is under way the next frame is drawn at
+        // full rate, and a settled window idles
+        // (docs/apps/studio/design-interaction.md, "Motion").
         if theme::motion::settle(ui) {
             crate::perf::keep_drawing("motion");
         }

@@ -12,7 +12,7 @@
 //! every popup ([`AnchoredPopup`]).
 mod paint;
 
-pub(crate) use paint::{accent_edge, fade, paint_edges};
+pub(crate) use paint::{accent_edge, paint_edges};
 
 use std::cell::RefCell;
 

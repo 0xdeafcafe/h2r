@@ -171,6 +171,18 @@ impl Touch {
         motion::blend(motion::blend(rest, hover, h), held, p)
     }
 
+    /// [`Self::ease`] with nothing eased: a row of a list, where a colour that
+    /// lingers would trail the pointer.
+    pub(super) fn at_once(&self, rest: [f32; 4], hover: [f32; 4], held: [f32; 4]) -> [f32; 4] {
+        if self.held {
+            held
+        } else if self.hovered {
+            hover
+        } else {
+            rest
+        }
+    }
+
     /// A key pressed while it has the keyboard. The part owns the key for
     /// as long as it has the ring, so the arrows that move inside it do
     /// not also move the ring on.
