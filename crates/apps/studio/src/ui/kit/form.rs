@@ -439,7 +439,7 @@ thread_local! {
     static LAST_BAND: std::cell::Cell<(u32, f32)> = const { std::cell::Cell::new((0, 0.0)) };
 }
 
-fn window_id() -> u32 {
+pub(super) fn window_id() -> u32 {
     // SAFETY: the current frame owns this window. Only copy its ID.
     unsafe { (*dear_imgui_rs::sys::igGetCurrentWindow()).ID }
 }

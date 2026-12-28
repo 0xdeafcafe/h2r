@@ -29,7 +29,9 @@ pub(crate) fn ground(ui: &Ui, width: f32, height: f32) {
     let dl = theme::paint();
     fill(&dl, [x, y], [x + width, y + height], t::WINDOW);
     fill(&dl, [x, y + height - 1.0], [x + width, y + height], t::LINE);
-    ui.set_cursor_screen_pos([x + space::icon(), mid(y, height, size::TOOL)]);
+    let top = mid(y, height, size::TOOL);
+    ui.set_cursor_screen_pos([x + space::icon(), top]);
+    line_at(ui, top, [x, x + width]);
 }
 
 /// The viewport's own ground behind the gaps between panes.
@@ -71,6 +73,45 @@ pub(crate) fn top(ui: &Ui, row: Top, width: f32) {
     };
     theme::paint().add_rect_down([x, y], [x + width, y + height], theme::ink(t::TOP[n]), theme::ink(t::TOP[n + 1]));
     ui.set_cursor_screen_pos([x + space::icon(), mid(y, height, part)]);
+}
+
+thread_local! {
+    /// The lines of tools drawn this frame: their window, their top, and
+    /// where they start and end across.
+    static LINES: RefCell<(i32, Vec<(u32, f32, [f32; 2])>)> = const { RefCell::new((-1, Vec::new())) };
+}
+
+/// Says that a line of tools [`size::TOOL`] tall starts at `top`, between
+/// `across`: each control of the kit put on it stands in its middle.
+pub(super) fn line_at(ui: &Ui, top: f32, across: [f32; 2]) {
+    let (frame, window) = (ui.frame_count(), super::form::window_id());
+    LINES.with_borrow_mut(|(at, lines)| {
+        if *at != frame {
+            *at = frame;
+            lines.clear();
+        }
+        if !lines.contains(&(window, top, across)) {
+            lines.push((window, top, across));
+        }
+    });
+}
+
+/// Whether the cursor is on a line of tools, at its top.
+fn on_line(ui: &Ui) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    LINES.with_borrow(|(at, lines)| {
+        !lines.is_empty() && *at == ui.frame_count() && {
+            let window = super::form::window_id();
+            lines.iter().any(|(w, top, [from, to])| *w == window && (y - top).abs() < 0.5 && x >= *from && x <= *to)
+        }
+    })
+}
+
+/// A control `height` tall: in the middle of the bar when it is put on one,
+/// and at the cursor everywhere else. Every control of the kit draws itself
+/// through this, so a page has nothing to line up.
+pub(super) fn stand<T>(ui: &Ui, height: f32, draw: impl FnOnce() -> T) -> T {
+    if height < size::TOOL && on_line(ui) { centred(ui, height, draw) } else { draw() }
 }
 
 /// A part `height` tall in the middle of a bar's tools, which stand taller.
@@ -500,6 +541,7 @@ pub(crate) fn ends(ui: &Ui, width: f32, right_w: f32, draw: impl FnMut(End)) {
 
 fn ends_at(ui: &Ui, width: f32, right_w: f32, inset: f32, between: f32, mut draw: impl FnMut(End)) {
     let [x, y] = ui.cursor_screen_pos();
+    line_at(ui, y, [x, x + width]);
     let end = x + width - 2.0 * inset;
     let from = (end - right_w).max(x);
     ui.with_clip_rect([x, y - space::icon()], [(from - between).max(x), y + size::TOOL + space::icon()], true, || draw(End::Left));
@@ -534,6 +576,7 @@ pub(crate) fn tools(ui: &Ui, id: &str, width: f32, right_w: f32, draw: impl FnMu
 
 fn tools_at(ui: &Ui, id: &str, width: f32, right_w: f32, [inset, between]: [f32; 2], mut draw: impl FnMut(End, f32)) {
     let [x, y] = ui.cursor_screen_pos();
+    line_at(ui, y, [x, x + width]);
     let from = (x + width - 2.0 * inset - right_w).max(x);
     let room = (from - between - x).max(0.0);
     let gap = TOOL_GAP.get();
@@ -687,6 +730,43 @@ mod tests {
 mod action_tests {
     use super::*;
     use crate::ui::kit::button::ButtonKind;
+
+    /// A page puts a control on a bar and nothing else: whatever its
+    /// height, its middle is the bar's. Under the bar it stays where it is.
+    #[cfg(feature = "native")]
+    #[test]
+    fn every_control_on_a_bar_shares_its_middle_line() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = crate::headless::Headless::new([800.0, 300.0], 1.0) else {
+            return;
+        };
+        let mut seen = false;
+        h.draw(|ui| {
+            ui.window("##bar-line").size([700.0, 200.0], dear_imgui_rs::Condition::Always).build(|| {
+                let [x, y] = ui.cursor_screen_pos();
+                let middle = |height: f32| stand(ui, height, || {
+                    let top = ui.cursor_screen_pos()[1];
+                    ui.dummy([40.0, height]);
+                    top + height * 0.5
+                });
+                pane_bar(ui, "bar-line", 600.0, 100.0, |end, _| {
+                    for height in [size::field(), size::SEARCH, size::field()] {
+                        assert_eq!(middle(height), y + size::PANE_TOOLS * 0.5, "{height} tall");
+                        next(ui);
+                    }
+                    if matches!(end, End::Left) {
+                        word(ui, "Lens");
+                        assert_eq!(middle(size::field()), y + size::PANE_TOOLS * 0.5, "after a word");
+                    }
+                });
+                let below = y + size::PANE_TOOLS + 10.0;
+                ui.set_cursor_screen_pos([x, below]);
+                assert_eq!(middle(size::field()), below + size::field() * 0.5, "off the bar");
+                seen = true;
+            });
+        });
+        assert!(seen);
+    }
 
     #[test]
     fn an_item_fits_up_to_the_edge_and_wraps_past_it() {

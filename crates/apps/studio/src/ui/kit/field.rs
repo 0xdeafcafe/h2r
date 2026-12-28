@@ -241,6 +241,10 @@ impl Boxed<'_> {
     /// `draw` draws the part, in the width it is given. The part stays the
     /// last item.
     pub(crate) fn show<T>(&self, ui: &Ui, draw: impl FnOnce(f32) -> T) -> T {
+        super::bar::stand(ui, size::field(), || self.draw(ui, draw))
+    }
+
+    fn draw<T>(&self, ui: &Ui, draw: impl FnOnce(f32) -> T) -> T {
         let [x, y] = ui.cursor_screen_pos();
         let max = [x + self.width, y + size::field()];
         let dl = theme::paint();
@@ -395,7 +399,7 @@ impl<'a> Combo<'a> {
         super::dialog::first_field(ui, !self.cell && !self.bar && super::touch::disabled::off_now().is_none());
         let default_label = label(self.shown, self.id);
         let part = || touch(ui, self.label.unwrap_or(&default_label), [self.width, h], &self.tip);
-        let on = if self.bar { super::bar::centred(ui, h, part) } else { part() };
+        let on = if self.bar { super::bar::centred(ui, h, part) } else { super::bar::stand(ui, h, part) };
         let dl = theme::paint();
         let well = Well { hover: on.hovered, disabled: crate::ui::kit::touch::disabled::off_now().is_some() };
         let open = ui.is_popup_open(&format!("##{}-list", self.id));
@@ -652,6 +656,10 @@ impl<'a> TextField<'a> {
     /// Keep completion, history and caret edits in the active input buffer.
     pub(crate) fn with_callback(&self, ui: &Ui, value: &mut String, handler: impl InputTextCallbackHandler, flags: InputTextCallback) -> bool {
         let height = super::dialog::field_height(size::field());
+        super::bar::stand(ui, height, || self.draw(ui, height, value, handler, flags))
+    }
+
+    fn draw(&self, ui: &Ui, height: f32, value: &mut String, handler: impl InputTextCallbackHandler, flags: InputTextCallback) -> bool {
         super::dialog::first_field(ui, self.off.is_none());
         let _off = field_off(ui, self.off);
         if left_out(ui, [self.width, height]).is_some() {
@@ -878,6 +886,10 @@ impl<'a> Search<'a> {
 
     pub(crate) fn input(&self, ui: &Ui, value: &mut String, caret: &mut bool, focus: bool, flags: dear_imgui_rs::InputTextFlags) -> (bool, bool) {
         let height = super::dialog::field_height(size::SEARCH);
+        super::bar::stand(ui, height, || self.draw(ui, height, value, caret, focus, flags))
+    }
+
+    fn draw(&self, ui: &Ui, height: f32, value: &mut String, caret: &mut bool, focus: bool, flags: dear_imgui_rs::InputTextFlags) -> (bool, bool) {
         let width = self.width.max(1.0);
         if left_out(ui, [width, height]).is_some() {
             return (false, false);
@@ -1042,6 +1054,10 @@ impl<'a> Number<'a> {
     /// Scale the fill independently of the allowed values. For example, a
     /// magazine's capacity can change while its loaded count stays editable.
     pub(crate) fn show_meter(&self, ui: &Ui, value: &mut f32, scale: Option<[f32; 2]>) -> bool {
+        super::bar::stand(ui, size::field(), || self.draw(ui, value, scale))
+    }
+
+    fn draw(&self, ui: &Ui, value: &mut f32, scale: Option<[f32; 2]>) -> bool {
         if left_out(ui, [self.width, size::field()]).is_some() {
             return false;
         }
@@ -1060,7 +1076,7 @@ impl<'a> Number<'a> {
         let says = self.differs.then_some(DIFFER);
         let pad = VALUE_PAD + if self.axis.is_some() && !well.disabled { 1.0 } else { 0.0 };
         let words = if self.differs { DIFFER.to_owned() } else { format!("{:.*}", self.decimals, *value) };
-        let width = ui.calc_text_size(&words)[0];
+        let width = ui.calc_text_size(&words)[0].ceil();
         let unit_w = ui.calc_text_size(self.unit)[0].ceil();
         let right = max[0] - VALUE_PAD;
         let unit_x = number_unit(self.unit, x + pad, right, width, unit_w);
@@ -1111,8 +1127,8 @@ fn number_unit(unit: &str, left: f32, right: f32, value_w: f32, unit_w: f32) -> 
     if unit.is_empty() {
         return None;
     }
-    let at = if inline_unit(unit) { left + value_w } else { right - unit_w };
-    let gap = if inline_unit(unit) { 0.0 } else { space::icon() };
+    let gap = if inline_unit(unit) { 1.0 } else { space::icon() };
+    let at = if inline_unit(unit) { left + value_w + gap } else { right - unit_w };
     (at >= left + value_w + gap && at + unit_w <= right).then_some(at)
 }
 
@@ -1147,6 +1163,10 @@ pub(crate) struct Vector<'a> {
 
 impl Vector<'_> {
     pub(crate) fn show(&self, ui: &Ui, value: &mut [f32]) -> VectorHit {
+        super::bar::stand(ui, size::field(), || self.draw(ui, value))
+    }
+
+    fn draw(&self, ui: &Ui, value: &mut [f32]) -> VectorHit {
         const GAP: f32 = 4.0;
         const AXIS: [&str; 4] = ["X", "Y", "Z", "W"];
         let id = format!("{}-steer", self.id);
@@ -1230,6 +1250,10 @@ impl Slider<'_> {
     }
 
     pub(crate) fn show(&self, ui: &Ui, value: &mut f32) -> bool {
+        super::bar::stand(ui, size::field(), || self.draw(ui, value))
+    }
+
+    fn draw(&self, ui: &Ui, value: &mut f32) -> bool {
         let [lo, hi] = self.ends;
         let _off = field_off(ui, self.off);
         let on = touch(ui, &format!("##{}", self.id), [self.width, size::field()], &self.tip);
@@ -1336,6 +1360,10 @@ impl TagField<'_> {
     }
 
     fn face(&self, ui: &Ui, name: &str, bounds: &mut ActionBounds) -> (Option<TagHit>, Touch) {
+        super::bar::stand(ui, size::field(), || self.draw(ui, name, bounds))
+    }
+
+    fn draw(&self, ui: &Ui, name: &str, bounds: &mut ActionBounds) -> (Option<TagHit>, Touch) {
         *bounds = ActionBounds::default();
         let [x, y] = ui.cursor_screen_pos();
         let max = [x + self.width, y + size::field()];
@@ -1463,7 +1491,7 @@ impl<'a> Shown<'a> {
     pub(crate) fn show(&self, ui: &Ui) -> Touch {
         let _off = field_off(ui, self.off);
         let height = super::dialog::field_height(size::field());
-        let on = touch(ui, &label(self.words, self.id), [self.width, height], &self.tip);
+        let on = super::bar::stand(ui, height, || touch(ui, &label(self.words, self.id), [self.width, height], &self.tip));
         let dl = theme::paint();
         let well = Well { hover: on.hovered, disabled: crate::ui::kit::touch::disabled::off_now().is_some() };
         let mut x = on.min[0] + self.lead;
@@ -1577,8 +1605,8 @@ mod tests {
     fn number_units_leave_room_for_the_value() {
         assert_eq!(number_unit("units", 5.0, 95.0, 24.0, 28.0), Some(67.0));
         assert_eq!(number_unit("units", 5.0, 57.0, 24.0, 28.0), None);
-        assert_eq!(number_unit("°", 5.0, 95.0, 24.0, 6.0), Some(29.0));
-        assert_eq!(number_unit("°", 5.0, 34.0, 24.0, 6.0), None);
+        assert_eq!(number_unit("°", 5.0, 95.0, 24.0, 6.0), Some(30.0));
+        assert_eq!(number_unit("°", 5.0, 35.0, 24.0, 6.0), None);
         assert_eq!(number_unit("", 5.0, 95.0, 24.0, 0.0), None);
     }
 

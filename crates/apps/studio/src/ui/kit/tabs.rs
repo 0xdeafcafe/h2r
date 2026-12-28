@@ -283,6 +283,15 @@ fn switch_with<'a>(
     width: Option<f32>,
     choice: impl Fn(usize) -> (&'a str, &'a str, Option<&'a str>),
 ) -> Option<usize> {
+    super::bar::stand(ui, size::field(), || switch_here(ui, id, ids, icons, count, on, audit, width, choice))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn switch_here<'a>(
+    ui: &Ui, id: &str, ids: &[&str], icons: &[Icon], count: usize, on: usize, audit: bool,
+    width: Option<f32>,
+    choice: impl Fn(usize) -> (&'a str, &'a str, Option<&'a str>),
+) -> Option<usize> {
     let columns = width.map(|w| super::layout::solve(&vec![super::layout::Len::REST; count], w, 0.0));
     let height = size::field();
     let mut hit = None;

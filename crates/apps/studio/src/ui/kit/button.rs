@@ -205,6 +205,10 @@ impl<'a> Button<'a> {
 
     /// Draw it at the cursor. Whether it was pressed.
     pub(crate) fn show(&self, ui: &Ui) -> bool {
+        super::bar::stand(ui, self.height.unwrap_or_else(size::button), || self.draw(ui))
+    }
+
+    fn draw(&self, ui: &Ui) -> bool {
         let _font = self.font(ui);
         let words = ui.calc_text_size(self.words)[0];
         let glyph_width = self.glyph_width(ui);
@@ -511,9 +515,13 @@ impl<'a> Tool<'a> {
         }
         let dl = theme::paint();
         let face = tool_face(&on, self.on, self.lit, self.accent, off);
-        fill(&dl, on.min, on.max, face);
+        // One that stays pressed has an edge, so its box is as tall as the
+        // fields and switches beside it.
+        let less = if self.lit { ((self.side - size::field()) * 0.5).max(0.0) } else { 0.0 };
+        let (min, max) = ([on.min[0], on.min[1] + less], [on.max[0], on.max[1] - less]);
+        fill(&dl, min, max, face);
         if self.lit && !off {
-            line(&dl, on.min, on.max, t::LINK);
+            line(&dl, min, max, t::LINK);
         }
         let icon = if self.side < size::TOOL { BUTTON_ICON } else { size::ICON };
         let side = icon.min((self.side - 2.0 * BORDER).max(0.0));
@@ -620,6 +628,8 @@ pub(crate) fn fly_out(ui: &Ui, id: &str, open: bool, rows: impl FnOnce()) {
         super::menu::open_below(ui, &list, ui.is_mouse_down(MouseButton::Left));
     }
     if let Some(_list) = super::menu::popup(ui, &list) {
+        let [x, y] = ui.cursor_screen_pos();
+        super::bar::line_at(ui, y, [x, f32::MAX]);
         rows();
     }
 }
@@ -717,6 +727,10 @@ pub(super) fn tick_face(dl: &Paint, a: [f32; 2], on: bool, edge: [f32; 4]) {
 }
 
 fn boxed(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, changed: bool, off: Option<&str>, mark: Mark) -> bool {
+    super::bar::stand(ui, size::button(), || boxed_here(ui, id, tip, on, changed, off, mark))
+}
+
+fn boxed_here(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, changed: bool, off: Option<&str>, mark: Mark) -> bool {
     let (box_w, w) = if mark == Mark::Switch {
         (2.0 * size::CHECK, switch_width(ui, tip.name))
     } else {
@@ -753,7 +767,7 @@ pub(crate) fn check(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, changed: bo
 pub(crate) fn tick(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, off: Option<&str>) -> bool {
     let _off = crate::ui::kit::touch::disabled::off(ui, off);
     let height = size::button();
-    let at = touch(ui, &label("", id), [size::CHECK, height], tip);
+    let at = super::bar::stand(ui, height, || touch(ui, &label("", id), [size::CHECK, height], tip));
     let dl = theme::paint();
     box_face(&dl, [at.min[0], mid(at.min[1], height, size::CHECK)], Mark::Tick, *on, false, at.ease(t::DIM, t::TEXT, t::ACCENT));
     at.ring(ui, &dl, false);
