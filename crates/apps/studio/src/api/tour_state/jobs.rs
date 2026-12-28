@@ -12,32 +12,75 @@ use crate::{
     },
 };
 
-pub(super) fn activity(root: &Path) -> Result<(crate::app::jobs::Jobs, tempfile::TempDir), String> {
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(super) enum JobState {
+    Running,
+    Failed,
+    Overflow,
+}
+
+pub(super) fn activity(
+    root: &Path,
+    focus: Option<JobState>,
+) -> Result<(crate::app::jobs::Jobs, tempfile::TempDir), String> {
     std::fs::create_dir_all(root).map_err(|why| why.to_string())?;
     let logs = tempfile::Builder::new()
         .prefix("tour-stand-in-jobs-")
         .tempdir_in(root)
         .map_err(|why| why.to_string())?;
     let mut tasks = crate::app::jobs::Jobs::default();
-    tasks.tour_entry(
-        logs.path(),
-        "import-bitmap",
-        "success",
-        "Stand-in: wrote relay paint",
-    )?;
-    tasks.tour_entry(
-        logs.path(),
-        "build-level",
-        "running",
-        "Stand-in: making the game, 37%, 4 min left",
-    )?;
-    tasks.tour_entry(
-        logs.path(),
-        "bake-lightmaps",
-        "failed",
-        "error: Lake temple stand-in ran out of memory at room 14 of 31",
-    )?;
+    if focus.is_none() {
+        tasks.tour_entry(
+            logs.path(),
+            "import-bitmap",
+            "success",
+            "Stand-in: wrote relay paint",
+            None,
+        )?;
+    }
+    if matches!(focus, None | Some(JobState::Running)) {
+        tasks.tour_entry(
+            logs.path(),
+            "build-level",
+            "running",
+            "Stand-in: making the game, 4 min left",
+            Some(if focus.is_none() { 0.37 } else { 0.71 }),
+        )?;
+    }
+    if matches!(focus, None | Some(JobState::Failed)) {
+        tasks.tour_entry(
+            logs.path(),
+            "bake-lightmaps",
+            "failed",
+            "error: Lake temple stand-in ran out of memory at room 14 of 31",
+            None,
+        )?;
+    }
+    if focus == Some(JobState::Overflow) {
+        for room in 1..=16 {
+            tasks.tour_entry(
+                logs.path(),
+                "bake-lightmaps",
+                "failed",
+                &format!("error: Room {room} (stand-in) has no lightmap"),
+                None,
+            )?;
+        }
+    }
     Ok((tasks, logs))
+}
+
+#[cfg(test)]
+#[test]
+fn home_job_poses_supply_only_the_requested_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let (running, _files) = activity(dir.path(), Some(JobState::Running)).unwrap();
+    let (id, _, _, _) = running.running().next().unwrap();
+    assert_eq!(running.tour_progress(id), Some(0.71));
+    assert!(running.failed().is_empty());
+    let (overflow, _files) = activity(dir.path(), Some(JobState::Overflow)).unwrap();
+    assert_eq!(overflow.failed().len(), 16);
 }
 
 const HISTORY: &str = "studio-tour-history";
@@ -163,8 +206,14 @@ fn history_pictures_belong_to_one_isolated_entry() {
         ..super::Pose::default()
     }));
     assert!(history_pictures("change:studio-tour-history/c-0004").is_none());
-    let Some(crate::app::past::Sides::Pictures { before: Some(before), after: Some(after), .. }) =
-        history_pictures("change:studio-tour-history/c-0005") else { panic!("missing comparison") };
+    let Some(crate::app::past::Sides::Pictures {
+        before: Some(before),
+        after: Some(after),
+        ..
+    }) = history_pictures("change:studio-tour-history/c-0005")
+    else {
+        panic!("missing comparison")
+    };
     assert_ne!(before.rgba, after.rgba);
 }
 
@@ -485,11 +534,17 @@ pub(super) fn pick_output(
     name: Option<&str>,
 ) -> Result<(), agent_proto::RpcError> {
     let Some(name) = name else { return Ok(()) };
-    let mut matches = extract.last.iter().flat_map(|row| &row.files)
+    let mut matches = extract
+        .last
+        .iter()
+        .flat_map(|row| &row.files)
         .filter(|file| file.file_name().and_then(|leaf| leaf.to_str()) == Some(name));
     let path = matches.next().filter(|_| matches.next().is_none());
     let Some(path) = path else {
-        return Err(super::err(super::code::INVALID_PARAMS, "Choose one written file by its unique name"));
+        return Err(super::err(
+            super::code::INVALID_PARAMS,
+            "Choose one written file by its unique name",
+        ));
     };
     extract.selected_output = Some(path.clone());
     Ok(())

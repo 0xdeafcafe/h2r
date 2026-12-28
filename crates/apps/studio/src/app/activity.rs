@@ -267,7 +267,9 @@ impl App {
             .map(|(id, label, _, last)| {
                 let mut task = Task::new(format!("job:{id}"), label, last.unwrap_or_default(), Amount::Unknown);
                 task.job = Some(id);
-                if let Some(run) = self.light_bake.run(id) {
+                if let Some(share) = self.jobs.tour_progress(id) {
+                    task.amount = Amount::Share(share);
+                } else if let Some(run) = self.light_bake.run(id) {
                     task.name = format!("{label}: {}", run.ask.map);
                     if let Ok(s) = self.light_bake_status(id) {
                         let percent = s.percent(&run.ask);

@@ -111,6 +111,7 @@ struct Request {
     upscale: Option<Upscale>,
     profiler: Option<bool>,
     jobs: Option<bool>,
+    job_state: Option<jobs::JobState>,
     training: Option<bool>,
     extract: Option<bool>,
     extract_file: Option<String>,
@@ -138,6 +139,7 @@ impl Request {
                 || request.upscale.is_some()
                 || request.profiler.is_some()
                 || request.jobs.is_some()
+                || request.job_state.is_some()
                 || request.training.is_some()
                 || request.extract.is_some()
                 || request.extract_file.is_some()
@@ -150,6 +152,9 @@ impl Request {
                 code::INVALID_PARAMS,
                 "clear takes no other fixture choices",
             ));
+        }
+        if request.job_state.is_some() && request.jobs != Some(true) {
+            return Err(err(code::INVALID_PARAMS, "job_state needs jobs: true"));
         }
         if request.extract_file.is_some() && request.extract != Some(true) {
             return Err(err(code::INVALID_PARAMS, "extract_file needs extract: true"));
@@ -301,9 +306,11 @@ impl StandIns {
 
     fn set_jobs(&mut self, app: &mut App, request: &Request) -> Result<(), agent_proto::RpcError> {
         if let Some(on) = request.jobs {
-            if on && self.activity.is_none() {
-                let (fixture, logs) = jobs::activity(&app.data_root()).map_err(failed)?;
-                self.activity = Some((std::mem::replace(&mut app.jobs, fixture), logs));
+            if on {
+                let (fixture, logs) = jobs::activity(&app.data_root(), request.job_state).map_err(failed)?;
+                let previous = std::mem::replace(&mut app.jobs, fixture);
+                let original = self.activity.take().map_or(previous, |(jobs, _files)| jobs);
+                self.activity = Some((original, logs));
             } else if !on && let Some((previous, _logs)) = self.activity.take() {
                 app.jobs = previous;
             }
@@ -431,7 +438,7 @@ impl Provider for StandIns {
         vec![def(
             METHOD,
             "Select stand-in data for isolated headless captures. Choices supply the pages’ ordinary device, game, recording, job, catalogue, picture and conversation state. Dirty makes one unsaved edit in the isolated level. Clear removes the stand-ins.",
-            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package","home_query?":"string","dirty?":"world","assistant?":"none|settings|conversation","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
+            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package","home_query?":"string","dirty?":"world","assistant?":"none|settings|conversation","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
             r#"{"stand_in":"boolean","game":"none|running|playing|drive"}"#,
             r#"{"game":"running"}"#,
         ), rig::METHOD]
