@@ -439,7 +439,7 @@ mod tests {
         let id = format!("tag:weap:{}", app.tags.tag(listed).unwrap().name);
         app.paint_pick(&id, true).unwrap();
         app.paint_pick(&id, true).unwrap();
-        assert!(app.paint_pick("tag:weap:objects\\nothing", true).unwrap_err().contains("not in the open scenario"));
+        assert!(app.paint_pick("tag:weap:objects\\nothing", true).unwrap_err().contains("nothing is not in this level"));
         app.paint_pieces();
         assert_eq!(app.terrain.picked.ids, [id.clone()], "picked once");
         let pieces = &app.place_tools.scatter.brush.pieces;
