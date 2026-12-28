@@ -22,9 +22,80 @@ pub fn list(app: &App) -> Result<Vec<(String, String)>, String> {
 }
 
 /// Save a named mix in the working package, or Unsorted when none is set.
+#[cfg(test)]
 pub fn save(app: &mut App, name: &str, id: &str) -> Result<(), String> {
     let package = app.patch_package(None);
     save_in(app, &package, name, id).map(drop)
+}
+
+/// A saved mix and what Play uses it for, as it can be taken out of its
+/// package and put back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub name: String,
+    pub id: String,
+    /// The package plays with it.
+    pub package: bool,
+    /// The sources of the map variants and game types bound to it.
+    pub map_variants: Vec<String>,
+    pub game_types: Vec<String>,
+}
+
+impl Kept {
+    /// A mix nothing is bound to yet.
+    pub fn new(name: &str, id: &str) -> Result<Self, String> {
+        Ok(Self {
+            name: store::name(name)?.to_owned(),
+            id: canonical_id(id)?,
+            package: false,
+            map_variants: Vec::new(),
+            game_types: Vec::new(),
+        })
+    }
+}
+
+/// The mix saved as `name` in `package`.
+pub fn kept(app: &App, package: &str, name: &str) -> Result<Kept, String> {
+    let saved = store::read_local(app, package)?;
+    let id = saved.mixes.get(name).ok_or_else(|| format!("There is no saved mix {name:?} in {package}"))?;
+    let bound = |to: &std::collections::BTreeMap<String, String>| to.iter().filter(|(_, mix)| *mix == name).map(|(source, _)| source.clone()).collect();
+    Ok(Kept {
+        name: name.to_owned(),
+        id: id.clone(),
+        package: saved.package.as_deref() == Some(name),
+        map_variants: bound(&saved.map_variants),
+        game_types: bound(&saved.game_types),
+    })
+}
+
+/// Take `out` out of `package` and put `put` in, as one edit: a new mix has
+/// nothing to take out, a deleted one nothing to put in, and a renamed or
+/// changed one has both.
+pub fn swap(app: &App, package: &str, out: Option<&Kept>, put: Option<&Kept>) -> Result<(), String> {
+    store::edit(app, package, |saved| {
+        if let Some(out) = out {
+            if saved.mixes.remove(&out.name).is_none() {
+                return Err(format!("There is no saved mix {:?} in {package}", out.name));
+            }
+            if saved.package.as_deref() == Some(out.name.as_str()) {
+                saved.package = None;
+            }
+            saved.map_variants.retain(|_, mix| *mix != out.name);
+            saved.game_types.retain(|_, mix| *mix != out.name);
+        }
+        if let Some(put) = put {
+            if saved.mixes.keys().any(|name| name.eq_ignore_ascii_case(&put.name)) {
+                return Err(format!("A mix is already called {}. Choose another name", put.name));
+            }
+            saved.mixes.insert(put.name.clone(), put.id.clone());
+            if put.package {
+                saved.package = Some(put.name.clone());
+            }
+            saved.map_variants.extend(put.map_variants.iter().map(|source| (source.clone(), put.name.clone())));
+            saved.game_types.extend(put.game_types.iter().map(|source| (source.clone(), put.name.clone())));
+        }
+        Ok(())
+    })
 }
 
 fn list_in(app: &App, package: &str) -> Result<Vec<(String, String)>, String> {

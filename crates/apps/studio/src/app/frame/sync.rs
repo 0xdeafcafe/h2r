@@ -472,7 +472,11 @@ impl App {
             Err(_) => None,
         };
         let Some(map) = map else {
-            self.error(format!("{text}: no map holds it"));
+            // The Menus page draws a screen from the disc with no level open.
+            let drawn = key.group.0 == *b"wgit" && (self.ui_screens.reading() || self.ui_screens.retail().contains(&key.path));
+            if !drawn {
+                self.error(format!("{text}: no map holds it"));
+            }
             return true;
         };
         if self.browse_waits(&map, None) {

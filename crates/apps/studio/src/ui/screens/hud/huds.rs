@@ -12,7 +12,7 @@ use map::FourCC;
 
 #[cfg(feature = "native")]
 use crate::app::assets::NewTagScope;
-use crate::app::menus::MenusAction;
+use crate::app::menus::{MenusAction, places};
 use crate::app::pieces::Front;
 use crate::app::{Action, App};
 use crate::ui::kit::button::Tool;
@@ -181,7 +181,7 @@ impl Huds {
         groups.dedup();
         let mut shown = 0;
         for group in groups {
-            let rows: Vec<&Entry> = all.iter().filter(|e| e.group == group && (fits(&self.typed, &e.name) || fits(&self.typed, &e.users))).collect();
+            let rows: Vec<&Entry> = all.iter().filter(|e| e.group == group && [&e.name, &e.users, &places::name_of(&Front::Hud(e.name.clone()))].into_iter().any(|words| fits(&self.typed, words))).collect();
             shown += rows.len();
             if rows.is_empty() || !self.group(ui, group, Icon::Layers, rows.len(), true) {
                 continue;
@@ -190,7 +190,7 @@ impl Huds {
                 let id = format!("huds-{}", e.name);
                 let does = format!("{}. {}. A double press opens it", e.name, e.users);
                 let front = Front::Hud(e.name.clone());
-                let row = Row::new(&id, leaf(&e.name)).icon(Icon::Picture).tree(DEPTH + 1, None).changed(e.changed);
+                let row = Row::new(&id, &places::name_of(&front)).icon(Icon::Picture).tree(DEPTH + 1, None).changed(e.changed);
                 let hit = row.selected(on.as_ref() == Some(&front), cx.focused).does(&does).show(ui);
                 press(cx, &front, hit.clicked, hit.opened);
             }

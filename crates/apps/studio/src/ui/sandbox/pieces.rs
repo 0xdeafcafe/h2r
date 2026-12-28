@@ -261,7 +261,7 @@ fn piece_rows(
             .icon(icon)
             .tree(depth, None)
             .selected(pick == Some(widget.key), focused)
-            .changed(widget.is_dirty())
+            .changed(session.is_unsaved(hud.id, widget))
             .dim(hidden)
             .note(note)
             .does("Selects this piece on the HUD and shows its properties")

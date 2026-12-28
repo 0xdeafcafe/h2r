@@ -57,6 +57,8 @@ pub struct HudSession {
     serial: u64,
     /// The serial of the top undo step at the last save (0: none).
     saved: u64,
+    /// The widgets the last save kept with changes, as it kept them, by HUD.
+    kept: BTreeMap<u32, Vec<(WidgetKey, Vec<u8>)>>,
     pub saved_path: Option<PathBuf>,
     /// The strings of the document last taken ([`HudSession::adopt`]) that
     /// the map has none of, by string ID.
@@ -136,6 +138,7 @@ impl HudSession {
             redo: Vec::new(),
             serial: 0,
             saved: 0,
+            kept: BTreeMap::new(),
             saved_path: None,
             strings: BTreeMap::new(),
             say: Say::default(),
@@ -242,6 +245,14 @@ impl HudSession {
     /// next one. Undo still takes them back.
     pub fn mark_saved(&mut self) {
         self.saved = self.undo.last().map_or(0, |e| e.serial);
+        self.kept = self.open.values().filter(|hud| hud.is_dirty()).map(|hud| {
+            (hud.id.0, hud.widgets.iter().filter(|w| w.is_dirty()).map(|w| (w.key, w.bytes.clone())).collect())
+        }).collect();
+    }
+    /// `widget` of `hud` is not as the last save, or the map, has it.
+    pub fn is_unsaved(&self, hud: TagId, widget: &Widget) -> bool {
+        let kept = self.kept.get(&hud.0).and_then(|kept| kept.iter().find(|(key, _)| *key == widget.key));
+        widget.bytes != *kept.map_or(&widget.original, |(_, bytes)| bytes)
     }
     /// The HUDs whose widgets differ from the map.
     pub fn edited(&self) -> Vec<TagId> {
@@ -406,6 +417,7 @@ impl HudSession {
         self.load(id)?;
         self.undo.retain(|e| e.hud != id);
         self.redo.retain(|e| e.hud != id);
+        self.kept.remove(&id.0);
         for w in &mut widgets {
             w.original.clone_from(&w.bytes);
         }

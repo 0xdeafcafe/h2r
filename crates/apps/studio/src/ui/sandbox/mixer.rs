@@ -5,7 +5,7 @@ use vfs::level_map::{Mix, NATIVE, SandboxOffer};
 
 use crate::App;
 use crate::play::setup::{self, Sandbox, current, try_mix};
-use crate::sandbox_library;
+use crate::sandbox_library::{self, Kept};
 use crate::ui::kit::button::{self, Button, Tone, Tool};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level};
@@ -247,6 +247,10 @@ impl Edit {
             .flatten()
     }
 
+    fn is_changed(&self) -> bool {
+        self.choices != self.original
+    }
+
     fn change(&mut self, mode: Mode, edit: RowEdit) {
         let (axis, source, revert) = match edit {
             RowEdit::Source(axis, source) => (axis, source, false),
@@ -276,6 +280,29 @@ impl Edit {
     }
 }
 
+/// What a step did to the saved mixes: a new one has no `before`, a deleted
+/// one no `after`.
+#[derive(Clone)]
+struct Change {
+    package: String,
+    before: Option<Kept>,
+    after: Option<Kept>,
+}
+
+impl Change {
+    fn apply(&self, app: &App, undo: bool) -> Result<(), String> {
+        let (from, to) = if undo { (&self.after, &self.before) } else { (&self.before, &self.after) };
+        sandbox_library::swap(app, &self.package, from.as_ref(), to.as_ref())
+    }
+}
+
+/// One step of the history: the mix shown on its other side, and what it did
+/// to the saved mixes.
+struct Step {
+    edit: Option<Edit>,
+    change: Option<Change>,
+}
+
 struct Notice {
     words: &'static str,
     detail: String,
@@ -287,10 +314,11 @@ pub(crate) struct Mixer {
     setup_id: String,
     launched: Option<String>,
     edit: Option<Edit>,
-    undo: Vec<Edit>,
-    redo: Vec<Edit>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
     mode: Mode,
     axis: Axis,
+    /// What the Name field holds.
     name: String,
     offers: Vec<SandboxOffer>,
     notice: Option<Notice>,
@@ -301,6 +329,11 @@ pub(crate) struct Mixer {
 impl Mixer {
     fn sync(&mut self, level: Option<String>, setup_id: String) {
         if self.level == level && self.setup_id == setup_id {
+            return;
+        }
+        // Play took the mix that is shown: it is still that mix.
+        if self.level == level && self.edit.as_ref().is_some_and(|edit| edit.id() == setup_id) {
+            self.setup_id = setup_id;
             return;
         }
         let edit = Edit::open(&setup_id, None).ok();
@@ -316,24 +349,52 @@ impl Mixer {
         if self.edit.as_ref() == Some(&edit) {
             return;
         }
-        self.undo.extend(self.edit.replace(edit));
+        self.push(edit, None);
+    }
+
+    fn push(&mut self, edit: Edit, change: Option<Change>) {
+        let edit = self.edit.replace(edit);
+        self.undo.push(Step { edit, change });
         self.redo.clear();
+        self.shown_name();
+    }
+
+    /// The Name field follows the mix that is shown.
+    fn shown_name(&mut self) {
+        self.name = self.edit.as_ref().and_then(|edit| edit.saved_name.clone()).unwrap_or_default();
         self.notice = None;
+    }
+
+    /// The saved mix that has changes it was not saved with.
+    pub(super) fn unsaved(&self) -> Option<&str> {
+        let edit = self.edit.as_ref()?;
+        edit.saved_name.as_deref().filter(|_| edit.is_changed())
+    }
+
+    /// The tab: the saved mix, or the page.
+    pub(super) fn title(&self) -> &str {
+        self.edit.as_ref().and_then(|edit| edit.saved_name.as_deref()).unwrap_or("Sandbox")
+    }
+
+    /// The change to the saved mixes that the next step takes back or does
+    /// again.
+    fn next_change(&self, undo: bool) -> Option<Change> {
+        if undo { &self.undo } else { &self.redo }.last()?.change.clone()
     }
 
     pub(super) fn history(&self) -> (bool, bool) {
         (!self.undo.is_empty(), !self.redo.is_empty())
     }
 
-    pub(super) fn step(&mut self, undo: bool) {
+    fn step(&mut self, undo: bool) {
         let (from, to) = if undo {
             (&mut self.undo, &mut self.redo)
         } else {
             (&mut self.redo, &mut self.undo)
         };
-        if let Some(edit) = from.pop() {
-            to.extend(self.edit.replace(edit));
-            self.notice = None;
+        if let Some(step) = from.pop() {
+            to.push(Step { edit: std::mem::replace(&mut self.edit, step.edit), change: step.change });
+            self.shown_name();
         }
     }
 
@@ -346,6 +407,15 @@ impl Mixer {
 
     fn refuse(&mut self, words: &'static str, detail: String) {
         self.notice = Some(Notice { words, detail });
+    }
+}
+
+/// Undo or redo a step, in the package too when it changed the saved mixes.
+pub(super) fn step(app: &mut App, undo: bool) {
+    let change = app.sandbox_design.mixer.next_change(undo);
+    match change.map_or(Ok(()), |change| change.apply(app, undo)) {
+        Ok(()) => app.sandbox_design.mixer.step(undo),
+        Err(why) => app.sandbox_design.mixer.refuse(if undo { "Could not undo this" } else { "Could not redo this" }, why),
     }
 }
 
@@ -494,7 +564,7 @@ fn mixes(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let mut use_setup = false;
     let mut close = false;
-    let mut save = false;
+    let mut asked = None;
     let requested = id(cx.app);
     let mixer = &mut cx.app.sandbox_design.mixer;
     let pending = mixer.launched.as_deref().is_some_and(|active| active != requested);
@@ -507,13 +577,21 @@ fn mixes(cx: &mut Cx<'_, '_>) {
     let mut dock = Dock::new(ui, Area::here(ui, cx.room));
     dock.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), size::TOOL, |end| match end {
         bar::End::Left => {
-            save = Tool::new("mix-save", Icon::Copy, "Save a copy", "Adds a named copy to the working package")
-                .key(RETURN)
-                .off((mixer.level.is_none()).then_some("Open a level first")
-                    .or(mixer.name.trim().is_empty().then_some("Type a name first")))
-                .show(ui);
-            bar::next(ui);
-            history_tools(ui, mixer);
+            let no_level = mixer.level.is_none().then_some("Open a level first");
+            let named = mixer.edit.as_ref().is_some_and(|edit| edit.saved_name.is_some());
+            for (what, icon, name, tip, off) in [
+                (Asked::New, Icon::New, "New mix", "Saves a new mix with every part from the map", no_level),
+                (Asked::Duplicate, Icon::Duplicate, "Duplicate", "Saves a copy of these choices and shows it", no_level),
+                (Asked::Delete, Icon::Delete, "Delete", "Deletes the picked mix from the package. Undo brings it back",
+                    no_level.or((!named).then_some("Pick a saved mix first"))),
+            ] {
+                if !matches!(what, Asked::New) {
+                    bar::next(ui);
+                }
+                if Tool::new(&format!("mix-{}", name.split(' ').next().unwrap_or(name).to_lowercase()), icon, name, tip).key(RETURN).off(off).show(ui) {
+                    asked = Some(what);
+                }
+            }
         }
         bar::End::Right => {
             let menu = Tool::new("mix-options", Icon::More, "Mix options", "Commands for the current mix").show(ui);
@@ -536,18 +614,15 @@ fn mixes(cx: &mut Cx<'_, '_>) {
     if use_setup {
         use_for_play(cx.app, pending);
     }
-    if save {
-        save_copy(cx.app);
+    match asked {
+        Some(Asked::New) => new_mix(cx.app),
+        Some(Asked::Duplicate) => duplicate(cx.app),
+        Some(Asked::Delete) => delete_shown(cx.app),
+        None => {}
     }
     let selected_id = id(cx.app);
-    let selected_name = cx
-        .app
-        .sandbox_design
-        .mixer
-        .edit
-        .as_ref()
-        .and_then(Edit::saved_name)
-        .map(str::to_owned);
+    let selected_name = cx.app.sandbox_design.mixer.edit.as_ref().and_then(|edit| edit.saved_name.clone());
+    let changed = cx.app.sandbox_design.mixer.unsaved().is_some();
     let off = (!cx.app.session.is_open()).then_some("Open a level first");
     let mut selected = None;
     dock.rest().scroll(ui, "mix-library", |column| column.put(|_| Rows::default().within(ui, || {
@@ -587,14 +662,13 @@ fn mixes(cx: &mut Cx<'_, '_>) {
                     );
                 }
                 for (name, id) in rows {
+                    let picked = selected_name.as_deref() == Some(name.as_str());
                     let at = Row::new(&format!("mix-saved-{name}"), &name)
                         .list()
                         .pitch(size::PROPERTY)
                         .icon(Icon::Layers)
-                        .selected(
-                            selected_name.as_deref() == Some(name.as_str()) && selected_id == id,
-                            cx.focused,
-                        )
+                        .selected(picked, cx.focused)
+                        .changed(picked && changed)
                         .does("Selects this mix. Drag it onto the picture to preview it")
                         .off(off)
                         .show(ui);
@@ -628,42 +702,12 @@ fn mixes(cx: &mut Cx<'_, '_>) {
     }
 }
 
-fn history_tools(ui: &Ui, mixer: &mut Mixer) {
-    if Tool::new(
-        "mix-undo",
-        Icon::Undo,
-        "Undo mix change",
-        "Restores the previous mix choices",
-    )
-    .key(RETURN)
-    .off(
-        mixer
-            .undo
-            .is_empty()
-            .then_some("There is no mix change to undo"),
-    )
-    .show(ui)
-    {
-        mixer.step(true);
-    }
-    bar::next(ui);
-    if Tool::new(
-        "mix-redo",
-        Icon::Redo,
-        "Redo mix change",
-        "Reapplies the mix choices that Undo removed",
-    )
-    .key(RETURN)
-    .off(
-        mixer
-            .redo
-            .is_empty()
-            .then_some("There is no mix change to redo"),
-    )
-    .show(ui)
-    {
-        mixer.step(false);
-    }
+/// A command of the Mixes pane.
+#[derive(Clone, Copy)]
+enum Asked {
+    New,
+    Duplicate,
+    Delete,
 }
 
 fn notice(ui: &Ui, words: &str, detail: &str) {
@@ -688,34 +732,33 @@ fn shown(ui: &Ui, id: &str, label: &str, value: &str, tip: &str) {
 
 fn properties(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    let level = cx.app.session.map_name().map(str::to_owned);
-    let package = cx.app.write_target_name();
+    let map = cx.app.session.map_name().map(str::to_owned);
+    let level = map.as_deref().map(|map| cx.app.name_of_map(map));
+    let package = cx.app.package_name(&cx.app.patch_package(None));
     let facts = hud_properties(cx.app);
     Area::here(ui, cx.room).scroll(ui, "mix-properties-body", |column| {
         let save = column.put(|_| {
             mix_fields(ui, &mut cx.app.sandbox_design.mixer, level.as_deref(), &package, &facts)
         });
         if save {
-            save_copy(cx.app);
+            name_shown(cx.app);
         }
-        column.put(|_| bind_controls(ui, cx.app, level.as_deref()));
+        column.put(|_| bind_controls(ui, cx.app, map.as_deref()));
     });
 }
 
 fn mix_fields(ui: &Ui, mixer: &mut Mixer, level: Option<&str>, package: &str, facts: &[(&str, &str, String)]) -> bool {
-    let name_hint = mixer.edit.as_ref().and_then(Edit::saved_name).unwrap_or("Name a saved copy");
+    let named = mixer.edit.as_ref().is_some_and(|edit| edit.saved_name.is_some());
     let off = level.is_none().then_some("Open a level first");
-    let tip = Tip::new("Name", "Names a new copy of this mix").key(RETURN);
+    let does = if named { "Renames this mix" } else { "Saves these choices as a mix with this name" };
+    let tip = Tip::new("Name", does).key(RETURN);
     let mut save = false;
     Property { id: "mix-name", tip, fixed: true, ..Property::default() }.show(ui, |width, _| {
-        save = TextField::new("mix-name", tip, name_hint, width)
+        save = TextField::new("mix-name", tip, "Name it to save it", width)
             .on_return().off(off).show(ui, &mut mixer.name);
     });
     shown(ui, "mix-level", "Level", level.unwrap_or("No level open"), "The level used for the picture and Try mix");
-    shown(
-        ui, "mix-package", "Saves to", if package == "scratch" { "Unsorted" } else { package },
-        "The working package’s sandbox mix library",
-    );
+    shown(ui, "mix-package", "Saves to", package, "The package that holds the saved mixes. Saves to in the toolbar changes it");
     if level.is_some() {
         part_properties(ui, mixer, facts);
     }
@@ -848,32 +891,127 @@ fn part_properties(ui: &Ui, mixer: &mut Mixer, facts: &[(&str, &str, String)]) {
     }
 }
 
-fn save_copy(app: &mut App) {
+/// Change the saved mixes and the mix shown, as one step.
+fn change(app: &mut App, before: Option<Kept>, after: Option<Kept>, choices: Choices) -> Result<(), String> {
+    let change = Change { package: app.patch_package(None), before, after };
+    change.apply(app, false)?;
+    let saved_name = change.after.as_ref().map(|mix| mix.name.clone());
+    let edit = Edit { original: choices.clone(), choices, saved_name };
+    app.sandbox_design.mixer.push(edit, Some(change));
+    Ok(())
+}
+
+fn choices(app: &App) -> Result<Choices, String> {
+    app.sandbox_design.mixer.edit.as_ref().map(|edit| edit.choices.clone()).ok_or_else(|| "Open a level to choose a sandbox mix".into())
+}
+
+/// The saved mix that is shown, as the package has it.
+fn shown_mix(app: &App) -> Result<Option<Kept>, String> {
+    let name = app.sandbox_design.mixer.edit.as_ref().and_then(|edit| edit.saved_name.as_deref());
+    name.map(|name| sandbox_library::kept(app, &app.patch_package(None), name)).transpose()
+}
+
+/// Save the choices shown as `name`, over a mix that has the name.
+pub(crate) fn save_as(app: &mut App, name: &str) -> Result<(), String> {
+    if !app.session.is_open() {
+        return Err("Open a level to choose a sandbox mix".into());
+    }
+    sync(app);
+    let choices = choices(app)?;
+    let mut mix = Kept::new(name, &choices.id())?;
+    let over = sandbox_library::list(app)?.into_iter().find(|(saved, _)| saved.eq_ignore_ascii_case(&mix.name));
+    let before = over.map(|(saved, _)| sandbox_library::kept(app, &app.patch_package(None), &saved)).transpose()?;
+    if let Some(before) = &before {
+        mix = Kept { name: mix.name, id: mix.id, ..before.clone() };
+    }
+    change(app, before, Some(mix), choices)
+}
+
+/// Save the changes of the saved mix that is shown.
+pub(super) fn save(app: &mut App) -> Result<(), String> {
+    match app.sandbox_design.mixer.unsaved().map(str::to_owned) {
+        Some(name) => save_as(app, &name),
+        None => Ok(()),
+    }
+}
+
+/// Delete the saved mix `name`. The choices stay when it is the one shown.
+pub(crate) fn delete(app: &mut App, name: &str) -> Result<(), String> {
+    sync(app);
+    let mix = sandbox_library::kept(app, &app.patch_package(None), name)?;
+    let choices = choices(app)?;
+    let shown = app.sandbox_design.mixer.edit.clone();
+    change(app, Some(mix), None, choices)?;
+    if let Some(shown) = shown.filter(|edit| edit.saved_name.as_deref() != Some(name)) {
+        let mixer = &mut app.sandbox_design.mixer;
+        mixer.edit = Some(shown);
+        mixer.shown_name();
+    }
+    Ok(())
+}
+
+fn delete_shown(app: &mut App) {
+    if let Some(name) = app.sandbox_design.mixer.edit.as_ref().and_then(|edit| edit.saved_name.clone())
+        && let Err(why) = delete(app, &name)
+    {
+        app.sandbox_design.mixer.refuse("Could not delete this mix", why);
+    }
+}
+
+/// `base`, or `base 2` and up when a mix has that name.
+fn free_name(app: &App, base: &str) -> Result<String, String> {
+    let taken = sandbox_library::list(app)?;
+    let free = |name: &String| !taken.iter().any(|(saved, _)| saved.eq_ignore_ascii_case(name));
+    let mut names = std::iter::once(base.to_owned()).chain((2..).map(|n| format!("{base} {n}")));
+    Ok(names.find(free).expect("a number is free"))
+}
+
+fn add(app: &mut App, base: &str, choices: Choices) -> Result<(), String> {
+    let mix = Kept::new(&free_name(app, base)?, &choices.id())?;
+    change(app, None, Some(mix), choices)
+}
+
+fn new_mix(app: &mut App) {
+    if let Err(why) = Choices::parse(NATIVE).and_then(|choices| add(app, "New mix", choices)) {
+        app.sandbox_design.mixer.refuse("Could not make a mix", why);
+    }
+}
+
+fn duplicate(app: &mut App) {
+    let shown = id(app);
+    let name = app.sandbox_design.mixer.edit.as_ref().and_then(|edit| edit.saved_name.as_deref());
+    let name = name.or_else(|| PRESETS.iter().find(|preset| preset.0 == shown).map(|preset| preset.1)).unwrap_or("Mix");
+    let base = format!("{name} copy");
+    if let Err(why) = choices(app).and_then(|choices| add(app, &base, choices)) {
+        app.sandbox_design.mixer.refuse("Could not copy this mix", why);
+    }
+}
+
+/// Return in the Name field: rename the saved mix that is shown, or save the
+/// choices under the name.
+fn name_shown(app: &mut App) {
     let name = app.sandbox_design.mixer.name.trim().to_owned();
     if name.is_empty() || !app.session.is_open() {
+        app.sandbox_design.mixer.shown_name();
         return;
     }
-    let requested = id(app);
-    let result = sandbox_library::list(app).and_then(|rows| {
-        if rows
-            .iter()
-            .any(|(saved, _)| saved.eq_ignore_ascii_case(&name))
-        {
-            return Err("A mix already has this name. Choose a new name for the copy".into());
-        }
-        sandbox_library::save(app, &name, &requested)
-    });
-    let mixer = &mut app.sandbox_design.mixer;
-    match result {
-        Ok(()) => {
-            mixer.name.clear();
-            mixer.notice = None;
-            if let Some(edit) = &mut mixer.edit {
-                edit.saved_name = Some(name);
-                edit.original = edit.choices.clone();
+    let done = shown_mix(app).and_then(|mix| match mix {
+        Some(mix) if mix.name == name => Ok(()),
+        Some(mix) => {
+            let shown = app.sandbox_design.mixer.edit.clone();
+            let choices = choices(app)?;
+            let renamed = Kept { name: name.clone(), ..mix.clone() };
+            change(app, Some(mix), Some(renamed), choices)?;
+            // Changes that are not saved yet stay so.
+            if let (Some(edit), Some(shown)) = (&mut app.sandbox_design.mixer.edit, shown) {
+                edit.original = shown.original;
             }
+            Ok(())
         }
-        Err(why) => mixer.refuse("Could not save this mix", why),
+        None => choices(app).and_then(|choices| change(app, None, Some(Kept::new(&name, &choices.id())?), choices)),
+    });
+    if let Err(why) = done {
+        app.sandbox_design.mixer.refuse("Could not name this mix", why);
     }
 }
 
@@ -1192,14 +1330,14 @@ fn selection_and_saved_copy_use_the_draft_without_changing_play_setup() {
     assert_eq!(id(&app), "halo2");
 
     app.sandbox_design.mixer.name = " Arena mix ".into();
-    save_copy(&mut app);
+    name_shown(&mut app);
     assert_eq!(
         sandbox_library::list(&app).unwrap(),
         [("Arena mix".into(), "halo2".into())]
     );
     select(&mut app, NATIVE).unwrap();
     app.sandbox_design.mixer.name = "Arena mix".into();
-    save_copy(&mut app);
+    name_shown(&mut app);
     assert_eq!(sandbox_library::list(&app).unwrap()[0].1, "halo2");
     assert!(app.sandbox_design.mixer.notice.is_some());
 
@@ -1213,7 +1351,44 @@ fn selection_and_saved_copy_use_the_draft_without_changing_play_setup() {
 }
 
 #[test]
-fn source_and_history_buttons_change_the_choices_and_the_properties() {
+fn a_saved_mix_is_changed_saved_renamed_copied_and_deleted_with_undo() {
+    let (temp, session) = crate::play::testing::session("mixer-saved");
+    let mut app = App::new();
+    app.set_data_root(temp.0.join("data"));
+    *app.session = session;
+    let names = |app: &App| sandbox_library::list(app).unwrap().into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+    select(&mut app, "halo2").unwrap();
+    save_as(&mut app, "Arena").unwrap();
+    assert_eq!(app.sandbox_design.mixer.title(), "Arena");
+    assert!(app.sandbox_design.unsaved().is_empty());
+
+    app.sandbox_design.mixer.row_edit(RowEdit::Source(Axis::Hud, Some("halo3".into())));
+    assert_eq!(app.sandbox_design.unsaved(), ["Arena"]);
+    crate::ui::sandbox::save(&mut app).unwrap();
+    assert!(app.sandbox_design.unsaved().is_empty());
+    assert!(sandbox_library::list(&app).unwrap()[0].1.contains("hud=halo3"));
+
+    app.sandbox_design.mixer.name = "Ring".into();
+    name_shown(&mut app);
+    assert_eq!(names(&app), ["Ring"]);
+    duplicate(&mut app);
+    assert_eq!((names(&app), app.sandbox_design.mixer.title()), (vec!["Ring".to_owned(), "Ring copy".into()], "Ring copy"));
+    delete_shown(&mut app);
+    assert_eq!(names(&app), ["Ring"]);
+    new_mix(&mut app);
+    assert_eq!((names(&app), id(&app).as_str()), (vec!["New mix".to_owned(), "Ring".into()], NATIVE));
+
+    // New, delete, duplicate and rename, each one step.
+    for left in [vec!["Ring"], vec!["Ring", "Ring copy"], vec!["Ring"], vec!["Arena"]] {
+        step(&mut app, true);
+        assert_eq!(names(&app), left);
+    }
+    step(&mut app, false);
+    assert_eq!(names(&app), ["Ring"]);
+}
+
+#[test]
+fn source_buttons_and_history_change_the_choices_and_the_properties() {
     use crate::headless::{Headless, ONE_CONTEXT};
     use dear_imgui_rs::Condition;
 
@@ -1228,11 +1403,6 @@ fn source_and_history_buttons_change_the_choices_and_the_properties() {
                 .position([0.0, 0.0], Condition::Always)
                 .size([880.0, 440.0], Condition::Always)
                 .build(|| {
-                    bar::pane_tools(ui, 840.0, 0.0, |end| {
-                        if end == bar::End::Left {
-                            history_tools(ui, mixer);
-                        }
-                    });
                     if let Some(change) = rows(
                         ui,
                         840.0,
@@ -1274,10 +1444,12 @@ fn source_and_history_buttons_change_the_choices_and_the_properties() {
         "halo3"
     );
     assert!(h.scene.find("Halo 3###mix-source").is_ok());
-    click(&mut h, &mut mixer, "##mix-undo");
+    mixer.step(true);
+    frame(&mut h, &mut mixer);
     assert_eq!(mixer.edit.as_ref().unwrap().id(), NATIVE);
     assert!(h.scene.find("Map native###mix-source").is_ok());
-    click(&mut h, &mut mixer, "##mix-redo");
+    mixer.step(false);
+    frame(&mut h, &mut mixer);
     assert_eq!(
         mixer
             .edit
