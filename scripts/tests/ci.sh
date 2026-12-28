@@ -46,17 +46,12 @@ job_field() {
     ' ".github/workflows/$1.yml"
 }
 
-for job in types linux-check buck ios xbox; do
-    expect repo "$(job_field ci "$job" needs)"
-done
-for job in studio tests windows pages-check; do
-    expect '[changes, repo]' "$(job_field ci "$job" needs)"
-done
-for job in linux pages; do
+# Nothing waits for the docs: every job starts once the paths are read.
+for job in repo types linux-check buck ios xbox studio tests windows pages-check linux pages; do
     expect changes "$(job_field ci "$job" needs)"
 done
 for pair in windows/build buck/buck ios/ios xbox/uwp ci/types check/types; do
-    expect repo "$(job_field "${pair%/*}" "${pair#*/}" needs)"
+    [ "$pair" = ci/types ] || expect repo "$(job_field "${pair%/*}" "${pair#*/}" needs)"
     expect true "$(job_field "${pair%/*}" "${pair#*/}" fail-fast)"
 done
 expect '[desktop, package]' "$(job_field windows build target)"

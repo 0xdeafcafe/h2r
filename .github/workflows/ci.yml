@@ -79,19 +79,20 @@ jobs:
     with: *caller
 
   linux-check:
-    needs: repo
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: needs.changes.outputs.run == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
     uses: ./.github/workflows/linux.yml
     with: *caller
 
   pages-check:
-    needs: [changes, repo]
+    needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.pages == 'true'
     uses: ./.github/workflows/pages.yml
     with: *caller
 
   types:
-    needs: repo
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     strategy:
       fail-fast: true
       matrix:
@@ -142,7 +143,7 @@ jobs:
 
   studio:
     name: Studio
-    needs: [changes, repo]
+    needs: changes
     if: github.event_name == 'push' && needs.changes.outputs.studio == 'true'
     uses: ./.github/workflows/studio.yml
     with: *caller
@@ -150,8 +151,8 @@ jobs:
   # Each suite starts its parts as soon as its own build succeeds.
   # A red part must never cancel tests on this or another system.
   tests:
-    needs: [changes, repo]
-    if: github.event_name != 'push'
+    needs: changes
+    if: needs.changes.outputs.run == 'true' && github.event_name != 'push'
     strategy:
       fail-fast: false
       matrix:
@@ -167,26 +168,27 @@ jobs:
       all: ${{ needs.changes.outputs.full == 'true' }}
 
   buck:
-    needs: repo
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     uses: ./.github/workflows/buck.yml
     with: *caller
 
   windows:
-    needs: [changes, repo]
-    if: github.event_name != 'push'
+    needs: changes
+    if: needs.changes.outputs.run == 'true' && github.event_name != 'push'
     uses: ./.github/workflows/windows.yml
     with:
       preflight: true
       all: ${{ needs.changes.outputs.full == 'true' }}
 
   ios:
-    needs: repo
-    if: github.event_name != 'push'
+    needs: changes
+    if: needs.changes.outputs.run == 'true' && github.event_name != 'push'
     uses: ./.github/workflows/ios.yml
     with: *caller
 
   xbox:
-    needs: repo
-    if: github.event_name != 'push'
+    needs: changes
+    if: needs.changes.outputs.run == 'true' && github.event_name != 'push'
     uses: ./.github/workflows/xbox.yml
     with: *caller
