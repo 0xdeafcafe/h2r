@@ -27,7 +27,10 @@ pub mod method {
     /// trajectory and ground state per tick ([`super::Move`]).
     pub const MOVE: &str = "probe.move";
 
-    pub const ALL: &[&str] = &[WEAPON, ANIMATION, HIT, ROUND, MOVE];
+    /// Sample floor and clearance at the loaded level's player starts.
+    pub const SPAWNS: &str = "probe.spawns";
+
+    pub const ALL: &[&str] = &[WEAPON, ANIMATION, HIT, ROUND, MOVE, SPAWNS];
 }
 
 /// `probe.weapon`'s params.

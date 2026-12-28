@@ -138,6 +138,7 @@ fn ground_sample(
 }
 
 pub fn install(agent: &Agent, runtime: &Arc<Runtime>) {
+    crate::probe::spawns::install(agent, runtime);
     let ground_rt = Arc::downgrade(runtime);
     let runtime = Arc::downgrade(runtime);
     // Keep probe decodes out of the simulation's map budget and counters.

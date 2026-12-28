@@ -580,6 +580,34 @@ per-player callers of `0xc6de0`. None of the probes requires rendering.
 The [Halo 1 parity suite](../../games/h1-runtime/parity.md) drives these methods against
 converted Blood Gulch and a30.
 
+### `probe.spawns`
+
+`probe.spawns {offset?}` reads the loaded level's player starting
+locations at a game tick. It returns `{at, bsp, spawns, next, floor_limit,
+height, radius}`. Each page covers up to 128 underlying records. Start
+with `{}` and pass `next` as `offset` until it is null. The response
+skips disabled starts and keeps the remaining rows' original indices.
+
+A row has `{index, position, yaw, bsp, floor, overlap, overlap_at, why}`.
+Position uses world units, yaw uses radians and a null BSP means the row
+has no assigned BSP. A start assigned to another BSP includes the reason
+in `why` with its samples unset.
+
+`floor` holds the nearest hit down to 10 world units below the start,
+with `{position, normal}`. The ray begins 0.2 units above the start so it
+can also find a floor the start is sunk into. A null floor with a null
+reason means the ray missed. Read the normal's vertical component and
+the height gap to judge the surface as standing ground.
+
+`overlap` records a floor penetrating the start or an obstruction hit by
+the vertical and radial samples inside the nominal standing capsule
+(0.7 units high, 0.175 radius). `overlap_at` is the point of the first
+obstruction. False means those samples found no obstruction. The samples
+include structure, instances and solid level objects. Loose gear and
+players are outside the collision query's object selection. A declined
+sample includes the reason in `why`. If no obstruction was observed and
+clearance could not be established, `overlap` is null.
+
 ## Related
 
 - [feature-engine.md](../../hooking/hooks/feature-engine.md): switches, hooks, native UI screens

@@ -61,6 +61,7 @@ pub mod quit;
 pub mod render_writes;
 pub mod shot;
 pub mod state;
+mod vehicle_seats;
 pub mod window;
 
 use std::collections::BTreeMap;
@@ -257,6 +258,7 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
     add(method::AUDIO_PLAY, Access::Act, Sim::audio_play);
     add(method::OBJECT_ANIMATE, Access::Act, Sim::object_animate);
     add(method::UNIT_ENTER, Access::Act, Sim::unit_enter);
+    add(method::VEHICLE_SEATS, Access::Read, Sim::vehicle_seats);
     add(method::VEHICLE_UNLOAD, Access::Act, Sim::vehicle_unload);
     add(method::RECORDING_PLAY, Access::Act, Sim::recording_play);
     add(method::OBJECTS, Access::Read, Sim::objects_method);
@@ -881,6 +883,21 @@ impl Sim {
             }),
         );
         Ok(Value::Null)
+    }
+
+    fn vehicle_seats(&mut self, v: Value, ctx: &mut GameCtx<'_>) -> R {
+        let p: vehicle_seats::Params = params(v)?;
+        let id = edits::object_id(&p.vehicle)?;
+        if id.kind != Kind::Vehicle {
+            return Err(invalid(format!("{}: expected vehicle.<8 hex digits>", p.vehicle)));
+        }
+        let roster = ctx.with_guest(|m| vehicle_seats::read(m, id.key))?;
+        let seats = vehicle_seats::named(roster.seats, |id| {
+            let tags = self.tags.as_mut()?;
+            let name = tags.string(id)?;
+            (tags.string_id(&name) == Some(id)).then_some(name)
+        });
+        Ok(json!({ "at": ctx.at, "vehicle": id.to_string(), "mobility": roster.mobility, "seats": seats }))
     }
 
     fn vehicle_unload(&mut self, v: Value, ctx: &mut GameCtx<'_>) -> R {
