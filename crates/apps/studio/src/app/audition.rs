@@ -332,6 +332,8 @@ pub struct Audition {
     /// The reads the window does not wait for (`audition_read`).
     reads: read::Reads,
     now: Option<(TagId, usize, usize)>,
+    /// Frames per original second when a tag plays at an edited speed.
+    clip_clock: Option<u32>,
     draft: Option<(String, String, Option<usize>, bool)>,
     /// The mouth curves redrawn and not yet saved (`app::sound_mouth`).
     pub(super) mouth: super::sound_mouth::Edits,
@@ -387,7 +389,7 @@ impl Audition {
         let (playing, position_ms, output) = match &self.output {
             Some(o) => (
                 o.playing(),
-                o.position() * 1000 / u64::from(o.rate().max(1)),
+                o.position() * 1000 / u64::from(self.clip_clock.filter(|_| tag.is_some()).unwrap_or_else(|| o.rate()).max(1)),
                 Some(o.name()),
             ),
             None => (false, 0, None),
@@ -519,23 +521,7 @@ impl App {
         permutation: usize,
         from_ms: u64,
     ) -> Result<Started, SoundError> {
-        let clip = self.sound_clip(id, range, permutation)?;
-        let out = self.audition.output()?;
-        let rate = out.rate();
-        let samples: Arc<[f32]> = clip.stereo(rate).into();
-        let from = (from_ms.saturating_mul(u64::from(rate)) / 1000) as usize;
-        out.play(samples, from);
-        let output = out.name();
-        self.audition.draft = None;
-        self.audition.now = Some((id, range, permutation));
-        Ok(Started {
-            frames: clip.frames(),
-            rate: clip.rate,
-            channels: clip.channels,
-            duration_ms: clip.duration_ms(),
-            from_ms,
-            output,
-        })
+        self.sound_play_region(id, range, permutation, from_ms, None)
     }
 
     /// Plays what `source` makes (the sound editor's mixer), replacing what

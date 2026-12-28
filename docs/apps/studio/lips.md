@@ -11,6 +11,9 @@ of them and the curve the game plays.
 The bar over the face holds **Speaker** and **Seen from**. **Show** picks
 what is drawn over the face. The timeline's **Take** switches the sound
 and mouth together, stopping the line and returning to the start.
+**Speed** changes the preview's playback rate and pitch, with the ruler
+and loop staying in the line's own time. **Clips** shows brows and blinks
+as keys and **Curves** also shows their values between keys.
 
 ```text
  Wave|Lips | Speaker | from the sound, or from, from the words | undo | Seen from | Show | light
@@ -205,7 +208,6 @@ Shapes are in [agent-api-methods-assets.md](agent-api/agent-api-methods-assets.m
 | Pictures in the grid of mouths | icons |
 | **Looks at** | the line's portrait has no staged target |
 | **Between keys** | shows how hand-drawn keys join, always in straight lines, a byte a tick |
-| A slower line | not there: it plays at the speed it has |
 | Another length | not there: a curve is as long as its line |
 | A line whose mouth is in a shared cache | changed for the level that is open, not for every level at once. Most lines of the campaign are |
 | The words the level shows | not changed by what is typed here. Its strings are |

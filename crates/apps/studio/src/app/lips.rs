@@ -27,7 +27,7 @@ use sound_edit::lipsync::{self, AutoOptions, Key};
 use sound_edit::words::{self, Amounts, Shape, Word};
 use tags::localization::{Language, Localization};
 
-use super::anim::GraphKey;
+use super::anim::{GraphKey, Transport};
 use super::art_reads::is_reading;
 use super::audition::{Clip, SoundError, SoundRead, wave_of};
 use super::lipsync::{AutoSource, TOLERANCE};
@@ -274,6 +274,8 @@ pub struct Bench {
     pub said_shown: bool,
     pub snap: bool,
     pub frames: bool,
+    pub speed: f32,
+    pub curves: bool,
     /// What the last act came to.
     pub said: Option<Result<String, String>>,
     held: Option<Held>,
@@ -317,6 +319,8 @@ impl Default for Bench {
             said_shown: true,
             snap: true,
             frames: false,
+            speed: 1.0,
+            curves: false,
             said: None,
             held: None,
             runs: 0,
@@ -769,8 +773,25 @@ impl App {
         let end = if self.lips.looping { part[1] } else { s.length };
         let from = if self.lips.head >= end - 0.5 / HZ { if self.lips.looping { part[0] } else { 0.0 } } else { self.lips.head };
         let region = self.lips.looping.then(|| (ms(part[0]), ms(part[1])));
-        self.sound_play_region(s.id, s.take.0, s.take.1, ms(from), region).map_err(refused)?;
+        self.sound_play_at_speed(s.id, s.take.0, s.take.1, ms(from), region, self.lips.speed).map_err(refused)?;
         self.lips.began = Some(from);
+        Ok(())
+    }
+
+    pub(crate) fn lips_speed(&mut self, speed: f32) -> Result<(), String> {
+        if !Transport::SPEEDS.contains(&speed) {
+            return Err(format!("Speed must be one of {:?}", Transport::SPEEDS));
+        }
+        if self.lips.speed != speed {
+            let playing = self.lips_playing();
+            if playing {
+                self.lips_tick();
+            }
+            self.lips.speed = speed;
+            if playing {
+                self.lips_play()?;
+            }
+        }
         Ok(())
     }
 

@@ -592,6 +592,26 @@ fn lip_sync_keys_the_brows_and_blinks_without_changing_the_mouth() -> Result<()>
             ensure!(s.sheet.face_keys(Brows) == brows && s.sheet.face_keys(Blinks) == blinks, "the facial keys did not reopen");
             Ok(())
         });
+        w.step("curves", |w| {
+            w.click("###lips-sides-1")?;
+            ensure!(w.app.lips.curves, "Curves did not open");
+            ensure!(w.h.scene.find("##lips-high-6").is_ok(), "the brow curve is missing");
+            w.click("###lips-sides-0")?;
+            ensure!(!w.app.lips.curves, "Clips did not return");
+            Ok(())
+        });
+        w.step("speed", |w| {
+            w.click("###lips-speed")?;
+            w.click("###lips-speed-1")?;
+            ensure!(w.app.lips.speed == 0.5, "the line did not take half speed");
+            w.click(&at(w, "##lips-ruler", 0.43, 0.5)?)?;
+            let start = w.app.lips.head;
+            w.click("##lips-play")?;
+            w.until("line advancing at half speed", |w| w.app.lips_playing() && w.app.lips.head > start)?;
+            w.click("##lips-play")?;
+            ensure!(!w.app.lips_playing() && w.app.lips.head > start, "the line did not pause at its source time");
+            Ok(())
+        });
         Ok(())
     })
 }
