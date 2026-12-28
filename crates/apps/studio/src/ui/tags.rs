@@ -28,9 +28,10 @@ use crate::play::issues::IssueIndex;
 use crate::play::pair::Request;
 #[cfg(feature = "native")]
 use super::issue_marks;
-use crate::theme;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form as kit_form;
+use crate::ui::kit::layout::column_wide;
+use crate::ui::kit::tokens::LINK;
 use crate::ui::kit::row::Row;
 
 #[path = "disc.rs"]
@@ -344,7 +345,7 @@ pub(crate) fn related_path(this: &str, other: &str) -> bool {
 /// The editable tags beside this one by path. The row opens the same
 /// document as the Library and offers its picture on hover.
 fn related_editable(ui: &Ui, app: &mut App, t: &TagEntry, find: &mut String) {
-    use crate::ui::kit::{field, menu, tips::Tip, tokens::size, touch::scroll};
+    use crate::ui::kit::{field, menu, tips::Tip, tokens::{size, space}};
     use dear_imgui_rs::ListClipper;
     const ROWS: usize = 6;
     let Some(_popup) = menu::popup(ui, RELATED) else { return };
@@ -354,32 +355,40 @@ fn related_editable(ui: &Ui, app: &mut App, t: &TagEntry, find: &mut String) {
     if ui.is_window_appearing() {
         find.clear();
     }
-    if list.len() > ROWS {
-        if ui.is_window_appearing() {
-            ui.set_keyboard_focus_here();
+    let open = column_wide(ui, PREVIEW_WIDTH, |column| {
+        column.gap(space::GROUP);
+        if list.len() > ROWS {
+            column.put(|width| {
+                if ui.is_window_appearing() {
+                    ui.set_keyboard_focus_here();
+                }
+                field::search(ui, "tag-related-find", Tip::new("Find a tag", "Searches related names and types"), "Find a tag", find, width);
+            });
+            let query = find.trim().to_lowercase();
+            list.retain(|o| o.name.to_lowercase().contains(&query) || o.group_label().to_lowercase().contains(&query));
         }
-        field::search(ui, "tag-related-find", Tip::new("Find a tag", "Searches related names and types"), "Find a tag", find, PREVIEW_WIDTH);
-        let query = find.trim().to_lowercase();
-        list.retain(|o| o.name.to_lowercase().contains(&query) || o.group_label().to_lowercase().contains(&query));
-    }
-    if list.is_empty() {
-        menu::group(ui, if find.is_empty() { "No related tag can be edited here" } else { "No matching tags" });
-        return;
-    }
-    let mut open = None;
-    let height = list.len().min(ROWS) as f32 * size::dialog_row();
-    scroll(ui, "##tag-related-rows", [PREVIEW_WIDTH, height], || {
-        for n in ListClipper::new(list.len()).items_height(size::dialog_row()).begin(ui).iter() {
-            let o = list[n];
-            let key = TagKey::new(o.group, &o.name);
-            let label = tag_api::display_name(app.shown_tags(), o.id);
-            if menu::MenuRow::new(&format!("tag-related-{}", o.id.0), &label).icon(class::icon(o.group))
-                .note(&o.group_label()).does("Opens this tag").show(ui)
-            {
-                open = Some(Address::tag(&key).to_string());
-            }
-            peek::offer(ui, &key, "Opens this tag");
+        if list.is_empty() {
+            column.put(|_| menu::group(ui, if find.is_empty() { "No related tag can be edited here" } else { "No matching tags" }));
+            return None;
         }
+        let mut open = None;
+        let height = list.len().min(ROWS) as f32 * size::dialog_row();
+        column.band(height, |area| area.scroll(ui, "##tag-related-rows", |rows| {
+            rows.put(|_| {
+                for n in ListClipper::new(list.len()).items_height(size::dialog_row()).begin(ui).iter() {
+                    let o = list[n];
+                    let key = TagKey::new(o.group, &o.name);
+                    let label = tag_api::display_name(app.shown_tags(), o.id);
+                    if menu::MenuRow::new(&format!("tag-related-{}", o.id.0), &label).icon(class::icon(o.group))
+                        .note(&o.group_label()).does("Opens this tag").show(ui)
+                    {
+                        open = Some(Address::tag(&key).to_string());
+                    }
+                    peek::offer(ui, &key, "Opens this tag");
+                }
+            });
+        }));
+        open
     });
     if let Some(address) = open {
         #[cfg(feature = "native")]
@@ -462,7 +471,6 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
         }
         st.focus = focus;
     }
-    st.drawn.first_row = Some(ui.cursor_screen_pos()[1]);
     fields::panel_with_marks(
         ui,
         doc,
@@ -476,6 +484,7 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
         #[cfg(not(feature = "native"))]
         &mut |_, _| {},
     );
+    st.drawn.first_row = st.panel.drawn_y.first().copied();
     #[cfg(feature = "native")]
     if let Some(action) = resolution {
         app.pairing.requests.push(Request::Apply(action));
@@ -487,7 +496,7 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
 /// under. A press returns there.
 fn crumbs(ui: &Ui, doc: &TagDoc, id: TagId, steps: &[tag_api::ElementStep], actions: &mut Vec<Action>) {
     let mut all = fields::row::breadcrumbs(doc, id, steps);
-    let words: Vec<(&str, [f32; 4])> = all.iter().map(|(words, _)| (words.as_str(), theme::TEXT)).collect();
+    let words: Vec<_> = all.iter().map(|(words, _)| (words.as_str(), LINK)).collect();
     let hit = kit_form::crumb_row(ui, "tag-element-path", &words, None, ui.content_region_avail()[0]);
     if let Some(hit) = hit
         && hit.step + 1 < all.len()
