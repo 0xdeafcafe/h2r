@@ -84,6 +84,7 @@ vfs.workspace = true
 # The `model` builder: the primitive YAML's mesh, the atlas and the tags a
 # look is built into; the content stage (`stage`) is its map build.
 content-kit = { path = "../content-kit" }
+asset-compile = { path = "../asset-compile" }
 # A `model` item that is a mesh file brought in (`structure_import::model`),
 # and a mesh of a sky's own.
 structure-import = { path = "../structure-import" }

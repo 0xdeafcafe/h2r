@@ -9,6 +9,7 @@
 //! raw data beside it. A Save puts the file in the package with the patch
 //! that makes the model of it (`edit_target`), and it is built in again when
 //! the map is opened ([`App::open_brought`]).
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -16,7 +17,8 @@ use ::content::patch::{self, Overlay};
 use ::structure_import::model::{self as file, Plan, Take};
 use ::workspace::base::{Base, Shared};
 use ::workspace::brought::{self as onto, Mesh};
-use map::TagId;
+use map::build::{Block, FixupKind, TagPayload, TagSet};
+use map::{FourCC, TagId};
 use serde_json::json;
 
 use super::edit_target::TagsOf;
@@ -75,6 +77,70 @@ pub(crate) struct Reading {
     pub bones: usize,
     /// The model, or why it can't be one.
     pub plan: Result<Arc<Plan>, String>,
+}
+
+pub(super) struct Installation {
+    pub map: BroughtMap,
+    pub set: TagSet,
+    pub raw: Vec<u32>,
+    pub vehicles: Vec<Option<::asset_compile::Report>>,
+}
+
+type ModelTag = (FourCC, String, TagId);
+
+/// What a compiled model references from the disc in this build. A loan
+/// first brought in by an undone model can still be needed by a later one.
+fn borrowed_tags(set: &TagSet, made: &[ModelTag], loans: &HashMap<TagId, &ModelTag>) -> Vec<ModelTag> {
+    fn references(block: &Block, found: &mut impl FnMut(TagId)) {
+        for fixup in &block.fixups {
+            match &fixup.kind {
+                FixupKind::TagRef(id) | FixupKind::TagId(id) | FixupKind::TagOffset { tag: id, .. } => found(*id),
+                FixupKind::Block { child, .. } | FixupKind::Data(child) | FixupKind::Pointer(child) => references(child, found),
+                _ => {}
+            }
+        }
+    }
+
+    if loans.is_empty() {
+        return Vec::new();
+    }
+    let mut pending: Vec<_> = made.iter().map(|(_, _, id)| *id).collect();
+    let mut seen = BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if let Some(TagPayload::Built(block)) = set.tag(id).map(|tag| &tag.payload) {
+            references(block, &mut |id| {
+                if loans.contains_key(&id) && seen.insert(id) {
+                    pending.push(id);
+                }
+            });
+        }
+    }
+    seen.into_iter().map(|id| (*loans[&id]).clone()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_vehicle_uses_the_disc_tags_its_graph_reaches() {
+        let mut set = TagSet::new(map::CacheType::Multiplayer, "fixture", "fixture");
+        let add = |set: &mut TagSet, group, name: &str, block| {
+            let group = FourCC(group);
+            let id = set.add_tag(group, name, TagPayload::Built(block)).unwrap();
+            (group, name.to_owned(), id)
+        };
+        let clip = add(&mut set, *b"jmad", "clip", Block::zeroed(0));
+        let unused = add(&mut set, *b"jmad", "another_graph", Block::zeroed(0));
+        let mut graph = Block::zeroed(8);
+        graph.tag_ref(0, clip.2);
+        let graph = add(&mut set, *b"jmad", "graph", graph);
+        let mut model = Block::zeroed(8);
+        model.tag_ref(0, graph.2);
+        let model = add(&mut set, *b"hlmt", "model", model);
+        let loans = [&clip, &graph, &unused].into_iter().map(|loan| (loan.2, loan)).collect();
+        assert_eq!(borrowed_tags(&set, &[model], &loans), [clip, graph]);
+    }
 }
 
 impl App {
@@ -145,15 +211,15 @@ impl App {
         reading.plan.as_ref().map_err(Clone::clone)?;
         let path = self.mesh_path(tag)?;
         let map = self.map_of(TagsOf::Open).ok_or("open a map first")?;
-        let (made, set_of, raw) = self.built_with(&map, &self.tags, &[(path.clone(), reading.glb.clone())])?;
-        let first = made.models.len() - 1;
-        let model = made.models[first].model().ok_or("it has no model")?;
+        let made = self.built_with(&map, &self.tags, &[(path.clone(), reading.glb.clone())]).map_err(|why| why.to_string())?;
+        let first = made.map.models.len() - 1;
+        let model = made.map.models[first].model().ok_or("it has no model")?;
         let (lo, hi) = reading.plan.as_ref().map_err(Clone::clone)?.model.bounds();
         let middle: [f32; 3] = std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0);
         let radius = (0..3).map(|k| ((hi[k] - lo[k]) / 2.0).powi(2)).sum::<f32>().sqrt();
         let label = format!("bring in {}", reading.from);
         self.tag_step(label, |app| {
-            app.tags.lay_brought(made, &set_of, &raw, first, false)?;
+            app.tags.lay_brought(made.map, &made.set, &made.raw, first, false)?;
             set(app, tag, "model", json!(format!("hlmt:{path}")))?;
             for (field, value) in [("bounding_radius", json!(radius)), ("bounding_offset", json!(middle))] {
                 if tag_api::resolve(&app.tags, tag, field).is_ok() {
@@ -168,7 +234,8 @@ impl App {
     }
 
     /// `map` built with the models `doc` has of files, and `more` after them.
-    fn built_with(&self, map: &str, doc: &TagDoc, more: &[(String, Arc<[u8]>)]) -> Result<(BroughtMap, map::build::TagSet, Vec<u32>), String> {
+    pub(super) fn built_with(&self, map: &str, doc: &TagDoc, more: &[(String, Arc<[u8]>)]) -> Result<Installation, ::asset_compile::Refusal> {
+        let bad_level = |why| ::asset_compile::Refusal::new("level", why, "Reopen the level and try again.");
         let have = doc.brought().map(|m| m.models.as_slice()).unwrap_or_default();
         let there = |m: &Brought| m.model().is_some_and(|id| doc.tag(id).is_some());
         // One that was undone leaves its path and keeps its place, so that
@@ -176,12 +243,22 @@ impl App {
         let paths = have.iter().enumerate().map(|(n, m)| if there(m) { m.path.clone() } else { format!("undone\\{n}") });
         let all: Vec<(String, Arc<[u8]>)> = paths.zip(have.iter().map(|m| m.glb.clone())).chain(more.iter().cloned()).collect();
         let meshes: Vec<Mesh<'_>> = all.iter().map(|(path, glb)| Mesh { path, glb }).collect();
-        let built = self.on_map(map, |base| onto::build(base, &meshes))?;
-        let models: Vec<Brought> = all.into_iter().zip(built.models).map(|((path, glb), tags)| Brought { path, glb, tags }).collect();
-        if have.iter().zip(&models).any(|(was, now)| was.model() != now.model()) {
-            return Err("the models brought in before would have other ids".into());
+        let disc = self.tags_root();
+        let built = self.on_map(map, |base| Ok(onto::build_reported(base, &meshes, Some(&disc)))).map_err(bad_level)??;
+        let loans = built.loaned.iter().map(|loan| (loan.2, loan)).collect();
+        let models: Vec<Brought> = all.into_iter().zip(built.models).map(|((path, glb), tags)| {
+            let loaned = borrowed_tags(&built.set, &tags, &loans);
+            Brought { path, glb, tags, loaned }
+        }).collect();
+        if have.iter().zip(&models).any(|(was, now)| was.root() != now.root() || was.model() != now.model()) {
+            return Err(bad_level("the models brought in before would have other ids".to_owned()));
         }
-        Ok((BroughtMap { models, overlay: Arc::new(built.overlay) }, built.set, built.raw))
+        Ok(Installation {
+            map: BroughtMap { models, overlay: Arc::new(built.overlay) },
+            set: built.set,
+            raw: built.raw,
+            vehicles: built.vehicles,
+        })
     }
 
     /// Put the models packages make of files for `map` in `doc`, which is
@@ -190,9 +267,9 @@ impl App {
         let mut failed = Vec::new();
         let mut found = Vec::new();
         for (pkg, tag, rel) in files {
-            let path = tag.split_once(':').map_or(tag.as_str(), |(_, path)| path);
+            let (group, path) = tag.split_once(':').unwrap_or(("hlmt", tag));
             // A map a package was built into has it already.
-            if doc.tags().iter().any(|t| t.group.0 == *b"hlmt" && t.name.eq_ignore_ascii_case(path)) {
+            if doc.tags().iter().any(|t| t.group.0.as_slice() == group.as_bytes() && t.name.eq_ignore_ascii_case(path)) {
                 continue;
             }
             match package_doc::loaded(&self.data_root(), pkg).map_err(|e| e.to_string()).and_then(|p| p.files.get(rel).cloned().ok_or_else(|| format!("{rel} is not in the package"))) {
@@ -205,8 +282,8 @@ impl App {
         }
         let mut lay = |more: &[(String, Arc<[u8]>)]| {
             let first = doc.brought().map_or(0, |m| m.models.len());
-            let (made, set, raw) = self.built_with(map, doc, more)?;
-            doc.lay_brought(made, &set, &raw, first, true)
+            let made = self.built_with(map, doc, more).map_err(|why| why.to_string())?;
+            doc.lay_brought(made.map, &made.set, &made.raw, first, true)
         };
         if lay(&found).is_ok() {
             return failed;

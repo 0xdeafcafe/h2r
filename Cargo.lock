@@ -13343,6 +13343,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 name = "structure-import"
 version = "0.1.0"
 dependencies = [
+ "asset-flow",
  "assets",
  "collision-build",
  "content",
@@ -13410,6 +13411,8 @@ dependencies = [
  "app",
  "app-icon",
  "ark-install",
+ "asset-compile",
+ "asset-flow",
  "assets",
  "audio",
  "base64 0.22.1",
@@ -16729,6 +16732,7 @@ version = "0.1.0"
 dependencies = [
  "anim-edit",
  "anyhow",
+ "asset-compile",
  "assets",
  "audio",
  "bitmap-edit",

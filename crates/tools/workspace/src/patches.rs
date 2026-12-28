@@ -23,7 +23,7 @@
 //! | `set` | an `edits` item of one entry, `maps` the maps that apply; a line may also be raw bytes at an offset (`+0x14`) or a data payload (`#data`, [`crate::edit`]) | each line's `from`, read from the variant the map holds (hex bytes, or the payload's SHA-256) |
 //! | `block` | an `edits` item of one entry: `add`, `remove` and `move` lines | none |
 //! | `raw` | the `bitmap`, `sound` or `model` item of the tag's group; a `bitmap`'s `like` is the image it replaces, its `inputs` the patch's; a `.mouth.yaml` source gives a sound mouths and leaves its audio | `was`: a `bitmap` item's own `was`, the hash of the bitmap it was painted over; on the other two the item's `replaces`, which their builders refuse by name |
-//! | `new` | a `tag` item; with `like`, the item's file is derived (`like: <tag>`), so the copy is a new tag over the tag it copies; a `.glb` source on an `hlmt` is a `model` item | none |
+//! | `new` | a `tag` item; with `like`, the item's file is derived (`like: <tag>`), so the copy is a new tag over the tag it copies; a `.glb` source on an `hlmt` or `vehi` is a `model` item | none |
 //! | `take` | a `tag` item whose file is `take: <map>` (derived): the project build adds the tag and what it reaches that the map lacks | a Halo 2 donor map holds the tag as main content, a converted donor level ([`World::donors`]) holds it cleanly; a map that holds it is skipped |
 //!
 //! A `raw` patch scoped to some maps replaces the tag in those maps only:
@@ -77,8 +77,8 @@ pub struct RawOp {
 }
 
 /// `new`: a tag no map has, built from a source or `like` another tag. A
-/// `.glb` source is a mesh file brought in as a model of its own, and the
-/// tag its `hlmt` (docs/apps/studio/structure-import.md, "A model of its own").
+/// `.glb` source is a mesh file brought in as a model of its own (`hlmt`),
+/// or a mesh with a document that compiles into a vehicle (`vehi`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewOp {
@@ -204,8 +204,8 @@ impl Patch {
         })
     }
 
-    /// "Bring in a model": the mesh file `source` of the package as the
-    /// model `tag` (`hlmt:<path>`).
+    /// Install the mesh file `source` as a model (`hlmt:<path>`) or compile
+    /// the vehicle document in it (`vehi:<path>`).
     pub fn bring(id: &str, tag: &str, source: &str, maps: Maps) -> Result<Self, String> {
         let made = Self {
             id: id.to_owned(),
@@ -326,8 +326,8 @@ impl Patch {
                 return Err(format!("patch {}: a copy is a tag of the group it copies", self.id));
             }
         }
-        if self.new.as_ref().is_some_and(NewOp::is_mesh) && group.0 != *b"hlmt" {
-            return Err(format!("patch {}: a mesh file is a model of its own, an hlmt: {} is not one", self.id, self.tag));
+        if self.new.as_ref().is_some_and(NewOp::is_mesh) && !matches!(&group.0, b"hlmt" | b"vehi") {
+            return Err(format!("patch {}: give the mesh a model (hlmt) or vehicle (vehi) tag. Its tag is {}", self.id, self.tag));
         }
         if let Some(take) = &self.take {
             if take.from.trim().is_empty() {
@@ -602,7 +602,7 @@ impl Made {
     /// shapes at the path, and the picture and shader of a material under it.
     fn of_mesh(key: &TagKey, path: &str) -> bool {
         match &key.group.0 {
-            b"mode" | b"coll" | b"phmo" => key.path == path,
+            b"mode" | b"coll" | b"phmo" | b"hlmt" => key.path == path,
             b"bitm" | b"shad" => key.path.strip_prefix(path).and_then(|r| r.strip_prefix('\\')).is_some_and(|name| !name.contains('\\')),
             _ => false,
         }
@@ -888,12 +888,13 @@ pub fn lower(
                     out.files
                         .insert(new.source.clone(), format!("like: '{like}'\n").into_bytes());
                 }
-                out.items.push(item(
-                    if new.is_mesh() { Kind::Model } else { Kind::Tag },
-                    new.source.clone(),
-                    Some(path_of(&p.tag)?),
-                    None,
-                ));
+                let kind = if new.is_mesh() { Kind::Model } else { Kind::Tag };
+                let tag = if new.is_mesh() && p.key()?.group.0 == *b"vehi" {
+                    format!("vehi:{}", path_of(&p.tag)?)
+                } else {
+                    path_of(&p.tag)?
+                };
+                out.items.push(item(kind, new.source.clone(), Some(tag), None));
             }
             OpKind::Take => {
                 let take = p.take.as_ref().expect("op is take");

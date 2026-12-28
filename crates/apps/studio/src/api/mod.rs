@@ -35,6 +35,7 @@ mod bsp_whole;
 mod interact;
 mod layout;
 mod assets;
+mod asset_compile;
 mod bitmaps;
 mod card;
 mod change_page;
@@ -510,6 +511,7 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"asset":"string","uses":"[{asset,role,via}]","used_by":"[{asset,role,via}]","editors":"[{id,label,why_not}]","problems":"[string]"}"#,
         r#"{"asset":"package:kit-test"}"#,
     ),
+    asset_compile::METHOD,
     def(
         m::ASSET_WHERE_USED,
         "Where used: the Browser lists what uses the asset, the `used_by` rows of asset.links, in place of its list (the window's Where used entry runs the same command), and the rows are answered. Double-click on a row, or shell.open, opens it. The view stays until the Browser's Clear or a root button",
@@ -2000,6 +2002,7 @@ impl Api {
                 }
             },
             "shell" => shell::call(app, method, &p),
+            "asset" if method == asset_compile::NAME => asset_compile::call(app, &p),
             "asset" | "assets" => assets::call(app, method, &p),
             "package" => packages::call(app, method, &p),
             "change" => changes::call(app, method, &p),

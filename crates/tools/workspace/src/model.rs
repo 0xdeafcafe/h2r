@@ -34,10 +34,13 @@ use content_kit::brought;
 use content_kit::kit::{self, Models, Shared};
 use content_kit::source::{self, Source};
 use content_kit::texture::{self, Rgba};
-use structure_import::model::{self as file, Plan, Skeleton};
+use structure_import::model::{self as file, Plan, Skeleton, Take};
 
 use map::FourCC;
+use map::build::TagSet;
+use tags::repo::TagKey;
 
+use crate::assets::Assets;
 use crate::build::{Cx, Failure};
 use crate::builders::Job;
 
@@ -71,8 +74,62 @@ fn is_brought(source: &[u8]) -> bool {
 
 /// The path a model item's `tag` names.
 fn path_of(job: &Job<'_>) -> Result<String, String> {
-    let tag = job.item.tag.as_deref().filter(|t| !t.is_empty());
+    let tag = job.item.tag.as_deref().map(|t| t.strip_prefix("vehi:").unwrap_or(t)).filter(|t| !t.is_empty());
     Ok(tag.ok_or("a model item needs `tag`, the path of the model it adds")?.replace('/', "\\"))
+}
+
+fn names_vehicle(job: &Job<'_>) -> bool {
+    job.item.tag.as_deref().is_some_and(|tag| tag.starts_with("vehi:"))
+}
+
+const VEHICLE_GLB: &str = "model.file: use the GLB with the vehicle document in it. Compile the asset in Studio and use the mesh it makes";
+const VEHICLE_BONES: &str = "model.bones: the vehicle already has its own parts. Clear the borrowed bones and compile it again";
+
+fn check_vehicle_source(job: &Job<'_>, take: &Take, path: &str) -> Result<(), String> {
+    let Some(asset) = &take.vehicle else {
+        return if names_vehicle(job) {
+            Err(format!("This GLB has no vehicle document. {VEHICLE_GLB}"))
+        } else {
+            Ok(())
+        };
+    };
+    asset.check().map_err(|e| format!("asset: {e}. Open the asset and correct the named field"))?;
+    if take.bones.is_some() {
+        return Err(VEHICLE_BONES.into());
+    }
+    if !path.eq_ignore_ascii_case(&asset.tag_path()) {
+        return Err(format!("model.path: this vehicle belongs at {}. Use that path in the patch", asset.tag_path()));
+    }
+    Ok(())
+}
+
+/// Find the disc map to take the vehicle from when none of its requested
+/// donor addresses is already present in the level.
+pub(crate) fn disc_donor(
+    set: &TagSet,
+    paths: Vec<String>,
+    assets: &mut dyn Assets,
+) -> Result<Option<(TagKey, String)>, asset_compile::Refusal> {
+    let group = FourCC(*b"vehi");
+    if paths.is_empty() || set.slots.iter().any(|slot| {
+        slot.tag.as_ref().is_some_and(|tag| tag.group == group)
+            && slot.name.as_ref().is_some_and(|name| paths.iter().any(|path| path.eq_ignore_ascii_case(name)))
+    }) {
+        return Ok(None);
+    }
+    let keys: Vec<_> = paths.into_iter().map(|path| TagKey::new(group, path)).collect();
+    assets.donor_map(&keys).map_err(donor_refusal)
+}
+
+pub(crate) fn donor_refusal(why: String) -> asset_compile::Refusal {
+    asset_compile::Refusal::new("start", why, "Read the local disc tags again or choose a donor in this level")
+}
+
+pub(crate) fn donor_loan(key: &TagKey, map: &str) -> asset_compile::Borrowed {
+    asset_compile::Borrowed {
+        slot: "disc donor and its dependencies".to_owned(),
+        from: format!("{} in {map}", crate::edits::key_text(key)),
+    }
 }
 
 /// The last of a tag path: what a model is called.
@@ -82,28 +139,59 @@ pub(crate) fn leaf(path: &str) -> &str {
 
 /// The mesh file `source` planned as the model at `path`, on the bones
 /// `skeleton` finds when it is taken with a game model's.
-pub(crate) fn planned(source: &[u8], path: &str, skeleton: impl FnOnce(&str) -> Result<Skeleton, String>) -> Result<(Plan, Option<Skeleton>), String> {
+pub(crate) fn planned(source: &[u8], path: &str, skeleton: impl FnOnce(&str) -> Result<Skeleton, String>) -> Result<(Plan, Option<Skeleton>, Take), String> {
     let source = file::read(source).map_err(|e| e.to_string())?;
+    if source.take.vehicle.is_some() && source.take.bones.is_some() {
+        return Err(VEHICLE_BONES.into());
+    }
     let skeleton = source.take.bones.as_deref().map(skeleton).transpose()?;
     let plan = file::plan(&source, leaf(path), skeleton.as_ref()).map_err(|e| e.to_string())?;
-    Ok((plan, skeleton))
+    Ok((plan, skeleton, source.take))
 }
 
 /// A mesh file as the tags of a model.
 fn apply_brought(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     let path = path_of(job)?;
-    let (plan, skeleton) = planned(job.source, &path, |tag| {
+    let (plan, skeleton, take) = planned(job.source, &path, |tag| {
         let (group, at) = crate::edit::parse_group_ref(tag)?;
         let id = cx.find(&Cx::key(group, &at)).ok_or_else(|| format!("its bones are those of {tag}, which this map does not have"))?;
         Skeleton::of(leaf(&at), &cx.read_block(id)?).map_err(|e| e.to_string())
     })?;
+    check_vehicle_source(job, &take, &path)?;
     for (group, at) in brought::paths(&plan.model, &path) {
         cx.check_free(&Cx::key(group, &at))?;
     }
+    let asset = take.vehicle.as_ref();
+    if asset.is_some() {
+        cx.check_free(&Cx::key(FourCC(*b"vehi"), &path))?;
+    }
     let shading = cx.shading()?;
+    let source = if let (Some(asset), Some(assets)) = (asset, cx.assets.as_deref_mut()) {
+        let paths = asset_compile::Donor::candidates(asset).map_err(|e| e.to_string())?;
+        disc_donor(cx.set, paths, assets).map_err(|e| e.to_string())?
+    } else {
+        None
+    };
+    if let Some((key, map)) = &source {
+        cx.take(key, map, None).map_err(|why| donor_refusal(why).to_string())?;
+    }
+    let donor = asset.map(|asset| {
+        asset_compile::Donor::read(asset, cx.set, |id| cx.read_owned_block(id))
+    }).transpose().map_err(|e| e.to_string())?;
     kit::make_index_room(cx.set);
-    let animation = skeleton.and_then(|s| s.animation);
-    let (added, _) = brought::install(cx.set, shading, &path, &plan.model, animation).map_err(|e| format!("{path}: {e:#}"))?;
+    let added = if let Some((asset, donor)) = asset.zip(donor.as_ref()) {
+        let (added, mut report) = asset_compile::install(cx.set, shading, &path, &plan.model, asset, donor).map_err(|e| e.to_string())?;
+        if let Some((key, map)) = &source {
+            report.borrowed.push(donor_loan(key, map));
+        }
+        for loan in report.borrowed {
+            cx.note(format!("{path} borrows {} from {}", loan.slot, loan.from));
+        }
+        added
+    } else {
+        let animation = skeleton.and_then(|s| s.animation);
+        brought::install(cx.set, shading, &path, &plan.model, animation).map_err(|e| format!("{path}: {e:#}"))?.0
+    };
     for (group, at, id) in added.tags {
         cx.note_added(&Cx::key(group, &at), id);
     }
@@ -145,9 +233,14 @@ pub fn check(job: &Job<'_>) -> Result<(), Failure> {
     if is_brought(job.source) {
         // Whose bones it has is a map's to say: its own stand in for them.
         let mut source = file::read(job.source).map_err(|e| e.to_string())?;
+        let path = path_of(job)?;
+        check_vehicle_source(job, &source.take, &path)?;
         source.take.bones = None;
-        file::plan(&source, leaf(&path_of(job)?), None).map_err(|e| e.to_string())?;
+        file::plan(&source, leaf(&path), None).map_err(|e| e.to_string())?;
         return Ok(());
+    }
+    if names_vehicle(job) {
+        return Err(VEHICLE_GLB.into());
     }
     let p = parts(job)?;
     content_kit::mesh::build(&p.source).map_err(|e| format!("{}: {e:#}", p.source.name))?;
@@ -165,6 +258,9 @@ pub fn check(job: &Job<'_>) -> Result<(), Failure> {
 pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     if is_brought(job.source) {
         return apply_brought(cx, job);
+    }
+    if names_vehicle(job) {
+        return Err(VEHICLE_GLB.into());
     }
     let Parts {
         path,

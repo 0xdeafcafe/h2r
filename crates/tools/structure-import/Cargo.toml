@@ -17,6 +17,7 @@ collision-build = { path = "../collision-build" }
 skybox = { path = "../skybox" }
 # The structure's faces and materials (`stage::brushed`).
 content-kit = { path = "../content-kit" }
+asset-flow = { path = "../asset-flow" }
 # A concave face of an OBJ, triangulated (`mesh_edit::triangulate`).
 mesh-edit = { path = "../mesh-edit" }
 # A material that names a shader of the base (`TagKey`).

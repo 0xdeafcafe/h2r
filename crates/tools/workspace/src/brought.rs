@@ -4,15 +4,18 @@
 //! builder's work ([`crate::model`]) on one map with nothing else: the same
 //! tags, under ids that go by the order the models are given in.
 use std::io::{self, Read, Seek, SeekFrom};
+use std::path::Path;
 
+use asset_compile::Refusal;
 use content::patch::Overlay;
-use map::build::TagSet;
+use map::build::{TagPayload, TagSet};
 use map::{FourCC, Map, TagId};
 use structure_import::model::{Plan, Skeleton};
 
+use crate::assets::{Assets, Takes};
 use crate::base::Base;
 use crate::build::{Shading, Unpin};
-use crate::model::{leaf, planned};
+use crate::model::{disc_donor, donor_loan, donor_refusal, leaf, planned};
 use crate::onto::over;
 use crate::unpin::MapUnpin;
 
@@ -33,6 +36,11 @@ pub struct Built {
     pub overlay: Overlay,
     /// The tags of each model: group, path and id.
     pub models: Vec<Vec<(FourCC, String, TagId)>>,
+    /// Vehicle compilation reports in the same order as the models.
+    pub vehicles: Vec<Option<asset_compile::Report>>,
+    /// Tags added from disc for the vehicle reports, referenced by the
+    /// models and kept by the preview overlay.
+    pub loaned: Vec<(FourCC, String, TagId)>,
 }
 
 /// The skeleton of the model `tag` (`hlmt:<path>`) of a map, found with
@@ -50,7 +58,7 @@ fn skeleton(
 /// What `mesh` is as a model of the map `base`: its size, and what is
 /// changed to make it one.
 pub fn plan(base: Base<'_>, mesh: Mesh<'_>) -> Result<Plan, String> {
-    let (plan, _) = planned(mesh.glb, mesh.path, |tag| {
+    let (plan, _, _) = planned(mesh.glb, mesh.path, |tag| {
         let mut map = Map::from_reader(base.reader()).map_err(|e| format!("not a map: {e}"))?;
         let unpin = MapUnpin::new(&mut map)?;
         let find = |group: FourCC, path: &str| map.tags().iter().find(|t| t.group == group && t.name.as_deref() == Some(path)).map(|t| t.id);
@@ -91,10 +99,18 @@ impl Seek for Unread {
 /// `base` with `meshes` built into it, in order. Its checksum is not the
 /// file's.
 pub fn build(base: Base<'_>, meshes: &[Mesh<'_>]) -> Result<Built, String> {
-    let mut map = base.map().map_err(|e| format!("not a map: {e}"))?;
-    let shading = Shading::read(&mut map).map_err(|e| format!("what the map lends a model: {e:#}"))?;
+    build_reported(base, meshes, None).map_err(|e| e.to_string())
+}
+
+/// Build the preview and return the compiler's field, reason and fix.
+/// The native tag tree supplies disc donors when the level has none.
+pub fn build_reported(base: Base<'_>, meshes: &[Mesh<'_>], disc: Option<&Path>) -> Result<Built, Refusal> {
+    let level = |why: String| Refusal::new("level", why, "Open a Halo 2 level with its model materials");
+    let model = |why: String| Refusal::new("model.file", why, "Check the mesh and how it is brought into Studio");
+    let mut map = base.map().map_err(|e| level(format!("the level does not read: {e}")))?;
+    let shading = Shading::read(&mut map).map_err(|e| level(format!("the level's model materials do not read: {e:#}")))?;
     let unpin = MapUnpin::new(&mut map);
-    let mut set = TagSet::from_map_streamed(&mut map).map_err(|e| format!("decomposing the map: {e}"))?;
+    let mut set = TagSet::from_map_streamed(&mut map).map_err(|e| level(format!("decomposing the map: {e}")))?;
     // It is looked at and never loaded by the game: the package's build is
     // what the limits are for.
     set.check_tag_memory = false;
@@ -103,20 +119,55 @@ pub fn build(base: Base<'_>, meshes: &[Mesh<'_>]) -> Result<Built, String> {
         p.clear_index_tail();
     }
     content_kit::kit::make_index_room(&mut set);
+    let mut disc = disc.map(|root| Takes(root.to_owned()));
+    let mut taken = crate::take::Brought::new();
+    let mut loaned = Vec::new();
     let mut models = Vec::new();
+    let mut vehicles = Vec::new();
     for mesh in meshes {
-        let (plan, skeleton) = planned(mesh.glb, mesh.path, |tag| {
+        let (plan, skeleton, take) = planned(mesh.glb, mesh.path, |tag| {
             skeleton(tag, |group, path| set.find(group, path), |id| match set.tag(id).map(|t| &t.payload) {
-                Some(map::build::TagPayload::Built(root)) => Ok(root.clone()),
+                Some(TagPayload::Built(root)) => Ok(root.clone()),
                 _ => unpin.as_ref().map_err(Clone::clone)?.tree(id),
             })
-        })?;
-        let animation = skeleton.and_then(|s| s.animation);
-        let (added, _) = content_kit::brought::install(&mut set, &shading, mesh.path, &plan.model, animation).map_err(|e| format!("{}: {e:#}", mesh.path))?;
+        }).map_err(model)?;
+        let (added, vehicle) = if let Some(asset) = take.vehicle.as_ref() {
+            let mut loan = None;
+            if let Some(disc) = &mut disc
+                && let Some((key, map)) = disc_donor(&set, asset_compile::Donor::candidates(asset)?, disc)?
+            {
+                let first = set.slots.len();
+                let level = set.name.clone();
+                disc.take(&mut set, &key, &map, None, &level, &mut taken).map_err(|e| {
+                    use crate::take::Why;
+                    donor_refusal(match e {
+                        Why::Broke(why) | Why::Refused(why) => why,
+                    })
+                })?;
+                loaned.extend(set.slots[first..].iter().filter_map(|s| {
+                    let tag = s.tag.as_ref()?;
+                    Some((tag.group, s.name.clone()?, tag.id))
+                }));
+                loan = Some(donor_loan(&key, &map));
+            }
+            let donor = asset_compile::Donor::read(asset, &set, |id| match set.tag(id).map(|t| &t.payload) {
+                Some(TagPayload::Built(root)) => Ok(root.clone()),
+                _ => unpin.as_ref().map_err(Clone::clone)?.owned_tree(id),
+            })?;
+            let (added, mut report) = asset_compile::install(&mut set, &shading, mesh.path, &plan.model, asset, &donor)?;
+            report.borrowed.extend(loan);
+            (added, Some(report))
+        } else {
+            let animation = skeleton.and_then(|s| s.animation);
+            let (added, _) = content_kit::brought::install(&mut set, &shading, mesh.path, &plan.model, animation)
+                .map_err(|e| model(format!("{}: {e:#}", mesh.path)))?;
+            (added, None)
+        };
         models.push(added.tags);
+        vehicles.push(vehicle);
     }
-    let (built, layout) = set.build_streamed(&mut Unread { at: 0, len: base.len() }).map_err(|e| format!("building the map: {e}"))?;
-    Ok(Built { overlay: over(base.len(), built), raw: layout.raw.clone(), set, models })
+    let (built, layout) = set.build_streamed(&mut Unread { at: 0, len: base.len() }).map_err(|e| level(format!("building the map: {e}")))?;
+    Ok(Built { overlay: over(base.len(), built), raw: layout.raw.clone(), set, models, vehicles, loaned })
 }
 
 #[cfg(test)]

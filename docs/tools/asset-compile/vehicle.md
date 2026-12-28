@@ -1,0 +1,60 @@
+# Vehicle compiler
+
+Status: Partly built. Alternate damage meshes and driving proof remain open.
+Code: `crates/tools/asset-compile/src/lib.rs` (`install`). Tests: `crates/tools/asset-compile/src/tests.rs` and `crates/tools/asset-compile/src/rig.rs`.
+Switch: none.
+
+| Input | Result |
+|---|---|
+| Vehicle document and built GLB | Render model `mode`, shot collision `coll`, solid hull `phmo` and model links `hlmt` |
+| Drive, wheel, lift, balance and seat marks | Vehicle controller `vehi`, rig pivots, seat and entry markers, contact and lift phantoms |
+| Vehicle of the same drive type | Controller defaults and references to its animation graph, cameras, effects, sounds and weapons |
+
+## How it works
+
+| Step | Code | Rule |
+|---|---|---|
+| Find donor | `donor::Donor::read`, `workspace::model::disc_donor` | Read a vehicle already in the level or take its closure from the local disc. The package keeps the vehicle address. |
+| Fit model | `rig::prepare`, `content_kit::brought::install_rigged` | Keep the donor rig's node slots. Fit authored pivots to the new mesh. Wheels are absent from the solid hull and keep shot collision. |
+| Fit drive | `drive::write` | The wheel phantom's sphere order matches the friction rows. A hover vehicle casts through a box that encloses every lift ray. A whole-body flier keeps its donor's thrust. |
+| Fit seats | `seats::write` | Each authored seat has its own marker and entry, and uses the label and camera of a compatible donor seat. The label must resolve to a mode with an animation in a playable rider graph. |
+| Fit damage | `damage::write` | The new model owns its regions. References to the donor's effects and child objects are preserved. Parts marked lost get a hidden render permutation. |
+| Check | `drive::check`, `seats::check` | Read the written blocks to check their links, markers, entries and flat-ground wheel support before keeping any tag. |
+
+The ground plane is `z = 0` in the document's world units. The compiler
+fits a positive load at every wheel, with a total of one and zero pitch and
+roll moment about the centre of mass. It checks that the phantom's
+compression fits the authored travel, that the hull clears the ground and
+that every written axle marker puts its tyre within 2 cm of the plane.
+
+## Interfaces
+
+| Entry | Input and output |
+|---|---|
+| `asset.compile` | `{"asset":"fixture_vehicle"}` reads `assets/fixture_vehicle/asset.yaml` and its named GLB in the active package. It adds the resulting tags to the open level in one undo step. |
+| `borrowed` | The source address for each borrowed slot. Tuning stored inline in the Halo 2 format comes from the donor's fields. Graphs, tracks, sound and effect tags stay references. |
+| `refused` | The field or mark, the reason and the edit that can mend it. A refusal adds no vehicle tags. |
+| Save | The bring patch points at one GLB containing the asset document. The package builder runs the same compiler when it installs the patch. |
+
+## Rules and limits
+
+| Field | Rule |
+|---|---|
+| Seat moves | The donor supplies the seat flag defaults and label. Additional passengers can share a label when each has a different place and way in. |
+| Wheel travel | The ground proof uses the loaded wheel and the static spring geometry. The borrowed animation graph owns its visual suspension curves. |
+| Damage | A lost part changes render and shot selection. The solid hull is compound and retains the original geometry. A separate mesh for a damage state or the solid hull needs its own build step. |
+| Effects and sounds | Tag addresses can fill supported attachment and vehicle reference slots. A new event or raw source needs a tag binding first. |
+
+## Evidence
+
+| Label | Evidence |
+|---|---|
+| Code | Vehicle contact data and limits are described in [Object update bodies and units](../../engine/sim-objects/object-update-bodies-units.md#the-vehicle-body-a-definition-needs). |
+| Test | Invented wheel, track, hover and flight inputs cover read-back, failure rollback, seat duplication and contact checks. |
+| V | `reads_retail_drive_sources_when_the_disc_is_present` reads donor records and rider animation modes from the local disc when available. |
+
+## Not verified
+
+Boarding and exiting, ride height after settling, slopes, steering and track
+behaviour, powered lift, in-game cameras, firing, and damage transitions
+require a running game. Studio preview and package reload need an editor run.

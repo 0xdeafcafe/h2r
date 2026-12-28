@@ -34,7 +34,7 @@ native = [
     "dear-imgui-rs/test-engine", "dear-imgui-rs/system-clipboard",
     "dep:mem-watch", "dep:pollster", "dep:png", "dep:portable-pty",
     "dep:vt100", "dep:tempfile", "dep:app", "dep:app-icon", "host-shell/dialogs", "dep:content", "dep:content-hash", "dep:level-packs", "dep:level-light", "dep:workspace",
-    "dep:pathfind", "dep:starter-map", "dep:structure-import", "dep:serde_yaml_ng", "dep:bitmap-edit", "dep:font",
+    "dep:pathfind", "dep:starter-map", "dep:structure-import", "dep:asset-flow", "dep:asset-compile", "dep:serde_yaml_ng", "dep:bitmap-edit", "dep:font",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:rules", "dep:hopper-edit",
     "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:campaign-evolved-view", "dep:campaign-evolved-map", "dep:campaign-evolved-tags", "dep:assets", "dep:audio", "audio/device", "audio/snapshot", "audio/zstd",
     "dep:wma", "dep:jma", "dep:sound-clips", "dep:sim-sound", "dep:anim-edit", "dep:sound-edit", "dep:effect-edit", "dep:shader-edit", "dep:xiso", "dep:hs", "dep:xbe",
@@ -160,6 +160,8 @@ pathfind = { path = "../../formats/pathfind", optional = true }
 starter-map = { path = "../../tools/starter-map", optional = true }
 # Mesh files in and out of a map's structure (src/api/structure.rs).
 structure-import = { path = "../../tools/structure-import", optional = true }
+asset-flow = { path = "../../tools/asset-flow", optional = true }
+asset-compile = { path = "../../tools/asset-compile", optional = true }
 serde_yaml_ng = { workspace = true, optional = true }
 # The Modeling tool's targets, undo and in-place writes (docs/tools/mesh-edit/modeling.md).
 geometry-edit = { path = "../../tools/geometry-edit" }
