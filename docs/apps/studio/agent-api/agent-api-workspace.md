@@ -786,6 +786,16 @@ warnings. **Notes** shows informational rows in the pane. Hover over
 the skipped count to read why those checks could not run. The API always
 returns all severities. With the source `xbox` the rows are those of the
 check for the original console, while it is on ([xbox-export.md](../xbox-export.md)).
+With the source `game` they are what the running game says is wrong with the
+open level ([game-text.md](../game-text.md)). With no game running it, or one
+that is paused, the source is under `skipped` with why.
+
+A row of `game` has more: `kind` (`script`, `people`, `model`, `picture`,
+`effect`, `structure`, `room`, `program`), `times`, how often the line was
+read, and `said`, the game's own words. `first_seen` is the seconds into the
+level it was first read at, `position` is where its subject is when one
+placement has it, and `script` is `{name, line}` for a script that stopped.
+Each is absent when it is not known.
 
 Pass `select` with the full code or a code prefix to select the first matching
 finding in the pane. The response includes that row as `selected`. This leaves

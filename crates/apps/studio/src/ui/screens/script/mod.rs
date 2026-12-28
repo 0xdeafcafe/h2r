@@ -124,7 +124,30 @@ fn found(app: &App, l: &Loaded, e: &Entry, d: &Draft, read: &Analysis) -> Vec<Wr
         }));
         out.sort_by_key(|w| w.from);
     }
+    #[cfg(feature = "native")]
+    out.extend(stopped(app, l, e, d));
     out
+}
+
+/// Where the running game stopped this script, in the text as it is typed.
+/// A line that was typed over since has none: the game has the old one.
+#[cfg(feature = "native")]
+fn stopped(app: &App, l: &Loaded, e: &Entry, d: &Draft) -> Vec<Wrong> {
+    let key = DraftKey::of(&l.map, e);
+    if key.global {
+        return Vec::new();
+    }
+    let runs = app.scripts.swap.text_of(&key).unwrap_or(&e.source.source);
+    app.game_stops_in(&e.source.name).into_iter().filter_map(|(at, why)| {
+        let (range, _) = script_steps::token_place(runs, at.token)?;
+        let from = script_steps::moved(runs, &d.text, range.start)?;
+        let to = from + range.len();
+        (d.text.get(from..to)? == &runs[range]).then(|| {
+            let at = rules_edit::position_at(&d.text, from);
+            let (line, column) = (at.line as usize, at.character as usize);
+            Wrong { severity: "error", words: format!("The game stopped here: {why}"), line, column, from, to }
+        })
+    }).collect()
 }
 
 /// What the last compile did, when it was asked of `d` as it is now.

@@ -9,21 +9,30 @@ use std::path::PathBuf;
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::marker_view::game_markers::Style;
 
+use super::game_says::Show;
+
 /// The names of the kinds that are on ([`LayerId::id`]), in Show's order.
 type Shown = Vec<String>;
 
 /// The name kept with them while the areas draw simple (`Layers::area_style`).
 const SIMPLE_AREAS: &str = "simple_areas";
 
+/// Kept with them too: which of the running game's lines are over the level,
+/// when that is not the errors.
+fn said_of(kept: &Shown) -> Show {
+    Show::ALL.into_iter().find(|show| kept.iter().any(|name| name == show.id())).unwrap_or_default()
+}
+
 pub(crate) struct WorldShow {
     file: Option<PathBuf>,
     kept: Shown,
+    said: Show,
 }
 
 impl Default for WorldShow {
     /// The tests share no file: each that needs one sets a data root.
     fn default() -> Self {
-        if cfg!(test) { Self { file: None, kept: Shown::new() } } else { Self::at(content::store::default_data_root()) }
+        if cfg!(test) { Self { file: None, kept: Shown::new(), said: Show::default() } } else { Self::at(content::store::default_data_root()) }
     }
 }
 
@@ -33,7 +42,8 @@ impl WorldShow {
     pub(super) fn at(root: PathBuf) -> Self {
         let file = root.join("studio").join("world-show.json");
         let kept = fs::read(&file).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();
-        Self { file: Some(file), kept }
+        let said = said_of(&kept);
+        Self { file: Some(file), kept, said }
     }
 
     /// The rows Show has.
@@ -53,6 +63,16 @@ impl WorldShow {
         layers.area_style = if simple { Style::Simple } else { Style::InGame };
     }
 
+    /// Which of the running game's lines are over the level.
+    pub(super) fn said(&self) -> Show {
+        self.said
+    }
+
+    pub(super) fn keep_said(&mut self, said: Show, layers: &Layers) -> io::Result<()> {
+        self.said = said;
+        self.keep(layers)
+    }
+
     /// Keep what `layers` shows, when it differs from what is kept. A solo
     /// is a look at one kind, not the choice.
     pub(super) fn keep(&mut self, layers: &Layers) -> io::Result<()> {
@@ -62,6 +82,9 @@ impl WorldShow {
         let mut shown: Shown = Self::rows().filter(|&id| layers.marked(id)).map(|id| id.id().to_owned()).collect();
         if layers.area_style == Style::Simple {
             shown.push(SIMPLE_AREAS.to_owned());
+        }
+        if self.said != Show::default() {
+            shown.push(self.said.id().to_owned());
         }
         if shown == self.kept {
             return Ok(());
@@ -129,6 +152,22 @@ mod tests {
             again.set_data_root(t.0.clone());
             assert_eq!(again.layers.area_style, style);
             assert!(on(&again).is_empty(), "it marks no kind");
+        }
+    }
+
+    /// Which lines of the running game's are over the level is remembered,
+    /// and marks nothing.
+    #[test]
+    fn what_the_game_may_say_survives_a_restart() {
+        let t = Temp::new("world-show-said");
+        for show in [Show::Off, Show::Everything, Show::Errors] {
+            let mut app = App::new();
+            app.set_data_root(t.0.clone());
+            app.set_game_text(show);
+            let mut again = App::new();
+            again.set_data_root(t.0.clone());
+            assert_eq!(again.game_text(), show);
+            assert!(on(&again).is_empty());
         }
     }
 

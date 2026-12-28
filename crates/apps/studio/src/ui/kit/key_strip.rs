@@ -13,7 +13,8 @@ const UP: f32 = 10.0;
 const PAD: f32 = 12.0;
 const BETWEEN: f32 = 14.0;
 const WORD: f32 = 6.0;
-const CAP: f32 = 20.0;
+/// How tall a [`cap`] is.
+pub(crate) const CAP: f32 = 20.0;
 const CAP_PAD: f32 = 5.0;
 
 /// One key of the strip.

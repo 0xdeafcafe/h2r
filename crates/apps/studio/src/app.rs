@@ -248,6 +248,7 @@ pub mod script_edit;
 pub mod script_debug;
 pub(crate) mod script_live;
 pub(crate) mod script_sample;
+pub(crate) mod game_says;
 pub mod script_swap;
 pub mod scripts;
 pub(crate) mod script_map_names;
@@ -1528,6 +1529,8 @@ pub struct App {
     world_show: world_show::WorldShow,
     /// The Problems list as last read (`app::problems`).
     pub problems: problems::Problems,
+    /// What the running game says is wrong with the level (`app::game_says`).
+    pub(crate) game_says: Box<game_says::GameSays>,
     pub jobs: jobs::Jobs,
     /// The disc folder's sources for Home (`content_sources`).
     content: content_sources::ContentSources,
@@ -1906,6 +1909,7 @@ impl App {
             hud: Default::default(),
             sandbox_design: Default::default(),
             scripts: ScriptsTool::default(),
+            game_says: Default::default(),
             cinematic_drafts: cinematic_drafts::Drafts::default(),
             font_edit: font_edit::FontEdit::default(),
             controls: controls::Desk::default(),

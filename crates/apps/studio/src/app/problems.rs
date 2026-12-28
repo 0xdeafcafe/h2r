@@ -2,7 +2,8 @@
 //! every check and build error, read by the Problems panel
 //! (`ui/problems.rs`) and `problems.list` (`api/problems.rs`).
 //!
-//! A problem has a **source**: `check` (`check.run`'s models and sounds, the
+//! A problem has a **source**: `game` (what the running game says is wrong
+//! with the open level, `app::game_says`), `check` (`check.run`'s models and sounds, the
 //! open script, the netgame flags the game leaves out, `app::flag_rules`,
 //! collision too deep for the game to walk, `app::level_tree`, player starts
 //! in walls, baked light out of date and ways down with no way up,
@@ -36,7 +37,8 @@ use super::{App, Doc, ToolKind, rules_edit, tag_api};
 use crate::api::checks::{CHECKS, ContentCheck, Finding, Severity};
 
 /// Every source, in the order the panel lists them.
-pub const SOURCES: [&str; 7] = ["check", "ui", "hud", "package", "build", "ground", super::xbox::AREA];
+pub const SOURCES: [&str; 8] =
+    [super::game_says::AREA, "check", "ui", "hud", "package", "build", "ground", super::xbox::AREA];
 const WEAPON_PICTURE_AREA: &str = "hud.weapon-picture";
 
 /// The source a check's findings belong to: the content checks' areas
@@ -48,6 +50,7 @@ pub fn source_of(area: &str) -> &'static str {
         "package" => "package",
         "build" => "build",
         "ground" => "ground",
+        super::game_says::AREA => super::game_says::AREA,
         super::xbox::AREA => super::xbox::AREA,
         _ => "check",
     }
@@ -61,6 +64,7 @@ pub fn source_label(source: &str) -> &'static str {
         "hud" => "HUD",
         "package" => "Packages",
         "ground" => "AI ground",
+        super::game_says::AREA => "Running game",
         super::xbox::AREA => super::xbox::NAME,
         _ => "Build",
     }
@@ -117,6 +121,40 @@ impl Problem {
     }
 }
 
+/// How often and since when the running game has said a row of source
+/// `game`, and where in the level that is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seen {
+    pub times: u32,
+    /// Seconds into the level when it was first read, when the game says how
+    /// long the level has run.
+    pub first: Option<f32>,
+    pub kind: &'static str,
+    /// Where the one thing it is about is. None for several, or none.
+    pub position: Option<[f32; 3]>,
+    /// The game's own words.
+    pub said: String,
+    /// The script and the line (1-based) it stopped at.
+    pub line: Option<(String, u32)>,
+}
+
+impl Seen {
+    fn add_to(&self, row: &mut Value) {
+        row["kind"] = json!(self.kind);
+        row["times"] = json!(self.times);
+        row["said"] = json!(self.said);
+        for (key, value) in [
+            ("first_seen", self.first.map(|s| json!(s))),
+            ("position", self.position.map(|p| json!(p))),
+            ("script", self.line.as_ref().map(|(script, line)| json!({"name": script, "line": line}))),
+        ] {
+            if let Some(value) = value {
+                row[key] = value;
+            }
+        }
+    }
+}
+
 /// The list as last read, and what ran.
 #[derive(Clone, Debug, Default)]
 pub struct Problems {
@@ -137,6 +175,8 @@ pub struct Problems {
     /// refresh keeps them: only a later diff of the level replaces them.
     pub levels: Vec<Conflict>,
     pub(crate) weapon_picture_gaps: Vec<workspace::sandbox_source::WeaponPictureGap>,
+    /// What else is known of the running game's rows, by their code.
+    pub(crate) seen: std::collections::HashMap<String, Seen>,
     /// A check waits for the walkable floor to be read.
     pub(crate) floor: bool,
 }
@@ -242,11 +282,30 @@ impl Problems {
         })
     }
 
+    pub(crate) fn row_json(&self, p: &Problem) -> Value {
+        let mut row = p.json();
+        if let Some(seen) = self.seen(p) {
+            seen.add_to(&mut row);
+        }
+        row
+    }
+
+    /// Whether there is nothing to list because no check has run. What the
+    /// running game says is there without one.
+    pub(crate) fn unread(&self) -> bool {
+        !self.checked && self.rows.is_empty()
+    }
+
+    /// What else is known of `p`, when the running game said it.
+    pub fn seen(&self, p: &Problem) -> Option<&Seen> {
+        (p.area == super::game_says::AREA).then(|| self.seen.get(&p.code)).flatten()
+    }
+
     /// What `problems.list` answers.
     pub fn json(&self, source: Option<&str>) -> Value {
         let keep = |v: &&Value| source.is_none_or(|s| v["source"] == s);
         json!({
-            "problems": self.of(source).map(Problem::json).collect::<Vec<_>>(),
+            "problems": self.of(source).map(|p| self.row_json(p)).collect::<Vec<_>>(),
             "counts": self.counts(source),
             "ran": self.ran.iter().filter(keep).collect::<Vec<_>>(),
             "skipped": self.skipped.iter().filter(keep).collect::<Vec<_>>(),
@@ -427,6 +486,16 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
         // What the pictures of the map's objects lack, as they last told it.
         out.rows.extend(app.picture_rows());
     }
+    if wanted(super::game_says::AREA) {
+        let rows = app.game_says_rows();
+        match app.game_says_off() {
+            // With no game there is nothing to read, which is no check that failed.
+            Some(why) if source.is_some() => out.skipped.push(json!({"source": super::game_says::AREA, "check": "game.log", "why": why})),
+            Some(_) => {}
+            None => out.ran.push(json!({"source": super::game_says::AREA, "check": "game.log", "findings": rows.len()})),
+        }
+        out.rows.extend(rows);
+    }
     if wanted("hud") {
         out.rows.extend(app.problems.rows.iter().filter(|row| row.area == WEAPON_PICTURE_AREA).cloned());
     }
@@ -571,6 +640,7 @@ impl App {
             rows: self.asset_problems(asset),
             ran,
             skipped,
+            seen: self.problems.seen.clone(),
             ..Problems::default()
         })
     }
@@ -646,6 +716,9 @@ impl App {
         }
         if p.area == level::AREA {
             return self.show_placement_problem(&p, false);
+        }
+        if let Some(id) = self.game_says_of(&p) {
+            return self.go_to_game_says(id);
         }
         if p.area == "jobs"
             && let Some((job, line)) = p.code.strip_prefix("job.").and_then(|s| s.split_once('.'))

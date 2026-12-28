@@ -2212,6 +2212,7 @@ impl Api {
         // each frame.
         app.poll_workspace();
         app.tick_getting_ready();
+        app.poll_game_says();
         app.poll_jobs();
         app.training_tick();
         // Outside editors' saves, as the window polls them each frame.

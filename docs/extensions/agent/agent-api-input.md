@@ -538,14 +538,22 @@ its backing state is unreadable or uninitialized.
 ### `hs.faults`
 
 `hs.faults {}` reads the current VM's retained errors in occurrence order
-without clearing them. It returns `{"faults":[]}` for a clean VM and
+without clearing them. It returns `{"faults":[],"next":0}` for a clean VM and
 `UNAVAILABLE` when no map's scripts are loaded. Pass `{"script":"bridge"}`
-to match the thread's script name exactly, ignoring ASCII case.
+to match the thread's script name exactly, ignoring ASCII case. Pass an
+earlier answer's `next` as `since` to read only what stopped after it. `next`
+counts every error of the VM and starts again with the next map.
 
 Each row has the thread slot `thread` at failure, the scenario definition's
 `script` name and `script_index`, the current frame's `expression` datum
 in hex and the VM's `error` message. The script fields are null for a
 global initializer or transient evaluation. A missing expression is null.
+
+`at` is where the expression is in the text the game writes of its scripts:
+`{"token","line","within"}`, the atom from 0, the line from 1 and the script
+whose text it is, which can be a static one the thread's script called. It is
+null when no script has the expression. `builtin` names the function the error
+is about, or is null.
 
 Slots can be reused after a thread stops. The response's `at` stamp
 identifies the read boundary. The VM stores no tick for individual faults.

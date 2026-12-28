@@ -534,6 +534,8 @@ pub enum Command {
     PreviewInGame,
     /// The World's Sky tool (View > Sky and air).
     LightLens,
+    /// What the running game says, over the level or not (View > Game text).
+    GameText,
     /// Put the panes beside a tag away, or show them again
     /// (`App::frame.aside_folded`, the user's setting).
     ToggleAside,
@@ -727,6 +729,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(shift("V"), X::Scene, C::Tool("volume"), "Draw a trigger volume"),
     shell(alt("V"), X::Scene, C::Tool("view"), "World: Show"),
     shell(alt("C"), X::Scene, C::Tool("camera"), "World: Perspective"),
+    shell(alt("T"), X::Scene, C::GameText, "World: what the running game says is wrong"),
     shell(key("I"), X::Scene, C::Take(T::Inspect), "Inspect a face or object in the game"),
     shell(alt("G"), X::Scene, C::Tool("ground"), "Build AI ground"),
     shell(alt("L"), X::Scene, C::Tool("path"), "Path tool: repeat pieces along a curve"),
@@ -2309,6 +2312,7 @@ mod tests {
             (C::LocalAxes, "Alt+X"),
             (C::ExportMap, "Shift+Cmd+E"),
             (C::LightLens, "Shift+Cmd+L"),
+            (C::GameText, "Alt+T"),
             (C::Home, "Cmd+1"),
             (C::ToggleAside, "Alt+Cmd+0"),
         ] {
