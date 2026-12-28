@@ -405,6 +405,18 @@ mod tests {
                 let frame = h.scene.find("win:###new-map").unwrap().0;
                 let saves = h.scene.find("###destination-package").unwrap().0;
                 assert!((frame[0] + frame[2] - width).abs() <= 2.0, "{frame:?}");
+                assert!((frame[1] + frame[3] - size[1]).abs() <= 2.0, "{frame:?}");
+                let pitch = kit::tokens::size::dialog_control();
+                let first = h.scene.find("###new-kind-0").unwrap().0;
+                for route in 0..ROUTES.len() {
+                    let row = h.scene.find(&format!("###new-kind-{route}")).unwrap().0;
+                    assert_eq!(row[3] - row[1], pitch);
+                    assert_eq!(row[1], first[1] + route as f32 * pitch);
+                }
+                for name in ["##new-map-name", "###new-map-kind", "###new-map-source", "##new-modes", "###destination-package"] {
+                    let rect = h.scene.find(name).unwrap().0;
+                    assert_eq!(rect[3] - rect[1], pitch, "{name}");
+                }
                 assert!(!app.dialogs.new_map.as_ref().unwrap().title.is_empty());
                 let mut grid = None;
                 for route in [0, 1, 2, 3, 4, 5, 6, 7, 0] {

@@ -215,6 +215,49 @@ mod tests {
     use crate::headless::Headless;
     use crate::script::Step;
 
+    #[test]
+    fn new_tag_picker_layout_audit() {
+        use crate::headless::ONE_CONTEXT;
+        use crate::script::Button;
+        use crate::theme::{self, Theme};
+        use crate::ui::kit::audit;
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let temp = crate::app::map_cards_tests::Temp::new("new-tag-pickers");
+        let click = |id: &str| Step::Click(id.into(), Button::Left);
+        for palette in [Theme::Dark, Theme::Light] {
+            let _shot = theme::photograph(palette);
+            for width in [1000.0, 1440.0] {
+                let size = [width, 800.0];
+                let Ok(mut h) = Headless::new(size, 1.0) else { return };
+                let mut app = crate::App::new();
+                app.set_data_root(temp.0.join("data"));
+                app.open_new_tag(NewTagScope::Repository, NewTagContext::default());
+                h.frames(&mut app, 4).unwrap();
+                let before = app.edits.new_tag.as_ref().unwrap().path.clone();
+                assert!(h.scene.find("##destination-name").is_err());
+                h.step(&mut app, &click("###create-tag-group")).unwrap();
+                h.scene.find("##create-tag-group-search").unwrap();
+                audit::forms().assert_aligned();
+                h.step(&mut app, &click("###create-tag-group-cancel")).unwrap();
+                h.step(&mut app, &click("###destination-package")).unwrap();
+                h.step(&mut app, &click("###menu-destination-package-0")).unwrap();
+                let audit = audit::forms();
+                audit.assert_aligned();
+                let (_, _, _, expected, actual) = audit.rows.iter()
+                    .find(|r| r.0.contains("###destination-create") && r.1 == "Name").unwrap();
+                assert!((actual[1] - expected[1]).abs() <= 1.0);
+                assert!(!app.edits.new_tag.as_ref().unwrap().destination.name.is_empty());
+                let issues: Vec<_> = crate::layout_check::check(&h.scene.items, &h.scene.windows, size)
+                    .into_iter().chain(crate::layout_check::check_items(&h.scene.items, &h.scene.windows))
+                    .filter(|f| f.window.contains("###destination-create")).collect();
+                assert!(issues.is_empty(), "{palette:?} {width}: {issues:?}");
+                h.step(&mut app, &click("###package-create-cancel")).unwrap();
+                assert_eq!(app.edits.new_tag.as_ref().unwrap().path, before);
+                assert!(app.local_packages().is_empty());
+            }
+        }
+    }
+
     /// New screen tag keeps its folder: the first key starts the name
     /// after it, and until there is one the dialog asks for it.
     #[test]
