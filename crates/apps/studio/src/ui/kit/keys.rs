@@ -7,6 +7,7 @@
 //! Dear ImGui's own keyboard navigation is off while nobody steers, so the
 //! arrows and Space stay the World's.
 
+pub(crate) mod cap;
 pub(crate) mod keyboard;
 
 use std::cell::RefCell;
@@ -309,21 +310,22 @@ pub(super) fn draw(ui: &Ui) {
     if labels.is_empty() {
         return;
     }
-    const HEIGHT: f32 = 14.0;
     const PAD: f32 = 4.0;
     let _bold = crate::ui::kit::words::push_bold(ui);
-    let _size = ui.push_font_with_size(None, 11.0);
+    let _size = ui.push_font_with_size(None, theme::CAPTION_SIZE);
     let dl = ui.get_foreground_draw_list();
     let mut placed: Vec<([f32; 2], [f32; 2])> = Vec::new();
     let covered = |n: usize| card.as_ref().is_some_and(|c| c.covered[n]);
     for l in labels.iter().enumerate().filter(|(n, _)| !covered(*n)).map(|(_, l)| l) {
-        let w = ui.calc_text_size(&l.chord)[0].ceil();
-        let (a, b) = place(l.min, l.max, [w + 2.0 * PAD, HEIGHT], screen, &placed);
+        let w = cap::label_width(ui, &l.chord) + 2.0 * PAD;
+        let (a, b) = place(l.min, l.max, [w, cap::COMPACT_HEIGHT], screen, &placed);
         bar::drop_shadow(a, b, 1.0, 3.0, 0.6, |a, b, ink| {
             dl.add_rect(a, b, ink).filled(true).build();
         });
         dl.add_rect(a, b, t::TEXT).filled(true).build();
-        dl.add_text([a[0] + PAD, crate::ui::kit::words::text_top(ui, a[1], HEIGHT)], t::ON_LIGHT, &l.chord);
+        cap::label(ui, &l.chord, [a[0] + PAD, a[1]], cap::COMPACT_HEIGHT, |at, run| {
+            dl.add_text(at, t::ON_LIGHT, run);
+        });
         placed.push((a, b));
     }
 }

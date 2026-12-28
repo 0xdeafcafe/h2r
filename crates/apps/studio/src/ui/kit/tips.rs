@@ -10,6 +10,7 @@ use dear_imgui_rs::{ItemHoveredFlags, MouseButton, StyleColor, StyleVar, Texture
 use host_shell::words::say;
 
 use super::bar;
+use super::keys::cap;
 use super::tokens as t;
 use super::touch::{fill, line, mid};
 use crate::app::shortcuts::{self, Command};
@@ -518,12 +519,7 @@ fn face(ui: &Ui, name: &str, key: &str, does: &str, note: &str, why: &str, pictu
         }
     }
     ui.group(|| {
-        let key_w = if key.is_empty() {
-            0.0
-        } else {
-            let _size = ui.push_font_with_size(None, 11.0);
-            (ui.calc_text_size(key)[0].ceil() + 10.0).min(width * 0.5)
-        };
+        let key_w = cap::width(ui, key).min(width * 0.5);
         {
             let _bold = crate::ui::kit::words::push_bold(ui);
             let _size = ui.push_font_with_size(None, 12.0);
@@ -551,15 +547,10 @@ fn words_row(ui: &Ui, words: &str, colour: [f32; 4], width: f32) {
 }
 
 fn key_plate(ui: &Ui, key: &str, width: f32) {
-    const PAD: f32 = 5.0;
-    let _size = ui.push_font_with_size(None, 11.0);
     let a = ui.cursor_screen_pos();
-    let b = [a[0] + width, a[1] + ROW];
-    let dl = theme::paint();
-    fill(&dl, a, b, t::POPUP);
-    line(&dl, a, b, t::BUTTON_LINE);
-    super::touch::text(ui, &dl, a[0] + PAD, a[1], ROW, width - 2.0 * PAD, t::LABEL, key);
-    ui.dummy([width, ROW]);
+    let b = [a[0] + width, a[1] + cap::HEIGHT];
+    cap::draw(ui, &theme::paint(), [a, b], key);
+    ui.dummy([width, cap::HEIGHT]);
 }
 
 /// A tip drawn in place, for the kit's page.
