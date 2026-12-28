@@ -88,40 +88,30 @@ fn a_bsps_structure_leaves_open_as_a_table_at_1440_and_900() {
         }
         h.frames(&mut app, 4).unwrap();
         let w = size[0] as u32;
-        for id in ["Structure###tag-lens", "###tag-reach", "###bsp-open-geometry", "###bsp-frame"] {
+        for id in ["###tag-lens", "###tag-reach", "###bsp-open-geometry", "###bsp-frame"] {
             assert!(h.scene.find(id).is_ok(), "{w}: Structure has {id}");
         }
         h.screenshot(&mut app, 4, &shots.join(format!("tag-bsp-summary-{w}.png"))).unwrap();
         let click = |name: &str| Step::Click(name.into(), Button::Left);
-        if h.scene.find("Form###tag-lens-1").is_ok() {
-            h.step(&mut app, &click("Form###tag-lens-1")).unwrap();
+        if h.scene.find("###tag-lens-1").is_ok() {
+            h.step(&mut app, &click("###tag-lens-1")).unwrap();
         } else {
-            h.step(&mut app, &click("Structure###tag-lens")).unwrap();
-            h.step(&mut app, &click("Form###menu-tag-lens-1")).unwrap();
+            h.step(&mut app, &click("###tag-lens")).unwrap();
+            h.step(&mut app, &click("###menu-tag-lens-1")).unwrap();
         }
         h.frames(&mut app, 4).unwrap();
         h.scene.find("win:###screen-tag").expect("the structure's form");
+        assert!(app.tag_tab_shown(id).is_some_and(|s| s.tab == "data"), "{w}: the BSP is on Form");
         h.screenshot(&mut app, 4, &shots.join(format!("tagdata-bsp-top-{w}.png"))).unwrap();
 
-        // The leaves list, by its label, focused through the navigation.
-        let view = call(&mut app, "tag.view", json!({"tag": id.0}));
-        let rows = view["rows"].as_array().cloned().unwrap_or_default();
-        let leaves = rows
-            .iter()
-            .find(|r| r["label"].as_str() == Some("Structure leaves"))
-            .and_then(|r| r["path"].as_str().map(str::to_owned))
-            .unwrap_or_else(|| {
-                let labels: Vec<&str> = rows.iter().filter_map(|r| r["label"].as_str()).collect();
-                panic!("no Structure leaves row: {labels:?}")
-            });
-        call(&mut app, "tag.view", json!({"field": leaves}));
+        let leaves = "structure_leaves";
+        let list = super::tagdata_3::list_key(&app, id, leaves).expect("the leaves list");
+        call(&mut app, "tag.view", json!({"tag": id.0, "field": leaves}));
         // The block opens as a list. Switch to a table in its menu.
-        let mut settings = h.studio.tags.panel.settings.clone();
-        settings.form.set_open(id, &leaves, true);
-        h.studio.tags.panel.set_settings(settings);
+        call(&mut app, "tag.form", json!({"tag": id.0, "open": [leaves]}));
         h.frames(&mut app, 6).unwrap();
-        if !h.studio.tags.panel.settings.form.table(id, &leaves).table {
-            h.step(&mut app, &Step::Click("Structure leaves###list-".into(), Button::Right)).unwrap();
+        if !h.studio.tags.panel.settings.form.table(id, leaves).table {
+            h.step(&mut app, &click(&format!("##{list}-more"))).unwrap();
             h.step(&mut app, &click("###menu-list-table")).unwrap();
         }
         crate::probe::want(vec!["##table-filter".into(), "##table-jump".into()]);
@@ -134,15 +124,14 @@ fn a_bsps_structure_leaves_open_as_a_table_at_1440_and_900() {
         let table = call(&mut app, "tag.table", json!({"tag": id.0, "path": leaves}));
         eprintln!("{name}: {w} wide, leaves {}", table["count"]);
 
-        // Pick a different leaf and scroll down to its fields under the table.
-        h.step(&mut app, &click("1##row1")).unwrap();
+        // Pick a different leaf, then focus its cluster below the table.
+        h.step(&mut app, &click("##row1")).unwrap();
         h.frames(&mut app, 3).unwrap();
-        assert_eq!(h.studio.tags.panel.settings.form.element(id, &leaves), 1);
-        if let Some(form) = app.tag_views.live.drawn.form {
-            h.mouse([form[0] + 4.0, form[3] - 40.0], false);
-            h.step(&mut app, &Step::Wheel(-5.0)).unwrap();
-        }
+        assert_eq!(h.studio.tags.panel.settings.form.element(id, leaves), 1);
+        let cluster = "structure_leaves[1].cluster";
+        call(&mut app, "tag.view", json!({"tag": id.0, "field": cluster}));
         h.frames(&mut app, 6).unwrap();
+        assert!(h.studio.tags.panel.drawn.iter().any(|row| row.path == cluster));
         h.screenshot(&mut app, 4, &shots.join(format!("tagdata-bsp-leaves-{w}-picked.png"))).unwrap();
     }
     let _ = std::fs::remove_dir_all(&dir);

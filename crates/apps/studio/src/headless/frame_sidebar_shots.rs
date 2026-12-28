@@ -270,7 +270,7 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
         snap(&mut h, &mut app, &mut found, "home-failed-import");
         assert_eq!(repairs(&h), 1);
         h.scene.find("##start-disc").expect("there is still no disc");
-        let target = "Show it###home-attention-0";
+        let target = "###home-attention-0";
         assert!(h.scene.items.iter().any(|i| i.label == target));
         h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();

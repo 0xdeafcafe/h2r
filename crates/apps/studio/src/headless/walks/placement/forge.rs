@@ -91,7 +91,7 @@ fn forge_spawn_variant() -> Result<()> {
             w.click("###forge-palette-All")?;
             w.click("##forge-palette-search")?;
             w.input(super::Step::Type("Player spawn".into()))?;
-            w.click("Player spawn##marker:spawn")?;
+            w.click("##marker:spawn")?;
             surface_click(w, at)?;
             marker(&w.app, start, at, 1)?;
             clear(w, floor)

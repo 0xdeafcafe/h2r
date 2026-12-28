@@ -516,7 +516,8 @@ mod tests {
         let source = root.join("source");
         let dest = root.join("dest");
         fs::create_dir_all(source.join("0002/mem")).unwrap();
-        fs::create_dir(&dest).unwrap();
+        fs::create_dir_all(dest.join("0002/mem")).unwrap();
+        fs::write(dest.join("0002/mem/mem-6.ndjson"), "{}\n").unwrap();
         fs::write(source.join("0002/run.log"), "log").unwrap();
         fs::write(source.join("0002/mem/mem-7.ndjson"), "{}\n").unwrap();
         let archive = root.join("mem.tar");
@@ -526,18 +527,20 @@ mod tests {
                 .arg(&archive)
                 .arg("-C")
                 .arg(&source)
-                .arg("0002/mem")
+                .arg("0002")
                 .status()
                 .unwrap()
                 .success()
         );
         let (path, seen) = extract(&archive, &dest, "0002", Artifacts::Memory, |dir| {
             assert!(dir.ends_with("0002/mem"));
+            assert!(dir.join("mem-7.ndjson").is_file());
             fs::read_dir(dir).unwrap().count()
         })
         .unwrap();
         assert_eq!(seen, 1);
         assert_eq!(path, dest.join("0002/mem"));
+        assert!(path.join("mem-6.ndjson").is_file());
         assert!(path.join("mem-7.ndjson").is_file());
         assert!(!dest.join("0002/run.log").exists());
         assert_eq!(Artifacts::Memory.command(), "mem");
