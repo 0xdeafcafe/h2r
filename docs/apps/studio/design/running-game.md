@@ -16,7 +16,7 @@ Switch: none.
 |   Ascension    | Object     Kind    ID        Position  Team | Pos  1, 2, 3.5 |
 | v Process      | rifle      weapon  weapon.2  1, 2, 3.5    0 | Team         0 |
 |   60.0 fps     +---------------------------------------------+----------------+
-| v Game code    | Memory  Timing                              | Render passes  |
+| v Game code    | Memory  Timing                              | Rendering      |
 | v Players  2   | Process | Data arrays | On the GPU           |                |
 +----------------+---------------------------------------------+----------------+
 ```
@@ -32,7 +32,7 @@ Game > Inspect has a row for each of its three page keys. They share one tab.
 A part is read about once a second while it is drawn, and at no other time
 ([the reads](../frame-world.md#engine-pages)).
 
-With no game too, the **Session** pane has **Mission with no picture**: a
+With no game too, the **Session** pane has **Mission without a picture**: a
 campaign level run out of sight, its pace, and a look at it in the World, once
 or one after another. **Put something in it** has the rows for a squad, the
 picked object and a shot
@@ -103,7 +103,8 @@ words are looked for in the tags' names. A column's title sorts the page that is
 shown, and a row with nothing in the column stays last.
 
 The object that is picked stays picked through searches and pages, and Properties
-has every field the game gives. When available, a preview of its tag from
+shows the object's main fields, its tag and **More properties** for further
+readings. When available, a preview of its tag from
 the disc appears above the list. Picking an object leaves the camera still. If the
 object leaves, its last reading stays labelled until the selection, level or
 paired game changes.
@@ -113,7 +114,7 @@ An array has a usage bar only when the game reports its capacity.
 
 ## Rendering
 
-Beside Objects, Render passes shows which groups were requested and what
+Beside Objects, **Rendering** shows which groups were requested and what
 ran in the last frame. Select Rendering to see the full tree and Timing
 for mean, 95th percentile and maximum frame and phase times.
 

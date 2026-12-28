@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use crate::app::rules_edit::{RulesEditor, outline::{self, Item}};
-use crate::ui::kit::{field, form, icon::Icon, row::Row, tips::Tip, tokens::{size, space}, touch::scroll};
+use crate::ui::kit::{field, form, icon::Icon, layout::{Area, Dock}, row::Row, tips::Tip, tokens::{size, space}};
 use crate::ui::shell::Cx;
 
 #[derive(Default)]
@@ -75,11 +75,14 @@ impl Outline {
         let r = &mut cx.app.rules;
         r.refresh();
         if !self.folds.is_empty() && self.source != r.text { self.clear(); }
-        let [w, h] = cx.room;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         let items = &r.analysis.outline;
         let tip = Tip::new("Find a name", "Searches declarations and their types. Return goes to the best match");
-        let typed = field::search(ui, "rules-outline-find", tip, "Find a name", &mut self.search, w);
-        let mut go = if field::returned(ui) { outline::best(items, &self.search).map(|i| items[i].at) } else { None };
+        let (typed, entered) = dock.gap(space::EDGE).top(size::SEARCH, |area| {
+            let typed = field::search(ui, "rules-outline-find", tip, "Find a name", &mut self.search, area.width());
+            (typed, field::returned(ui))
+        }).unwrap_or_default();
+        let mut go = if entered { outline::best(items, &self.search).map(|i| items[i].at) } else { None };
         let current = items.iter().rposition(|s| s.range.0 <= r.cursor && r.cursor < s.range.1);
         let moved = current != self.last;
         self.last = current;
@@ -93,7 +96,7 @@ impl Outline {
         }
         let filtering = !self.search.trim().is_empty();
         let mut change = None;
-        scroll(ui, "##rules-outline-list", [w, (h - size::SEARCH - space::EDGE).max(1.0)], || {
+        dock.rest().scroll(ui, "##rules-outline-list", |col| col.put(|_| {
             if typed { ui.set_scroll_y(0.0); }
             if groups.iter().all(Vec::is_empty) {
                 field::note(ui, if filtering { "No matching declarations" } else { "No declarations yet" });
@@ -128,7 +131,7 @@ impl Outline {
                     }
                 }
             }
-        });
+        }));
         if let Some((span, open)) = change {
             self.set(&r.text, span, open);
             if self.folds.is_empty() { r.reveal = true; }

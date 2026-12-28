@@ -792,6 +792,8 @@ fn property_session() -> Session {
             vec3([0.0, 3.0, 0.0]),
             forge_doc::Value::Float(float(0.0)),
             forge_doc::Value::Int(0),
+            // The structure it stands in: any.
+            forge_doc::Value::Int(-1),
             forge_doc::Value::Int(-1),
         ],
     );

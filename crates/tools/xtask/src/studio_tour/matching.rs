@@ -3,6 +3,7 @@
 
 mod compare;
 mod report;
+mod state;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -13,7 +14,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Options, Record, Step, capture_all, manifest, run_dir, select};
+use super::{Options, Record, Step, capture_all, manifest, run_dir};
 
 const USAGE: &str = "cargo xtask studio-match --studio PATH --disc PATH --drawings DIR
                         [--only PATTERN] [--theme dark|light|both] [--out DIR]
@@ -35,6 +36,8 @@ struct Frame {
     text: Vec<Text>,
     boxes: Vec<BoxPaint>,
     structures: Vec<Structure>,
+    #[serde(default)]
+    state: Option<state::State>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -95,9 +98,11 @@ struct Page {
     size: [u32; 2],
     drawing: Option<PathBuf>,
     built: Option<PathBuf>,
-    geometry_only: bool,
     differences: Vec<Difference>,
     notes: Vec<String>,
+    not_comparable: Vec<String>,
+    #[serde(skip)]
+    drawing_outline: Vec<Rect>,
 }
 
 impl Page {
@@ -107,13 +112,15 @@ impl Page {
             theme: record.theme.to_owned(),
             size: record.size,
             drawing: None,
-            built: record.file.clone(),
-            geometry_only: false,
+            built: None,
             differences: Vec::new(),
             notes: Vec::new(),
+            not_comparable: Vec::new(),
+            drawing_outline: Vec::new(),
         }
     }
 
+    #[cfg(test)]
     fn problem(&mut self, key: &str, what: &str, drawn: &str, built: &str) {
         self.differences.push(Difference {
             key: key.into(),
@@ -195,64 +202,43 @@ struct BrowserJob {
 #[derive(Clone, Copy)]
 struct Reference {
     job: usize,
-    /// The drawing provides the geometry but lacks the requested palette.
-    geometry_only: bool,
 }
 
-fn drawing_for(dir: &Path, record: &Record<'_>) -> Option<(PathBuf, &'static str)> {
-    let folders = [dir.join(record.area), dir.to_path_buf()];
-    for stem in record.drawing_stems() {
-        let slug = Path::new(&stem);
-        if slug.file_name() != Some(slug.as_os_str()) {
-            continue;
-        }
-        let themed = format!("{stem}-{}.html", record.theme);
-        let dark = format!("{stem}-dark.html");
-        let base = format!("{stem}.html");
-        for (name, theme) in [(&themed, record.theme), (&dark, "dark"), (&base, "dark")] {
-            for folder in &folders {
-                let path = folder.join(name);
-                if path.is_file() {
-                    return Some((path, theme));
-                }
-            }
-        }
-    }
-    None
-}
-
-fn browser_jobs(
+fn browser_jobs<'a>(
     options: &Options,
     dir: &Path,
     out: &Path,
-    steps: &[&Step],
-) -> (Vec<BrowserJob>, Vec<Option<Reference>>) {
+    steps: &[&'a Step],
+) -> (
+    Vec<BrowserJob>,
+    BTreeMap<(&'a str, &'static str), Reference>,
+) {
     let mut jobs = Vec::new();
-    let mut references = Vec::new();
-    let mut known = BTreeMap::new();
+    let mut references = BTreeMap::new();
     for step in steps {
         for &theme in options.themes {
-            let record = Record::new(step, theme, &options.level, 0);
-            let reference = drawing_for(dir, &record).map(|(drawing, source_theme)| {
-                let job = *known
-                    .entry((drawing.clone(), record.size, source_theme))
-                    .or_insert_with(|| {
-                        let job = jobs.len();
-                        jobs.push(BrowserJob {
-                            drawing,
-                            png: out.join("drawings").join(format!("{job}.png")),
-                            measure: out.join("drawings").join(format!("{job}.json")),
-                            size: record.size,
-                            theme: source_theme,
-                        });
-                        job
-                    });
-                Reference {
-                    job,
-                    geometry_only: theme != source_theme,
-                }
+            if !step.runs_in(theme, true)
+                || step.reference.as_ref().is_some_and(|r| !r.gaps.is_empty())
+            {
+                continue;
+            }
+            let drawing = dir.join(format!("{}.html", step.id));
+            if !drawing.is_file() {
+                continue;
+            }
+            let job = jobs.len();
+            jobs.push(BrowserJob {
+                drawing,
+                png: out
+                    .join("drawings")
+                    .join(format!("{}-{theme}.png", step.id)),
+                measure: out
+                    .join("drawings")
+                    .join(format!("{}-{theme}.json", step.id)),
+                size: step.size(),
+                theme,
             });
-            references.push(reference);
+            references.insert((step.id.as_str(), theme), Reference { job });
         }
     }
     (jobs, references)
@@ -335,108 +321,162 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
         .context("missing drawings directory")?
         .canonicalize()?;
     let steps = manifest()?;
-    let selected = select(&options, &steps)?;
+    let selected: Vec<_> = steps
+        .iter()
+        .filter(|step| {
+            options.only.is_match(&step.id)
+                && options.themes.iter().any(|theme| step.runs_in(theme, true))
+        })
+        .collect();
+    let mut unregistered = Vec::new();
+    for file in fs::read_dir(&dir)? {
+        let path = file?.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("html") {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
+            continue;
+        };
+        let theme = if stem.ends_with("-light") {
+            "light"
+        } else {
+            "dark"
+        };
+        if options.only.is_match(stem)
+            && options.themes.contains(&theme)
+            && !steps
+                .iter()
+                .any(|step| step.id == stem && step.reference.is_some())
+        {
+            unregistered.push(Page {
+                id: stem.into(),
+                theme: theme.into(),
+                size: [1440, 900],
+                drawing: None,
+                built: None,
+                differences: vec![],
+                notes: vec![],
+                not_comparable: vec![
+                    "The HTML drawing has no state recipe in studio-tour.json.".into(),
+                ],
+                drawing_outline: vec![],
+            });
+        }
+    }
+    ensure!(
+        !selected.is_empty() || !unregistered.is_empty(),
+        "--only and --theme matched no drawing states"
+    );
     let out = run_dir(&options, "match-")?;
-    let (jobs, references) = browser_jobs(&options, &dir, &out, &selected);
-
+    let staging = tempfile::Builder::new()
+        .prefix("replay-")
+        .tempdir_in(&out)?;
+    let (jobs, references) = browser_jobs(&options, &dir, staging.path(), &selected);
     let (browser, records) = std::thread::scope(|scope| {
-        let drawings = scope.spawn(|| measure_drawings(&out, &jobs));
-        let records = capture_all(&options, &out, &selected);
+        let drawings = scope.spawn(|| measure_drawings(staging.path(), &jobs));
+        let records = capture_all(&options, staging.path(), &selected);
         (
             drawings.join().expect("drawing browser worker panicked"),
             records,
         )
     });
-    let measured: Vec<_> = jobs.iter().map(read_drawing).collect();
-    fs::create_dir(out.join("measurements"))?;
 
-    let mut pages = Vec::with_capacity(records.len());
-    for (mut record, reference) in records.into_iter().zip(references) {
+    let mut pages = Vec::with_capacity(records.len() + unregistered.len());
+    unregistered.sort_by(|a, b| a.id.cmp(&b.id));
+    pages.extend(unregistered);
+    for mut record in records {
         let mut page = Page::new(&record);
-        for error in &record.errors {
-            page.problem(
-                "studio-capture",
-                "Studio capture",
-                "Settled frame",
-                &error.to_string(),
-            );
-        }
-        for item in &record.pending {
-            page.notes
-                .push(format!("Studio was still waiting for {item}"));
-        }
-        let built = record.paint.take().map(|value| {
-            let name = format!("{}-{}.json", record.id, record.theme);
-            serde_json::to_writer(
-                fs::File::create(out.join("measurements").join(name))?,
-                &value,
-            )?;
-            read_frame(value, record.size)
-        });
-        let built = match built {
-            Some(Ok(frame)) => Some(frame),
-            Some(Err(error)) => {
-                page.problem(
-                    "studio-paint",
-                    "Studio paint",
-                    "Measurements",
-                    &format!("{error:#}"),
-                );
-                None
-            }
-            None => {
-                page.problem(
-                    "studio-paint",
-                    "Studio paint",
-                    "Measurements",
-                    "No paint returned",
-                );
-                None
-            }
-        };
-        match reference {
-            None => page.problem(
-                "drawing",
-                "HTML drawing",
-                "No matching HTML",
-                "Studio step selected",
-            ),
-            Some(reference) => {
+        let reference = record
+            .reference
+            .expect("a matched step has a drawing state");
+        page.not_comparable.extend(reference.gaps.iter().cloned());
+        page.not_comparable
+            .extend(record.errors.iter().map(|error| {
+                let phase = error["phase"].as_str().unwrap_or("Studio");
+                let method = error["method"].as_str().unwrap_or_default();
+                let message = error["message"].as_str().unwrap_or("Capture failed");
+                format!("{} · {message}", format!("{phase} {method}").trim_end())
+            }));
+        page.not_comparable.extend(
+            record
+                .pending
+                .iter()
+                .map(|item| format!("Studio was still waiting for {item}")),
+        );
+
+        if page.not_comparable.is_empty() {
+            if let Some(reference) = references.get(&(record.id, record.theme)) {
                 let job = &jobs[reference.job];
-                page.geometry_only = reference.geometry_only;
-                if job.png.is_file() {
-                    page.drawing = Some(job.png.strip_prefix(&out)?.to_owned());
-                }
-                page.notes.push(format!(
-                    "Source: {}",
-                    job.drawing
-                        .strip_prefix(&dir)
-                        .unwrap_or(&job.drawing)
-                        .display()
-                ));
-                if reference.geometry_only {
-                    page.notes.push(
-                        "Light palette unavailable. Geometry and type use the dark drawing.".into(),
-                    );
-                }
-                match &measured[reference.job] {
+                page.notes.push(format!("Source: {}.html", record.id));
+                match read_drawing(job) {
                     Ok(drawn) => {
-                        if let Some(built) = &built {
-                            compare::compare(&mut page, drawn, built, !reference.geometry_only);
+                        let captured = record
+                            .paint
+                            .take()
+                            .context("Studio returned no paint measurements")
+                            .and_then(|mut value| {
+                                let object = value
+                                    .as_object_mut()
+                                    .context("Studio paint is not an object")?;
+                                object.insert(
+                                    "state".into(),
+                                    record.capture_state.take().unwrap_or(Value::Null),
+                                );
+                                let built = read_frame(value.clone(), record.size)?;
+                                Ok((built, value))
+                            });
+                        match captured {
+                            Ok((built, raw)) => {
+                                page.not_comparable
+                                    .extend(state::mismatches(&drawn, &built));
+                                page.not_comparable.extend(state::replay_mismatches(
+                                    &built,
+                                    record.expected_level.as_deref(),
+                                    record.expected_tool.as_deref(),
+                                ));
+                                if page.not_comparable.is_empty() {
+                                    if let Some(shot) = &record.file {
+                                        let drawing = Path::new("drawings")
+                                            .join(job.png.file_name().unwrap());
+                                        let measurement = drawing.with_extension("json");
+                                        move_output(&job.png, &out.join(&drawing))?;
+                                        move_output(&job.measure, &out.join(measurement))?;
+                                        move_output(&staging.path().join(shot), &out.join(shot))?;
+                                        let measurements = out.join("measurements");
+                                        fs::create_dir_all(&measurements)?;
+                                        let name = format!("{}-{}.json", record.id, record.theme);
+                                        serde_json::to_writer(
+                                            fs::File::create(measurements.join(name))?,
+                                            &raw,
+                                        )?;
+                                        page.drawing = Some(drawing);
+                                        page.built = Some(shot.clone());
+                                        page.drawing_outline
+                                            .extend(drawn.boxes.iter().map(|b| b.rect));
+                                        page.drawing_outline
+                                            .extend(drawn.text.iter().map(|t| t.rect));
+                                        compare::compare(&mut page, &drawn, &built, true);
+                                    } else {
+                                        page.not_comparable.push("Studio returned no PNG.".into());
+                                    }
+                                }
+                            }
+                            Err(error) => page.not_comparable.push(format!("{error:#}")),
                         }
                     }
                     Err(error) => {
-                        page.problem(
-                            "browser-paint",
-                            "Browser paint",
-                            "Measurements",
-                            &format!("{error:#}"),
-                        );
+                        page.not_comparable
+                            .push(format!("Drawing capture: {error:#}"));
                         if let Err(browser_error) = &browser {
-                            page.notes.push(format!("{browser_error:#}"));
+                            page.not_comparable.push(format!("{browser_error:#}"));
                         }
                     }
                 }
+            } else {
+                page.not_comparable.push(format!(
+                    "Missing {}.html in the drawings directory.",
+                    record.id
+                ));
             }
         }
         apply_acceptances(&mut page, &accepted);
@@ -448,42 +488,40 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
         });
         pages.push(page);
     }
+    if staging.path().join("browser.log").is_file() {
+        move_output(
+            &staging.path().join("browser.log"),
+            &out.join("browser.log"),
+        )?;
+    }
     report::write(&out, &pages)?;
     serde_json::to_writer(fs::File::create(out.join("results.json"))?, &pages)?;
+    let unpaired = pages
+        .iter()
+        .filter(|p| !p.not_comparable.is_empty())
+        .count();
     let failed = pages
         .iter()
         .filter(|p| p.differences.iter().any(Difference::fails))
         .count();
     println!(
-        "{failed}/{} pages failed. {}",
+        "{unpaired} not comparable, {failed} over tolerance, {} drawings. {}",
         pages.len(),
         out.join("index.html").display()
     );
-    Ok(i32::from(failed > 0))
+    Ok(i32::from(unpaired > 0 || failed > 0))
+}
+
+fn move_output(source: &Path, destination: &Path) -> Result<()> {
+    if let Some(parent) = destination.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::rename(source, destination).with_context(|| format!("keeping {}", destination.display()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn studio_match_resolves_themed_and_state_drawings() {
-        let dir = tempfile::tempdir().unwrap();
-        let step: Step = serde_json::from_value(serde_json::json!({
-            "id": "pane-open", "area": "shell", "page": "pane", "drawing": "opened"
-        }))
-        .unwrap();
-        fs::write(dir.path().join("pane-light.html"), "").unwrap();
-        fs::write(dir.path().join("opened.html"), "").unwrap();
-        let r = Record::new(&step, "light", "unused", 0);
-        let base = drawing_for(dir.path(), &r).unwrap();
-        assert_eq!(base, (dir.path().join("opened.html"), "dark"));
-        fs::write(dir.path().join("opened-light.html"), "").unwrap();
-        assert_eq!(
-            drawing_for(dir.path(), &r),
-            Some((dir.path().join("opened-light.html"), "light"))
-        );
-    }
 
     #[test]
     fn studio_match_acceptance_expires_when_the_observed_value_changes() {

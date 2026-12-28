@@ -3,10 +3,10 @@
 //! the screen that is open on, its parts ([`super::parts`]), and the icons of
 //! the catalogue on what they will stand on, to carry onto the picture.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, MouseButton, StyleVar, TextureId, Ui};
+use dear_imgui_rs::{Key, StyleVar, TextureId, Ui};
 
 use super::fits;
 use super::hud_parts;
@@ -25,12 +25,13 @@ use crate::ui::kit::button::{Button, Tone, check};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Change, Combo};
-use crate::ui::kit::form::Property;
+use crate::ui::kit::form::{Property, Settings};
 use crate::ui::kit::icon::{self as mark, Icon};
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::tile::Plate;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{across, end_at, fill, line, mid, scroll, text};
+use crate::ui::kit::touch::{across, line, scroll};
 use crate::ui::kit::words::Words;
 use crate::ui::kit::{bar, menu, row, tabs};
 use crate::ui::picture_actions;
@@ -49,12 +50,11 @@ const ICONS: &str = "kit-icons";
 /// What the GPU has the pictures as.
 pub(super) const KEY: &str = "kit/";
 /// A part's picture is this wide at the least.
-pub(super) const WIDE: f32 = 150.0;
-/// The share of the pane what is picked has, and the most of it.
-const FOOT: f32 = 0.52;
-const FOOT_MOST: f32 = 420.0;
+pub(super) const WIDE: f32 = size::LIST_SIDE_MIN;
 /// The height an icon is shown at on what it stands on.
-const STAND: f32 = 56.0;
+const STAND: f32 = size::VALUE_ROW_INLINE;
+const STAND_W: f32 = size::VALUE_ROW_NUMBER;
+const VIEW_PICTURE: f32 = size::SCREEN_THUMB[1];
 
 pub(super) struct Kit {
     tab: Tab,
@@ -89,6 +89,7 @@ pub(super) struct Kit {
     strip_pick: Option<&'static str>,
     folded: HashSet<String>,
     details: bool,
+    shut_icon: BTreeSet<&'static str>,
 }
 
 impl Default for Kit {
@@ -116,6 +117,7 @@ impl Default for Kit {
             strip_pick: None,
             folded: HashSet::new(),
             details: false,
+            shut_icon: BTreeSet::new(),
         }
     }
 }
@@ -274,18 +276,31 @@ impl Kit {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, glyphs: &Icons, front: Option<&Front>) {
         let (ui, room) = (cx.ui, cx.room);
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+        let mut pane = Dock::new(ui, Area::here(ui, room));
         let mut turned = None;
-        bar::pane_tools(ui, room[0], 0.0, |end| {
-            if end == bar::End::Left {
-                turned = tabs::switch(ui, "menus-kit", &TABS, self.tab as usize);
+        let icons = self.tab == Tab::Icons;
+        let right = if icons { size::TOOL } else { 0.0 };
+        pane.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), right, |end| match end {
+            bar::End::Left => turned = tabs::switch(ui, "menus-kit", &TABS, self.tab as usize),
+            bar::End::Right if icons => {
+                Settings::popup(ui, "menus-kit-icon-settings", || {
+                    let (name, does) = if cx.app.menus_settings(front) {
+                        ("Fits the header", "Shows only those a dialog's header has room and a picture for")
+                    } else {
+                        ("Fits", "Shows only those that go on the screen, or on the piece that is picked")
+                    };
+                    let id = "menus-kit-fits";
+                    Property { id, tip: Tip::new(name, does), fixed: true, ..Property::default() }.tick(ui, &mut self.fits);
+                });
             }
-        });
+            _ => {}
+        }));
         if let Some(n) = turned {
             self.tab = Tab::ALL[n];
         }
-        bar::pane_tools(ui, room[0], 0.0, |end| {
+        pane.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), 0.0, |end| {
             if end == bar::End::Left {
-                let wide = (room[0] - 2.0 * space::ICON).max(size::SEARCH);
+                let wide = (bar.width() - space::FIELD).max(1.0);
                 bar::centred(ui, size::SEARCH, || {
                     let (id, find, does) = match self.tab {
                         Tab::Views => ("menus-kit-view", "Find a view", "By its name and what it is for"),
@@ -295,21 +310,25 @@ impl Kit {
                     field::search(ui, id, Tip::new(find, does), find, &mut self.typed[self.tab as usize], wide);
                 });
             }
-        });
-        let left = (room[1] - 2.0 * size::PANE_TOOLS).max(size::ROW);
-        let foot = match self.tab {
-            Tab::Icons => (STAND + 5.0 * size::ROW + 3.0 * space::EDGE).min(left * 0.5),
-            _ => (left * FOOT).min(FOOT_MOST).floor(),
+        }));
+        let top = pane.rest();
+        let bottom = match self.tab {
+            Tab::Icons => Len::Is((STAND + 5.0 * size::ROW + 3.0 * space::EDGE).min(top.height() * 0.5)),
+            _ => Len::Part { share: 0.52, least: 0.0, most: size::FORM_W },
         };
-        cx.room = [room[0], (left - foot).max(size::ROW)];
-        match self.tab {
-            Tab::Views => self.views(cx, front, foot),
-            Tab::Parts => match front {
-                Some(front) if front.is_hud() => self.hud_parts.draw(cx, &mut self.typed[1], front, foot),
-                _ => self.parts.draw(cx, &mut self.typed[1], front, foot),
-            },
-            Tab::Icons => self.icons(cx, glyphs, front, foot),
-        }
+        let [list, detail] = top.rows(&[Len::REST, bottom], 0.0).try_into().expect("two kit rows");
+        let foot = detail.height();
+        top.draw(ui, |_| {
+            cx.room = list.size();
+            match self.tab {
+                Tab::Views => self.views(cx, front, foot),
+                Tab::Parts => match front {
+                    Some(front) if front.is_hud() => self.hud_parts.draw(cx, &mut self.typed[1], front, foot),
+                    _ => self.parts.draw(cx, &mut self.typed[1], front, foot),
+                },
+                Tab::Icons => self.icons(cx, glyphs, front, foot),
+            }
+        });
         cx.room = room;
     }
 
@@ -343,43 +362,48 @@ impl Kit {
         let mut wanted = None;
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
         across(ui, "##menus-view-strip", room, || {
-            let [x, y] = ui.cursor_screen_pos();
-            let gap = space::WORD;
-            let width = ((room[1] - 2.0 * size::ROW - gap) / 0.75).floor().clamp(64.0, WIDE);
-            for (i, view) in views::all().iter().enumerate() {
-                ui.set_cursor_screen_pos([x + gap + i as f32 * (width + gap), y + space::ICON]);
-                let picked = self.view == view.name;
-                let visible = ui.is_rect_visible([width, Plate::height(width)]);
-                let options = if picked { self.options.clone() } else { Options::new() };
-                let key = if options.is_empty() { view.name } else { "tried" };
-                let (picture, nothing) = if visible {
-                    self.sample(cx, view.name, &options, key).unwrap_or_else(|| {
-                        wanted.get_or_insert((view.name, options));
-                        (None, "Being drawn")
-                    })
-                } else {
-                    (None, "")
-                };
-                let id = format!("menus-strip-{}", view.name);
-                let mark = (on == Some(view.name)).then_some((Icon::Done, "In use"));
-                let tip = Tip::new(view.words, "Try this view and its options in Kit").note(view.meaning);
-                let hit = Plate { id: &id, tip, picture, nothing, mark, selected: picked }.show(ui, width);
-                if picked && self.strip_pick != Some(view.name) {
-                    self.strip_pick = Some(view.name);
-                    if !visible {
-                        ui.set_scroll_here_x(0.5);
+            layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |strip| {
+                let width = ((room[1] - 2.0 * size::ROW - space::WORD) / 0.75).floor().clamp(size::VALUE_ROW_INLINE, VIEW_PICTURE);
+                let height = Plate::height(width) + size::ROW;
+                let cells = vec![Len::Is(width); views::all().len()];
+                let total = width.mul_add(cells.len() as f32, space::WORD * cells.len().saturating_sub(1) as f32);
+                strip.put(|_| layout::across(ui, [total, height], &cells, space::WORD, |i, cell| {
+                    let view = &views::all()[i];
+                    let width = cell.width();
+                    let picked = self.view == view.name;
+                    let visible = ui.is_rect_visible([width, Plate::height(width) + size::ROW]);
+                    let options = if picked { self.options.clone() } else { Options::new() };
+                    let key = if options.is_empty() { view.name } else { "tried" };
+                    let (picture, nothing) = if visible {
+                        self.sample(cx, view.name, &options, key).unwrap_or_else(|| {
+                            wanted.get_or_insert((view.name, options));
+                            (None, "Being drawn")
+                        })
+                    } else {
+                        (None, "")
+                    };
+                    let id = format!("menus-strip-{}", view.name);
+                    let tip = Tip::new(view.words, "Try this view and its options in Kit").note(view.meaning);
+                    let hit = Plate { id: &id, tip, picture, nothing, mark: None, selected: picked }.show(ui, width);
+                    let caption = if on == Some(view.name) { "On this screen" } else { view.meaning };
+                    Words::Caption.show(ui, &cx.studio.fonts(), &crate::ui::kit::words::fit(ui, caption, width));
+                    if picked && self.strip_pick != Some(view.name) {
+                        self.strip_pick = Some(view.name);
+                        if !visible {
+                            ui.set_scroll_here_x(0.5);
+                        }
                     }
-                }
-                if hit.clicked {
-                    if !picked {
-                        (self.view, self.options) = (view.name, Options::new());
+                    if hit.clicked {
+                        if !picked {
+                            (self.view, self.options) = (view.name, Options::new());
+                        }
+                        self.typed[0].clear();
+                        self.tab = Tab::Views;
+                        self.reveal = true;
+                        cx.show_pane(super::KIT);
                     }
-                    self.typed[0].clear();
-                    self.tab = Tab::Views;
-                    self.reveal = true;
-                    cx.show_pane(super::KIT);
-                }
-            }
+                }));
+            }));
         });
         if let Some((name, options)) = wanted {
             cx.app.ui_screens.draw_sample(name, &options);
@@ -420,7 +444,6 @@ impl Kit {
         cx.room = [room[0], foot];
         scroll(ui, "##menus-kit-one-view", cx.room, || {
             self.view(cx, view, front, on, &mut wanted);
-            ui.dummy([1.0, space::WORD]);
         });
         // One a frame: each is a whole page.
         if let Some((view, options)) = wanted {
@@ -451,12 +474,12 @@ impl Kit {
                 wanted.get_or_insert((view.name, set.clone()));
             }
             let (picture, nothing) = got.unwrap_or((None, "Being drawn"));
-            let [x, y] = ui.cursor_screen_pos();
-            let width = (ui.content_region_avail()[0] - 2.0 * space::EDGE).min(2.0 * WIDE);
-            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
             let tip = Tip::new("With these options", "The view with sample words, as it is with what is set under it");
-            Plate { id: "menus-kit-tried", tip, picture, nothing, mark: None, selected: false }.show(ui, width);
-            end_at(ui, [x, y + 2.0 * space::ICON + Plate::height(width)]);
+            layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |column| {
+                column.put(|width| {
+                    Plate { id: "menus-kit-tried", tip, picture, nothing, mark: None, selected: false }.show(ui, width.min(size::RIGHT.0));
+                });
+            }));
         }
         let invalid = cx.app.ui_screens.sample(view.name, &self.options).is_some_and(|(_, sample)| sample.is_err());
         if invalid {
@@ -547,14 +570,8 @@ impl Kit {
             self.icon = all.first().map(|icon| icon.name.clone());
         }
         let mut wanted: Vec<&Entry> = Vec::new();
-        let [_, top] = ui.cursor_screen_pos();
-        let id = "menus-kit-fits";
-        let (name, does) = if head { ("Fits the header", "Shows only those a dialog's header has room and a picture for") } else { ("Fits", "Shows only those that go on the screen, or on the piece that is picked") };
-        Property { id, tip: Tip::new(name, does), fixed: true, ..Property::default() }.show(ui, |_, _| {
-            check(ui, id, &Tip::new(name, does), &mut self.fits, false, None);
-        });
         let height = room[1] + if all.is_empty() { foot } else { 0.0 };
-        let list = [room[0], (height - (ui.cursor_screen_pos()[1] - top)).max(size::ROW)];
+        let list = [room[0], height];
         scroll(ui, "##menus-kit-icons", list, || {
             if all.is_empty() {
                 let (words, act) = if self.typed[2].trim().is_empty() {
@@ -595,7 +612,6 @@ impl Kit {
             cx.room = [room[0], foot];
             scroll(ui, "##menus-kit-one-icon", cx.room, || {
                 self.one(cx, glyphs, icon, front, piece.as_deref(), &mut wanted);
-                ui.dummy([1.0, space::WORD]);
             });
         }
         if !wanted.is_empty() {
@@ -620,29 +636,11 @@ impl Kit {
             } else {
                 format!("{dimensions} px. Return uses the icon")
             };
-            let tip = Tip::new(&icon.words, &icon.use_for).note(&note);
-            let columns = [row::Column { title: "Icon", width: 0.0, right: false }];
-            let hit = row::drawn_row(ui, &id, &tip, &columns, picked, cx.focused, |_, [x, y], w, ink| {
-                if !in_view {
-                    return;
-                }
-                let h = size::row();
-                let left = x + space::ICON;
-                if let Some((picture, [pw, ph])) = shown {
-                    let scale = size::ICON / pw.max(ph).max(1) as f32;
-                    let [pw, ph] = [pw, ph].map(|n| n as f32 * scale);
-                    let a = [mid(left, size::ICON, pw), mid(y, h, ph)];
-                    mark::part(ui, picture, a, [a[0] + pw, a[1] + ph], [0.0; 2], [1.0; 2]);
-                } else {
-                    mark::draw(ui, Icon::Picture, [left, mid(y, h, size::ICON)]);
-                }
-                let dl = theme::paint();
-                let start = left + size::ICON + space::WORD;
-                let width = ui.calc_text_size(&dimensions)[0].ceil() + 1.0;
-                let end = x + w - space::EDGE - width;
-                text(ui, &dl, start, y, h, (end - space::ICON - start).max(0.0), ink, &icon.words);
-                text(ui, &dl, end, y, h, width, if picked { ink } else { t::DIM }, &dimensions);
-            });
+            let does = format!("{} · {note}", icon.use_for);
+            let image = shown.map(|(texture, size)| (texture, size.map(|n| n as f32)));
+            let row = row::Row::new(&id, &icon.words).list().icon(Icon::Picture).cutout(image)
+                .selected(picked, cx.focused).note(&dimensions).does(&does).show(ui);
+            let hit = row.at;
             if hit.clicked || hit.pressed || hit.focused {
                 if !picked || hit.clicked {
                     self.try_header = true;
@@ -671,7 +669,7 @@ impl Kit {
             if picked && std::mem::take(&mut self.reveal) && !in_view {
                 ui.set_scroll_here_y(0.5);
             }
-            if hit.key(ui, Key::Enter) || hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+            if hit.key(ui, Key::Enter) || row.opened {
                 use_it(cx, front, piece, icon);
             }
             drag::carry(ui, &hit, || Carried {
@@ -691,7 +689,9 @@ impl Kit {
         if coming {
             wanted.push(icon);
         }
-        stands(cx, shown);
+        if super::super::parts::facts::band(ui, &mut self.shut_icon, "menus-kit-icon-trial", &icon.words, "") {
+            stands(cx, shown);
+        }
         let target = icon_target(cx.app, icon);
         if let Some(target) = target {
             super::super::model::parts::tools(ui, || {
@@ -714,6 +714,7 @@ impl Kit {
                 return;
             }
             drop::facts(ui, icon);
+            drop::source(ui, icon);
         }
         if let Some(instead) = icon.instead.as_deref().and_then(icons::named) {
             feedback::message(ui, Level::Info, &format!("It is nearly the same as {}. Take that one", instead.words), ui.content_region_avail()[0]);
@@ -727,11 +728,11 @@ impl Kit {
 /// The name of what is picked, over what is said of it.
 pub(super) fn title(cx: &Cx<'_, '_>, name: &str, note: &str) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    fill(&theme::paint(), [x, y], [x + ui.content_region_avail()[0], y + 1.0], t::LINE);
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    Words::Strong.show(ui, &cx.studio.fonts(), name);
-    end_at(ui, [x, y + space::ICON + size::ROW]);
+    layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |column| {
+        column.put(|width| {
+            Words::Strong.show(ui, &cx.studio.fonts(), &crate::ui::kit::words::fit(ui, name, width));
+        });
+    }));
     if !note.is_empty() {
         words_in(ui, note);
     }
@@ -742,25 +743,30 @@ fn stands(cx: &mut Cx<'_, '_>, shown: Option<(TextureId, [u32; 2])>) {
     let ui = cx.ui;
     let grounds = cx.app.ui_screens.grounds();
     let mut on = |key: &str, picture: Option<&Arc<Picture>>| picture.and_then(|p| cx.studio.map_list.picture(cx.gpu, &format!("{KEY}on-{key}"), p));
-    let faces = [("Dark", None), ("Panel", on("panel", grounds.as_ref().map(|g| &g.panel))), ("Focused row", on("row", grounds.as_ref().map(|g| &g.row)))];
-    let [x, y] = ui.cursor_screen_pos();
-    let wide = ((ui.content_region_avail()[0] - 2.0 * space::EDGE - 2.0 * space::ICON) / 3.0).max(1.0).floor();
-    for (n, (words, under)) in faces.into_iter().enumerate() {
-        let at = [x + space::EDGE + n as f32 * (wide + space::ICON), y + space::ICON];
-        let end = [at[0] + wide, at[1] + STAND];
-        fill(&theme::paint(), at, end, t::BLACK);
-        if let Some(under) = under {
-            mark::part(ui, under, at, end, [0.0; 2], [1.0; 2]);
-        }
-        if let Some((picture, [w, h])) = shown {
-            ui.set_cursor_screen_pos([at[0] + space::ICON, at[1] + space::ICON]);
-            mark::fitted(ui, picture, [w as f32, h as f32], [wide - 2.0 * space::ICON, STAND - 2.0 * space::ICON]);
-        }
-        line(&theme::paint(), at, end, t::FIELD_LINE);
-        ui.set_cursor_screen_pos([at[0], end[1]]);
-        text(ui, &theme::paint(), at[0], end[1], size::ROW, wide, t::DIM, words);
-    }
-    end_at(ui, [x, y + space::ICON + STAND + size::ROW + space::ICON]);
+    let faces = [("Dark", None), ("Panel", on("panel", grounds.as_ref().map(|g| &g.panel))), ("Picked row", on("row", grounds.as_ref().map(|g| &g.row)))];
+    layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |column| {
+        column.band(STAND + size::ROW, |row| {
+            layout::across(ui, row.size(), &[Len::REST; 3], space::ICON, |n, cell| {
+                let (words, under) = faces[n];
+                let width = cell.width().min(STAND_W);
+                let mut tile = Dock::new(ui, cell.stick(Stick::TopLeft, [width, cell.height()]));
+                let picture = tile.cut(Edge::Top, Len::Is(STAND)).paint(t::BLACK);
+                let (from, to) = picture.corners();
+                if let Some(under) = under {
+                    mark::part(ui, under, from, to, [0.0; 2], [1.0; 2]);
+                }
+                if let Some((image, pixels)) = shown {
+                    picture.pad(Pad::all(space::ICON)).draw(ui, |inner| {
+                        mark::fitted(ui, image, pixels.map(|n| n as f32), inner.size());
+                    });
+                }
+                if !picture.is_empty() {
+                    line(&theme::paint(), from, to, t::FIELD_LINE);
+                }
+                tile.fill(|_| Words::Caption.show(ui, &cx.studio.fonts(), &crate::ui::kit::words::fit(ui, words, width)));
+            });
+        });
+    }));
 }
 
 fn icon_target(app: &App, icon: &Entry) -> Option<picture_actions::Target> {

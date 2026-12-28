@@ -319,9 +319,9 @@ Undo and Redo take the changes of all three in the order they were made
 | In the pane | Has |
 |---|---|
 | The picked water | Its name, height and what the ground beneath it allows |
-| **Look** | Three pictures and the common settings. A press applies the look to the picked water or the next one made. **More looks** has the rest |
+| **Look** | Three pictures and the common settings. A press applies the look to the picked water or the next one made. Use **More looks** on the heading for the rest |
 | **Moves**, **Under the water** | Flow, whether things float, how far one sees under water and whether it drowns |
-| **More water settings** | Shape, position, wave and foam details. **Keep as new** makes a look for this water alone. **As it was** restores a preset |
+| **More water settings** on Look | Shape, position, wave and foam details. **Keep as new** makes a look for this water alone. **As it was** restores a preset |
 | **Shape** | Size, position and turn for a rectangle placed with [`water.add`](water.md) |
 
 Pick existing water under **Water** in **Level**. **All low ground** is
@@ -344,7 +344,7 @@ the top:
 
 | Band | Has |
 |---|---|
-| **Skies** | Three preset pictures and **More skies**. A press applies a whole sky |
+| **Skies** | Three preset pictures with **More skies** and **More sky settings** on the heading. A press applies a whole sky |
 | **The day** | Drag the sun to set the hour. The curve shows the keyed hours. Set the clock and how long a running day takes |
 | **Sun** | An authored sky's strength, colour, size, glow and reddening. The band's menu holds its path |
 | **Behind it all** | An authored sky's backdrop, strength and rotation. The colour strip edits the colours at their current heights. The band's menu holds individual colour and height tracks |

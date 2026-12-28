@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{Key as K, MouseButton, StyleVar};
+use dear_imgui_rs::{Key as K, MouseButton};
 
 use super::{Ask, Games, pressed};
 use crate::app::App;
@@ -13,13 +13,13 @@ use crate::ui::kit::button::Button;
 use crate::ui::kit::card::Shown;
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::selection::{self, Drag, Sweep};
 use crate::ui::kit::tabs;
 use crate::ui::kit::things::{self, Dot, Grid};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::{Cx, level_drag};
 
 /// Whose levels are shown, all or those of one way to play.
@@ -36,7 +36,7 @@ pub(super) const SHOWN: &str = "It is open. Open another level first";
 pub(super) const SHUT: &str = "It opens once it is converted";
 const KEPT: &str = "The ones you had stay open while the new ones are made";
 /// The room there is for it beside the switch.
-const KEPT_ROOM: f32 = 680.0;
+const KEPT_ROOM: f32 = size::DIALOG_WIDE;
 
 #[derive(Default)]
 pub(super) struct Levels {
@@ -165,18 +165,19 @@ impl Games {
             return None;
         }
         self.levels.many.retain(|stem| row.level(stem).is_some_and(|level| batchable(&row, level)));
-        let tool = self.level_tools(cx, &row);
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        let tool = dock.top(size::PANE_TOOLS, |bar| self.level_tools(cx, &row, bar)).flatten();
         let words = cx.app.imports.query.clone();
         let levels: Vec<&Level> = self.levels.shown(&row, &words).collect();
         let picked = cx.app.imports.picked.clone();
         let mut ask = None;
-        scroll(ui, "##games-levels", [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)], || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            let grid = Grid::of(ui, levels.iter().map(|l| l.title.as_str()), ui.content_region_avail()[0]);
+        dock.rest().scroll(ui, "##games-levels", |column| {
+            let grid = Grid::of(ui, levels.iter().map(|l| l.title.as_str()), column.width());
             self.levels.across = grid.across;
-            let [x, y] = ui.cursor_screen_pos();
+            let canvas = Area::here(ui, [column.width(), grid.height(levels.len())]);
+            let (origin, foot) = canvas.corners();
+            let [x, y] = origin;
             let (top, tall) = (ui.window_pos()[1], ui.window_size()[1]);
-            let origin = [x, y];
             let view = selection::window(ui);
             let sweep = selection::sweep(ui, &mut self.levels.sweep, origin, view);
             let square = match &sweep {
@@ -185,7 +186,7 @@ impl Games {
             };
             let rect = |n| grid.bounds(n).map(|[a, b]| [x + a, y + b]);
             if row.by_level() && sweep.is_none() && self.levels.sweep.is_none()
-                && selection::pressed(ui, [origin, [view[1][0], y + grid.height(levels.len())]])
+                && selection::pressed(ui, [origin, [view[1][0], foot[1]]])
             {
                 let [mx, my] = ui.io().mouse_pos();
                 // Presses on a card keep their existing drag-to-open behaviour.
@@ -199,30 +200,33 @@ impl Games {
                     self.levels.sweep = Some(Drag::new(ui, [mx - x, my - y], before));
                 }
             }
-            for (n, level) in levels.iter().enumerate() {
-                let (at, card_h) = grid.place(n);
-                let on = picked.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&level.stem));
-                if on && std::mem::take(&mut self.levels.go) {
-                    let (from, to) = (y + at[1] - top, y + at[1] + card_h - top);
-                    if from < 0.0 {
-                        ui.set_scroll_y((ui.scroll_y() + from).max(0.0));
-                    } else if to > tall {
-                        ui.set_scroll_y(ui.scroll_y() + to - tall);
+            let [[left, upper], [right, lower]] = grid.bounds(0);
+            let cells = vec![[right - left, lower - upper]; levels.len()];
+            column.inset(Pad::all(space::EDGE), |cards| {
+                cards.put(|width| layout::flow(ui, width, [space::EDGE; 2], &cells, |n, cell| {
+                    let level = levels[n];
+                    let (a, b) = cell.corners();
+                    let card_h = cell.height();
+                    let on = picked.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&level.stem));
+                    if on && std::mem::take(&mut self.levels.go) {
+                        let (from, to) = (a[1] - top, b[1] - top);
+                        if from < 0.0 {
+                            ui.set_scroll_y((ui.scroll_y() + from).max(0.0));
+                        } else if to > tall {
+                            ui.set_scroll_y(ui.scroll_y() + to - tall);
+                        }
                     }
-                }
-                // Those out of sight take no picture, and keep their place.
-                let seen = y + at[1] < top + tall + card_h && y + at[1] + card_h > top - card_h;
-                if !seen {
-                    continue;
-                }
-                ui.set_cursor_screen_pos([x + at[0], y + at[1]]);
-                let selected = match square {
-                    Some(square) => square.holds(&level.stem, batchable(&row, level) && selection::overlaps(square.rect, rect(n))),
-                    None => on || self.levels.many.contains(&level.stem),
-                };
-                ask = self.card(cx, &row, level, &grid, n, selected, sweep.is_some()).or(ask.take());
-            }
-            end_at(ui, [x, y + grid.height(levels.len())]);
+                    // Out-of-sight cards take no picture, and keep their place.
+                    if a[1] >= top + tall + card_h || b[1] <= top - card_h {
+                        return;
+                    }
+                    let selected = match square {
+                        Some(square) => square.holds(&level.stem, batchable(&row, level) && selection::overlaps(square.rect, rect(n))),
+                        None => on || self.levels.many.contains(&level.stem),
+                    };
+                    ask = self.card(cx, &row, level, &grid, n, selected, sweep.is_some()).or(ask.take());
+                }));
+            });
             if let Some(square) = square {
                 if square.done {
                     let hits = levels.iter().enumerate().filter(|(n, level)| batchable(&row, level) && selection::overlaps(square.rect, rect(*n))).map(|(_, l)| l.stem.clone());
@@ -239,12 +243,12 @@ impl Games {
         tool.or(ask)
     }
 
-    fn level_tools(&mut self, cx: &mut Cx<'_, '_>, row: &Row) -> Option<Ask> {
+    fn level_tools(&mut self, cx: &mut Cx<'_, '_>, row: &Row, bar: Area) -> Option<Ask> {
         let ui = cx.ui;
         let count = |g: Option<Group>| row.levels.iter().filter(|l| g.is_none_or(|g| l.group == g)).count();
         let some: Vec<usize> = (0..GROUPS.len()).filter(|n| count(GROUPS[*n].0) > 0).collect();
         let making = matches!(row.state, State::Converting(_)) && row.open() > 0;
-        let note = if cx.room[0] <= KEPT_ROOM {
+        let note = if bar.width() <= KEPT_ROOM {
             ""
         } else if making {
             KEPT
@@ -264,7 +268,7 @@ impl Games {
         let button = Button::new("games-convert-picked", &words, "Converts or updates the picked levels together").key(Bound::Own("U"));
         let note_w = if convert.is_some() { button.natural(ui) } else { ui.calc_text_size(note)[0].ceil() };
         let mut asked = false;
-        bar::pane_tools(ui, cx.room[0], note_w.max(1.0), |end| match end {
+        bar::pane_tools(ui, bar.width(), note_w, |end| match end {
             End::Left => {
                 let words: Vec<String> = some.iter().map(|n| format!("{} {}", GROUPS[*n].1, count(GROUPS[*n].0))).collect();
                 let tabs: Vec<(&str, &str)> = words.iter().map(String::as_str).zip(some.iter().map(|n| GROUPS[*n].2)).collect();

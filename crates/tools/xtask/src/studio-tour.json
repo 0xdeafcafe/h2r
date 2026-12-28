@@ -1,35 +1,3768 @@
 [
-  {"id":"home","area":"shell","page":"home","calls":[["shell.open",{"page":"home"}]]},
-  {"id":"guide","area":"shell","page":"guide","calls":[["shell.open",{"page":"guide"}]]},
-  {"id":"history","area":"shell","page":"history","calls":[["shell.open",{"page":"history"}]]},
-  {"id":"shortcuts","area":"shell","page":"shortcuts","calls":[["shell.open",{"page":"shortcuts"}]]},
-  {"id":"settings","area":"shell","page":"settings","calls":[["shell.open",{"page":"settings"}]]},
-  {"id":"kit","area":"shell","page":"kit","calls":[["shell.open",{"page":"kit"}]]},
-  {"id":"home-with-level","area":"shell","page":"home","calls":[["shell.open",{"map":"$level","discard":true}],["shell.open",{"page":"home"}]]},
-  {"id":"components-compact","area":"shell","capture":{"components":"compact"},"calls":[["shell.open",{"page":"home"}]]},
-  {"id":"components-comfortable","area":"shell","capture":{"components":"comfortable"},"calls":[["shell.open",{"page":"home"}]]},
   {
-    "id":"panes-console","area":"shell",
+    "id": "animations",
+    "area": "tags",
+    "level": "03a_oldmombasa",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"bipd:objects\\characters\\marine\\marine"}],
+      ["shell.open",{"tag":"jmad:objects\\characters\\marine\\marine"}],
+      ["chain.layout",{"library":{"open":true,"scope":"scenario"}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Marine is available on Outskirts, while the drawing keeps an unsaved Coagulation tab beside the character and graph.",
+        "The arriving rifle locomotion transition is selected and its blend is at frame 15. The tour does not have a graph transition selector."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "assistant",
+    "area": "shell",
+    "page": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["shell.open",{"page":"game-type:Oddball (built in)"}],
       ["shell.open",{"page":"world"}],
-      ["shell.panel",{"panel":"console"}]
+      ["world.tool",{"tool":"select"}],
+      ["shell.panel",{"panel":"assistant"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {
+      "pose": {
+        "lights": true,
+        "folds": [
+          {
+            "target": "coagulation",
+            "open": true
+          },
+          {
+            "target": "Scenery",
+            "open": true
+          }
+        ]
+      }
+    },
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing has a staged assistant conversation about Cover at red base, with proposed work and an unsent message.",
+        "The Red base selection covers three boulders and the Warthog and map tabs have their own drafts."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "buttons",
+    "area": "audiovisual",
+    "page": "controls",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"page":"ui"}],
+      ["controls.open",{"view":"buttons","set":"Xbox","unit":2,"compare":false}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The selected X is in a modified Xbox art and bindings set with Pressed by armed. The pristine set picks X but lacks that unsaved art and binding state."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "campaigns",
+    "area": "game",
+    "page": "campaigns",
+    "level": "05a_deltaapproach",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["campaign.edit",{"new":true,"info":{"key":"ring-patrol","name":"Ring patrol"}}],
+      ["campaign.edit",{"add":{"game":"halo2","map":"03a_oldmombasa","name":"Outskirts"}}],
+      ["campaign.edit",{"add":{"game":"halo2","map":"05a_deltaapproach","name":"Delta Halo"}}],
+      ["campaign.edit",{"mission":1,"set":{"difficulty":"heroic","start":2,"skulls":["iron","black-eye"]}}],
+      ["shell.open",{"page":"skulls"}],
+      ["shell.open",{"page":"campaigns"}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Ring patrol campaign fixture spans Halo 1, Halo 2 and Halo 3. Only the supplied Halo 2 disc is available.",
+        "The drawing is mid-drag, moving Tsavo Highway before Crow’s Nest, with Add a mission and an expanded Heroic Delta Halo row."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "captures",
+    "area": "audiovisual",
+    "page": "films",
+    "level": "ascension",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"films"}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing has three films, four stills and four clips. The isolated session has no capture library resembling that collection.",
+        "Slayer on Ascension is paused at 2:15 with a clip selected. A recorded film is needed for a real timeline and playback frame."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "cinematic-empty",
+    "area": "level",
+    "page": "cinematics",
+    "level": "05b_deltatowers",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"cinematics"}],
+      ["cinematic.stage",{"see":"shot","time":"seconds"}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Lake temple level draft and clean, empty lake_arrival cinematic are authored documents. Regret is the closest local disc level.",
+        "The three suggested opening templates are visible in the empty cinematic with its own separate tab."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "cinematic",
+    "area": "level",
+    "page": "cinematics",
+    "level": "05b_deltatowers",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"cinematics"}],
+      ["cinematic.stage",{"see":"shot","time":"seconds"}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Lake temple level draft and four-shot lake_arrival cinematic are absent from the disc. Regret is the closest local disc level.",
+        "lake_low is selected at 4.90 seconds, with a matching scene camera, authored cast, titles and audio tracks."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "clip-empty",
+    "area": "audiovisual",
+    "level": "03a_oldmombasa",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"bipd:objects\\characters\\marine\\marine"}],
+      ["shell.open",{"tag":"jmad:objects\\characters\\marine\\marine"}],
+      ["clip.view",{"tag":"jmad:objects\\characters\\marine\\marine"}],
+      ["clip.do",{"do":"new","name":"thumbs_up"}],
+      ["clip.view",{"frame":0,"hands":{"key_as_i_go":true}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": []
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "clip",
+    "area": "audiovisual",
+    "level": "03a_oldmombasa",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"bipd:objects\\characters\\marine\\marine"}],
+      ["shell.open",{"tag":"jmad:objects\\characters\\marine\\marine"}],
+      ["clip.view",{"tag":"jmad:objects\\characters\\marine\\marine"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing has an edited throw_grenade clip at frame 28, r_upperarm selected, keyed tracks and a live clip preview. A prepared copy of that clip is missing."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "colour-gradient",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"sky"}],
+      ["level_sky.start",{}],
+      ["level_sky.do",{"ops":[{"op":"day","day":{"clock":{"still":{"hour":6.5}},"path":{"arc":{"noon":180,"high":58,"rise":6}}}}]}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Behind it all overhead-to-horizon gradient colour editor is in front, with stop 4 selected.",
+        "The picked point on the gradient and its Before and Now comparison are unavailable.",
+        "The authored sky draft and its camera position are unavailable. The replay makes a local sky at the indicated hour."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "colour-many",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"sky"}],
+      ["level_sky.start",{}],
+      ["level_sky.do",{"ops":[{"op":"day","day":{"clock":{"still":{"hour":12}},"path":{"arc":{"noon":180,"high":58,"rise":6}}}}]}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Change many panel has the Sky and air group selected, with eight swatches chosen.",
+        "The two-hour, split Before and Now picture and colour group selection require the original colour draft.",
+        "The authored sky draft and its camera position are unavailable. The replay makes a local sky at the indicated hour."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "colour-pinned",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"sky"}],
+      ["level_sky.start",{}],
+      ["level_sky.do",{"ops":[{"op":"day","day":{"clock":{"still":{"hour":17.5}},"path":{"arc":{"noon":180,"high":58,"rise":6}}}}]}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Sun colour editor is pinned, and follows a selected colour field.",
+        "There is no isolated action to pin and float the specified colour editor.",
+        "The authored sky draft and its camera position are unavailable. The replay makes a local sky at the indicated hour."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "colour",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"sky"}],
+      ["level_sky.start",{}],
+      ["level_sky.do",{"ops":[{"op":"day","day":{"clock":{"still":{"hour":17.5}},"path":{"arc":{"noon":180,"high":58,"rise":6}}}}]}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The unpinned Sun colour editor is floating in front over the sky inspector.",
+        "There is no isolated action to open this colour editor at the indicated control.",
+        "The authored sky draft and its camera position are unavailable. The replay makes a local sky at the indicated hour."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "cursors-vr",
+    "area": "audiovisual",
+    "page": "controls",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"page":"ui"}],
+      ["controls.new",{"view":"screen","set":"Covenant","name":"Violet"}],
+      ["controls.set",{"view":"screen","set":"Violet","edit":{"elite":true,"hot":[9,9],"size":28,"same":true}}],
+      ["controls.set",{"view":"headset","set":"Violet","edit":{"picture":true,"cursor_deg":1.6,"dominant_left":false,"colour":[115,217,255],"ray_width_m":0.004,"distance_m":2,"width_m":1.6}}],
+      ["controls.open",{"view":"headset","set":"Violet","both":false}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": []
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "cursors",
+    "area": "audiovisual",
+    "page": "controls",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"page":"ui"}],
+      ["controls.new",{"view":"screen","set":"Covenant","name":"Violet"}],
+      ["controls.set",{"view":"screen","set":"Violet","edit":{"elite":true,"hot":[9,9],"size":28,"same":true}}],
+      ["controls.open",{"view":"screen","set":"Violet","pressed":false}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": []
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "devices-debug",
+    "area": "game",
+    "page": "devices",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"devices"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["shell.open",{"page":"devices"}],
+      ["tour.stand_in",{"devices":"debug"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The paused Living room run has an open Memory inspector and two crash entries.",
+        "The drawing has four local devices, a second computer, a Connection pane and prior install data. The stand-in supplies only the available local fixture."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "devices-setup",
+    "area": "game",
+    "page": "devices",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"devices"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["shell.open",{"page":"devices"}],
+      ["tour.stand_in",{"devices":"setup"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "My phone is at Signing step 5 of 7 with a partly typed Team ID.",
+        "The drawing has four local devices, a second computer, a Connection pane and prior install data. The stand-in supplies only the available local fixture."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "devices",
+    "area": "game",
+    "page": "devices",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"devices"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["shell.open",{"page":"devices"}],
+      ["tour.stand_in",{"devices":"list"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Living room is playing Coagulation, with Game telemetry, the last install and stale Maps and Packages.",
+        "The drawing has four local devices, a second computer, a Connection pane and prior install data. The stand-in supplies only the available local fixture."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "dialogs",
+    "area": "dialogs",
+    "dialog": "new-map",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"new-map","fields":{"name":"Canyon night"}}]
+    ],
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "This is a contact sheet of seven independent dialogs, including two Move to a package states, an unsaved confirmation, validation, a New level form, a running bake and a weapon picker."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "drive-grid",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data","preview":"drive"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Warthog range trial is driven at 54 km/h with live telemetry, damage and an edited speed. The game status stand-in does not drive a vehicle or seed that trial timeline."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "effect-empty",
+    "area": "tags",
+    "level": "05b_deltatowers",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"lake-temple","name":"Lake temple"}],
+      ["package.target",{"id":"lake-temple"}],
+      ["shell.open",{"tag":"effe:effects\\impacts\\plasma_small"}],
+      ["chain.layout",{"library":{"open":true,"scope":"all"}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The clean empty lake_mist effect and dirty Lake temple level are custom documents. The local plasma impact is a nonempty substitute."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "effect-live",
+    "area": "tags",
+    "level": "lockout",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"steel-works","name":"Steel works"}],
+      ["package.target",{"id":"steel-works"}],
+      ["shell.open",{"tag":"effe:effects\\impacts\\plasma_small"}],
+      ["chain.layout",{"library":{"open":true,"scope":"scenario"},"tags":{"text":"effects impacts"}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing is playing a changed metal_sparks effect against the selected South wall with a 0.167 s live timeline.",
+        "The installed disc effect and game status stand-in provide no in-game effect playback or live particle trail."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "effect",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle"}],
+      ["shell.open",{"tag":"effe:objects\\weapons\\rifle\\battle_rifle\\fire_bullet"}],
+      ["chain.layout",{"library":{"open":true,"scope":"scenario"},"tags":{"text":"battle_rifle"}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The muzzle_flash item is selected with a changed effect at 0.033 s. The tour cannot select that row and playhead or reproduce the live preview from the drawing.",
+        "Coagulation and fire_bullet are unsaved in the drawing."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "extract",
+    "area": "library",
+    "page": "extract",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-relay","name":"Canyon relay"}],
+      ["package.target",{"id":"canyon-relay"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["shell.open",{"page":"extract"}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The sheet has precisely five picks across Sounds, Models and Pictures and selects the written warthog.glb row. Extract can show the run, but does not restore that particular combination of picks, search and selected output row.",
+        "The replay opens Extract without starting an export. The result history needs an isolated completed-job stand-in."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "fog-area",
+    "area": "world",
+    "level": "beavercreek",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"moonlit-creek","name":"Moonlit creek"}],
+      ["package.target",{"id":"moonlit-creek"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"fog"}],
+      ["level_sky.start",{}],
+      ["level_sky.do",{"ops":[{"op":"day","day":{"clock":{"still":{"hour":21.7}},"path":{"arc":{"noon":180,"high":58,"rise":6}}}}]}],
+      ["fog.mist",{"height":1.25,"sight":40,"amount":0.6}],
+      ["fog.place",{"name":"Over the pit","shape":{"rectangle":{"at":[0,0],"size":[4.4,5.1],"turn":0}},"floor":-0.2,"ceiling":0.85,"sight":6,"amount":1,"soft":1.1}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The authored Beaver Creek sky tab is dirty and remains open behind World.",
+        "Over the pit is shown at the shaped box and includes a painted patch over the steps. The box is replayed with its dimensions, but the original coordinates and patch are absent."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "fog",
+    "area": "world",
+    "level": "beavercreek",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"moonlit-creek","name":"Moonlit creek"}],
+      ["package.target",{"id":"moonlit-creek"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"fog"}],
+      ["level_sky.start",{}],
+      ["level_sky.do",{"ops":[{"op":"day","day":{"clock":{"still":{"hour":21.7}},"path":{"arc":{"noon":180,"high":58,"rise":6}}}}]}],
+      ["fog.place",{"name":"Over the pit","shape":{"rectangle":{"at":[0,0],"size":[4.4,5.1],"turn":0}},"floor":-0.2,"ceiling":0.85,"sight":6,"amount":1,"soft":1.1}],
+      ["fog.mist",{"height":1.25,"sight":40,"amount":0.6}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The authored Beaver Creek sky tab is dirty and remains open behind World.",
+        "Ground mist is selected and the shaped Over the pit box remains in the list. The original camera, sky and keyed mist ramps are absent."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "fonts",
+    "area": "audiovisual",
+    "page": "fonts",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"page":"ui"}],
+      ["shell.open",{"page":"fonts"}],
+      ["font.read",{"font":"fixedsys-9","units":"A","show":"glyph","text":"ARMOUR 024 / 108","scale":3}],
+      ["font.glyph.set",{"font":"fixedsys-9","unit":"A","advance":9}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Fixedsys glyph A and the preview text are selected. The sheet, selected pixel at column 5 row 9, and authored glyph or kerning change are absent."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "forge-variant",
+    "area": "level",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-patrol","name":"Canyon patrol"}],
+      ["package.target",{"id":"canyon-patrol"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["forge.mode",{"on":true}],
+      ["shell.open",{"page":"forge"}],
+      ["forge.variant.place",{"block":"vehicles","item":"vehi:objects\\vehicles\\warthog\\warthog","at":[12.1,-7,0.05]}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Canyon patrol is a full dirty Forge variant with Warthog 3 selected, several other changed objects and enabled game types. The local replay has one newly placed Warthog."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "game-content",
+    "area": "game",
+    "page": "game-content",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"page":"game-content"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["game_content.open",{"objects":true,"object":"Warthog","angle":32}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The designed game-content pane shows multi-level Warthog placements, model damage and preset use. Real local selection is scoped to the supplied disc; cross-level placement and preset inventory is not seeded."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "game-type-script",
+    "area": "game",
+    "page": "game-type:Capture the Flag (built in)",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"page":"game-type:Capture the Flag (built in)"}],
+      ["game_type.lens",{"lens":"rules"}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The scripted Capture the Flag draft has locally added functions, map labels and a failed scenario, with the editor at line 239. The built-in rules do not hold that draft or check result.",
+        "The drawing keeps a separate Team Slayer rules tab behind the edited game type."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "game-type",
+    "area": "game",
+    "page": "game-type:Capture the Flag (built in)",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"page":"game-type:Capture the Flag (built in)"}],
+      ["game_type.lens",{"lens":"map-setup"}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Capture the Flag draft has Classic CTF selected with a customised Test level, two flag positions and modified opening time.",
+        "The sketch combines the Presets pane with map setup and a separate Team Slayer draft. The rules editor exposes those as different lenses."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "games-failed",
+    "area": "library",
+    "page": "games",
+    "level": "beavercreek",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"moonlit-creek","name":"Moonlit creek"}],
+      ["package.target",{"id":"moonlit-creek"}],
+      ["tag.set",{"tag":"scnr","path":"netgame_flags[0].position","value":[7,7,7]}],
+      ["shell.open",{"page":"games"}],
+      ["imports.view",{"open":true,"game":"halo1","log":true}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The catalogue has imported Halo for Windows and a failed Infinity conversion, with its retry log selected. The supplied Halo 2 disc has no such conversion record."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "games-small",
+    "area": "library",
+    "page": "games",
+    "calls": [
+      ["shell.open",{"page":"games"}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "This sheet places the compact native Games layout and the browser Games layout beside each other. It has no single 1440-by-900 native frame.",
+        "The catalogue also contains Windows and Halo 3 conversion progress that the local Halo 2 source cannot supply."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "games-states",
+    "area": "library",
+    "page": "games",
+    "calls": [
+      ["shell.open",{"page":"games"}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "This is a contact sheet of independent game-import stages and errors, from No games yet through conversion, Not a game, missing files and No room."
+      ],
+      "no_disc": true
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "games",
+    "area": "library",
+    "page": "games",
+    "level": "beavercreek",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"moonlit-creek","name":"Moonlit creek"}],
+      ["package.target",{"id":"moonlit-creek"}],
+      ["tag.set",{"tag":"scnr","path":"netgame_flags[0].position","value":[7,7,7]}],
+      ["shell.open",{"page":"games"}],
+      ["imports.view",{"open":true,"game":"halo3"}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Halo 3 catalogue is converting at 37%, and the Narrows detail and partial-conversion counts are shown. The supplied Halo 2 disc does not seed this installation or job."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "geometry-cut",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"blue-base","name":"Blue base"}],
+      ["package.target",{"id":"blue-base"}],
+      ["shell.open",{"asset":"package:blue-base"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"geometry"}],
+      ["shell.panel",{"panel":"problems"}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {
+      "pose": {
+        "lights": true,
+        "folds": [
+          {
+            "target": "Coagulation",
+            "open": true
+          },
+          {
+            "target": "Structure",
+            "open": true
+          }
+        ]
+      }
+    },
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing has a saved Blue base buttress piece selected in a completed cut, with a room collision rebuild and populated Checks. That authored piece and recorded cut are absent."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "getting-started",
+    "area": "guide",
+    "page": "guide:start",
+    "level": "beavercreek",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"moonlit-creek","name":"Moonlit creek"}],
+      ["package.target",{"id":"moonlit-creek"}],
+      ["tag.set",{"tag":"scnr","path":"netgame_flags[0].position","value":[7,7,7]}],
+      ["shell.open",{"page":"guide:start"}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The draw has three First steps completed and A sound selected in the practice pane. Opening a level and the Guide restores those tabs but not that progress and lesson selection."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "guide-sound",
+    "area": "guide",
+    "page": "guide:sound",
+    "calls": [
+      ["shell.open",{"page":"guide:sound"}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawn Guide sits beside a dirty fire_burst sound tab and uses an annotated example with picked audio and key hints. The example sound draft is absent."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "history",
+    "area": "shell",
+    "page": "history",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-relay","name":"Canyon relay"}],
+      ["package.target",{"id":"canyon-relay"}],
+      ["shell.open",{"asset":"package:canyon-relay"}],
+      ["shell.open",{"page":"history"}],
+      ["tour.stand_in",{"history":"entries"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing selects Evening light over the canyon, with prior changes by multiple actors plus a pending proposal and an unsaved map entry. The history stand-in provides fixture entries but not that proposal, selected revision or date-group structure."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "home",
+    "area": "shell",
+    "page": "home",
+    "level": "beavercreek",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"moonlit-creek","name":"Moonlit creek"}],
+      ["package.target",{"id":"moonlit-creek"}],
+      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":8.75}],
+      ["tour.stand_in",{"history":"entries"}],
+      ["shell.open",{"page":"home"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The authored work history, recoverable unsaved changes card and failed conversion notices have no single Home fixture.",
+        "Lake Temple bake progress and the additional annotated strip below the Home frame are absent."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "home-first",
+    "area": "shell",
+    "calls": [
+      ["shell.open",{"page":"home"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "no_disc": true,
+      "gaps": [
+        "First-run card names three discovered disc images and their level counts. The isolated no-disc session has no mounted or discovered-source fixture."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "home-states",
+    "area": "shell",
+    "calls": [
+      ["shell.open",{"page":"home"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "no_disc": true,
+      "gaps": [
+        "One sheet shows separate Home states including source scanning, failed work, recent search misses and several attention cards. A single Home frame cannot show those simultaneous examples."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "hud-design",
+    "area": "audiovisual",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"page":"ui"}],
+      ["menus.set",{"view":"design","screen":"hud:ui\\hud\\masterchief","size":"720p","players":1,"centred":false,"safe":true,"all_sizes":false,"layers_apart":false,"measure":false,"moment":"rest","pane":"placement"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The authored motion tracker adjustment and selected placement row are absent. The preview has no paired HUD state or per-size tracker drag."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "hud-design-light",
+    "area": "audiovisual",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"page":"ui"}],
+      ["menus.set",{"view":"design","screen":"hud:ui\\hud\\masterchief","size":"720p","players":1,"centred":false,"safe":true,"all_sizes":false,"layers_apart":false,"measure":false,"moment":"rest","pane":"placement"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "light",
+      "gaps": [
+        "The authored motion tracker adjustment and selected placement row are absent. The preview has no paired HUD state or per-size tracker drag."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "icons-check",
+    "area": "shell",
+    "calls": [
+      ["shell.open",{"page":"kit"}]
+    ],
+    "capture": {"components":"compact","pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "This is a loose catalogue of icon glyphs. Studio’s component catalogue has a different layout and icon inventory."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "inspect",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"inspect"}],
+      ["inspect.face",{"address":"game:face/0/c0/0/0","show":true}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The selected pixel’s coordinates, paused game tick, per-pass colour samples and Passes table need a paired-game capture fixture. The face probe supplies a surface only."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "inspect-face",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"inspect"}],
+      ["inspect.face",{"address":"game:face/0/c0/0/0","show":true}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing has a paused game on its exact Face 418 view, with the adjacent Face 421 finding and Neighbours table. The existing face probe only selects a known Coagulation face and has no paired paused render."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "level-script",
+    "area": "level",
+    "page": "scripts:$level",
+    "level": "03a_oldmombasa",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"city-run","name":"City run"}],
+      ["package.target",{"id":"city-run"}],
+      ["shell.open",{"page":"cinematics:$level"}],
+      ["shell.open",{"page":"scripts:$level"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Intro document is represented by the level’s cinematics page. The selected e1_main call, Courtyard rows and live watch state remain unavailable."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "library-objects",
+    "area": "library",
+    "page": "world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":8.75}],
+      ["shell.open",{"page":"game-type:Oddball (built in)"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["tour.stand_in",{"game":"running"}],
+      ["shell.panel",{"panel":"library"}],
+      ["chain.layout",{"library":{"open":true,"width":240,"scope":"scenario"},"tags":{"group_by":"objects"}}]
+    ],
+    "after": [
+      ["chain.layout",{"library":{"width":null,"scope":"scenario"},"tags":{"group_by":"folders"}}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Library is focused in Objects scope. The prepared Recent history, expanded owned-parts hierarchy and the selected Sniper rifle drag are absent."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "library-pack",
+    "area": "library",
+    "level": "lockout",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"ice-pass","name":"Ice pass"}],
+      ["package.target",{"id":"ice-pass"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"place"}],
+      ["shell.panel",{"panel":"library"}],
+      ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Ice Pass is an authored level and the West walkway is a custom piece. The existing disc can supply Lockout but not the three panes for this doorway snap."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "lightmaps",
+    "area": "dialogs",
+    "dialog": "generate-lightmaps",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.dialog",{"id":"generate-lightmaps"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"generate-lightmaps","open":false}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Quarry is a custom level. The three-level bake queue, selected Roof Room 15 and half-complete lightmap work need a job fixture."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "lips",
+    "area": "audiovisual",
+    "level": "05a_deltaapproach",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"tag":"snd!:sound\\dialog\\levels\\05_deltatemple\\cinematics\\x05_0110_mir"}],
+      ["lips.view",{"tag":"snd!:sound\\dialog\\levels\\05_deltatemple\\cinematics\\x05_0110_mir","at":1.53,"play":false,"seen":{"yaw":0},"show":{"words":true,"open":true}}],
+      ["lips.do",{"tag":"snd!:sound\\dialog\\levels\\05_deltatemple\\cinematics\\x05_0110_mir","do":"open","at":46,"open":0.55}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The disc supplies the same Miranda line and a mouth key at the drawn playhead. The authored timeline tracks and live playback on that paused frame are absent."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "make",
+    "area": "content",
+    "page": "make",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-relay","name":"Canyon relay"}],
+      ["package.target",{"id":"canyon-relay"}],
+      ["shell.open",{"asset":"package:canyon-relay"}],
+      ["shell.open",{"page":"make"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The staged relay_paint.png and the two already authored Canyon relay pictures are absent, so the file import preview and Properties groups cannot match."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "material",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
+      ["shell.panel",{"panel":"library"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Canyon Night’s edited metal shader, Paint property layout, in-game material preview and nine-part dependency state are absent. The retail chassis shader is the nearest source."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "material-broken",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
+      ["shell.panel",{"panel":"library"}],
+      ["tour.stand_in",{"game":"running"}],
+      ["shell.panel",{"panel":"problems"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The broken metal_dirt reference, selected Dirt preview and the two pictured findings belong to an authored shader graph. The retail chassis shader has no equivalent issue fixture."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "menus-design",
+    "area": "audiovisual",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"page":"ui"}],
+      ["menus.set",{"view":"design","screen":"ours:variant-quick","size":"480p","players":1,"language":"en","words":"text","safe":true,"all_sizes":false,"measure":true,"layers_apart":false,"pieces_by_layer":false,"moment":"rest","pane":"checks"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Quick options is open in Design with Checks, but the authored Host note selection, snap rulers for its dragged bounds and changed file state are absent."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "menus-flow",
+    "area": "audiovisual",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["menus.set",{"view":"flow","screen":"menu:ui\\screens\\game_shell\\settings_screen\\settings","button":"row.1","size":"480p","players":1,"language":"en","words":"text","all_sizes":false,"moment":"rest"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": []
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "menus-flow-light",
+    "area": "audiovisual",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["menus.set",{"view":"flow","screen":"menu:ui\\screens\\game_shell\\settings_screen\\settings","button":"row.1","size":"480p","players":1,"language":"en","words":"text","all_sizes":false,"moment":"rest"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "light",
+      "gaps": []
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "menus-kit",
+    "area": "audiovisual",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["menus.set",{"view":"design","screen":"ours:variant-quick","kit":"icons:crown","pane":"views","size":"480p","players":1,"safe":false,"all_sizes":false,"measure":false,"layers_apart":false,"moment":"rest","language":"en","words":"text"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The chosen Crown icon and Views pane are available. The in-progress drag to replace the header picture and its associated drop state have no capture fixture."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "menus-screens",
+    "area": "audiovisual",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["menus.set",{"view":"screens","screen":"ours:variant-quick","size":"480p","players":1,"safe":false,"all_sizes":false,"language":"en","words":"text","pane":"animation","moment":"open","at":0.2,"speed":0.5,"loop":true,"playing":false}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": []
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "model",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["model.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","bench":"looks"}],
+      ["model.setup.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","new":"patrol"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The patrol look can be drafted from the real Warthog. The selected wheel, authored health steps and the live material overlay are missing."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "model-damage",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["model.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","bench":"damage"}],
+      ["model.damage.hit",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","damage":107}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The authored damage replay, rocket launcher hit on lf_wheel and selected major-damage step are absent. The fixture changes overall health in the real Warthog bench."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "model-empty",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"lake-temple","name":"Lake temple"}],
+      ["package.target",{"id":"lake-temple"}],
+      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
+      ["tag.new_from",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"objects\\tour\\supply_cart"}],
+      ["shell.open",{"asset":"tag:vehi:objects\\tour\\supply_cart"}],
+      ["tag.set",{"tag":"vehi:objects\\tour\\supply_cart","path":"model","value":null}],
+      ["model.view",{"tag":"vehi:objects\\tour\\supply_cart","bench":"looks"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Lake Temple is an authored level absent from the disc. The supply cart is a scratch vehicle with its model cleared on Coagulation.",
+        "Blank preview depends on the copied vehicle accepting a null model under the current tag definition."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "model-shape",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":8.75}],
+      ["model.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","bench":"shape"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The four selected faces, gizmo drag and resulting model topology have no capture selection fixture."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "model-words",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"shape"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The locally generated field locker and its four candidate meshes have no isolated fixture. The real Warthog Shape bench supplies only the underlying editor."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "new",
+    "area": "dialogs",
+    "dialog": "new-map",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":8.75}],
+      ["shell.open",{"page":"game-type:Oddball (built in)"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["tour.stand_in",{"game":"running"}],
+      ["shell.dialog",{"id":"new-map","fields":{"name":"Quarry","kind":"multiplayer","starter":"ground"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"new-map","open":false}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The New dialog supports current starter templates. It has no Coagulation map starter or Bring the bases and weapons too choice."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "new-light",
+    "area": "dialogs",
+    "dialog": "new-map",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":8.75}],
+      ["shell.open",{"page":"game-type:Oddball (built in)"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["tour.stand_in",{"game":"running"}],
+      ["shell.dialog",{"id":"new-map","fields":{"name":"Quarry","kind":"multiplayer","starter":"ground"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"new-map","open":false}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "light",
+      "gaps": [
+        "The New dialog supports current starter templates. It has no Coagulation map starter or Bring the bases and weapons too choice."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "open",
+    "area": "dialogs",
+    "dialog": "scenarios",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":8.75}],
+      ["shell.open",{"page":"game-type:Oddball (built in)"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["tour.stand_in",{"game":"running"}],
+      ["shell.dialog",{"id":"scenarios","fields":{"tab":"levels"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"scenarios","open":false}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Open picker has no API to select Zanzibar for preview while leaving its search blank."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "package",
+    "area": "content",
+    "page": "package",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-relay","name":"Canyon relay"}],
+      ["package.target",{"id":"canyon-relay"}],
+      ["shell.open",{"tag":"bitm:objects\\weapons\\grenade\\frag_grenade\\bitmaps\\frag_grenade"}],
+      ["shell.open",{"asset":"package:canyon-relay"}],
+      ["change.page",{"package":"canyon-relay","view":"changes"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Canyon Relay’s authored Warthog paint and its group of six changes and four levels are absent. A retail bitmap supplies a neighbouring tab."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "package-light",
+    "area": "content",
+    "page": "package",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-relay","name":"Canyon relay"}],
+      ["package.target",{"id":"canyon-relay"}],
+      ["shell.open",{"tag":"bitm:objects\\weapons\\grenade\\frag_grenade\\bitmaps\\frag_grenade"}],
+      ["shell.open",{"asset":"package:canyon-relay"}],
+      ["change.page",{"package":"canyon-relay","view":"changes"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "light",
+      "gaps": [
+        "Canyon Relay’s authored Warthog paint and its group of six changes and four levels are absent. A retail bitmap supplies a neighbouring tab."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "package-share",
+    "area": "content",
+    "page": "package",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-relay","name":"Canyon relay"}],
+      ["package.target",{"id":"canyon-relay"}],
+      ["shell.open",{"tag":"bitm:objects\\weapons\\grenade\\frag_grenade\\bitmaps\\frag_grenade"}],
+      ["shell.open",{"asset":"package:canyon-relay"}],
+      ["change.page",{"package":"canyon-relay","view":"sharing"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawn Ready to share state needs an authenticated stand-in and the authored package contents. No account is consulted."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "package-share-blocked",
+    "area": "content",
+    "page": "package",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-relay","name":"Canyon relay"}],
+      ["package.target",{"id":"canyon-relay"}],
+      ["shell.open",{"tag":"bitm:objects\\weapons\\grenade\\frag_grenade\\bitmaps\\frag_grenade"}],
+      ["shell.open",{"asset":"package:canyon-relay"}],
+      ["change.page",{"package":"canyon-relay","view":"sharing"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawn blocked share requires a package with a large sound and a missing thumbnail. The scratch package has neither fixture item."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "panes-console",
+    "area": "shell",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":8.75}],
+      ["shell.open",{"page":"game-type:Oddball (built in)"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["tour.stand_in",{"game":"running"}],
+      ["shell.panel",{"panel":"console","query":"(object_get_"}]
     ],
     "after": [
       ["chain.layout",{"drawer":""}]
-    ]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Console draft is set without running a command. Its three prior replies and the open completion popup require a console-history and completion fixture."
+      ]
+    },
+    "width": 1440,
+    "height": 900
   },
   {
-    "id":"panes-problems","area":"shell",
+    "id": "panes-output",
+    "area": "shell",
+    "level": "coagulation",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shell.dialog",{"id":"generate-lightmaps"}],
       ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["shell.panel",{"panel":"jobs"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [
+      ["chain.layout",{"drawer":""}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Quarry is absent from the disc and the selected Output row needs the drawn in-progress bake fixture."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "panes-problems",
+    "area": "shell",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":8.75}],
+      ["shell.open",{"page":"game-type:Oddball (built in)"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["tour.stand_in",{"game":"running"}],
+      ["scenario.select",{"block":"starting_locations","index":13}],
+      ["shell.menu",{"item":"check"}],
       ["shell.panel",{"panel":"problems"}]
     ],
     "after": [
       ["chain.layout",{"drawer":""}]
-    ]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The real player start is selected. The eight authored mixed findings, one selected finding row and the unfolded Red base subgroup are not available together."
+      ]
+    },
+    "width": 1440,
+    "height": 900
   },
+  {
+    "id": "panes-problems-light",
+    "area": "shell",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":8.75}],
+      ["shell.open",{"page":"game-type:Oddball (built in)"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["tour.stand_in",{"game":"running"}],
+      ["scenario.select",{"block":"starting_locations","index":13}],
+      ["shell.menu",{"item":"check"}],
+      ["shell.panel",{"panel":"problems"}]
+    ],
+    "after": [
+      ["chain.layout",{"drawer":""}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "light",
+      "gaps": [
+        "The real player start is selected. The eight authored mixed findings, one selected finding row and the unfolded Red base subgroup are not available together."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "picture-ai-1",
+    "area": "content",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
+      ["shell.open",{"tag":"bitm:objects\\weapons\\grenade\\frag_grenade\\bitmaps\\frag_grenade"}],
+      ["make.picture.open",{"target":{"kind":"bitmap","bitmap":"bitm:objects\\weapons\\grenade\\frag_grenade\\bitmaps\\frag_grenade"},"update":true}],
+      ["make.picture.draft",{"view":"model","package":"canyon-night"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "There is no isolated fixture for the authored launcher_metal texture on the drawn model. The Picture AI draft uses a retail bitmap instead."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "picture-ai-2",
+    "area": "content",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.new",{"id":"canyon-night","name":"Canyon night"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
+      ["shell.open",{"tag":"bitm:objects\\weapons\\grenade\\frag_grenade\\bitmaps\\frag_grenade"}],
+      ["make.picture.open",{"target":{"kind":"bitmap","bitmap":"bitm:objects\\weapons\\grenade\\frag_grenade\\bitmaps\\frag_grenade"},"update":true}],
+      ["make.picture.draft",{"view":"model","package":"canyon-night","notes":"Paint the casing safety orange with two white bands. Leave the sights, vents and grip dark. Wear the paint away at the edges."}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Picture AI draft has the requested words in place. The authored launcher texture and an in-flight image job stand-in are unavailable."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "picture",
+    "area": "tags",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
+      ["shell.open",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog"}],
+      ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Warthog paint layers, the edited material and the unsaved picture's paint / preview state are absent on the retail tag."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "picture-ai",
+    "area": "audiovisual",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["make.picture.open",{}],
+      ["make.picture.draft",{"notes":"Paint the casing safety orange with two white bands. Leave the sights, vents and grip dark. Wear the paint away at the edges."}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The authored launcher_metal picture is absent from the retail Coagulation source.",
+        "The drawing is on the model with the finished picture alternatives and Keep / Make again. The isolated local draft opens without a completed Picture AI run."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "picture-ai-3",
+    "area": "audiovisual",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["make.picture.open",{}],
+      ["make.picture.draft",{"notes":"Paint the casing safety orange with two white bands. Leave the sights, vents and grip dark. Wear the paint away at the edges."}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The authored launcher_metal picture is absent from the retail Coagulation source.",
+        "The drawing is on the model with the finished picture alternatives and Keep / Make again. The isolated local draft opens without a completed Picture AI run."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "picture-empty",
+    "area": "audiovisual",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["shell.open",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog"}],
+      ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Lake temple and its empty temple_moss.picture draft are authored assets without an isolated fixture. The retail Coagulation image is populated."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "playlists",
+    "area": "game",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"game-type:Slayer (built in)"}],
+      ["doc.open",{"playlists":"default","discard":true}],
+      ["shell.open",{"page":"playlists"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "page": "playlists",
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawn selected ranked Team Slayer playlist has a live comparison, publishing controls and an edited rotation. The local default playlist has no account comparison or publish state."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "pose",
+    "area": "audiovisual",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["pose.open",{"character":"bipd:objects\\characters\\marine\\marine"}],
+      ["pose.panel",{"bench":"pose","show":"properties","tool":"rotate","bones_hidden":false}],
+      ["pose.camera",{"view":"three_quarter","frame":"character"}],
+      ["pose.select",{"node":"l_hand"}],
+      ["pose.set",{"node":"l_hand","angles":[8,-14.5,5],"select":true}],
+      ["pose.background",{"kind":"studio"}],
+      ["pose.light",{"preset":"studio"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "page": "pose",
+    "level": "03a_oldmombasa",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Marine graph is opened on Old Mombasa where the disc supplies it. The drawing keeps Coagulation and a dirty Warthog tab behind the Marine.",
+        "The eight saved poses and the pinned elbow and finger curl sample are absent from the isolated session."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "profiler",
+    "area": "game",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["profiler.show",{"page":true,"view":"frames","by":"system","line_fps":60,"hold":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["shell.open",{"page":"profiler"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "page": "profiler",
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "There is no isolated Profiler recording for the selected hitch, call stacks and counters, or for the Base run comparison."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "rig",
+    "area": "audiovisual",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["pose.open",{"character":"bipd:objects\\characters\\marine\\marine"}],
+      ["pose.panel",{"bench":"pose","show":"properties","tool":"rotate","bones_hidden":false}],
+      ["pose.camera",{"view":"three_quarter","frame":"character"}],
+      ["pose.select",{"node":"l_upperarm"}],
+      ["pose.background",{"kind":"studio"}],
+      ["pose.light",{"preset":"studio"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "03a_oldmombasa",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Marine graph is sourced from Old Mombasa. The drawing has dirty Coagulation and Warthog tabs behind the Marine, a held hand and saved poses."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "rig-match",
+    "area": "audiovisual",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["pose.open",{"character":"bipd:objects\\characters\\marine\\marine"}],
+      ["pose.panel",{"bench":"match","show":"properties","tool":"rotate","bones_hidden":false}],
+      ["pose.camera",{"view":"three_quarter","frame":"character"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "03a_oldmombasa",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Marine is on Old Mombasa instead of Coagulation. No isolated source clip supplies the drawn Match table, selected unmatched finger and dirty clip draft."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "running-game",
+    "area": "game",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"session"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["shell.open",{"page":"session"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "page": "session",
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The game stand-in shows running state. It has no live Warthog selection, populated session memory arrays or frame render-pass feed."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "sandbox",
+    "area": "audiovisual",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"ui"}],
+      ["sandbox.mixer",{"mode":"multiplayer"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The authored unsaved Gulch rules mix and saved comparison mixes are not in the isolated store."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "sandbox-hud-compare",
+    "area": "audiovisual",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["sandbox.mixer",{"mode":"multiplayer"}],
+      ["shell.open",{"page":"ui"}],
+      ["hud.design",{"game":"halo2","view":"compare","piece":"shield","state":{"shield":0.65,"body":0.75,"rounds":24,"spare":90,"frag":2,"plasma":1}}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Halo and Halo 3 donors are not provided by the single Halo 2 disc. The three previews and Halo 3 copy source need those authorised inputs."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "sandbox-hud-h1",
+    "area": "audiovisual",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["sandbox.mixer",{"mode":"multiplayer"}],
+      ["shell.open",{"page":"ui"}],
+      ["hud.design",{"game":"halo1","view":"design","piece":"shield","state":{"shield":0.65,"body":0.75,"rounds":24,"spare":90,"frag":2,"plasma":1},"playback":"hit","at":0.95}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The donor game's real HUD assets are not installed from the supplied Halo 2 disc.",
+        "The drawn preview has a locally edited piece and a draft tab whose edits are not part of the retail source."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "sandbox-hud-h3",
+    "area": "audiovisual",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["sandbox.mixer",{"mode":"multiplayer"}],
+      ["shell.open",{"page":"ui"}],
+      ["hud.design",{"game":"halo3","view":"design","piece":"shield","state":{"shield":0.65,"body":0.75,"rounds":24,"spare":90,"frag":2,"plasma":1},"playback":"recharge","at":0.95}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The donor game's real HUD assets are not installed from the supplied Halo 2 disc.",
+        "The drawn preview has a locally edited piece and a draft tab whose edits are not part of the retail source."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "sandbox-hud-weapons",
+    "area": "audiovisual",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["sandbox.mixer",{"mode":"multiplayer"}],
+      ["shell.open",{"page":"ui"}],
+      ["hud.design",{"game":"halo2","view":"weapons","state":{"shield":0.65,"body":0.75,"rounds":24,"spare":90,"frag":2,"plasma":1}}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The selected Assault rifle belongs to Halo. Its adjusted fit and the cross-game weapon list require donors absent from the Halo 2 disc."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "seats-a",
+    "area": "tags",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"seats[0].entry_radius","value":1.2}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle"}],
+      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
+      ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data"}],
+      ["tag.form",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","all":"closed","open":["seats","camera_tracks","predicted_resources"],"element":{"path":"seats","index":0}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "coagulation",
+    "reference": {
+      "theme": "light",
+      "gaps": [
+        "The inline editor can open one seat. The drawing has two seats picked and an inline editor, with Preview and Changes alongside.",
+        "The authored base_deck.model is absent. The retail Warthog model supplies the fourth tab."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "seats-b",
+    "area": "tags",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"seats[0].entry_radius","value":1.2}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle"}],
+      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
+      ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data"}],
+      ["tag.form",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","all":"closed","open":["seats","camera_tracks","predicted_resources"],"element":{"path":"seats","index":0}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "coagulation",
+    "reference": {
+      "theme": "light",
+      "gaps": [
+        "This variant uses a different seat selector treatment. The API can open one element, but cannot create the drawn two-entry selection.",
+        "The authored base_deck.model is absent. The retail Warthog model supplies the fourth tab."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "seats-c",
+    "area": "tags",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"seats[0].entry_radius","value":1.2}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle"}],
+      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
+      ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data"}],
+      ["tag.form",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","all":"closed","open":["seats","camera_tracks","predicted_resources"],"element":{"path":"seats","index":0}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "coagulation",
+    "reference": {
+      "theme": "light",
+      "gaps": [
+        "This variant uses a different title picker treatment. The API can open one element, but cannot create the drawn two-entry selection.",
+        "The authored base_deck.model is absent. The retail Warthog model supplies the fourth tab."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "seats-open",
+    "area": "tags",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"seats[0].entry_radius","value":1.2}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle"}],
+      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
+      ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data"}],
+      ["tag.form",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","all":"closed","open":["seats","camera_tracks","predicted_resources"],"element":{"path":"seats","index":0}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "coagulation",
+    "reference": {
+      "theme": "light",
+      "gaps": [
+        "The drawing's script replaces the lower field with a Netgame flags searchable picker over the Warthog tab. No agent call can place that picker over this form.",
+        "The authored base_deck.model is absent. The retail Warthog model supplies the fourth tab."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "settings",
+    "area": "shell",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["shell.open",{"page":"settings"}],
+      ["tour.stand_in",{"game":"running","assistant":"settings","upscale":"building"}]
+    ],
+    "capture": {"pose":{"lights":true,"scroll":{"target":"settings-assistant","align":"top"}}},
+    "page": "settings",
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": []
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "settings-light",
+    "area": "shell",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["shell.open",{"page":"settings"}],
+      ["tour.stand_in",{"game":"running","assistant":"settings","upscale":"building"}]
+    ],
+    "capture": {"pose":{"lights":true,"scroll":{"target":"settings-theme","align":"top"}}},
+    "page": "settings",
+    "level": "coagulation",
+    "reference": {
+      "theme": "light",
+      "gaps": [
+        "The Light drawing adds an Appearance band above Assistant. The available scroll target is the Theme field within General."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "shader-own",
+    "area": "tags",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawn Ember material, selected Pulse node, its own graph, and its dirty authored draft are absent from Coagulation. The retail Warthog chassis shader is the nearest existing editor document."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "shell",
+    "area": "shell",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["rules.open",{"starter":"oddball","discard":true}],
+      ["shell.open",{"page":"rules"}],
+      ["shell.open",{"page":"world"}],
+      ["scenario.select",{}],
+      ["world.tool",{"tool":"select"}],
+      ["chain.layout",{"here":75,"library":{"open":false},"level_tab":"outliner"}],
+      ["shell.menu",{"item":"check"}],
+      ["shell.panel",{"panel":"problems"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true,"focus":"level"}},
+    "page": "world",
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": []
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "shell-empty",
+    "area": "shell",
+    "calls": [
+      ["shell.open",{"page":"shortcuts"}],
+      ["shell.menu",{"item":"close-page"}],
+      ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "page": "home",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "With no content ready, Studio shows the Start page for installation. The empty document uses the actual Library available to this session."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "shell-keys",
+    "area": "shell",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["rules.open",{"starter":"oddball","discard":true}],
+      ["shell.open",{"page":"rules"}],
+      ["shell.open",{"page":"world"}],
+      ["scenario.select",{}],
+      ["world.tool",{"tool":"select"}],
+      ["chain.layout",{"here":75,"library":{"open":false},"level_tab":"outliner"}],
+      ["shell.menu",{"item":"check"}],
+      ["shell.panel",{"panel":"problems"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true,"focus":"level"}},
+    "page": "world",
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Option-held shortcut overlay and its key caps have no headless state call."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "shell-menu",
+    "area": "shell",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["rules.open",{"starter":"oddball","discard":true}],
+      ["shell.open",{"page":"rules"}],
+      ["shell.open",{"page":"world"}],
+      ["scenario.select",{}],
+      ["world.tool",{"tool":"select"}],
+      ["chain.layout",{"here":75,"library":{"open":false},"level_tab":"outliner"}],
+      ["shell.menu",{"item":"check"}],
+      ["shell.panel",{"panel":"problems"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true,"focus":"level"},"menu":"game"},
+    "page": "world",
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The reference shows both the Game menu and an object context menu over the same frame. Capture can open the Game menu only."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "shell-play",
+    "area": "shell",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["rules.open",{"starter":"oddball","discard":true}],
+      ["shell.open",{"page":"rules"}],
+      ["shell.open",{"page":"world"}],
+      ["scenario.select",{}],
+      ["world.tool",{"tool":"select"}],
+      ["chain.layout",{"here":75,"library":{"open":false},"level_tab":"outliner"}],
+      ["tour.stand_in",{"game":"playing"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "page": "world",
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The playing stand-in has no selected player's live HUD, weapon, scores or play controls state."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "shell-sizes",
+    "area": "shell",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["rules.open",{"starter":"oddball","discard":true}],
+      ["shell.open",{"page":"rules"}],
+      ["shell.open",{"page":"world"}],
+      ["scenario.select",{}],
+      ["world.tool",{"tool":"select"}],
+      ["chain.layout",{"here":75,"library":{"open":false},"level_tab":"outliner"}],
+      ["shell.menu",{"item":"check"}],
+      ["shell.panel",{"panel":"problems"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true,"focus":"level"}},
+    "page": "world",
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing overlays a ruler and authored measurement callouts which are absent from the Studio state."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "shortcuts",
+    "area": "shell",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["shell.open",{"page":"shortcuts"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "page": "shortcuts",
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The reference has the Level / Select category and awaits a new key for Move, with a staged clash against Play. The agent API cannot enter that non-saving key capture state."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "skulls",
+    "area": "game",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"campaigns"}],
+      ["shell.open",{"page":"skulls"}],
+      ["skulls.open",{"new":true}],
+      ["skulls.set",{"name":"Canyon night"}],
+      ["skulls.set",{"skull":"blind","on":true}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "page": "skulls",
+    "level": "03a_oldmombasa",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing has a saved custom set selected from several named sets, with particular enabled entries and Blind's Properties. The private draft supplies a named edited set only."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "skybox",
+    "area": "level",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["env.set",{"cycle":"static","time":21.7}],
+      ["skybox.view",{"from":"level","hand":"pick","pane":"sky"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "beavercreek",
+    "page": "sky",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Moonlit creek draft has a selected Moon and several authored or hidden layers. The retail Beaver Creek sky has no matching draft and selection."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "skybox-day",
+    "area": "level",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["env.set",{"cycle":"static","time":18}],
+      ["skybox.view",{"from":"level","hand":"pick","pane":"day"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "coagulation",
+    "page": "sky",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing has a custom keyed day, selected Sun and two authored cloud layers. The retail sky supplies the 18:00 preview only."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "skybox-open",
+    "area": "level",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["env.set",{"cycle":"static","time":21.7}],
+      ["skybox.view",{"from":"level","hand":"pick","pane":"pieces","window":"beavercreek"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "beavercreek",
+    "page": "sky",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The chooser opens on a real disc sky. The reference's prospective import has specific piece and light checkboxes and an authored Moonlit creek sky behind it."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "skybox-piece",
+    "area": "level",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["env.set",{"cycle":"static","time":21.7}],
+      ["skybox.view",{"from":"level","hand":"move","pane":"picked"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "beavercreek",
+    "page": "sky",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The authored Far peak layer is absent from the retail sky. The drawing has the peak selected mid-drag."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "sound",
+    "area": "tags",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle"}],
+      ["mix.open",{"tag":"snd!:sound\\weapons\\plasma_pistol\\fire"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "beavercreek",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The edited custom fire_burst.sound, selected take, and its authored trim selection and edit history are unavailable. The nearest known sound fixture uses Beaver Creek instead of the drawing's Coagulation."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "sound-empty",
+    "area": "audiovisual",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["mix.open",{}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Lake temple and the named empty gate_open.sound belong to an authored package. The isolated app can open an empty mix on a real disc level but has no matching package or names."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "sound-loops",
+    "area": "audiovisual",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["mix.open",{"tag":"lsnd:sound\\music\\05a_deltaapproach\\05a_04","track":0}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "level": "05a_deltaapproach",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawn main / alternate loop edits and selected clip are absent from the installed disc source. The nearest campaign loop path still needs verification."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "start",
+    "area": "shell",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.stand_in",{"dirty":"world"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["shell.open",{"page":"home"}],
+      ["tour.stand_in",{"game":"none","history":"entries"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "page": "home",
+    "level": "coagulation",
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The authored recent levels and exact Continue workspace require a history that includes their absent authoring assets. The half-done Baking light job and review/update notices have no installed stand-in."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "start-first",
+    "area": "shell",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["tour.stand_in",{"game":"none"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "page": "home",
+    "reference": {
+      "theme": "dark",
+      "no_disc": true,
+      "gaps": [
+        "The drawing enumerates a user's discovered Halo 2, Halo and Halo 3 disc paths. Isolated no-disc Start intentionally lacks the owner's discovery list."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "strings",
+    "area": "audiovisual",
+    "page": "strings",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"strings"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing searches Pickup in a Menus and HUD document and has a selected string with one unsaved translation. The Strings opener does not drive that filter, choice or draft, and the drawing does not identify a real string ID."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "system",
+    "area": "shell",
+    "calls": [],
+    "capture": {"components":"comfortable","pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Design reference sheet. It presents mutually exclusive hover, press, disabled, busy and broken examples, and multiple panes and dialogues on one long page. It is not a single editor state."
+      ],
+      "no_disc": true
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "tag",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle"}],
+      ["shell.open",{"tag":"mode:objects\\vehicles\\warthog\\warthog"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data","search":"","aside_folded":false}],
+      ["chain.layout",{"library":{"open":true,"scope":"scenario"}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","search":"","tab":"vehicle"}]
+    ],
+    "capture": {
+      "pose": {
+        "lights": true,
+        "folds": [
+          {
+            "target": "Object",
+            "open": false
+          },
+          {
+            "target": "Vehicle",
+            "open": true
+          },
+          {
+            "target": "Seats",
+            "open": true
+          }
+        ]
+      }
+    },
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Base Deck model tab has no known real model tag; a Coagulation Warthog render model supplies the fourth tab. The drawing also selects two seat rows and focuses the forward-speed field for live editing. Those simultaneous controls are not replayed."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "tag-bytes",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"unit.obje.acceleration_scale","value":1.2,"for":"everywhere"}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"bytes","aside_folded":false,"field":"unit.obje.acceleration_scale"}],
+      ["chain.layout",{"library":{"open":true,"scope":"scenario"}}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": []
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "tag-find",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle"}],
+      ["tag.view",{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle","tab":"data","search":"spread","aside_folded":false}],
+      ["chain.layout",{"library":{"open":true,"scope":"scenario"}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing focuses the field search and selects the Error angle hit in its preview. The API sets the search words but does not choose that hit while keeping focus in search."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "tag-light",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle"}],
+      ["shell.open",{"tag":"mode:objects\\vehicles\\warthog\\warthog"}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data","search":"","aside_folded":false}],
+      ["chain.layout",{"library":{"open":true,"scope":"scenario"}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","search":"","tab":"vehicle"}]
+    ],
+    "capture": {
+      "pose": {
+        "lights": true,
+        "folds": [
+          {
+            "target": "Object",
+            "open": false
+          },
+          {
+            "target": "Vehicle",
+            "open": true
+          },
+          {
+            "target": "Seats",
+            "open": true
+          }
+        ]
+      }
+    },
+    "reference": {
+      "theme": "light",
+      "gaps": [
+        "The Base Deck model tab has no known real model tag; a Coagulation Warthog render model supplies the fourth tab. The drawing also selects two seat rows and focuses the forward-speed field for live editing. Those simultaneous controls are not replayed."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "textures",
+    "area": "tags",
+    "level": "beavercreek",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"textures":"both"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing has a dirty Beaver Creek sky tab and a 20-texture recolour staged, with the Recolour inspector open. The real Before/Now texture sheet does not stage that batch."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "training",
+    "area": "content",
+    "page": "training",
+    "level": "lockout",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["shell.open",{"page":"training"}],
+      ["shell.focus",{"doc":"training","at":2}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing has a saved completed Lockout training run, a kept bot, step 20 and a watched match. Neither its training result records nor a corresponding isolated fixture are inputs to the tour."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "upscale",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["upscale.compare",{"view":"flat","line":0.3333333333,"zoom":2}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing shows launcher metal chosen in an already running 4× upscale queue and three split views at specific zoom and line positions. The queue and the particular source tag are unavailable on the supplied level."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "uv-model",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"wrap"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing shows an unsaved Warthog UV edit, specifically Piece 1 after a face selection and a linked local Warthog Standard picture tab. The real model Wrap API does not reproduce that local paint draft and selected face set."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "uv-picture",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"wrap","wrap":"picture"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks","wrap":"picture"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The dirty Warthog Standard picture is a local two-layer painting draft and the map tab is dirty. Opening the real Warthog model picture bench does not reconstruct the draft or its separate tab."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "uv-stretch",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"wrap","wrap":"stretch"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks","wrap":"picture"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing has Piece 3 selected, a Warthog Standard local picture tab open, and an unsaved UV edit. The Stretch lens is reproducible, but that picture draft and face selection are not."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "voice",
+    "area": "level",
+    "page": "voice",
+    "level": "05a_deltaapproach",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"voice:cortana"}],
+      ["voice.view",{"voice":"cortana","pane":"lines","shown":"real"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Lake Temple is an authored map unavailable on this disc. Cortana has a selected new line and a local performance draft in the drawing; opening the real Lines pane does not load that draft."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "voice-setup",
+    "area": "level",
+    "page": "voice",
+    "level": "05a_deltaapproach",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"voice:cortana"}],
+      ["shell.open",{"page":"voice"}],
+      ["voice.view",{"voice":"cortana","pane":"setup"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Lake Temple is an authored map unavailable on this disc. The Cortana workspace is transcribing an existing dataset at line 41 of 90. The isolated voice page opens Setup without that half-done job."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "vr",
+    "area": "game",
+    "page": "vr",
+    "level": "ascension",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["shell.open",{"page":"vr"}],
+      ["tour.stand_in",{"devices":"list"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing edits a dirty Magnum grip with the Hold pane and a connected VR feed. The devices fixture does not install an interactive headset stream, that grip tab or its stand-in pose."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "vr-comfort",
+    "area": "game",
+    "page": "vr",
+    "level": "ascension",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["shell.open",{"page":"vr"}],
+      ["tour.stand_in",{"devices":"list"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing focuses recorded late frame 12784 and shows the Comfort controls for a connected headset. The devices fixture cannot load the recorded VR session or set that frame."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "weapon-hammer-paint",
+    "area": "tags",
+    "level": "08b_deltacontrol",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\melee\\gravity_hammer\\gravity_hammer"}],
+      ["shell.open",{"tag":"hlmt:objects\\weapons\\melee\\gravity_hammer\\gravity_hammer"}],
+      ["model.view",{"tag":"hlmt:objects\\weapons\\melee\\gravity_hammer\\gravity_hammer","bench":"wrap","wrap":"picture"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing requires a paired world and a local dirty layered picture draft with paint selection. The retail model can open; its local unsaved document and painting or wrapping state are unavailable.",
+        "A clean retail Delta Control map may not contain the authored Gravity Hammer tag used by the drawing."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "weapon-hammer-wrap",
+    "area": "tags",
+    "level": "08b_deltacontrol",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\melee\\gravity_hammer\\gravity_hammer"}],
+      ["shell.open",{"tag":"hlmt:objects\\weapons\\melee\\gravity_hammer\\gravity_hammer"}],
+      ["model.view",{"tag":"hlmt:objects\\weapons\\melee\\gravity_hammer\\gravity_hammer","bench":"wrap"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing requires a paired world and a local dirty UV piece draft with selected faces and comparison split. The retail model can open; its local unsaved document and painting or wrapping state are unavailable.",
+        "A clean retail Delta Control map may not contain the authored Gravity Hammer tag used by the drawing."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "weapon-rocket-paint",
+    "area": "tags",
+    "level": "ascension",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\support_high\\rocket_launcher\\rocket_launcher"}],
+      ["shell.open",{"tag":"hlmt:objects\\weapons\\support_high\\rocket_launcher\\rocket_launcher"}],
+      ["model.view",{"tag":"hlmt:objects\\weapons\\support_high\\rocket_launcher\\rocket_launcher","bench":"wrap","wrap":"picture"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing requires a paired world and a local dirty layered picture draft with paint selection. The retail model can open; its local unsaved document and painting or wrapping state are unavailable."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "weapon-rocket-wrap",
+    "area": "tags",
+    "level": "ascension",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\support_high\\rocket_launcher\\rocket_launcher"}],
+      ["shell.open",{"tag":"hlmt:objects\\weapons\\support_high\\rocket_launcher\\rocket_launcher"}],
+      ["model.view",{"tag":"hlmt:objects\\weapons\\support_high\\rocket_launcher\\rocket_launcher","bench":"wrap"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing requires a paired world and a local dirty UV piece draft with selected faces and comparison split. The retail model can open; its local unsaved document and painting or wrapping state are unavailable."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-building",
+    "area": "world",
+    "level": "05a_deltaapproach",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"building"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing edits the authored level Lake Temple, which is unavailable on the supplied Halo 2 disc. The recipe uses 05a_deltaapproach for the first available tool state.",
+        "Great Hall is picked by its east ledge with Pieces that fit visible. The required local building and fit candidates are not in the supplied source."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-camera",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["rules.open",{"starter":"Oddball"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"camera"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing frames a selected named camera with a specific lens and a preview-only crop. The source does not identify the real camera index or provide the camera pose."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-creatures",
+    "area": "world",
+    "level": "03a_oldmombasa",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"creature"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing edits the authored level Lake Temple, which is unavailable on the supplied Halo 2 disc. The recipe uses 03a_oldmombasa for the first available tool state.",
+        "The drawing selects a particular flock and opens its Come from and Go to rule wires. That authored flock and rule graph are unavailable."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-events",
+    "area": "world",
+    "level": "05a_deltaapproach",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"event"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing edits the authored level Lake Temple, which is unavailable on the supplied Halo 2 disc. The recipe uses 05a_deltaapproach for the first available tool state.",
+        "The Hall ambush event, the linked rules tab, trigger area and Spawn hall_elites action are authored level objects unavailable on the disc."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-geometry",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["rules.open",{"starter":"Oddball"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"geometry"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true,"focus":"level"}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing has 42 base-deck faces picked in the Surface pane with an active Pull out preview. The rendered HTML does not identify the real Coagulation surface indices or the pending edit."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-ground",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"ground"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing edits the authored level My Canyon, which is unavailable on the supplied Halo 2 disc. The recipe uses coagulation for the first available tool state.",
+        "The drawing has the authored terrain and custom water level with a Raise brush hover. The brush point and pending terrain geometry cannot be reconstructed from the disc."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-light",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["rules.open",{"starter":"Oddball"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"light"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true,"focus":"level"}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing selects stair_lamp, edits its bloom and flare and shows a six-placement retail-light usage list. The named lamp and its usage data cannot be identified safely on Coagulation from the drawing."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-paint",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"paint"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing edits the authored level My Canyon, which is unavailable on the supplied Halo 2 disc. The recipe uses coagulation for the first available tool state.",
+        "The authored Dirt layer, its plant choices and cursor hover are absent from the source terrain."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-path",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"path"}],
+      ["path.tool",{"on":true,"select":"","through":[[0,0,1],[8,2,1],[16,1,1]],"pieces":[{"block":"scenery","palette":0,"length":1}],"recipe":{"start_offset":1,"end_offset":0.5,"spacing":{"mode":"gap","gap":1}},"point":1}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing edits the authored level My Canyon, which is unavailable on the supplied Halo 2 disc. The recipe uses coagulation for the first available tool state.",
+        "The drawing uses local stones and a 12-piece recipe. The real path tool stands in with test scenery and an editable three-point path; the local repeat piece and authored terrain remain unavailable."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-place",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"place"}],
+      ["chain.layout",{"library":{"open":true,"scope":"scenario"}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing edits the authored level My Canyon, which is unavailable on the supplied Halo 2 disc. The recipe uses coagulation for the first available tool state.",
+        "The drawing has a selected local Library piece, a scatter list and custom edit-target draft. The real Coagulation Library does not have those authored pieces."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-playing",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["rules.open",{"starter":"Slayer"}],
+      ["shell.open",{"page":"world"}],
+      ["layout.set",{"world_mode":"playtest"}],
+      ["tour.stand_in",{"game":"playing"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "High Walk, the dirty bridge-lamp tab and the active four-bot round with changes during play are authored state. The stand-in shows play mode without that match and change list."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-select",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["rules.open",{"starter":"Oddball"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["tour.select_placement",{"name":"blue_base_warthog","fallback":"warthog","blocks":["netgame_equipment","vehicles"],"near":[36.21,-91.84,-2.13],"focus":true}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {
+      "pose": {
+        "lights": true,
+        "focus": "level",
+        "folds": [
+          {
+            "target": "Scenery",
+            "window": "pane-world-level",
+            "open": true
+          },
+          {
+            "target": "Crates",
+            "window": "pane-world-level",
+            "open": false
+          },
+          {
+            "target": "Multiplayer items",
+            "window": "pane-world-level",
+            "open": true
+          },
+          {
+            "target": "Player starts",
+            "window": "pane-world-level",
+            "open": false
+          },
+          {
+            "target": "Flags and goals",
+            "window": "pane-world-level",
+            "open": false
+          },
+          {
+            "target": "Lights",
+            "window": "pane-world-level",
+            "open": false
+          },
+          {
+            "target": "Sounds",
+            "window": "pane-world-level",
+            "open": false
+          },
+          {
+            "target": "Place",
+            "window": "pane-world-properties",
+            "open": true
+          },
+          {
+            "target": "Comes back",
+            "window": "pane-world-properties",
+            "open": true
+          },
+          {
+            "target": "Game types",
+            "window": "pane-world-properties",
+            "open": true
+          },
+          {
+            "target": "Every field",
+            "window": "pane-world-properties",
+            "open": false
+          }
+        ]
+      }
+    },
+    "reference": {
+      "theme": "dark",
+      "gaps": []
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-sky",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
+      ["rules.open",{"starter":"Oddball"}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"sky"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing shows an authored day, clouds, fog, night and weather profile from its draft. The real Coagulation Sky and air inspector opens over the source level without that profile or the depicted play camera."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-squads",
+    "area": "world",
+    "level": "05a_deltaapproach",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"squad"}],
+      ["encounters.select",{"target":{"kind":"squad","index":0}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing edits the authored level Lake Temple, which is unavailable on the supplied Halo 2 disc. The recipe uses 05a_deltaapproach for the first available tool state.",
+        "The selected squad and selected second start are from Lake Temple and link to that level’s rules and firing points. A real Delta Approach squad supplies the comparable type of record only."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-squads-light",
+    "area": "world",
+    "level": "05a_deltaapproach",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"squad"}],
+      ["encounters.select",{"target":{"kind":"squad","index":0}}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "light",
+      "gaps": [
+        "The drawing edits the authored level Lake Temple, which is unavailable on the supplied Halo 2 disc. The recipe uses 05a_deltaapproach for the real squad tool.",
+        "The selected squad and second start link to Lake Temple rules and firing points. A real Delta Approach squad supplies the comparable type of record only."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-volumes",
+    "area": "world",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"volume"}],
+      ["volume.select",{"index":0,"focus":true,"face":0}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing edits the authored level Lake Temple, which is unavailable on the supplied Halo 2 disc. The recipe uses coagulation for the first available tool state.",
+        "The drawing selects the near face of an authored trigger box with an Event reference. The recipe can select face zero of a real trigger box, when this source has one."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "world-water",
+    "area": "world",
+    "level": "05a_deltaapproach",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"water"}],
+      ["tour.stand_in",{"game":"running"}]
+    ],
+    "after": [],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The drawing edits the authored level Lake Temple, which is unavailable on the supplied Halo 2 disc. The recipe uses 05a_deltaapproach for the first available tool state.",
+        "The drawing has an authored sheet and its Look and Moves panels selected. The source water and cloud settings are a different structure from that local sheet."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "xbox-export",
+    "area": "dialogs",
+    "dialog": "export-level",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["tour.stand_in",{"game":"running"}],
+      ["shell.dialog",{"id":"export-level","fields":{"target":"xbox"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"export-level","open":false}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The export preview expects the Canyon Relay variant and a separate Coagulation sky tab, and names specific compatibility omissions. Those authored inputs are unavailable on the supplied clean source."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "xbox-export-blocked",
+    "area": "dialogs",
+    "dialog": "export-level",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["tour.stand_in",{"game":"running"}],
+      ["shell.dialog",{"id":"export-level","fields":{"target":"xbox"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"export-level","open":false}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The export preview expects Canyon Relay and a separate sky tab. Its blocker is a specific unsupported authored element that the clean disc level does not contain. This safe rehearsal opens the Original Xbox preview without attempting the export."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {"id":"guide","area":"shell","page":"guide","calls":[["shell.open",{"page":"guide"}]]},
+  {"id":"kit","area":"shell","page":"kit","calls":[["shell.open",{"page":"kit"}]]},
+  {"id":"home-with-level","area":"shell","page":"home","calls":[["shell.open",{"map":"$level","discard":true}],["shell.open",{"page":"home"}]]},
+  {"id":"components-compact","area":"shell","capture":{"components":"compact"},"calls":[["shell.open",{"page":"home"}]]},
+  {"id":"components-comfortable","area":"shell","capture":{"components":"comfortable"},"calls":[["shell.open",{"page":"home"}]]},
   {
     "id":"panes-jobs","area":"shell",
     "calls": [
@@ -53,11 +3786,7 @@
       ["chain.layout",{"drawer":""}]
     ]
   },
-
-  {"id":"games","area":"library","page":"games","calls":[["shell.open",{"page":"games"}]]},
   {"id":"imports","area":"library","page":"imports","calls":[["shell.open",{"page":"imports"}]]},
-  {"id":"extract","area":"library","page":"extract","calls":[["shell.open",{"page":"extract"}]]},
-  {"id":"games-small","area":"library","page":"games","width":1000,"height":700,"calls":[["shell.open",{"page":"games"}]]},
   {"id":"games-wide","area":"library","page":"games","width":2000,"height":1125,"calls":[["shell.open",{"page":"games"}]]},
   {
     "id":"library-pieces","area":"library",
@@ -69,18 +3798,6 @@
     ],
     "after": [
       ["world.tool",{"tool":"select"}]
-    ]
-  },
-  {
-    "id":"library-objects","area":"library","page":"world",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["shell.open",{"page":"tags"}],
-      ["chain.layout",{"library":{"open":true,"width":340,"scope":"scenario"},"tags":{"group_by":"objects"}}]
-    ],
-    "after": [
-      ["chain.layout",{"library":{"width":null,"scope":"scenario"},"tags":{"group_by":"folders"}}]
     ]
   },
   {
@@ -131,35 +3848,13 @@
       ["chain.layout",{"library":{"width":null,"scope":"scenario"},"tags":{"group_by":"folders"}}]
     ]
   },
-
-  {"id":"vr","area":"game","page":"vr","calls":[["shell.open",{"page":"vr"}]]},
   {"id":"session","area":"game","page":"session","calls":[["shell.open",{"page":"session"}]],"drawing":"running-game"},
   {"id":"rendering","area":"game","page":"rendering","calls":[["shell.open",{"page":"rendering"}]]},
   {"id":"objects","area":"game","page":"objects","calls":[["shell.open",{"page":"objects"}]]},
-  {"id":"profiler","area":"game","page":"profiler","calls":[["shell.open",{"page":"profiler"}]]},
-  {"id":"devices","area":"game","page":"devices","calls":[["shell.open",{"page":"devices"}]]},
-  {"id":"playlists","area":"game","page":"playlists","calls":[["shell.open",{"page":"playlists"}]]},
   {"id":"rules","area":"game","page":"rules","calls":[["shell.open",{"page":"rules"}]]},
-  {"id":"skulls","area":"game","page":"skulls","calls":[["shell.open",{"page":"skulls"}]]},
-  {"id":"campaigns","area":"game","page":"campaigns","calls":[["shell.open",{"page":"campaigns"}]]},
-  {"id":"game-content","area":"game","page":"game-content","calls":[["shell.open",{"page":"game-content"}]]},
   {"id":"game-content-built-in","area":"game","page":"game-content:built-in","calls":[["shell.open",{"page":"game-content:built-in"}]]},
   {"id":"game-content-example","area":"game","page":"game-content:example","calls":[["shell.open",{"page":"game-content:example"}]]},
   {"id":"game-content-package","area":"game","page":"game-content:package","calls":[["shell.open",{"page":"game-content:package"}]]},
-  {
-    "id":"game-type","area":"game","page":"game-type:Slayer (built in)",
-    "calls": [
-      ["shell.open",{"page":"game-type:Slayer (built in)"}],
-      ["game_type.lens",{"lens":"presets"}]
-    ]
-  },
-  {
-    "id":"game-type-script","area":"game","page":"game-type:Slayer (built in)",
-    "calls": [
-      ["shell.open",{"page":"game-type:Slayer (built in)"}],
-      ["game_type.lens",{"lens":"rules"}]
-    ]
-  },
   {
     "id":"game-type-map-setup","area":"game","page":"game-type:Firefight (built in)",
     "calls": [
@@ -178,25 +3873,16 @@
       ["doc.close",{"doc":"playlists","discard":true}]
     ]
   },
-
-  {"id":"package","area":"content","page":"package","calls":[["shell.open",{"page":"packages"}],["shell.open",{"page":"package"}]]},
   {"id":"packages","area":"content","page":"packages","calls":[["shell.open",{"page":"packages"}]]},
   {"id":"changes","area":"content","page":"changes","calls":[["shell.open",{"page":"changes"}]]},
   {"id":"patches","area":"content","page":"patches","calls":[["shell.open",{"page":"patches"}]]},
   {"id":"review","area":"content","page":"review","calls":[["shell.open",{"page":"review"}]]},
-  {"id":"make","area":"content","page":"make","calls":[["shell.open",{"page":"make"}]]},
   {"id":"new-asset","area":"content","page":"new-asset","calls":[["shell.open",{"page":"new-asset"}]]},
   {"id":"generate-lightmaps","area":"content","page":"generate-lightmaps","calls":[["shell.open",{"page":"generate-lightmaps"}]]},
-  {"id":"training","area":"content","page":"training","calls":[["shell.open",{"page":"training"}]]},
   {"id":"git","area":"content","page":"git","calls":[["shell.open",{"page":"git"}]]},
-
-  {"id":"pose","area":"audiovisual","page":"pose","calls":[["shell.open",{"page":"pose"}]]},
   {"id":"films","area":"audiovisual","page":"films","calls":[["shell.open",{"page":"films"}]],"drawing":"captures"},
-  {"id":"strings","area":"audiovisual","page":"strings","calls":[["shell.open",{"page":"strings"}]]},
-  {"id":"fonts","area":"audiovisual","page":"fonts","calls":[["shell.open",{"page":"fonts"}]]},
   {"id":"controls","area":"audiovisual","page":"controls","calls":[["shell.open",{"page":"controls"}]]},
   {"id":"ui","area":"audiovisual","page":"ui","calls":[["shell.open",{"page":"ui"}]]},
-  {"id":"cursors","area":"audiovisual","page":"controls","calls":[["controls.open",{"view":"screen","set":"Covenant","pressed":false}]]},
   {
     "id":"cursors-small","area":"audiovisual","page":"controls","width":1000,"height":700,
     "calls": [
@@ -204,7 +3890,6 @@
     ]
   },
   {"id":"cursors-pressed","area":"audiovisual","page":"controls","calls":[["controls.open",{"view":"screen","set":"Covenant","pressed":true}]]},
-  {"id":"cursors-vr","area":"audiovisual","page":"controls","calls":[["controls.open",{"view":"headset","set":"Covenant","both":false}]]},
   {
     "id":"cursors-vr-small","area":"audiovisual","page":"controls","width":1000,"height":700,
     "calls": [
@@ -212,12 +3897,6 @@
     ]
   },
   {"id":"cursors-vr-both","area":"audiovisual","page":"controls","calls":[["controls.open",{"view":"headset","set":"Covenant","both":true}]]},
-  {
-    "id":"buttons","area":"audiovisual","page":"controls",
-    "calls": [
-      ["controls.open",{"view":"buttons","set":"PlayStation","unit":2,"compare":false}]
-    ]
-  },
   {
     "id":"buttons-small","area":"audiovisual","page":"controls","width":1000,"height":700,
     "calls": [
@@ -228,41 +3907,6 @@
     "id":"buttons-compare","area":"audiovisual","page":"controls",
     "calls": [
       ["controls.open",{"view":"buttons","set":"PlayStation","unit":2,"compare":true}]
-    ]
-  },
-  {
-    "id":"menus-flow","area":"audiovisual","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["menus.set",{"view":"flow","screen":"menu:ui\\screens\\game_shell\\settings_screen\\settings","button":"row.1","size":"480p","players":1,"language":"en","words":"text","all_sizes":false,"moment":"rest"}]
-    ]
-  },
-  {
-    "id":"menus-screens","area":"audiovisual","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["menus.set",{"view":"screens","screen":"ours:variant-quick","size":"480p","players":1,"safe":false,"all_sizes":false,"language":"en","words":"text","pane":"animation","moment":"open","at":0.2,"speed":0.5,"loop":true,"playing":false}]
-    ]
-  },
-  {
-    "id":"menus-design","area":"audiovisual","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["menus.set",{"view":"design","screen":"ours:variant-quick","size":"480p","players":1,"language":"en","words":"text","safe":true,"all_sizes":false,"measure":true,"layers_apart":false,"pieces_by_layer":false,"moment":"rest","pane":"checks"}]
-    ]
-  },
-  {
-    "id":"menus-kit","area":"audiovisual","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["menus.set",{"view":"design","screen":"ours:variant-quick","kit":"icons:crown","pane":"views","size":"480p","players":1,"safe":false,"all_sizes":false,"measure":false,"layers_apart":false,"moment":"rest","language":"en","words":"text"}]
-    ]
-  },
-  {
-    "id":"hud-design","area":"audiovisual","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["menus.set",{"view":"design","screen":"hud:ui\\hud\\masterchief","size":"720p","players":1,"centred":false,"safe":true,"all_sizes":false,"layers_apart":false,"measure":false,"moment":"rest","pane":"placement"}]
     ]
   },
   {
@@ -289,7 +3933,6 @@
       ["pose.camera",{"view":"three_quarter","frame":"character"}]
     ]
   },
-
   {"id":"world","area":"level","page":"world","calls":[["shell.open",{"map":"$level","discard":true}],["shell.open",{"page":"world"}]]},
   {"id":"map","area":"level","page":"map","calls":[["shell.open",{"map":"$level","discard":true}],["shell.open",{"page":"map"}]]},
   {"id":"scripts","area":"level","page":"scripts","calls":[["shell.open",{"map":"$level","discard":true}],["shell.open",{"page":"scripts"}]]},
@@ -310,14 +3953,6 @@
     ],
     "after": [
       ["forge.mode",{"on":false}]
-    ]
-  },
-  {
-    "id":"voice","area":"level","page":"voice","drawing":"voice-setup",
-    "calls": [
-      ["shell.open",{"page":"voice:cortana"}],
-      ["shell.open",{"page":"voice"}],
-      ["voice.view",{"voice":"cortana","pane":"setup"}]
     ]
   },
   {"id":"hud","area":"level","page":"hud","calls":[["shell.open",{"map":"$level","discard":true}],["shell.open",{"page":"hud"}]]},
@@ -359,26 +3994,12 @@
     ]
   },
   {
-    "id":"forge-variant","area":"level","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["forge.mode",{"on":true}],
-      ["shell.open",{"page":"forge"}],
-      ["forge.variant.place",{"block":"vehicles","item":"vehi:objects\\vehicles\\warthog\\warthog","at":[0,0,1]}]
-    ],
-    "after": [
-      ["doc.undo",{}],
-      ["forge.mode",{"on":false}]
-    ]
-  },
-  {
     "id":"voice-lines","area":"level","drawing":"voice",
     "calls": [
       ["shell.open",{"page":"voice:cortana"}],
       ["voice.view",{"voice":"cortana","pane":"lines","shown":"real"}]
     ]
   },
-
   {
     "id":"tag-narrow","area":"tags","width":1000,"height":700,"level":"coagulation",
     "calls": [
@@ -418,52 +4039,10 @@
     ]
   },
   {
-    "id":"textures","area":"tags","level":"beavercreek",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"bitm:objects\\weapons\\grenade\\frag_grenade\\bitmaps\\frag_grenade"}]
-    ]
-  },
-  {
-    "id":"material","area":"tags","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}]
-    ]
-  },
-  {
-    "id":"effect","area":"tags","level":"lockout",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"effe:effects\\impacts\\plasma_small"}]
-    ]
-  },
-  {
     "id":"effect-decal","area":"tags","level":"beavercreek",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["shell.open",{"tag":"deca:effects\\decals\\bullet_holes\\metal"}]
-    ]
-  },
-  {
-    "id":"sound","area":"tags","level":"beavercreek",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"snd!:sound\\weapons\\plasma_pistol\\fire"}]
-    ]
-  },
-  {
-    "id":"animations","area":"tags","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"jmad:objects\\vehicles\\warthog\\warthog"}]
-    ]
-  },
-  {
-    "id":"model","area":"tags","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}]
     ]
   },
   {
@@ -488,39 +4067,6 @@
     ]
   },
   {
-    "id":"tag","area":"tags","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data"}]
-    ],
-    "after": [
-      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","search":"","tab":"vehicle"}]
-    ]
-  },
-  {
-    "id":"tag-find","area":"tags","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data","search":"seat"}]
-    ],
-    "after": [
-      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","search":"","tab":"vehicle"}]
-    ]
-  },
-  {
-    "id":"tag-bytes","area":"tags","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"bytes"}]
-    ],
-    "after": [
-      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","search":"","tab":"vehicle"}]
-    ]
-  },
-  {
     "id":"tag-live","area":"tags","level":"coagulation",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
@@ -537,17 +4083,6 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"changes"}]
-    ],
-    "after": [
-      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","search":"","tab":"vehicle"}]
-    ]
-  },
-  {
-    "id":"drive-grid","area":"tags","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data","preview":"drive"}]
     ],
     "after": [
       ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","search":"","tab":"vehicle"}]
@@ -588,52 +4123,6 @@
     "after": [
       ["tag.form",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","all":"closed"}],
       ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","aside_folded":false,"tab":"vehicle"}]
-    ]
-  },
-  {
-    "id":"seats-open","area":"tags","level":"coagulation","width":1200,
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"styl:ai\\all"}],
-      ["tag.view",{"tag":"styl:ai\\all","tab":"data","field":"behavior_list","aside_folded":true}],
-      ["tag.form",{"tag":"styl:ai\\all","all":"closed","element":{"path":"behavior_list","index":8,"search":""}}]
-    ],
-    "after": [
-      ["tag.form",{"tag":"styl:ai\\all","all":"closed"}],
-      ["tag.view",{"tag":"styl:ai\\all","aside_folded":false}]
-    ]
-  },
-  {
-    "id":"model-damage","area":"tags","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
-      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"damage"}]
-    ],
-    "after": [
-      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks"}]
-    ]
-  },
-  {
-    "id":"model-shape","area":"tags","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
-      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"shape"}]
-    ],
-    "after": [
-      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks"}]
-    ]
-  },
-  {
-    "id":"uv-model","area":"tags","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
-      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"wrap"}]
-    ],
-    "after": [
-      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks"}]
     ]
   },
   {
@@ -679,28 +4168,6 @@
     ]
   },
   {
-    "id":"uv-picture","area":"tags","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
-      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"wrap","wrap":"picture"}]
-    ],
-    "after": [
-      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks","wrap":"picture"}]
-    ]
-  },
-  {
-    "id":"uv-stretch","area":"tags","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
-      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"wrap","wrap":"stretch"}]
-    ],
-    "after": [
-      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks","wrap":"picture"}]
-    ]
-  },
-  {
     "id":"weapon-model","area":"tags","level":"coagulation",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
@@ -708,7 +4175,6 @@
       ["tag.view",{"tag":"weap:objects\\weapons\\rifle\\sniper_rifle\\sniper_rifle","tab":"weapon","view":"overview"}]
     ]
   },
-
   {"id":"guide-start","area":"guide","page":"guide:start","calls":[["shell.open",{"page":"guide:start"}]]},
   {"id":"guide-keys","area":"guide","page":"guide:keys","calls":[["shell.open",{"page":"guide:keys"}]]},
   {"id":"guide-wrong","area":"guide","page":"guide:wrong","calls":[["shell.open",{"page":"guide:wrong"}]]},
@@ -722,7 +4188,6 @@
   {"id":"guide-material","area":"guide","page":"guide:material","calls":[["shell.open",{"page":"guide:material"}]]},
   {"id":"guide-effect","area":"guide","page":"guide:effect","calls":[["shell.open",{"page":"guide:effect"}]]},
   {"id":"guide-picture","area":"guide","page":"guide:picture","calls":[["shell.open",{"page":"guide:picture"}]]},
-  {"id":"guide-sound","area":"guide","page":"guide:sound","calls":[["shell.open",{"page":"guide:sound"}]]},
   {"id":"guide-voice","area":"guide","page":"guide:voice","calls":[["shell.open",{"page":"guide:voice"}]]},
   {"id":"guide-cinematic","area":"guide","page":"guide:cinematic","calls":[["shell.open",{"page":"guide:cinematic"}]]},
   {"id":"guide-hud","area":"guide","page":"guide:hud","calls":[["shell.open",{"page":"guide:hud"}]]},
@@ -746,7 +4211,6 @@
   {"id":"guide-make-cinematic","area":"guide","page":"guide:make-cinematic","calls":[["shell.open",{"page":"guide:make-cinematic"}]]},
   {"id":"guide-make-hud","area":"guide","page":"guide:make-hud","calls":[["shell.open",{"page":"guide:make-hud"}]]},
   {"id":"guide-make-game-type","area":"guide","page":"guide:make-game-type","calls":[["shell.open",{"page":"guide:make-game-type"}]]},
-
   {
     "id":"play-setup","area":"dialogs","dialog":"play-setup",
     "calls": [
@@ -788,16 +4252,6 @@
     ]
   },
   {
-    "id":"new","area":"dialogs","dialog":"new-map","drawing":"new",
-    "calls": [
-      ["shell.open",{"page":"home"}],
-      ["shell.dialog",{"id":"new-map"}]
-    ],
-    "after": [
-      ["shell.dialog",{"id":"new-map","open":false}]
-    ]
-  },
-  {
     "id":"new-multiplayer","area":"dialogs","dialog":"new-map",
     "calls": [
       ["shell.open",{"page":"home"}],
@@ -825,26 +4279,6 @@
     ],
     "after": [
       ["shell.dialog",{"id":"export-level","open":false}]
-    ]
-  },
-  {
-    "id":"xbox-export","area":"dialogs","dialog":"export-level",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.dialog",{"id":"export-level","fields":{"target":"xbox"}}]
-    ],
-    "after": [
-      ["shell.dialog",{"id":"export-level","open":false}]
-    ]
-  },
-  {
-    "id":"picture","area":"dialogs","dialog":"new-asset",
-    "calls": [
-      ["shell.open",{"page":"home"}],
-      ["shell.dialog",{"id":"new-asset"}]
-    ],
-    "after": [
-      ["shell.dialog",{"id":"new-asset","open":false}]
     ]
   },
   {
@@ -945,26 +4379,6 @@
     ],
     "after": [
       ["shell.dialog",{"id":"kit","open":false}]
-    ]
-  },
-  {
-    "id":"lightmaps","area":"dialogs","dialog":"generate-lightmaps",
-    "calls": [
-      ["shell.open",{"page":"home"}],
-      ["shell.dialog",{"id":"generate-lightmaps"}]
-    ],
-    "after": [
-      ["shell.dialog",{"id":"generate-lightmaps","open":false}]
-    ]
-  },
-  {
-    "id":"open","area":"dialogs","dialog":"scenarios",
-    "calls": [
-      ["shell.open",{"page":"home"}],
-      ["shell.dialog",{"id":"scenarios"}]
-    ],
-    "after": [
-      ["shell.dialog",{"id":"scenarios","open":false}]
     ]
   },
   {
@@ -1071,7 +4485,6 @@
       ["shell.dialog",{"id":"scenarios","open":false}]
     ]
   },
-
   {
     "id":"menu-file","area":"menus","capture":{"menu":"file"},
     "calls": [
@@ -1142,19 +4555,6 @@
       ["shell.open",{"page":"world"}]
     ]
   },
-
-  {
-    "id":"world-select","area":"world",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"select"}],
-      ["world.tool",{"tool":"select"}]
-    ],
-    "after": [
-      ["world.tool",{"tool":"select"}]
-    ]
-  },
   {
     "id":"world-move","area":"world",
     "calls": [
@@ -1192,169 +4592,12 @@
     ]
   },
   {
-    "id":"world-place","area":"world",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"select"}],
-      ["world.tool",{"tool":"place"}]
-    ],
-    "after": [
-      ["world.tool",{"tool":"select"}]
-    ]
-  },
-  {
-    "id":"world-path","area":"world",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"select"}],
-      ["world.tool",{"tool":"path"}]
-    ],
-    "after": [
-      ["world.tool",{"tool":"select"}]
-    ]
-  },
-  {
-    "id":"world-volumes","area":"world",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"select"}],
-      ["world.tool",{"tool":"volume"}]
-    ],
-    "after": [
-      ["world.tool",{"tool":"select"}]
-    ]
-  },
-  {
-    "id":"world-ground","area":"world",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"select"}],
-      ["world.tool",{"tool":"ground"}]
-    ],
-    "after": [
-      ["world.tool",{"tool":"select"}]
-    ]
-  },
-  {
-    "id":"world-paint","area":"world",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"select"}],
-      ["world.tool",{"tool":"paint"}]
-    ],
-    "after": [
-      ["world.tool",{"tool":"select"}]
-    ]
-  },
-  {
-    "id":"world-water","area":"world","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"select"}],
-      ["world.tool",{"tool":"water"}]
-    ],
-    "after": [
-      ["world.tool",{"tool":"select"}]
-    ]
-  },
-  {
-    "id":"world-sky","area":"world",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"select"}],
-      ["world.tool",{"tool":"sky"}]
-    ],
-    "after": [
-      ["world.tool",{"tool":"select"}]
-    ]
-  },
-  {
     "id":"world-fog","area":"world",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["shell.open",{"page":"world"}],
       ["world.tool",{"tool":"select"}],
       ["world.tool",{"tool":"fog"}]
-    ],
-    "after": [
-      ["world.tool",{"tool":"select"}]
-    ]
-  },
-  {
-    "id":"world-light","area":"world",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"select"}],
-      ["world.tool",{"tool":"light"}]
-    ],
-    "after": [
-      ["world.tool",{"tool":"select"}]
-    ]
-  },
-  {
-    "id":"world-geometry","area":"world",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"select"}],
-      ["world.tool",{"tool":"geometry"}]
-    ],
-    "after": [
-      ["world.tool",{"tool":"select"}]
-    ]
-  },
-  {
-    "id":"world-building","area":"world",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"select"}],
-      ["world.tool",{"tool":"building"}]
-    ],
-    "after": [
-      ["world.tool",{"tool":"select"}]
-    ]
-  },
-  {
-    "id":"world-squads","area":"world","level":"05a_deltaapproach",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"select"}],
-      ["world.tool",{"tool":"squad"}],
-      ["encounters.select",{"target":{"kind":"squad","index":0}}]
-    ],
-    "after": [
-      ["world.tool",{"tool":"select"}]
-    ]
-  },
-  {
-    "id":"world-creatures","area":"world","level":"03a_oldmombasa",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"select"}],
-      ["world.tool",{"tool":"creature"}]
-    ],
-    "after": [
-      ["world.tool",{"tool":"select"}]
-    ]
-  },
-  {
-    "id":"world-events","area":"world",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"select"}],
-      ["world.tool",{"tool":"event"}]
     ],
     "after": [
       ["world.tool",{"tool":"select"}]
@@ -1379,18 +4622,6 @@
       ["shell.open",{"page":"world"}],
       ["world.tool",{"tool":"select"}],
       ["world.tool",{"tool":"decal"}]
-    ],
-    "after": [
-      ["world.tool",{"tool":"select"}]
-    ]
-  },
-  {
-    "id":"world-camera","area":"world","level":"08b_deltacontrol",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"select"}],
-      ["world.tool",{"tool":"camera"}]
     ],
     "after": [
       ["world.tool",{"tool":"select"}]
@@ -1561,18 +4792,6 @@
     ]
   },
   {
-    "id":"inspect-face","area":"world","level":"coagulation",
-    "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"inspect"}],
-      ["inspect.face",{"address":"game:face/0/c0/0/0","show":true}]
-    ],
-    "after": [
-      ["world.tool",{"tool":"select"}]
-    ]
-  },
-  {
     "id":"bsp-follow","area":"world","level":"03a_oldmombasa",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
@@ -1644,6 +4863,44 @@
     "after": [
       ["world.tool",{"through":false}],
       ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id": "tour-game-type",
+    "area": "game",
+    "page": "game-type:Slayer (built in)",
+    "calls": [
+      ["shell.open",{"page":"game-type:Slayer (built in)"}],
+      ["game_type.lens",{"lens":"presets"}]
+    ]
+  },
+  {
+    "id": "tour-package",
+    "area": "content",
+    "page": "package",
+    "calls": [
+      ["shell.open",{"page":"packages"}],
+      ["shell.open",{"page":"package"}]
+    ]
+  },
+  {
+    "id": "tour-pose",
+    "area": "audiovisual",
+    "page": "pose",
+    "calls": [
+      ["shell.open",{"page":"pose"}]
+    ]
+  },
+  {
+    "id": "tour-picture",
+    "area": "dialogs",
+    "dialog": "new-asset",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"new-asset"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"new-asset","open":false}]
     ]
   }
 ]

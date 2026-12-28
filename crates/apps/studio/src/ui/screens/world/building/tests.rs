@@ -44,7 +44,8 @@ fn buildings_are_made_under_the_picture_and_one_pressed_is_in_hand() {
     let row = |id| h.scene.find(&format!("pane-world-building>###{id}")).unwrap().0[1];
     assert!(row("building-shape") < row("building-place"));
     assert!(row("building-place") < row("building-checks"));
-    assert!(row("building-checks") < row("building-more"));
+    assert_eq!(row("building-more"), row("building-shape"));
+    assert_eq!(row("building-like"), row("building-place"));
     click(&mut h, &mut app, "pane-world-building>###building-more");
     for part in ["building-like", "building-save", "building-show-offer"] {
         assert!(h.scene.find(&format!("pane-world-building>###{part}")).is_ok(), "{part}");

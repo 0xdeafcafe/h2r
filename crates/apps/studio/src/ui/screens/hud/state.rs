@@ -17,13 +17,13 @@ use crate::app::screen_kit::ui_kit::input::Input;
 use crate::app::App;
 use crate::app::{Action, Pick};
 use crate::ui::kit::bar;
+use crate::ui::kit::layout::{self, Area, Len, Pad};
 use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::flags::{Flag, flags};
 use crate::ui::kit::field::{Change, Combo, Number};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::tabs;
 use crate::ui::screens::parts::{leaf, opens, words_in};
 use crate::ui::shell::Cx;
@@ -122,10 +122,11 @@ fn count(ui: &Ui, id: &str, name: &str, does: &str, most: u16, value: &mut u16) 
 /// Keep the checks and actions together, even when the pane is narrow
 /// enough that the last one has to go on a line of its own.
 fn controls(ui: &Ui, draw: impl FnOnce(&mut bar::ActionGroup<'_>)) {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::edge(), y + space::icon()]);
-    bar::action_group_spaced(ui, space::tab(), draw);
-    end_at(ui, [x, ui.cursor_screen_pos()[1] + space::icon()]);
+    layout::column(ui, |column| {
+        column.inset(Pad::sides(space::EDGE, space::GROUP), |inner| {
+            inner.put(|_| bar::action_group_spaced(ui, space::TAB, draw));
+        });
+    });
 }
 
 fn check(row: &mut bar::ActionGroup<'_>, id: &str, name: &str, does: &str, on: &mut bool, off: Option<&str>) {
@@ -166,14 +167,14 @@ impl State {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
         let ui = cx.ui;
-        scroll(ui, "##hud-state", cx.room, || {
+        Area::here(ui, cx.room).scroll(ui, "##hud-state", |column| column.put(|_| {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             match &f.front {
                 Front::Hud(_) => self.hud(cx),
                 Front::Package(name) => super::package::state(cx, name),
                 _ => menu(cx),
             }
-        });
+        }));
     }
 
     fn hud(&mut self, cx: &mut Cx<'_, '_>) {
@@ -205,10 +206,12 @@ impl State {
             check(row, "state-sight", "Sight", "Look through the weapon's sight", &mut to.zoomed, None);
             check(row, "state-gate", "As the game", "Show only the pieces visible in this state", &mut to.gate, None);
         });
-        if self.band(ui, "Drawn with it") {
+        let with = cx.app.hud.session.as_ref().map_or(0, |session| session.with.len());
+        let count = if with > 0 { with.to_string() } else { String::new() };
+        if self.band(ui, "Drawn with it", &count) {
             beside(cx);
         }
-        if to.gate && self.band(ui, "Conditions") {
+        if to.gate && self.band(ui, "Conditions", "") {
             for (n, word) in to.words.iter_mut().enumerate() {
                 let (id, name) = (format!("state-word-{n}"), format!("Set {}", ["A", "B", "C", "D"][n]));
                 let tip = Tip::new(&name, "What else is so in the game, which decides the pieces that show");
@@ -220,7 +223,7 @@ impl State {
                 });
             }
         }
-        if self.band(ui, "What the pieces read") {
+        if self.band(ui, "What the pieces read", "") {
             values(cx, &mut to);
         }
         if to != now {
@@ -230,8 +233,8 @@ impl State {
         }
     }
 
-    fn band(&mut self, ui: &Ui, words: &'static str) -> bool {
-        opens(ui, &format!("state-band-{words}"), words, "", self.open.entry(words).or_default())
+    fn band(&mut self, ui: &Ui, words: &'static str, count: &str) -> bool {
+        opens(ui, &format!("state-band-{words}"), words, count, self.open.entry(words).or_default())
     }
 
     /// Between the state and the paired game's.
@@ -349,19 +352,19 @@ fn menu(cx: &mut Cx<'_, '_>) {
     if !ours {
         return words_in(ui, "The game's own code fills this menu, so a pad does nothing here");
     }
-    let [x, mut y] = ui.cursor_screen_pos();
-    y += space::ICON;
-    let wide = ((cx.room[0] - 2.0 * space::EDGE - space::FIELD) * 0.5).max(1.0);
-    for row in PAD {
-        for (n, (input, words, does)) in row.into_iter().enumerate() {
-            ui.set_cursor_screen_pos([x + space::EDGE + n as f32 * (wide + space::FIELD), y]);
-            if Button::new(&format!("pad-{words}"), words, does).width(wide).show(ui) {
-                cx.actions.push(Action::UiPress(input));
-            }
+    layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |pad| {
+        pad.gap(space::FIELD);
+        for pair in PAD {
+            pad.band(size::button(), |row| {
+                layout::across(ui, row.size(), &[Len::REST; 2], space::FIELD, |n, cell| {
+                    let (input, words, does) = pair[n];
+                    if Button::new(&format!("pad-{words}"), words, does).width(cell.width()).show(ui) {
+                        cx.actions.push(Action::UiPress(input));
+                    }
+                });
+            });
         }
-        y += size::BUTTON + space::FIELD;
-    }
-    end_at(ui, [x, y]);
+    }));
     if let Some(last) = cx.app.ui_screens.last.clone() {
         words_in(ui, &last);
     }

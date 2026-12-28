@@ -215,6 +215,10 @@ fn the_start_belongs_to_the_picked_mission() {
         let set = CampaignEdit::Set { index: 0, set: serde_json::json!({ "start": 2 }) };
         app.dispatch(Action::GameSetup(SetupAction::Campaign(set)));
         press(h, app, &format!("{MISSIONS}###mission-one"));
+        let ([_, mission, _, _], _) = h.scene.find(&format!("{MISSIONS}###mission-one")).unwrap();
+        let ([_, start, _, _], _) = h.scene.find(&format!("{MISSIONS}##mission-start-mark")).unwrap();
+        let ([_, next, _, _], _) = h.scene.find(&format!("{MISSIONS}###mission-two")).unwrap();
+        assert!(mission < start && start < next, "start settings follow their mission");
         press(h, app, &format!("{MISSIONS}##mission-start-mark"));
         assert_eq!(app.game_setup.campaign.missions[0].start, None);
         assert!(h.scene.items.iter().all(|i| !i.label.contains("mission-locate")));

@@ -20,24 +20,24 @@ use crate::app::environment::{self as env, SunAt};
 use crate::app::{App, clouds_hands, sky_pick};
 use crate::fields::colour::STRONGEST;
 use crate::play::engine::Lighting;
+use crate::theme;
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::card::{Card, SMALL};
+use crate::ui::kit::card::{Card, SMALL, SMALL_PICTURE};
 use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::Number;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Len, Pad, column, flow, solve};
+use crate::ui::kit::layout::{self, Area, Len, Pad};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{over, text, tight};
 use crate::ui::screens::world::land;
 use crate::ui::shell::Cx;
 
 /// The hours that have a picture, with what each is called.
 const HOURS: [(f32, &str); 8] =
     [(5.5, "Dawn"), (8.0, "Morning"), (11.0, "Late morning"), (14.0, "Afternoon"), (17.0, "Low sun"), (18.5, "Sunset"), (20.0, "Dusk"), (0.0, "Midnight")];
-/// The hour of the day that goes on is this near one of them, in hours.
-const NEAR: f32 = 0.26;
 
 const READY: usize = BANDS_OF_CARDS - 2;
 const DAY: usize = BANDS_OF_CARDS - 1;
@@ -112,19 +112,27 @@ fn daylight(app: &mut App, hour: Option<f32>, layer: &SkyClouds) -> Daylight {
 fn hour_of(now: f32) -> Option<usize> {
     HOURS.iter().position(|(hour, _)| {
         let apart = (now - hour).rem_euclid(24.0);
-        apart.min(24.0 - apart) < NEAR
+        apart.min(24.0 - apart) < 0.26
     })
 }
 
-/// `cards` cards `across`, one after another: `draw` has each one's number and
-/// width.
-fn grid(ui: &Ui, cards: usize, across: usize, height: impl Fn(f32) -> f32, draw: impl FnMut(usize, Area)) {
-    column(ui, |body| body.inset(Pad::sides(space::EDGE, 0.0), |grid| grid.put(|width| {
-        let gap = space::FIELD;
-        let widths = solve(&vec![Len::REST; across], width, gap);
-        let w = widths.into_iter().map(|(_, width)| width).fold(width, f32::min);
-        flow(ui, width, [gap; 2], &vec![[w, height(w)]; cards], draw);
-    })));
+/// A deck with the same number of columns on each line, including its last.
+fn grid<const COLUMNS: usize>(ui: &Ui, cards: usize, mut draw: impl FnMut(usize, Area)) {
+    let gap = space::icon();
+    let pad = Pad { bottom: space::edge(), ..Pad::sides(space::edge(), gap) };
+    layout::column(ui, |column| column.inset(pad, |column| {
+        column.gap(gap);
+        for line in 0..cards.div_ceil(COLUMNS) {
+            column.put(|width| {
+                layout::across(ui, [width, SMALL[1]], &[Len::REST; COLUMNS], gap, |n, cell| {
+                    let card = line * COLUMNS + n;
+                    if card < cards {
+                        draw(card, cell);
+                    }
+                });
+            });
+        }
+    }));
 }
 
 impl Volume {
@@ -181,7 +189,7 @@ impl Volume {
                 Line::Dial(dial) if matches!(dial.id, dials::COVER | "clouds-height" | "clouds-speed") && dial.there(&seen.now) => Some(dial),
                 _ => None,
             }) {
-                done = done.and(self.dial(cx, dial, &seen));
+                done = done.and(self.dial(cx, dial, &seen, true));
             }
             form::band(ui, "clouds-more", "More cloud settings", "", &mut self.details);
         }
@@ -233,22 +241,40 @@ impl Volume {
             (None, None) => [(clouds::WAS.to_owned(), seen.saved), now],
         };
         let mut look = None;
-        let picture_height = |width: f32| (width * 0.59).round();
-        grid(ui, two.len(), 2, |w| picture_height(w) + size::ROW, |n, area| {
-            let (name, layer) = &two[n];
-            let id = if n == 0 { "clouds-was" } else { "clouds-is" };
-            let does = if n == 0 { "Hold it to see these in the level" } else { "The clouds from the ground, in the light they have now" };
-            let picture = self.pictures.show(cx.gpu, id, layer, seen.light, true);
-            let card = Card { id, tip: Tip::new(name, does), note: "", picture, icon: Icon::Volume, selected: false, off: None };
-            column(ui, |cell| {
-                if cell.put(|_| card.plain(ui, [area.width(), picture_height(area.width())])).held && n == 0 {
-                    look = Some(*layer);
-                }
-                let _small = crate::ui::kit::words::push_caption(ui);
-                cell.put(|_| crate::ui::kit::words::muted(ui, crate::ui::kit::words::fit(ui, name, area.width())));
+        let gap = space::icon();
+        layout::column(ui, |column| column.inset(Pad::sides(space::edge(), gap), |column| {
+            column.put(|width| {
+                let cells = [Len::REST; 2];
+                let [picture_w, picture_h] = SMALL_PICTURE;
+                let card_w = layout::solve(&cells, width, gap)[0].1;
+                let tall = (card_w * picture_h / picture_w).round().max(1.0);
+                let caption = size::row();
+                layout::across(ui, [width, tall + caption], &cells, gap, |n, cell| {
+                    let (name, layer) = &two[n];
+                    let parts = cell.rows(&[Len::Is(tall), Len::Is(caption)], 0.0);
+                    parts[0].draw(ui, |photo| {
+                        let card = self.preview(cx, n, name, layer, seen.light);
+                        if card.plain(ui, photo.size()).held && n == 0 {
+                            look = Some(*layer);
+                        }
+                    });
+                    let ([x, y], _) = parts[1].corners();
+                    let _small = crate::ui::kit::words::push_caption(ui);
+                    text(ui, &theme::paint(), x, y, parts[1].height(), parts[1].width(), t::DIM, name);
+                });
             });
-        });
+        }));
         look
+    }
+
+    fn preview<'a>(&mut self, cx: &mut Cx<'_, '_>, n: usize, name: &'a str, layer: &SkyClouds, light: Daylight) -> Card<'a> {
+        let (id, does) = if n == 0 {
+            ("clouds-was", "Hold it to see these in the level")
+        } else {
+            ("clouds-is", "The clouds from the ground, in the light they have now")
+        };
+        let picture = self.pictures.show(cx.gpu, id, layer, light, true);
+        Card { id, tip: Tip::new(name, does), note: "", picture, icon: Icon::Volume, selected: false, off: None }
     }
 
     /// The skies to start from. The one under the pointer is in the level
@@ -257,7 +283,7 @@ impl Volume {
         let ui = cx.ui;
         let on = clouds_style::matching(&seen.now);
         let (mut look, mut pressed) = (None, None);
-        grid(ui, STYLES.len(), 3, |_| SMALL[1], |n, area| {
+        grid::<3>(ui, STYLES.len(), |n, cell| {
             let style = &STYLES[n];
             let layer = clouds_style::styled(&seen.now, style);
             let id = format!("clouds-ready-{}", style.name);
@@ -271,7 +297,7 @@ impl Volume {
                 selected: on == Some(style.name),
                 off: seen.stays,
             };
-            let hit = card.small(ui, area.width(), "");
+            let hit = card.small(ui, cell.width(), "");
             if hit.hovered && seen.stays.is_none() {
                 look = Some(layer);
             }
@@ -292,14 +318,14 @@ impl Volume {
         let on = hour_of(super::hour(cx.app));
         let mut go = None;
         let layer = seen.now;
-        grid(ui, HOURS.len(), 4, |_| SMALL[1], |n, area| {
+        grid::<4>(ui, HOURS.len(), |n, cell| {
             let (hour, name) = HOURS[n];
             let light = daylight(cx.app, Some(hour), &layer);
             let (id, clock) = (format!("clouds-hour-{n}"), env::clock(hour));
             let picture = self.pictures.show(cx.gpu, &id, &layer, light, false);
             let card =
                 Card { id: &id, tip: Tip::new(&clock, "The level goes to this hour"), note: name, picture, icon: Icon::Clock, selected: on == Some(n), off };
-            if card.small(ui, area.width(), "").clicked {
+            if card.small(ui, cell.width(), "").clicked {
                 go = Some(hour);
             }
         });
@@ -313,7 +339,7 @@ impl Volume {
         for line in band.lines {
             let result = match line {
                 Line::Dial(dial) if dial.there(&seen.now) && !(compact && matches!(dial.id, dials::COVER | "clouds-height" | "clouds-speed")) => {
-                    self.dial(cx, dial, seen)
+                    self.dial(cx, dial, seen, false)
                 }
                 Line::Tint(tint) => self.tint(cx, tint, seen),
                 Line::Tick(tick) if seen.over => tick.show(cx, seen),
@@ -325,21 +351,22 @@ impl Volume {
         }
     }
 
-    fn dial(&mut self, cx: &mut Cx<'_, '_>, dial: &'static Dial, seen: &Seen) -> Result<(), String> {
+    fn dial(&mut self, cx: &mut Cx<'_, '_>, dial: &'static Dial, seen: &Seen, compact: bool) -> Result<(), String> {
         let ui = cx.ui;
         let mut shown = dial.read(&seen.now);
         let was = dial.changed(seen).then(|| dial.says(dial.read(&seen.saved)));
-        let tip = Tip::new(dial.name, dial.does);
+        let (name, unit) = if compact && dial.id == "clouds-speed" { ("Drift", "units a second") } else { (dial.name, dial.unit) };
+        let tip = Tip::new(name, dial.does);
         // One that is out of the ends already can stay there.
         let ends = [dial.ends[0].min(shown), dial.ends[1].max(shown)];
         let off = seen.stays.or_else(|| dial.off(seen.placed));
         let mut moved = false;
-        let mut hovered = false;
-        let back = land::property(ui, dial.id, tip, was.as_deref(), |w| {
-            moved = Number::new(dial.id, tip, w).step(0.0, dial.places()).ends(ends).unit(dial.unit).off(off).show(ui, &mut shown);
-            hovered = ui.is_item_hovered();
-        });
-        if off.is_none() && hovered {
+        let back = tight(ui, || ui.group(|| {
+            land::property(ui, dial.id, tip, was.as_deref(), |w| {
+                moved = Number::new(dial.id, tip, w).step(0.0, dial.places()).ends(ends).unit(unit).off(off).show(ui, &mut shown);
+            })
+        }));
+        if off.is_none() && over(ui, ui.item_rect_min(), ui.item_rect_max()) {
             self.over = Some(dial);
         }
         if back {
@@ -498,16 +525,19 @@ fn keep(cx: &mut Cx<'_, '_>, tag: &CloudTag) -> Result<(), String> {
     land::say(ui, Level::Info, &kept);
     let same = tag.saved == clouds::now(cx.app, tag);
     let mut what = None;
-    land::action_row(ui, |w, buttons| {
-        let w = land::half(w);
-        let off = same.then_some("They are as they were");
-        if buttons.show(Button::new("clouds-back", "Put back", "All of them as they were when the level opened, or as they were added").width(w).off(off)) {
-            what = Some(Do::PutBack);
-        }
-        let does = "Takes them out of the level. Adding clouds brings the same ones back";
-        if buttons.show(Button::new("clouds-remove", "Remove", does).width(w)) {
-            what = Some(Do::Remove);
-        }
+    land::acts(ui, |w| {
+        layout::across(ui, [w, size::button()], &[Len::REST; 2], space::word(), |n, cell| {
+            let (button, action) = if n == 0 {
+                let off = same.then_some("They are as they were");
+                (Button::new("clouds-back", "Put back", "All of them as they were when the level opened, or as they were added").off(off), Do::PutBack)
+            } else {
+                let does = "Takes them out of the level. Adding clouds brings the same ones back";
+                (Button::new("clouds-remove", "Remove", does), Do::Remove)
+            };
+            if button.width(cell.width()).show(ui) {
+                what = Some(action);
+            }
+        });
     });
     match (what, tag.saved) {
         (Some(Do::PutBack), Some(were)) => clouds::set_layer(cx.app, were, "clouds as they were").map(drop),
@@ -528,18 +558,18 @@ fn keep(cx: &mut Cx<'_, '_>, tag: &CloudTag) -> Result<(), String> {
     };
     let mut what = None;
     land::acts(ui, |w| {
-        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |buttons| {
-            let w = ((w - 2.0 * space::icon()) / 3.0).floor();
+        layout::across(ui, [w, size::button()], &[Len::REST; 3], space::icon(), |n, cell| {
             let off = pending.as_ref().err().map(String::as_str);
-            if buttons.show(Button::new("clouds-save", "Save", &does).tone(Tone::Primary).width(w).off(off)) {
-                what = Some(Do::Save);
-            }
-            if buttons.show(Button::new("clouds-back", "Put back", "All of them as they were last saved").width(w).off(off)) {
-                what = Some(Do::PutBack);
-            }
-            let does = "Takes them out of the level. Adding clouds brings the same ones back";
-            if buttons.show(Button::new("clouds-remove", "Remove", does).width(w).off(plan.as_deref())) {
-                what = Some(Do::Remove);
+            let (button, action) = match n {
+                0 => (Button::new("clouds-save", "Save", &does).tone(Tone::Primary).off(off), Do::Save),
+                1 => (Button::new("clouds-back", "Put back", "All of them as they were last saved").off(off), Do::PutBack),
+                _ => {
+                    let does = "Takes them out of the level. Adding clouds brings the same ones back";
+                    (Button::new("clouds-remove", "Remove", does).off(plan.as_deref()), Do::Remove)
+                }
+            };
+            if button.width(cell.width()).show(ui) {
+                what = Some(action);
             }
         });
     });

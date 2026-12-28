@@ -13,10 +13,10 @@ use crate::ui::kit::bar;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::screens::hud::huds::{Huds, press};
 use crate::ui::screens::parts::words_in;
 use crate::ui::shell::Cx;
@@ -71,17 +71,17 @@ impl Tree {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, rows: &Rows, alone: bool) {
         self.follow(cx);
         let (ui, room) = (cx.ui, cx.room);
-        bar::pane_tools(ui, room[0], 0.0, |end| {
+        let mut pane = Dock::new(ui, Area::here(ui, room));
+        pane.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), 0.0, |end| {
             if end == bar::End::Left {
-                let wide = (room[0] - 2.0 * space::ICON).max(size::SEARCH);
+                let wide = (bar.width() - space::FIELD).max(1.0);
                 bar::centred(ui, size::SEARCH, || {
                     let tip = Tip::new(FIND, "Shows only those with these words in their name");
                     field::search(ui, "menus-find", tip, FIND, &mut self.huds.typed, wide);
                 });
             }
-        });
-        let rest = [room[0], (room[1] - size::PANE_TOOLS).max(size::ROW)];
-        scroll(ui, "##menus-tree", rest, || {
+        }));
+        pane.rest().scroll(ui, "##menus-tree", |column| column.put(|_| {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             if !cx.app.ui_screens.has_disc() || cx.app.ui_screens.reading() {
                 words_in(ui, &no_disc(cx.app));
@@ -97,7 +97,7 @@ impl Tree {
                 let words = format!("The screens a level shows did not read. {why}");
                 feedback::message(ui, Level::Warning, &words, ui.content_region_avail()[0]);
             }
-        });
+        }));
     }
 
     fn nothing(&mut self, cx: &mut Cx<'_, '_>) {

@@ -4,12 +4,11 @@ use super::first::{self, Pictures};
 use super::{Guide, attempt, tries};
 use crate::app::guide::{START, TOPICS};
 use crate::ui::guide::{icon, show};
+use crate::ui::kit::layout::{Area, Pad};
 use crate::ui::kit::prose::{self, MakeCard, MakeHit, StepCard};
 use crate::ui::kit::start;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{self as t, space};
-use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::home::Pen;
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::shell::Cx;
 
 const NOTE: &str = "Read tells you how. Try it opens the real editor on something you can't break.";
@@ -23,15 +22,13 @@ impl Guide {
         let shown: Vec<_> = firsts.iter().map(|f| pictures.of(cx, f.level)).collect();
         let made: Vec<_> = TOPICS.iter().map(|topic| pictures.of(cx, topic.picture())).collect();
         let (mut to, mut hit) = (None, None);
-        scroll(ui, &format!("##guide-{START}"), cx.room, || {
-            let mut pen = Pen::here(ui);
-            let left = pen.x;
-            let start = pen.y;
-            let far = match done.iter().filter(|d| **d).count() {
-                4 => "All four are done".to_owned(),
-                n => format!("{n} of 4 done"),
-            };
-            pen.put(ui, |w| start::section_note(ui, "First steps", &far, w));
+        Area::here(ui, cx.room).scroll(ui, &format!("##guide-{START}"), |column| {
+            let far = format!("{} of {} done", done.iter().filter(|d| **d).count(), done.len());
+            let start = column.put(|width| {
+                let top = Area::here(ui, [width, size::PANE_TOOLS]).corners().0[1];
+                start::section_note(ui, "First steps", &far, width);
+                top
+            });
             let ids = ["guide-step-disc", "guide-step-level", "guide-step-change", "guide-step-play"];
             let cards: Vec<StepCard<'_>> = firsts
                 .iter()
@@ -39,20 +36,21 @@ impl Guide {
                 .zip(&shown)
                 .map(|((f, id), picture)| StepCard { id, name: f.name, said: &f.said, picture: *picture, icon: f.icon, act: (&f.act.0, f.act.1), off: f.off.as_deref() })
                 .collect();
-            to = pen.put(ui, |w| prose::step_cards(ui, &cards, &done, w));
+            to = column.put(|w| prose::step_cards(ui, &cards, &done, w));
 
-            let make = pen.y;
             let title = "What do you want to make?";
-            if start::title_width(ui, title) + ui.calc_text_size(NOTE)[0] + 3.0 * start::INSET <= pen.w {
-                pen.put(ui, |w| start::section_note(ui, title, NOTE, w));
-            } else {
-                pen.put(ui, |w| start::section_note(ui, title, "", w));
-                let mut under = pen.inside(start::INSET);
-                under.gap(space::WORD);
-                under.tell(ui, t::DIM, NOTE);
-                pen.y = under.y;
+            let fits = start::title_width(ui, title) + ui.calc_text_size(NOTE)[0] + 3.0 * start::INSET <= column.width();
+            let make = column.put(|width| {
+                let top = Area::here(ui, [width, size::PANE_TOOLS]).corners().0[1];
+                start::section_note(ui, title, if fits { NOTE } else { "" }, width);
+                top
+            });
+            if !fits {
+                column.inset(Pad::sides(start::INSET, space::WORD), |under| {
+                    under.put(|width| prose::say(ui, t::DIM, NOTE, width));
+                });
             }
-            self.across = prose::makes_across(pen.w);
+            self.across = prose::makes_across(column.width());
             let ids = TOPICS.iter().map(|topic| (format!("guide-make-{}", topic.id), tries(topic))).collect::<Vec<_>>();
             let cards: Vec<MakeCard<'_>> = TOPICS
                 .iter()
@@ -69,20 +67,22 @@ impl Guide {
                     off: offs[n].as_deref(),
                 })
                 .collect();
-            let grid = pen.y;
-            hit = pen.put(ui, |w| prose::make_cards(ui, &cards, w));
+            let grid = column.put(|width| {
+                let top = Area::here(ui, [width, size::ROW]).corners().0[1];
+                hit = prose::make_cards(ui, &cards, width);
+                top
+            });
             if let Some(target) = self.jump.take() {
                 let top = match target {
                     0 => start,
                     1 => make,
                     n => {
                         let rows = TOPICS.len().div_ceil(self.across);
-                        grid + (pen.y - grid) * ((n - 2) / self.across) as f32 / rows as f32
+                        grid + (ui.item_rect_max()[1] - grid) * ((n - 2) / self.across) as f32 / rows as f32
                     }
                 };
                 ui.set_scroll_y(top - start);
             }
-            end_at(ui, [left, pen.y]);
         });
         if let Some(n) = to {
             first::go(cx, n);

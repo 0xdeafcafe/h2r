@@ -18,7 +18,7 @@ use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::Area;
+use crate::ui::kit::layout::{self, Area, Len};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
@@ -191,20 +191,20 @@ fn rename_layer(app: &mut App, item: &Item, name: &str) -> Result<(), String> {
 fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>, naming: &mut Option<Draft<String>>) -> Result<(), String> {
     let ui = cx.ui;
     let find = find.trim().to_lowercase();
-    let rows: Vec<sky_list::Row> = cx.app.sky_rows();
+    let rows = cx.app.sky_rows();
+    let shown: Vec<_> = rows.iter().filter_map(|row| {
+        let name = row.name();
+        name.to_lowercase().contains(&find).then_some((row, name))
+    }).collect();
     let mut over = None;
     let picked = cx.app.sky_picked().clone();
-    let w = ui.content_region_avail()[0];
-    let (top, _) = Area::here(ui, [w, 0.0]).corners();
+    let height = size::row();
+    let list = Area::here(ui, [ui.content_region_avail()[0], shown.len() as f32 * height]);
     let mut act = None;
-    for row in &rows {
+    for (row, name) in shown {
         let on = picked.has(&row.item);
-        let name = row.name();
-        if !name.to_lowercase().contains(&find) {
-            continue;
-        }
         if let Some(draft) = naming.as_mut().filter(|draft| row.item.layer() == Some(draft.of.as_str())) {
-            if draft.row_checked(ui, "sky-layer-rename", size::ROW, |name| rename_layer(cx.app, &row.item, name)).is_some() {
+            if draft.row_checked(ui, "sky-layer-rename", height, |name| rename_layer(cx.app, &row.item, name)).is_some() {
                 *naming = None;
             }
             continue;
@@ -231,7 +231,7 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>, naming:
             (Item::Volume, false) => ("Hide", "Takes them out of the pictures here until ick closes. The level keeps them"),
             _ => ("Hide", "Takes it out of the sky and keeps it here. With Option all the others are hidden, and again all are shown"),
         };
-        let hit = line.eye(!row.hidden, eye, does).show(ui);
+        let hit = line.eye(!row.hidden, eye, does).show_width(ui, list.width());
         let mut rename = hit.rename;
         if hit.at.hovered {
             over = Some(row.item.clone());
@@ -273,8 +273,8 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>, naming:
             crate::perf::keep_drawing("sky layer rename");
         }
     }
-    let (_, foot) = Area::here(ui, [w, 0.0]).corners();
-    let dropped = drag::land_between(ui, top, foot, size::ROW, |c| match &c.what {
+    let (top, foot) = list.corners();
+    let dropped = drag::land_between(ui, top, foot, height, |c| match &c.what {
         Cargo::Entry { of, .. } if of == LIST => Some(Ok("Put it here: higher is nearer".into())),
         _ => None,
     });
@@ -394,18 +394,16 @@ pub(in crate::ui::screens) fn order(cx: &mut Cx<'_, '_>, sky: &Sky, picked: &Pic
         false => sky.stepped(&ids, nearer).is_ok_and(|ops| ops.is_empty()).then_some(why),
     };
     let mut what = None;
+    let actions = [
+        (Button::new("sky-nearer", "Nearer", "Puts it before the next one").off(end(true, "Nothing is nearer")), Arrange::Nearer),
+        (Button::new("sky-further", "Further", "Puts it behind the next one").off(end(false, "Nothing is further off")), Arrange::Further),
+        (Button::new("sky-layer-remove", "Remove", "Takes it out of the sky").off(volume.then_some(sky_list::VOLUME_ALONE)), Arrange::Remove),
+    ];
     land::acts(ui, |w| {
-        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |buttons| {
-            let w = ((w - 2.0 * space::icon()) / 3.0).floor();
-            if buttons.show(Button::new("sky-nearer", "Nearer", "Puts it before the next one").width(w).off(end(true, "Nothing is nearer"))) {
-                what = Some(Arrange::Nearer);
-            }
-            if buttons.show(Button::new("sky-further", "Further", "Puts it behind the next one").width(w).off(end(false, "Nothing is further off"))) {
-                what = Some(Arrange::Further);
-            }
-            let off = volume.then_some(sky_list::VOLUME_ALONE);
-            if buttons.show(Button::new("sky-layer-remove", "Remove", "Takes it out of the sky").width(w).off(off)) {
-                what = Some(Arrange::Remove);
+        layout::across(ui, [w, size::button()], &[Len::REST; 3], space::icon(), |n, cell| {
+            let (button, action) = &actions[n];
+            if button.width(cell.width()).show(ui) {
+                what = Some(action.clone());
             }
         });
     });

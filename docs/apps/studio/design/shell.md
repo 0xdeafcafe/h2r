@@ -16,7 +16,7 @@ Switch: none.
                    32 strip | the document
                    4
                    bottom pane, 184 to start
- 24 folded panes (only while the bottom is folded away)
+ 24 folded panes  Problems  Output  Changes  Review  Console  Chat
  24 status
 ```
 
@@ -96,12 +96,13 @@ every pane away and back. What is open where is kept for each kind of document.
 | Violet | Nothing is open |
 
 The left says what the tool in hand does and with which keys, or what is
-wrong with the value under the pointer. The right has facts, each a click:
+wrong with the value under the pointer. The right shows facts and links.
 
 | Fact | Click |
 |---|---|
 | X, Y, Z | Type a place to go to ([world.md](world.md#a-place-typed)) |
 | 60 fps | Opens the Profiler |
+| Controller port and picture interval | During play, the input port and average interval at the measured picture rate |
 | Game running | Its log, its restart, and where it runs |
 | 2 jobs | Opens Output |
 
@@ -110,7 +111,7 @@ tooltip says why:
 
 | It says | When |
 |---|---|
-| No game running | There is none, and none is on its way |
+| Game not running | A game is neither running nor starting |
 | Starting the game, Connecting to the game | Until it takes edits. What the link still asks it is no news |
 | Loading the level | It loads |
 | Game running, Game paused | All is well |
@@ -142,7 +143,7 @@ of its control.
 
 | State | Shows |
 |---|---|
-| Nothing open | Five lines in the middle: find, open, new, Home, shortcuts. Library stays usable |
+| Content ready, nothing open | A blank tab strip and five lines in the middle: Find anything, Open a level, New level, Start page and the shortcut labels. Library stays usable |
 | A document loading | Its tab at once, then its picture as soon as the renderer has it. A line says what is loading and how far, after 300 ms |
 | The game starting | Everything works. Play is grey with "The game is starting" |
 | The game stopped by itself | The picture stays, dimmed, with what happened, **Start it again** and **Show the log**. Edits are kept |

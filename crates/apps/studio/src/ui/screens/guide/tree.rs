@@ -5,25 +5,27 @@ use crate::app::guide::{self, Shelf};
 use crate::ui::guide::{icon, show};
 use crate::ui::interact;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{feedback, field};
 use crate::ui::shell::Cx;
 
 impl Guide {
     pub(super) fn tree(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let [w, h] = cx.room;
-        interact::find_here(ui, interact::Panel::Page);
-        field::search(ui, "guide-find", Tip::new("Search the guide", "Lists the pages that say these words"), "Search the guide", &mut self.find, w);
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.top(size::SEARCH, |bar| {
+            interact::find_here(ui, interact::Panel::Page);
+            field::search(ui, "guide-find", Tip::new("Search the guide", "Lists the pages that say these words"), "Search the guide", &mut self.find, bar.width());
+        });
         let find = self.find.trim().to_owned();
         let fits = |id: &str| find.is_empty() || guide::says(id, &find);
-        let room = [w, (h - size::SEARCH).max(1.0)];
+        let rest = dock.rest();
         let [alone, folders] = [vec![Shelf::Alone], Shelf::FOLDERS.to_vec()].map(|s| s.into_iter().flat_map(guide::pages).any(fits));
         if !alone && !folders {
-            if feedback::empty(ui, "guide-none", Icon::Search, "No page says that", "Try one word of it", Some(("Show all", "Empties the search")), room) {
+            if rest.draw(ui, |area| feedback::empty(ui, "guide-none", Icon::Search, "No page says that", "Try one word of it", Some(("Show all", "Empties the search")), area.size())) == Some(true) {
                 self.find.clear();
             }
             return;
@@ -35,7 +37,7 @@ impl Guide {
             let does = guide::topic_of(id).map(|t| t.lead).or(guide::read(id).map(|t| t.lead)).unwrap_or("Opens this page of the guide");
             Row::new(&key, guide::title(id)).tree(depth, None).icon(icon(id)).does(does).selected(id == page, focused).show(ui)
         };
-        scroll(ui, "##guide-list", room, || {
+        rest.scroll(ui, "##guide-list", |column| column.put(|_| {
             // Getting started stands over the folders, the rest under them.
             let alone = guide::pages(Shelf::Alone);
             let (over, under) = alone.split_at(1);
@@ -67,7 +69,7 @@ impl Guide {
             for id in under.iter().filter(|id| fits(id)) {
                 to = row(id, 0).clicked.then_some(*id).or(to);
             }
-        });
+        }));
         if let Some(id) = to {
             show(cx.app, id);
         }

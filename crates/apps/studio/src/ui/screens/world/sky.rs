@@ -48,7 +48,7 @@ use crate::ui::kit::day::DayLine;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Pad, column};
+use crate::ui::kit::layout::{Pad, column};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -221,8 +221,16 @@ impl Sky {
             *open = true;
             ui.set_scroll_here_y(0.0);
         }
-        form::band_with(ui, id, words, note, open, tools_w, tools);
-        *open
+        if part != Part::Skies || self.beside {
+            form::band_with(ui, id, words, note, open, tools_w, tools);
+            return *open;
+        }
+        let mut settings = self.open[Part::Settings as usize];
+        let more = Tool::new("#sky-more-presets", Icon::Down, "More skies", "Shows the rest of the sky presets");
+        let details = Tool::new("#sky-settings", Icon::Settings, "More sky settings", "Shows keyframes and sky details below");
+        super::swatch::preset_band(ui, id, words, note, &mut self.open[part as usize], (Some(more), &mut self.skies.more_open), (details, &mut settings));
+        self.open[Part::Settings as usize] = settings;
+        self.open[part as usize]
     }
 
     fn told(&mut self, done: Result<(), String>) {
@@ -317,7 +325,7 @@ impl Sky {
             if self.want.is_some() {
                 self.open[Part::Settings as usize] = true;
             }
-            if self.band(ui, Part::Settings, "sky-settings", "More sky settings", "") {
+            if self.open[Part::Settings as usize] {
                 self.settings(cx, dials.as_ref());
             }
         }
@@ -990,7 +998,7 @@ impl Hand for Sky {
             return;
         }
         let (ui, room) = (cx.ui, cx.room);
-        Area::here(ui, room).scroll(ui, "##sky-pane", |body| body.put(|_| self.draw(cx)));
+        land::inspector(ui, "##sky-pane", room, || self.draw(cx));
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
@@ -1010,6 +1018,7 @@ impl Hand for Sky {
             match app.sky_list.turns {
                 Turns::Sun if held(app).is_some() => SCRIPTED,
                 Turns::Sun => "Drag the sun or drag in the sky to turn it.",
+                Turns::Sky if held(app).is_none() => "Drag the sun along its path, or drag in the picture to turn the sky.",
                 Turns::Sky => "Drag in the picture to turn the sky.",
                 Turns::Picked => "Click a layer to pick it, then drag to turn it.",
             }

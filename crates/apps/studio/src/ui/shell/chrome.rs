@@ -40,6 +40,7 @@ pub(crate) struct Chrome {
     /// The find box was pressed: the command pane opens after the frame.
     find: bool,
     pub(super) toolbar: toolbar::State,
+    pub(super) review: super::review::Review,
     /// The status line of the screen in front, and the cell of it pressed.
     pub(super) said: Status,
     pub(super) pressed: Option<&'static str>,

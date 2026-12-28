@@ -782,13 +782,8 @@ impl Studio {
             return;
         };
         let bare = id.rsplit_once('-').map_or(id.as_str(), |(_, b)| b).to_owned();
-        let drawer = match bare.as_str() {
-            "jobs" => Some(Drawer::Jobs),
-            "problems" => Some(Drawer::Problems),
-            "console" => Some(Drawer::Console),
-            _ => None,
-        };
-        if let Some(d) = drawer {
+        if let Some(d) = Drawer::parse(&bare) {
+            app.frame.panes.edit(crate::app::panes::WINDOW).shut.remove(d.id());
             app.frame.drawer = Some(d);
             self.shell.go_foot();
             return;
@@ -1557,7 +1552,10 @@ impl Studio {
 
     /// View > Assistant: bring it out with the keyboard in its box, or put
     /// it away when the keyboard is there. What it is doing goes on.
-    fn toggle_assistant(app: &mut App) {
+    fn toggle_assistant(&mut self, app: &mut App) {
+        if self.shell.toggle_chat(app) {
+            return;
+        }
         let pane = &mut app.frame.assistant;
         match pane.out && pane.keys {
             true => pane.out = false,

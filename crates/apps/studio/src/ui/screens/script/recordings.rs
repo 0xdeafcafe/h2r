@@ -11,18 +11,14 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad};
 use crate::ui::kit::row::{Column, Row, table_head, table_row};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::shell::Cx;
 
-/// How wide the list is, and how much of a narrow pane it takes.
-const LIST_W: f32 = 260.0;
-const LIST_PART: f32 = 0.4;
-
 const EVENTS: [Column<'static>; 3] = [
-    Column { title: "Tick", width: 64.0, right: true },
-    Column { title: "What happens", width: 200.0, right: false },
+    Column { title: "Tick", width: size::VALUE_ROW_INLINE, right: true },
+    Column { title: "What happens", width: size::LEFT.1[0], right: false },
     Column { title: "Values", width: 0.0, right: false },
 ];
 
@@ -57,7 +53,7 @@ fn event(ui: &Ui, n: usize, e: &Typed) {
 }
 
 /// The one picked: its name and its button in a bar, then its events.
-fn details(cx: &mut Cx<'_, '_>, rows: &[Recording], at: usize, room: [f32; 2]) -> Option<ScriptAction> {
+fn details(cx: &mut Cx<'_, '_>, rows: &[Recording], at: usize, area: Area) -> Option<ScriptAction> {
     let (ui, app) = (cx.ui, &*cx.app);
     let r = &rows[at];
     let off = if !cfg!(feature = "native") {
@@ -71,26 +67,26 @@ fn details(cx: &mut Cx<'_, '_>, rows: &[Recording], at: usize, room: [f32; 2]) -
     };
     let play =
         Button::new("recording-play", "Play it", "Moves the first player as it was recorded, and draws the path in the level").icon(Icon::Play).beside_field().off(off);
-    let [x, y] = ui.cursor_screen_pos();
+    let mut dock = Dock::new(ui, area);
     let mut pressed = false;
-    bar::pane_tools(ui, room[0], play.natural(ui), |end| match end {
-        bar::End::Left => bar::word(ui, &format!("{}, {}", players(app, rows, at), ticks(r.recorded.ticks))),
+    dock.top(size::PANE_TOOLS, |area| bar::pane_bar(ui, "recording-details-tools", area.width(), play.natural(ui), |end, w| match end {
+        bar::End::Left => {
+            let words = format!("{}, {}", players(app, rows, at), ticks(r.recorded.ticks));
+            bar::said(ui, &crate::ui::kit::words::fit(ui, &words, w));
+        }
         bar::End::Right => {
             pressed = bar::centred(ui, size::FIELD, || play.show(ui));
         }
-    });
-    let top = y + size::PANE_TOOLS;
-    end_at(ui, [x, top]);
-    let h = (room[1] - size::PANE_TOOLS).max(1.0);
+    }));
     match &r.decoded {
         Err(why) => {
-            ui.set_cursor_screen_pos([x + space::EDGE, top + space::EDGE]);
-            feedback::explain(ui, Level::Error, &format!("It could not be read: {why}"), room[0] - 2.0 * space::EDGE);
+            dock.rest().pad(Pad::all(space::EDGE)).scroll(ui, "##recording-error", |col| {
+                col.put(|w| feedback::explain(ui, Level::Error, &format!("It could not be read: {why}"), w));
+            });
         }
         Ok(d) => {
-            table_head(ui, "recording-events-head", &EVENTS, None);
-            let rest = (h - (ui.cursor_screen_pos()[1] - top)).max(1.0);
-            scroll(ui, "##recording-events", [room[0], rest], || {
+            dock.top(size::BAND, |_| table_head(ui, "recording-events-head", &EVENTS, None));
+            dock.rest().scroll(ui, "##recording-events", |col| col.put(|w| {
                 table_row(ui, "recording-start", &EVENTS, &["0", "Starts from", &values(&d.initial.fields)], false, false, None);
                 let seen = ListClipper::new(d.events.len()).items_height(size::ROW).begin(ui);
                 for n in seen.iter() {
@@ -99,9 +95,9 @@ fn details(cx: &mut Cx<'_, '_>, rows: &[Recording], at: usize, room: [f32; 2]) -
                     }
                 }
                 if d.trailing > 0 {
-                    feedback::message(ui, Level::Info, &format!("{} bytes follow its last event", d.trailing), room[0]);
+                    feedback::message(ui, Level::Info, &format!("{} bytes follow its last event", d.trailing), w);
                 }
-            });
+            }));
         }
     }
     #[cfg(feature = "native")]
@@ -119,9 +115,9 @@ impl Recordings {
             return;
         }
         self.picked = self.picked.min(rows.len() - 1);
-        let wide = LIST_W.min(room[0] * LIST_PART).floor();
-        let [x, y] = ui.cursor_screen_pos();
-        scroll(ui, "##recordings", [wide, room[1]], || {
+        let mut dock = Dock::new(ui, Area::here(ui, room));
+        let recordings = dock.cut(Edge::Left, Len::Part { share: 0.4, least: 0.0, most: size::DIALOG_CAP });
+        recordings.scroll(ui, "##recordings", |col| col.put(|_| {
             for (n, r) in rows.iter().enumerate() {
                 let id = format!("recording-{n}");
                 let (icon, does) = match &r.decoded {
@@ -133,10 +129,8 @@ impl Recordings {
                     self.picked = n;
                 }
             }
-        });
-        ui.set_cursor_screen_pos([x + wide, y]);
-        let act = details(cx, &rows, self.picked, [room[0] - wide, room[1]]);
+        }));
+        let act = dock.fill(|area| details(cx, &rows, self.picked, area)).flatten();
         cx.actions.extend(act.map(Action::Script));
-        end_at(ui, [x, y + room[1]]);
     }
 }

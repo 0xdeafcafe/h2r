@@ -160,6 +160,11 @@ pub(super) struct Live {
 }
 
 impl Live {
+    pub(super) fn session(&self, wanted: &Request) -> Option<&HudSession> {
+        let (request, result) = self.shown.as_ref()?;
+        (request == wanted).then_some(result.as_ref().ok()).flatten()
+    }
+
     pub(super) fn update(
         &mut self,
         app: &App,

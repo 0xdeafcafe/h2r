@@ -481,7 +481,53 @@ function measure(snapshot, size) {
     }
     structures.push({ role, rect: bounds, label, group, metrics });
   }
-  return { size, text, boxes, structures };
+  // The drawing's selected CSS rows are a state contract, independent
+  // of whether the recipe later manages to reproduce them in Studio.
+  const shown = (n) => boxesByNode[n] && visible(boxesByNode[n], n);
+  const tabs = [];
+  const panes = [];
+  const popups = [];
+  let lights = false;
+  let menu = null;
+  let game = "none";
+  let selection = null;
+  let focused_pane = null;
+  for (const [n, role] of roles.entries()) {
+    if (!shown(n)) continue;
+    if (has(n, "lights")) lights = true;
+    if (role === "popup") popups.push(tidy(wordsAt(n)).slice(0, 60));
+    if (has(n, "tabs")) {
+      for (const tab of elements[n].filter(child => roles[child] === "tab" && shown(child))) {
+        const label = tidy(wordsAt(tab));
+        tabs.push({ title: label.replace(/\s*\*$/, ""), front: has(tab, "o"), dirty: label.endsWith("*") });
+      }
+    }
+    if (role === "pane") {
+      const header = elements[n].find(child => has(child, "pt") && shown(child));
+      if (header !== undefined) {
+        const title = tidy(wordsAt(header, true));
+        panes.push({ title });
+        if (has(header, "o")) focused_pane = title;
+      }
+    }
+    if (role === "menu") {
+      const active = elements[n].find(child => has(child, "o") && shown(child));
+      if (active !== undefined) menu = tidy(wordsAt(active));
+    }
+    if (role === "status") {
+      const status = tidy(wordsAt(n));
+      if (has(n, "play")) game = "playing";
+      else if (/Game running\b/i.test(status)) game = "running";
+      if (/\b\d+ selected\b/i.test(status)) selection = { kind: "placement" };
+    }
+  }
+  if (selection || panes.some(pane => /^Properties$/i.test(pane.title))) {
+    const properties = text.filter(run => ["form-label", "form-value"].includes(run.role));
+    if (properties.some(run => /\bVehicle that comes back\b/i.test(run.text))) {
+      selection = { kind: "placement", block: "netgame_equipment" };
+    }
+  }
+  return { size, text, boxes, structures, state: { tabs, panes, selection, menu, game, focused_pane, lights, popups } };
 }
 
 async function takeDrawing(browser, { drawing, png, measure: output, size, theme }) {

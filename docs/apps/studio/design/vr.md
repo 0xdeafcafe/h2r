@@ -33,8 +33,10 @@ open document stays as it is.
 | Speed | **Measurements** with headset status, **Comfort**, **Late pictures** |
 
 **Menu and HUD**, **Motion**, **Picture** and **Stream** stand behind them as
-tabs. The toolbar's arrow opens controls that do not fit. In Weapons, Give
-it to the player, Fit in the headset and Fit stay at the right.
+tabs. The toolbar's arrow opens controls that do not fit. In Weapons,
+**Give to player**, **Fit in headset** and the framing tool stay at the right.
+In Weapons and Speed, **More** holds the game controls. In Speed it also
+holds measurement editing and comparison with saved settings.
 
 ## Look
 
@@ -90,7 +92,8 @@ the hand movement that resumes pointing stay in the tuning file.
 
 The rows are `content/vr/tuning.vr.yaml`. A solo game takes each one while it
 runs (`vr.tuning.set`), and Save writes the file. Beneath them are the running
-game's own VR and Video settings, which the game keeps.
+game's own VR and Video settings, which the game keeps. In Speed they open
+under **Game settings**.
 
 ## Weapons
 
@@ -142,7 +145,7 @@ it to standing. Hold also has the menu, HUD and lens dials from Look.
 
 ### Fitting with the headset on
 
-**Fit in the headset** gives the job to the player's left hand (`vr.fit`):
+**Fit in headset** gives the job to the player's left hand (`vr.fit`):
 
 | Button | Does |
 |---|---|
@@ -220,13 +223,15 @@ first with the pacing and the tuning as they are saved, then as they are set,
 one held against the other. Measurements are kept as files (`studio/vr-frames`
 in the app's folder).
 
-Pick a late picture in the foot of Speed to see where its time went. Compare
-with another measurement to see the usual time in each stage beside it.
+Pick a late picture in the foot of Speed to see where its time went.
+**Against** picks a saved measurement to see the usual time in each stage
+beside it. **Compare saved** toggles the newest other measurement.
 Right-click a measurement to use it for comparison, rename it or delete it.
 
 **Comfort** holds the stick speed and dead zone, seat, **Stream** and **Pacing**.
 Movement follows the head, turning is smooth and arms start at the shoulders.
-The stream can change edge detail while preserving the centre. Studio shows
+**Stream** holds edge detail and the highest rate. The stream can change
+edge detail while preserving the centre. Studio shows
 the inset density at the game's resolution, or at the package reference scale
 before the game answers. A warped view has no separate inset. Studio leaves
 the game's overall VR resolution alone, including when applying a preset.

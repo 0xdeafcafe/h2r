@@ -22,11 +22,13 @@ use crate::app::patch_store::package_label;
 use crate::app::shell::Page;
 use crate::app::{Action, App, Doc};
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::feedback::Level;
+use crate::ui::kit::card::{CARD, Card, Shown};
+use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::Row;
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
 
 /// Whether the keyboard is the Campaigns page's.
@@ -177,10 +179,35 @@ impl Question<'_> {
 }
 
 /// A saved one in the list at the left: its name, a count, and where it is.
-fn saved_row(cx: &Cx<'_, '_>, id: &str, name: &str, count: &str, (package, path): (&str, &str), open: bool) -> bool {
+fn saved_row(cx: &Cx<'_, '_>, id: &str, name: &str, count: &str, (package, path): (&str, &str), open: bool, picture: Option<Shown>) -> bool {
     let does = if open { "It is open".to_owned() } else { format!("Opens it: {path} in {}", package_label(package)) };
-    let hit = Row::new(id, name).list().icon(Icon::Flag).note(count).does(&does).selected(open, cx.focused).show(cx.ui);
-    (hit.clicked || hit.opened) && !open
+    let icon = picture.map(|p| p.0);
+    let card = Card { id, tip: Tip::new(name, &does).note(count).picture(icon), note: count, picture: icon, icon: Icon::Flag, selected: open, off: None };
+    missions::choice(cx.ui, &card, picture, [size::FORM_LABEL_MIN, size::DIAL]).clicked && !open
+}
+
+/// A starting point for an empty page, with its source cards beneath the heading.
+pub(super) fn origin_cards(ui: &Ui, area: Area, (id, icon, title, hint): (&str, Icon, &str, &str), cards: &[Card<'_>]) -> Option<usize> {
+    let mut dock = Dock::new(ui, area);
+    dock.cut(Edge::Top, Len::Part { share: 0.35, least: 0.0, most: size::SCREEN_STRIP[1] })
+        .draw(ui, |head| feedback::empty(ui, id, icon, title, hint, None, head.size()));
+    let body = dock.rest().pad(Pad::all(space::WORD));
+    let full = cards.len() as f32 * (CARD[0] + space::WORD) - space::WORD;
+    let mut picked = None;
+    body.stick(Stick::Top, [full, body.height()]).scroll(ui, &format!("##{id}-origins"), |column| {
+        column.put(|width| layout::tiles(ui, width, CARD, space::WORD, cards.len(), |n, cell| {
+            let card = &cards[n];
+            let hit = if cell.width() >= CARD[0] {
+                cell.stick(Stick::Top, CARD).draw(ui, |_| card.show(ui))
+            } else {
+                cell.draw(ui, |cell| card.choice(ui, cell.width()))
+            };
+            if hit.is_some_and(|on| on.clicked) {
+                picked = Some(n);
+            }
+        }));
+    });
+    picked
 }
 
 /// The list at the left with nothing in it.

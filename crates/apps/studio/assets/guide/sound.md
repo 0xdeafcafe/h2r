@@ -15,7 +15,7 @@ next: voice = a line for somebody, and their mouth; packages = where the sound i
 - *Finished sound*: Volume and loudest point of the whole mix
 - *Status bar*: How much is picked, and whether anything is cut off
 
-## Things people do first
+## Five things people do first
 1. *Bring in a sound*: Drop a WAV or FLAC on the window, press *Import*, or drag a sound from the Library.
 2. *Trim it*: Drag over the waveform and press `Delete`, which closes the gap. `Shift+Delete` leaves silence. `K` keeps only the stretch.
 3. *Smooth it*: `[` fades in, `]` fades out, or drag a clip's top corner. `X` fades one clip into the next.

@@ -6,12 +6,13 @@ use std::ffi::CString;
 use dear_imgui_rs::Ui;
 use serde_json::Value;
 
-use crate::app::App;
+use crate::app::{App, activity::Task};
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, Tone, Tool, fly_out};
+use crate::ui::kit::button::{Button, Tone, Tool, ToolHit, fly_out};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::lines::{self, Pick};
+use crate::ui::kit::menu;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::end_at;
@@ -102,15 +103,19 @@ impl Stream {
         self.saved.is_some().then(|| Button::new("show-recent-output", RECENT, "Leaves the line asked for, and follows the output again").tone(Tone::Link))
     }
 
+    fn stop() -> Button<'static> {
+        Button::new("job-stop", "Stop", "Stops the job").icon(Icon::Stop)
+    }
+
     /// The room [`Self::tools`] takes.
     pub(super) fn tools_width(&self, ui: &Ui, job: &Value) -> f32 {
-        let tools = 1 + usize::from(job["state"] == "running") + usize::from(job["log_path"].is_string());
         let recent = self.recent().map_or(0.0, |b| b.natural(ui) + space::word());
-        recent + tools as f32 * size::TOOL + (tools - 1) as f32 * bar::NEXT
+        let stop = if job["state"] == "running" { Self::stop().natural(ui) + bar::GAP } else { 0.0 };
+        recent + size::TOOL + stop
     }
 
     /// What can be done with the picked job and its output.
-    pub(super) fn tools(&mut self, ui: &Ui, app: &mut App, job: &Value) {
+    pub(super) fn tools(&mut self, ui: &Ui, app: &mut App, job: &Value, task: Option<&Task>) {
         bar::action_group_spaced(ui, space::word(), |row| {
             if let Some(recent) = self.recent() {
                 if row.item(recent.natural(ui), |ui| bar::centred(ui, size::button(), || recent.show(ui))) {
@@ -119,28 +124,40 @@ impl Stream {
                     self.show = self.lines.len().checked_sub(1);
                 }
             }
-            let count = 1 + usize::from(job["state"] == "running") + usize::from(job["log_path"].is_string());
-            let width = count as f32 * size::TOOL + (count - 1) as f32 * bar::NEXT;
-            row.item(width, |ui| ui.group(|| {
-                if job["state"] == "running" {
-                    if Tool::new("job-stop", Icon::Stop, "Stop", "Stops the job").show(ui)
-                        && let Some(id) = self.id
-                        && let Err(why) = app.jobs.stop(id)
-                    {
-                        self.error = Some(why);
-                    }
-                    bar::next(ui);
-                }
+            row.item(size::TOOL, |ui| {
                 let words = self.pick.copy_words(self.shown().len(), "Copy the output");
-                if Tool::new("job-copy", Icon::Copy, &words, "Copies the lines picked, or every line there is").key(Bound::Own("Cmd+C")).show(ui) {
+                let path = job["log_path"].as_str();
+                let cancel = task.and_then(|task| task.cancel.map(|tip| (task, tip)));
+                let tool = Tool::new("job-copy", Icon::Copy, &words, "Copies the lines picked, or every line there is").key(Bound::Own("Cmd+C"));
+                let more = path.is_some() || cancel.is_some();
+                let hit = if more { tool.more() } else { tool }.answer(ui);
+                if hit == Some(ToolHit::Run) {
                     self.copy(ui);
                 }
-                if let Some(path) = job["log_path"].as_str() {
-                    bar::next(ui);
-                    let open = Tool::new("job-log-file", Icon::FolderOpen, "The log file", path).show(ui);
-                    fly_out(ui, "job-log-file", open, || super::output::file_rows(ui, app, path));
+                if more {
+                    fly_out(ui, "job-copy", hit == Some(ToolHit::More), || {
+                        if let Some(path) = path {
+                            menu::sub_with_icon(ui, "job-log-file", "Log file", path, None, Some(Icon::FolderOpen), || {
+                                super::output::file_rows(ui, app, path);
+                            });
+                        }
+                        if let Some((task, tip)) = cancel
+                            && menu::MenuRow::new("jobs-convert-cancel", "Cancel").does(tip).show(ui)
+                        {
+                            app.cancel_work(task);
+                        }
+                    });
                 }
-            }));
+            });
+            if job["state"] == "running" {
+                bar::gap(ui);
+                if bar::centred(ui, size::button(), || Self::stop().show(ui))
+                    && let Some(id) = self.id
+                    && let Err(why) = app.jobs.stop(id)
+                {
+                    self.error = Some(why);
+                }
+            }
         });
     }
 

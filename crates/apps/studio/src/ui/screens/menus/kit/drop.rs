@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::ui::kit::flat::View;
+use crate::ui::screens::parts::facts::band;
 
 pub(super) fn paint_trial(cx: &mut Cx<'_, '_>, view: &View, corner: [f32; 2], to: &Destination, picture: Option<TextureId>) {
     let ui = cx.ui;
@@ -27,6 +28,8 @@ fn px([w, h]: [u16; 2]) -> String {
 
 /// The same facts are available in Kit when Design has no Properties pane.
 pub(super) fn facts(ui: &Ui, icon: &Entry) {
+    fact(ui, "menus-kit-icon-name", "Name", "The name of the icon", &icon.words);
+    fact(ui, "menus-kit-icon-meaning", "Means", "What it represents", &icon.means);
     fact(ui, "menus-kit-icon-size", "Size", "The whole image, including clear pixels", &px(icon.size));
     fact(ui, "menus-kit-icon-ink", "Ink", "The area with visible pixels", &px(icon.ink));
     if !icon.sizes.is_empty() {
@@ -40,11 +43,14 @@ pub(super) fn facts(ui: &Ui, icon: &Entry) {
     };
     fact(ui, "menus-kit-icon-tint", "Colour", "How far it can be coloured", tint);
     fact(ui, "menus-kit-icon-where", "Found in", "The maps that have the picture", icon.place.words());
+}
+
+pub(super) fn source(ui: &Ui, icon: &Entry) {
     match &icon.art {
         Art::Picture { tag, image } => {
             let name = tag.rsplit(['\\', '/']).next().unwrap_or(tag);
-            let source = format!("{name} · Image {image}");
-            fact(ui, "menus-kit-icon-source", "Picture", tag, &source);
+            fact(ui, "menus-kit-icon-source", "File", tag, name);
+            fact(ui, "menus-kit-icon-image", "Image", "The index of the icon in its bitmap", &image.to_string());
         }
         Art::Glyph(c) => {
             fact(ui, "menus-kit-icon-source", "Font mark", "A character drawn with the surrounding words", &format!("U+{:04X}", *c as u32));
@@ -89,31 +95,32 @@ impl Kit {
         }
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
         scroll(ui, "##menus-icon-properties", room, || {
-            row::group(ui, &icon.words);
-            words_in(ui, &icon.means);
-            facts(ui, icon);
-            row::group(ui, "Where it goes");
-            match target {
-                Ok(to) => {
-                    let place = match to {
-                        IconTo::Header => "Dialog header",
-                        IconTo::Page(_) => "New picture",
-                        IconTo::Piece(_) if dragging => "Picture under pointer",
-                        IconTo::Piece(_) => "Selected picture",
-                        IconTo::Text(_) => "End of the words",
-                    };
-                    let screen = front.map(name_of).unwrap_or_default();
-                    fact(ui, "menus-kit-icon-destination", &screen, to.does(), place);
-                    if let Some(name) = old {
-                        fact(ui, "menus-kit-icon-outgoing", "Replaces", "The picture that will be removed", &name);
-                    }
-                    if dragging {
-                        words_in(ui, "Escape cancels the drop.");
-                    }
-                }
-                Err(why) => feedback::message(ui, Level::Warning, &why, ui.content_region_avail()[0]),
+            if band(ui, &mut self.shut_icon, "menus-kit-icon-facts", "Icon", "") {
+                facts(ui, icon);
             }
-            if opens(ui, "menus-kit-details", "Use it for", "", &mut self.details) {
+            if band(ui, &mut self.shut_icon, "menus-kit-icon-goes", "Where it goes", "") {
+                match target {
+                    Ok(to) => {
+                        let place = match to {
+                            IconTo::Header => "Dialog header",
+                            IconTo::Page(_) => "New picture",
+                            IconTo::Piece(_) if dragging => "Picture under pointer",
+                            IconTo::Piece(_) => "Selected picture",
+                            IconTo::Text(_) => "End of the words",
+                        };
+                        let screen = front.map(name_of).unwrap_or_default();
+                        fact(ui, "menus-kit-icon-destination", &screen, to.does(), place);
+                        if let Some(name) = old {
+                            fact(ui, "menus-kit-icon-outgoing", "Replaces", "The picture that will be removed", &name);
+                        }
+                        if dragging {
+                            words_in(ui, "Escape cancels the drop.");
+                        }
+                    }
+                    Err(why) => feedback::message(ui, Level::Warning, &why, ui.content_region_avail()[0]),
+                }
+            }
+            if band(ui, &mut self.shut_icon, "menus-kit-details", "Use it for", "") {
                 words_in(ui, &icon.use_for);
                 if !icon.avoid.is_empty() {
                     feedback::message(ui, Level::Warning, &icon.avoid, ui.content_region_avail()[0]);
@@ -121,6 +128,19 @@ impl Kit {
                 if icon.unsure {
                     words_in(ui, "The meaning is uncertain.");
                 }
+            }
+            if let Some(front) = front
+                && band(ui, &mut self.shut_icon, "menus-kit-icon-view", "View", "")
+            {
+                fact(ui, "menus-kit-icon-screen", "Screen", "The screen shown", &name_of(front));
+                if let Front::Ours(name) = front
+                    && let Some((view, _)) = on_view(cx.app, name)
+                {
+                    fact(ui, "menus-kit-icon-layout", "View", view.meaning, view.words);
+                }
+            }
+            if band(ui, &mut self.shut_icon, "menus-kit-icon-picture", "Picture", "") {
+                source(ui, icon);
             }
         });
         true

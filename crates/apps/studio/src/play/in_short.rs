@@ -36,7 +36,7 @@ impl LinkView {
         };
         match &self.state {
             LinkState::NoGame if self.tone == LinkTone::Error => "The game did not start".into(),
-            LinkState::NoGame if self.text.starts_with(NO_GAME) => "No game running".into(),
+            LinkState::NoGame if self.text.starts_with(NO_GAME) => "Game not running".into(),
             LinkState::NoGame => STARTING.into(),
             LinkState::Found { map: Some(map), .. } => format!("A game is running {}", name(map)),
             LinkState::Found { map: None, .. } => "A game is running".into(),
@@ -71,7 +71,7 @@ mod tests {
         assert_eq!(said(editing.clone(), true, Rest::Playing), "Game running");
         assert_eq!(said(editing.clone(), true, Rest::Unmounted), "Game running", "it holds still while you edit");
         assert_eq!(said(editing, true, Rest::SessionPaused), "Game paused");
-        assert_eq!(said(LinkState::NoGame, false, Rest::Gone), "No game running");
+        assert_eq!(said(LinkState::NoGame, false, Rest::Gone), "Game not running");
         assert_eq!(said(LinkState::Found { map: Some("example".into()), matches: MapMatch::Same }, false, Rest::Gone), "A game is running EXAMPLE");
     }
 

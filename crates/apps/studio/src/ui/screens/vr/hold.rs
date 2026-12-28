@@ -26,12 +26,13 @@ use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::{Change, Combo, Search, Vector};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Len};
 use crate::ui::kit::marks::Over;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::{bar, feedback, row, tabs, touch};
+use crate::ui::kit::{bar, feedback, row, tabs};
 use crate::ui::shell::Cx;
 
 mod plane;
@@ -283,13 +284,19 @@ impl Gun {
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, mut room) = (cx.ui, cx.room);
+        let ui = cx.ui;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         let hold = &cx.app.vr_desk.hold;
         let editing = hold.from == LookFrom::Outside && hold.moves == Moves::Rest && hold.docs().is_some();
         if editing {
-            self.plane.tools(cx);
-            room[1] = (room[1] - size::PANE_TOOLS).max(1.0);
+            dock.top(size::PANE_TOOLS, |_| self.plane.tools(cx));
         }
+        dock.fill(|area| self.draw_picture(cx, area, editing));
+    }
+
+    fn draw_picture(&mut self, cx: &mut Cx<'_, '_>, area: Area, editing: bool) {
+        let ui = cx.ui;
+        let room = area.size();
         cx.app.vr_hold_model();
         let hold = &cx.app.vr_desk.hold;
         let Some(docs) = hold.docs().cloned() else {
@@ -309,7 +316,6 @@ impl Gun {
                 return;
             }
         };
-        let (corner, whole) = (ui.cursor_screen_pos(), room);
         let from = hold.from;
         let flat = if editing { self.plane.camera(&mut cx.app.vr_desk, &held, &docs, room) } else { None };
         let orbit = cx.app.vr_desk.hold.orbit.unwrap_or_else(beside);
@@ -318,7 +324,10 @@ impl Gun {
             Err(why) => (None, Some(why)),
         };
         // The original's own view stands beside the headset's.
-        let room = if from == LookFrom::Original { [(whole[0] * 0.5).floor(), whole[1]] } else { whole };
+        let views = if from == LookFrom::Original { area.columns(&[Len::REST; 2], 0.0) } else { vec![area] };
+        let view = views[0];
+        let room = view.size();
+        let corner = view.corners().0;
         let scale = ui.io().display_framebuffer_scale();
         let texels = [0, 1].map(|i| (room[i] * scale[i]).round().max(1.0) as u32);
         let camera = match from {
@@ -332,14 +341,12 @@ impl Gun {
         };
         let other = (from == LookFrom::Original).then(|| self.picture(cx, 1, &held, &original(), texels, frame)).flatten();
         let Some(texture) = drawn else {
-            feedback::empty(ui, "vr-gun-undrawn", Icon::Warning, "The gun could not be drawn", "The graphics device gave no picture", None, whole);
+            feedback::empty(ui, "vr-gun-undrawn", Icon::Warning, "The gun could not be drawn", "The graphics device gave no picture", None, area.size());
             return;
         };
-        if let Some(other) = other {
-            ui.set_cursor_screen_pos([corner[0] + room[0], corner[1]]);
+        if let Some((other, view)) = other.zip(views.get(1)) {
             let tip = Tip::new("The original", "The gun as the original's own first person has it");
-            Stage { id: "vr-gun-original", tip, picture: Some(other), icon: Icon::Weapon, words: "The original's first person", busy: false }.show_as(ui, [whole[0] - room[0], room[1]], &[], None);
-            ui.set_cursor_screen_pos(corner);
+            view.draw(ui, |area| Stage { id: "vr-gun-original", tip, picture: Some(other), icon: Icon::Weapon, words: "The original's first person", busy: false }.show_as(ui, area.size(), &[], None));
         }
         let seen = Seen { camera, size: room };
         let rotate = flat.is_some() && self.plane.rotate;
@@ -355,7 +362,7 @@ impl Gun {
             still.or_else(|| held.lacks.clone()).unwrap_or_else(|| if from == LookFrom::Original { "The headset's left eye".to_owned() } else { String::new() })
         };
         let (grid, step) = plane::grid(&seen, &held.root);
-        let hit = Stage { id: "vr-gun", tip, picture: Some(texture), icon: Icon::Weapon, words: &words, busy: false }.show_with(ui, room, &grid);
+        let Some(hit) = view.draw(ui, |area| Stage { id: "vr-gun", tip, picture: Some(texture), icon: Icon::Weapon, words: &words, busy: false }.show_with(ui, area.size(), &grid)) else { return };
 
         // While the gun moves its points are where it rests.
         let places: Vec<(Point, [f32; 2])> = if frame.is_some() { Vec::new() } else { Point::ALL.into_iter().filter_map(|p| Some((p, seen.at(held.stands(p.at(&docs)?))?))).collect() };
@@ -469,18 +476,18 @@ impl Gun {
             over.handle(from, *at, near == Some(Handle::Point(*p)) || self.grip.is_some_and(|(g, _)| g == Handle::Point(*p)));
         }
         over.points(ui, &named, Some(picked.name()));
-        touch::end_at(ui, [corner[0], corner[1] + whole[1]]);
     }
 
     /// Every weapon: those with a hold, and those of the open level that
     /// have none yet.
     pub(super) fn weapons(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
+        let mut dock = Dock::new(ui, Area::here(ui, room));
         cx.app.vr_lacking();
         let hold = &cx.app.vr_desk.hold;
         let tip = Tip::new("Find a weapon", "Search by name or group. Return picks the first match and Escape clears the search");
         let field = Search { tip, ..Search::new("vr-find-weapon", "Find a weapon", room[0]) };
-        let (changed, typing) = field.show(ui, &mut self.find, &mut false);
+        let (changed, typing) = dock.top(size::SEARCH, |_| field.show(ui, &mut self.find, &mut false)).unwrap_or_default();
         let search = self.find.to_ascii_lowercase().replace('_', " ");
         let matches = |name: &str, group: &str| {
             let text = format!("{group} {name}").to_ascii_lowercase().replace('_', " ");
@@ -510,7 +517,7 @@ impl Gun {
             self.listed = current.cloned();
         }
         let enter = (typing || ui.is_item_deactivated()) && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
-        touch::scroll(ui, "##vr-weapons", [room[0], (room[1] - size::SEARCH).max(1.0)], || {
+        dock.rest().scroll(ui, "##vr-weapons", |column| column.put(|_| {
             for (index, group) in found.iter().enumerate().filter(|(_, group)| !group.is_empty()) {
                 let id = format!("vr-weapon-group-{index}");
                 part(ui, &id, GROUPS[index], &group.len().to_string(), &mut groups[index], || {
@@ -558,7 +565,7 @@ impl Gun {
                     }
                 }
             });
-        });
+        }));
         let done = match (choose, give) {
             (Some(name), _) => cx.app.vr_desk.choose_weapon(&name),
             (None, Some(tag)) => cx.app.vr_new_hold(&tag).map(|_| ()),
@@ -580,29 +587,37 @@ impl Gun {
         let name = weapon_name(name);
         let (docs, saved) = (open.docs.clone(), open.saved.clone());
         let Open { points, more, scope, reach, .. } = &mut self.open;
-        touch::scroll(ui, "##vr-hold", room, || {
-            part(ui, "vr-points", &name, "cm from root", points, || {
+        Area::here(ui, room).scroll(ui, "##vr-hold", |column| column.put(|_| {
+            part(ui, "vr-points", &name, "Hold", points, || {
                 buttons(ui, || {
                     if let Some(way) = tabs::switch(ui, "vr-ways", &WAYS, Way::of(&docs) as usize) {
                         run(cx, Does::Way(Way::ALL[way]));
                     }
                 });
-                note(ui, "Ahead, left and up in centimetres");
+                note(ui, "From the root, in centimetres");
                 for p in Point::ALL.into_iter().filter(|p| *p != Point::Eyepiece) {
                     point_row(cx, p, &docs, &saved);
                 }
                 amount_row(cx, Amount::Roll, &docs, &saved);
+                let live = cx.studio.play.play.vr_grip_confirmed(cx.app);
+                let state = if live { "Right hand live in the solo game" } else { "Live changes need the weapon equipped in a paired solo game" };
+                let does = "The right hand moves once the game accepts the live edit";
+                fact(ui, "hand-confirmed", state, "", does);
+                let does = "The left hand, stock, muzzle and roll apply when the level loads";
+                fact(ui, "other-contacts", "Muzzle and roll apply on level load.", "", does);
+                buttons(ui, || {
+                    if Button::new("vr-copy-hold", "Copy to like weapons…", "Copy the hand positions, roll and response time to weapons held the same way").key(Bound::Own("C")).show(ui) {
+                        run(cx, Does::CopyHold);
+                    }
+                });
             });
             if docs.two_hands() {
                 part(ui, "vr-held", "Support hand", "", more, || {
                     amount_row(cx, Amount::Settle, &docs, &saved);
                 });
             }
-            buttons(ui, || {
-                if Button::new("vr-copy-hold", "Copy to like weapons", "Copy the hand positions, roll and response time to weapons held the same way").key(Bound::Own("C")).show(ui) {
-                    run(cx, Does::CopyHold);
-                }
-            });
+            part(ui, "vr-reach", "Reach", "From the shoulders", reach, || reach_rows(cx));
+            super::fit_dials(cx, &mut self.fit_sections);
             part(ui, "vr-scope", "Scope", "", scope, || {
                 if docs.sight.is_none() {
                     note(ui, "This gun has no scope to look through. One has to be added to the renderer first.");
@@ -614,9 +629,7 @@ impl Gun {
                 }
                 note(ui, "The scope is part of the game's build: a change shows after it is saved and the game is built.");
             });
-            part(ui, "vr-reach", "Reach", "", reach, || reach_rows(cx));
-            super::fit_dials(cx, &mut self.fit_sections);
-        });
+        }));
     }
 }
 
