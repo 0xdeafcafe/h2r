@@ -74,7 +74,7 @@ pub(super) struct Things {
 
 impl Default for Things {
     fn default() -> Self {
-        Self { open: [true; 3], palette: Some(0), find: String::new(), all: false, words: true, listed: None, unread: None }
+        Self { open: [true, true, false], palette: Some(0), find: String::new(), all: false, words: true, listed: None, unread: None }
     }
 }
 
@@ -102,7 +102,7 @@ pub(super) fn options(cx: &mut Cx<'_, '_>) {
     bar::gap(ui);
     bar::word(ui, "Size");
     let tip = Tip::new("Size", "How far the brush reaches from its middle");
-    let reach = Number::new("paint-size", tip, 104.0).ends([0.25, 25.0]).step(0.05, 1).unit("units");
+    let reach = Number::new("paint-size", tip, size::COMBO_MIN).ends([0.25, 25.0]).step(0.05, 1).unit("units");
     bar::centred(ui, size::FIELD, || reach.show(ui, &mut cx.app.place_tools.scatter.brush.radius));
 }
 
@@ -156,9 +156,6 @@ impl Things {
         let picked = cx.app.terrain.picked.ids.clone();
         form::band(ui, "paint-picked", "On the brush", &picked.len().to_string(), &mut self.open[0]);
         if self.open[0] {
-            if picked.is_empty() {
-                land::say(ui, Level::Info, "Pick things below, then drag over the level");
-            }
             for id in &picked {
                 let name = cx.app.palettes.known().and_then(|c| c.get(id)).map_or_else(|| material_words(id), |e| e.name.clone());
                 let row = Row::new(&format!("on-{id}"), &name).icon(Icon::Done).list().does(id).trail(Icon::Close, "Take off the brush", "The brush lays it no more").show(ui);
@@ -224,7 +221,7 @@ impl Things {
         let mut asked = None;
         let [x, y] = ui.cursor_screen_pos();
         let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-        let w = ((room - (ACROSS - 1) as f32 * GAP) / ACROSS as f32).floor().max(40.0);
+        let w = ((room - (ACROSS - 1) as f32 * GAP) / ACROSS as f32).floor().max(2.0 * size::ROW);
         for (n, thing) in things[..shown].iter().enumerate() {
             let on = picked.contains(&thing.id);
             let off = thing.off.or((picked.len() >= THINGS && !on).then_some(full.as_str()));
