@@ -59,6 +59,8 @@ struct For {
 pub(super) struct Files {
     of: Option<For>,
     plans: HashMap<TagId, Planned>,
+    /// A completed run's result fits in the toolbar on wide pages.
+    pub(super) result_in_tools: bool,
     /// The tags whose files show, by their id.
     open: HashSet<String>,
     /// Results start expanded so the files can be inspected immediately.
@@ -190,14 +192,13 @@ impl Files {
             })
             .collect();
         let files: usize = lines.iter().map(|l| l.files.len()).sum();
-        let tags = plural(lines.len(), "tag", "tags");
         let words = if whole {
-            format!("{tags} will write {}", plural(files, "file", "files"))
+            format!("{} to extract", plural(files, "file", "files"))
         } else {
-            format!("Reading what {tags} will write")
+            "Reading the selected tags".to_owned()
         };
         let room = head(ui, &words, None, cx.room);
-        let trail = (Icon::Remove, "Let it go", "Takes it out of what is picked");
+        let trail = (Icon::Remove, "Clear pick", "Removes the tag from this selection");
         let hit = draw(ui, room, cx.focused, &out, &lines, trail, false, &mut self.open);
         if let Some(Hit::Trail(n)) = hit {
             let gone = items[n].tag;
@@ -215,12 +216,12 @@ impl Files {
                 None => (("Extract", super::RUN), Does::Extract),
                 Some(_) => (("See what is picked", "Shows what each tag will write"), Does::View(View::Picked)),
             };
-            let hint = "The files of a run list here, and why a tag has none";
+            let hint = "Extract tags to see the files here and check any errors.";
             let pressed = feedback::empty(
                 ui,
                 "extract-no-run",
                 Icon::Download,
-                "Nothing was written yet",
+                "No files extracted yet",
                 hint,
                 Some(act),
                 cx.room,
@@ -229,17 +230,16 @@ impl Files {
         }
         let out = cx.app.extract_result_root()?;
         let lines: Vec<Line<'_>> = rows.iter().map(line_of).collect();
-        let (words, share) = match cx.app.extract_progress() {
-            Some((done, of, at)) => {
-                (format!("Writing {at}, {} of {of}", (done + 1).min(of)), Some(done as f32 / of.max(1) as f32))
-            }
-            None => (came_to(rows), None),
+        let mut room = if let Some((done, of, at)) = cx.app.extract_progress() {
+            head(ui, &format!("Writing {at}"), Some(done as f32 / of.max(1) as f32), cx.room)
+        } else if self.result_in_tools {
+            cx.room
+        } else {
+            head(ui, &result(rows).1, None, cx.room)
         };
-        let mut room = head(ui, &words, share, cx.room);
         let full = out.to_string_lossy();
-        let folder = out.file_name().and_then(|f| f.to_str()).unwrap_or(&full);
         let show = host_shell::words::show_in_manager();
-        let root = Row::new("extract-written-root", folder).list().icon(Icon::Folder)
+        let root = Row::new("extract-written-root", &full).list().icon(Icon::Folder)
             .does(&full).note(show).trail(Icon::FolderOpen, show, "Opens the folder this run wrote into").show(ui);
         room[1] = (room[1] - size::row()).max(1.0);
         if root.clicked || root.trail {
@@ -264,14 +264,14 @@ fn line_of(row: &Written) -> Line<'_> {
 }
 
 /// What a run that ended came to.
-fn came_to(rows: &[Written]) -> String {
-    let files: usize = rows.iter().map(|r| r.files.len()).sum();
+pub(super) fn result(rows: &[Written]) -> (Level, String) {
     let failed = rows.iter().filter(|r| r.error.is_some()).count();
-    let mut words = format!("{} wrote {}", plural(rows.len() - failed, "tag", "tags"), plural(files, "file", "files"));
-    if failed > 0 {
-        words.push_str(&format!(", {failed} could not be written"));
+    let good = plural(rows.len() - failed, "tag", "tags");
+    if failed == 0 {
+        (Level::Done, format!("{good} extracted"))
+    } else {
+        (Level::Error, format!("{good} extracted, {failed} failed"))
     }
-    words
 }
 
 /// The list. `trail` is the icon at the right of a tag that has files, and
@@ -297,7 +297,7 @@ fn draw(
                 let id = format!("extract-line-{n}");
                 let look = if l.error.is_some() { Icon::Error } else { icon(l.kind) };
                 let mut row =
-                    Row::new(&id, short_name(l.id)).list().tree(0, parts.then_some(is)).icon(look).note(&l.note).selected(false, focused);
+                    Row::new(&id, short_name(l.id)).tree(0, parts.then_some(is)).icon(look).note(&l.note).selected(false, focused);
                 row = row.does(l.id);
                 if !made || !l.files.is_empty() {
                     row = row.trail(trail.0, trail.1, trail.2);
@@ -324,7 +324,7 @@ fn draw(
                     let relative = under(out, folder);
                     let full = folder.to_string_lossy();
                     let at = Row::new(&format!("extract-dir-{n}-{m}"), &relative).list().tree(1, None)
-                        .icon(Icon::Folder).dim(true).does(&full).show(ui);
+                        .icon(Icon::Folder).dim(!made).does(&full).show(ui);
                     if made && at.clicked {
                         asked = Some(Hit::File(folder.to_owned()));
                     }
@@ -337,9 +337,14 @@ fn draw(
                 let full = file.to_string_lossy();
                 let leaf = file.file_name().and_then(|f| f.to_str()).unwrap_or(&full);
                 let role = role(l.kind, leaf);
-                let mut row = Row::new(&id, leaf).list().tree(1, None).note(&role).selected(false, focused).does(&full);
+                let image = match file.extension().and_then(|ext| ext.to_str()) {
+                    Some("json" | "csv" | "mtl") => Icon::Text,
+                    Some("png" | "dds") => Icon::Picture,
+                    _ => icon(l.kind),
+                };
+                let mut row = Row::new(&id, leaf).list().tree(1, None).icon(image).note(&role).selected(false, focused).does(&full);
                 if made {
-                    row = row.trail_on_hover(Icon::FolderOpen, host_shell::words::show_in_manager(), "Reveals this file");
+                    row = row.trail(Icon::FolderOpen, host_shell::words::show_in_manager(), "Reveals this file");
                 }
                 let hit = row.show(ui);
                 if made && (hit.clicked || hit.trail) {
@@ -389,8 +394,8 @@ mod tests {
             error: error.map(str::to_owned),
         };
         let rows = [row(&["/out/a.wav", "/out/a.json"], None), row(&[], Some("no samples"))];
-        assert_eq!(came_to(&rows), "1 tag wrote 2 files, 1 could not be written");
-        assert_eq!(came_to(&rows[..1]), "1 tag wrote 2 files");
+        assert_eq!(result(&rows), (Level::Error, "1 tag extracted, 1 failed".to_owned()));
+        assert_eq!(result(&rows[..1]), (Level::Done, "1 tag extracted".to_owned()));
         assert_eq!((line_of(&rows[0]).note.as_str(), line_of(&rows[1]).note.as_str()), ("2 files", "Not written"));
         assert_eq!(under(Path::new("/out"), Path::new("/out/a/b.wav")), "a/b.wav");
         assert_eq!(under(Path::new("/out"), Path::new("/else/b.wav")), "/else/b.wav");
