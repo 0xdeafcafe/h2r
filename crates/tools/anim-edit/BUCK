@@ -45,6 +45,7 @@ workspace_library(
         "//crates/formats/hostfs:hostfs",
         "//crates/formats/key-curves:key-curves",
         "//crates/formats/tags:tags",
+        "//crates/tools/mocap:mocap",
     ],
 )
 
@@ -65,5 +66,6 @@ workspace_test(
         "//crates/formats/hostfs:hostfs",
         "//crates/formats/key-curves:key-curves",
         "//crates/formats/tags:tags",
+        "//crates/tools/mocap:mocap",
     ],
 )
