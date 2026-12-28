@@ -473,6 +473,17 @@ impl Play {
             // The placements' markers, then the gizmo last: a long
             // selection leaves them room.
             if let Some(placed) = placed.as_ref() {
+                // In the World picture Studio traces one item's mesh itself.
+                // Keep the box for an external game with no picture here.
+                if let &[(kind, index)] = app.session.selection().as_slice()
+                    && matches!(kind, scenario_edit::BlockKind::NetgameEquipment | scenario_edit::BlockKind::Weapons
+                        | scenario_edit::BlockKind::Vehicles | scenario_edit::BlockKind::Equipment)
+                    && app.layers.placement(kind) && app.layers.visible(scenario_edit::layers::LayerId::Objects)
+                    && app.session.markers().iter().find(|m| (m.block, m.index) == (kind, index))
+                        .is_some_and(|marker| app.session.placement_bounds(marker).is_some())
+                {
+                    self.presence.desired.retain(|t| !matches!(t, Target::Box(_)));
+                }
                 self.presence.desired.truncate(editor::MAX_MARKS - 2);
                 self.presence.desired.push(Target::Placements(placed.rev));
                 self.presence.placed = Some(placed.clone());
