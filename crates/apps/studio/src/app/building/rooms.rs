@@ -423,6 +423,7 @@ impl App {
                 let first = hand.building.rooms.first().map(|r| Picked::Room(r.id));
                 let (hand, at) = (Kept::Pieces(Arc::new(hand)), names.at.filter(|_| as_is));
                 self.building.take(hand.clone(), Some(names));
+                self.building.unseen = true;
                 self.building.stood = at.map(|at| (hand, at));
                 self.rooms_look(first);
             }
