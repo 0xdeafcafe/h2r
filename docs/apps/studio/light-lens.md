@@ -400,11 +400,11 @@ that bakes several maps one after another. It opens from the Light tool's
 
 | Control | Does |
 |---|---|
-| Current, Selected, All custom | Choose a single BSP, all BSPs in this map or several eligible maps. Search narrows the list that Select all or a selection box acts on. |
+| Current, Pick levels, All custom | Choose one area, every area in the open custom level or several eligible levels. Area numbers start at 1, as in the room list. Search narrows the list that Select all or a selection box acts on. |
 | Draft, Standard, Final | the tier, as for **Bake** |
 | Skip levels already up to date | on (default): `--resume`, so a BSP whose bundle of this state has this tier or a higher one is kept. Off: no `--resume`; a BSP of the same tier bakes again, and a bundle of a higher tier is still kept (the verb has no force switch) |
 | Low, Balanced, High | the memory profile (`--memory`) |
-| Summary line | `12 maps, 31 BSPs, about 4 min`: the BSPs counted at 6 s each. A BSP count is read only for the open map; another map counts `ASSUMED_BSPS` (2), so the line is "about" |
+| Summary line | `12 levels, 31 areas, about 4 min`. Each area counts for 6 s. Only the open level has a known count. Other levels count as two areas each (`ASSUMED_BSPS`). |
 | **Generate**, **Cancel** | start the queue, or close the page |
 
 ```text
@@ -413,13 +413,17 @@ Generate ──> Queue [map, map, ...] ──> one background job bake-lightmaps
                             └─> the next map starts when that job ended (a failed map does not stop the rest)
 ```
 
-The **Lightmaps** page pairs the level view with the bake form. Click a
+The **Lightmaps** page pairs the level view with the bake form. **Quality**
+shows detail, memory and the option to skip finished levels above **Levels**.
+The **Rooms** list shows the sheet for each room. Click a
 room or use the arrow keys on the picture. **Frame room** centres it.
 Each room is a structure cluster. Its sheet follows the baker's sorted
 bitmap and palette pairs, including instances. Rooms on one sheet finish
 together. The selected outline is blue, finished outlines are green and
-waiting rooms are hatched. These are projected convex outlines. With
-only the level's catalogue picture there is no camera to project against.
+waiting rooms are hatched. These are projected convex outlines. **Room names**
+labels visible rooms, giving the selected room first choice of space.
+The catalogue picture fills the view while there is no camera. Use the
+room list or the arrow keys until the camera is ready.
 
 **Light only** and **Output** use a small ambient mip from each group
 of finished sheets. **Show in Lightmaps** on a partial picture selects the
