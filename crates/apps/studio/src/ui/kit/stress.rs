@@ -78,7 +78,7 @@ const PARTS: &[Part] = &[
     ("toolbar", |ui, w| {
         bar::pane_bar(ui, "stress-bar", w.room, 24.0, |end, _| match end {
             End::Left => {
-                Tool::new("bar-add", Icon::Add, "Add", "Adds one").show(ui);
+                Tool::new("bar-add", Icon::Add, "Add", "Adds one").more().switch(true).show(ui);
                 bar::gap(ui);
                 bar::word(ui, "See");
                 tabs::switch(ui, "bar-switch", &[("The shot", "One"), (w.name, "Two")], 0);
@@ -91,6 +91,9 @@ const PARTS: &[Part] = &[
                 Tool::new("bar-more", Icon::Down, "More", "Shows the rest").show(ui);
             }
         });
+    }),
+    ("pane search", |ui, w| {
+        layout::pane_search(ui, w.room, |area| Search::new("pane-search", w.name, area.width()).show(ui, &mut String::new(), &mut false));
     }),
     ("choice", |ui, w| {
         tabs::choice(ui, "View", &[w.name, "Other", "Third"], &[], "choice", 0, w.room);

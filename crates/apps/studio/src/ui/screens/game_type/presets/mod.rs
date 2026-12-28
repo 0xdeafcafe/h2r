@@ -232,7 +232,7 @@ impl Presets {
         let count = at.and_then(|n| self.counts.as_ref()?.get(n).copied()).unwrap_or_default();
         let tip = Tip::new("Search options", "Looks in section names, options and their descriptions");
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
-        if dock.top(size::SEARCH, |area| search(ui, "preset-option-find", tip, "Search options", &mut self.find_option, area.width())).unwrap_or(false) {
+        if dock.search(|area| search(ui, "preset-option-find", tip, "Search options", &mut self.find_option, area.width())).unwrap_or(false) {
             self.reset_scroll = true;
             self.folds.retain(|id, _| !id.ends_with("-search"));
         }

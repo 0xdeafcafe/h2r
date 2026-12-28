@@ -82,7 +82,7 @@ impl History {
     pub(super) fn listed(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
-        dock.top(size::SEARCH, |area| self.search(cx, area.width()));
+        dock.search(|area| self.search(cx, area.width()));
         dock.top(size::PANE_TOOLS, |area| self.filters(cx, area));
         dock.fill(|area| {
             if self.rows.visible().len() == 0 {

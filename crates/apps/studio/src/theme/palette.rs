@@ -399,6 +399,28 @@ mod tests {
 /// Resolve solid paint in the SVG source, before anti-aliasing. A white
 /// detail inside a coloured shape becomes a blue cut-out on selection.
 pub(crate) fn icon_art(svg: &str, reverse: bool) -> String {
+    recolour_icon(svg, |dark| {
+        if reverse && super::is_light() {
+            match dark {
+                0x2d2d30 | 0x3f3f46 | 0x1b1b1c | 0xffffff => 0x005191,
+                _ => 0xffffff,
+            }
+        } else {
+            key(super::look_colour(illustration_ink(dark)))
+        }
+    })
+}
+
+pub(crate) fn command_icon_art(svg: &str) -> String {
+    let grey = key(super::look_colour(illustration_ink(0xd0d0d0)));
+    let cutout = key(super::look_colour(super::CHROME));
+    recolour_icon(svg, |dark| match dark {
+        0x2d2d30 | 0x3f3f46 | 0x1b1b1c | 0x252526 | 0x1e1e1e => cutout,
+        _ => grey,
+    })
+}
+
+fn recolour_icon(svg: &str, colour: impl Fn(u32) -> u32) -> String {
     let mut parts = svg.split('#');
     let mut out = parts.next().unwrap_or_default().to_owned();
     for part in parts {
@@ -407,14 +429,7 @@ pub(crate) fn icon_art(svg: &str, reverse: bool) -> String {
             out.push_str(part);
             continue;
         };
-        let face = if reverse && super::is_light() {
-            match dark {
-                0x2d2d30 | 0x3f3f46 | 0x1b1b1c | 0xffffff => 0x005191,
-                _ => 0xffffff,
-            }
-        } else {
-            key(super::look_colour(illustration_ink(dark)))
-        };
+        let face = colour(dark);
         out.push_str(&format!("#{face:06x}"));
         out.push_str(&part[6..]);
     }

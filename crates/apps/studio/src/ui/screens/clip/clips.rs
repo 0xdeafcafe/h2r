@@ -129,8 +129,10 @@ impl Clips {
         let Some(info) = cx.app.clip_info() else { return };
         tools(ui, || self.tools(cx, s));
         let hint = format!("Search {}", plural(info.animations.len(), "clip", "clips"));
-        search(ui, "clips-find", Tip::new("Search the clips", "Shows only the clips with these words"), &hint, &mut self.typed, room[0]);
-        let h = (room[1] - size::PANE_TOOLS - size::SEARCH - space::ICON).max(size::ROW);
+        crate::ui::kit::layout::pane_search(ui, room[0], |area| {
+            search(ui, "clips-find", Tip::new("Search the clips", "Shows only the clips with these words"), &hint, &mut self.typed, area.width())
+        });
+        let h = (room[1] - size::PANE_TOOLS - size::PANE_SEARCH - space::ICON).max(size::ROW);
         let lines = self.lines(cx.app, s, &info.animations);
         scroll(ui, "##clip-clips", [room[0], h], || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));

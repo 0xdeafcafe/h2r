@@ -308,6 +308,16 @@ impl<'ui> Dock<'ui> {
         self.cut(Edge::Top, Len::Is(tall)).draw(self.ui, body)
     }
 
+    /// A pane search row with a normal field inset four points on every side.
+    pub(crate) fn search<T>(&mut self, body: impl FnOnce(Area) -> T) -> Option<T> {
+        let ui = self.ui;
+        self.top(super::tokens::size::PANE_SEARCH, |area| {
+            area.paint(super::tokens::WINDOW);
+            area.stick(Stick::Bottom, [area.width(), 1.0]).paint(super::tokens::LINE);
+            area.pad(Pad::all(4.0)).draw(ui, |field| super::field::in_pane_search(|| body(field)))
+        }).flatten()
+    }
+
     /// Place a wrapping heading or notice before a fixed bar and a scrolling body.
     pub(crate) fn top_column(&mut self, body: impl FnOnce(&mut Column<'_>)) {
         if self.left.is_empty() {
@@ -341,6 +351,10 @@ impl<'ui> Dock<'ui> {
         end_at(self.ui, [self.whole.at[0], self.whole.at[1] + self.whole.size[1]]);
         out
     }
+}
+
+pub(crate) fn pane_search<T>(ui: &Ui, width: f32, body: impl FnOnce(Area) -> T) -> Option<T> {
+    Dock::new(ui, Area::here(ui, [width, super::tokens::size::PANE_SEARCH])).search(body)
 }
 
 /// One thing under another, each as wide as the column and as tall as it

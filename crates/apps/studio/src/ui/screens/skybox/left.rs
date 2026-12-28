@@ -81,7 +81,7 @@ impl Left {
         let ui = cx.ui;
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         dock.top(size::PANE_TOOLS, |area| self.tools(cx, open, &sky, area.width()));
-        dock.top(size::SEARCH, |area| {
+        dock.search(|area| {
             if std::mem::take(&mut self.find) {
                 ui.set_keyboard_focus_here();
             }

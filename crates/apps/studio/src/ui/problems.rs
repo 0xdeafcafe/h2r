@@ -197,7 +197,7 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
     let (mut check, mut watch) = (false, None);
     let search_w = (w - SOURCE_W - SEARCH_W).clamp(0.0, SEARCH_W);
     let search = search_w >= size::SEARCH * 3.0;
-    let right = size::TOOL + if search { search_w } else { 0.0 };
+    let right = size::PANE_MENU + if search { search_w + bar::NEXT } else { 0.0 };
     bar::pane_tools(ui, w, right, |end| {
         if end == End::Right {
             if search {

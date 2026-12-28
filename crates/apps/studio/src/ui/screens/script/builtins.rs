@@ -258,7 +258,7 @@ impl Builtins {
         let Ok(l) = app.scripts_loaded() else { return };
         let tip = Tip::new("Search the functions", "Looks at their names, what they take and what they answer").key(Bound::Own("Up, Down, Return"));
         let mut dock = Dock::new(ui, Area::here(ui, room));
-        if dock.top(size::SEARCH, |area| search(ui, "builtins-find", tip, "Search functions", &mut self.find, area.width())).unwrap_or(false) {
+        if dock.search(|area| search(ui, "builtins-find", tip, "Search functions", &mut self.find, area.width())).unwrap_or(false) {
             self.at = None;
         }
         let of = (l.map.clone(), app.scripts.compiles, app.scripts.doc_path.clone(), app.scripts.names.turn, self.find.clone());

@@ -88,7 +88,7 @@ impl Packages {
             }
             });
         });
-        pane.top(size::SEARCH, |area| {
+        pane.search(|area| {
             search(ui, "changes-pack-find", Tip::new(FIND, "Lists only the packages with these words in their name"), FIND, &mut self.find, area.width());
         });
         pane.fill(|area| crate::ui::kit::row::Rows::default().actions().scroll(ui, "##changes-packs", area.size(), || {

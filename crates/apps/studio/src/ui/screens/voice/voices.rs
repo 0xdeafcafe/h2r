@@ -89,7 +89,7 @@ impl Voices {
                 }
             });
         });
-        dock.top(size::SEARCH, |area| {
+        dock.search(|area| {
             let tip = Tip::new("Search", "Finds a voice by its name, and lines by their words").key(Bound::Shell(Command::Find));
             search(ui, "voices-find", tip, "Search voices and lines", &mut self.find, area.width());
         });

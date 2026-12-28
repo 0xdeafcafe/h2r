@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use crate::app::rules_edit::{RulesEditor, outline::{self, Item}};
-use crate::ui::kit::{field, form, icon::Icon, layout::{Area, Dock}, row::Row, tips::Tip, tokens::{size, space}};
+use crate::ui::kit::{field, form, icon::Icon, layout::{Area, Dock}, row::Row, tips::Tip, tokens::space};
 use crate::ui::shell::Cx;
 
 #[derive(Default)]
@@ -78,7 +78,7 @@ impl Outline {
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         let items = &r.analysis.outline;
         let tip = Tip::new("Find a name", "Searches declarations and their types. Return goes to the best match");
-        let (typed, entered) = dock.gap(space::EDGE).top(size::SEARCH, |area| {
+        let (typed, entered) = dock.gap(space::EDGE).search(|area| {
             let typed = field::search(ui, "rules-outline-find", tip, "Find a name", &mut self.search, area.width());
             (typed, field::returned(ui))
         }).unwrap_or_default();

@@ -46,7 +46,7 @@ impl Nearby {
         let ui = cx.ui;
         let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         pane.top(size::PANE_TOOLS, |bar| self.tools(cx, bar.width()));
-        let changed = pane.top(size::SEARCH, |area| {
+        let changed = pane.search(|area| {
             let tip = Tip::new(FIND, "By level, player, game type, variant, date, file or clip");
             search(ui, FIND_ID, tip, FIND, &mut self.search, area.width())
         }).unwrap_or_default();

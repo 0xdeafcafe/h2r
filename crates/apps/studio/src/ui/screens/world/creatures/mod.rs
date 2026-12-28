@@ -266,7 +266,7 @@ impl Creatures {
         let preview_width = flight_width + bar::strip_rule_width() + 2.0 * size::TOOL;
         pane.top(size::PANE_TOOLS, |bar| bar::pane_bar(ui, "flock-graph-tools", bar.width(), preview_width, |end, _| match end {
             bar::End::Left => {
-                if Tool::new("behaviour-add", Icon::Add, "Add a rule", "One more thing they do").show(ui) {
+                if Tool::new("behaviour-add", Icon::Add, "Add a rule", "One more thing they do").more().show(ui) {
                     menu::open_below(ui, "##behaviour-add-list", false);
                 }
                 if let Some(_list) = menu::popup(ui, "##behaviour-add-list") {

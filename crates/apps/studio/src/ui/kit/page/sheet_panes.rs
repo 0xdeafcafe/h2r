@@ -94,9 +94,11 @@ fn properties(ui: &Ui, [x, y]: [f32; 2]) {
     let search_y = y + size::PANE_TITLE + size::PANE_TOOLS;
     ui.set_cursor_screen_pos([x, search_y]);
     let search = "Search properties";
-    field::search(ui, "sheet-properties-search", Tip::new(search, "Narrows the properties below"), search, &mut String::new(), PANE_WIDTH);
+    crate::ui::kit::layout::pane_search(ui, PANE_WIDTH, |area| {
+        field::search(ui, "sheet-properties-search", Tip::new(search, "Narrows the properties below"), search, &mut String::new(), area.width());
+    });
 
-    let body_y = search_y + size::SEARCH;
+    let body_y = search_y + size::PANE_SEARCH;
     let tabs_y = y + PANE_HEIGHT - size::FOOT_TAB;
     ui.set_cursor_screen_pos([x, body_y]);
     pane::ground(ui, [PANE_WIDTH, tabs_y - body_y], false);

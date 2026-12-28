@@ -70,7 +70,9 @@ impl Bones {
                 self.moved = n == 1;
             }
         });
-        search(ui, "bones-find", Tip::new("Search the bones", "Shows only the bones with these words, and what they hang from"), "Search bones", &mut self.typed, room[0]);
+        crate::ui::kit::layout::pane_search(ui, room[0], |area| {
+            search(ui, "bones-find", Tip::new("Search the bones", "Shows only the bones with these words, and what they hang from"), "Search bones", &mut self.typed, area.width());
+        });
 
         let Ok(doc) = cx.app.anim_doc(c.doc) else { return };
         let nodes = doc.nodes();
@@ -95,7 +97,7 @@ impl Bones {
             RigBench::Match => BTreeSet::new(),
         };
         let folds = !moved && self.typed.trim().is_empty();
-        let h = (room[1] - size::PANE_TOOLS - size::SEARCH - space::ICON).max(size::ROW);
+        let h = (room[1] - size::PANE_TOOLS - size::PANE_SEARCH - space::ICON).max(size::ROW);
         scroll(ui, "##rig-bones", [room[0], h], || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             for (n, row) in rows.iter().enumerate() {

@@ -486,8 +486,9 @@ impl Gun {
         cx.app.vr_lacking();
         let hold = &cx.app.vr_desk.hold;
         let tip = Tip::new("Find a weapon", "Search by name or group. Return picks the first match and Escape clears the search");
-        let field = Search { tip, ..Search::new("vr-find-weapon", "Find a weapon", room[0]) };
-        let (changed, typing) = dock.top(size::SEARCH, |_| field.show(ui, &mut self.find, &mut false)).unwrap_or_default();
+        let (changed, typing) = dock.search(|area| {
+            Search { tip, ..Search::new("vr-find-weapon", "Find a weapon", area.width()) }.show(ui, &mut self.find, &mut false)
+        }).unwrap_or_default();
         let search = self.find.to_ascii_lowercase().replace('_', " ");
         let matches = |name: &str, group: &str| {
             let text = format!("{group} {name}").to_ascii_lowercase().replace('_', " ");

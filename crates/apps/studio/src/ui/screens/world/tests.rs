@@ -128,7 +128,7 @@ fn the_level_root_folds_and_a_new_selection_opens_it() {
         let root = "pane-world-level>###level-root";
         let scenery = "pane-world-level>###scenery";
         let y = |id| h.scene.find(id).unwrap().0[1];
-        assert_eq!(y(root) - y("pane-world-level>##find-in-level"), size::SEARCH + space::GROUP);
+        assert_eq!(y(root) - y("pane-world-level>##find-in-level"), size::PANE_SEARCH - 4.0 + space::GROUP);
         press(h, app, root);
         assert!(h.scene.find(scenery).is_err());
         app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));

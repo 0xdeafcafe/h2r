@@ -129,7 +129,9 @@ impl SharedPane for Library {
             }
         }
 
-        dock.top(size::PANE_TOOLS, |head| self.header(cx, head));
+        dock.top(size::PANE_TOOLS, |head| {
+            crate::ui::kit::bar::pane_header(ui, head.width(), || self.header(cx, head));
+        });
         dock.fill(|body| {
             if self.pieces {
                 #[cfg(feature = "native")]
@@ -155,7 +157,7 @@ impl Library {
             return;
         }
         let mut dock = Dock::new(ui, strip.stick(Stick::Centre, [strip.width(), size::TOOL]));
-        let tools = dock.cut(Edge::Right, Len::Is(size::TOOL));
+        let tools = dock.cut(Edge::Right, Len::Is(size::PANE_MENU));
         let levels = (on == 2).then(|| dock.cut(Edge::Right, Len::Is(size::COMBO_MIN)));
         let sides = dock.rest();
         let pair = [SIDES[0], SIDES[2]];
@@ -252,7 +254,7 @@ impl Library {
         } else {
             const MORE: &str = "##library-more";
             let tip = if on == 1 { "Choose objects from this level or all levels" } else { "More Library tools" };
-            if Tool::new("library-more", Icon::Filter, "Library options", tip).show(ui) {
+            if Tool::new("library-more", Icon::Filter, "Library options", tip).more().show(ui) {
                 menu::open_below(ui, MORE, false);
             }
             menu::popup(ui, MORE)
@@ -308,7 +310,7 @@ fn browser_pieces(cx: &mut Cx<'_, '_>, find: &mut String, focus: bool, body: Are
         return;
     }
     let mut dock = Dock::new(ui, body);
-    dock.top(size::SEARCH, |bar| {
+    dock.search(|bar| {
         if focus { ui.set_keyboard_focus_here(); }
         field::search(ui, "library-pieces-find", Tip::new("Find a piece", "Searches what Place can add"), &tag_explorer::hint("Search the Library"), find, bar.width());
     });
@@ -353,7 +355,7 @@ fn pieces(cx: &mut Cx<'_, '_>, find: &mut String, game: &mut Option<Game>, ask: 
     }
     let tip = Tip::new("Find a piece", "Lists only the pieces with these words in their name, their tag or what they are");
     let mut dock = Dock::new(ui, body);
-    dock.top(size::SEARCH, |bar| {
+    dock.search(|bar| {
         if ask {
             ui.set_keyboard_focus_here();
         }

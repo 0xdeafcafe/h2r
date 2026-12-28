@@ -602,7 +602,7 @@ fn drive_tools(ui: &Ui, app: &mut App, width: f32) -> Option<Op> {
         const OPTIONS: &str = "##tag-range-options";
         if range || view.seats.len() > 1 {
             bar::next(ui);
-            if Tool::new("tag-try-options", Icon::Settings, "Range options", "Change the look of the range or choose another seat").show(ui) {
+            if Tool::new("tag-try-options", Icon::Settings, "Range options", "Change the look of the range or choose another seat").more().show(ui) {
                 menu::open_below(ui, OPTIONS, false);
             }
             if let Some(_popup) = menu::popup(ui, OPTIONS) {

@@ -20,18 +20,23 @@ const GRIP_INK: [f32; 4] = t::GRIP_INK;
 const GRIP_WIDTH: f32 = 5.0;
 const GRIP_MARGIN: f32 = 2.0;
 /// Side inset for a pane toolbar whose contents use a dock.
-pub(crate) const PANE_INSET: f32 = 2.0;
+pub(crate) const PANE_INSET: f32 = 4.0;
 
 /// The ground of a bar `width` wide and `height` tall, with a line under
 /// it. The cursor goes to where its first tool sits.
 pub(crate) fn ground(ui: &Ui, width: f32, height: f32) {
     let [x, y] = ui.cursor_screen_pos();
-    let dl = theme::paint();
-    fill(&dl, [x, y], [x + width, y + height], t::WINDOW);
-    fill(&dl, [x, y + height - 1.0], [x + width, y + height], t::LINE);
+    command_face(ui, width, height);
     let top = mid(y, height, size::TOOL);
     ui.set_cursor_screen_pos([x + space::icon(), top]);
     line_at(ui, top, [x, x + width]);
+}
+
+fn command_face(ui: &Ui, width: f32, height: f32) {
+    let [x, y] = ui.cursor_screen_pos();
+    let area = super::layout::Area::new([x, y], [width, height]);
+    area.gradient(t::COMMAND_FACE);
+    fill(&theme::paint(), [x, y + height - 1.0], [x + width, y + height], t::LINE);
 }
 
 /// The viewport's own ground behind the gaps between panes.
@@ -262,17 +267,28 @@ pub(crate) fn grip(ui: &Ui) {
 }
 
 thread_local! {
-    // The main toolbar has a flex gap. Pane tools sit flush.
     static TOOL_GAP: Cell<f32> = const { Cell::new(NEXT) };
+    static PANE_COMMANDS: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Document tools use a four-point gap. Window tools use two, pane tools zero.
+/// Document tools use a four-point gap. Window and pane tools use two.
 pub(crate) fn document_tools(draw: impl FnOnce()) {
     tool_spacing(space::icon(), draw);
 }
 
+pub(super) fn pane_commands() -> bool {
+    PANE_COMMANDS.get()
+}
+
 fn pane_spacing(draw: impl FnOnce()) {
-    tool_spacing(0.0, draw);
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PANE_COMMANDS.set(self.0);
+        }
+    }
+    let _restore = Restore(PANE_COMMANDS.replace(true));
+    tool_spacing(NEXT, draw);
 }
 
 fn tool_spacing(gap: f32, draw: impl FnOnce()) {
@@ -597,11 +613,16 @@ fn tools_at(ui: &Ui, id: &str, width: f32, right_w: f32, [inset, between]: [f32;
     draw(End::Right, right_w);
 }
 
+pub(crate) fn pane_header(ui: &Ui, width: f32, draw: impl FnOnce()) {
+    command_face(ui, width, size::PANE_TOOLS);
+    pane_spacing(draw);
+}
+
 /// The tools over a pane's content, `width` wide and
-/// [`size::PANE_TOOLS`] tall: their two [`ends`], on the pane's own
-/// ground. What follows starts under them.
+/// [`size::PANE_TOOLS`] tall: their two [`ends`] on the document toolbar face. What follows starts under them.
 pub(crate) fn pane_tools(ui: &Ui, width: f32, right_w: f32, draw: impl FnMut(End)) {
     let [x, y] = ui.cursor_screen_pos();
+    command_face(ui, width, size::PANE_TOOLS);
     ui.set_cursor_screen_pos([x + PANE_INSET, mid(y, size::PANE_TOOLS, size::TOOL)]);
     pane_spacing(|| ends_at(ui, width, right_w, PANE_INSET, 0.0, draw));
     end_at(ui, [x, y + size::PANE_TOOLS]);
@@ -611,6 +632,7 @@ pub(crate) fn pane_tools(ui: &Ui, width: f32, right_w: f32, draw: impl FnMut(End
 /// left is behind an arrow.
 pub(crate) fn pane_bar(ui: &Ui, id: &str, width: f32, right_w: f32, draw: impl FnMut(End, f32)) {
     let [x, y] = ui.cursor_screen_pos();
+    command_face(ui, width, size::PANE_TOOLS);
     ui.set_cursor_screen_pos([x + PANE_INSET, mid(y, size::PANE_TOOLS, size::TOOL)]);
     pane_spacing(|| tools_at(ui, id, width, right_w, [PANE_INSET, 0.0], draw));
     end_at(ui, [x, y + size::PANE_TOOLS]);
@@ -658,20 +680,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pane_tools_fit_flush_between_the_two_point_insets() {
-        assert_eq!(PANE_INSET, 2.0);
+    fn pane_tools_leave_four_points_at_each_end() {
+        assert_eq!(PANE_INSET, 4.0);
         assert_eq!(GRIP_WIDTH + 2.0 * GRIP_MARGIN, 9.0);
         assert_eq!(GAP, 13.0);
         assert_eq!(DOCUMENT_GAP, 17.0);
         let ends = [24.0, 48.0, 72.0];
-        let room = 52.0 - 2.0 * PANE_INSET;
+        let room = 58.0 - 2.0 * PANE_INSET;
         pane_spacing(|| {
-            assert_eq!(TOOL_GAP.get(), 0.0);
+            assert!(pane_commands());
+            assert_eq!(TOOL_GAP.get(), NEXT);
             assert_eq!(whole(&ends, room, TOOL_GAP.get() + size::TOOL), Some(24.0));
         });
         document_tools(|| {
             assert_eq!(TOOL_GAP.get(), DOCUMENT_NEXT);
-            pane_spacing(|| assert_eq!(TOOL_GAP.get(), 0.0));
+            pane_spacing(|| assert_eq!(TOOL_GAP.get(), NEXT));
             assert_eq!(TOOL_GAP.get(), DOCUMENT_NEXT);
         });
         assert_eq!(TOOL_GAP.get(), 2.0);

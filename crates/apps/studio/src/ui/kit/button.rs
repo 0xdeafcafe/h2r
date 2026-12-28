@@ -245,7 +245,12 @@ impl<'a> Button<'a> {
         let pad = self.inset();
         let mut x = on.min[0] + ((w - content) * 0.5).round().max(pad);
         if let Some(icon) = self.icon {
-            icon::on_face(ui, icon, [x, mid(on.min[1], h, BUTTON_ICON)], BUTTON_ICON, if off { TOOL_OFF_ALPHA } else { 1.0 }, ink == t::ON_SELECTED);
+            let at = [x, mid(on.min[1], h, BUTTON_ICON)];
+            if super::bar::pane_commands() {
+                icon::pane_tool(ui, &dl, icon, at, BUTTON_ICON, off);
+            } else {
+                icon::on_face(ui, icon, at, BUTTON_ICON, if off { TOOL_OFF_ALPHA } else { 1.0 }, ink == t::ON_SELECTED);
+            }
             x += BUTTON_ICON + space::icon();
         }
         if let Some((glyph, colour)) = self.glyph {
@@ -480,12 +485,18 @@ impl<'a> Tool<'a> {
 
     /// Whether it was run.
     pub(crate) fn show(&self, ui: &Ui) -> bool {
-        self.answer(ui) == Some(ToolHit::Run)
+        match self.answer(ui) {
+            Some(ToolHit::Run) => true,
+            Some(ToolHit::More) => super::bar::pane_commands() && !self.quiet,
+            None => false,
+        }
     }
 
     pub(crate) fn answer(&self, ui: &Ui) -> Option<ToolHit> {
         self.answer_with(ui, &format!("##{}", self.id), |dl, at, size, off| {
-            if !off && (self.on || self.accent) {
+            if super::bar::pane_commands() {
+                icon::pane_tool(ui, dl, self.icon, at, size, off);
+            } else if !off && (self.on || self.accent) {
                 icon::on_face(ui, self.icon, at, size, 1.0, true);
             } else {
                 icon::draw_tool_at(ui, dl, self.icon, at, size, off);
@@ -501,10 +512,13 @@ impl<'a> Tool<'a> {
         paint_icon: impl FnOnce(&Paint, [f32; 2], f32, bool),
     ) -> Option<ToolHit> {
         let tip = Tip::new(self.name, self.does).key(self.key);
+        let pane = super::bar::pane_commands();
+        let menu = pane && self.more && !self.quiet;
+        let width = if menu { self.side + size::PANE_MENU - size::TOOL } else { self.side };
         let (on, off) = {
             let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
             let off = super::touch::disabled::active() || ui.clone_style().alpha() < 1.0;
-            (touch(ui, item_label, [self.side; 2], &tip), off)
+            (touch(ui, item_label, [width, self.side], &tip), off)
         };
         if on.id == 0 {
             // Its bar has no room for it.
@@ -514,24 +528,31 @@ impl<'a> Tool<'a> {
             return None;
         }
         let dl = theme::paint();
-        let face = tool_face(&on, self.on, self.lit, self.accent, off);
+        let switched = self.lit || pane && self.on;
+        let solid = self.on && !pane;
+        let face = tool_face(&on, solid, switched, self.accent, off);
         // One that stays pressed has an edge, so its box is as tall as the
         // fields and switches beside it.
-        let less = if self.lit { ((self.side - size::field()) * 0.5).max(0.0) } else { 0.0 };
+        let less = if switched && !pane { ((self.side - size::field()) * 0.5).max(0.0) } else { 0.0 };
         let (min, max) = ([on.min[0], on.min[1] + less], [on.max[0], on.max[1] - less]);
         fill(&dl, min, max, face);
-        if self.lit && !off {
+        if switched && !off {
             line(&dl, min, max, t::LINK);
         }
         let icon = if self.side < size::TOOL { BUTTON_ICON } else { size::ICON };
         let side = icon.min((self.side - 2.0 * BORDER).max(0.0));
         let at = on.min.map(|v| mid(v, self.side, side));
         paint_icon(&dl, at, side, off);
-        if self.more && !self.quiet {
+        if menu {
+            let arrow = 10.0;
+            icon::pane_tool(ui, &dl, Icon::Down, [on.max[0] - arrow - 3.0, mid(on.min[1], self.side, arrow)], arrow, off);
+        } else if self.more && !self.quiet {
             corner(&dl, on.max);
         }
-        finish_button(ui, &dl, &on, off, self.on || self.accent);
-        if self.more && !off && self.opens(ui, &on) {
+        finish_button(ui, &dl, &on, off, solid || self.accent);
+        let arrow_pressed = menu && on.clicked && ui.is_mouse_released(MouseButton::Left)
+            && ui.io().mouse_pos()[0] >= on.min[0] + self.side;
+        if self.more && !off && (arrow_pressed || self.opens(ui, &on)) {
             return Some(ToolHit::More);
         }
         on.clicked.then_some(ToolHit::Run)
@@ -563,13 +584,15 @@ impl<'a> Tool<'a> {
 pub(crate) fn tool(ui: &Ui, glyph: &str, id: &str, on: bool, opens: bool) -> bool {
     let item_label = format!("{glyph}##{id}");
     let button = Tool::new(id, Icon::Label, id, "").side(crate::ui::kit::tokens::density::control_h()).switch(on);
-    let hit = glyph_tool(ui, &item_label, glyph, &button, opens);
+    let pane = super::bar::pane_commands();
+    let button = if opens && pane { button.more() } else { button };
+    let hit = glyph_tool(ui, &item_label, glyph, &button, opens && !pane);
     if opens {
         audit::record_shown(Kind::Menu, &item_label, &format!("{glyph} {}", audit::CHEVRON));
     } else {
         audit::record(Kind::Tool, &item_label);
     }
-    hit == Some(ToolHit::Run)
+    hit == Some(ToolHit::Run) || (pane && hit == Some(ToolHit::More))
 }
 
 /// Draw a tool using a font glyph, in a square of the caller's size.
@@ -588,7 +611,7 @@ fn glyph_tool(ui: &Ui, item_label: &str, glyph: &str, button: &Tool<'_>, marked:
         let _font = crate::ui::kit::icon::font_size(ui, size);
         let [w, _] = ui.calc_text_size(glyph);
         let hot = button.lit || ui.is_item_hovered() || ui.is_item_active();
-        let ink = if off { t::DISABLED } else if hot { t::TEXT } else { t::DIM };
+        let ink = if off { t::DISABLED } else if super::bar::pane_commands() { t::LABEL } else if hot { t::TEXT } else { t::DIM };
         let y = at[1] - (button.side - size) * 0.5;
         dl.add_text([at[0] + (size - w) * 0.5, crate::ui::kit::words::text_top(ui, y, button.side)], theme::ink(ink), glyph);
         if marked {

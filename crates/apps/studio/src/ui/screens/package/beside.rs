@@ -132,7 +132,7 @@ impl SharedPane for Beside {
                 cx.app.changes_past(&working.id);
             }
         });
-        pane.top(size::SEARCH, |area| {
+        pane.search(|area| {
             let tip = Tip::new("Find in the package", "Shows only what has these words, by name, kind or tag");
             search(ui, "package-beside-find", tip, "Find in the package", &mut self.find, area.width());
         });

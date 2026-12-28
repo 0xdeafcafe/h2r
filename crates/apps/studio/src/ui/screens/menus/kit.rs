@@ -362,7 +362,7 @@ impl Kit {
         if let Some(n) = turned {
             self.tab = Tab::ALL[n];
         }
-        pane.top(size::SEARCH, |bar| {
+        pane.search(|bar| {
             let (id, find, does) = match self.tab {
                 Tab::Views => ("menus-kit-view", "Find a view", "By its name and what it is for"),
                 Tab::Parts => ("menus-kit-part", "Find a part", "By its name and what it is for"),

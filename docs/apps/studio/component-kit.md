@@ -80,7 +80,7 @@ each page against its drawing.
 
 ## Sizes
 
-The grid is 4 points. Tools have a 2 pt gap in the main toolbar, 4 pt in document bars and no gap in pane bars.
+The grid is 4 points. Tools have a 2 pt gap in the main toolbar and pane bars, and 4 pt in document bars.
 A screen can supply a changing pane heading with `Screen::pane_title`. The tab keeps its short name and stable ID.
 A right pane can set `Pane::top_height` to reserve its initial height above a lower pane. A saved split takes precedence.
 
@@ -89,7 +89,9 @@ A right pane can set `Pane::top_height` to reserve its initial height above a lo
 | Title, menu, toolbar | 28, 24, 28 |
 | Document tab | 22 and a 2 line under the row; as wide as its name, the one in front with its pin and cross after it |
 | Options bar, pane tools | 28 |
-| Pane title, pane tabs, search, status bar | 24 |
+| Pane title, pane tabs, status bar | 24 |
+| Pane search | A 22 point field within a 4 point inset. Use `Dock::search` above pane content |
+| Pane commands | Grey icons on the document toolbar face. Menu tools are 36 points wide and show a small down arrow beside the icon. Active tools have a link-blue border |
 | Section bar, menu row, table head | 24 |
 | List or dense table | 20. `Row::subtitle` uses 44 for two lines |
 | Tree | 22, indent 16 a level with a reduced indent when the pane is narrow |
