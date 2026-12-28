@@ -213,6 +213,10 @@ impl Editor {
         });
     }
 
+    pub fn offer_level_copy(&mut self) -> bool {
+        false
+    }
+
     pub fn xbox_off(&self) -> Option<&'static str> {
         Some("Open a level first")
     }

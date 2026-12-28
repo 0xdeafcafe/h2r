@@ -1,29 +1,32 @@
-//! File > Export > Original Xbox (docs/apps/studio/xbox-export.md): what the
-//! file will have of the level and what it will not, a line for each, before
-//! a person says where it goes. What stops it names what to change
-//! (`app::xbox`). In the browser it says first what the work takes, and
-//! begins when it is told to (`app/browser/xbox.rs`).
-use dear_imgui_rs::Ui;
+//! File > Export. Both commands open the same level and select a target.
+//! Choosing another target never starts a save. Only the Xbox writer needs
+//! a prepared file and a checklist (docs/apps/studio/xbox-export.md).
+use dear_imgui_rs::{TableColumnWidth, Ui};
 
-#[cfg(feature = "native")]
-use super::file_dialog;
-use super::kit::button::Button;
-use super::kit::dialog::{Body, Dialog, Foot};
+use super::export_host;
+use super::kit::card::picture;
+use super::kit::dialog::Body;
 use super::kit::feedback::{self, Level};
-use super::kit::words;
-#[cfg(feature = "native")]
-use super::problems::ProblemsUi;
+use super::kit::row::Table;
+use super::kit::tokens::{self as t, size, space};
+use super::kit::{form, tabs, tips, words};
+use super::map_list::MapListUi;
 use super::states;
 use crate::app::App;
-#[cfg(feature = "native")]
-use crate::app::frame::Drawer;
-#[cfg(feature = "native")]
-use crate::app::xbox::AREA;
-use crate::app::xbox::{Made, State};
-use crate::ui::kit::tokens as t;
-use ::workspace::xbox::{Check, Fate};
+use crate::app::xbox::Made;
+use crate::viewport::Gpu;
+use ::workspace::xbox::{Check, Fate, Gauge, Unit};
 
-const POPUP: &str = "Export for the original Xbox (2004)###xbox-export";
+pub(super) const POPUP: &str = "Export level###xbox-export";
+const TARGETS: [&str; 2] = ["This game", "Original Xbox (2004)"];
+const TIPS: [&str; 2] = ["Make a copy for this build of the game", "Check the file against the original Xbox limits"];
+
+#[derive(Default)]
+pub(super) struct ExportUi {
+    folded: [bool; 4],
+    pub(super) refused: bool,
+    pub(super) failed: Option<String>,
+}
 
 fn level(fate: Fate) -> Level {
     match fate {
@@ -33,171 +36,174 @@ fn level(fate: Fate) -> Level {
     }
 }
 
-/// Why no file is written of what was checked.
 fn stopped(check: &Check) -> Option<&'static str> {
     (!check.fits()).then_some("Change what is listed first, then export it again")
 }
 
-/// Draws the window while `app.xbox.asks`.
-#[cfg(not(feature = "native"))]
-pub(super) fn modal(ui: &Ui, app: &mut App) {
-    if !app.xbox.asks {
+// Subtract bytes before rounding. Rounding each endpoint can hide an overrun.
+fn excess(g: &Gauge) -> String {
+    let n = g.used.saturating_sub(g.most);
+    match g.unit {
+        Unit::Count => n.to_string(),
+        Unit::Bytes if n == 1 => "1 byte".into(),
+        Unit::Bytes if n < 1 << 20 => format!("{} bytes", words::thousands(n as usize)),
+        Unit::Bytes => {
+            let tenths = (u128::from(n) * 10).div_ceil(1 << 20);
+            format!("{}.{} MB", tenths / 10, tenths % 10)
+        }
+    }
+}
+
+fn gauges(ui: &Ui, check: &Check, width: f32) {
+    let available: Vec<_> = check.gauges.iter().filter(|g| g.unit == Unit::Bytes).take(2).collect();
+    if available.is_empty() {
         return;
     }
-    let mut shown = true;
-    let working = matches!(app.xbox_state(), State::Step(..));
-    let mut stop = false;
-    let level = app.xbox.level().or_else(|| app.session.map_name()).unwrap_or("the open level");
-    let lead = format!("Export *{level}* for the original Xbox.");
-    Dialog::new(POPUP).lead(&lead).show(ui, &mut shown, |d| {
-        let offered = matches!(app.xbox_state(), State::Offered(_));
-        let off = d.body_named("##xbox-rows", || body(ui, d, app));
-        if working {
-            let picked = d.background(Some(Button::new("xbox-export-cancel", "Stop", "Stops making the Xbox file")));
-            stop = picked == Some(Foot::Other);
-            return picked.is_some();
+    let columns = if width < 510.0 { 1 } else { available.len() };
+    let Some(table) = Table::plain(ui, "xbox-room", columns, [width, 0.0]) else { return };
+    for (i, gauge) in available.into_iter().enumerate() {
+        if i % columns == 0 {
+            table.row(size::row());
         }
-        let does = if offered { "Make the file" } else { "Save to downloads" };
-        match d.action("xbox-export", does, false, off) {
-            Some(true) if offered => {
-                app.begin_xbox();
-                false
-            }
-            Some(true) => {
-                app.save_xbox();
-                true
-            }
-            picked => picked.is_some(),
-        }
-    });
-    if !shown {
-        if working && !stop {
-            app.xbox.asks = false;
+        table.cell(i % columns);
+        let fraction = gauge.used as f32 / gauge.most.max(1) as f32;
+        let colour = if gauge.over() { t::DIALOG_DANGER } else { t::VALUE };
+        let text = format!("{}   {}", gauge.what, gauge.told());
+        feedback::progress_labelled(ui, [ui.content_region_avail()[0], size::row()], Some(fraction), colour, &text);
+        tips::says(ui, format!("{} of {} bytes", gauge.used, gauge.most));
+    }
+}
+
+impl ExportUi {
+    pub(super) fn checklist(&mut self, ui: &Ui, made: &Made, file: &str, width: f32) -> Option<&'static str> {
+        let check = &made.check;
+        let off = stopped(check);
+        let (status, words) = if check.gauges.iter().any(|g| g.unit == Unit::Bytes && g.over()) {
+            (Level::Error, "Too large for the original Xbox")
+        } else if off.is_some() {
+            (Level::Error, "The level needs changes")
         } else {
-            app.leave_xbox_export();
-        }
-    }
-}
-
-/// Draws the window while `app.xbox.asks`.
-#[cfg(feature = "native")]
-pub(super) fn modal(ui: &Ui, app: &mut App, problems: &mut ProblemsUi) {
-    if !app.xbox.asks {
-        return;
-    }
-    let mut shown = true;
-    let working = matches!(app.xbox_state(), State::Working);
-    let lead = format!("Export *{}* for the original Xbox.", app.session.map_name().unwrap_or("the open level"));
-    Dialog::new(POPUP).lead(&lead).show(ui, &mut shown, |d| {
-        let off = d.body_named("##xbox-rows", || body(ui, d, app));
-        if working {
-            return d.background(None).is_some();
-        }
-        let problems_button = Button::new("xbox-problems", "Show in Problems", "Lists the checks in Problems and watches for changes");
-        match d.actions("xbox-export", "Choose where to save…", false, off, Some(problems_button)) {
-            Some(Foot::Does) => save(app),
-            Some(Foot::Other) => {
-                app.watch_xbox(true);
-                app.frame.drawer = Some(Drawer::Problems);
-                problems.source = Some(AREA);
-                true
+            (Level::Done, "Fits on the original Xbox")
+        };
+        feedback::explain(ui, status, words, width);
+        gauges(ui, check, width);
+        for (i, fate) in Fate::ALL.into_iter().enumerate() {
+            let count = check.of(fate).count();
+            if count == 0 {
+                continue;
             }
-            picked => picked.is_some(),
-        }
-    });
-    if !shown {
-        if working {
-            app.xbox.asks = false;
-        } else {
-            app.leave_xbox_export();
-        }
-    }
-}
-
-/// Asks where the file goes and writes it. Whether it was written.
-#[cfg(feature = "native")]
-fn save(app: &mut App) -> bool {
-    let dialog = file_dialog::FileDialog::new()
-        .set_title("Export for the original Xbox")
-        .add_filter("Map", &["map"]);
-    let Some(path) = dialog.set_file_name(app.xbox_save_name()).save_file() else {
-        return false;
-    };
-    match app.write_xbox(&path) {
-        Ok(_) => true,
-        Err(why) => {
-            app.error(why);
-            false
-        }
-    }
-}
-
-/// What the file is. Why it can't be written yet, if it can't.
-fn body(ui: &Ui, d: &Body<'_>, app: &App) -> Option<&'static str> {
-    let width = d.width();
-    match app.xbox_state() {
-        #[cfg(not(feature = "native"))]
-        State::Offered(says) => {
-            words::paragraph(ui, &says, t::LABEL, width);
-            let waits = app.xbox_waits();
-            if let Some(why) = waits {
-                feedback::explain(ui, Level::Warning, why, width);
+            let mut open = !self.folded[i];
+            let id = format!("xbox-{}", fate.word());
+            form::band(ui, &id, fate.label(), &count.to_string(), &mut open);
+            self.folded[i] = !open;
+            if !open {
+                continue;
             }
-            waits
+            let Some(table) = Table::plain(ui, format!("{id}-rows"), 2, [width, 0.0]) else { continue };
+            table.column("What", Some(TableColumnWidth::stretch(1.0)));
+            table.column("Why", Some(TableColumnWidth::stretch(2.4)));
+            for row in check.of(fate) {
+                let over = check.gauges.iter().find(|g| {
+                    fate == Fate::Stops && g.over() && g.place == row.place && row.what == format!("{}: {}", g.what, g.told())
+                });
+                table.row(size::row());
+                table.cell(0);
+                let name = over.filter(|g| g.unit == Unit::Bytes).map_or(row.what.as_str(), |g| g.what.as_ref());
+                feedback::explain(ui, level(fate), name, ui.content_region_avail()[0]);
+                table.cell(1);
+                let why = match over {
+                    Some(g) => format!("Remove at least {}. {}", excess(g), sentence(&row.why)),
+                    None => sentence(&row.why),
+                };
+                words::paragraph(ui, &why, t::LABEL, ui.content_region_avail()[0]);
+            }
         }
-        #[cfg(not(feature = "native"))]
-        State::Step(doing, share) => {
-            words::body(ui, doing);
-            d.working(Some(share), app.xbox.elapsed(), "Open Export again to save the file.");
-            Some("The level is being made")
+        if made.of_disc {
+            feedback::explain(ui, Level::Info, "This level uses geometry from your disc. Keep it on your own Xbox.", width);
         }
-        #[cfg(feature = "native")]
-        State::Working => {
-            words::body(ui, "Making the level for the original Xbox");
-            d.working(None, app.xbox.elapsed(), "Open Export again to save the file.");
-            // Its width as it will be, so the window does not jump.
-            ui.dummy([width, 0.0]);
-            Some("The level is being made")
+        words::paragraph(ui, &format!("The checklist goes beside the map as {file}.txt. This file check cannot confirm play on a console."), t::DIM, width);
+        off
+    }
+
+    /// The switch is always reachable, including during preparation and after a refusal.
+    fn target(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, width: f32) {
+        let this = app.xbox.this_game;
+        let (map, art, caption) = export_host::level(app);
+        let [x, y] = ui.cursor_screen_pos();
+        let mut left = x;
+        let height = 72.0;
+        if width >= 470.0 && let Some(pic) = art
+            && let Some(tex) = pictures.picture(gpu, "export-level", &pic)
+        {
+            picture::fitted(ui, tex, [pic.width as f32, pic.height as f32], [[x, y], [128.0, height]], f32::INFINITY, t::MARK);
+            left += 128.0 + space::edge();
         }
-        State::Failed(why) => {
-            states::failed(ui, "The level was not made", why);
-            ui.dummy([width, 0.0]);
-            Some("The level was not made")
+        let room = (width - (left - x)).max(1.0);
+        ui.set_cursor_screen_pos([left, y]);
+        {
+            let _title = words::push_bold(ui);
+            words::body(ui, words::fit_middle(ui, &app.name_of_map(map), room));
         }
-        State::Done(made) => told(ui, made, width),
+        ui.set_cursor_screen_pos([left, y + size::row()]);
+        words::muted(ui, words::fit_middle(ui, &caption, room));
+        tips::says(ui, &caption);
+        ui.set_cursor_screen_pos([left, y + 2.0 * size::row()]);
+        let off = [(!app.session.is_open()).then_some("Open a level first"), app.xbox_export_off()];
+        let change = tabs::segmented_all(ui, &TARGETS, &TIPS, &off, "export-for", usize::from(!this));
+        super::kit::touch::end_at(ui, [x, (y + height).max(ui.item_rect_max()[1]) + space::edge()]);
+        if change.is_some_and(|n| n != usize::from(!this)) {
+            *self = Self::default();
+            if this { app.ask_xbox_export() } else { app.ask_game_export() }
+        }
+    }
+
+    pub(super) fn body(&mut self, ui: &Ui, d: &Body<'_>, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Option<String> {
+        self.target(ui, app, gpu, pictures, d.width());
+        let width = d.width();
+        if let Some(why) = &self.failed {
+            states::failed(ui, "The map could not be saved", why);
+        }
+        if app.xbox.this_game {
+            let (file, off) = export_host::game_copy(app);
+            words::paragraph(ui, &file, t::LABEL, width);
+            if let Some(reason) = &off {
+                feedback::explain(ui, Level::Error, reason, width);
+            } else {
+                feedback::explain(ui, Level::Done, "Save a copy of the open level for this game.", width);
+            }
+            return off;
+        }
+        let file = app.xbox_save_name();
+        words::paragraph(ui, &file, t::LABEL, width);
+        self.xbox_rows(ui, d, app, &file).map(str::to_owned)
     }
 }
 
-/// What came of it: the room it takes, and a line for each thing that is not
-/// there as it is here. Why no file is written of it, if none is.
-fn told(ui: &Ui, made: &Made, width: f32) -> Option<&'static str> {
-    let room: Vec<String> = made.check.gauges.iter().take(2).map(|g| format!("{}: {}", g.what, g.told())).collect();
-    words::paragraph(ui, &room.join("     "), t::LABEL, width);
-    if made.check.rows.is_empty() {
-        feedback::explain(ui, Level::Done, "All of the level is in it, as it is here", width);
+fn sentence(s: &str) -> String {
+    let mut chars = s.chars();
+    let Some(first) = chars.next() else { return String::new() };
+    let mut text = format!("{}{}", first.to_uppercase(), chars.as_str());
+    if !text.ends_with(['.', '!', '?']) {
+        text.push('.');
     }
-    let inner = width;
-    for fate in Fate::ALL {
-        let mut rows = made.check.of(fate).peekable();
-        if rows.peek().is_none() {
-            continue;
-        }
-        words::section(ui, fate.label());
-        for row in rows {
-            feedback::explain(ui, level(fate), &row.told(), inner);
-        }
-    }
-    if made.of_disc {
-        let says = "It holds geometry of your own disc, so it goes to your own Xbox and to nobody else. A file beside it says so";
-        feedback::explain(ui, Level::Info, says, width);
-    }
-    stopped(&made.check)
+    text
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use ::workspace::xbox::{Place, Row};
+
+    #[test]
+    fn show_the_excess_even_when_the_rounded_totals_match() {
+        let most = (80 << 20) + 1;
+        let mut gauge = Gauge { what: "File".into(), used: most + 1, most, unit: Unit::Bytes, place: Place::Map };
+        assert_eq!(excess(&gauge), "1 byte");
+        gauge.used = most + 2_500_000;
+        assert_eq!(excess(&gauge), "2.4 MB");
+        gauge.unit = Unit::Count;
+        assert_eq!(excess(&gauge), "2500000");
+    }
 
     #[test]
     fn a_file_with_something_to_change_is_not_offered() {

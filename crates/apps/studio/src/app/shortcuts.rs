@@ -54,6 +54,7 @@ pub enum Context {
     Package,
     /// The package's repository dialog.
     Versions,
+    ExportLevel,
     /// The History screen: everything that was done.
     History,
     /// The Make page: pictures like another, and from code.
@@ -98,7 +99,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 38] = [
+    pub const ALL: [Context; 39] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -116,6 +117,7 @@ impl Context {
         Context::Sound,
         Context::Package,
         Context::Versions,
+        Context::ExportLevel,
         Context::History,
         Context::Maker,
         Context::Extract,
@@ -156,6 +158,7 @@ impl Context {
             | Context::Sound
             | Context::Package
             | Context::Versions
+            | Context::ExportLevel
             | Context::History
             | Context::Maker
             | Context::Extract
@@ -220,6 +223,7 @@ impl Context {
             Context::Sound => "sound",
             Context::Package => "package",
             Context::Versions => "versions",
+            Context::ExportLevel => "export-level",
             Context::History => "history",
             Context::Maker => "make",
             Context::Extract => "extract",
@@ -264,6 +268,7 @@ impl Context {
             Context::Sound => "Sound",
             Context::Package => "Package",
             Context::Versions => "Keep in Git",
+            Context::ExportLevel => "Export level",
             Context::History => "History",
             Context::Maker => "Make",
             Context::Extract => "Extract",
@@ -893,6 +898,14 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("3"), X::Package, "The levels the package reaches"),
     panel(alt("Up"), X::Package, "Load the package earlier"),
     panel(alt("Down"), X::Package, "Load the package later"),
+    // Both targets use the same dialog.
+    panel(key("Tab"), X::ExportLevel, "The next export control"),
+    panel(shift("Tab"), X::ExportLevel, "The previous export control"),
+    panel(key("Left"), X::ExportLevel, "Choose this game or fold a checklist group"),
+    panel(key("Right"), X::ExportLevel, "Choose Original Xbox or open a checklist group"),
+    over(panel(key("Space"), X::ExportLevel, "Switch target, toggle a group or press the focused button")),
+    panel(key("Enter"), X::ExportLevel, "Choose where to save or show what has to change"),
+    panel(key("Escape"), X::ExportLevel, "Leave Export without saving"),
     // The package's repository dialog.
     panel(key("Up"), X::Versions, "The file above"),
     panel(key("Down"), X::Versions, "The file below"),

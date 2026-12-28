@@ -56,6 +56,7 @@ pub(crate) use screens::camera_track;
 mod new_tag;
 mod new_map_dialog;
 mod xbox_dialog;
+mod export_host;
 pub mod file_dialog;
 mod dialog_sync;
 pub(crate) mod reference;
@@ -268,6 +269,7 @@ pub struct Studio {
     pub problems: problems::ProblemsUi,
     /// The map grid's pictures.
     pub map_list: map_list::MapListUi,
+    level_export: xbox_dialog::ExportUi,
     /// Rebuild game's Compare (`ui::rebuild`).
     rebuild: rebuild::RebuildUi,
     /// The Open level picker's search and group.
@@ -467,6 +469,7 @@ impl Studio {
             outline_empty: false,
             problems: problems::ProblemsUi::default(),
             map_list: map_list::MapListUi::default(),
+            level_export: Default::default(),
             rebuild: Default::default(),
             level_picker: Default::default(),
             lips_face: screens::lips::Portrait::default(),
@@ -684,7 +687,7 @@ impl Studio {
         // Save left edits a package cannot hold (placements): Export map...
         // for them, once (`App::save_to_edit_target`).
         if app.take_export_offer() {
-            self.save_map_dialog(app, &mut actions);
+            app.ask_game_export();
         }
         // A copy's text goes to the system clipboard; the drag and focus
         // of the frame before are whole (`ui::interact`).
@@ -763,7 +766,7 @@ impl Studio {
         // Make's script runs tick with its page shut; the tools draw on
         // their pages (`tool_pages`).
         screens::maker::tick(app);
-        self.modals(ui, app, &mut actions);
+        self.modals(ui, app, &mut actions, gpu);
         about::window(ui, app, &self.fonts);
         rebuild::compare(ui, app, &mut self.rebuild, gpu);
         self.popup_was_open = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
@@ -1194,7 +1197,7 @@ impl Studio {
                         }
                     }
                 }
-                C::ExportMap => self.save_map_dialog(app, actions),
+                C::ExportMap => app.ask_game_export(),
                 C::Quit => actions.push(Action::Quit),
                 C::Undo => actions.push(Action::Undo),
                 C::Redo => actions.push(Action::Redo),
@@ -1405,15 +1408,6 @@ impl Studio {
             .add_filter("Map", &["map"])
             .set_file_name(app.suggested_save_name())
             .save_file()
-    }
-
-    fn save_map_dialog(&self, app: &App, actions: &mut Vec<Action>) {
-        if !app.session.is_open() {
-            return;
-        }
-        if let Some(p) = self.save_path_dialog(app) {
-            actions.push(Action::ExportMap(p));
-        }
     }
 
     /// The placement list: the Outliner's tree (`hierarchy`, drawn in the
@@ -2017,7 +2011,7 @@ impl Studio {
         }
     }
 
-    fn modals(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    fn modals(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>, gpu: &mut Gpu<'_>) {
         mesh_ask::draw(ui, app);
         playlist_table::draw(ui, app);
         string_ids::draw(ui, app, &mut self.string_ids, actions);
@@ -2135,7 +2129,7 @@ impl Studio {
         package_dialogs::picker_dialog(ui, app, actions);
         new_tag::modal(ui, app, actions);
         new_map_dialog::modal(ui, app, actions);
-        xbox_dialog::modal(ui, app, &mut self.problems);
+        self.level_export.modal(ui, app, gpu, &mut self.map_list, &mut self.problems, actions, self.dialogs);
         bring::draw(ui, app);
         self.tag_action_dialogs(ui, app, actions);
         dialog_sync::close_stale(ui, app);

@@ -157,7 +157,7 @@ impl Studio {
             NewAsset => app.new_asset.form.open = true,
             OpenSource => self.open_source_dialog(actions),
             OpenFolder => self.open_folder_dialog(actions),
-            ExportMap => self.save_map_dialog(app, actions),
+            ExportMap => app.ask_game_export(),
             ExportXbox => app.ask_xbox_export(),
             ShareMap => app.run_share_map(),
             BringBackMap => app.run_bring_back(),

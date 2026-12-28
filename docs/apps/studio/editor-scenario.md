@@ -11,8 +11,10 @@ The viewport draws the open map through the game's renderer (`level-frame`, `nat
 
 Opening a map's scenario in the **Browser** (or picking a map on the grid
 shown while no map is open) opens it, unless the open map has unsaved edits
-(the guard asks). **File > Export > Export map for this game...** asks for the path of a whole
-`.map` export, a copy (`Action::ExportMap`): Save keeps its destination.
+(the guard asks). **File > Export > Export map for this game...** opens
+[Export level](xbox-export.md#in-the-window) with **This game** selected.
+**Choose where to save…** writes a whole `.map` copy (`Action::ExportMap`).
+Save keeps its destination.
 The base map stays untouched. **Save** writes the edit target's package
 (tag edits, level geometry, and the placements as a level document,
 [level-document.md](../../tools/scenario-edit/level-document.md); encounters

@@ -354,6 +354,15 @@ impl Editor {
         self.app.package_built(got);
     }
 
+    /// Tag-only copies need no level target.
+    pub fn offer_level_copy(&mut self) -> bool {
+        if !self.app.session.is_open() {
+            return false;
+        }
+        self.app.ask_game_export();
+        true
+    }
+
     /// Why the open level can't go to the original Xbox, if it can't.
     pub fn xbox_off(&self) -> Option<&'static str> {
         self.app.xbox_export_off()
