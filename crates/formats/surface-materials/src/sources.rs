@@ -151,7 +151,7 @@ pub const SOURCES: &[Source] = sources![
 
 /// The listed material `name` is ([`Source::name`]).
 pub fn source(name: &str) -> Option<&'static Source> {
-    let id = name.strip_prefix(PREFIX)?;
+    let id = crate::lay::read(name).0.strip_prefix(PREFIX)?;
     SOURCES.iter().find(|s| s.id == id)
 }
 

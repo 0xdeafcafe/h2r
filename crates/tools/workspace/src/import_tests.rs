@@ -841,3 +841,29 @@ fn a_looping_sound_of_the_package_plays_the_sounds_before_it() {
     // Before the sounds it names, they are not there yet.
     assert!(build_in([hum, parts[0], parts[1]]).is_err());
 }
+
+#[test]
+fn a_game_sound_sidecar_sets_its_format_and_volume_variation() {
+    let wave = wav_of(&sines(2, 44_100, 1000));
+    let yaml = b"class: weapon_fire\nformat: {rate: 22050, channels: 1}\nvolume_db: [-6.0, -2.0]\n";
+    let name = "invented\\snd\\variation";
+    let package = pkg(
+        "s",
+        &[],
+        &[
+            ("sound", "sounds/a.wav", Some(name), "all"),
+            ("data", "sounds/a.sound.yaml", None, "all"),
+        ],
+        &[("sounds/a.wav", &wave), ("sounds/a.sound.yaml", yaml)],
+    );
+    let mut set = base();
+    build(&mut set, &[package], &target(), None).unwrap();
+    let header = header_of(&set, name);
+    assert_eq!(header.sample_rate, SampleRate::Hz22050);
+    assert_eq!(header.compression, Compression::XboxAdpcm);
+    assert_eq!(header.encoding, Encoding::Mono);
+    let gestalt = SoundGestalt::from_set(&set).unwrap();
+    let row = gestalt.element(blocks::PLAYBACKS, usize::from(header.playback_index));
+    let float = |at| f32::from_le_bytes(row[at..at + 4].try_into().unwrap());
+    assert_eq!((float(0x10), float(0x14)), (-6.0, 4.0));
+}

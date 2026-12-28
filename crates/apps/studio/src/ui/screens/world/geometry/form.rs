@@ -14,7 +14,8 @@ use super::looks::{Look, Looks};
 use super::{FALLOFFS, Now, count, whole};
 use crate::app::bsp_build::{BuildOp, BuildTools, Way};
 use crate::app::bsp_edit::{BspAction, NOTHING_TO_SAVE};
-use crate::app::bsp_surgery::SurgeryAction;
+use crate::app::bsp_edit::properties::{self, Palette};
+use crate::app::bsp_surgery::{CutPivot, SurgeryAction};
 use crate::app::bsp_whole::{WholeAction, WholeMaterial, WholeSelect, WholeShape, WholeStatus, WholeTools};
 use crate::app::flat_picture::shrink;
 use crate::app::geometry_kind::CollisionView;
@@ -30,7 +31,7 @@ use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::{self, Level};
 #[cfg(feature = "native")]
 use crate::ui::kit::field::{self, Number};
-use crate::ui::kit::field::{Change, Combo, Limit, Vector};
+use crate::ui::kit::field::{Change, Combo, Limit, PaletteActions, TagField, TagHit, Vector};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -157,7 +158,7 @@ pub(super) const fn does(op: BuildOp) -> &'static str {
     match op {
         BuildOp::Pull => "Pulls the selected faces out of the level, or pushes them in",
         BuildOp::Inset => "Draws a smaller copy of the selected faces inside them",
-        BuildOp::Bevel => "Cuts the selected edges off at a slant",
+        BuildOp::Bevel => "Rounds the selected edges with a sloping face",
         BuildOp::Cut => "Cuts a ring of new edges round the level through one edge",
         BuildOp::Divide => "Cuts every selected edge into equal parts",
         BuildOp::Slice => "Cuts the selection in half with a flat plane",
@@ -174,8 +175,8 @@ const fn keys(op: BuildOp) -> Bound {
     match op {
         BuildOp::Pull => Bound::Own("E"),
         BuildOp::Inset => Bound::Own("I"),
-        BuildOp::Bevel => Bound::Own("Ctrl+B"),
-        BuildOp::Cut => Bound::Own("Ctrl+R"),
+        BuildOp::Bevel => Bound::Own("B"),
+        BuildOp::Cut => Bound::Own("K"),
         BuildOp::Bridge | BuildOp::Fill => Bound::Own("F"),
         BuildOp::Delete => Bound::Own("X"),
         _ => Bound::Focused("Return"),
@@ -404,7 +405,12 @@ impl Form {
             } else {
                 does(op)
             };
-            if Tool::new(&id, icon(op), name, tip).key(keys(op)).on(part.is_none() && build.op == op).off(off).show(ui) {
+            let key = match (part.is_some(), op) {
+                (true, BuildOp::Bevel) => Bound::Own("Ctrl+B"),
+                (true, BuildOp::Cut) => Bound::Own("Ctrl+R"),
+                _ => keys(op),
+            };
+            if Tool::new(&id, icon(op), name, tip).key(key).on(part.is_none() && build.op == op).off(off).show(ui) {
                 if let Some(k) = command {
                     tools::key(cx, part, k);
                     self.open[LAST] = true;
@@ -491,6 +497,9 @@ impl Form {
         let ui = cx.ui;
         let pieces = cx.app.bsp.build.piece;
         let some = s.selected > 0;
+        if some && !pieces {
+            cx.app.sync_tags();
+        }
         if pieces && !self.piece_mode {
             self.open[PIECE] = true;
             self.move_open = true;
@@ -519,6 +528,12 @@ impl Form {
             };
             let tip = Tip::new("In", "The rooms in this BSP that contain the selection");
             land::property(ui, "geometry-in", tip, None, |w| words::readout(ui, &words::fit(ui, &room, w), None));
+            if let [room] = now.rooms.as_slice()
+                && let Some(palette) = properties::ambience(&cx.app.tags, s.tag, *room)
+                && (!palette.entries.is_empty() || palette.current != -1)
+            {
+                ambience(cx, &palette, s.trying.is_some());
+            }
         }
         let receipt = pieces && cx.app.surgery.last(&cx.app.modeling.session).is_some_and(|cut| cut.room.tag == s.tag);
         if std::mem::take(&mut self.seek) {
@@ -678,17 +693,41 @@ impl Form {
             }));
         }
 
-        let names: Vec<&str> = materials.iter().map(|m| short(&m.name)).collect();
+        let names: Vec<&str> = materials.iter().map(|m| m.name.as_str()).collect();
         let on = now.material.and_then(|k| materials.iter().position(|m| m.index == k));
+        let current = on.map(|n| &materials[n]);
+        let shader = current.and_then(|m| m.shader);
+        let clear = now.material == Some(u16::MAX);
         let shown = match on {
-            Some(n) => names[n],
+            Some(n) => short(names[n]),
+            None if clear => "None",
             None if some => "Several",
             None => "Select faces first",
         };
-        let tip = Tip::new("Material", "What the selected faces are made of");
-        land::property(ui, "geometry-material", tip, None, |w| {
-            let choice = Combo::new("geometry-material", tip, shown, w).off(off).choose(ui, &names, on.unwrap_or(names.len()));
-            picked = choice.map(|n| materials[n].index).or(picked);
+        let tip = Tip::new("Material", "What the selected faces are made of").key(Bound::Focused("Return"))
+            .note(current.map_or("", |m| m.name.as_str()));
+        land::property(ui, "geometry-material", tip, None, |width| {
+            let field = TagField {
+                id: "geometry-material", tip, icon: Icon::Material,
+                path: current.filter(|m| m.shader.is_some()).map_or("", |m| m.name.as_str()),
+                class: "shad", missing: false, takes: &["shad"], width, change: Change::None, off,
+            };
+            let actions = PaletteActions {
+                open_off: shader.is_none().then_some("Pick faces with one material first"),
+                clear_off: clear.then_some("The faces have no material"),
+            };
+            let (hit, choice) = field.choose_palette(ui, shown, &names, on.unwrap_or(names.len()), actions);
+            picked = match hit {
+                Some(TagHit::Open) => {
+                    if let Some(shader) = shader {
+                        cx.actions.push(Action::OpenTagBeside(shader));
+                    }
+                    None
+                }
+                Some(TagHit::Clear) => Some(u16::MAX),
+                Some(TagHit::Drop(path)) => materials.iter().find(|m| m.shader.is_some() && m.name == path).map(|m| m.index),
+                _ => choice.map(|n| materials[n].index),
+            }.or(picked);
         });
         if let Some(material) = picked.filter(|k| now.material != Some(*k)) {
             cx.actions.push(whole(WholeAction::Op { ops: vec![MeshOp::SetMaterial { material }], merge: None }));
@@ -715,7 +754,70 @@ impl Form {
             let op = texture(larger.unwrap_or(1.0), turned.unwrap_or(0.0), slide.unwrap_or([0.0; 2]));
             cx.actions.push(whole(WholeAction::Op { ops: vec![op], merge: None }));
         }
+        if let (Some(s), Some(slot)) = (&now.status, now.collision_material)
+            && let Some(palette) = properties::sounds_like(&cx.app.tags, s.tag, slot)
+        {
+            sounds_like(cx, &palette, s.trying.is_some());
+        }
     }
+}
+
+fn sounds_like(cx: &mut Cx<'_, '_>, palette: &Palette, trying: bool) {
+    let ui = cx.ui;
+    let id = "geometry-sounds-like";
+    let tip = Tip::new("Sounds like", "Sets the physical material for every face that uses this collision material")
+        .key(Bound::Focused("Return"));
+    let choices: Vec<_> = palette.entries.iter().map(|e| e.name.as_str()).collect();
+    let on = palette.entries.iter().position(|e| e.index == palette.current);
+    let shown = on.map_or("None", |n| choices[n]);
+    let off = palette.off.as_deref().or(trying.then_some("Finish the current edit first"));
+    land::property(ui, id, tip, None, |width| {
+        if let Some(n) = Combo::new(id, tip, shown, width).off(off).choose(ui, &choices, on.unwrap_or(choices.len()))
+            && let Some(write) = palette.edit(palette.entries[n].index)
+        {
+            cx.actions.push(Action::Bsp(BspAction::Property(write)));
+        }
+    });
+}
+
+fn ambience(cx: &mut Cx<'_, '_>, palette: &Palette, trying: bool) {
+    let ui = cx.ui;
+    let id = "geometry-ambience";
+    let tip = Tip::new("Ambience", "Sets the background sound for this room").key(Bound::Focused("Return"));
+    let choices: Vec<_> = palette.entries.iter().map(|e| e.name.as_str()).collect();
+    let on = palette.entries.iter().position(|e| e.index == palette.current);
+    let entry = on.map(|n| &palette.entries[n]);
+    let tag = entry.and_then(|e| e.tag);
+    let path = tag.and_then(|tag| cx.app.tags.tag(tag)).map_or("", |t| t.name.as_str());
+    let shown = entry.map_or(if palette.current == -1 { "None" } else { "Missing" }, |e| e.name.as_str());
+    let off = palette.off.as_deref().or(trying.then_some("Finish the current edit first"));
+    land::property(ui, id, tip, None, |width| {
+        let field = TagField {
+            id, tip, icon: Icon::Sound, path, class: "lsnd", takes: &["lsnd"],
+            missing: entry.is_none() && palette.current != -1, width, change: Change::None, off,
+        };
+        let access = PaletteActions {
+            open_off: tag.is_none().then_some("The room has no sound tag"),
+            clear_off: (palette.current == -1).then_some("The room has no ambience"),
+        };
+        let (hit, choice) = field.choose_palette(ui, shown, &choices, on.unwrap_or(choices.len()), access);
+        let next = match hit {
+            Some(TagHit::Open) => {
+                if let Some(tag) = tag {
+                    cx.actions.push(Action::OpenTagBeside(tag));
+                }
+                None
+            }
+            Some(TagHit::Clear) => Some(-1),
+            Some(TagHit::Drop(path)) => palette.entries.iter().find(|e| {
+                e.tag.and_then(|id| cx.app.tags.tag(id)).is_some_and(|t| t.name == path)
+            }).map(|e| e.index),
+            _ => choice.map(|n| palette.entries[n].index),
+        };
+        if off.is_none() && let Some(write) = next.and_then(|index| palette.edit(index)) {
+            cx.actions.push(Action::Bsp(BspAction::Property(write)));
+        }
+    });
 }
 
 /// What stands in the pane while the whole level is not open.
@@ -1055,9 +1157,9 @@ pub(super) fn make_placed(cx: &mut Cx<'_, '_>, now: &Now) {
     } else {
         None
     };
-    if Button::new("geometry-piece-own", "Make a placed piece", does).off(off).show(cx.ui) {
+    if Button::new("geometry-piece-own", "Make a placed piece", does).key(Bound::Focused("Return")).off(off).show(cx.ui) {
         let matrix = move_matrix([0.0; 3], 0.0);
-        let snip = SurgeryAction::Snip { to: SnipKind::Instance, matrix, role: None, landmark: false };
+        let snip = SurgeryAction::Snip { to: SnipKind::Instance, matrix, role: None, landmark: false, use_form_pivot: true };
         cx.actions.push(Action::Bsp(BspAction::Surgery(snip)));
     }
 }
@@ -1075,7 +1177,7 @@ fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool, join: &mut Caps) {
     } else {
         None
     };
-    let tip = Tip::new("Moved by", "How far from where it is the piece goes");
+    let tip = Tip::new("Moved by", "How far from where it is the piece goes").key(Bound::Focused("Return"));
     let by = &mut cx.app.surgery.translate;
     let was = (*by != [0.0; 3]).then_some("0.00, 0.00, 0.00");
     if land::property(ui, "geometry-piece-by", tip, was, |width| {
@@ -1083,24 +1185,36 @@ fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool, join: &mut Caps) {
     }) {
         *by = [0.0; 3];
     }
-    let tip = Tip::new("Turned by", "How far the piece turns where it stands");
+    let tip = Tip::new("Turned by", "How far the piece turns about the pivot").key(Bound::Focused("Return"));
     land::number(ui, "geometry-piece-turn", tip, 0.0, &mut cx.app.surgery.rotate, |n| n.ends([-180.0, 180.0]).step(0.5, 0).unit("\u{b0}"));
-    if picked.is_none() {
-        let tip = Tip::new("Pivot", "The centre of the rim corners, or all corners if there is no rim");
-        if let Some(pivot) = now.pivot {
-            super::super::properties::shown(ui, "geometry-pivot", tip, pivot);
+    let has_foot = picked.and_then(|(d, _)| cx.app.modeling.session.snipped().get(d)).map_or(now.has_foot, |piece| !piece.caps.is_empty());
+    let id = "geometry-pivot";
+    let tip = Tip::new("Pivot", "The point the piece turns around").key(Bound::Focused("Return"));
+    let names = CutPivot::ALL.map(CutPivot::name);
+    let pivot = &mut cx.app.surgery.pivot;
+    let on = usize::from(*pivot == CutPivot::Piece || !has_foot);
+    land::property(ui, id, tip, None, |width| {
+        if let Some(n) = Combo::new(id, tip, names[on], width)
+            .off((!has_foot).then_some("This piece has no foot")).choose(ui, &names, on)
+        {
+            *pivot = CutPivot::ALL[n];
         }
-    }
+    });
     let matrix = move_matrix(cx.app.surgery.translate, cx.app.surgery.rotate);
     let off = off.filter(|_| picked.is_none());
+    let copy_does = if picked.is_some() {
+        "Puts a linked copy there. It shares the picked piece until saved"
+    } else {
+        "Leaves it where it is and puts another there"
+    };
     if let Some(action) = piece_actions(ui, &[
-        Button::new("geometry-piece-move", "Move the piece", "Cuts it out, closes the hole and puts it there").off(off),
-        Button::new("geometry-piece-copy", "Copy the piece", "Leaves it where it is and puts another there").off(off),
+        Button::new("geometry-piece-move", "Move the piece", "Cuts it out, closes the hole and puts it there").key(Bound::Focused("Return")).off(off),
+        Button::new("geometry-piece-copy", "Copy the piece", copy_does).key(Bound::Focused("Return")).off(off),
     ]) {
         let copy = action == 1;
         cx.actions.push(act(match picked {
-            Some((definition, placement)) => SurgeryAction::Place { definition, placement, matrix, copy },
-            None => SurgeryAction::Snip { to: SnipKind::Structure { copy }, matrix, role: None, landmark: false },
+            Some((definition, placement)) => SurgeryAction::Place { definition, placement, matrix, copy, use_form_pivot: true },
+            None => SurgeryAction::Snip { to: SnipKind::Structure { copy }, matrix, role: None, landmark: false, use_form_pivot: true },
         }));
     }
     if !cx.app.bsp.build.piece {
@@ -1363,9 +1477,23 @@ fn cut_checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus, form: &mut Form, 
                 {
                     go = Some((cut.at, true));
                 }
-                let why = "Saving puts each copy into its room. The game cannot load new shared copies yet";
-                Row::new("geometry-shared", "Shared copies").icon(Icon::Lock).pitch(size::MESSAGE_ROW)
-                    .note("Unavailable").does(why).off(Some(why)).show(ui);
+                let linked = cut.placed.and_then(|(d, p)| {
+                    let copies = session.snipped().get(d)?.placements.len();
+                    (copies > 1).then_some((d, p, copies))
+                });
+                if let Some((definition, placement, copies)) = linked {
+                    let note = format!("{copies} linked");
+                    if Row::new("geometry-shared", "Shared copies").icon(Icon::Link).pitch(size::MESSAGE_ROW)
+                        .note(&note).does("Picks the next linked placement. Save puts each copy into its room").show(ui).clicked
+                    {
+                        let on = cx.app.surgery.instance.filter(|&(d, _)| d == definition).map_or(placement, |(_, p)| p);
+                        cx.actions.push(Action::Bsp(BspAction::Surgery(SurgeryAction::PickInstance(Some((definition, (on + 1) % copies))))));
+                    }
+                } else {
+                    let why = "Saving puts each copy into its room. The game cannot load new shared copies yet";
+                    Row::new("geometry-shared", "Shared copies").icon(Icon::Lock).pitch(size::MESSAGE_ROW)
+                        .note("Unavailable").does(why).off(Some(why)).show(ui);
+                }
             }
         });
         if cx.app.bsp.build.piece {

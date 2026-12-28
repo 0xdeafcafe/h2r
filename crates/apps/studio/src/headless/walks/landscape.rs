@@ -7,7 +7,7 @@ use dear_imgui_rs::{Key, MouseButton};
 use serde_json::json;
 
 use super::{Button, OPEN, Step, Walk, picture::Rect, walk, world::point};
-use crate::app::{App, terrain::ShapeTool, world_tool::WorldTool};
+use crate::app::{App, pools::Way, terrain::ShapeTool, world_tool::WorldTool};
 
 const MAP: &str = "walkyard";
 const GROUND: &str = "##ground-pane";
@@ -26,6 +26,14 @@ const FAR: [f32; 2] = [18., 18.];
 fn action(w: &mut Walk<'_>, pane: &str, id: &str) -> Result<()> {
     w.reveal(pane, id)?;
     w.click(&format!("{pane}>{id}"))
+}
+
+/// Types `words` in the number `id` of a pane.
+fn type_number(w: &mut Walk<'_>, pane: &str, id: &str, words: &str) -> Result<()> {
+    action(w, pane, &format!("{id}-press"))?;
+    w.input(Step::Type(words.into()))?;
+    w.key(Key::Enter)?;
+    w.input(Step::Wait(3))
 }
 
 fn take(w: &mut Walk<'_>, tool: WorldTool) -> Result<()> {
@@ -288,6 +296,70 @@ fn paint_a_ground_layer() -> Result<()> {
             clear_pointer(w)
         });
         let painted = recipe(&w.app)?;
+        w.step("stamp-and-blend", |w| {
+            w.click("tools-world>##stamp")?;
+            dab(w, BRUSH, false)?;
+            ensure!(w.app.terrain.stamp_from.is_some(), "the first click did not pick the place to copy");
+            ensure!(recipe(&w.app)? == painted, "picking the place to copy changed the ground");
+            dab(w, [6., 6.], false)?;
+            let stamped = recipe(&w.app)?;
+            ensure!(stamped.contains("copy_paint"), "Stamp did not lay the copied paint");
+            aim_ground(w, [6., 6.])?;
+            w.key(Key::Key4)?;
+            ensure!(w.app.terrain.coat == crate::app::terrain::CoatTool::Blend, "4 did not take Blend");
+            drag(w, [4., 6.], [4., 8.])?;
+            ensure!(recipe(&w.app)?.contains("blend_paint"), "Blend did not save its stroke");
+            w.shortcut(Key::Z, false)?;
+            ensure!(recipe(&w.app)? == stamped, "Blend was not one Undo step");
+            w.shortcut(Key::Z, false)?;
+            ensure!(recipe(&w.app)? == painted, "Stamp was not one Undo step");
+            clear_pointer(w)
+        });
+        w.step("layer-size-turn-and-sound", |w| {
+            let layer = |w: &Walk<'_>| w.app.coat().map(|c| c.materials[1].clone()).context("no layers");
+            type_number(w, PAINT, "##paint-repeat", "4")?;
+            ensure!(layer(w)?.times == Some(4), "the texture size did not take");
+            type_number(w, PAINT, "##paint-turn", "90")?;
+            ensure!(layer(w)?.turns == 1, "the turn did not take");
+            action(w, PAINT, "###paint-sound")?;
+            w.click("###menu-paint-sound-3")?;
+            ensure!(layer(w)?.sounds == Some(ground_edit::Kind::Snow), "Sounds like did not take");
+            let name = layer(w)?.name;
+            action(w, PAINT, "##paint-material-clear")?;
+            ensure!(layer(w)?.name == "dev", "Clear left the material");
+            for _ in 0..4 {
+                w.shortcut(Key::Z, false)?;
+            }
+            ensure!(layer(w)?.name == name && recipe(&w.app)? == painted, "each change was not one Undo step");
+            action(w, PAINT, "##paint-material-pick")?;
+            w.input(Step::Type("snow".into()))?;
+            w.key(Key::Enter)?;
+            ensure!(layer(w)?.name != name, "Browse did not pick a material");
+            w.shortcut(Key::Z, false)?;
+            ensure!(recipe(&w.app)? == painted, "Browse was not one Undo step");
+            clear_pointer(w)
+        });
+        w.step("grass-on-the-layer", |w| {
+            let plants = |w: &Walk<'_>| w.app.session.plants().map_or(0, |p| p.count());
+            let before = plants(w);
+            action(w, PAINT, "##paint-grass-pick")?;
+            w.until("disc palettes", |w| w.app.palettes.known().is_some())?;
+            w.input(Step::Type("grass".into()))?;
+            w.key(Key::Enter)?;
+            type_number(w, PAINT, "##paint-grass-thick", "60")?;
+            let grown = plants(w);
+            ensure!(grown > before, "no plants grew on the layer");
+            type_number(w, PAINT, "##paint-grass-thick", "30")?;
+            ensure!(plants(w) < grown, "thinner grass has as many plants");
+            w.shortcut(Key::Z, false)?;
+            ensure!(plants(w) == grown, "thinning was not one Undo step");
+            action(w, PAINT, "##paint-grass-clear")?;
+            ensure!(plants(w) == before, "Clear left plants on the layer");
+            w.shortcut(Key::Z, false)?;
+            w.shortcut(Key::Z, false)?;
+            ensure!(plants(w) == before && recipe(&w.app)? == painted, "growing was not one Undo step");
+            clear_pointer(w)
+        });
         w.step("paint-picture", |w| w.compare(&base, w.view()?, patch(w, BRUSH, 12., 1.)?, true));
         terrain_history(&mut w, &mouse, &painted);
         w.step("save-and-build", build_ground);
@@ -434,6 +506,35 @@ fn lay_and_raise_a_water_plane() -> Result<()> {
             w.shortcut(Key::Z, true)?;
             ensure!(pool(&w.app)? == &raised, "Redo did not raise the sheet again");
             Ok(())
+        });
+        w.step("mirror-and-take-a-look", |w| {
+            let aim = |w: &mut Walk<'_>, xy: [f32; 2]| {
+                let at = point(w.project(on(&w.app, xy)?)?);
+                w.input(Step::Move(at))
+            };
+            let bodies = |app: &App| app.level_water().map_or_else(Vec::new, |water| water.bodies.clone());
+            aim(w, BRUSH)?;
+            w.key(Key::Key5)?;
+            ensure!(w.app.water.pools.way == Way::Mirror, "5 did not take the mirror");
+            drag(w, [2., -3.], [2., 3.])?;
+            let copy = w.app.pool().cloned().context("the copy is not picked")?;
+            ensure!(bodies(&w.app).len() == 2 && copy.id != raised.id, "the mirror made no copy");
+            let (was, now) = (crate::app::pools::middle(&raised.shape), crate::app::pools::middle(&copy.shape));
+            ensure!((was[0] + now[0] - 4.).abs() < 0.3, "the copy at {now:?} is not across the line from {was:?}");
+            action(w, WATER, "###water-look-shallows")?;
+            ensure!(w.app.pool().is_some_and(|b| b.look == "shallows"), "the Shallows picture did not give its look");
+            w.click("tools-world>##water-eyedropper")?;
+            ensure!(w.app.water.pools.way == Way::Look, "the eyedropper is not in hand");
+            dab(w, [-1., -1.], false)?;
+            ensure!(w.app.pool().is_some_and(|b| b.id == copy.id && b.look == raised.look), "the eyedropper did not take the first sheet's look");
+            for _ in 0..3 {
+                w.shortcut(Key::Z, false)?;
+            }
+            ensure!(bodies(&w.app) == [raised.clone()], "three Undos did not take back the look, the picture and the copy");
+            aim(w, BRUSH)?;
+            w.key(Key::Key1)?;
+            ensure!(w.app.water.pools.way == Way::Sheet, "1 did not take Sheet");
+            clear_pointer(w)
         });
         w.step("save-and-build", |w| {
             let at = sources(&w.app).join("water.json");
@@ -757,6 +858,35 @@ fn set_fog_and_low_mist() -> Result<()> {
             ensure!(w.app.level_mist() == Some(&raised), "Redo did not restore the raised mist");
             Ok(())
         });
+        w.step("the-air-takes-half-the-light", |w| {
+            let id = fog.fog.first().context("no fog in the sky")?.id.clone();
+            type_number(w, FOG, &format!("##sky-{id}-takes"), "0.5")?;
+            let near = |app: &App| app.level_air().ramps.near.map(|r| r.colour).context("the air is clear");
+            let lit = near(&w.app)?;
+            ensure!(sky(&w.app)?.fog[0].takes == key_curves::Keyed::Fixed(0.5), "typing did not set how much light the air takes");
+            w.reveal(FOG, "##fog-air-light-off")?;
+            w.input(Step::Move(format!("{FOG}>##fog-air-light-off")))?;
+            let held = w.input(Step::Down).and_then(|_| w.input(Step::Wait(2)));
+            let dark = w.app.fog.dark_air;
+            let release = w.input(Step::Up).and_then(|_| w.input(Step::Wait(2)));
+            held.and(release)?;
+            ensure!(dark && !w.app.fog.dark_air, "the light is off only while the lamp is held");
+            w.shortcut(Key::Z, false)?;
+            ensure!(sky(&w.app)? == &fog && near(&w.app)? != lit, "one Undo did not give the air its light again");
+            clear_pointer(w)
+        });
+        w.step("key-what-changed", |w| {
+            type_number(w, FOG, "##fog-in-sight", "9")?;
+            aim_ground(w, BRUSH)?;
+            w.key(Key::K)?;
+            let mist = w.app.level_mist().context("no mist")?;
+            ensure!(mist.sight.is_keyed(), "K put no key on how far one sees");
+            ensure!(mist.height.is_keyed() == raised.height.is_keyed() && mist.colour == raised.colour, "K keyed what was not changed");
+            w.shortcut(Key::Z, false)?;
+            w.shortcut(Key::Z, false)?;
+            ensure!(w.app.level_mist() == Some(&raised), "two Undos did not take back the key and the change");
+            clear_pointer(w)
+        });
         w.step("save-and-build", |w| {
             wait_sky(w, &fog)?;
             let at = sources(&w.app);
@@ -778,6 +908,93 @@ fn set_fog_and_low_mist() -> Result<()> {
         w.step("game", |w| hand_over(w, "The far bank fades into the air and low mist lies in the valley. Compare the close ground and distant bank from player height."));
         Ok(())
     })
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC) and level-view"]
+fn shape_mist_in_one_place() -> Result<()> {
+    let bar = |w: &mut Walk<'_>, id: &str| {
+        if w.h.scene.find(&format!("tools-world>{id}")).is_err() {
+            w.click("tools-world>##world-more")?;
+            return w.click(id);
+        }
+        w.click(&format!("tools-world>{id}"))
+    };
+    let place = |app: &App| app.placed_mist().cloned().context("no mist is picked");
+    walk("landscape-fog-area", |run| {
+        let mut w = run.open()?;
+        new_ground(&mut w);
+        w.step("light-it-as-evolve", |w| {
+            ground_view(w, WorldTool::Fog)?;
+            bar(w, "###world-lighting")?;
+            w.click("###menu-world-lighting-1")?;
+            w.settled()?;
+            ensure!(w.app.mist_off().is_none(), "mist in one place is off: {:?}", w.app.mist_off());
+            Ok(())
+        });
+        w.step("drag-a-box", |w| {
+            w.click("tools-world>##fog-box")?;
+            drag(w, BRUSH, [-3., -3.])?;
+            ensure!(w.app.placed_mists().len() == 1, "the drag laid no mist");
+            place(&w.app).map(drop)
+        });
+        w.step("option-and-the-ceiling-is-the-floor", |w| {
+            let hour = w.app.mist_hour();
+            let laid = place(&w.app)?;
+            w.h.hold(Key::ModAlt, true);
+            let moved = lower_floor(w);
+            w.h.hold(Key::ModAlt, false);
+            moved?;
+            let ([low, high], [was_low, was_high]) = (place(&w.app)?.heights(hour), laid.heights(hour));
+            ensure!(low < was_low - 0.04, "Option and the ceiling's arrow left the floor at {low}");
+            ensure!((high - was_high).abs() < 1e-3, "the ceiling went too, from {was_high} to {high}");
+            w.shortcut(Key::Z, false)?;
+            ensure!(place(&w.app)? == laid, "one Undo did not put the floor back");
+            Ok(())
+        });
+        w.step("see-in-it-is-a-ring", |w| {
+            let at = point(w.project(on(&w.app, BRUSH)?)?);
+            w.input(Step::Move(at))?;
+            w.reveal(FOG, "###fog-place-sight")?;
+            w.input(Step::Move(format!("{FOG}>###fog-place-sight")))?;
+            w.input(Step::Wait(3))?;
+            let ring = w.h.overlay.iter().any(|mark| mark.text.starts_with("One sees"));
+            ensure!(ring && w.app.fog.within.is_some(), "pointing at See in it drew no ring");
+            let round = w.app.fog.placing.last.context("the pointer was not on the ground")?;
+            ensure!((round[0] - BRUSH[0]).abs() < 0.3 && (round[1] - BRUSH[1]).abs() < 0.3, "the ring is round {round:?}");
+            w.reveal(FOG, "###fog-game")?;
+            w.input(Step::Move(format!("{FOG}>###fog-game")))?;
+            w.input(Step::Wait(3))?;
+            ensure!(w.app.fog.within.is_none(), "the ring stayed");
+            clear_pointer(w)
+        });
+        w.step("drift-with-the-wind", |w| {
+            let laid = place(&w.app)?;
+            action(w, FOG, "###fog-drift-way")?;
+            w.click("###menu-fog-drift-way-0")?;
+            type_number(w, FOG, "##fog-drift-share", "0.5")?;
+            let [towards, speed] = w.app.level_wind().context("the level has no wind")?;
+            let drift = place(&w.app)?.body.drift;
+            ensure!(drift.wind == Some(0.5), "it does not go with half the wind: {drift:?}");
+            ensure!((drift.towards - towards).abs() < 0.01 && (drift.speed - speed * 0.5).abs() < 0.01, "it goes {drift:?} in a wind {towards}, {speed}");
+            w.shortcut(Key::Z, false)?;
+            w.shortcut(Key::Z, false)?;
+            ensure!(place(&w.app)? == laid, "two Undos did not give it its own way again");
+            clear_pointer(w)
+        });
+        Ok(())
+    })
+}
+
+/// Drags the ceiling's arrow of the picked mist down a little.
+fn lower_floor(w: &mut Walk<'_>) -> Result<()> {
+    let block = format!("{}mist ceiling", crate::ui::kit::overlay::BLOCK);
+    let [l, t, r, b] = w.h.overlay.iter().find(|mark| mark.text == block).context("the ceiling's arrow is not drawn")?.rect;
+    let [x, y] = [(l + r) * 0.5, (t + b) * 0.5];
+    w.input(Step::Move(point([x, y])))?;
+    let moved = w.input(Step::Down).and_then(|_| w.input(Step::Move(point([x, y + 24.]))));
+    let release = w.input(Step::Up);
+    moved.and(release)
 }
 
 fn palette(

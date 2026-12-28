@@ -347,6 +347,7 @@ fn the_air_goes_in_the_skies_that_have_a_fog() {
         near: Some(near),
         beyond: None,
         shafts: false,
+        takes: 1.0,
     };
     build(
         &mut set,

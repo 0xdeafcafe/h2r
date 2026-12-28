@@ -42,6 +42,8 @@ fn draw_hint(way: Way) -> &'static str {
         Way::Sheet => "Drag on the ground for a new sheet.",
         Way::Fill => "Click a hollow to fill it.",
         Way::Stream => "Click the source, then each bend.",
+        Way::Look => "Click water to take its look.",
+        Way::Mirror => "Pick water, then drag a line: a copy goes on its other side.",
     }
 }
 
@@ -309,7 +311,7 @@ impl Water {
 }
 
 fn selected_way_hint(app: &App, way: Way) -> String {
-    if way != Way::Sheet
+    if way.runs()
         && let Some(why) = app.pools_need_ground()
     {
         return format!("{}.  Choose Sheet to draw water here.", why.trim_end_matches('.'));
@@ -317,7 +319,7 @@ fn selected_way_hint(app: &App, way: Way) -> String {
     draw_hint(way).to_owned()
 }
 
-/// The three ways to make water.
+/// The three ways to make water, then the eyedropper and the mirror.
 fn ways(cx: &mut Cx<'_, '_>) {
     let now = cx.app.water.pools.way;
     let need = cx.app.pools_need_ground();
@@ -329,10 +331,23 @@ fn ways(cx: &mut Cx<'_, '_>) {
     let picked = bar::centred(cx.ui, size::field(), || {
         tabs::named_choices(cx.ui, "water-way", &ids, &options, &[None, need, need], on, None)
     });
-    if let Some(n) = picked && n != on {
-        cx.app.water.pools.let_go();
-        cx.app.water.pools.way = Way::ALL[n];
-        cx.app.pool_pick(None);
+    let mut to = picked.filter(|n| *n != on).map(|n| Way::ALL[n]);
+    bar::gap(cx.ui);
+    let no_water = (cx.app.pool_count() == 0 && everywhere(cx.app).is_none()).then_some("There is no water to take a look from");
+    let does = "Gives the picked water, or the next, the look of the water you click";
+    let look = Tool::new("water-eyedropper", Icon::Eyedrop, "Take a look", does).key(Bound::Panel("Paint: the bar's fourth tool, and Water's"));
+    if look.switch(now == Way::Look).off(no_water.filter(|_| now != Way::Look)).show(cx.ui) {
+        to = Some(if now == Way::Look { Way::Sheet } else { Way::Look });
+    }
+    let none = (cx.app.pool().is_none() && now != Way::Mirror).then_some("Pick a sheet, a lake or a stream first");
+    let does = "Copies the picked water to the other side of a line you drag";
+    let mirror = Tool::new("water-mirror", Icon::Mirror, "Mirror", does).key(Bound::Panel("Paint: the bar's fifth tool, and Water's"));
+    if mirror.switch(now == Way::Mirror).off(none).show(cx.ui) {
+        to = Some(if now == Way::Mirror { Way::Sheet } else { Way::Mirror });
+    }
+    if let Some(way) = to {
+        let done = cx.app.pool_way(way);
+        told(cx.app, done);
     }
 }
 

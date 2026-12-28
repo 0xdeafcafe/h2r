@@ -497,7 +497,7 @@ impl App {
                 self.sound_whole(*tag)?;
             }
         }
-        let said = Placing { class: target.class.clone(), distance: target.distance, pitch_cents: target.pitch_cents };
+        let said = Placing::from(target);
         // A new sound of one of the level's is as the others of it are.
         let like = match &held.level {
             Some(level) => level.tracks.iter().flat_map(|t| t.pieces).find(|&s| s != TagId::NULL),
@@ -579,7 +579,7 @@ impl App {
     fn placing_of(&mut self, tag: TagId) -> Result<Placing, String> {
         let info = self.sound_info(tag).map_err(|e| e.to_string())?;
         let reach = super::play::own_reach(&info).filter(|[near, far]| near < far);
-        Ok(Placing { class: ::workspace::import::class_name(info.class).map(str::to_owned), distance: reach, pitch_cents: None })
+        Ok(Placing { class: ::workspace::import::class_name(info.class).map(str::to_owned), distance: reach, ..Placing::default() })
     }
 
     /// Takes what sound `id` goes into out of its looping sound: a detail, the

@@ -247,11 +247,13 @@ pub struct Heard {
     pub distance: Option<[f64; 2]>,
     /// How much lower and higher it may play each time, cents.
     pub pitch_cents: Option<[i16; 2]>,
+    pub volume_db: Option<[f64; 2]>,
+    pub format: Option<sound_edit::GameFormat>,
 }
 
 impl Heard {
     pub fn of(doc: &sound_edit::SoundDoc) -> Self {
-        Self { distance: doc.distance, pitch_cents: doc.pitch_cents }
+        Self { distance: doc.distance, pitch_cents: doc.pitch_cents, volume_db: doc.volume_db, format: doc.format }
     }
 
     /// Written into the sound's playback row: its distances (`+0`, `+4`),
@@ -266,6 +268,10 @@ impl Heard {
             let own = flags & !(snd::CLASS_MIN_DISTANCE | snd::CLASS_MAX_DISTANCE);
             sound.header[at].copy_from_slice(&own.to_le_bytes());
         }
+        if let Some([low, high]) = self.volume_db {
+            sound.playback[0x10..0x14].copy_from_slice(&(low as f32).to_le_bytes());
+            sound.playback[0x14..0x18].copy_from_slice(&((high - low) as f32).to_le_bytes());
+        }
         if let Some([low, high]) = self.pitch_cents {
             sound.playback[0x18..0x1a].copy_from_slice(&low.to_le_bytes());
             sound.playback[0x1a..0x1c].copy_from_slice(&high.to_le_bytes());
@@ -279,7 +285,7 @@ impl Heard {
 pub fn install(cx: &mut Cx<'_>, path: &str, takes: &[Part], class: u8, heard: Heard) -> Result<(), String> {
     let key = Cx::key(SND, path);
     cx.check_free(&key)?;
-    let mut sound = made(class, takes)?;
+    let mut sound = made(class, takes, heard.format)?;
     if let [range] = sound.ranges.as_mut_slice()
         && let [only] = range.permutations.as_mut_slice()
     {
@@ -335,20 +341,37 @@ impl Part {
 
 /// `parts` as the one format every permutation of a sound is written in: the
 /// rate the fastest part needs ([`target_rate`]), stereo when any part is.
-fn encode_all(parts: &[Part]) -> Result<Vec<Encoded>, String> {
-    let rate = parts.iter().map(|p| p.clip.rate).max().unwrap_or(0);
-    let channels = parts.iter().map(|p| p.clip.channels).max().unwrap_or(1);
+fn encode_all(parts: &[Part], format: Option<sound_edit::GameFormat>) -> Result<Vec<Encoded>, String> {
+    let (rate, channels) = if let Some(format) = format {
+        format.check()?;
+        (format.rate, format.channels)
+    } else {
+        let rate = parts.iter().map(|p| p.clip.rate).max().unwrap_or(0);
+        let channels = parts.iter().map(|p| p.clip.channels).max().unwrap_or(1);
+        (rate, channels)
+    };
     let format = target_rate(rate);
     parts
         .iter()
-        .map(|p| encode_at(&p.clip, format, channels).map_err(|e| format!("{}: {e}", p.name)))
+        .map(|p| {
+            let clip = &p.clip;
+            let mono;
+            let clip = if channels == 1 && clip.channels == 2 {
+                let pcm = clip.pcm.as_chunks::<2>().0.iter().map(|&[l, r]| ((i32::from(l) + i32::from(r)) / 2) as i16).collect();
+                mono = Clip { channels: 1, rate: clip.rate, pcm };
+                &mono
+            } else {
+                clip
+            };
+            encode_at(clip, format, channels).map_err(|e| format!("{}: {e}", p.name))
+        })
         .collect()
 }
 
 /// The sound `parts` make, with no more said of it than a new one has: its
 /// ranges have no name, and their parameters are zero.
-fn made(class: u8, parts: &[Part]) -> Result<ConvertedSound, String> {
-    let encoded = encode_all(parts)?;
+fn made(class: u8, parts: &[Part], format: Option<sound_edit::GameFormat>) -> Result<ConvertedSound, String> {
+    let encoded = encode_all(parts, format)?;
     let (first, first_name) = encoded
         .first()
         .zip(parts.first())
@@ -411,12 +434,23 @@ pub fn replacement(
     parts: &[Part],
     class: Option<u8>,
 ) -> Result<ConvertedSound, String> {
+    replacement_at(old, gestalt, strings, parts, class, None)
+}
+
+fn replacement_at(
+    old: &[u8],
+    gestalt: &SoundGestalt,
+    strings: &[Option<String>],
+    parts: &[Part],
+    class: Option<u8>,
+    format: Option<sound_edit::GameFormat>,
+) -> Result<ConvertedSound, String> {
     use tag_writers::sounds::gestalt::blocks;
     if old.len() < snd::LEN {
         return Err(format!("the sound it replaces is {} bytes, not a snd!", old.len()));
     }
     let half = |b: &[u8], at: usize| usize::from(u16::from_le_bytes([b[at], b[at + 1]]));
-    let mut sound = made(class.unwrap_or(old[snd::CLASS]), parts)?;
+    let mut sound = made(class.unwrap_or(old[snd::CLASS]), parts, format)?;
     sound.header[snd::FLAGS..snd::FLAGS + 2].copy_from_slice(&old[snd::FLAGS..snd::FLAGS + 2]);
     let had = usize::from(old[snd::PITCH_RANGE_COUNT]);
     if sound.ranges.len() > had.max(1) {
@@ -466,7 +500,7 @@ pub fn replace(cx: &mut Cx<'_>, path: &str, parts: &[Part], class: Option<u8>, h
     cx.touch(id)?;
     let old = cx.read_block(id)?.bytes;
     let gestalt = SoundGestalt::from_set(cx.set).map_err(|e| format!("the map's sound gestalt: {e}"))?;
-    let mut sound = replacement(&old, &gestalt, &cx.set.strings, parts, class)?;
+    let mut sound = replacement_at(&old, &gestalt, &cx.set.strings, parts, class, heard.format)?;
     heard.put(&mut sound);
     let ugh = SoundGestalt::slot(cx.set).and_then(|slot| {
         let slot = &cx.set.slots[slot];

@@ -17,7 +17,7 @@ use crate::app::tag_structure::{self as structure, Op};
 use crate::app::ToolKind;
 use crate::app::{Action, BlockOp, NavAction, TagAction};
 use crate::ui::interact as pick;
-use crate::ui::kit::button::Button;
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Change, TextField};
 use crate::ui::kit::icon::Icon;
@@ -165,6 +165,13 @@ impl Cx<'_, '_> {
             let i = i as u32;
             let at = list.address + i * child.size;
             let name = row::element_title(doc, tag, at, child).unwrap_or_default();
+            if let Some(summary) = super::data::resource_fact(doc, tag, &r.field.name, at, child.size) {
+                return if name.is_empty() {
+                    Entry { name: summary, facts: String::new() }
+                } else {
+                    Entry { name, facts: summary }
+                };
+            }
             if let Some((role, boarding)) = seat_role(i) {
                 let facts = if boarding {
                     let target = seat.and_then(|(_, _, field)| field)
@@ -190,7 +197,10 @@ impl Cx<'_, '_> {
             Entry { facts: facts(&name, cells), name }
         };
         let change = self.change(r);
-        let mut note = crate::ui::kit::words::thousands(n as usize);
+        let mut note = r.script_list.as_ref().map_or_else(
+            || crate::ui::kit::words::thousands(n as usize),
+            |script| script.count.clone(),
+        );
         if change != Change::None {
             let disc = !r.edited || self.st.settings.compare == super::Compare::Disc;
             let was = row::baseline(doc, tag, at, r.field, disc).filter(|w| *w != format!("{n} elements"));
@@ -243,6 +253,21 @@ impl Cx<'_, '_> {
         let form = self.form;
         let keyed = self.st.block_keys || (form && !head);
         let nested = self.depth > 0 || r.path.contains('[');
+        let editor = if self.st.browsing {
+            None
+        } else if r.script_list.is_some() {
+            Some((Icon::Script, "Open Scripts", Action::OpenPage("scripts".into())))
+        } else {
+            doc.tag(tag).and_then(|tag| {
+                let (icon, title) = match (&tag.group.0, r.field.name.as_str()) {
+                    (b"jmad", "data_resources") => (Icon::Film, "Open Animation"),
+                    (b"bitm", "images") => (Icon::Picture, "Open Picture"),
+                    _ => return None,
+                };
+                let asset = format!("tag:{}:{}", super::group_text(tag.group), tag.name);
+                Some((icon, title, Action::OpenAsset { asset, map: None }))
+            })
+        };
         let carry = |i: usize| {
             let mut chunk = pick::picked_elements(tag, &r.path);
             if !chunk.contains(&(i as u32)) {
@@ -252,6 +277,12 @@ impl Cx<'_, '_> {
         };
         let hit = {
             let cell = RefCell::new(&mut *self);
+            let open_editor = || {
+                if let Some((_, _, action)) = &editor {
+                    cell.borrow_mut().actions.push(action.clone());
+                }
+            };
+            let editor_id = format!("{id}-editor");
             let on_head = |on: &Touch| cell.borrow_mut().list_head(&bar, &id, on, head && menu_key);
             let more = |i: usize, from: usize| cell.borrow_mut().list_menu(&bar, i as u32, from as u32);
             let row_command = || {
@@ -279,6 +310,10 @@ impl Cx<'_, '_> {
                 open_picker: head && matches!(key, Some("edit" | "list_open")),
                 search,
                 row_command: form.then_some(&row_command),
+                editor: editor.as_ref().map(|(icon, title, _)| (
+                    Tool::new(&editor_id, *icon, title, "Opens the editor for this data"),
+                    &open_editor as &dyn Fn(),
+                )),
                 open_menu: head && menu_key,
                 nested,
                 table,
@@ -295,7 +330,7 @@ impl Cx<'_, '_> {
                 head: Some(&on_head),
                 carry: form.then_some(&carry),
                 menu: Some(&more),
-                ..BlockList::new(&id, &r.label, n as usize, &entry)
+                ..BlockList::new(&id, r.script_list.as_ref().map_or(r.label.as_str(), |script| script.title), n as usize, &entry)
             };
             parts.title(ui, &mut picked, &mut open, title, || cell.borrow_mut().list_body(&bar, top, key, table))
         };

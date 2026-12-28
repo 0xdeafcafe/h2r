@@ -10,7 +10,7 @@ next: level = place things on it; geometry = walls and floors; sky = the light i
 - *The brush*: *Size*, *Strength* and *Soft edge* over the picture. `[` and `]` change the size, with `Shift` the strength
 - *The handles*: The dots and arrows on what you just made. Drag them to change it: it is still one step
 - *Whole ground*: New ground, rain over all of it, and the height of the water
-- *Paint*: The ground's layers, and *Things*: rocks, trees, bushes, grass, animals, people and what they left
+- *Paint*: The ground's layers, and *Things*: rocks, trees, bushes, grass, animals, people and what they left. *Blend* softens an edge, *Stamp* copies paint from one place to another. A layer has its own *Texture size*, *Turn* and *Sounds like*
 
 ## Things people do first
 1. *Make a hill*: Press `T` and drag with *Raise*. Hold `Ctrl` to dig and `Shift` to smooth.

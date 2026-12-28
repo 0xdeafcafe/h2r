@@ -3,6 +3,11 @@
 //! sound-editor.md, "The agent API"), so a call is the same step of undo and
 //! the same sound as a person's.
 
+mod editing;
+mod game;
+mod recording;
+mod rich;
+
 use std::path::Path;
 
 use agent_proto::RpcError;
@@ -11,14 +16,16 @@ use serde_json::{Map, Value, json};
 use sound_edit::{Looping, Target};
 use sound_edit::envelope::{Point, Shape};
 use sound_edit::fx::Effect;
-use sound_edit::fx::presets::Voice;
+use sound_edit::fx::presets::{self, Voice};
 use sound_edit::project::{Change, Edge, Loop, On, Ripple, Selection};
 use sound_edit::spectrogram::Scale;
 use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::mixes::{ClipSet, Edit, EffectOp, LineOp, Lines, OFF, TrackSet, Whose, heard_at};
+use crate::app::mixes::{ClipSet, Edit, EffectOp, LineOp, Lines, TrackSet, Whose, heard_at};
+
+use recording::{RECORD, record};
 
 /// The most columns `mix.measure` answers.
 const MAX_BINS: usize = 4096;
@@ -129,9 +136,9 @@ const TRACK: MethodDef = def(
 
 const EFFECT: MethodDef = def(
     m::MIX_EFFECT,
-    "Change the effects on a clip, a track or the finished sound (on: {clip}, {track} or {finished: true}), which it goes through in order. add puts effect at the place at (default last), set changes the one at index or turns it on or off, move takes from to to, remove takes index away, and voice adds the ready made radio or helmet. An effect is an object by kind: gain {db}, normalise_peak {dbfs}, normalise_loudness {lufs, ceiling_dbfs?}, eq {bands: [{shape?: peak, low_shelf or high_shelf, hz, gain_db, q?}]}, high_pass and low_pass {hz, slope?: 12, 24, 36 or 48}, compressor {threshold_db, ratio, attack_ms, release_ms, knee_db?, makeup_db?}, limiter {ceiling_dbfs?, release_ms}, echo {delay_ms, feedback, mix}, reverb {decay_s, pre_delay_ms?, damping, mix}, drive {db, mix}, pitch {semitones}, speed {factor}, reverse, noise_removal {sample: {source, from, len}, reduce_db, sensitivity_db, smooth_bins}. One undo step",
-    r#"{"mix?":"integer","revision?":"integer","on":"{clip|track|finished}","op":"add|set|move|remove|voice","effect?":"object","index?":"integer","enabled?":"boolean","at?":"integer","from?":"integer","to?":"integer","name?":"radio|helmet"}"#,
-    r#"{"mix":"integer","revision":"integer","changed":"boolean","effects":"[{on,effect}]"}"#,
+    "Change the effects on a clip, a track or the finished sound (on: {clip}, {track} or {finished: true}), which it goes through in order. add puts effect at the place at (default last), set changes the one at index or turns it on or off, move takes from to to, remove takes index away, and voice adds the ready made radio or helmet. catalog lists starting settings for the additional effects. presets lists saved stacks in this project, preset_save saves the selected stack by name, preset_load appends it, and preset_remove removes the saved entry. An effect is an object by kind: gain {db}, normalise_peak {dbfs}, normalise_loudness {lufs, ceiling_dbfs?}, eq {bands: [{shape?: peak, low_shelf or high_shelf, hz, gain_db, q?}]}, high_pass and low_pass {hz, slope?: 12, 24, 36 or 48}, compressor {threshold_db, ratio, attack_ms, release_ms, knee_db?, makeup_db?}, limiter {ceiling_dbfs?, release_ms}, echo {delay_ms, feedback, mix}, reverb {decay_s, pre_delay_ms?, damping, mix}, drive {db, mix}, pitch {semitones}, speed {factor}, reverse, noise_removal {sample: {source, from, len}, reduce_db, sensitivity_db, smooth_bins}. automation takes points [{at,effect}] with settings of one block effect. One undo step for a document change",
+    r#"{"mix?":"integer","revision?":"integer","on?":"{clip|track|finished}","op":"add|set|move|remove|voice|catalog|presets|preset_save|preset_load|preset_remove","effect?":"object","index?":"integer","enabled?":"boolean","at?":"integer","from?":"integer","to?":"integer","name?":"string"}"#,
+    r#"{"mix":"integer","revision":"integer","changed?":"boolean","effects?":"[{on?,name?,effect}]","presets?":"[{name,effects}]"}"#,
     r#"{"on":{"finished":true},"op":"add","effect":{"kind":"high_pass","hz":120}}"#,
 );
 
@@ -154,17 +161,9 @@ const MARK: MethodDef = def(
 const TARGET: MethodDef = def(
     m::MIX_TARGET,
     "Set the sound of the game a sound goes into: tag (a snd! path, one of the level's or a new one), permutation (which of its takes, or the number after its last for one more), range (which pitch range, of a sound of the level that has several), class (what kind of sound it is, by name or number), distance ([near, far] in world units: as loud as it gets up to the first, silent past the second) and pitch_cents ([lower, higher], how far each playing may differ). A field left out stays, and one that is null is as the game's sound has it. Another tag starts with all of them so. looping says tag is a looping sound, an lsnd: path, and what of it: {track, alternate}, {track, alternate: true, way_out: true} for the one sound played as the alternate goes back to what the track usually plays, or {detail} for a sound heard now and then; one the level does not have is a new one of the package. places lists what it has and has room for. every ([shortest, longest] in seconds) and when (always, usual or alternate) are how often a detail is heard and while which. remove takes the part of a looping sound it goes into out of it, in the package, and the target away: a detail, the way out of an alternate, an alternate with its way out, or a track that was added, after which the tracks behind it are one less. remove_take does so with the take, one that was added to the sound: the takes behind it are one less, in their files and in every document that goes into them. own is how many takes the sound had before any was added, and removable whether remove has something to take out. clear takes the target away. reach is the distances in effect, null with no level open to say, and takes how many the sound has in that pitch range with those the package adds, 0 for one that is not saved yet. One undo step, which for what is taken out puts the package's files and the other open sounds back too",
-    r#"{"mix?":"integer","revision?":"integer","tag?":"string","permutation?":"integer","range?":"integer","looping?":"{track,alternate?,way_out?}|{detail}|null","every?":"[number,number]|null","when?":"always|usual|alternate|null","class?":"string|null","distance?":"[number,number]|null","pitch_cents?":"[integer,integer]|null","clear?":"boolean","remove?":"boolean","remove_take?":"boolean"}"#,
+    r#"{"mix?":"integer","revision?":"integer","tag?":"string","permutation?":"integer","range?":"integer","looping?":"{track,alternate?,way_out?}|{detail}|null","every?":"[number,number]|null","when?":"always|usual|alternate|null","class?":"string|null","distance?":"[number,number]|null","pitch_cents?":"[integer,integer]|null","volume_db?":"[number,number]|null","format?":"{rate,channels}|null","clear?":"boolean","remove?":"boolean","remove_take?":"boolean"}"#,
     r#"{"mix":"integer","revision":"integer","changed":"boolean","target":"object|null","in_level":"boolean","takes":"integer","own":"integer","removable":"boolean","places":"[{looping,name}]","every":"[number,number]|null","when":"string|null","reach":"[number,number]|null"}"#,
     r#"{"tag":"sounds\\clip","class":"ui","distance":[2,30]}"#,
-);
-
-const RECORD: MethodDef = def(
-    m::MIX_RECORD,
-    "Record a take into a sound from the computer's microphone. REFUSED while the microphone is off: only a person can turn it on, by pressing Record on the Sound screen in Studio's window, and no call can. It goes off again when they press it, turn to another tab or close the sound. op state says whether it is on, start begins a take at at (default: the playhead) on track (default: the picked one, or a track of its own where there is a sound already), and stop ends it: clip is the new clip, and other takes under it are left out until mix.clip's take turns to one. on is whether the microphone is on for this sound, level_db how loud it is now and peak_db the loudest it has been, null for silence",
-    r#"{"mix?":"integer","op?":"state|start|stop","at?":"integer","track?":"integer"}"#,
-    r#"{"mix":"integer","on":"boolean","recording":"boolean","seconds":"number","level_db":"number|null","peak_db":"number|null","clip":"integer|null"}"#,
-    r#"{"op":"state"}"#,
 );
 
 const MEASURE: MethodDef = def(
@@ -180,7 +179,7 @@ pub struct Mix;
 
 impl Provider for Mix {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![OPEN, READ, SAVE, SOURCE, UNDO, PLAY, STOP, PICK, LOOK, CLIP, RANGE, CHANGE, TRACK, EFFECT, LINE, MARK, TARGET, RECORD, MEASURE]
+        vec![OPEN, READ, SAVE, SOURCE, UNDO, PLAY, STOP, PICK, LOOK, CLIP, RANGE, CHANGE, TRACK, EFFECT, LINE, MARK, TARGET, RECORD, MEASURE, editing::LABELS, editing::EDITING, game::GAME, rich::GENERATE, rich::COMPARE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -205,6 +204,11 @@ impl Provider for Mix {
             m::MIX_TARGET => target(app, p),
             m::MIX_RECORD => record(app, p),
             m::MIX_MEASURE => measure(app, p),
+            m::MIX_LABELS => editing::labels(app, p),
+            m::MIX_EDITING => editing::editing(app, p),
+            m::MIX_GAME => game::game(app, p),
+            m::MIX_GENERATE => rich::generate(app, p),
+            m::MIX_COMPARE => rich::compare(app, p),
             _ => return None,
         })
     }
@@ -666,10 +670,21 @@ fn line(app: &mut App, p: &P) -> Reply {
 }
 
 fn effect(app: &mut App, p: &P) -> Reply {
+    let op = p.str("op")?;
+    if op == "catalog" {
+        return Ok(json!({"effects": presets::additional().into_iter()
+            .map(|(name, effect)| json!({"name": name, "effect": effect})).collect::<Vec<_>>()}));
+    }
     let id = mine(app, p)?;
-    let on = whose(p)?;
+    if op == "presets" {
+        let project = app.mixes.get(id).map_err(refused)?.project();
+        return Ok(json!({"mix": id, "revision": revision(app, id),
+            "presets": project.presets.iter().map(|(name, effects)|
+                json!({"name": name, "effects": effects})).collect::<Vec<_>>() }));
+    }
+    let on = if op == "preset_remove" { Whose::Mix } else { whose(p)? };
     let made = || p.get("effect").map(|v| of::<Effect>("effect", v)).transpose();
-    let op = match p.str("op")? {
+    let op = match op {
         "add" => EffectOp::Add { effect: made()?.ok_or_else(|| invalid("effect is required"))?, at: p.opt_usize("at")? },
         "set" => EffectOp::Set { index: p.usize("index")?, effect: made()?, on: p.has("enabled").then(|| p.bool("enabled")).transpose()? },
         "move" => EffectOp::Move { from: p.usize("from")?, to: p.usize("to")? },
@@ -679,7 +694,10 @@ fn effect(app: &mut App, p: &P) -> Reply {
             let voice = Voice::ALL.into_iter().find(|v| v.name() == name).ok_or_else(|| invalid(format!("name: {name:?} is not radio or helmet")))?;
             EffectOp::Lay(voice.chain())
         }
-        other => return Err(invalid(format!("op: {other:?} is not add, set, move, remove or voice"))),
+        "preset_save" => EffectOp::SavePreset(p.str("name")?.to_owned()),
+        "preset_load" => EffectOp::LoadPreset(p.str("name")?.to_owned()),
+        "preset_remove" => EffectOp::RemovePreset(p.str("name")?.to_owned()),
+        other => return Err(invalid(format!("Unknown effect action {other:?}"))),
     };
     edit(app, id, Edit::Effect { on, op }, |app, _| {
         let chain = app.mixes.get(id).ok().and_then(|m| {
@@ -714,7 +732,7 @@ fn mark(app: &mut App, p: &P) -> Reply {
 }
 
 fn target(app: &mut App, p: &P) -> Reply {
-    const KEYS: [&str; 9] = ["tag", "permutation", "range", "looping", "class", "distance", "pitch_cents", "every", "when"];
+    const KEYS: [&str; 11] = ["tag", "permutation", "range", "looping", "class", "distance", "pitch_cents", "volume_db", "format", "every", "when"];
     let id = mine(app, p)?;
     let (part, take) = (p.bool("remove")?, p.bool("remove_take")?);
     if part && take {
@@ -767,29 +785,6 @@ fn goes(app: &mut App, id: u64) -> Value {
         "target": target, "in_level": app.mix_own(id).is_some(), "takes": takes.count, "own": takes.own, "removable": takes.part, "places": places, "every": every, "when": when,
         "reach": app.mix_reach(id),
     })
-}
-
-fn record(app: &mut App, p: &P) -> Reply {
-    let id = named(app, p)?;
-    let mut clip = None;
-    match p.opt_str("op")?.unwrap_or("state") {
-        "state" => {}
-        "start" => app.mix_take_begin(id, p.opt_u64("at")?, p.opt_u64("track")?).map_err(refused)?,
-        "stop" => {
-            let taking = app.mix_recorder(id).ok_or_else(|| refused(OFF))?.is_taking();
-            if !taking {
-                return Err(refused("no take is being recorded"));
-            }
-            clip = app.mix_take_end().map_err(refused)?;
-        }
-        other => return Err(invalid(format!("op: {other:?} is not state, start or stop"))),
-    }
-    let r = app.mix_recorder(id);
-    let db = |level: Option<f32>| level.filter(|l| *l > 0.0).map(|l| 20.0 * f64::from(l).log10());
-    Ok(json!({
-        "mix": id, "on": r.is_some(), "recording": r.is_some_and(|r| r.is_taking()), "seconds": r.map_or(0.0, |r| r.seconds()),
-        "level_db": db(r.map(|r| r.level())), "peak_db": db(r.map(|r| r.loudest())), "clip": clip,
-    }))
 }
 
 fn measure(app: &mut App, p: &P) -> Reply {

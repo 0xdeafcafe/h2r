@@ -1,4 +1,5 @@
 //! A mix worked out a piece at a time, over made-up sounds (no game data).
+use super::super::BLOCK;
 use super::super::tests::{
     OVER, RATE, busy, echo, hiss, limiter, loudest, low_tone, play, setup, steepest,
 };
@@ -133,10 +134,13 @@ fn the_last_finished_version_is_heard_while_a_new_one_is_worked_out() {
 fn a_clip_that_is_split_or_trimmed_plays_on_where_it_was() {
     let chains = [
         vec![Effect::Reverse],
-        vec![Effect::HighPass {
-            hz: 300.0,
-            slope: 12,
-        }],
+        vec![
+            Effect::Pitch { semitones: 0.0 },
+            Effect::HighPass {
+                hz: 300.0,
+                slope: 12,
+            },
+        ],
         vec![Effect::Speed { factor: 0.5 }],
         vec![Effect::Speed { factor: 0.5 }, Effect::Reverse, echo()],
     ];
@@ -159,7 +163,7 @@ fn a_clip_that_is_split_or_trimmed_plays_on_where_it_was() {
     p.remove_track(tracks[1]).unwrap();
     let whole = play(&p, &pool, 6000);
     let clip = p.clip_mut(clips[0]).unwrap();
-    clip.effects = vec![Effect::Gain { db: 0.0 }].into();
+    clip.effects = vec![Effect::Pitch { semitones: 0.0 }].into();
     (clip.at, clip.from, clip.len) = (2000, 1000, 2000);
     let mut mixer = Mixer::new(&p, &pool).unwrap();
     let clip = p.clip_mut(clips[0]).unwrap();
@@ -252,7 +256,7 @@ fn a_long_clip_takes_many_pieces_and_the_next_heard_goes_first() {
     let first = p.insert_clip(track, "long", 0).unwrap();
     let second = p.insert_clip(track, "long", 200_000).unwrap();
     for (id, db) in [(first, -1.0), (second, -2.0)] {
-        p.clip_mut(id).unwrap().effects = vec![Effect::Gain { db }].into();
+        p.clip_mut(id).unwrap().effects = vec![Effect::NormalisePeak { dbfs: db }].into();
     }
     let mut mixer = Mixer::begin(&p, &pool).unwrap();
     assert_eq!(mixer.behind(), [Behind::Clip(first), Behind::Clip(second)]);
@@ -262,8 +266,8 @@ fn a_long_clip_takes_many_pieces_and_the_next_heard_goes_first() {
     while !mixer.work(|| false).unwrap() {
         goes += 1;
     }
-    // Each is gathered and then turned down, 25 pieces apiece.
-    assert!(goes >= 2 * 2 * 100_000 / GATHERED, "{goes}");
+    // Each is gathered and then measured, in several pieces.
+    assert!(goes >= 2 * 100_000 / GATHERED, "{goes}");
 }
 
 #[test]
@@ -326,4 +330,46 @@ fn what_cannot_be_worked_out_is_refused_before_it_is_begun() {
     // Nobody hears it, so nobody learns from it.
     clip.track_mut(tracks[0]).unwrap().mute = true;
     mixer.change(&clip, &pool).unwrap();
+}
+
+#[test]
+fn the_clip_suffix_can_change_without_rendering_its_prefix_again() {
+    let (mut project, pool, _, clips) = setup();
+    let clip = clips[0];
+    project.clip_mut(clip).unwrap().effects =
+        vec![Effect::Reverse, Effect::Gain { db: -3.0 }].into();
+    let mut mixer = Mixer::begin(&project, &pool).unwrap();
+    finish(&mut mixer);
+    let known = mixer.clip_sound(clip).unwrap().clone();
+    project.clip_mut(clip).unwrap().effects.slots[1].effect = Effect::Gain { db: -6.0 };
+    mixer.change(&project, &pool).unwrap();
+    assert!(!mixer.catching_up());
+    assert!(mixer.clip_sound(clip).unwrap().same(&known));
+    assert_eq!(
+        from_the_start(&mut mixer, 6000),
+        play(&project, &pool, 6000)
+    );
+}
+
+#[test]
+fn streaming_effects_can_open_and_seek_across_an_hour_long_timeline() {
+    let (mut project, pool, tracks, clips) = setup();
+    project.remove_track(tracks[1]).unwrap();
+    let at = u64::from(project.rate) * 3600;
+    let clip = project.clip_mut(clips[0]).unwrap();
+    clip.at = at;
+    clip.effects = vec![Effect::Invert].into();
+    let mut mixer = Mixer::begin(&project, &pool).unwrap();
+    assert!(!mixer.catching_up());
+    mixer.seek(at).unwrap();
+    let mut heard = [0.0; BLOCK * BUS];
+    mixer.render(&mut heard);
+    let mut original = project;
+    original.clip_mut(clips[0]).unwrap().at = 0;
+    original.clip_mut(clips[0]).unwrap().effects = Chain::default();
+    let clean = play(&original, &pool, BLOCK);
+    assert_eq!(
+        heard.as_slice(),
+        clean.iter().map(|sample| -*sample).collect::<Vec<_>>()
+    );
 }

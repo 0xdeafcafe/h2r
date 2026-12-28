@@ -204,6 +204,22 @@ pub struct Drift {
     pub towards: f32,
     /// World units a second.
     pub speed: f32,
+    /// How much of the level's wind they go with. The way and the speed are
+    /// what that comes to: who edits the document keeps them so
+    /// ([`super::LevelFog::blow`]), and who draws it reads them alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wind: Option<f32>,
+}
+
+impl Drift {
+    /// It in a wind that goes `towards` at `speed`.
+    #[must_use]
+    pub fn in_wind(self, towards: f32, speed: f32) -> Self {
+        match self.wind {
+            Some(by) => Self { towards, speed: (speed * by).clamp(0.0, 100.0), ..self },
+            None => self,
+        }
+    }
 }
 
 /// What a fog volume draws of a mist besides what the game's own fog can.
@@ -240,6 +256,7 @@ impl Default for Body {
             drift: Drift {
                 towards: 0.0,
                 speed: 0.25,
+                wind: None,
             },
         }
     }
@@ -255,11 +272,12 @@ impl Body {
             ("size of a patch", self.patches.size, 0.1, 1e4),
             ("way", self.drift.towards, -360.0, 360.0),
             ("speed", self.drift.speed, 0.0, 100.0),
+            ("share of the wind", self.drift.wind.unwrap_or(1.0), 0.0, 16.0),
         ]
     }
 
     pub(super) fn numbers(&mut self) -> Vec<&mut f32> {
-        vec![
+        let mut out = vec![
             &mut self.glow,
             &mut self.takes,
             &mut self.towards,
@@ -267,7 +285,9 @@ impl Body {
             &mut self.patches.size,
             &mut self.drift.towards,
             &mut self.drift.speed,
-        ]
+        ];
+        out.extend(self.drift.wind.as_mut());
+        out
     }
 }
 

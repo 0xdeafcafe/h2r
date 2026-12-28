@@ -274,20 +274,35 @@ fn image(p: Picture) -> Image {
     with_sizes(p.width, p.height, p.rgba)
 }
 
-/// `picture`, whose own repeat is `units`, repeated to fill a tile.
-pub fn filled(picture: &Image, units: f32) -> Option<Image> {
-    let p = Picture { width: picture.width, height: picture.height, rgba: picture.rgba.clone() };
-    ground::repeated(&p, (ground::TILE / units).round().max(1.0) as u32).map(image)
+/// `material`'s `picture` as it lies in a square of [`ground::TILE`]: turned,
+/// and repeated to fill it, as the end of its name says
+/// (`surface_materials::lay`) or as the material comes. None when it is such
+/// a square already.
+pub fn laid(material: &str, picture: &Image) -> Option<Image> {
+    let (name, lay) = surface_materials::lay::read(material);
+    let own = if name.starts_with(ground::PREFIX) { 1 } else { (ground::TILE / repeat_of(name)).round().max(1.0) as u32 };
+    let times = lay.times.map_or(own, u32::from);
+    if times == 1 && lay.turns == 0 {
+        return None;
+    }
+    let mut p = Picture { width: picture.width, height: picture.height, rgba: picture.rgba.clone() };
+    if lay.turns > 0 {
+        p = ground::turned(&p, lay.turns);
+    }
+    if times > 1 {
+        p = ground::repeated(&p, times)?;
+    }
+    Some(image(p))
 }
 
 /// `material`'s `picture` for a set that repeats every `repeat` units: as it
 /// is, unless the set is laid by a level's ground and the picture is not
 /// ([`super::units_per_repeat`]).
 pub fn sized(material: &str, picture: Image, repeat: f32) -> Image {
-    if repeat != ground::TILE || material.starts_with(ground::PREFIX) {
+    if repeat != ground::TILE {
         return picture;
     }
-    filled(&picture, repeat_of(material)).unwrap_or(picture)
+    laid(material, &picture).unwrap_or(picture)
 }
 
 /// `material`'s picture in the level `running`, or why it has none: `dev`
@@ -314,6 +329,22 @@ pub fn read(material: &str, running: Option<&str>, open: Open<'_>) -> Result<Ima
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_layer_of_a_size_and_a_turn_of_its_own_is_repeated_and_turned() {
+        let quarter = |n: u8| [n * 60, 0, 0, 255];
+        let p = with_sizes(2, 2, (0..4).flat_map(quarter).collect());
+        let reds = |i: &Image, c: usize, r: usize| i.rgba[(r * i.width as usize + c) * 4];
+        assert!(laid("ground/coagulation_grass", &p).is_none(), "it is a square of ground as it comes");
+        let turned = laid("ground/coagulation_grass?turns=1", &p).unwrap();
+        assert_eq!([(0, 0), (1, 0), (0, 1), (1, 1)].map(|(c, r)| reds(&turned, c, r)), [60, 180, 0, 120]);
+        let small = laid("ground/coagulation_grass?times=4", &p).unwrap();
+        assert_eq!(small.width, 8);
+        let names = ["ground/coagulation_grass?times=4".to_owned()];
+        assert_eq!(super::super::units_per_repeat(names.iter()), ground::TILE);
+        assert_eq!(super::super::units_per_repeat(["starter/grass?turns=2".to_owned()].iter()), ground::TILE);
+        assert_eq!(repeat_of("starter/grass?turns=2"), repeat_of("starter/grass"));
+    }
 
     #[test]
     fn beach_sand_uses_the_exposed_part_of_its_atlas_only() {

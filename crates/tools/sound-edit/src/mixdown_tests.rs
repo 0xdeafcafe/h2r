@@ -279,3 +279,26 @@ fn a_mixer_that_is_playing_mixes_down_as_its_project_does_and_plays_on() {
     );
     assert_eq!(mixer.position(), 700);
 }
+
+#[test]
+fn label_mixdowns_match_ranges_through_a_stateful_effect() {
+    let wave = sine(1, 44_100, 440.0, 20_000.0, 30_000);
+    let (mut project, pool) = open(&wave);
+    project.effects.insert(crate::fx::Effect::Echo {
+        delay_ms: 15.0,
+        feedback: 0.4,
+        mix: 0.5,
+    }, None).unwrap();
+    let a = project.add_label(3900, 6300, "One");
+    let b = project.add_label(4975, 9300, "Two");
+    let mixer = Mixer::new(&project, &pool).unwrap();
+    let output = out(32_000, 1);
+    let got = label_mixdowns_of(&mixer, &[b, a], &output).unwrap();
+    assert_eq!(got.iter().map(|(mark, _)| mark.id).collect::<Vec<_>>(), vec![a, b]);
+    assert_eq!(got[0].1, mixdown_of(&mixer, Some((3900, 6300)), &output).unwrap());
+    assert_eq!(got[1].1, mixdown_of(&mixer, Some((4975, 9300)), &output).unwrap());
+    assert!(label_mixdowns_of(&mixer, &[a], &out(48_000, 1)).is_err());
+    let ordinary = label_waves_of(&mixer, &[a], &out(48_000, 2)).unwrap();
+    assert_eq!(ordinary[0].1.wave.rate, 48_000);
+    assert_eq!(ordinary[0].1.wave.channels, 2);
+}

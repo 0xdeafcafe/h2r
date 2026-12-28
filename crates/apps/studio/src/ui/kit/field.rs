@@ -462,6 +462,16 @@ impl<'a> Combo<'a> {
         }
     }
 
+    /// [`Self::list`] under a field that is already drawn as `at`.
+    fn list_at(&self, ui: &Ui, at: Touch, rows: impl FnOnce()) {
+        if self.open {
+            super::keys::take();
+        }
+        if let Some(_list) = self.begin_list_at(ui, at) {
+            rows();
+        }
+    }
+
     /// A menu audited at its opener, before the popup draws any rows.
     pub(super) fn list_as_menu(&self, ui: &Ui, rows: impl FnOnce()) {
         if let Some(_list) = self.begin_list(ui, true) {
@@ -476,6 +486,10 @@ impl<'a> Combo<'a> {
             super::audit::record_shown(super::audit::Kind::Menu, self.label.unwrap_or(&default_label),
                 &format!("{} {}", self.shown, super::audit::CHEVRON));
         }
+        self.begin_list_at(ui, at)
+    }
+
+    fn begin_list_at<'ui>(&self, ui: &'ui Ui, at: Touch) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
         let list = format!("##{}-list", self.id);
         let asked = at.pressed || self.open || (at.clicked && at.focused) || at.key(ui, Key::DownArrow);
         if self.off.is_none() && asked && !ui.is_popup_open(&list) {
@@ -1365,6 +1379,12 @@ pub(crate) struct TagField<'a> {
     pub off: Option<&'a str>,
 }
 
+/// A palette field can have a value with no tag to open, or several values.
+pub(crate) struct PaletteActions<'a> {
+    pub open_off: Option<&'a str>,
+    pub clear_off: Option<&'a str>,
+}
+
 impl TagField<'_> {
     pub(crate) fn show(&self, ui: &Ui) -> Option<TagHit> {
         self.show_named(ui, self.path)
@@ -1383,6 +1403,16 @@ impl TagField<'_> {
     /// keys as a combo. Return the choice index separately from tag actions.
     pub(crate) fn choose_named(&self, ui: &Ui, name: &str, options: &[&str], on: usize) -> (Option<TagHit>, Option<usize>) {
         let (hit, at) = self.face(ui, name, &mut ActionBounds::default());
+        self.tag_choices(ui, name, options, on, hit, at)
+    }
+
+    /// Keep Browse, Open and Clear in their places across empty and mixed values.
+    pub(crate) fn choose_palette(&self, ui: &Ui, name: &str, options: &[&str], on: usize, actions: PaletteActions<'_>) -> (Option<TagHit>, Option<usize>) {
+        let (hit, at) = super::bar::stand(ui, size::field(), || self.draw(ui, name, &mut ActionBounds::default(), Some(actions)));
+        self.tag_choices(ui, name, options, on, hit, at)
+    }
+
+    fn tag_choices(&self, ui: &Ui, name: &str, options: &[&str], on: usize, hit: Option<TagHit>, at: Touch) -> (Option<TagHit>, Option<usize>) {
         let combo = Combo::new(self.id, self.tip, name, self.width).off(self.off).open(hit == Some(TagHit::Pick));
         // Let the tag distinguish a drag and Command-Return from a pick.
         let opener = Touch { pressed: false, clicked: false, max: [at.min[0] + self.width, at.max[1]], ..at };
@@ -1390,11 +1420,20 @@ impl TagField<'_> {
         (hit, choice)
     }
 
-    fn face(&self, ui: &Ui, name: &str, bounds: &mut ActionBounds) -> (Option<TagHit>, Touch) {
-        super::bar::stand(ui, size::field(), || self.draw(ui, name, bounds))
+    /// As [`Self::choose_named`], with the caller's own rows in the list.
+    pub(crate) fn list_named(&self, ui: &Ui, name: &str, rows: impl FnOnce()) -> Option<TagHit> {
+        let (hit, at) = self.face(ui, name, &mut ActionBounds::default());
+        let combo = Combo::new(self.id, self.tip, name, self.width).off(self.off).open(hit == Some(TagHit::Pick));
+        let opener = Touch { pressed: false, clicked: false, max: [at.min[0] + self.width, at.max[1]], ..at };
+        combo.list_at(ui, opener, rows);
+        hit
     }
 
-    fn draw(&self, ui: &Ui, name: &str, bounds: &mut ActionBounds) -> (Option<TagHit>, Touch) {
+    fn face(&self, ui: &Ui, name: &str, bounds: &mut ActionBounds) -> (Option<TagHit>, Touch) {
+        super::bar::stand(ui, size::field(), || self.draw(ui, name, bounds, None))
+    }
+
+    fn draw(&self, ui: &Ui, name: &str, bounds: &mut ActionBounds, palette: Option<PaletteActions<'_>>) -> (Option<TagHit>, Touch) {
         *bounds = ActionBounds::default();
         let [x, y] = ui.cursor_screen_pos();
         let max = [x + self.width, y + size::field()];
@@ -1403,8 +1442,8 @@ impl TagField<'_> {
         let well = Well::at(ui, [x, y], max);
         let dl = theme::paint();
         fill(&dl, [x, y], max, well.face());
-        let shown = if none { "None" } else { name };
-        let buttons = if none || well.disabled { 1 } else { 3 };
+        let shown = if palette.is_none() && none { "None" } else { name };
+        let buttons = if palette.is_none() && (none || well.disabled) { 1 } else { 3 };
         let tools = max[0] - BORDER - buttons as f32 * action_pitch();
         let left = x + VALUE_PAD;
         let name_x = left + size::ICON + space::icon();
@@ -1436,19 +1475,23 @@ impl TagField<'_> {
         drop(off);
         let command = ui.io().key_super() || ui.io().key_ctrl();
         let mut hit = on.clicked.then_some(if command && on.focused { TagHit::Open } else { TagHit::Pick });
-        if !none && !well.disabled && (on.key(ui, Key::Delete) || on.key(ui, Key::Backspace)) {
+        let can_clear = palette.as_ref().map_or(!none, |p| p.clear_off.is_none()) && !well.disabled;
+        if can_clear && (on.key(ui, Key::Delete) || on.key(ui, Key::Backspace)) {
             hit = Some(TagHit::Clear);
         }
         let gone = if none { Some("It refers to no tag") } else { self.missing.then_some("The level has no such tag") };
+        let open_off = palette.as_ref().map_or(gone, |p| p.open_off);
+        let clear_off = palette.as_ref().and_then(|p| p.clear_off).or(self.off);
+        let browse = if palette.is_some() { "Browse" } else { "Pick" };
         let mut focused = on.focused || on.held;
         crate::ui::kit::popup_anchor::keep_last_item(|| {
             let mut at = tools;
             for (icon, part, tip, why, answer) in [
-                (Icon::Open, "open", Tip::new("Open", "Opens the tag in a tab").key(Bound::Focused("Cmd+Return")), gone, TagHit::Open),
-                (Icon::Search, "pick", Tip::new("Pick", "Finds another tag for it").key(Bound::Focused("Return")), self.off, TagHit::Pick),
-                (Icon::Close, "clear", Tip::new("Clear", "Leaves it with no tag").key(Bound::Focused("Delete")), None, TagHit::Clear),
+                (Icon::Open, "open", Tip::new("Open", "Opens the tag in a tab").key(Bound::Focused("Cmd+Return")), open_off, TagHit::Open),
+                (Icon::Search, "pick", Tip::new(browse, "Finds another tag for it").key(Bound::Focused("Return")), self.off, TagHit::Pick),
+                (Icon::Close, "clear", Tip::new("Clear", "Leaves it with no tag").key(Bound::Focused("Delete")), clear_off, TagHit::Clear),
             ] {
-                let show = match answer {
+                let show = palette.is_some() || match answer {
                     TagHit::Open => !none,
                     TagHit::Pick => none || !well.disabled,
                     TagHit::Clear => !none && !well.disabled,

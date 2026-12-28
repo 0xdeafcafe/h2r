@@ -127,8 +127,31 @@ is the same on it, and volume lines are drawn over it.
 | The colours | From -100 dB, dark, to 0 dB, light. A clip's volume, fades and volume line are in it |
 | Dark parts that fill in | It is worked out a few milliseconds a frame, from the left |
 
-How a sound is drawn is not of the sound: it is no step of Undo and is not
-saved.
+A spectral edit names a clip, a stretch in frames and a band in Hz.
+Spectral gain applies within both bounds.
+
+Pencil edits interpolate the
+pieces between sample points on the chosen channel. Both stay in the
+clip stack, so each edit can be bypassed or undone. Zero snap searches
+the heard clip for a crossing near a cut.
+
+## Labels and timeline edits
+
+| Action | Does |
+|---|---|
+| Label | Names a point or stretch. Labels keep their place through timeline-wide ripple edits and follow a stretch when it is on the only populated track |
+| Export labels | Writes selected labelled stretches as individual WAV files in a chosen folder. A point ends at the next label start or the end of the sound |
+| Repeat | Places any number of copies of the stretch or picked clips after the original in one step |
+| Split at silence | Splits at the edges of quiet stretches that meet a level and minimum length |
+| Shorten silence | Keeps the chosen amount of quiet and closes the excess gap |
+| Align | Lines up the selected clip starts or ends at a frame |
+| Join | Renders the selected clips of a track into one new source at their existing start. Undo restores the original clips |
+| Convert | Makes a source for the picked clip at a chosen sample rate and channel count. The project keeps its timeline rate |
+| Generate | Adds a tone, seeded white noise or an exponential sweep as a new mono clip at the playhead or a chosen frame |
+
+Timeline edits refer to project frames. A sample stroke or spectral edit
+uses frames within its clip. Export accepts mono and stereo WAV at rates
+from 8 to 192 kHz.
 
 ## Looping sounds
 
@@ -239,6 +262,14 @@ more it ends it.
 | Play the rest | The sound plays from the playhead as you record. The take is put where it was heard, less what the computer took to hear it |
 | A take | A clip, on the picked track when there is nothing but takes there, else on a track of its own. It is drawn as it grows. Ten minutes is the longest |
 | **Take**, in Clip | Which of the takes that lie over one another is heard. The last one is, until another is picked here or with **Use this take** on it |
+| Count in | Runs the chosen lead-in before keeping microphone samples |
+| Punch | Records in the picked stretch, with its own start and end. The other tracks keep playing during the punch and the destination track is quiet in the monitor |
+| Comp | Uses chosen sections of recorded takes. The raw clips stay available and the comp is one step of Undo |
+| Clean it up | Measures quiet parts for hum, hiss and isolated peaks. It can place editable effects for the measured problems and a loudness target |
+
+Recordings are PCM sources in the local project. The input and output clocks
+supply the monitor alignment estimate. The input choice and arming are
+controls in the Studio window.
 
 Only a person can turn the microphone on, in the window
 (`app::mixes::ByHand`). `mix.record` starts and ends takes while it is on and
@@ -262,11 +293,35 @@ F2 opens the picked clip or track name in Properties. Return keeps it and
 Escape restores it. A refused name stays in the field with the reason beside
 it (`ui::kit::rename`).
 
-An effect can be turned off, changed or taken away. They are Tone, Cut the
-lows, Cut the highs, Hold it even, Hold the loudest, Loudness, Even out, Echo,
-Room, Overload, Pitch, Longer or shorter, Backwards and Take out noise, and
-**Over a radio** and **From inside a helmet** put several there at once.
-Longer or shorter, Backwards and Take out noise go on a clip only.
+### Effects
+
+The clip, track and finished sound each have an ordered stack. Turn
+individual effects on or off, reorder them, and save a stack under a name
+in the project's presets. **Over a radio** and **From inside a helmet**
+add editable settings for a narrow or resonant voice. Small room, large
+room, cave and corridor use the reverb processor with distinct settings.
+
+| Use | Effects |
+|---|---|
+| Clean | Click and pop removal, 50 or 60 Hz hum removal with harmonics, learned noise removal, de-esser, noise gate, DC offset removal |
+| Shape | Gain, EQ, high and low pass, compression, limiter, peak and loudness normalisation, drive |
+| Modulate | Chorus, flanger, phaser, tremolo, wah, vocoder |
+| Space and channels | Echo, reverb, room settings, stereo width, mono, invert polarity |
+| Time and pitch | Pitch, speed, reverse, Paulstretch, sliding speed and pitch |
+
+The mixer runs block effects as audio plays. Preparing a whole-signal
+operation, such as a stretch or loudness normalisation, is divided into
+background pieces. The previous sound fades into the new one when an
+edit takes effect. Offline export uses the same mixer and processors.
+
+A block effect can hold frame-based snapshots of its parameters.
+Gain interpolates in dB. Other block effects fade between the adjacent
+settings' signals while both processors listen to the input. Clip points
+are relative to the clip and keep their origin when it is split.
+
+The before and after audition bypasses a chosen stack and measures both sides
+over the same stretch. Where both have audible signal it turns them down
+to a shared integrated loudness with peak headroom.
 
 ## Goes into
 
@@ -280,6 +335,14 @@ Longer or shorter, Backwards and Take out noise go on a clip only.
 | Full to | How near it is at its loudest |
 | Gone by | How far away it is silent |
 | Lower by up to, Higher by up to | How far its pitch may differ each time, so it does not sound the same twice |
+| Volume range | The lowest and highest gain variation in dB |
+| Sound kind | Gun, footstep, speech, loop, door, impact, ambience, music or UI. Reads a sound of that kind from the open level for its class, distances, sample rate, channels and codec |
+| Label takes | Saves marked stretches as consecutive takes starting at the chosen take |
+| Uses | The tags in the open level that refer to the current target |
+
+Studio reports the reference codec with the defaults. The game writer
+accepts Xbox ADPCM in mono or stereo. If a reference uses another codec,
+choose a writable reference or give the destination format explicitly.
 
 Distances are in world units, with metres beside them. A field left alone
 keeps what the sound has.
@@ -394,8 +457,20 @@ open again with the sound. Nothing is saved until **Save**.
 
 ## Calls
 
-`mix.*` do all of this on the sound in front, and each is a step the person
-can undo ([the calls](../../../tools/sound-edit/sound-editor.md#the-agent-api)).
+| Call | Command |
+|---|---|
+| `mix.effect` | Adds, changes, bypasses, moves and names stacks. `catalog` gives starting settings for the additional effects |
+| `mix.compare` | Measures and auditions a stack before or after |
+| `mix.labels` | Lists, edits and exports labels |
+| `mix.editing` | Repeats, aligns, joins, converts, edits quiet stretches and samples, and finds zero crossings |
+| `mix.generate` | Makes an original signal at the project's rate |
+| `mix.record` | Reads input state, starts and stops an armed capture, and edits and cleans takes |
+| `mix.game` | Reads kind defaults and uses, applies defaults, and picks label takes |
+
+Editing calls use the document revision and share Undo with the Sound
+screen. The audio and export calls report their results independently of
+Undo. Read the [agent API](../../../tools/sound-edit/sound-editor.md#the-agent-api)
+for the shared frame and selection conventions.
 
 ## Not here
 

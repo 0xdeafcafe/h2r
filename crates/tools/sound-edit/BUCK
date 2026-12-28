@@ -43,6 +43,7 @@ workspace_library(
         "//build/third-party/rust:serde_yaml_ng",
         "//crates/formats/key-curves:key-curves",
         "//crates/platform/audio:audio",
+        "//crates/tools/sound-dsp:sound-dsp",
     ],
 )
 
@@ -61,5 +62,6 @@ workspace_test(
         "//build/third-party/rust:serde_yaml_ng",
         "//crates/formats/key-curves:key-curves",
         "//crates/platform/audio:audio",
+        "//crates/tools/sound-dsp:sound-dsp",
     ],
 )

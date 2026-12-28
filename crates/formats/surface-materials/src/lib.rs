@@ -14,6 +14,7 @@
 
 pub mod ground;
 pub mod kind;
+pub mod lay;
 pub mod sources;
 pub mod starter;
 

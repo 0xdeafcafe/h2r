@@ -405,6 +405,16 @@ pub(crate) fn band(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool) 
 /// A folding heading with its count beside the title and any tools in
 /// the action column. Lists with actions also keep this space on plain bands.
 pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool, tools_w: f32, tools: impl FnOnce()) -> bool {
+    band_as(ui, id, words, (note, note), open, tools_w, tools)
+}
+
+/// [`band`] whose tooltip says `more`, a line for each thing, which has no
+/// room on the heading.
+pub(crate) fn band_told(ui: &Ui, id: &str, words: &str, more: &str, open: &mut bool) -> bool {
+    band_as(ui, id, words, ("", more), open, 0.0, || {})
+}
+
+fn band_as(ui: &Ui, id: &str, words: &str, (note, more): (&str, &str), open: &mut bool, tools_w: f32, tools: impl FnOnce()) -> bool {
     let rows = super::row::Rows::here(ui);
     if rows.is_none() {
         group_foot(ui);
@@ -417,7 +427,7 @@ pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut b
     }
     let actions = tools_w.max(rows.unwrap_or_default().action_width());
     let grid = super::row::RowGrid::new(ui, x, w, 0, actions);
-    let tip = Tip::new(words, "Folds and opens the category").note(note).key(Bound::Focused("Space"));
+    let tip = Tip::new(words, "Folds and opens the category").note(more).key(Bound::Focused("Space"));
     let body = if tools_w > 0.0 { grid.action - x } else { w };
     let on = tight(ui, || touch(ui, &label(words, id), [body, size::BAND], &tip));
     let dl = theme::paint();

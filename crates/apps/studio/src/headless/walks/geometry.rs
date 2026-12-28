@@ -3,11 +3,12 @@ use anyhow::{Context, Result, anyhow, ensure};
 use dear_imgui_rs::Key;
 use geometry_edit::CollisionState;
 use geometry_edit::mesh_edit::SelectMode;
-use geometry_edit::mesh_edit::math::sub;
+use geometry_edit::mesh_edit::math::{add, centroid, length, sub};
 use serde_json::json;
 
 use super::{Button, Step, Walk, walk, world::point};
-use crate::app::{App, bsp_build::BuildOp, modeling::UNVERIFIED_REFUSAL, package_doc, world_tool::WorldTool};
+use crate::app::{App, Doc, bsp_build::{BuildOp, Way}, modeling::UNVERIFIED_REFUSAL, package_doc, world_tool::WorldTool};
+use crate::app::bsp_edit::properties::{self, Palette};
 
 mod wall;
 use wall::Wall;
@@ -107,6 +108,214 @@ fn paint(w: &mut Walk<'_>, wall: Wall, slot: u16) -> Result<()> {
     ensure!(w.app.whole_selected_material() == Some(slot), "card did not change selection to {slot}");
     wall.surface(&w.app, DISTANCE, slot)?;
     in_step(&w.app, wall)
+}
+
+fn material_row(w: &mut Walk<'_>, wall: Wall, slot: u16) -> Result<()> {
+    let materials = &w.app.bsp.whole.as_ref().context("no BSP")?.materials;
+    let shader = materials.iter().find(|m| m.index == slot).and_then(|m| m.shader).context("no shader")?;
+    let old_name = materials.iter().find(|m| m.index == wall.old).context("no original material")?.name.clone();
+    let front = w.app.visible_doc();
+    w.reveal(PANE, "##geometry-material-open")?;
+    w.click("##geometry-material-open")?;
+    ensure!(w.app.tabs().iter().any(|t| t.doc == Doc::Tag(shader)), "Open did not open the material tag");
+    ensure!(w.app.visible_doc() == front, "Open covered the World");
+
+    w.click("##geometry-material-clear")?;
+    ensure!(w.app.whole_selected_material() == Some(u16::MAX), "Clear left a material on the face");
+    w.shortcut(Key::Z, false)?;
+    ensure!(w.app.whole_selected_material() == Some(slot), "one Undo did not restore the material");
+
+    w.click("##geometry-material-pick")?;
+    w.input(Step::Type(old_name))?;
+    w.key(Key::Enter)?;
+    ensure!(w.app.whole_selected_material() == Some(wall.old), "Browse did not set the material");
+    w.shortcut(Key::Z, false)?;
+    ensure!(w.app.whole_selected_material() == Some(slot), "one Undo did not restore the paint");
+    wall.surface(&w.app, DISTANCE, slot)
+}
+
+fn round_edge(w: &mut Walk<'_>, wall: Wall, slot: u16) -> Result<()> {
+    let eye = wall.eye(-1.);
+    w.look(eye, wall.centre)?;
+    w.key(Key::Key2)?;
+    // Aim a point inside the cap, close enough to pick its edge.
+    let mut at = w.project(wall.cap_edge(DISTANCE))?;
+    let centre = w.project(wall.cap(DISTANCE))?;
+    for i in 0..2 {
+        at[i] += (centre[i] - at[i]) * 0.02;
+    }
+    w.click(&point(at))?;
+    let counts_at = |app: &App| app.modeling.session.mesh(wall.room).map(|m| m.counts()).context("no wall mesh");
+    let before = w.app.modeling.session.mesh(wall.room).context("no wall mesh")?;
+    ensure!(before.selection().edges().count() == 1, "click did not pick one edge");
+    let counts = before.counts();
+    w.key(Key::K)?;
+    ensure!(w.app.desk().whole_trying().is_some_and(|t| t.op == BuildOp::Cut), "K did not start Cut");
+    w.key(Key::Escape)?;
+    ensure!(counts_at(&w.app)? == counts, "Escape did not put Cut back");
+    w.key(Key::B)?;
+    ensure!(w.app.desk().whole_trying().is_some_and(|t| t.op == BuildOp::Bevel && t.error.is_none()),
+        "B did not round the edge: {:?}", w.app.desk().whole_trying().map(|t| &t.error));
+    w.key(Key::Enter)?;
+    ensure!(w.app.desk().whole_trying().is_none() && counts_at(&w.app)?.2 == counts.2 + 1,
+        "keeping Round did not add its face");
+    w.shortcut(Key::Z, false)?;
+    ensure!(counts_at(&w.app)? == counts, "one Undo did not take Round back");
+    face_mode(w, true)?;
+    w.click(&point(w.project(wall.cap(DISTANCE))?))?;
+    wall.surface(&w.app, DISTANCE, slot)
+}
+
+fn palette_choice(w: &mut Walk<'_>, id: &str, opener: &str, from: impl Fn(&App) -> Option<Palette>) -> Result<()> {
+    let palette = from(&w.app).context("no property in the level data")?;
+    let Some((n, next)) = palette.entries.iter().enumerate().find(|(_, e)| {
+        e.index != palette.current && palette.entries.iter().filter(|other| other.name == e.name).count() == 1
+    }) else {
+        return Ok(());
+    };
+    let next_index = next.index;
+    w.reveal(PANE, opener)?;
+    w.click(opener)?;
+    if palette.entries.len() > 12 {
+        w.input(Step::Type(next.name.clone()))?;
+    }
+    w.click(&format!("###menu-{id}-{n}"))?;
+    let current = |w: &Walk<'_>| from(&w.app).map(|p| p.current);
+    ensure!(current(w) == Some(next_index), "{id} did not write the chosen index");
+    w.shortcut(Key::Z, false)?;
+    ensure!(current(w) == Some(palette.current), "{id} did not undo in one step");
+    w.shortcut(Key::Z, true)?;
+    ensure!(current(w) == Some(next_index), "{id} did not redo in one step");
+    w.shortcut(Key::Z, false)?;
+    Ok(())
+}
+
+fn room_properties(w: &mut Walk<'_>, wall: Wall) -> Result<()> {
+    let ambience = |app: &App| properties::ambience(&app.tags, wall.room.tag, wall.room.index);
+    if let Some(palette) = ambience(&w.app).filter(|p| !p.entries.is_empty() || p.current != -1) {
+        if palette.current != -1 {
+            if let Some(tag) = palette.entries.iter().find(|e| e.index == palette.current).and_then(|e| e.tag) {
+                w.reveal(PANE, "##geometry-ambience-open")?;
+                w.click("##geometry-ambience-open")?;
+                ensure!(w.app.tabs().iter().any(|t| t.doc == Doc::Tag(tag)), "Open did not open the ambience tag");
+            }
+            w.reveal(PANE, "##geometry-ambience-clear")?;
+            w.click("##geometry-ambience-clear")?;
+            ensure!(ambience(&w.app).is_some_and(|p| p.current == -1), "Clear did not take away the ambience");
+            palette_choice(w, "geometry-ambience", "##geometry-ambience-pick", ambience)?;
+            w.shortcut(Key::Z, false)?;
+            ensure!(ambience(&w.app).is_some_and(|p| p.current == palette.current), "ambience did not undo");
+        } else {
+            palette_choice(w, "geometry-ambience", "##geometry-ambience-pick", ambience)?;
+        }
+    }
+    let sound = |app: &App| {
+        let slot = app.modeling.session.selected_collision_material(wall.room.tag)?;
+        properties::sounds_like(&app.tags, wall.room.tag, slot)
+    };
+    if sound(&w.app).is_some() {
+        palette_choice(w, "geometry-sounds-like", "###geometry-sounds-like", sound)?;
+    }
+    Ok(())
+}
+
+fn place_from_cut(w: &mut Walk<'_>, wall: Wall) -> Result<()> {
+    w.look(wall.eye(-1.), wall.centre)?;
+    w.key(Key::Key4)?;
+    ensure!(w.app.bsp.build.piece, "4 did not take Pieces");
+    w.click(&point(w.project(wall.cap(DISTANCE))?))?;
+    let mesh = w.app.modeling.session.mesh(wall.room).context("no wall mesh")?;
+    ensure!(mesh.selection().faces().count() > 1, "Pieces did not take the cap and sides");
+    bar_tool(w, "###geometry-piece-own")?;
+    let session = &w.app.modeling.session;
+    ensure!(session.snipped().len() == 1 && session.placed_pieces() == 1,
+        "Make a placed piece did not cut one definition: {:?}", w.app.unseen_error());
+    ensure!(w.app.surgery.last(session).is_some_and(|c| c.opening), "the cut has no old opening");
+    wall.surface(&w.app, 0., wall.old)
+}
+
+fn cut_number(w: &mut Walk<'_>, id: &str, words: &str) -> Result<()> {
+    w.reveal(PANE, id)?;
+    w.click(id)?;
+    w.input(Step::Type(words.into()))?;
+    w.key(Key::Enter)
+}
+
+fn linked_copy(w: &mut Walk<'_>) -> Result<()> {
+    let (at, middle, mesh) = {
+        let piece = w.app.modeling.session.snipped().first().context("no piece to copy")?;
+        let points: Vec<_> = piece.mesh.vert_ids().map(|v| piece.mesh.position(v)).collect();
+        (piece.placements[0], centroid(&points), piece.mesh.clone())
+    };
+    ensure!(length(middle) > 0.02, "the foot and middle must differ to test the pivot");
+    w.reveal(PANE, "###geometry-pivot")?;
+    w.click("###geometry-pivot")?;
+    w.click("###menu-geometry-pivot-1")?;
+    ensure!(w.app.surgery.pivot == crate::app::bsp_surgery::CutPivot::Piece, "Pivot did not take the middle");
+    cut_number(w, "##geometry-piece-by-0", "0.75")?;
+    cut_number(w, "##geometry-piece-turn", "90")?;
+    ensure!(w.app.surgery.translate == [0.75, 0., 0.] && w.app.surgery.rotate == 90., "the move fields did not take their numbers");
+    w.reveal(PANE, "###geometry-piece-copy")?;
+    w.click("###geometry-piece-copy")?;
+    let session = &w.app.modeling.session;
+    let piece = session.snipped().first().context("the definition went away")?;
+    ensure!(session.snipped().len() == 1 && piece.placements.len() == 2 && std::sync::Arc::ptr_eq(&mesh, &piece.mesh),
+        "Copy did not share the original definition: {:?}", w.app.unseen_error());
+    let copy = piece.placements[1];
+    ensure!(length(sub(copy.apply(middle), add(at.apply(middle), [0.75, 0., 0.]))) < 0.001,
+        "the linked copy turned about the wrong pivot");
+    w.reveal(PANE, "###geometry-shared")?;
+    w.click("###geometry-shared")?;
+    ensure!(w.app.surgery.instance == Some((0, 0)), "Shared copies did not pick the original");
+    w.click("###geometry-shared")?;
+    ensure!(w.app.surgery.instance == Some((0, 1)), "Shared copies did not pick the copy");
+
+    let cut = w.app.surgery.last(&w.app.modeling.session).context("no cut marks")?;
+    let [a, b] = [w.project(cut.origin)?, w.project(copy.position)?];
+    let offset = cut.offset(copy.position);
+    let chip = w.h.overlay.iter().find(|line| line.text == offset).context("no cut offset callout")?;
+    let [l, t, r, btm] = chip.rect;
+    ensure!(((l + r - a[0] - b[0]) * 0.5).abs() < 2. && ((t + btm - a[1] - b[1]) * 0.5).abs() < 2.,
+        "the offset callout is not halfway along its connector");
+    Ok(())
+}
+
+fn undo_cut(w: &mut Walk<'_>, wall: Wall) -> Result<()> {
+    w.shortcut(Key::Z, false)?;
+    ensure!(w.app.modeling.session.placed_pieces() == 1, "one Undo did not take out the linked copy");
+    ensure!(w.app.surgery.last(&w.app.modeling.session).is_some_and(|c| c.placed == Some((0, 0))),
+        "Undo did not restore the original cut marks");
+    w.shortcut(Key::Z, false)?;
+    ensure!(w.app.modeling.session.placed_pieces() == 0, "one Undo did not take back the cut");
+    wall.surface(&w.app, DISTANCE, wall.old)?;
+    w.look(wall.eye(-1.), wall.centre)?;
+    face_mode(w, true)?;
+    w.click(&point(w.project(wall.cap(DISTANCE))?))
+}
+
+fn pull_arrows(w: &mut Walk<'_>, wall: Wall) -> Result<()> {
+    let eye = wall.eye(-1.);
+    w.look([eye[0] + 0.41, eye[1] - 0.57, eye[2] + 0.66], wall.centre)?;
+    w.key(Key::E)?;
+    // At zero, changing the direction cannot change the selected wall.
+    w.key(Key::Key0)?;
+    let centre = w.app.desk().whole_trying().context("E did not start Pull")?.about.0;
+    for (axis, way) in [Way::X, Way::Y, Way::Up].into_iter().enumerate() {
+        let [l, t, r, b] = w.view()?;
+        let size = [r - l, b - t];
+        let camera = w.h.studio.viewport.drawn_by.context("no camera")?;
+        let arrows = crate::viewport::pull_arrows(centre, &camera, size).context("no Pull arrows")?;
+        let [u, v] = arrows.ends[axis].context("missing arrow")?;
+        w.click(&point([l + u * size[0], t + v * size[1]]))?;
+        ensure!(w.app.desk().whole_trying().is_some(), "arrow click ended Pull");
+        ensure!(w.app.bsp.build.way == way && w.app.bsp.build.pull == 0., "arrow did not set {way:?}");
+    }
+    w.key(Key::Z)?;
+    ensure!(w.app.bsp.build.way == Way::Out, "Z did not let go of its axis");
+    w.key(Key::Escape)?;
+    ensure!(w.app.desk().whole_trying().is_none(), "Escape left the Pull running");
+    wall.surface(&w.app, 0., wall.old)?;
+    w.look(eye, wall.centre)
 }
 
 fn refuse(w: &mut Walk<'_>) -> Result<()> {
@@ -240,6 +449,7 @@ fn coagulation_base_wall() -> Result<()> {
             let centre = point(w.project(wall.centre)?);
             w.input(Step::Click(centre, Button::Right))
         });
+        w.step("pull-arrows", |w| pull_arrows(w, wall()?));
         w.step("pointer-pull", |w| {
             let wall = wall()?;
             w.key(Key::E)?;
@@ -300,6 +510,9 @@ fn coagulation_base_wall() -> Result<()> {
             wall.surface(&w.app, DISTANCE, wall.old)?;
             in_step(&w.app, wall)
         });
+        w.step("cut-place", |w| place_from_cut(w, wall()?));
+        w.step("cut-shared-copy", linked_copy);
+        w.step("cut-undo", |w| undo_cut(w, wall()?));
         w.step("collision", |w| {
             if w.h.scene.find(&format!("{PANE}>###geometry-collision")).is_err() {
                 w.reveal(PANE, "###geometry-options")?;
@@ -319,6 +532,9 @@ fn coagulation_base_wall() -> Result<()> {
             let (field, edit) = wall()?.bounds(w)?;
             w.compare(&unpainted, field, edit, true)
         });
+        w.step("material-row", |w| material_row(w, wall()?, paint_slot()?));
+        w.step("round-edge", |w| round_edge(w, wall()?, paint_slot()?));
+        w.step("room-properties", |w| room_properties(w, wall()?));
         w.step("refused-bridge", refuse);
         w.step("finished-wall", |w| {
             if w.app.unseen_error().is_some() {

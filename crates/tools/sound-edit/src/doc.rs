@@ -175,6 +175,12 @@ pub struct SoundDoc {
     /// sound has when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pitch_cents: Option<[i16; 2]>,
+    /// The lowest and highest gain the game draws, dB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_db: Option<[f64; 2]>,
+    /// Write all takes with this rate and channel layout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<crate::GameFormat>,
     /// The source WAV's mouth, as a permutation's `mouth`.
     #[serde(default, skip_serializing_if = "Mouth::is_none")]
     pub mouth: Mouth,
@@ -204,6 +210,8 @@ impl SoundDoc {
     pub fn check(&self) -> Result<(), String> {
         self.distance.map_or(Ok(()), crate::target::check_distance)?;
         self.pitch_cents.map_or(Ok(()), crate::target::check_pitch)?;
+        self.volume_db.map_or(Ok(()), crate::target::check_volume)?;
+        self.format.map_or(Ok(()), crate::GameFormat::check)?;
         if self.subtitle.as_ref().is_some_and(|s| s.trim().is_empty()) {
             return Err("subtitle: it has no words; leave it out to show none".into());
         }

@@ -216,6 +216,7 @@ Each but `sealed` answers `bsp.mesh.state`, which carries `sealed`
 | Stops at, Material | number, checkbox | how far a piece reaches (`Surgery::connected`) |
 | Take the rest of the piece | button | `SelectConnected` |
 | Moved by, Turned by | number fields | the matrix Move and Copy use |
+| Pivot | choice | turns about the middle of the foot or of the whole piece |
 | Move the piece, Copy the piece | button | `Snip { structure }` on the piece, or `Place` on the picked placement |
 | Make a placed piece | toolbar button | `Snip { instance }` |
 | Set them into the level | button | `Settle` |
@@ -230,9 +231,11 @@ The **Stops at** label menu offers **No corner** to ignore the angle.
 The reset marks restore 60° and **Stop at a change**.
 **Move from cut** groups the translation and rotation with Move and Copy.
 The mark beside **Moved by** resets all three axes to zero.
-The pivot is the middle of the foot, or the middle of the piece if it has no rim. The latest cut in the undo stack has a dashed
-original outline and an amber foot. The moved faces stay selected. The
-offset is in world units. Undo hides the outline and redo restores it.
+The pivot starts in the middle of the foot. A closed piece uses its middle.
+The latest cut in the undo stack has a dashed original outline and an
+amber foot. A dashed line joins the cut to the moved piece. Its callout
+shows the X, Y and Z offset in world units. The moved faces stay selected.
+Undo and Redo follow the cut and each placement.
 These marks belong to the editing session. Reopening a saved piece shows
 the faces in its room.
 
@@ -249,7 +252,9 @@ set into the room. Its **More tools** button shows the structure limits,
 The face finder tests the same opposite normal, plane and containment as
 the stitch and leaves the piece in place. A candidate still needs matching
 corners or a clear ring. The seam samples after **Join caps** say nothing
-about an actor's clearance. Shared copies stay disabled.
+about an actor's clearance. **Copy the piece** makes a linked placement
+when a placed piece is picked. **Shared copies** picks the next placement
+of that definition. Save puts each copy into its room as faces.
 
 Snipped instances draw as cyan wires at each placement, and the edges the
 last refused step would have opened in red (`surgery_lines`), with one area

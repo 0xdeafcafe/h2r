@@ -105,7 +105,7 @@ pub struct AirFog {
 
 /// The fog of the air, in place of the two the level's sky has. With neither
 /// the air is clear.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LevelAir {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -116,6 +116,37 @@ pub struct LevelAir {
     /// Light and shadow show as shafts in it, where a fog volume is drawn.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shafts: bool,
+    /// How much of the light that falls on it both give back, of what their
+    /// colours do: 0 to 1.
+    #[serde(default = "all_of_it", skip_serializing_if = "is_all_of_it")]
+    pub takes: f32,
+}
+
+fn all_of_it() -> f32 {
+    1.0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // As serde asks for it.
+fn is_all_of_it(takes: &f32) -> bool {
+    *takes == 1.0
+}
+
+impl Default for LevelAir {
+    fn default() -> Self {
+        Self { near: None, beyond: None, shafts: false, takes: all_of_it() }
+    }
+}
+
+impl LevelAir {
+    /// Its two fogs as they are seen, and as the game has them: their colours
+    /// in the light they take.
+    #[must_use]
+    pub fn lit(&self) -> [Option<AirFog>; 2] {
+        // A colour is as a screen shows it, which is by this power of light.
+        let by = self.takes.clamp(0.0, 1.0).powf(1.0 / 2.2);
+        let one = |fog: AirFog| if self.takes == 1.0 { fog } else { AirFog { colour: fog.colour.map(|c| c * by), ..fog } };
+        [self.near.clone().map(one), self.beyond.clone().map(one)]
+    }
 }
 
 fn is_plain(body: &Body) -> bool {
@@ -173,6 +204,21 @@ impl LevelFog {
         self.air.is_none() && self.mist.is_none() && self.places.is_empty()
     }
 
+    /// Some of its mist goes with the wind.
+    pub fn takes_wind(&self) -> bool {
+        let mut bodies = self.mist.iter().map(|m| &m.body).chain(self.places.iter().map(|p| &p.body));
+        bodies.any(|body| body.drift.wind.is_some())
+    }
+
+    /// What goes with the wind goes as one does that blows `towards`, in
+    /// degrees, at `speed` world units a second.
+    pub fn blow(&mut self, towards: f32, speed: f32) {
+        let bodies = self.mist.iter_mut().map(|m| &mut m.body).chain(self.places.iter_mut().map(|p| &mut p.body));
+        for body in bodies {
+            body.drift = body.drift.in_wind(towards, speed);
+        }
+    }
+
     /// It as the file keeps it: every number to a thousandth.
     #[must_use]
     pub fn rounded(mut self) -> Self {
@@ -181,6 +227,7 @@ impl LevelFog {
             .iter_mut()
             .flat_map(|a| [&mut a.near, &mut a.beyond]);
         air.flatten().flat_map(AirFog::numbers).for_each(round);
+        self.air.iter_mut().for_each(|a| round(&mut a.takes));
         self.mist.iter_mut().for_each(LevelMist::round);
         self.places.iter_mut().for_each(Place::round);
         self
@@ -195,6 +242,7 @@ impl LevelFog {
         let mut parts: Vec<(&str, Vec<Held>)> = air
             .filter_map(|(fog, name)| Some((name, fog.as_ref()?.held())))
             .collect();
+        parts.extend(self.air.iter().map(|a| ("air", vec![("light it takes", a.takes, 0.0, 1.0)])));
         parts.extend(self.mist.iter().map(|m| ("mist", m.held())));
         for (part, held) in parts {
             if let Some((what, v, lo, hi)) = out_of_range(held) {
@@ -336,6 +384,7 @@ mod tests {
                     near: Some(near),
                     beyond: None,
                     shafts: false,
+                    takes: 1.0,
                 }),
                 mist: Some(mist),
                 places: Vec::new(),
@@ -521,6 +570,37 @@ mod tests {
         let outline = Shape::Outline { points };
         assert!((outline.depth([2.0, 5.0]) - 2.0).abs() < 1e-4);
         assert!((outline.depth([-3.0, 5.0]) + 3.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn air_that_takes_half_the_light_is_half_as_bright_and_keeps_its_colour() {
+        let mut doc = doc();
+        assert!(!doc.to_toml().unwrap().contains("takes"), "all of it is not written");
+        let air = doc.fog.air.as_mut().unwrap();
+        let near = air.near.clone().unwrap();
+        air.takes = 0.5;
+        let lit = air.lit()[0].clone().unwrap();
+        for (is, was) in linear(lit.colour).into_iter().zip(linear(near.colour)) {
+            assert!((is - was * 0.5).abs() < 1e-4, "{is} of {was}");
+        }
+        assert_eq!((lit.full, air.near.as_ref()), (near.full, Some(&near)));
+        assert_eq!(FogDoc::parse(&doc.to_toml().unwrap()).unwrap(), doc);
+        doc.fog.air.as_mut().unwrap().takes = 1.5;
+        assert!(doc.to_toml().unwrap_err().contains("air's light it takes"));
+    }
+
+    #[test]
+    fn mist_in_the_wind_goes_as_the_wind_does() {
+        let mut doc = doc();
+        assert!(!doc.fog.takes_wind() && !doc.to_toml().unwrap().contains("wind"));
+        let before = doc.fog.clone();
+        doc.fog.blow(90.0, 5.0);
+        assert_eq!(doc.fog, before, "it goes its own way");
+        doc.fog.mist.as_mut().unwrap().body.drift.wind = Some(0.2);
+        doc.fog.blow(90.0, 5.0);
+        let drift = doc.fog.mist.as_ref().unwrap().body.drift;
+        assert_eq!((drift.towards, drift.speed, drift.wind), (90.0, 1.0, Some(0.2)));
+        assert_eq!(FogDoc::parse(&doc.to_toml().unwrap()).unwrap(), doc);
     }
 
     #[test]

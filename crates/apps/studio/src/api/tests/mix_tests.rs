@@ -336,3 +336,35 @@ fn a_call_records_only_while_a_person_has_the_microphone_on() {
     app.mix_deafen();
     assert_eq!(code_of(api.call(app, m::MIX_RECORD, json!({"op": "start"}))), code::REFUSED);
 }
+
+#[test]
+fn generation_presets_automation_and_comparison_share_the_open_mix() {
+    let t = Temp::new("mix-rich-effects");
+    let (mut api, mut app) = open(&t);
+    let at = call(&mut api, &mut app, m::MIX_GENERATE, json!({
+        "name": "Sweep", "at": 600, "frames": 800,
+        "signal": {"kind":"sweep", "start_hz":200, "end_hz":2000}
+    }));
+    assert!(at["clip"].as_u64().is_some());
+    let wet = call(&mut api, &mut app, m::MIX_EFFECT, json!({
+        "on": {"finished":true}, "op":"add", "effect": {"kind":"automation", "points":[
+            {"at":0, "effect":{"kind":"gain","db":-6}},
+            {"at":1000, "effect":{"kind":"gain","db":-12}}
+        ]}
+    }));
+    assert_eq!(wet["effects"][0]["effect"]["kind"], "automation");
+    call(&mut api, &mut app, m::MIX_EFFECT, json!({
+        "on": {"finished":true}, "op":"preset_save", "name":"Ducking"
+    }));
+    let presets = call(&mut api, &mut app, m::MIX_EFFECT, json!({"op":"presets"}));
+    assert_eq!(presets["presets"][0]["name"], "Ducking");
+    let compare = call(&mut api, &mut app, m::MIX_COMPARE, json!({
+        "on": {"finished":true}, "from":600, "to":1400
+    }));
+    assert_eq!(compare["matched"], true);
+    assert!(compare["before"]["lufs"].as_f64().unwrap() > compare["after"]["lufs"].as_f64().unwrap());
+    call(&mut api, &mut app, m::MIX_UNDO, json!({"steps":3}));
+    let project = call(&mut api, &mut app, m::MIX_READ, json!({}));
+    assert_eq!(project["project"]["tracks"].as_array().unwrap().len(), 1);
+    assert!(project["project"]["presets"].is_null());
+}

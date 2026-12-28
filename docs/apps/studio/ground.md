@@ -45,7 +45,7 @@ operation gives the same bits on every machine.
 
 | `Op` | Does |
 |---|---|
-| `stroke` | a brush along a path: `raise` (below 0 digs), `smooth`, `flatten` (to a height, or with `lean`, how far up for each unit east and north, to a slope through where it began), `cut_out`, `noise`, `cliff`, `hole`, `paint` |
+| `stroke` | a brush along a path: `raise` (below 0 digs), `smooth`, `flatten` (to a height, or with `lean`, how far up for each unit east and north, to a slope through where it began), `cut_out`, `noise`, `cliff`, `hole`, `paint`, `blend_paint` (runs the paint under it into the paint round it), `copy_paint` (lays what another place is made of, from `from`) |
 | `ramp` | ground laid along a path with heights, with banks; can only cut or only fill |
 | `stamp` | copies a circle or an outline onto another place: turned, turned over (`flip`), larger, taller, with a soft edge, holes and hand paint too |
 | `mirror` | copies the left of a line onto the right, mirrored or turned half round. In the seam's band both halves blend, so they still match. A cave all on the left is dug on the right as well |
@@ -347,18 +347,40 @@ Ground (T) and Paint (B) are two of the World's tools
 sheet, one for each level.
 
 With the pointer over the ground, Return dabs with Raise, Dig, Erode,
-Paint or the paint eraser. In Paint > Things, Return lays one dab of the
+Paint, the paint eraser, Blend or Stamp. In Paint > Things, Return lays one dab of the
 picked rocks or plants.
 
 In Paint, each row shows a thumbnail, visibility and measured coverage.
-The selected material's rows show the shared tile size, orientation and
-footstep rule. The ground mesh uses world X and negative Y divided by the
-set's repeat (`level_objects::ground::mesh_with_edges`). The dominant
-material at a point supplies its surface. A layer stores a name and a
-visibility flag. There are no independent size, rotation or sound fields.
-**Paint plants** opens the desktop Things brush on Plants. Its placements
-remain separate from the paint weights. See
-`ui/screens/world/paint.rs` and `ui/screens/world/paint/things.rs`.
+Under them are the picked layer's own fields:
+
+| Field | What it does | Where it shows |
+|---|---|---|
+| Material | Browse finds another, Open opens its shader where the level has it, Clear leaves the layer plain (`dev`) | everywhere |
+| Texture size | how far one repeat reaches, 1 to 16 units. It goes to the nearest size that fits a square of ground (16 units) a whole number of times, so its edges meet | everywhere |
+| Turn | quarter turns, for the same reason | everywhere |
+| Sounds like | the global material of the built ground: grass, dirt, sand, snow or rock. Until it is set, what the layer is a picture of | the built level |
+
+A layer holds them as `times`, `turns` and `sounds`
+(`ground_edit::Material`), left out of the file until they are set. A live
+patch and Studio's picture know a material by its name alone, so there the
+size and turn are the end of it, `ground/coagulation_grass?times=4&turns=1`
+(`surface_materials::lay`, `Material::drawn`), and the picture is repeated and
+turned to match (`level_objects::ground::picture::laid`). The build gives each
+grain its own repeat (`starter_map::ground`, **Test**
+`a_layer_is_built_in_its_own_size_turn_and_sound`).
+
+**Plants on this layer** grows a set of small plants where the layer lies now
+(`app::plants::layer`). **Grass blades** is the set, from this level or another;
+**How thick** is how many cells of the ground have one, 100% being 3 to the
+square unit. None grows under a floor that lies on the ground. They are the
+level's own laid plants: the plant brush adds to them, the eraser takes them
+off, and each change is one step of Undo (**Test**
+`a_layer_grows_its_own_plants_as_thick_as_it_says_and_only_where_it_lies`).
+Paint laid later has none until **How thick** is set again. The browser has no
+plant palettes, so there both are off.
+
+**Paint plants** opens the desktop Things brush on Plants. See
+`ui/screens/world/paint.rs`, `paint/grass.rs` and `paint/things.rs`.
 
 ```
  pointer ──► viewport::terrain_tool ─┐
@@ -647,7 +669,7 @@ step stays as it last could be (**Test**
 
 | Side | Lays |
 |---|---|
-| Ground | Up to 4 layers of [the disc's own ground](#what-it-is-made-of). The first is under all the rest; each other lies by its limits (slope, height), by hand, or both. Brush, eraser, fill and pick work on the picked layer. **Start from** lays a look's layers ([Looks](#looks)) |
+| Ground | Up to 4 layers of [the disc's own ground](#what-it-is-made-of). The first is under all the rest; each other lies by its limits (slope, height), by hand, or both. Brush, eraser and fill work on the picked layer; Pick takes the one under the pointer. **Blend** runs the layers under it into each other. **Stamp** copies the paint of the place clicked first, and Ctrl click picks another (**Test** `blend_and_stamp_are_a_step_each_and_the_stamp_is_told_where_to_copy_from`). `1` to `6` take them in the order of the bar. **Start from** lays a look's layers ([Looks](#looks)) |
 | Things | Up to 32 things from the palettes ([level-palettes.md](level-palettes.md)), mixed, with the scatter brush ([editor-scenario.md](editor-scenario.md#the-brush)). A thing the level lacks is listed with who has it. The Eraser takes laid [plants](editor-scenario.md#plants) off |
 
 A layer's row shows its material, read off the disc once

@@ -183,6 +183,22 @@ pub struct DataResource {
     pub flags: u32,
 }
 
+impl DataResource {
+    /// Decode one record from the animation graph's data resource list.
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        if bytes.len() != RESOURCE_SIZE {
+            return Err(Error::RecordSize { actual: bytes.len(), expected: RESOURCE_SIZE });
+        }
+        Ok(Self {
+            owner: TagId(u32_at(bytes, 0)),
+            size: u32_at(bytes, 4),
+            pointer: RawPointer::decode(u32_at(bytes, 8)),
+            runtime: u32_at(bytes, 0xc),
+            flags: u32_at(bytes, 0x10),
+        })
+    }
+}
+
 /// Default node pose record, 24 bytes: quantized rotation, translation, scale.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StaticPose {
@@ -444,14 +460,8 @@ impl AnimationGraph {
             .collect();
         let resources = block(hdr::RESOURCES, RESOURCE_SIZE)?
             .chunks_exact(RESOURCE_SIZE)
-            .map(|e| DataResource {
-                owner: TagId(u32_at(e, 0)),
-                size: u32_at(e, 4),
-                pointer: RawPointer::decode(u32_at(e, 8)),
-                runtime: u32_at(e, 0xc),
-                flags: u32_at(e, 0x10),
-            })
-            .collect();
+            .map(DataResource::decode)
+            .collect::<Result<_>>()?;
         let static_poses = block(hdr::STATIC_POSES, STATIC_POSE_SIZE)?
             .chunks_exact(STATIC_POSE_SIZE)
             .map(|e| StaticPose {

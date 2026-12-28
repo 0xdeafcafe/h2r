@@ -7,6 +7,8 @@
 //! whole signal first ([`crate::fx`]). Until it has been, the last version is
 //! heard ([`Mixer::work`]). The rest runs as it plays. An effect that holds
 //! the sound back is fed that much earlier, so nothing is late.
+mod compare;
+pub use compare::{Compared, Comparison};
 mod voice;
 mod work;
 
@@ -44,11 +46,11 @@ fn sides(pan: f64) -> [f64; 2] {
 
 /// The sources `effects` learn from, in order.
 fn learned(effects: &[Effect], pool: &Pool) -> Vec<Audio> {
-    let samples = effects.iter().filter_map(|e| match e {
-        Effect::NoiseRemoval { sample, .. } => pool.get(&sample.source),
-        _ => None,
-    });
-    samples.cloned().collect()
+    effects
+        .iter()
+        .flat_map(Effect::noise_ranges)
+        .filter_map(|sample| pool.get(&sample.source).cloned())
+        .collect()
 }
 
 /// The end of the last sound of `track`, tails and all.
@@ -60,11 +62,12 @@ fn end_of(track: &Track, voices: &Voices) -> u64 {
 }
 
 /// The clips of `track` from frame `from`, written to `out`.
-fn lay(track: &Track, voices: &Voices, from: u64, out: &mut [f32], gains: &mut Vec<f64>) {
+fn lay(track: &Track, voices: &mut Voices, from: u64, out: &mut [f32], gains: &mut Vec<f64>) {
     out.fill(0.0);
     let to = from + (out.len() / BUS) as u64;
+    let mut heard = [0.0; BLOCK * BUS];
     for clip in track.clips.iter().filter(|c| !c.mute) {
-        let Some(voice) = voices.get(&clip.id) else {
+        let Some(voice) = voices.get_mut(&clip.id) else {
             continue;
         };
         let (a, b) = (clip.at.max(from), (clip.at + voice.frames()).min(to));
@@ -76,10 +79,18 @@ fn lay(track: &Track, voices: &Voices, from: u64, out: &mut [f32], gains: &mut V
         clip.gains(start, gains);
         let pan = sides(clip.pan);
         let part = &mut out[(a - from) as usize * BUS..];
-        for (i, (g, o)) in gains.iter().zip(part.as_chunks_mut::<BUS>().0).enumerate() {
-            let frame = voice.frame(start + i as u64);
-            for side in 0..BUS {
-                o[side] += (f64::from(frame[side]) * g * pan[side]) as f32;
+        let frames = part.as_chunks_mut::<BUS>().0;
+        for (index, (frames, chunk)) in frames[..gains.len()]
+            .chunks_mut(BLOCK)
+            .zip(gains.chunks(BLOCK))
+            .enumerate()
+        {
+            let block = &mut heard[..frames.len() * BUS];
+            voice.pull(start + (index * BLOCK) as u64, block);
+            for ((g, out), frame) in chunk.iter().zip(frames).zip(block.as_chunks::<BUS>().0) {
+                for side in 0..BUS {
+                    out[side] += (f64::from(frame[side]) * g * pan[side]) as f32;
+                }
             }
         }
     }
@@ -164,6 +175,7 @@ impl Strip {
         }
         self.stream = Stream::new(effects, rate, &self.pool)?;
         self.head = to.saturating_sub((WARM_S * f64::from(rate)) as u64) / GRID * GRID;
+        self.stream.position(self.head);
         Ok(to - self.head + self.late)
     }
 
@@ -205,7 +217,7 @@ struct Scratch {
 
 impl Row {
     /// The next frames out, before the track's fader.
-    fn pull(&mut self, track: &Track, voices: &Voices, buf: &mut [f32], gains: &mut Vec<f64>) {
+    fn pull(&mut self, track: &Track, voices: &mut Voices, buf: &mut [f32], gains: &mut Vec<f64>) {
         self.strip
             .pull(buf, |from, buf| lay(track, voices, from, buf, gains));
     }
@@ -214,7 +226,7 @@ impl Row {
         &mut self,
         to: u64,
         project: &Project,
-        voices: &Voices,
+        voices: &mut Voices,
         scratch: &mut Scratch,
     ) -> Result<(), String> {
         let mut left = self.strip.rewind(to, project.rate)?;
@@ -237,7 +249,7 @@ impl Row {
 fn sum(
     rows: &mut [Row],
     project: &Project,
-    voices: &Voices,
+    voices: &mut Voices,
     scratch: &mut Scratch,
     out: &mut [f32],
 ) {
@@ -300,8 +312,19 @@ impl Change<'_> {
         if !heard {
             return Ok(None);
         }
-        if clip.effects.active().next().is_none() {
-            return Voiced::plain(clip, pool).map(Some);
+        let recipe = Recipe::new(&clip.effects, pool);
+        if recipe.live() == 0 {
+            return Voiced::plain(clip, pool)?
+                .running(recipe, rate, pool)
+                .map(Some);
+        }
+        let can_keep = |v: &&Voiced| v.keeps_prefix(clip, &recipe, pool);
+        if let Some(known) = was
+            .get(&clip.id)
+            .filter(can_keep)
+            .or_else(|| was.values().find(can_keep))
+        {
+            return known.clone().running(recipe, rate, pool).map(Some);
         }
         if !self.now {
             return Voiced::stand_in(clip, pool, was).map(Some);
@@ -511,7 +534,7 @@ impl Mixer {
         let to = self.master.head;
         for (row, new) in self.rows.iter_mut().zip(started) {
             if new {
-                row.seek(to, &self.project, &self.voices, &mut self.scratch)?;
+                row.seek(to, &self.project, &mut self.voices, &mut self.scratch)?;
             }
         }
         Ok(())
@@ -550,6 +573,20 @@ impl Mixer {
         self.voices.get(&clip)?.sound()
     }
 
+    /// A bounded sample window before the clip fader, using the same voice
+    /// as playback. It leaves the playback position and state untouched.
+    pub fn clip_samples(&self, clip: u64, from: u64, frames: usize) -> Option<Vec<f32>> {
+        let mut voice = self.voices.get(&clip)?.clone();
+        if frames > self.project.rate as usize * 2 + 2
+            || from.checked_add(frames as u64)? > voice.frames()
+        {
+            return None;
+        }
+        let mut samples = vec![0.0; frames * BUS];
+        voice.pull(from, &mut samples);
+        Some(samples)
+    }
+
     /// Go to frame `at`. The effects run up to it from a little before.
     pub fn seek(&mut self, at: u64) -> Result<(), String> {
         self.go(at)?;
@@ -573,7 +610,7 @@ impl Mixer {
             row.seek(
                 self.master.head,
                 &self.project,
-                &self.voices,
+                &mut self.voices,
                 &mut self.scratch,
             )?;
         }

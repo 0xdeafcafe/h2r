@@ -11,7 +11,7 @@
 
 use geometry_edit::mesh_edit::connected::{self, Connected};
 use geometry_edit::mesh_edit::seal::Seal;
-use geometry_edit::mesh_edit::{MeshOp, SelectHow, SelectMode};
+use geometry_edit::mesh_edit::{Affine, Mesh, MeshOp, SelectHow, SelectMode, math};
 use geometry_edit::whole::Whole;
 use geometry_edit::{Snip, SnipKind, Target, TargetKind};
 
@@ -26,10 +26,53 @@ pub struct Surgery {
     /// The numeric move and turn (degrees about up) Move and Copy use.
     pub translate: [f32; 3],
     pub rotate: f32,
+    /// Where the Move and Copy fields turn the piece.
+    pub(crate) pivot: CutPivot,
     /// The snipped instance placement the move fields act on, when one is
     /// picked: (definition, placement).
     pub instance: Option<(usize, usize)>,
-    pub(crate) cut: Option<std::sync::Arc<Cut>>,
+    cuts: Vec<std::sync::Arc<Cut>>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CutPivot {
+    #[default]
+    Foot,
+    Piece,
+}
+
+impl CutPivot {
+    pub(crate) const ALL: [Self; 2] = [Self::Foot, Self::Piece];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Foot => "Middle of the foot",
+            Self::Piece => "Middle of the piece",
+        }
+    }
+
+    fn selected(self, mesh: &Mesh, foot: math::Vec3) -> math::Vec3 {
+        if self == Self::Foot {
+            return foot;
+        }
+        let verts: std::collections::BTreeSet<_> = mesh.selection().faces()
+            .filter(|&f| mesh.is_face(f)).flat_map(|f| mesh.face_verts(f)).collect();
+        let points: Vec<_> = verts.into_iter().map(|v| mesh.position(v)).collect();
+        math::centroid(&points)
+    }
+
+    fn placed(self, piece: &geometry_edit::Snipped, at: &geometry_edit::Placement) -> math::Vec3 {
+        if self == Self::Foot && !piece.caps.is_empty() {
+            return at.position;
+        }
+        let points: Vec<_> = piece.mesh.vert_ids().map(|v| piece.mesh.position(v)).collect();
+        at.apply(math::centroid(&points))
+    }
+}
+
+/// Keep the kernel's foot as its origin while turning about the chosen point.
+fn turn_about(matrix: [[f32; 4]; 3], foot: math::Vec3, pivot: math::Vec3) -> [[f32; 4]; 3] {
+    Affine { rows: matrix }.about(math::sub(pivot, foot)).rows
 }
 
 /// A transaction receipt, never written into the level. The serial follows
@@ -52,14 +95,15 @@ pub(crate) struct Cut {
 
 impl Surgery {
     pub(crate) fn last(&self, session: &geometry_edit::GeometrySession) -> Option<&Cut> {
-        let cut = self.cut.as_deref()?;
-        session.mesh(cut.room)?;
-        if let Some((definition, _)) = cut.placed
-            && session.snipped().get(definition).is_some_and(|p| p.placements.is_empty())
-        {
-            return None;
-        }
-        session.steps(true).any(|(step, _)| step == cut.step).then_some(cut)
+        self.cuts.iter().rev().map(std::sync::Arc::as_ref).find(|cut| {
+            session.mesh(cut.room).is_some() && session.steps(true).any(|(step, _)| step == cut.step)
+        })
+    }
+
+    fn remember(&mut self, session: &geometry_edit::GeometrySession, cut: Cut) {
+        let steps: std::collections::HashSet<_> = session.steps(true).map(|(step, _)| step).collect();
+        self.cuts.retain(|c| steps.contains(&c.step));
+        self.cuts.push(std::sync::Arc::new(cut));
     }
 }
 
@@ -81,9 +125,9 @@ impl Cut {
         })
     }
 
-    pub(crate) fn offset(&self) -> String {
-        let [x, y, z] = geometry_edit::mesh_edit::math::sub(self.at, self.origin);
-        format!("Moved by   {x:+.2}   {y:+.2}   {z:+.2}")
+    pub(crate) fn offset(&self, at: math::Vec3) -> String {
+        let [x, y, z] = math::sub(at, self.origin).map(|v| if v.abs() < 0.005 { 0.0 } else { v });
+        format!("{x:.2}, {y:.2}, {z:.2}")
     }
 }
 
@@ -98,10 +142,10 @@ pub enum SurgeryAction {
     SelectLasso { eye: [f32; 3], points: Vec<[f32; 3]>, how: SelectHow },
     /// Snip the selected piece: to an instance, or within the structure
     /// (moved, or with `copy`, copied), by `matrix`.
-    Snip { to: SnipKind, matrix: [[f32; 4]; 3], role: Option<String>, landmark: bool },
+    Snip { to: SnipKind, matrix: [[f32; 4]; 3], role: Option<String>, landmark: bool, use_form_pivot: bool },
     /// Move (or with `copy`, place a copy of) a snipped instance's
     /// placement by `matrix`.
-    Place { definition: usize, placement: usize, matrix: [[f32; 4]; 3], copy: bool },
+    Place { definition: usize, placement: usize, matrix: [[f32; 4]; 3], copy: bool, use_form_pivot: bool },
     /// Snap the second definition to the first at their generated caps.
     Join { first: (usize, usize), second: (usize, usize) },
     /// Pick the snipped placement the move fields act on, or none (the
@@ -157,9 +201,12 @@ impl App {
                 let faces = connected::lasso_faces(mesh, eye, &points);
                 self.surgery_select(t, faces.iter().map(|f| f.0).collect(), how)
             }
-            SurgeryAction::Snip { to, matrix, role, landmark } => {
+            SurgeryAction::Snip { to, mut matrix, role, landmark, use_form_pivot } => {
                 let t = self.surgery_area()?;
                 let mesh = self.modeling.session.mesh(t).ok_or(OPEN_FIRST)?;
+                if use_form_pivot && let Ok(foot) = mesh.snip_pivot() {
+                    matrix = turn_about(matrix, foot, self.surgery.pivot.selected(mesh, foot));
+                }
                 let before = Cut::before(mesh, t, matrix, to);
                 let first_new = mesh.id_marks().2;
                 let got = self.modeling.session.snip_with_source(t, to, matrix, role, landmark).map_err(|e| e.to_string())?;
@@ -181,7 +228,7 @@ impl App {
                             cut.reason = cut.caps.first().map(|&cap| after.kept_foot_reason(cap));
                         }
                     }
-                    self.surgery.cut = Some(std::sync::Arc::new(cut));
+                    self.surgery.remember(&self.modeling.session, cut);
                 }
                 match got {
                     Snip::Instance { definition, placement } => {
@@ -206,21 +253,32 @@ impl App {
                 self.surgery.instance = Some((joined, 0));
                 Ok(())
             }
-            SurgeryAction::Place { definition, placement, matrix, copy } => {
+            SurgeryAction::Place { definition, placement, mut matrix, copy, use_form_pivot } => {
+                let session = &self.modeling.session;
+                let cut = self.surgery.last(session)
+                    .filter(|c| c.placed.is_some_and(|(d, _)| d == definition)).cloned();
+                if use_form_pivot
+                    && let Some(piece) = session.snipped().get(definition)
+                    && let Some(at) = piece.placements.get(placement)
+                {
+                    matrix = turn_about(matrix, at.position, self.surgery.pivot.placed(piece, at));
+                }
                 let at = self
                     .modeling
                     .session
                     .place(definition, placement, matrix, copy)
                     .map_err(|e| e.to_string())?;
-                if let Some(cut) = self.surgery.cut.as_mut().filter(|c| c.placed == Some((definition, placement)))
+                if let Some(mut cut) = cut
                     && let Some(step) = self.modeling.session.step_serial()
                 {
-                    let cut = std::sync::Arc::make_mut(cut);
-                    let xf = geometry_edit::mesh_edit::Affine { rows: matrix }.about(cut.at);
-                    cut.foot = cut.foot.iter().map(|edge| edge.map(|v| xf.apply(v))).collect();
-                    cut.at = xf.apply(cut.at);
+                    let placed = &self.modeling.session.snipped()[definition].placements[at];
+                    if !cut.foot.is_empty() {
+                        cut.foot = cut.rim.iter().map(|edge| edge.map(|v| placed.apply(math::sub(v, cut.origin)))).collect();
+                    }
+                    cut.at = placed.position;
                     cut.placed = Some((definition, at));
                     cut.step = step;
+                    self.surgery.remember(&self.modeling.session, cut);
                 }
                 self.surgery.instance = Some((definition, at));
                 Ok(())

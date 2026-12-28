@@ -10,6 +10,9 @@ mod ears;
 #[path = "browser/mix_ears.rs"]
 mod ears;
 mod edit;
+mod editing;
+mod game;
+mod rich;
 mod files;
 mod look;
 mod looping;
@@ -41,13 +44,16 @@ use super::map_pack::Picture;
 
 pub(super) use files::is_made;
 pub use edit::{ClipSet, Edit, EffectOp, LineOp, TrackSet, Whose};
+pub use editing::Editing;
+pub use game::KindDefaults;
+pub use rich::CompareSide;
 pub use look::{Lines, Look};
 pub use looping::{Round, rounds};
 use looping::{Around, PARTS};
 #[cfg(not(feature = "native"))]
 pub use ears::NOT_HERE;
 pub use play::{Own, heard_at};
-pub use record::{ByHand, Input, OFF, Recorder};
+pub use record::{ByHand, Input, OFF, Recorder, TakeOptions};
 #[cfg(all(test, feature = "native"))]
 pub(crate) use record::tests as record_tests;
 pub use save::Saved;
@@ -590,6 +596,9 @@ impl Mix {
     /// that loses nothing, and one channel unless something is to a side.
     pub fn output(&self) -> sound_edit::mixdown::Output {
         let project = self.project();
+        if let Some(format) = project.target.as_ref().and_then(|target| target.format) {
+            return format.output();
+        }
         let rate = GAME_RATES.into_iter().find(|&r| r >= project.rate).unwrap_or(GAME_RATES[2]);
         let clips = || project.tracks.iter().flat_map(|t| &t.clips);
         let sided = project.tracks.iter().any(|t| t.pan != 0.0)

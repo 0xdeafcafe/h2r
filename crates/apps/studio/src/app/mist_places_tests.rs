@@ -243,12 +243,31 @@ fn its_ends_move_and_take_keys() {
     app.fog_let_go();
     app.mist_key_here().unwrap();
     let place = app.placed_mist().unwrap();
-    assert!(place.ceiling.is_keyed() && place.colour.is_keyed() && place.amount.is_keyed());
-    app.mist_key_here().unwrap();
+    assert!(place.ceiling.is_keyed() && place.floor.is_keyed(), "what was changed has a key");
+    assert!(!place.colour.is_keyed() && !place.amount.is_keyed() && !place.sight.is_keyed(), "and nothing else");
+    assert!(app.mist_key_here().unwrap_err().contains("Nothing"), "nothing was changed since");
     assert!(app.placed_mist().unwrap().ceiling.is_keyed(), "the same key again takes none away");
+    app.dispatch(crate::app::Action::Undo);
+    assert!(!app.placed_mist().unwrap().ceiling.is_keyed(), "one step");
+    app.mist_key_all().unwrap();
+    let place = app.placed_mist().unwrap();
+    assert!(place.ceiling.is_keyed() && place.colour.is_keyed() && place.amount.is_keyed());
     app.lift(1.0);
     let hour = app.mist_hour();
     assert!(near(app.placed_mist().unwrap().heights(hour)[1], 2.75));
+}
+
+#[test]
+fn a_key_on_the_whole_level_s_mist_is_for_what_changed() {
+    let (_t, mut app) = open("mist-key-all-over");
+    app.set_level_mist(Some(app.usual_mist())).unwrap();
+    app.fog_let_go();
+    assert!(app.mist_key_here().is_err(), "it is as it was laid");
+    let sight = LevelMist { sight: 7.0.into(), ..app.level_mist().unwrap().clone() };
+    app.set_level_mist(Some(sight)).unwrap();
+    app.mist_key_here().unwrap();
+    let mist = app.level_mist().unwrap();
+    assert!(mist.sight.is_keyed() && !mist.height.is_keyed() && !mist.colour.is_keyed());
 }
 
 #[test]

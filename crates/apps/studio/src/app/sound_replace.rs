@@ -100,6 +100,17 @@ pub struct Placing {
     pub class: Option<String>,
     pub distance: Option<[f64; 2]>,
     pub pitch_cents: Option<[i16; 2]>,
+    pub volume_db: Option<[f64; 2]>,
+    pub format: Option<sound_edit::GameFormat>,
+}
+
+impl From<&sound_edit::Target> for Placing {
+    fn from(target: &sound_edit::Target) -> Self {
+        Self {
+            class: target.class.clone(), distance: target.distance, pitch_cents: target.pitch_cents,
+            volume_db: target.volume_db, format: target.format,
+        }
+    }
 }
 
 impl Placing {
@@ -109,6 +120,8 @@ impl Placing {
             class: self.class.or(said.class),
             distance: self.distance.or(said.distance),
             pitch_cents: self.pitch_cents.or(said.pitch_cents),
+            volume_db: self.volume_db.or(said.volume_db),
+            format: self.format.or(said.format),
         }
     }
 }
@@ -188,7 +201,7 @@ fn written(dir: &Path, stem: &str, counts: &[usize]) -> Option<(BTreeMap<Place, 
         .zip(at)
         .map(|(take, at)| Some((at, take?)))
         .collect::<Option<BTreeMap<_, _>>>()?;
-    Some((takes, Placing { class: doc.class, distance: doc.distance, pitch_cents: doc.pitch_cents }))
+    Some((takes, Placing { class: doc.class, distance: doc.distance, pitch_cents: doc.pitch_cents, volume_db: doc.volume_db, format: doc.format }))
 }
 
 impl App {
@@ -327,6 +340,22 @@ impl App {
         new: NewTake,
         package: Option<&str>,
     ) -> Result<Replaced, String> {
+        self.sound_replace_takes(id, range, permutation, vec![(new.wave, new.edits)], new.placing, package)
+    }
+
+    /// Replace or append a contiguous run of takes with one raw patch.
+    pub(super) fn sound_replace_takes(
+        &mut self,
+        id: TagId,
+        range: usize,
+        permutation: usize,
+        new: Vec<(Wave, Vec<Edit>)>,
+        placing: Option<Placing>,
+        package: Option<&str>,
+    ) -> Result<Replaced, String> {
+        if new.is_empty() {
+            return Err("Choose at least one take".into());
+        }
         let info = self.sound_info(id).map_err(|e| e.to_string())?;
         let counts: Vec<usize> = info.ranges.iter().map(Vec::len).collect();
         if range >= counts.len() {
@@ -339,24 +368,25 @@ impl App {
         if permutation > has[range] {
             return Err(format!("permutation {permutation}: pitch range {range} of the sound has {}, so {0} is the next", has[range]));
         }
-        has[range] = has[range].max(permutation + 1);
+        let after = permutation.checked_add(new.len()).ok_or("There are too many takes")?;
+        has[range] = has[range].max(after);
         // Every take, range by range.
         let places: Vec<Place> = has.iter().enumerate().flat_map(|(r, n)| (0..*n).map(move |i| (r, i))).collect();
         let tag = super::edit_lines::tag_ref(self.shown_tags(), id).ok_or("the sound has no path in this map")?;
         let path = tag.split_once(':').map_or(tag.as_str(), |(_, p)| p).to_owned();
         let leaf = path.rsplit('\\').next().unwrap_or(&path).to_owned();
-        let trimmed = sound_edit::render(&new.wave, &new.edits).map_err(|e| e.to_string())?;
-        ::workspace::import::encode(&::workspace::import::Clip {
-            channels: trimmed.channels,
-            rate: trimmed.rate,
-            pcm: trimmed.pcm.clone(),
-        })
-        .map_err(|e| e.to_string())?;
+        let audition = new.iter().map(|(wave, edits)| {
+            let trimmed = sound_edit::render(wave, edits).map_err(|e| e.to_string())?;
+            ::workspace::import::encode(&::workspace::import::Clip {
+                channels: trimmed.channels, rate: trimmed.rate, pcm: trimmed.pcm.clone(),
+            })?;
+            Ok(trimmed)
+        }).collect::<Result<Vec<_>, String>>()?;
         let (pkg, dir) = self.package_dir_for(package)?;
         let stem = stem_of(&tag, &leaf, &self.patches_read(&pkg)?);
         let (earlier, said) = written(&dir, &stem, &counts).unzip();
         // The first take has the say of what the sound is. Another adds to it.
-        let placing = match (new.placing, said) {
+        let placing = match (placing, said) {
             (Some(new), Some(said)) if (range, permutation) != (0, 0) => new.over(said),
             (new, said) => new.or(said).unwrap_or_default(),
         };
@@ -364,7 +394,7 @@ impl App {
             Some(class) => self.sound_class_speaks(::workspace::import::class_of(class)?),
             None => self.sound_speaks(id),
         };
-        // Every take, the replaced one new.
+        // Every take, with the selected ones replaced.
         let mut takes = Vec::new();
         let mut mouth_ticks_new = None;
         for (r, i) in places {
@@ -382,18 +412,23 @@ impl App {
                 range: r,
                 ..Permutation::new(&take_file(&stem, r, i))
             };
-            takes.push(if (r, i) == (range, permutation) {
+            takes.push(if r == range && (permutation..after).contains(&i) {
+                let offset = i - permutation;
+                let trimmed = &audition[offset];
+                let (wave, edits) = &new[offset];
                 let curve = match old_mouth.is_some() || speaks {
                     true => {
                         let ticks = mouth_ticks(trimmed.duration_ms()).max(1);
                         let opts = AutoOptions { gain: 1.0, smoothing: 0.3, phonemes: true };
-                        let auto = lipsync::auto(&trimmed, ticks, &opts)?;
-                        mouth_ticks_new = Some(auto.curve.len());
+                        let auto = lipsync::auto(trimmed, ticks, &opts)?;
+                        if offset == 0 {
+                            mouth_ticks_new = Some(auto.curve.len());
+                        }
                         auto.curve
                     }
                     false => Vec::new(),
                 };
-                (new.wave.clone(), settings(new.edits.clone(), curve))
+                (wave.clone(), settings(edits.clone(), curve))
             } else if let Some(take) = earlier.as_ref().and_then(|e: &BTreeMap<Place, (Wave, Permutation)>| e.get(&(r, i))) {
                 take.clone()
             } else {
@@ -413,6 +448,8 @@ impl App {
             class: placing.class,
             distance: placing.distance,
             pitch_cents: placing.pitch_cents,
+            volume_db: placing.volume_db,
+            format: placing.format,
             edits: own.edits.clone(),
             mouth: own.mouth.clone(),
             permutations: takes[1..].iter().map(|(_, p)| p.clone()).collect(),
@@ -463,10 +500,10 @@ impl App {
         #[cfg(feature = "native")]
         self.play_sound_saved(&pkg);
         let key = self.sound_key(id);
-        let duration_ms = trimmed.duration_ms();
-        self.audition
-            .replaced
-            .insert((key.0, key.1, range, permutation), Arc::new(trimmed));
+        let duration_ms = audition[0].duration_ms();
+        for (offset, wave) in audition.into_iter().enumerate() {
+            self.audition.replaced.insert((key.0.clone(), key.1, range, permutation + offset), Arc::new(wave));
+        }
         Ok(Replaced {
             package: pkg,
             patch: made,

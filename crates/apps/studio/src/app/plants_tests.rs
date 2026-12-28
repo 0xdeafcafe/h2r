@@ -145,3 +145,42 @@ fn an_area_says_which_plants_are_in_it() {
     assert_eq!(inside(&square, [0.5; 3]), Ok(true));
     assert_eq!(inside(&square, [1.5, 0.5, 0.5]), Ok(false));
 }
+
+#[test]
+fn a_layer_grows_its_own_plants_as_thick_as_it_says_and_only_where_it_lies() {
+    use crate::app::terrain::sheet::Recipe;
+    use ground_edit::{Brush, Op, Stroke};
+    let (_t, mut app) = open("plants-layer");
+    app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 6.0, steps: Vec::new(), pools: Vec::new() }).unwrap();
+    for _ in 0..200 {
+        app.desk_mut().terrain_tick();
+    }
+    app.coat_add("starter/grass").unwrap();
+    app.coat_add("starter/dirt").unwrap();
+    let dirt = Stroke::new(Brush::Paint { material: Some(1), strength: 1.0 }, vec![[0.0, 0.0]], 10.0);
+    app.desk_mut().terrain_do("Paint", vec![Op::Stroke(dirt)]).unwrap();
+    lay(&mut app, &[20.0]);
+    let before = app.session.plants().unwrap().clone();
+
+    let n = app.layer_grow(1, None, Some(REEDS), 0.5).unwrap();
+    let half = app.session.plants().unwrap().clone();
+    assert!(n > 100 && half.count() == n + 1, "{n}");
+    let ground = app.terrain.sheet().unwrap().ground();
+    assert_eq!(half.0[0].plants.iter().filter(|p| ground.material_at([p.at[0], p.at[1]]) == Some(1)).count(), n);
+    assert!(half.0[0].plants.iter().filter(|p| p.at[0] < 15.0).all(|p| p.at[2] == 6.0), "they stand on the ground");
+    let grown = app.layer_plants(1, None);
+    assert!(grown.set.as_deref() == Some(REEDS) && (0.35..0.65).contains(&grown.thick), "{grown:?}");
+    assert!(app.layer_plants(0, None).thick < 0.01);
+
+    // Thicker keeps those there are, and is a step of its own.
+    app.layer_grow(1, Some(REEDS), Some(REEDS), 1.0).unwrap();
+    let full = app.session.plants().unwrap().clone();
+    assert!(full.count() > half.count() && half.0[0].plants.iter().all(|p| full.0[0].plants.contains(p)));
+    app.dispatch(Action::Undo);
+    assert_eq!(app.session.plants(), Some(&half));
+    app.layer_grow(1, Some(REEDS), None, 0.0).unwrap();
+    assert_eq!(app.session.plants(), Some(&before), "the brush's own plant elsewhere stays");
+    app.dispatch(Action::Undo);
+    app.dispatch(Action::Undo);
+    assert_eq!(app.session.plants(), Some(&before));
+}

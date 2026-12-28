@@ -8,7 +8,7 @@ use content::fog_doc::{Clip, Place, Plan, Shape};
 use dear_imgui_rs::Ui;
 use sky_edit::day;
 
-use super::super::keyed::Hour;
+use super::super::keyed::{Hour, pointed};
 use super::super::land;
 use super::{Bands, Part, body, lower, number, patch_size};
 use crate::app::App;
@@ -159,6 +159,7 @@ enum Do {
     Only,
     OverAll,
     Key,
+    KeyAll,
     Rename,
 }
 
@@ -294,6 +295,7 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>, naming: &mut Option<D
                 Do::Only => cx.app.mist_only(id.as_deref()),
                 Do::OverAll => cx.app.mist_over_all(),
                 Do::Key => cx.app.mist_key_here(),
+                Do::KeyAll => cx.app.mist_key_all(),
                 Do::Rename => {
                     if let Some(id) = id {
                         *naming = Some(Draft::new(id, &name));
@@ -326,7 +328,8 @@ fn row_menu(ui: &Ui, app: &App, placed: bool, hidden: bool, off: Option<&str>) -
     let (name, does) = if hidden { ("Show", "Puts it back in the level") } else { ("Hide", "Takes it out of the level and keeps it in the list") };
     line(MenuRow::new("fog-row-hide", name).does(does).icon(Icon::Show), Do::Hide(!hidden));
     line(MenuRow::new("fog-row-only", "Show nothing else").does("Hides all the others. Again, all are shown").key(Bound::Panel("Show only this mist, or all")), Do::Only);
-    line(MenuRow::new("fog-row-key", "Key it here").does("Keeps all it is now at this hour").icon(Icon::Key).key(Bound::Panel("Key the mist at this hour")).off(off), Do::Key);
+    line(MenuRow::new("fog-row-key", "Key what changed").does("Keeps what you changed since it was picked at this hour").icon(Icon::Key).key(Bound::Panel("Key what changed in the mist")).off(off), Do::Key);
+    line(MenuRow::new("fog-row-key-all", "Key all of it").does("Keeps all it is now at this hour").off(off), Do::KeyAll);
     let whole = (!placed).then_some("It lies over the whole level");
     menu::rule(ui);
     line(MenuRow::new("fog-row-rename", "Rename").does("Changes the mist name").key(Bound::Own("F2")).off(whole.or(off)), Do::Rename);
@@ -358,8 +361,9 @@ impl Default for Picked {
 
 impl Picked {
     /// The bands of the picked mist. `volumes` is why it is not drawn.
-    /// `dark` is set while its light is held off.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, was: &Place, volumes: Option<&str>, bands: &mut Bands, dark: &mut bool) -> Result<(), String> {
+    /// `dark` is set while its light is held off, and `within` to how far one
+    /// sees in it while that is pointed at.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, was: &Place, volumes: Option<&str>, bands: &mut Bands, dark: &mut bool, within: &mut Option<f32>) -> Result<(), String> {
         let ui = cx.ui;
         if let Some(why) = volumes {
             if bands.band(ui, Part::Own, &words(&was.id), &kind(was)) {
@@ -395,13 +399,14 @@ impl Picked {
             return cx.app.mist_take_out(&was.id);
         }
         if open {
-            lies(ui, &mut now, hour);
+            *within = lies(ui, &mut now, hour);
         }
         if !now.keeps_out {
-            *dark = body(ui, bands, &usual, &mut now.body);
+            *dark = body(ui, bands, &usual, &mut now.body, cx.app.level_wind());
         }
         let brushed = self.painted(cx, was, bands);
-        if bands.band(ui, Part::Game, "In a game", "") {
+        let left_out = left_out(was).join("\n");
+        if bands.band_told(ui, Part::Game, "In a game", &left_out) {
             if cx.app.game_skips_volumes() {
                 land::say(ui, Level::Warning, NOT_ON_THE_DISCS);
             } else {
@@ -508,8 +513,35 @@ fn shape(ui: &Ui, was: &Place, now: &mut Place) {
     *now = was.turned(turn).reshaped(next);
 }
 
-/// Where it lies and how thick it is.
-fn lies(ui: &Ui, now: &mut Place, hour: Hour) {
+/// What a game lit as Retail leaves out of `place`, piece by piece. A map of
+/// the disc leaves out as much in either light, for now.
+pub(super) fn left_out(place: &Place) -> Vec<&'static str> {
+    if place.keeps_out {
+        return vec!["Its place: Retail has no holes in its mist"];
+    }
+    let body = &place.body;
+    let keyed = place.floor.is_keyed() || place.ceiling.is_keyed() || place.sight.is_keyed() || place.amount.is_keyed() || place.colour.is_keyed();
+    let torn = body.patches.torn > 0.0;
+    [
+        (true, "Its sides: Retail's mist covers all lower ground"),
+        (true, "Its floor: Retail's mist has a ceiling alone"),
+        (place.ground.is_some(), "The ground under it: Retail's mist is level"),
+        (place.brushed.is_some(), "Your paint: Retail's mist is as thick all over"),
+        (torn, "Its patches: Retail's mist is even"),
+        (torn && body.drift.speed > 0.0, "Its drift: Retail's mist stands still"),
+        (body.takes != 1.0, "The light it takes: Retail's mist has one colour in any light"),
+        (body.shafts, "Shadows in it: Retail's mist has none"),
+        (body.glow > 0.0, "Its glow: Retail's mist gives no light"),
+        (keyed, "Its keys: Retail's mist is the same all day"),
+    ]
+    .into_iter()
+    .filter_map(|(has, words)| has.then_some(words))
+    .collect()
+}
+
+/// Where it lies and how thick it is. Answers how far one sees in it while
+/// that is pointed at.
+fn lies(ui: &Ui, now: &mut Place, hour: Hour) -> Option<f32> {
     let whole = now.keeps_out;
     if !whole {
         hour.colour(ui, "fog-place-colour", Tip::new("Colour", "What it is seen in"), &mut now.colour);
@@ -523,9 +555,12 @@ fn lies(ui: &Ui, now: &mut Place, hour: Hour) {
     hour.number(ui, "fog-floor", tip, &mut now.floor, |n| n.step(0.05, 2));
     let tip = Tip::new("Ceiling", ceiling).key(Bound::Own("Up Down"));
     hour.number(ui, "fog-ceiling", tip, &mut now.ceiling, |n| n.step(0.05, 2));
+    let mut on = false;
     if !whole {
         let tip = Tip::new("See in it", "World units before a thing disappears in the mist for someone standing in it");
-        hour.number(ui, "fog-place-sight", tip, &mut now.sight, |n| n.ends([0.5, 200.0]).step(0.05, 2));
+        on = pointed(ui, || {
+            hour.number(ui, "fog-place-sight", tip, &mut now.sight, |n| n.ends([0.5, 200.0]).step(0.05, 2));
+        });
     }
     let does = if whole { "How much of the others it keeps out" } else { "0 is none of it, 1 all of it. Keys make it come and go over the day" };
     hour.number(ui, "fog-place-amount", Tip::new("Amount", does), &mut now.amount, |n| n.ends([0.0, 1.0]).step(0.005, 2));
@@ -534,5 +569,26 @@ fn lies(ui: &Ui, now: &mut Place, hour: Hour) {
     if !matches!(now.shape, Shape::Painted { .. }) {
         let tip = Tip::new("Soft edge", "The world units it fades over inside its sides. It is the dashed line in the picture");
         number(ui, "fog-edge", tip, 1.0, &mut now.edge, [0.0, 40.0], 0.02, "");
+    }
+    on.then(|| day::at(&now.sight, hour.at))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_game_leaves_out_what_the_mist_has_and_nothing_else() {
+        let shape = Shape::Rectangle { at: [0.0; 2], size: [4.0; 2], turn: 0.0 };
+        let mut place = Place::new("mist-1", shape, 0.0, 1.0);
+        (place.body.patches.torn, place.body.shafts) = (0.0, false);
+        let plain = left_out(&place);
+        assert_eq!(plain.len(), 2, "its sides and its floor: {plain:?}");
+        (place.body.patches.torn, place.body.drift.speed, place.body.glow) = (0.5, 1.0, 0.2);
+        let more = left_out(&place);
+        for what in ["patches", "drift", "glow"] {
+            assert!(more.iter().any(|line| line.contains(what)), "{what} is not in {more:?}");
+        }
+        assert!(more.iter().all(|line| line.chars().count() <= 90));
     }
 }

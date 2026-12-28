@@ -110,7 +110,7 @@ impl Ground {
             base,
             heights,
             holes,
-            materials: self.paint().materials.iter().map(|m| m.name.clone()).collect(),
+            materials: self.paint().materials.iter().map(crate::Material::drawn).collect(),
             weights,
         })
     }

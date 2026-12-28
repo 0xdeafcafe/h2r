@@ -127,6 +127,7 @@ fn a_moved_surface_keeps_collision_when_repainted_with_a_shader_not_used_in_its_
     let src = fixture::fixture_with_textured_level();
     let mut s = session(&src);
     s.apply(cluster(), &all_faces(), None).unwrap();
+    let material = s.selected_collision_material(structure()).expect("the floor meets a collision material");
     s.apply(cluster(), &[up(0.25)], None).unwrap();
     let before = floor_at(&rebuilt(&s), 1.0, 1.0);
     assert!(before.is_some_and(|z| (z - 0.25).abs() < 1e-3));
@@ -135,6 +136,7 @@ fn a_moved_surface_keeps_collision_when_repainted_with_a_shader_not_used_in_its_
     // from this room, which used only slot zero.
     s.apply(cluster(), &[MeshOp::SetMaterial { material: 1 }], None).unwrap();
     assert_eq!(floor_at(&rebuilt(&s), 1.0, 1.0), before);
+    assert_eq!(s.selected_collision_material(structure()), Some(material));
 }
 
 #[test]
