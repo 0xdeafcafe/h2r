@@ -121,11 +121,12 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             if matches!(name, m::MAKE_PICTURE_REFERENCE_SET) {
                 call(api, app, m::MAKE_PICTURE_REFERENCE_ADD, json!({"target": {"kind": "bitmap", "bitmap": "floor"}}));
             }
-            if matches!(name, m::MAKE_PICTURE_QUOTE | m::MAKE_PICTURE_START | m::MAKE_PICTURE_RESULT | m::MAKE_PICTURE_KEEP) {
+            let needs_run = matches!(name, m::MAKE_PICTURE_RESULT | m::MAKE_PICTURE_PICK | m::MAKE_PICTURE_MORE | m::MAKE_PICTURE_STOP | m::MAKE_PICTURE_KEEP);
+            if needs_run || matches!(name, m::MAKE_PICTURE_QUOTE | m::MAKE_PICTURE_START) {
                 call(api, app, m::MAKE_PICTURE_DRAFT, json!({"notes": "A round badge", "size": [8, 8], "package": "mine", "tag": "ui\\badge"}));
                 call(api, app, m::MAKE_PICTURE_QUOTE, json!({}));
             }
-            if matches!(name, m::MAKE_PICTURE_RESULT | m::MAKE_PICTURE_KEEP) {
+            if needs_run {
                 let id = call(api, app, m::MAKE_PICTURE_START, json!({}))["id"].as_u64().unwrap();
                 let result = finish_picture(api, app, id);
                 assert_eq!(result["state"], "done", "{result}");
@@ -160,6 +161,8 @@ fn make_picture_uses_words_for_disc_art_and_pixels_for_a_picked_file() {
     let draft = call(&mut api, &mut app, m::MAKE_PICTURE_OPEN, json!({"target": target}));
     assert_eq!(draft["references"][0]["protected"], true);
     assert_eq!(draft["references"][0]["send_pixels"], true);
+    assert_eq!(draft["references"][0]["picked"], false);
+    assert!(app.make_picture_start_window().unwrap_err().starts_with("ai.disc_upload"));
     assert!(draft["run"].is_null());
 
     let reference = t.path("own.png");
@@ -175,6 +178,7 @@ fn make_picture_uses_words_for_disc_art_and_pixels_for_a_picked_file() {
     assert_eq!(quote["source"], "fake");
     assert_eq!(quote["size"], json!([4, 4]));
     assert_eq!(quote["count"], 1);
+    assert_eq!(quote["alternatives"], 4);
     assert!(requests.lock().unwrap().is_empty());
 
     let err = api.call(&mut app, m::MAKE_PICTURE_START, json!({})).unwrap_err();
@@ -187,6 +191,17 @@ fn make_picture_uses_words_for_disc_art_and_pixels_for_a_picked_file() {
     let id = started["id"].as_u64().unwrap();
     let result = finish_picture(&mut api, &mut app, id);
     assert_eq!(result["state"], "done", "{result}");
+    assert_eq!(result["alternatives"].as_array().unwrap().len(), 4);
+    assert_eq!(result["outputs"].as_array().unwrap().len(), 1);
+    let before = call(&mut api, &mut app, m::MAKE_PICTURE_DRAFT, json!({"before":true}));
+    assert_eq!(before["before"], true);
+    let result = call(&mut api, &mut app, m::MAKE_PICTURE_PICK, json!({"index":2}));
+    assert_eq!(call(&mut api, &mut app, m::MAKE_PICTURE_DRAFT, json!({}))["before"], false);
+    assert_eq!(result["picked"], 2);
+    assert_eq!(result["outputs"][0]["path"], result["alternatives"][2]["path"]);
+    assert!(api.call(&mut app, m::MAKE_PICTURE_PICK, json!({"index":4})).is_err());
+    let still = call(&mut api, &mut app, m::MAKE_PICTURE_RESULT, json!({}));
+    assert_eq!(still["picked"], 2);
     let output = result["outputs"][0]["path"].as_str().unwrap();
     let (w, h, _) = bitmap_edit::decode_png(&std::fs::read(output).unwrap()).unwrap();
     assert_eq!((w, h), (4, 4));
@@ -202,6 +217,51 @@ fn make_picture_uses_words_for_disc_art_and_pixels_for_a_picked_file() {
     assert!(kept["kept"].is_object(), "{kept}");
     let refusal = crate::api::scope::chat_refusal(m::MAKE_PICTURE_KEEP).unwrap();
     assert_eq!(refusal.data.unwrap()["why"], "owner_only");
+}
+
+#[test]
+fn picture_draft_view_and_more_do_not_start_a_job_or_grant_a_pick() {
+    let t = Temp::new("picture-more");
+    let (mut api, mut app, requests) = open(&t);
+    call(&mut api, &mut app, m::MAKE_PICTURE_OPEN, json!({}));
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_DRAFT, json!({"notes":"A blue badge", "size":[8,8], "view":"flat", "part":null}));
+    assert_eq!(draft["view"], "flat");
+    assert!(draft["part"].is_null());
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_PICTURE_DRAFT, json!({"before":true}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_PICTURE_DRAFT, json!({"view":"grid"}))), code::INVALID_PARAMS);
+    assert!(api.call(&mut app, m::MAKE_PICTURE_DRAFT, json!({"view":"model", "part":0})).is_err());
+    assert_eq!(call(&mut api, &mut app, m::MAKE_PICTURE_DRAFT, json!({}))["view"], "flat");
+    let id = call(&mut api, &mut app, m::MAKE_PICTURE_START, json!({}))["id"].as_u64().unwrap();
+    assert_eq!(finish_picture(&mut api, &mut app, id)["state"], "done");
+    call(&mut api, &mut app, m::MAKE_PICTURE_PICK, json!({"id":id, "index":1}));
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_MORE, json!({"id":id}));
+    assert_eq!(draft["references"].as_array().unwrap().len(), 1);
+    assert_eq!(draft["references"][0]["picked"], false);
+    assert_eq!(draft["run"], id);
+    assert_eq!(requests.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn stop_still_finds_the_job_after_edits_to_the_next_request() {
+    let t = Temp::new("picture-stop");
+    let (mut api, mut app, _) = open(&t);
+    let (source, go) = FakeSource::gated();
+    app.imagegen.set_source(Arc::new(source));
+    call(&mut api, &mut app, m::MAKE_PICTURE_OPEN, json!({}));
+    call(&mut api, &mut app, m::MAKE_PICTURE_DRAFT, json!({"notes":"A blue badge", "size":[8,8]}));
+    let started = call(&mut api, &mut app, m::MAKE_PICTURE_START, json!({}));
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_DRAFT, json!({"notes":"A green badge"}));
+    assert_eq!(draft["run"], started["id"]);
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_PICTURE_DRAFT, json!({"size":[4,4]}))), code::REFUSED);
+    let reference = json!({"target":{"kind":"bitmap","bitmap":"floor"}});
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_REFERENCE_ADD, reference);
+    assert_eq!(draft["run"], started["id"]);
+    assert_eq!(draft["references"][0]["picked"], false);
+    let stopped = call(&mut api, &mut app, m::MAKE_PICTURE_STOP, json!({}));
+    drop(go);
+    assert_eq!(stopped["id"], started["id"]);
+    assert_eq!(stopped["state"], "stopped");
+    assert!(stopped["kept"].is_null());
 }
 
 #[test]
@@ -237,6 +297,12 @@ fn make_picture_reference_edits_keep_unknown_and_marked_files_protected() {
     assert_eq!(draft["references"].as_array().unwrap().len(), 1);
     let draft = call(&mut api, &mut app, m::MAKE_PICTURE_REFERENCE_SET, json!({"index": 0, "send_pixels": false}));
     assert_eq!(draft["references"][0]["send_pixels"], false);
+    app.maker.ui.picture.as_mut().unwrap().references[0].picked = true;
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_REFERENCE_SET, json!({"index":0, "send_pixels":true}));
+    assert_eq!(draft["references"][0]["picked"], false);
+    assert!(app.make_picture_start_window().unwrap_err().starts_with("ai.disc_upload"));
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_PICTURE_REFERENCE_SET, json!({"index":0, "picked":true}))), code::INVALID_PARAMS);
+    call(&mut api, &mut app, m::MAKE_PICTURE_REFERENCE_SET, json!({"index":0, "send_pixels":false}));
     call(&mut api, &mut app, m::MAKE_PICTURE_QUOTE, json!({}));
     assert!(requests.lock().unwrap().is_empty());
     let id = call(&mut api, &mut app, m::MAKE_PICTURE_START, json!({}))["id"].as_u64().unwrap();
@@ -256,6 +322,8 @@ fn make_picture_paid_sources_leave_the_start_to_the_owner() {
     let paid = owner_refusal(&app, m::MAKE_PICTURE_START, &json!({"words_only": true})).unwrap();
     assert_eq!(paid.code, code::REFUSED);
     assert_eq!(paid.data.unwrap()["why"], "paid");
+    app.maker.ui.picture.as_mut().unwrap().provider = Some("codex");
+    assert!(owner_refusal(&app, m::MAKE_PICTURE_START, &json!({"words_only": true})).is_none());
 }
 
 #[test]
