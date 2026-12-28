@@ -17,7 +17,7 @@ case) or index.
 
 | Method | Params | Reply |
 |---|---|---|
-| `pose.open` | `{character?}` | `{characters: [{tag, name, group, graph}], character: {tag, name, group, graph, bones} or null}` |
+| `pose.open` | `{character?, wears?}` | `{characters: [{tag, name, group, graph}], character: {tag, name, group, graph, bones, looks, wears} or null}` |
 | `pose.characters` | `{query?}` | `{reading, read, total, maps: [{map, characters: [{object, name, group}]}]}` |
 | `pose.thumbnail` | `{map, object, path?}` | `{state, png, width, height, why}` |
 | `pose.get` | `{}` | `{character, bones, selected, mouth, can_undo, can_redo, undo_step, panels, view, stage, notes}` |
@@ -40,6 +40,8 @@ case) or index.
 | `pose.match` | `{file?, clip?, pairs?: [{from, to?}], select?, again?, fits?, feet?, hands?, walks?, frame?, name?, make?, package?}` | `{file, clips, clip, frames, frame, fits, feet, hands, walks, name, matched, selected, rows: [{index, from, to, why, because, follow}], notes, refused, made}` |
 | `pose.mouth` | `{weight}` | `{weight, drive, talk}` |
 | `pose.brow` | `{weight?, side?, part?}` | `{brows: [{node, name, side, part, weight}]}` |
+| `pose.curl` | `{amount?, side?, grip?}` | `{hands: [{side, amount, why}], grips: [{name, clip}]}` |
+| `pose.blink` | `{amount?}` | `{amount}` |
 | `pose.lipsync` | `{sound, at_ms}` | `{weight, voiced, tick, ticks, byte, drive}` |
 | `pose.render` | `{path?, size?, view?, background?, light?, renderer?}` | `{png, width, height, covered, quality, gaps, parts, sky, notes}` |
 | `pose.lights` | `{}` | `{presets: [{id, label, tip, rig}], saved: [{name, rig}], current: {name, preset, changed, rig, record}}` |
@@ -49,6 +51,8 @@ case) or index.
 | `pose.spots` | `{map?}` | `{map, title, spots: [{name, kind, position, facing}], world, current}` |
 | `pose.spot.save` | `{name}` | `{saved, spot, map}` |
 
+- `pose.open` with `wears` puts the character in one of its `looks`, the
+  variants of its model. The tag keeps its own.
 - `pose.open` with `character` opens it and brings the page forward;
   opening it again finds the pose as it was left. Without it only the
   picker's list answers. An object whose model names no graph is
@@ -142,6 +146,13 @@ case) or index.
   one step (`Undo Set brows`); without `weight` it only answers. A
   skeleton with no brow bones is `REFUSED`, a weight outside -1 to 1
   `INVALID_PARAMS`.
+- `pose.curl` closes the fingers and thumb of `side` to `amount`, 0 as the
+  hand rests to 1 closed, one step (`Undo Curl left hand`). `grip` puts the
+  fingers of both hands as a clip of `grips` has them, and `none` at rest
+  (`Undo Grip as Rifle`). `why` is why a hand cannot curl, which an
+  `amount` for it is `REFUSED` with.
+- `pose.blink` shuts both eyes to `amount`, 0 to 1, one step (`Undo
+  Blink`). A skeleton with no eyelid bones is `REFUSED`.
 - `pose.render` draws the stage's picture to a PNG outside Git (default
   `<out>/pose/<name>.png`) as the stage does: through the game's renderer
   once the character's pipelines are made, else through the native preview
