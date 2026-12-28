@@ -15,7 +15,7 @@ use crate::app::scripts::nav::{Draft, Key as DraftKey};
 use crate::app::scripts::{Entry, LinkKind, Loaded};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::drag;
-use crate::ui::kit::feedback;
+use crate::ui::kit::{bar, feedback};
 use crate::ui::kit::field::{note, search};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Pad};
@@ -319,7 +319,7 @@ impl Events {
                     }
                 }
             }
-            ui.same_line();
+            bar::next(ui);
             if Button::new("script-add-wait", "Wait", "Adds something for the script to wait for under the step in hand").icon(Icon::Add).show(ui) {
                 menu::open_below(ui, WAIT, false);
             }
@@ -334,7 +334,7 @@ impl Events {
                     }
                 }
             }
-            ui.same_line();
+            bar::next(ui);
             muted(ui, "or drag something in from the level");
             let (a, b) = area.corners();
             let landed = drag::land(ui, a, b, |c| {
