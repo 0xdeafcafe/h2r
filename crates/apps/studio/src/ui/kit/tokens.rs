@@ -407,6 +407,7 @@ pub(crate) mod size {
     pub(crate) const MATERIAL_FOOT: f32 = 448.0;
     pub(crate) const MATERIAL_SCOPE: f32 = 104.0;
     pub(crate) const MATERIAL_PREVIEW: f32 = 292.0;
+    pub(crate) const MATERIAL_BALL: f32 = 352.0;
     pub(crate) const MATERIAL_PICTURE: [f32; 2] = [96.0, 64.0];
     pub(crate) const MATERIAL_REPAIR: f32 = 232.0;
     pub(crate) const MATERIAL_PROBLEMS: f32 = 156.0;
