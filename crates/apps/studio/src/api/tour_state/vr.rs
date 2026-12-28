@@ -13,7 +13,15 @@ pub(super) enum Vr {
     Comfort,
 }
 
-pub(super) fn desk(pose: Vr) -> Result<VrDesk, agent_proto::RpcError> {
+pub(super) fn desk(
+    pose: Vr,
+    root: &std::path::Path,
+) -> Result<(VrDesk, tempfile::TempDir), agent_proto::RpcError> {
+    std::fs::create_dir_all(root).map_err(super::failed)?;
+    let files = tempfile::Builder::new()
+        .prefix("tour-stand-in-vr-")
+        .tempdir_in(root)
+        .map_err(super::failed)?;
     let mut desk = VrDesk::default();
     let times = [12_665, 12_706, 12_740, 12_757, 12_784, 12_823];
     let mut gap = 0.0;
@@ -63,6 +71,14 @@ pub(super) fn desk(pose: Vr) -> Result<VrDesk, agent_proto::RpcError> {
         None,
         Instant::now(),
     );
+    desk.tour_eye = Some(crate::play::vr::Shot {
+        path: files.path().join("headset-eye-stand-in.png"),
+        size: [800, 600],
+        view: "left".into(),
+        rgba: super::captures::scene_rgba(800, 600, 0.5),
+        rev: u64::MAX,
+    });
+    desk.see = crate::app::vr_desk::See::Eye;
     match pose {
         Vr::Hold => {
             use vr_grip::*;
@@ -91,17 +107,41 @@ pub(super) fn desk(pose: Vr) -> Result<VrDesk, agent_proto::RpcError> {
             let saved = Docs { grip, sight: None };
             let mut docs = saved.clone();
             docs.grip.grip.p[2] += 0.5 / cm;
-            desk.show_tour_grip("Magnum (stand-in)", saved, docs)
+            desk.show_tour_grip("magnum", saved, docs)
                 .map_err(super::failed)?;
             desk.view = View::Weapons;
         }
         Vr::Comfort => {
             desk.view = View::Speed;
+            desk.frames.runs.open(files.path());
+            for (i, name) in [
+                "Standing",
+                "Through the gate",
+                "Ramp turn",
+                "Seated, Wi-Fi",
+                "Seated, cable",
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let mut run = desk.frames.live().clone();
+                run.head.name = format!("{name} (stand-in)");
+                run.head.ended = i as u64 + 1;
+                if name == "Seated, cable" {
+                    for (n, frame) in run.rows.iter_mut().enumerate() {
+                        frame.at_ms = n as f64 * (1_000.0 / 72.0);
+                    }
+                }
+                let id = desk.frames.runs.add(run).map_err(super::failed)?;
+                if name == "Seated, cable" {
+                    desk.frames.against = Some(id);
+                }
+            }
             desk.frames.pick(Some(12_784));
         }
         Vr::None => {}
     }
-    Ok(desk)
+    Ok((desk, files))
 }
 
 #[cfg(test)]
@@ -110,15 +150,21 @@ mod tests {
 
     #[test]
     fn comfort_holds_the_picked_frame() {
-        let desk = desk(Vr::Comfort).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let (desk, _files) = desk(Vr::Comfort, root.path()).unwrap();
         assert!(desk.frames.active && desk.frames.held());
         assert_eq!(desk.frames.picked, Some(12_784));
         assert!(desk.frames.live().head.stand_in);
+        assert_eq!(desk.frames.runs.list().len(), 5);
+        assert!(desk.frames.against.is_some());
     }
 
     #[test]
     fn the_magnum_grip_is_a_draft() {
-        let desk = desk(Vr::Hold).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let (desk, _files) = desk(Vr::Hold, root.path()).unwrap();
+        let shot = desk.tour_eye.as_ref().unwrap();
+        assert_eq!(shot.rgba.len(), 800 * 600 * 4);
         assert!(desk.dirty());
         assert_eq!(desk.view, View::Weapons);
     }

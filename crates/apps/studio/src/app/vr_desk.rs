@@ -247,6 +247,7 @@ pub struct VrDesk {
     pub view: View,
     pub see: See,
     pub frames: Frames,
+    pub(crate) tour_eye: Option<crate::play::vr::Shot>,
     pub hold: Hold,
     pub fitting: Fitting,
     pub pacing: PacingDesk,

@@ -84,6 +84,7 @@ impl VrOp {
 }
 
 /// An eye capture the panel shows.
+#[derive(Debug)]
 pub struct Shot {
     pub path: PathBuf,
     pub size: [u32; 2],

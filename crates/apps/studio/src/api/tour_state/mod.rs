@@ -174,7 +174,7 @@ pub(super) struct StandIns {
     training: Option<(Box<crate::app::training::Training>, tempfile::TempDir)>,
     extract: Option<crate::app::extract::Extract>,
     captures: Option<crate::app::films::Films>,
-    vr: Option<Box<crate::app::vr_desk::VrDesk>>,
+    vr: Option<(Box<crate::app::vr_desk::VrDesk>, tempfile::TempDir)>,
     picture: Option<pictures::Saved>,
 }
 
@@ -317,12 +317,14 @@ impl StandIns {
         }
         if let Some(view) = request.vr {
             if matches!(view, vr::Vr::None) {
-                if let Some(previous) = self.vr.take() {
+                if let Some((previous, _files)) = self.vr.take() {
                     app.vr_desk = previous;
                 }
             } else {
-                let previous = std::mem::replace(&mut app.vr_desk, Box::new(vr::desk(view)?));
-                self.vr.get_or_insert(previous);
+                let (fixture, files) = vr::desk(view, &app.data_root())?;
+                let previous = std::mem::replace(&mut app.vr_desk, Box::new(fixture));
+                let original = self.vr.take().map_or(previous, |(desk, _files)| desk);
+                self.vr = Some((original, files));
             }
         }
         if let Some(on) = request.captures {
