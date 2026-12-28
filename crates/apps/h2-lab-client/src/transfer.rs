@@ -119,11 +119,11 @@ pub enum Artifacts {
 }
 
 impl Artifacts {
-    pub fn member(self, id: &str) -> PathBuf {
-        let run = PathBuf::from(id);
+    /// The member name tar writes and selects in the archive.
+    pub fn member(self, id: &str) -> String {
         match self {
-            Self::Run => run,
-            Self::Memory => run.join("mem"),
+            Self::Run => id.to_owned(),
+            Self::Memory => format!("{id}/mem"),
         }
     }
 
@@ -541,7 +541,8 @@ mod tests {
         assert!(path.join("mem-7.ndjson").is_file());
         assert!(!dest.join("0002/run.log").exists());
         assert_eq!(Artifacts::Memory.command(), "mem");
-        assert_eq!(Artifacts::Run.member("0002"), PathBuf::from("0002"));
+        assert_eq!(Artifacts::Run.member("0002"), "0002");
+        assert_eq!(Artifacts::Memory.member("0002"), "0002/mem");
         fs::remove_dir_all(root).unwrap();
     }
 

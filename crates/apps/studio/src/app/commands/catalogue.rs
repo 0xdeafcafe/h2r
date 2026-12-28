@@ -587,7 +587,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("slide-ground", M::View, "Snapping", Some(Icon::Ground), "Slide along the ground", "Moved placements keep to the ground", R::Window(W::SlideGround)),
     def("overlay", M::View, "Show", Some(Icon::Layers), "Halo 1 overlay", "Show the Halo 1 level over this one", R::Command(MenuCommand::Overlay)),
     def("light-lens", M::View, "Show", Some(Icon::Sky), "Sky and air", "The level's day, its sky, its clouds and its air", R::Window(W::LightLens)).key(K::LightLens),
-    def("review", M::View, "Show", Some(Icon::Done), "Review", "The review queue, in its pane at the foot", R::Window(W::Review)),
+    def("review", M::View, "Show", Some(Icon::Done), "Review", "Work that waits for you in History", R::Window(W::Review)),
     def("assistant", M::View, "Show", Some(Icon::Chat), "Assistant", "Ask Claude or Codex about the open document or edit it", R::Window(W::Assistant)).key(K::Row("assistant")),
     def("fold-panes", M::View, "Layout", Some(Icon::Split), "Fold the panes away", "Leaves the document alone in the window", R::Window(W::FoldPanes)).key(K::FoldPanes),
     def("lock-layout", M::View, "Layout", Some(Icon::Lock), "Lock layout", "Keep every pane where it is, at the size it is", R::Window(W::LockLayout)),
@@ -682,7 +682,6 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("device-builds", M::Tools, "", Some(Icon::Device), "Devices", "Play on another device and follow the game there", R::Window(W::DeviceBuilds)),
     def("account", M::Tools, "", Some(Icon::Players), "Live account", "Your h2 Live account: sign in to put things in it", R::Methods(&["live.status", "live.sign_in", "live.sign_out"])),
     def("history", M::Tools, "", Some(Icon::Clock), "History", "See what changed and go back to an earlier step", R::Page("history")),
-    def("git", M::Tools, "", Some(Icon::Folder), "Git", "Keep a project's folder in Git: commit, branch, look back", R::Page("git")),
     def("training", M::Tools, "Bots", Some(Icon::Bot), "Bots and training", "Train bots, play test matches, search for superbounces", R::Page("training")),
     def("blockout-materials", M::Tools, "Materials", Some(Icon::Material), "Block-out materials", "One for each role a face has in the block-out", R::Act(blockout_materials)).when(scenario),
     def("concept-look", M::Tools, "Materials", Some(Icon::Material), "Material look from a concept", "The look is made from the painting picked on its board", R::Act(concept_look)).when(scenario),
@@ -1040,7 +1039,7 @@ mod tests {
         assert_eq!(ids(Menu::Level)[23..], ["skybox", "fog-tool", "light-tool", "geometry-tool", "building-tool", "squad-tool", "creature-tool", "event-tool"]);
         assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "only-here", "back-to-shared", "text", "fonts", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
-        assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "history", "git", "training", "blockout-materials", "concept-look", "allow-growth", "allow-unverified-geometry", "settings", "kit"]);
+        assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "history", "training", "blockout-materials", "concept-look", "allow-growth", "allow-unverified-geometry", "settings", "kit"]);
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
         assert_eq!(group(Menu::Game, "Running game").unwrap(), ["engine-session", "engine-rendering", "engine-objects"]);
         assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-physics", "profiler", "engine-vr"]);

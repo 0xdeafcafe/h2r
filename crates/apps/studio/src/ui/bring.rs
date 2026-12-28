@@ -7,14 +7,10 @@
 use dear_imgui_rs::Ui;
 
 use super::kit::feedback::{self, Level};
-use super::kit::field::TextField;
-use super::kit::menu;
+use super::kit::dialog::{Body, Dialog};
 use super::kit::tips::Tip;
-use super::kit::tokens::{self as t, size, space};
-use super::kit::touch::{end_at, text};
 use crate::app::App;
 use crate::app::patch_store::bring::BringOpen;
-use crate::theme;
 
 /// The dialog's ID; its title says which of the two was asked.
 const DIALOG: &str = "###bring-dialog";
@@ -23,7 +19,7 @@ const LINES: usize = 8;
 
 /// Ask for tag `tag` (`<group>:<path>`): a copy to a new path (`copy`), or
 /// bringing it into the open scenario. The dialog opens on the next
-/// [`dialog`].
+/// [`draw`].
 pub(super) fn open(app: &mut App, tag: &str, copy: bool) {
     let path = tag.split_once(':').map_or(tag, |(_, p)| p);
     let text = if copy { format!("{path}_copy") } else { String::new() };
@@ -39,13 +35,13 @@ pub(crate) fn camera_track(app: &mut App) {
 }
 
 thread_local! {
-    /// The dialog is up (`crate::ui::kit::dialog::dialog`'s `want`).
+    /// The dialog is up while this flag is set.
     static WANT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The centred dialog [`open`] asked for, while it is open. Drawn once a
 /// frame, over whatever page asked.
-pub(super) fn dialog(ui: &Ui, app: &mut App) {
+pub(super) fn draw(ui: &Ui, app: &mut App) {
     if !WANT.with(std::cell::Cell::get) {
         return;
     }
@@ -57,10 +53,10 @@ pub(super) fn dialog(ui: &Ui, app: &mut App) {
         Some(b) if !b.copy => format!("Bring into {}{DIALOG}", app.loaded_map().unwrap_or("the open level")),
         _ => format!("New from this{DIALOG}"),
     };
-    crate::ui::kit::dialog::dialog(ui, &title, &mut want, [440.0, 0.0], [560.0, 400.0], || match ask {
-        Some(b) => body(ui, app, b),
-        None => true,
-    });
+    if let Some(b) = ask {
+        let lead = format!("{} *{}*.", if b.copy { "Copy" } else { "Bring in" }, b.tag);
+        Dialog::new(&title).lead(&lead).show(ui, &mut want, |d| body(ui, d, app, b));
+    }
     if !want {
         WANT.with(|o| o.set(false));
         app.patch_state.bring = None;
@@ -68,45 +64,37 @@ pub(super) fn dialog(ui: &Ui, app: &mut App) {
 }
 
 /// The dialog's rows for `b`. Whether it is done: cancelled, or written.
-fn body(ui: &Ui, app: &mut App, mut b: BringOpen) -> bool {
-    let width = ui.content_region_avail()[0];
-    let gap = |ui: &Ui| {
-        let [x, y] = ui.cursor_screen_pos();
-        end_at(ui, [x, y + space::WORD]);
-    };
-    let (name, does, hint) = if b.copy {
-        ("New tag path", "Where the copy goes, in the package saves go to", "")
-    } else {
-        ("Take it from", "The level its data is copied from", "The first level that has it")
-    };
-    line(ui, name);
-    if ui.is_window_appearing() {
-        ui.set_keyboard_focus_here();
-    }
-    if TextField::new("bring-text", Tip::new(name, does), hint, width).show(ui, &mut b.text) {
-        b.preview = None;
-    }
-    gap(ui);
-    let ready = matches!(&b.preview, Some(Ok(p)) if p.ok());
-    match &b.preview {
-        Some(Ok(p)) => {
-            let problems = p.problems();
-            if problems.is_empty() {
-                feedback::message(ui, Level::Done, "Ready to write", width);
-                lines(ui, p.text().lines().map(str::trim));
-            }
-            for why in problems.iter().take(LINES) {
-                feedback::message(ui, Level::Error, why, width);
-            }
+fn body(ui: &Ui, d: &Body<'_>, app: &mut App, mut b: BringOpen) -> bool {
+    d.body(|| {
+        let width = d.width();
+        let (name, does, hint) = if b.copy {
+            ("New tag path", "Where the copy goes, in the package saves go to", "")
+        } else {
+            ("Take it from", "The level its data is copied from", "The first level that has it")
+        };
+        if d.input(name, "bring-text", Tip::new(name, does), hint, &mut b.text, None) {
+            b.preview = None;
         }
-        Some(Err(why)) => feedback::message(ui, Level::Error, why, width),
-        None => line(ui, "Count first: it says what the write adds and what stops it"),
-    }
-    gap(ui);
+        match &b.preview {
+            Some(Ok(p)) => {
+                let problems = p.problems();
+                if problems.is_empty() {
+                    feedback::message(ui, Level::Done, "Ready to write", width);
+                    lines(ui, p.text().lines().map(str::trim));
+                }
+                for why in problems.iter().take(LINES) {
+                    feedback::message(ui, Level::Error, why, width);
+                }
+            }
+            Some(Err(why)) => feedback::message(ui, Level::Error, why, width),
+            None => line(ui, "Count first: it says what the write adds and what stops it"),
+        }
+    });
+    let ready = matches!(&b.preview, Some(Ok(p)) if p.ok());
     let tag = b.tag.clone();
     let off = (b.copy && b.text.trim().is_empty()).then_some("Type a path first");
     app.patch_state.bring = Some(b);
-    match menu::dialog_foot(ui, "bring", if ready { "Write" } else { "Count" }, false, off) {
+    match d.action("bring", if ready { "Write" } else { "Count" }, false, off) {
         Some(false) => {
             app.patch_state.bring = None;
             true
@@ -144,9 +132,7 @@ fn wrote(app: &App, _tag: &str) -> String {
 
 /// A dim line of its own.
 fn line(ui: &Ui, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    text(ui, &theme::paint(), x, y, size::ROW, ui.content_region_avail()[0], t::DIM, words);
-    end_at(ui, [x, y + size::ROW]);
+    super::kit::words::note(ui, words, None);
 }
 
 /// The first lines of a count, dim, and how many more there are.

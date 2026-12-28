@@ -93,8 +93,6 @@ pub(crate) struct Studio {
     pub(crate) tags: tags::TagsUi,
     /// The character of the Clip page.
     pub(crate) pose: pose::PoseUi,
-    /// The take of a sound that is picked, and its wave.
-    pub(crate) sound: sound::SoundUi,
     /// The face of who says the line on the Lips screen.
     pub(crate) lips_face: screens::lips::Portrait,
     /// The names of the level, and what uses each.
@@ -120,7 +118,6 @@ impl Studio {
             chrome: Default::default(),
             tags: Default::default(),
             pose: Default::default(),
-            sound: Default::default(),
             lips_face: Default::default(),
             string_ids: Default::default(),
             dialogs: true,
@@ -175,7 +172,7 @@ impl Studio {
         restart_scroll::begin(scroll_key, std::mem::take(&mut self.restart_scroll));
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
-        bring::dialog(ui, app);
+        bring::draw(ui, app);
         new_map_dialog::modal(ui, app, &mut actions);
         xbox_dialog::modal(ui, app);
         package_dialogs::import_dialog(ui, app);
@@ -322,8 +319,7 @@ impl Studio {
             _ if screens::playlists::has_keys(app) => Context::Playlists,
             _ if screens::fonts::has_keys(app) => Context::Fonts,
             Page::Tag | Page::Doc(Doc::Tag(_)) if self.tags.data_active => Context::TagData,
-            // The Changes screen answers its own.
-            Page::Link(LinkPage::Packages) => Context::Changes,
+            // History answers its own keys.
             Page::Link(LinkPage::History) => Context::History,
             _ => Context::Global,
         });

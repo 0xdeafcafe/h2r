@@ -106,6 +106,10 @@ impl Studio {
         if kind != "game" || level_panel::face(app).is_some() || LinkPage::of(&link.address).is_some() {
             return;
         }
+        if link.lens == "changes" {
+            app.open_game_edits();
+            return;
+        }
         let page = match link.lens.as_str() {
             "passes" => LinkPage::Rendering,
             "live" => LinkPage::Objects,
@@ -114,7 +118,7 @@ impl Studio {
         };
         let address = link.address.to_string();
         if let Some(link) = app.drawn_link_mut() {
-            link.address = page.address("");
+            link.address = page.address();
             link.lens = "primary".into();
             link.selection = Some(address);
         }
@@ -162,9 +166,6 @@ impl Document {
 fn editor(app: &App) -> &'static str {
     if let Some(frame::Link { address: Address::Tag { key, .. }, .. }) = app.drawn_link() {
         return match &key.group.0 {
-            b"snd!" => "wave",
-            b"lsnd" => "music",
-            b"udlg" => "dialogue",
             b"sbsp" => "structure",
             _ => "document",
         };
@@ -264,32 +265,16 @@ impl Screen for Document {
         match app.drawn_link().cloned() {
             Some(frame::Link { address: Address::Tag { key, .. }, lens, .. }) => {
                 match (&key.group.0, lens.as_str()) {
-                    (b"snd!", "primary") => {
-                        if let Some(id) = crate::ui::sound::shown_id(app, &key) {
-                            let _ = app.sound_read(id);
-                        }
-                        next(at);
-                        crate::ui::sound::window(ui, app, &mut studio.sound, &key);
-                    }
-                    (b"lsnd", "primary") => {
-                        next(at);
-                        crate::ui::music::window(ui, app, &mut studio.music, &key);
-                    }
                     (b"sbsp", "primary") => {
                         kit::pane::window::inset(ui, "##structure", at.size, || {
                             crate::ui::bsp_summary::draw(ui, app, &key, cx.actions);
                         });
                     }
-                    // Dialogue references open on their fields. A lens change
-                    // from the bar takes effect in the very same frame.
                     _ => self.tag.document(cx),
                 }
             }
             Some(frame::Link { address, lens, .. }) if lens == "live" => {
                 kit::pane::window::inset(ui, "##live-values", at.size, || live_rows(ui, app, &address));
-            }
-            Some(frame::Link { address: Address::Other { .. }, lens, .. }) if lens == "changes" => {
-                studio.play.waiting(ui, app, at.size, cx.focused);
             }
             _ => match app.visible_doc() {
                 Some(doc @ Doc::SourceAsset(_)) => {

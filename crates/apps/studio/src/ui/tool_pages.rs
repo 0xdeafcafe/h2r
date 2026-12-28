@@ -23,7 +23,7 @@ impl Screen for Tools {
             if self.0 == LinkPage::Kit {
                 kit::page::draw(ui, &cx.studio.fonts);
             } else {
-                let glyph = crate::theme::type_glyph::address(&self.0.address(""));
+                let glyph = crate::theme::type_glyph::address(&self.0.address());
                 kit::page_head(ui, glyph, self.0.title(), "The queue keeps running when you close this tab.", 0.0).end();
                 light_dialog::page(ui, cx.app, &mut cx.studio.light_map_sweep);
             }
@@ -75,16 +75,12 @@ mod tests {
         }
     }
 
-    /// The switch each tool's own buttons set (its menu row, the
-    /// inspector's History) opens its tab; closing
-    /// the tab from the strip turns the switch off, `shell.open` turns it
-    /// on, and `shell.dialog` closes both.
+    /// A tool's menu command opens its tab. Closing the tab turns its
+    /// switch off, `shell.open` turns it on, and `shell.dialog` closes both.
     #[test]
     fn tool_pages_keep_their_switch_and_tab_in_step() {
-        use crate::app::Action;
-        let openers: [(LinkPage, fn(&mut App), fn(&App) -> bool); 4] = [
+        let openers: [(LinkPage, fn(&mut App), fn(&App) -> bool); 3] = [
             (LinkPage::Make, |a| a.maker.ui.open = true, |a| a.maker.ui.open),
-            (LinkPage::Git, |a| a.dispatch(Action::GitWindow(true)), |a| a.history.shown),
             (LinkPage::NewPicture, |a| a.new_asset.form.open = true, |a| a.new_asset.form.open),
             (LinkPage::GenerateLightmaps, |a| a.light_bake.dialog.open = true, |a| a.light_bake.dialog.open),
         ];

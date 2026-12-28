@@ -80,6 +80,10 @@ fn checkout(dir: &Path) {
     std::fs::write(dir.join("crates/apps/cli/Cargo.toml"), "").unwrap();
 }
 
+fn game_binary(dir: &Path) -> PathBuf {
+    dir.join(format!("h2{}", std::env::consts::EXE_SUFFIX))
+}
+
 #[test]
 fn the_plan_is_the_profile_and_target_the_h2_came_from() {
     let dir = tempfile::tempdir().unwrap();
@@ -87,22 +91,22 @@ fn the_plan_is_the_profile_and_target_the_h2_came_from() {
     checkout(&root);
     let target = root.join("target");
     std::fs::create_dir_all(target.join("debug/.fingerprint")).unwrap();
-    let h2 = target.join("debug/h2");
+    let h2 = game_binary(&target.join("debug"));
     std::fs::write(&h2, "").unwrap();
     let plan = Plan::of(Part::Game, &h2, None, false).unwrap();
     assert_eq!((plan.profile.as_str(), &plan.binary, &plan.root, &plan.target), ("dev", &h2, &root, &target));
     assert!(!plan.command(None).get_envs().any(|(k, _)| k == "CARGO_TARGET_DIR"), "the checkout's own target");
 
     let plan = Plan::of(Part::Game, &h2, Some("play"), false).unwrap();
-    assert_eq!((plan.profile.as_str(), plan.binary), ("play", target.join("play/h2")));
+    assert_eq!((plan.profile.as_str(), plan.binary), ("play", game_binary(&target.join("play"))));
     assert!(Plan::of(Part::Game, &h2, Some("--config=x"), false).unwrap_err().contains("not a cargo profile"));
 
     // A binary cargo did not build there is built in the checkout.
-    let copied = root.join("bin/h2");
+    let copied = game_binary(&root.join("bin"));
     std::fs::create_dir_all(copied.parent().unwrap()).unwrap();
     std::fs::write(&copied, "").unwrap();
     let plan = Plan::of(Part::Game, &copied, None, false).unwrap();
-    assert_eq!((plan.profile.as_str(), plan.binary), ("release", target.join("release/h2")));
+    assert_eq!((plan.profile.as_str(), plan.binary), ("release", game_binary(&target.join("release"))));
 }
 
 /// A rebuild uses the loop's profile where the checkout has it, beside the
@@ -116,7 +120,7 @@ fn a_rebuild_uses_the_loop_profile_unless_the_game_is_a_dev_build() {
     let target = root.join("target");
     let h2 = |profile: &str| {
         std::fs::create_dir_all(target.join(profile).join(".fingerprint")).unwrap();
-        let h2 = target.join(profile).join("h2");
+        let h2 = game_binary(&target.join(profile));
         std::fs::write(&h2, "").unwrap();
         h2
     };
@@ -125,16 +129,16 @@ fn a_rebuild_uses_the_loop_profile_unless_the_game_is_a_dev_build() {
     };
 
     let plan = Plan::of(Part::Game, &h2("release"), None, false).unwrap();
-    assert_eq!((plan.profile.as_str(), &plan.binary, plan.first), ("engine-loop", &target.join("engine-loop/h2"), true));
+    assert_eq!((plan.profile.as_str(), &plan.binary, plan.first), ("engine-loop", &game_binary(&target.join("engine-loop")), true));
     assert!(set(&plan, "CARGO_INCREMENTAL") && set(&plan, "KACHE_PRESERVE_INCREMENTAL"));
     let plan = Plan::of(Part::Game, &h2("engine-loop"), None, false).unwrap();
     assert_eq!((plan.profile.as_str(), plan.first), ("engine-loop", false));
 
-    let plan = Plan::of(Part::Game, &target.join("release/h2"), Some("release"), false).unwrap();
+    let plan = Plan::of(Part::Game, &game_binary(&target.join("release")), Some("release"), false).unwrap();
     assert_eq!((plan.profile.as_str(), plan.first), ("release", false));
     assert!(!set(&plan, "CARGO_INCREMENTAL"));
     let plan = Plan::of(Part::Game, &h2("debug"), None, false).unwrap();
-    assert_eq!((plan.profile.as_str(), plan.binary), ("dev", target.join("debug/h2")));
+    assert_eq!((plan.profile.as_str(), plan.binary), ("dev", game_binary(&target.join("debug"))));
 }
 
 /// The checkout this is built from has the profile a rebuild asks for.

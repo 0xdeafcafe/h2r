@@ -1,6 +1,6 @@
 # Rich editors: shaders, colours, curves, effects, scripts, sounds and recordings
 
-Status: Design, except the seam (X1), the sound editor's fields, loop and replace, lipsync keys, the lipsync face and the Music window, "Data that changes length", sound audition (A1), mouth curves, read (A2), mouth curves, write (A4), Scripts, read (H1), Recordings, read (K1), Recordings, play (K2), Recordings, write (K3), Scripts, write (H3), the curve editor, same length (F1), curve type changes (F2), Model poses (M1), the colour picker (C1) and the colour forms and gradient controls (C2, C3), the Shader tab (S1), shader animation (S2), shader code, read (S4), WGSL overrides (S5) and the effects family's tabs (E1), which are built; each section names the format code it stands on and the gaps in it.
+Status: Design, except the seam (X1), the sound editor's fields, loop and replace, lipsync keys, the lipsync face and the Music view, "Data that changes length", sound audition (A1), mouth curves, read (A2), mouth curves, write (A4), Scripts, read (H1), Recordings, read (K1), Recordings, play (K2), Recordings, write (K3), Scripts, write (H3), the curve editor, same length (F1), curve type changes (F2), Model poses (M1), the colour picker (C1) and the colour forms and gradient controls (C2, C3), the Shader tab (S1), shader animation (S2), shader code, read (S4), WGSL overrides (S5) and the effects family's tabs (E1), which are built; each section names the format code it stands on and the gaps in it.
 Code: `crates/apps/studio/src/fields.rs` (the panel the rich views join), `crates/apps/studio/src/app/fx.rs`, `crates/apps/studio/src/app/fx/preview.rs`, `crates/apps/studio/src/fields/fx.rs`, `crates/apps/studio/src/fields/fx/sky.rs`, `crates/apps/studio/src/viewport/decals.rs` and `crates/apps/studio/src/api/fx.rs` (E1), `crates/apps/studio/src/fields/rich.rs` (the seam), `crates/formats/tags/src/defs/attrs.rs` (`FieldView`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc`, the only write path), `crates/tools/scenario-core/src/scenario/data.rs` (the scenario's data that changes length), `crates/apps/studio/src/fields/colour.rs` and `crates/apps/studio/src/api/colours.rs` (C1), `crates/apps/studio/src/fields/curve.rs` and `crates/apps/studio/src/api/curves.rs` (F1), `crates/formats/tags/src/shader.rs`, `crates/formats/tags/src/effects/function.rs`, `crates/formats/hs/src/source.rs`, `crates/formats/hs/src/script_doc.rs`, `crates/formats/hs/src/recording.rs`, `crates/formats/hs/src/recording_edit.rs`, `crates/apps/studio/src/app/recordings.rs`, `crates/apps/studio/src/api/recordings.rs`, `crates/apps/studio/src/app/scripts.rs`, `crates/apps/studio/src/app/script_edit.rs`, `crates/formats/hs/src/table_writes.rs`, `crates/apps/studio/src/ui/screens/script/mod.rs`, `crates/apps/studio/src/api/scripts.rs`, `crates/games/h1-campaign/src/recordings.rs`, `crates/formats/tags/src/sound.rs`, `crates/apps/studio/src/app/audition.rs`, `crates/apps/studio/src/app/shader.rs`, `crates/apps/studio/src/fields/shader.rs`, `crates/apps/studio/src/api/shader.rs` and `crates/tools/scenario-edit/src/native_view/preview.rs` (`material`, S1) and `crates/tools/scenario-edit/src/native_view/code.rs` (`pass_code`, S4). `linked_code`, `check_override`, S4, S5) and `crates/apps/studio/src/app/shader_override.rs` (S5). S4) S1). and `crates/tools/scenario-edit/src/native_view/animate.rs` (`value_at`, S2). Tests: `app/fx/tests.rs`, `api/fx/tests.rs` and `fields::rich::tests` (E1), `defs/tests.rs`, `registry/tests.rs`, `fields::rich::tests` and `api/tests.rs` (X1), `effects::function::tests` and `api/curves/tests.rs` (F1), `app/tag_data_tests.rs` and scenario-edit's `data_tests.rs` (X2), `app/audition_tests.rs` and `api/sound/tests.rs` (A1), `app::scripts::tests`, `app/script_edit_tests.rs`, `hs/src/table_writes_tests.rs` and scenario-edit's `the_script_tables_writes_save_with_the_scenario` (H3), `hs::script_doc::tests` and `hs::source::each_tests` (H1), `hs::recording::tests`, `hs::recording_edit::tests` (`recording_edit_tests.rs`) and `app/recordings_tests.rs` (K1, K3), `fields/colour/tests.rs` and `api/colours/tests.rs` (C1), `scenario-edit`'s `the_recordings_blocks_writes_save_with_the_scenario` (K3), `app/shader_tests.rs`, `api/tests/shader_tests.rs` and `native_view::tests` (S1), `native_view::code::tests` and `shader_code_lists_both_programs_of_a_pass` (S4); `app/shader_override_tests.rs`, `api/tests/shader_tests.rs` (`shader_override_*`, `shader_push_*`) and `play/tests/shader_override.rs` (S5); (S1); `native_view::animate::tests` and `the_preview_clock_is_read_and_checked` (S2); each other slice names its own, `crates/apps/studio/src/app/anim.rs`, `crates/apps/studio/src/ui/screens/clip/` (M1), `api/anim/tests.rs`, `anim_tests.rs`.
 Switch: none.
 
@@ -639,15 +639,13 @@ So facial animation in Halo 2 is a jaw track per line of dialogue plus
 one authored overlay per character, and an editor for it is a sound
 editor with a face preview.
 
-**What the user does.** Open a `snd!` tag and select **Wave**. Choose a
-take by pitch range and permutation. Lists longer than six rows scroll
-independently so the waveform stays within reach.
-
-The selected take shows its waveform, **Play** and a scrub bar. A sound
-with a mouth has **Lips** beside **Wave**: the speaker's face, the words
-and the curve, drawn from the words, from loudness or by hand
-([lips.md](lips.md)). A `udlg` tag lists its vocalisations and opens each
-sound here.
+**What the user does.** Open a `snd!` tag in [Sound](design/sound.md).
+**Wave** shows the selected recording on a time ruler. Choose a pitch
+range and permutation in **Takes**. Drag on the wave to select, or click
+to play from a point. Use **Lips** for the speaker's face, words and
+mouth curve ([lips.md](lips.md)). A `udlg` tag opens **Lines**. Pick a
+vocalisation to see its wave, takes and playback settings in the same
+document.
 
 **The data.** `crates/formats/tags/src/sound.rs` (`SoundHeader`,
 `Gestalt::read`, `Gestalt::mouth_curve`, `Sound`) reads pitch ranges,
@@ -669,9 +667,8 @@ codec tables from a verified `default.xbe` (`wma::VerifiedImage`). Gaps:
   map, or `H2_XBE`) and plays it through `audio::output::DeviceSink` on an
   audio thread of its own, the game's own sink. The device opens on the
   first play; a machine without one gets the reason, not silence. The
-  **Sound** window (`ui/sound.rs`, floating until the tag view tabs of X1
-  exist) lists the permutations, draws the waveform, plays, stops and
-  plays from a click on the waveform. A permutation whose compression is
+  **Sound** document (`ui/screens/sound/disc.rs`, `ui/screens/sound/wave.rs`)
+  shares the reader in `ui/sound.rs` across the wave and its docks. A permutation whose compression is
   neither Xbox ADPCM nor a codec stream is refused by name. The curve's
   drawing is slice A4 (below);
 - models posed from their animation graphs: slice M1 (built) samples a
@@ -742,7 +739,7 @@ curves and stays the reference for the resource's layout.
 
 #### The sound editor's fields, loop and selection
 
-The Sound window shows the header's playback fields up front
+The Properties dock shows the header's playback fields
 (`SoundInfo`, `sound.read`):
 
 | Field | Where | Evidence |
@@ -879,34 +876,23 @@ to a PNG and answers the drive, framing and renderer.
 
 ### Music: looping sounds
 
-An `lsnd` tag opens the **Music** window (`ui/music.rs`, `app/music.rs`,
-`app/lsnd.rs`; `lsnd.read`, `lsnd.set`, `lsnd.play`, `lsnd.save`). The timeline is the
-page, and the plan is edited on it:
+An `lsnd` tag opens **Music** in [Sound](design/sound.md).
+`ui/screens/sound/pieces.rs` lays out each track's actual recordings on
+one ruler. Start, loop and end play in order. Other rows show the alternate
+route, the transition back and occasional sounds. Click a piece for its
+takes and settings. Double-click to hear it.
 
-```text
- ♪ music/coagulation
- [▶] │ [💾] │ [⏭]   (⏭ Alternate)  (♪ Not decoded)
-        0:00     0:05     0:10     0:15     0:20     0:25    0:30
-     ┌────────────────────────────────────────────────────────────●──
- 0 ♪ 👁 │ ▓▓▓in▓▓▓ ▓▓▓▓▓▓▓▓▓▓ loop ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░░░░░  ┃ stop
- 1 ♪ 👁 │          ▒▒▒▒▒▒▒  alt loop ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒░░░░░  ┃
-     └────────────────────────────────────────────────────────────────
- [Track 0 | Track 1]   [in | loop | out | alt_loop]
- ┌ ♪ loop ────────────────────────────────────────────────────────────┐
- │ sound/music/coag_loop  42.30 s  decoded                              │
- │ (📂)(↶)  [◂━━━ part kept ━━━▸]  [Crossfade ▓▓▓░░ ]  (◎)              │
- └──────────────────────────────────────────────────────────────────────┘
-```
+On desktop, `ui/music.rs` draws a separate **Timeline** dock using
+`app/music.rs` and `app/lsnd.rs` (`lsnd.read`, `lsnd.set`, `lsnd.play`,
+`lsnd.save`). The source arrangement shows each piece once. The rehearsal
+shows the repeats, overlays and fades that follow from the plan.
 
-| Control | What it does |
+| Place | Action |
 |---|---|
-| Strip: play or stop, save, alternate | Icons in one grouped strip. The alternate toggle asks for the alternate sequence; its **Alternate** badge and a **Not decoded** badge show only when they apply |
-| Ruler and bars | Round ticks in minutes and seconds. A bar is a sound the plan starts (blue normal, amber alternate, grey not decoded). Clicking a bar picks its piece |
-| Stop marker | A line with a handle on the ruler. Drag it to move when the loop stops (1 s to 180 s, in 50 ms steps); the time shows under the pointer |
-| Alternate marker | The same, amber, drawn while the alternate is on. It is held between 0 and the stop |
-| Lane icons | Each lane has its number (the track's gain and fades are its tooltip), **Mute** and **Solo** icons |
-| Track and piece | Segments name the picked track and its pieces that have a sound or a swap |
-| Piece card | The sound, its length and its source. **Swap** (a WAV or FLAC file) and, once swapped, **Unswap**; the part kept is one range bar, a loop piece's **Crossfade** (0 to 2000 ms) a value bar, and **Snap to beat** an icon toggle |
+| Toolbar | Play or stop the rehearsal, try the other loop, fit, save, undo and redo remix changes |
+| Timeline | Mute or solo a track, pick an occurrence, move Stop or the change to the other loop |
+| Properties | Swap or restore a file, trim, snap to a beat, crossfade, set gain, fades and track flags, enter request times |
+| Takes | Pick or audition a recording. The rehearsal uses the first take of each piece |
 
 **The data.** The offsets are `defs/lsnd.txt`'s: **D**, from Halo 1's
 converter and two retail loops, Coagulation's and Beaver Creek's. The
@@ -967,11 +953,11 @@ grey, and is silent. The mix is at most 180 s.
 - each changed field of the `lsnd` as a `set` patch
   (`edit_lines::of_tag`).
 
-**On tracks.** The strip's last tool opens the picked track on the
+**On tracks.** **Edit the whole loop** in Properties opens the picked track on the
 [Sound screen](design/sound.md#looping-sounds), where its start, loop and end
 are cut and changed as one sound and the loop's join is drawn and heard.
 
-A field change in the window or through `lsnd.set` is a tag write of the
+A field change in Properties or through `lsnd.set` is a tag write of the
 map with an undo step, as `tag.set`'s is. A later save replaces the
 remix's earlier patches.
 

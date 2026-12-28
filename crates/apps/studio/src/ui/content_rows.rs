@@ -98,9 +98,6 @@ pub(crate) fn run(app: &mut App, row: Row) {
             app.choose_level_tab(tab);
             app.physics_lab.open = true;
         }
-        Row::EnginePatches => {
-            app.pairing.open_pending = true;
-            super::open_panel(app, "patches");
-        }
+        Row::EnginePatches => app.pairing.open_pending = true,
     }
 }

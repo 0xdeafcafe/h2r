@@ -119,6 +119,9 @@ is still in the list, and a double-click plays it again.
 | `films.clips.trim` | `path` (or `root` and `film`), `from_tick`, `to_tick`, `to_from_tick`, `to_to_tick` | `{clip}` |
 | `films.clips.delete` | `path` (or `root` and `film`), `from_tick`, `to_tick` | `{deleted, clips}` (the film's clips left) |
 
+The Captures page matches file keys as filesystem paths, including the path
+in a clip key. It reports the keys of the entries it found.
+
 A clip row has `root`, `film` (the id), `film_path`, `title`,
 `saved_title`, `from_tick`, `to_tick`, `from_s`, `to_s`, `length_s`,
 `map` and `problem`. A clip is found by its film and range, so `root`

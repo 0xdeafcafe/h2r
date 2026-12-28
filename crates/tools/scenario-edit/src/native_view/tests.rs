@@ -1882,7 +1882,7 @@ fn a_ghost_is_clear_but_for_what_stands() {
     use super::preview::{Ghost, Piece};
     let Some((device, queue)) = device() else { return };
     let piece = |colour: [u8; 4]| Piece {
-        model: NativeModel { object: TagId(7), model: quad_model(0.0), base: HashMap::from([(0u16, Image::solid(colour))]) },
+        model: NativeModel { object: TagId(7), model: quad_model(0.0), base: HashMap::from([(0u16, Image::solid(colour))]), base_value: HashMap::new() },
         mode: TagId(7),
         untextured: Vec::new(),
         picked: Vec::new(),
@@ -1904,4 +1904,30 @@ fn a_ghost_is_clear_but_for_what_stands() {
     }
     ghost.render(&device, &queue, &[], &camera);
     assert!(read_pixels(&device, &queue, ghost.texture()).iter().all(|p| *p == [0; 4]));
+}
+
+#[test]
+fn preview_base_value_weights_opaque_textures_by_surface_area() {
+    let model = Model {
+        vertices: [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [3.0, 0.0, 0.0]]
+            .map(|position| native_render::model::ModelVertex { position, ..Default::default() }).into(),
+        indices: vec![0, 1, 2, 0, 3, 2],
+        draws: vec![
+            native_render::model::ModelDraw { material: 0, first_index: 0, index_count: 3 },
+            native_render::model::ModelDraw { material: 1, first_index: 3, index_count: 3 },
+        ],
+        ..Default::default()
+    };
+    let mut native = NativeModel::of_model(TagId(7), model);
+    native.base_value = HashMap::from([(0, 0.8), (1, 0.2)]);
+    let piece = preview::Piece {
+        model: native,
+        mode: TagId(7),
+        untextured: Vec::new(),
+        picked: Vec::new(),
+        left_off: Vec::new(),
+        skeleton: Vec::new(),
+        node_names: Vec::new(),
+    };
+    assert!((piece.base_value().unwrap() - 0.35).abs() < 1e-6);
 }

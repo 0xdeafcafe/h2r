@@ -150,7 +150,7 @@ pub fn tree_guard(
     }
 }
 
-/// Where a patch stands for the Changes page and the picker.
+/// Where a patch stands for the package page and the picker.
 pub fn resolution_json(patch: &Patch, r: &Resolution) -> Value {
     json!({
         "applies": r.applying().len(),
@@ -626,15 +626,7 @@ impl App {
             .collect())
     }
 
-    /// The write target's patches as the window draws them, read again only
-    /// when a package was written since.
-    pub fn patch_view(&mut self) -> PatchView {
-        let pkg = self.patch_package(None);
-        self.patch_view_of(&pkg)
-    }
-
-    /// Package `pkg`'s patches as [`Self::patch_view`] reads them, for the
-    /// Changes page's package list (`ui/screens/changes`): read again only
+    /// Package `pkg`'s patches for its page; read again only
     /// when a package was written since or another package is asked for.
     pub fn patch_view_of(&mut self, pkg: &str) -> PatchView {
         let pkg = pkg.to_owned();

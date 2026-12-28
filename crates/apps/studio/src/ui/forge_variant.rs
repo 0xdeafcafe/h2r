@@ -177,57 +177,61 @@ fn picker_dialog(ui: &Ui, app: &mut App, st: &mut ForgeVariantUi, actions: &mut 
         st.query.clear();
         st.listed = None;
     }
-    crate::ui::kit::dialog::dialog(ui, OPEN_POPUP, &mut want, [420.0, 300.0], [560.0, 640.0], || {
-        let width = ui.content_region_avail()[0];
-        theme::section(ui, "Forge variants");
-        if crate::ui::kit::field::Search::new("forge-open-search", "Search variants", width).show(ui, &mut st.query, &mut false).0 {
-            st.listed = None;
-        }
-        let groups = st.listed.get_or_insert_with(|| {
-            let mut by_map: BTreeMap<String, Vec<(String, String, String)>> = BTreeMap::new();
-            let rows = app
-                .forge_variant_list(&st.query, 200)
-                .ok()
-                .and_then(|v| v["rows"].as_array().cloned())
-                .unwrap_or_default();
-            for r in rows.iter().filter(|r| r["editable"].as_bool().unwrap_or(false)) {
-                let Some(asset) = r["asset"].as_str() else { continue };
-                let what = match (r["package"].as_str(), r["source"].as_str()) {
-                    (Some(package), _) => format!("Item of {package}"),
-                    (None, Some("saved")) => "Saved in the game".to_owned(),
-                    (None, Some(source)) => source.to_owned(),
-                    (None, None) => String::new(),
-                };
-                by_map
-                    .entry(r["map"].as_str().unwrap_or("").to_owned())
-                    .or_default()
-                    .push((asset.to_owned(), r["name"].as_str().unwrap_or("").to_owned(), what));
+    crate::ui::kit::dialog::Dialog::new(OPEN_POPUP).lead("Choose a Forge variant to edit.").show(ui, &mut want, |d| {
+        use crate::ui::kit::button::{Button, Tone};
+        use crate::ui::kit::dialog::Foot;
+        let picked = d.body(|| {
+            if d.search("forge-open-search", "Search variants", &mut st.query) {
+                st.listed = None;
+                d.select(0);
             }
-            by_map.into_iter().collect()
-        });
-        if groups.is_empty() {
-            crate::ui::states::empty(ui, "No Forge variant matches");
-        }
-        let count: usize = groups.iter().map(|(_, rows)| rows.len() + 1).sum();
-        let mut picked = None;
-        theme::bounded_list(ui, "##forge-open-list", width, 36.0, count, 10, || {
-            let inner = ui.content_region_avail()[0];
-            for (map, rows) in groups.iter() {
-                crate::ui::kit::disclosure::list_caption(ui, map);
-                for (asset, name, what) in rows {
-                    let item = crate::ui::kit::menu::rich::MenuItem::new((), asset.clone(), icon::MAP, name.clone(), what.clone());
-                    if crate::ui::kit::menu::rich::rich_row(ui, &item, inner) {
-                        picked = Some(asset.clone());
+            let groups = st.listed.get_or_insert_with(|| {
+                let mut by_map: BTreeMap<String, Vec<(String, String, String)>> = BTreeMap::new();
+                let rows = app
+                    .forge_variant_list(&st.query, 200)
+                    .ok()
+                    .and_then(|v| v["rows"].as_array().cloned())
+                    .unwrap_or_default();
+                for r in rows.iter().filter(|r| r["editable"].as_bool().unwrap_or(false)) {
+                    let Some(asset) = r["asset"].as_str() else { continue };
+                    let what = match (r["package"].as_str(), r["source"].as_str()) {
+                        (Some(package), _) => format!("Item of {package}"),
+                        (None, Some("saved")) => "Saved in the game".to_owned(),
+                        (None, Some(source)) => source.to_owned(),
+                        (None, None) => String::new(),
+                    };
+                    by_map
+                        .entry(r["map"].as_str().unwrap_or("").to_owned())
+                        .or_default()
+                        .push((asset.to_owned(), r["name"].as_str().unwrap_or("").to_owned(), what));
+                }
+                by_map.into_iter().collect()
+            });
+            if groups.is_empty() {
+                crate::ui::states::empty(ui, "No Forge variant matches");
+            }
+            let rows = groups.iter().flat_map(|(map, rows)| rows.iter().map(move |row| (map, row))).collect::<Vec<_>>();
+            let mut selected = d.selection(rows.len());
+            d.list("##forge-open-list", rows.len(), false, || {
+                for (i, (map, (asset, name, what))) in rows.iter().enumerate() {
+                    let row = crate::ui::kit::row::Row::new(asset, name).note(map).does(what);
+                    if d.pick(row, i == selected) {
+                        selected = i;
                     }
                 }
-            }
+            });
+            d.select(selected);
+            rows.get(selected).map(|(_, row)| row.0.clone())
         });
-        let mut close = false;
-        if let Some(asset) = picked {
-            actions.push(Action::OpenAsset { asset, map: None });
-            close = true;
+        let open = Button::new("forge-open-ok", "Open", "Opens the selected variant").tone(Tone::Primary).off(picked.is_none().then_some("Choose a variant"));
+        let close = Button::new("forge-open-close", "Cancel", "Leaves the open variant as it is");
+        match d.buttons(&[(Foot::Does, open), (Foot::Leaves, close)]) {
+            Some(Foot::Does) => {
+                actions.push(Action::OpenAsset { asset: picked.unwrap(), map: None });
+                true
+            }
+            hit => hit.is_some(),
         }
-        close | tips::told(ui, crate::ui::kit::button::ghost(ui, "Close", "forge-open-close"), "Closes the list and leaves the open variant as it is")
     });
     app.forge_variants.picker = want;
 }

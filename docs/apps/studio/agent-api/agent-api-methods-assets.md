@@ -20,7 +20,7 @@ Switch: `H2_STUDIO` (the socket path).
 | `geometry` | `list {model?}`, `open {target}`, `close {target?}`, `read {target?}`, `check {target?}`, `survey {map?, bsp?, box?}` (each material's surface area and share, for the visual bible: [Reference cards](agent-api-media.md#reference-cards)) |
 | `check` | `run {what?, target?}`: every content check in one list ([Content checks](agent-api-media.md#content-checks)); `sweep {kind, subject, over?, tier, views?, out?, workers?}`, `sweep.result {id, wait_ms?}`, `sweep.kinds`: one check over many items as a job ([agent-api-sweep.md](agent-api-sweep.md)) |
 | `image` | `generate {prompt, references, bitmap?, image?, size?, alpha?, out?, from?, review?, brief?}`, `result {id?}`, `apply {id}`, `accept {id, save?}`, `discard {id}`: a picture made for a bitmap image from a prompt and the references the user picks ([Generating images](agent-api-media.md#generating-images)) |
-| `review` | `add {kind, title, note, target, image_job?}`, `list {state?}`, `get {id, open?}`, `resolve {id, verdict, comment?}`, `wait {id \| any, after?, timeout_ms}`: work left for the owner's verdict in the Review panel ([Reviews](agent-api-media.md#reviews)) |
+| `review` | `add {kind, title, note, target, image_job?}`, `list {state?}`, `get {id, open?}`, `resolve {id, verdict, comment?}`, `wait {id \| any, after?, timeout_ms}`: work left for the owner's verdict in History ([Reviews](agent-api-media.md#reviews)) |
 | `mesh` | `mode {mode}`, `select {ids, op \| all \| none \| invert}`, `transform {translate \| matrix, pivot?, merge?}`, `ops`, `apply {ops}`; each with `target?` |
 | `reference` | `list {faction?, kind?, state?, use?, dir?}`, `read {id, dir?}`, `check {id?, dir?}`, `capture {id, only?, dir?}`, `sample {path, regions?, palette?, picks?}`, `measure {id, key, value, unit, source, method, capture?, region?, note?, dir?}`, `brief {for, cards?, plan?, budget?, allow_proposed?, faction?, index?, freeze?, dir?}`, `sources {query?, file?}` ([Reference cards](agent-api-media.md#reference-cards)) |
 | `model` | `list {group?}`, `read {tag, variant?}`, `render {tag, view?, variant?, character?, biped?, pose?, hands?, size?, camera?, out?}`, `check {tag, variant?}`, each with `map?` and `pogo?` ([Models and customisation](agent-api-models.md#models-and-customisation)); `setup.read {tag}`, `setup.set {tag, ...}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)); `colors`, `emblem` (planned) |
@@ -288,8 +288,7 @@ Notes on some:
   head has its own geometry. A missing actor or a sound with no mouth
   ticks returns `REFUSED`. Combining `tag` with `weight`, a weight outside 0 to 1 or a zoom of 0
   or less is `INVALID_PARAMS`.
-- **Music.** `lsnd.read` gives an `lsnd` tag as the Music window draws
-  it: its `tracks`, each with its flags (and `flag_names`), gain, fades,
+- **Music.** `lsnd.read` describes the Music view of an `lsnd` tag, including its `tracks`, each with its flags (and `flag_names`), gain, fades,
   alternate crossfade, `muted` and `soloed`, and its seven `pieces` in
   the engine's segment order. Each piece has its `sound`, `length_ms`
   and `source`: `decoded`, `swap`, or `schematic` with `why` (timed by

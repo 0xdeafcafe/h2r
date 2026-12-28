@@ -496,7 +496,7 @@ pub fn save(app: &mut App, name: &str) -> Result<Value, Refusal> {
     let (id, rel, preset) = match &o.package {
         Some(id) => {
             let rel = l.source.strip_prefix(&o.dir).map_err(|_| Refused(format!("{} is not in package {id}", l.source.display())))?;
-            (id.clone(), rel.to_string_lossy().replace('\\', "/"), draft.preset.clone())
+            (id.clone(), hostfs::slash_path(rel), draft.preset.clone())
         }
         None => {
             let id = package_id(name);

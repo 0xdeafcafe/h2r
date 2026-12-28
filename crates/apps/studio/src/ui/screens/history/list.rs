@@ -126,7 +126,21 @@ impl History {
         if let Some(n) = Combo::new("history-package", tip, packages[on], each).choose(ui, &packages, on) {
             filter.package = (n > 0).then(|| packages[n].to_owned());
         }
-        end_at(ui, [x, y + size::FIELD + space::EDGE]);
+        let under = y + size::FIELD + space::EDGE;
+        #[cfg(feature = "native")]
+        {
+            use crate::app::review::State;
+            ui.set_cursor_screen_pos([x + space::EDGE, under]);
+            let choices: Vec<&str> = ["Every entry", "All proposals"].into_iter().chain(State::ALL.iter().map(|s| s.label())).collect();
+            let on = filter.review.and_then(|state| State::ALL.iter().position(|&s| s == state)).map_or(usize::from(filter.reviews_only), |n| n + 2);
+            let tip = Tip::new("Review state", "Lists proposals with this verdict");
+            if let Some(n) = Combo::new("history-review-state", tip, choices[on], inner).choose(ui, &choices, on) {
+                filter.reviews_only = n > 0;
+                filter.review = n.checked_sub(2).map(|n| State::ALL[n]);
+            }
+        }
+        let extra = if cfg!(feature = "native") { size::FIELD + space::EDGE } else { 0.0 };
+        end_at(ui, [x, under + extra]);
     }
 
     fn draw_rows(&mut self, cx: &mut Cx<'_, '_>) {

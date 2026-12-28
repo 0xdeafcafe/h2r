@@ -1,5 +1,5 @@
-//! A package's journal as the Changes page shows it
-//! (docs/apps/studio/design/changes.md, "History of a package"): each
+//! A package's journal as Saved entries in History shows it
+//! (docs/apps/studio/design/history.md, "Saved entries"): each
 //! change with when it was made and the levels it reaches, and what it did, row
 //! by row, with the text of a file line against line.
 
