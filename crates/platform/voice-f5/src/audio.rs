@@ -53,6 +53,25 @@ pub fn write(path: &Path, samples: &[f32]) -> Result<()> {
     Ok(())
 }
 
+/// A line to copy as F5 readies one (`remove_silence_edges` and
+/// `preprocess_ref_audio_text`): what is quieter than -42 dBFS goes from both
+/// ends, 10 ms at a time, and 50 ms of silence is put after it.
+pub fn edges(samples: &[f32]) -> Vec<f32> {
+    const STEP: usize = RATE as usize / 100;
+    let quiet = |part: &[f32]| {
+        let power = part.iter().map(|x| x * x).sum::<f32>() / part.len().max(1) as f32;
+        10. * power.max(1e-12).log10() < -42.
+    };
+    let from = samples.chunks(STEP).take_while(|c| quiet(c)).count() * STEP;
+    let kept = samples.get(from..).unwrap_or(&[]);
+    let after = kept.rchunks(STEP).take_while(|c| quiet(c)).count() * STEP;
+    let mut out = kept[..kept.len().saturating_sub(after)].to_vec();
+    if !out.is_empty() {
+        out.extend([0.; RATE as usize / 20]);
+    }
+    out
+}
+
 // HTK frequencies, with unnormalized triangular weights on FFT magnitudes.
 // Bin order preserves the accumulation order for each mel channel.
 fn filters() -> Vec<Vec<(usize, f32)>> {
@@ -168,6 +187,18 @@ mod tests {
         let out = mel(&[0.0; 2 * HOP]);
         assert_eq!(out.len(), 3 * MELS);
         assert!(out.iter().all(|&v| v == 1e-5_f32.ln()));
+    }
+
+    #[test]
+    fn a_line_to_copy_loses_its_silent_ends_and_gets_fifty_ms() {
+        let mut line = vec![0.; 2_400];
+        line.extend(vec![0.2; 4_800]);
+        line.extend(vec![0.001; 3_600]);
+        let kept = edges(&line);
+        assert_eq!(kept.len(), 4_800 + 1_200);
+        assert!(kept[..4_800].iter().all(|x| *x == 0.2));
+        assert!(kept[4_800..].iter().all(|x| *x == 0.));
+        assert!(edges(&[0.; 4_800]).is_empty());
     }
 
     #[test]

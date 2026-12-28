@@ -6,7 +6,10 @@ use std::{
     path::{Path, PathBuf},
     time::Instant,
 };
-use voice_f5::{Line, Model, audio, samples::Samples, serve, teach::Teach, train};
+use voice_f5::{
+    Line, Model, alike, audio, measure::Measure, samples, samples::Samples, serve, teach::Teach,
+    train,
+};
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -25,8 +28,20 @@ fn main() -> Result<()> {
         }
         Some("teach") => fastest(Job::Teach(Teach::of(&args[1..])?)),
         Some("samples") => fastest(Job::Samples(Samples::of(&args[1..])?)),
+        Some("lines") => samples::lines(&args[1..], &mut |line| println!("{line}")),
+        Some("alike") => {
+            let [net, held, files @ ..] = &args[1..] else {
+                bail!("expected alike NET.safetensors HELD.jsonl WAV...")
+            };
+            ensure!(!files.is_empty(), "expected a WAV to compare");
+            fastest(Job::Alike {
+                net: net.into(),
+                held: held.into(),
+                files: files.iter().map(PathBuf::from).collect(),
+            })
+        }
         _ => bail!(
-            "expected teach, samples or serve, or a compiled backend (cpu, wgpu or cuda) followed by the bundle and command"
+            "expected teach, samples, lines, alike or serve, or a compiled backend (cpu, wgpu or cuda) followed by the bundle and command"
         ),
     }
 }
@@ -35,6 +50,11 @@ enum Job {
     Serve(PathBuf),
     Teach(Teach),
     Samples(Samples),
+    Alike {
+        net: PathBuf,
+        held: PathBuf,
+        files: Vec<PathBuf>,
+    },
 }
 /// Does `job` on the fastest device this was built for.
 #[allow(clippy::needless_return)]
@@ -58,6 +78,7 @@ fn do_on<B: Backend>(job: Job, on: &'static str) -> Result<()> {
     match job {
         Job::Teach(ask) => voice_f5::teach::run::<B>(&ask, device, on, &mut say),
         Job::Samples(ask) => voice_f5::samples::run::<B>(&ask, device, on, &mut say),
+        Job::Alike { net, held, files } => alike_to::<B>(&net, &held, &files, device),
         Job::Serve(dir) => {
             let input = std::io::BufReader::new(std::io::stdin());
             // Whoever asked is gone once its end closes, and so is any use
@@ -67,6 +88,46 @@ fn do_on<B: Backend>(job: Job, on: &'static str) -> Result<()> {
             })
         }
     }
+}
+/// How near each file is to the lines in `held`: to the print half way
+/// between them, and to each by itself on average. A file that is one of
+/// them is compared with the others.
+#[cfg(any(feature = "cpu", feature = "wgpu", feature = "cuda"))]
+fn alike_to<B: Backend>(
+    net: &Path,
+    held: &Path,
+    files: &[PathBuf],
+    device: B::Device,
+) -> Result<()> {
+    let net = alike::Listener::<B>::load(net, device)?;
+    let mut known = Vec::new();
+    for path in samples::paths(held)? {
+        known.push((path.canonicalize()?, net.print(&audio::read(&path)?)?));
+    }
+    println!("alike\teach\tunder 300 Hz\tpitch\tseconds\tfile");
+    for file in files {
+        let heard = audio::read(file)?;
+        let print = net.print(&heard)?;
+        let here = file.canonicalize()?;
+        let others: Vec<Vec<f32>> = known
+            .iter()
+            .filter(|(p, _)| *p != here)
+            .map(|(_, v)| v.clone())
+            .collect();
+        ensure!(!others.is_empty(), "nothing to compare {} with", file.display());
+        let each: f32 = others.iter().map(|o| alike::alike(o, &print)).sum();
+        let m = Measure::of(&heard);
+        println!(
+            "{:.3}\t{:.3}\t{:.1} dB\t{:.0} Hz\t{:.1}\t{}",
+            alike::alike(&alike::middle(&others), &print),
+            each / others.len() as f32,
+            m.low,
+            m.pitch,
+            m.ms as f32 / 1000.,
+            file.display()
+        );
+    }
+    Ok(())
 }
 fn floats(path: &str) -> Result<Vec<f32>> {
     let bytes = fs::read(path)?;
@@ -107,17 +168,14 @@ fn run<B: Backend>(args: &[String]) -> Result<()> {
         let mut model = Model::<burn::backend::Autodiff<B>>::load(Path::new(dir), device)?;
         eprintln!("loaded in {:.2}s", start.elapsed().as_secs_f32());
         let fit = train::Fit {
-            manifest: Path::new(manifest),
-            steps: steps.parse()?,
             lr: lr.parse()?,
             seed: seed.parse()?,
-            out: Path::new(out),
             strict: true,
-            going: None,
-            every: None,
+            ..train::Fit::new(Path::new(manifest), steps.parse()?, Path::new(out))
         };
         let start = Instant::now();
-        return model.train(&fit, &mut |event| match event {
+        model.train(&fit, &mut |event| match event {
+            train::Event::Held { .. } => {}
             train::Event::Read { clips, .. } => eprint!("clips={clips} "),
             train::Event::Begin { probe, .. } => eprintln!("initial_probe={probe:.6}"),
             train::Event::Step { step, loss } => {
@@ -132,7 +190,8 @@ fn run<B: Backend>(args: &[String]) -> Result<()> {
                 "final_probe={probe:.6} seconds={:.2}",
                 start.elapsed().as_secs_f32()
             ),
-        });
+        })?;
+        return Ok(());
     }
     let mut model = Model::<B>::load(Path::new(dir), device)?;
     let (cmd, tail) = if cmd == "adapted" {
@@ -167,7 +226,7 @@ fn say<B: Backend>(model: &Model<B>, args: &[String]) -> Result<()> {
     let seed = opts.get(1).map(|x| x.parse()).transpose()?.unwrap_or(0);
     let noise = opts.get(2).map(|s| floats(s)).transpose()?;
     let start = Instant::now();
-    let speech = model.synthesize(
+    let mut speech = model.synthesize(
         &audio::read(Path::new(reference))?,
         &Line {
             prompt,
@@ -178,6 +237,7 @@ fn say<B: Backend>(model: &Model<B>, args: &[String]) -> Result<()> {
             initial: noise.as_deref(),
         },
     )?;
+    serve::within_scale(&mut speech.samples);
     audio::write(Path::new(out), &speech.samples)?;
     let bytes: Vec<u8> = speech.mel.iter().flat_map(|x| x.to_le_bytes()).collect();
     fs::write(Path::new(out).with_extension("mel.f32"), bytes)?;
