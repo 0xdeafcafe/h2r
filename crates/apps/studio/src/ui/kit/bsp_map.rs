@@ -168,7 +168,11 @@ impl Region<'_> {
             picture::part(ui, tex, bounds, [[0.; 2], [1.; 2]], theme::ink(theme::IMAGE));
         } else {
             fill(&dl, bounds[0], bounds[1], t::WELL);
-            silhouette(self.floor, bounds, if lit || here { t::LINK } else { t::TEXT });
+            if self.floor.contains(&255) {
+                silhouette(self.floor, bounds, if lit || here { t::LINK } else { t::TEXT });
+            } else {
+                text(ui, &dl, x + 38., top, 54., 84., t::DIM, "No floor");
+            }
         }
         let left = x + 136.;
         let room = on.max[0] - left - 6.;

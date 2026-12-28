@@ -37,6 +37,7 @@ impl MapListUi {
         app.prepare_bsp_map();
         let r = &mut app.areas.rendered;
         r.pictures.upload_rows(|i, pic| self.picture(gpu, &format!("bsp/{i}"), pic));
+        if !r.pictures.open { r.hover = None; }
         if (std::mem::take(&mut r.pictures.open) || r.open_menu == Some(true))
             && let Some(pic) = app.bsp_map_picture()
         {

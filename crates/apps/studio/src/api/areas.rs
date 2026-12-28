@@ -68,7 +68,7 @@ impl Provider for Areas {
                 "Write the structure picker's map with its camera marker, including any current preview.",
                 r#"{"out":"PNG path outside Git"}"#,
                 r#"{"out":"string","width":360,"height":360}"#,
-                r#"{"out":"bsp.png"}"#,
+                r#"{"out":"$OUT/bsp.png"}"#,
             ),
             def(
                 m::AREA_RENDERED,
