@@ -630,8 +630,10 @@ pub(crate) const DOCUMENT_NEXT: f32 = space::ICON;
 pub(crate) const DOCUMENT_GAP: f32 = 2.0 * (DOCUMENT_NEXT + RULE_MARGIN) + 1.0;
 
 /// The room a gap between two groups of a window bar takes ([`gap`]).
+/// In a bar of a document's tools it is [`gap_width`].
 pub(crate) const GAP: f32 = 2.0 * (NEXT + RULE_MARGIN) + 1.0;
-/// The room between two parts of a group ([`next`]).
+/// The room between two parts of a group ([`next`]). In a bar of a
+/// document's tools it is [`next_width`].
 pub(crate) const NEXT: f32 = 2.0;
 
 /// Space between facts in a glass chip.

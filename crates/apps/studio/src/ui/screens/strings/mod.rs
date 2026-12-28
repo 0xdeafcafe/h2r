@@ -563,8 +563,8 @@ impl Strings {
         let front = labels_in_front(cx.app);
         let alone = cx.app.string_table().is_some();
         let views = if alone { Some(&TABLE_VIEWS) } else { page_lenses() };
-        let switch = views.map_or(0.0, |views| bar::NEXT + tabs::switch_width(ui, views));
-        let right = FIND_W + switch + if front { 0.0 } else { size::LANGUAGE_FIELD + bar::NEXT };
+        let switch = views.map_or(0.0, |views| bar::next_width() + tabs::switch_width(ui, views));
+        let right = FIND_W + switch + if front { 0.0 } else { size::LANGUAGE_FIELD + bar::next_width() };
         bar::tools(ui, "strings-more", cx.room[0], right, |end, _| match end {
             bar::End::Left => {
                 #[cfg(feature = "native")]

@@ -606,7 +606,7 @@ impl Screen for Rig {
         if !matches!(self.ready(cx).as_ref(), Who::Here(_)) {
             return;
         }
-        let right = SHOW_W + bar::GAP + 2.0 * size::TOOL + bar::NEXT;
+        let right = SHOW_W + bar::gap_width() + 2.0 * size::TOOL + bar::next_width();
         bar::tools(cx.ui, "rig-more", cx.room[0], right, |end, _| match end {
             bar::End::Left => self.hand_tools(cx),
             bar::End::Right => self.view_tools(cx),

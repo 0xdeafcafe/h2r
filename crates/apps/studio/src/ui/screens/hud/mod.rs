@@ -63,8 +63,6 @@ const HUD_STATE_H: f32 = size::HUD_STATE;
 const MENU_STATE_H: f32 = size::MENU_STATE;
 const PLACEMENT_H: f32 = size::HUD_PLACEMENT;
 const CHECKS_H: f32 = size::MENU_CHECKS;
-/// How wide the end of the bar with Save map as is.
-const SAVE_W: f32 = bar::GAP + size::TOOL;
 /// What Copy and Delete do.
 const COPIES: &str = "Adds another piece like the one picked";
 const DELETES: &str = "Takes the piece picked away";
@@ -618,9 +616,9 @@ impl Hud {
             crate::ui::sandbox::entry(cx);
             return;
         };
-        let save = if f.own { SAVE_W } else { 0.0 };
+        let save = if f.own { bar::gap_width() + size::TOOL } else { 0.0 };
         let choices = crate::ui::kit::tabs::switch_width(ui, shows());
-        let tools = save + 2.0 * size::TOOL + bar::GAP + bar::NEXT;
+        let tools = save + 2.0 * size::TOOL + bar::gap_width() + bar::next_width();
         let inline = choices + tools + size::LEFT.0 <= room;
         let right = tools + if inline { choices } else { size::TOOL };
         bar::tools(ui, "hud-more", room, right, |end, _| match end {
