@@ -241,7 +241,9 @@ fn the_rendered_bsp_reads_no_game_and_a_pick_frames_without_switching() {
     assert_eq!(bsps[0]["name"], "floor");
     assert!(bsps[0]["bounds"].is_null(), "one BSP reads no bounds: {r}");
     assert_eq!((r["rendered"].clone(), r["loading"].clone(), r["on_level"].clone()), (Value::Null, Value::Null, json!(false)));
-    assert_eq!(r["label"], "Rendered BSP: no game");
+    assert_eq!(r["label"], "Floor");
+    assert_eq!(r["only"], false);
+    assert_eq!(api.call(&mut app, m::AREA_RENDER, json!({"menu":true})).unwrap_err().code, code::REFUSED);
     assert_eq!(r["refusal"], "no game runs this level");
     assert_eq!(r["follow"], true);
     assert_eq!(r["current"], 0);

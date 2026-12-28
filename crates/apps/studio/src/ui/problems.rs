@@ -90,7 +90,8 @@ fn grouped(rows: &[Problem], keep: impl Fn(&Problem) -> bool) -> Vec<Vec<usize>>
     let mut keys = HashMap::new();
     let mut groups = Vec::<Vec<usize>>::new();
     for (i, p) in rows.iter().enumerate().filter(|(_, p)| keep(p)) {
-        let key = (p.source, &p.area, &p.code, p.severity.name(), &p.message);
+        let single = (p.area == bsp_problems::AREA).then_some(i);
+        let key = (p.source, &p.area, &p.code, p.severity.name(), &p.message, single);
         let pos = *keys.entry(key).or_insert_with(|| {
             groups.push(Vec::new());
             groups.len() - 1

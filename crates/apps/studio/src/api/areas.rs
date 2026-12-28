@@ -67,14 +67,14 @@ impl Provider for Areas {
                 m::AREA_RENDERED,
                 "Read Studio's current structure, the game's separate read-back and optionally locate a point",
                 r#"{"at?":{"point":"[x,y,z]"}}"#,
-                r#"{"current":"integer|null","why":"game|cinematic|selected|camera|picked|null","follow":"boolean","at":"integer|null","rendered":"integer|null","loading":"integer|null","bsps":"array"}"#,
+                r#"{"current":"integer|null","why":"game|cinematic|selected|camera|picked|null","follow":"boolean","only":"boolean","at":"integer|null","rendered":"integer|null","loading":"integer|null","bsps":"array"}"#,
                 "{}",
             ),
             def(
                 m::AREA_RENDER,
                 "Pick and frame a structure by index or name, or resume following. Only a held game can switch.",
-                r#"{"bsp?":"integer|string","follow?":"boolean","at?":{"point":"[x,y,z]"}}"#,
-                r#"{"current":"integer|null","why":"string|null","at":"integer|null","queued":"boolean","framed":"boolean","rendered":"integer|null","loading":"integer|null","follow":"boolean"}"#,
+                r#"{"bsp?":"integer|string","follow?":"boolean","menu?":"boolean","only?":"boolean","at?":{"point":"[x,y,z]"}}"#,
+                r#"{"current":"integer|null","why":"string|null","at":"integer|null","queued":"boolean","framed":"boolean","rendered":"integer|null","loading":"integer|null","follow":"boolean","only":"boolean"}"#,
                 r#"{"bsp":0}"#,
             ),
         ]
@@ -247,6 +247,8 @@ fn rendered(app: &mut App, point: Option<[f32; 3]>) -> Value {
         "refusal": r.refusal(),
         "held": r.live.held,
         "follow": r.follow,
+        "only": r.only,
+        "failure": r.failed.as_ref().map(|(_, reason)| reason),
         "current": r.current,
         "why": r.why.map(|why| why.name()),
         "at": point.and_then(|p| app.bsp_at(p)),
@@ -263,9 +265,11 @@ fn render(app: &mut App, p: &P) -> Reply {
     if p.get("bsp").is_some() && app.areas.rendered.live.on_level && !app.areas.rendered.live.held {
         return Err(err(code::REFUSED, "Stop playing before choosing a structure"));
     }
-    if let Some(on) = p.get("follow") {
-        let on = on.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "follow: a boolean"))?;
-        app.perform(Action::Area(AreaAction::Follow(on)), false).map_err(refused)?;
+    let flag = |name: &str| p.get(name).map(|v| v.as_bool()
+        .ok_or_else(|| err(code::INVALID_PARAMS, format!("{name}: a boolean")))).transpose();
+    let (follow, menu, only) = (flag("follow")?, flag("menu")?, flag("only")?);
+    if (menu == Some(true) || only == Some(true)) && app.scenario_bsps().len() < 2 {
+        return Err(err(code::REFUSED, "This level has no other part to choose"));
     }
     let mut queued = false;
     let mut framed = false;
@@ -273,7 +277,11 @@ fn render(app: &mut App, p: &P) -> Reply {
         let list = app.scenario_bsps();
         let found = match want {
             Value::Number(n) => n.as_u64().and_then(|i| list.iter().find(|b| u64::from(b.index) == i)),
-            Value::String(s) => list.iter().find(|b| b.name.eq_ignore_ascii_case(s)),
+            Value::String(s) => list.iter().find(|b| b.name.eq_ignore_ascii_case(s)).or_else(|| {
+                let mut matches = list.iter().filter(|b| b.plain().eq_ignore_ascii_case(s));
+                let first = matches.next()?;
+                matches.next().is_none().then_some(first)
+            }),
             _ => return Err(err(code::INVALID_PARAMS, "bsp: an index or a BSP's name")),
         };
         let Some(index) = found.map(|b| b.index) else {
@@ -284,6 +292,14 @@ fn render(app: &mut App, p: &P) -> Reply {
         app.perform(Action::Area(AreaAction::Render(index)), false).map_err(refused)?;
         queued = app.areas.rendered.switch.is_some_and(|s| s.to() == index);
         framed = app.session.camera().target != before;
+    } else if let Some(on) = follow {
+        app.perform(Action::Area(AreaAction::Follow(on)), false).map_err(refused)?;
+    }
+    if menu.is_some() {
+        app.areas.rendered.open_menu = menu;
+    }
+    if let Some(only) = only {
+        app.areas.rendered.only = only;
     }
     let mut out = rendered(app, at);
     out["queued"] = json!(queued);

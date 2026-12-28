@@ -28,7 +28,7 @@ impl App {
         if level.bsps.len() < 2 { return rows; }
         let unique = |p| level.locate(p, None).filter(|l| l.unique).map(|l| l.bsp);
         let mut add = |code: &str, name: String, from: usize, to: usize, repair: Repair| {
-            let plain = |n: usize| self.areas.rendered.name_of(n as u16).replace('_', " ");
+            let plain = |n: usize| self.areas.rendered.name_of(n as u16);
             let message = match repair {
                 Repair::Squad(_, -1) => format!("Starts in {}. Remove the zone in {}.", plain(to), plain(from)),
                 Repair::Squad(..) => format!("Starts in {} but its zone is in {}.", plain(to), plain(from)),
@@ -121,7 +121,10 @@ impl App {
                                 let cluster = self.session.collision().and_then(|l| l.cluster_in(to as usize, at));
                                 raw[0x12..0x14].copy_from_slice(&cluster.unwrap_or(-1).to_le_bytes());
                                 let on = self.session.pathfinding().and_then(|n| n.locate(at, Some(to as usize)));
-                                if e.put_sector(z, i, on.as_ref()).is_err() { return; }
+                                if e.put_sector(z, i, on.as_ref()).is_err() {
+                                    self.error("A firing position could not be linked to the ground.");
+                                    return;
+                                }
                             }
                         }
                         Repair::Squad(i, to) => e.squads[i].raw[0x38..0x3a].copy_from_slice(&to.to_le_bytes()),

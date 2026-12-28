@@ -84,17 +84,39 @@ impl App {
         self.areas.rendered.current
     }
 
+    pub fn bsp_only(&self) -> bool {
+        self.areas.rendered.only && self.bsp_now().is_some()
+    }
+
+    /// An explicit pick also counts when the user returns to the same
+    /// row after flying away from it.
+    pub(in crate::app) fn note_encounter_pick(&mut self) {
+        self.areas.rendered.tracking.last.encounter = None;
+        self.update_bsp();
+    }
+
     pub fn encounter_bsp(&self, target: Target) -> Option<u16> {
         let e = &self.session.encounters()?.now;
         let zone = |z: usize| u16::try_from(zone_bsp(&e.zones.get(z)?.raw)?).ok();
         match target {
             Target::Squad(s) => {
                 let squad = e.squads.get(s)?;
-                squad.starts.iter().find_map(|r| self.bsp_at(start_position(r)))
+                squad.starts.iter().filter(|r| r[0x10..0x12] == [255, 255]).find_map(|r| {
+                    let p = start_position(r);
+                    self.session.collision()?.locate(p, None)?;
+                    self.bsp_at(p)
+                })
                     .or_else(|| zone(usize::try_from(squad.zone()).ok()?))
             }
             Target::Zone(z) | Target::Area(z, _) => self.encounter_point(target)
-                .and_then(|p| self.bsp_at(p)).or_else(|| zone(z)),
+                .and_then(|p| {
+                    self.session.collision()?.locate(p, None)?;
+                    self.bsp_at(p)
+                }).or_else(|| zone(z)),
+            Target::Start(s, i) if e.squads.get(s)?.starts.get(i)?[0x10..0x12] != [255, 255] => {
+                zone(usize::try_from(e.squads[s].zone()).ok()?)
+            }
+            Target::Position(z, i) if e.zones.get(z)?.positions.get(i)?[0xc..0xe] != [255, 255] => zone(z),
             _ => self.bsp_at(self.encounter_point(target)?),
         }
     }
@@ -118,7 +140,7 @@ impl App {
         };
         let shot = if self.front_page() == Page::Cinematics {
             let tick = self.cinematics.shown_tick();
-            self.cinematic_shot_bsp(tick).or_else(|| self.bsp_at(eye))
+            self.cinematic_shot_bsp(tick)
         } else { None };
         let r = &self.areas.rendered;
         let game = (r.live.on_level && !r.live.held).then(|| r.shown()).flatten();

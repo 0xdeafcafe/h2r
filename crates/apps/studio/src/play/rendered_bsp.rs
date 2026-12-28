@@ -21,11 +21,13 @@ impl Play {
             && self.map().is_some()
             && self.map() == app.session.map_name();
         let bsp = self.status.as_ref().and_then(|s| s.at.bsp).and_then(|b| u16::try_from(b).ok());
+        let read_only = app.pairing.link.as_ref().is_some_and(|l| l.lab_read_only);
+        let blocked = read_only || self.methods.is_some() && !self.has_method(method::BSP_SWITCH);
         let refusal = if !on_level {
             Some("no game runs this level".to_owned())
         } else if self.game_load().is_some() {
             Some("the game is loading the level".to_owned())
-        } else if app.pairing.link.as_ref().is_some_and(|l| l.lab_read_only) {
+        } else if read_only {
             Some("the lab's game is read-only".to_owned())
         } else if self.methods.is_none() {
             Some("the game's methods are not in yet".to_owned())
@@ -34,10 +36,8 @@ impl Play {
         } else {
             None
         };
-        let eye = (app.pairing.view.mode() != super::camera::Mode::Player)
-            .then(|| app.pairing.view.drawn().map(|p| p.eye))
-            .flatten();
-        let live = Live { on_level, bsp, refusal, held: app.pairing.held, eye };
+        let held = app.pairing.held && app.pairing.play_state == super::warm::PlayState::Idle;
+        let live = Live { on_level, bsp, refusal, held, blocked };
         let frame = app.pairing.picture.as_ref().and_then(|p| Some((p.serial(), p.frame()?.rev)));
         let landed = live.held && app.areas.rendered.switch.is_some_and(|s| Some(s.to()) == live.bsp);
         app.rendered_bsp_tick(live, now);
@@ -48,7 +48,7 @@ impl Play {
         } else if frame != r.awaiting_frame {
             r.awaiting_frame = None;
         }
-        if !r.live.held || !app.pairing.held { return; }
+        if !held { return; }
         let Some(Switch::Queued { to, why }) = r.switch else {
             return;
         };

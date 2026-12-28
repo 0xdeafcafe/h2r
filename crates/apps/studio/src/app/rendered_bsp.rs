@@ -18,10 +18,7 @@ pub const SWITCH_WAIT: Duration = Duration::from_secs(60);
 /// Who asked for a switch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
-    /// The menu, the palette, Level details or `area.render`: the camera
-    /// frames the BSP once the game has it.
     Picked,
-    /// The editor camera went into the BSP's bounds: it stays where it is.
     Camera,
     Game,
     Cinematic,
@@ -70,9 +67,8 @@ pub struct Live {
     pub refusal: Option<String>,
     /// The game is held at rest (`--editor-hold`, not released).
     pub held: bool,
-    /// The eye the game's picture is drawn from (`render.view`), when
-    /// Studio drives it.
-    pub eye: Option<[f32; 3]>,
+    /// An incompatible or read-only game, as opposed to a load still in progress.
+    pub blocked: bool,
 }
 
 /// The rendered BSP's state. It survives edits (the World revision):
@@ -85,7 +81,8 @@ pub struct RenderedBsp {
     tracking: follow::Follow,
     pub live: Live,
     pub switch: Option<Switch>,
-    /// In a held game, switch to the BSP the editor camera goes into.
+    pub open_menu: Option<bool>,
+    pub only: bool,
     pub follow: bool,
     pub failed: Option<(u16, String)>,
     pub awaiting_frame: Option<(u64, u64)>,
@@ -93,7 +90,11 @@ pub struct RenderedBsp {
 
 impl Default for RenderedBsp {
     fn default() -> Self {
-        Self { current: None, why: None, pinned: None, tracking: Default::default(), list: None, live: Live::default(), switch: None, follow: true, awaiting_frame: None, failed: None }
+        Self {
+            only: false, open_menu: None, current: None, why: None, pinned: None,
+            tracking: Default::default(), list: None, live: Live::default(),
+            switch: None, follow: true, awaiting_frame: None, failed: None,
+        }
     }
 }
 
@@ -121,20 +122,11 @@ impl RenderedBsp {
     pub fn name_of(&self, index: u16) -> String {
         self.cached()
             .and_then(|l| l.iter().find(|b| b.index == index))
-            .map_or_else(|| format!("BSP {index}"), |b| b.name.clone())
+            .map_or_else(|| format!("BSP {index}"), ScenarioBsp::plain)
     }
 
-    /// The toolbar's words: the switch under way, else what the game
-    /// renders, read back.
     pub fn label(&self) -> String {
-        match self.switch {
-            Some(s) => format!("Loading {}\u{2026}", self.name_of(s.to())),
-            None => match self.shown() {
-                Some(i) => format!("Rendered BSP: {}", self.name_of(i)),
-                None if self.live.on_level => "Rendered BSP: not read".to_owned(),
-                None => "Rendered BSP: no game".to_owned(),
-            },
-        }
+        self.current.map_or_else(|| "Structure".into(), |i| self.name_of(i))
     }
 
     /// One line on where the game stands, for the menu and Level details.
@@ -143,7 +135,7 @@ impl RenderedBsp {
             (Some(s), _) => format!("The game is loading {}", self.name_of(s.to())),
             (None, Some(i)) => format!("The game renders {} (its active BSP, read back)", self.name_of(i)),
             (None, None) if self.live.on_level => "The game has not said which BSP it renders".to_owned(),
-            (None, None) => "No game runs this level: ick draws every BSP".to_owned(),
+            (None, None) => "Studio draws the whole level".to_owned(),
         }
     }
 
@@ -192,10 +184,7 @@ impl App {
         listed.collect()
     }
 
-    /// Render BSP `index` in the paired game (`AreaAction::Render`): the
-    /// Play pump sends the switch and, once the game's status reads it,
-    /// the camera frames it. With no game on the level, the camera frames
-    /// it and the line says the game is not there to switch.
+    /// Frame and hold immediately. The Play pump follows independently.
     pub(super) fn render_bsp(&mut self, index: u16, why: Why) {
         let list = self.scenario_bsps();
         let Some(bsp) = list.iter().find(|b| b.index == index) else {
@@ -274,6 +263,12 @@ impl RenderedBsp {
             self.failed = Some((to, "The game took more than a minute".into()));
         }
         self.switch = None;
+        if let (Some(to), Some(reason)) = (self.current, &self.live.refusal)
+            && self.shown().is_some_and(|from| from != to)
+            && self.live.blocked
+        {
+            self.failed = Some((to, reason.clone()));
+        }
         if self.failed.as_ref().is_some_and(|(to, _)| Some(*to) != self.current || self.current == self.shown()) {
             self.failed = None;
         }
@@ -316,21 +311,19 @@ mod tests {
     }
 
     #[test]
-    fn the_label_reads_what_the_game_renders_and_the_load_under_way() {
+    fn the_label_follows_studio_while_the_game_catches_up() {
         let mut r = RenderedBsp { list: Some((0, Arc::new(vec![bsp(0, 0.0, 1.0), bsp(2, 1.0, 2.0)]))), ..RenderedBsp::default() };
-        assert_eq!(r.label(), "Rendered BSP: no game");
-        r.live = Live { on_level: true, ..Live::default() };
-        assert_eq!(r.label(), "Rendered BSP: not read");
-        r.live.bsp = Some(2);
-        assert_eq!(r.label(), "Rendered BSP: bsp_02");
+        r.current = Some(0);
+        r.live = Live { on_level: true, bsp: Some(2), ..Live::default() };
+        assert_eq!(r.label(), "BSP 00");
         assert!(r.status_line().contains("read back"), "{}", r.status_line());
         r.switch = Some(Switch::Queued { to: 0, why: Why::Picked });
-        assert_eq!(r.label(), "Loading bsp_00\u{2026}");
+        assert_eq!(r.label(), "BSP 00");
         // The status reads the BSP asked for: the switch is done.
         assert_eq!(r.landed(), None);
         r.live.bsp = Some(0);
         assert_eq!(r.landed(), Some(Switch::Queued { to: 0, why: Why::Picked }));
-        assert_eq!(r.label(), "Rendered BSP: bsp_00");
+        assert_eq!(r.label(), "BSP 00");
     }
 }
 

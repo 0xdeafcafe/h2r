@@ -508,7 +508,12 @@ the window and the API stay one path.
   `loading`. Both calls accept `{"at":{"point":[x,y,z]}}` to look up
   `at` without moving. `area.render {"bsp":1}` frames and holds by
   index or name. `area.render {"follow":true}` resumes following.
-  Only a held game switches in the background
+  A pick takes precedence when both fields are supplied. The Level
+  filter is `only`, set with `area.render {"only":true}`. Open or close
+  the World bar menu on the next frame with `area.render {"menu":true}`
+  or `{"menu":false}`. A single structure has no menu or filter.
+  `failure` is the reason a switch failed, or null. Only a held game
+  switches in the background
   ([bsp-editing.md](../bsp-editing.md#the-rendered-bsp)).
   docs/tools/mesh-edit/modeling.md, "Picking an area";
   [bsp-editing.md](../bsp-editing.md#visual-or-collision).

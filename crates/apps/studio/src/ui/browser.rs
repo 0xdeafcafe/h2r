@@ -24,7 +24,7 @@ use screens::world::arrange;
 /// The cells of a level's parts.
 mod areas {
     mod cells;
-    pub(super) use cells::picker;
+    pub(super) use cells::{BSP_WIDTH, bsp_menu, picker};
 }
 pub mod kit;
 /// New from this.
@@ -378,6 +378,7 @@ impl Studio {
                 continue;
             }
             match command {
+                Command::Tool("bsps") if world => app.areas.rendered.open_menu = Some(true),
                 Command::CheatSheet => interact::toggle_sheet(app),
                 Command::Home => app.open_tool_page(LinkPage::Home),
                 Command::Row("guide") => app.open_tool_page(LinkPage::Guide),
@@ -550,6 +551,7 @@ fn answers(place: Context, run: Run) -> bool {
         Run::Shell(command) => matches!(
             command,
             C::OpenSource
+                | C::Tool("bsps")
                 | C::Save
                 | C::Undo
                 | C::Redo

@@ -213,6 +213,7 @@ impl App {
             return;
         }
         self.cinematics.shot_seen = seen;
+        self.update_bsp();
         let bsp = self.cinematic_shot_bsp(tick);
         let list = self.scenario_bsps();
         self.cinematics.shot_bsp = bsp.map(|i| (i, list.iter().find(|b| b.index == i).map_or_else(|| format!("BSP {i}"), |b| b.name.clone())));

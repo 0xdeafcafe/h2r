@@ -10,6 +10,24 @@ pub struct ScenarioBsp {
     pub tag: TagId,
     /// `bsp_02`: the tag name's last part.
     pub name: String,
-    /// The bounds of its clusters and instanced geometry, when read.
+    /// The extent of its collision surfaces, including instances.
     pub bounds: Option<([f32; 3], [f32; 3])>,
+}
+
+impl ScenarioBsp {
+    pub fn plain(&self) -> String {
+        let mut words = self.name.replace('_', " ");
+        if let Some((_, suffix)) = words.rsplit_once(" bsp")
+            && !suffix.trim().is_empty() && suffix.trim().bytes().all(|b| b.is_ascii_digit())
+        {
+            return format!("BSP {}", suffix.trim());
+        }
+        if let Some(number) = words.strip_prefix("bsp ") {
+            return format!("BSP {number}");
+        }
+        if let Some(first) = words.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        words
+    }
 }

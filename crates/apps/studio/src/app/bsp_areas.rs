@@ -77,11 +77,9 @@ pub enum AreaAction {
     Select(Option<Target>),
     /// Enter geometry editing at this area in one operation.
     Edit(Target),
-    /// Switch the paired game's rendered BSP to this index of the
-    /// scenario's structure BSP block, then frame the camera on it
-    /// (`super::rendered_bsp`). Selection is left alone.
+    /// Frame and hold this part of the level. A held game follows it.
     Render(u16),
-    /// Whether a held game follows the editor camera into another BSP.
+    /// Resume automatic selection, or hold the current structure.
     Follow(bool),
 }
 
@@ -258,7 +256,9 @@ impl App {
         match a {
             AreaAction::Render(index) => self.render_bsp(index, super::rendered_bsp::Why::Picked),
             AreaAction::Follow(on) => {
-                self.areas.rendered.follow = on;
+                let r = &mut self.areas.rendered;
+                r.follow = on;
+                r.pinned = if on { None } else { r.current };
                 self.update_bsp();
             }
             AreaAction::Mode(mode) => {

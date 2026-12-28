@@ -462,7 +462,7 @@ impl App {
     /// Select, and what a click adds follows what is selected.
     fn encounter_pick(&mut self, target: Option<Target>) {
         self.encounters.selected = target;
-        self.update_bsp();
+        self.note_encounter_pick();
         self.encounters.placing = self.encounters.placing.map(|p| p.after(target));
     }
 

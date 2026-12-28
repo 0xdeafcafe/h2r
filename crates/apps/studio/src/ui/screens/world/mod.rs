@@ -566,15 +566,16 @@ impl Screen for World {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, w) = (cx.ui, cx.room[0]);
         let n = self.at(cx.app.world_tool());
+        let right_width = view::WIDTH + if cx.app.scenario_bsps().len() > 1 { crate::ui::areas::BSP_WIDTH + bar::NEXT } else { 0.0 };
         let _rests = crate::ui::kit::touch::disabled::off(ui, playing(cx.app));
         #[cfg(feature = "native")]
         let colours = colours::width(ui, cx.app);
         #[cfg(feature = "native")]
-        let separate_preview = w >= view::WIDTH + view::PREVIEW_W + colours + size::TOOL + space::WORD + 2.0 * space::ICON;
+        let separate_preview = w >= right_width + view::PREVIEW_W + colours + size::TOOL + space::WORD + 2.0 * space::ICON;
         #[cfg(feature = "native")]
-        let right = view::WIDTH + colours + if separate_preview { view::PREVIEW_W } else { 0.0 };
+        let right = right_width + colours + if separate_preview { view::PREVIEW_W } else { 0.0 };
         #[cfg(not(feature = "native"))]
-        let right = view::WIDTH;
+        let right = right_width;
         bar::tools(ui, "world-more", w, right, |end, room| match end {
             bar::End::Left => {
                 let whole = std::mem::replace(&mut cx.room[0], room);

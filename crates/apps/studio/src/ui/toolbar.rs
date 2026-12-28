@@ -318,7 +318,7 @@ pub(super) fn draw(
                 let rows = more_rows(app, viewport, narrow, &hidden);
                 match crate::ui::kit::menu::rich::rich_rows(ui, &rows, false) {
                     Some(More::Find) => asked.find = true,
-                    Some(More::Bsps) => asked.bsps = true,
+                    Some(More::Bsps) => app.areas.rendered.open_menu = Some(true),
                     Some(More::MapText) => viewport.arm_map_text(app),
                     Some(More::NewTag) => {
                         if let Some(map) = crate::app::places::here_map(app) {
@@ -405,8 +405,8 @@ fn more_rows(app: &mut App, viewport: &ViewportView, narrow: bool, hidden: &[Too
         find.push(MenuItem::new(More::Find, "more-find", icon::SEARCH, "Find placements\u{2026}", "Search the level's placements by name or type")
             .shortcut(crate::app::shortcuts::text(crate::app::shortcuts::Command::Find))
             .row());
-        if !app.bsp_groups().is_empty() {
-            find.push(MenuItem::new(More::Bsps, "more-bsps", icon::MAP, "BSPs\u{2026}", "Switch BSP or pick an area of geometry")
+        if app.scenario_bsps().len() > 1 {
+            find.push(MenuItem::new(More::Bsps, "more-bsps", icon::MAP, "BSPs\u{2026}", "Choose a part of the level or follow the camera")
                 .shortcut(crate::app::shortcuts::text(crate::app::shortcuts::Command::Tool("bsps")))
                 .row());
         }
@@ -553,13 +553,13 @@ fn tool_of(id: &str) -> Option<Tool> {
 /// A tool that opens a list answers [`Keyed::List`] (the viewport opens it
 /// at the cursor, `ui::viewport_menus`); a tool the Forge or Block-out
 /// state refuses says why, as its row does.
-pub(super) fn keyed(app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>, asked: &mut Asked, id: &str) -> Keyed {
+pub(super) fn keyed(app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>, _asked: &mut Asked, id: &str) -> Keyed {
     match id {
         "bsps" => {
-            if app.bsp_groups().is_empty() {
-                app.info("this level has no BSPs to pick");
+            if app.scenario_bsps().len() > 1 {
+                app.areas.rendered.open_menu = Some(true);
             } else {
-                asked.bsps = true;
+                app.info("This level has no other part to choose");
             }
             return Keyed::Done;
         }

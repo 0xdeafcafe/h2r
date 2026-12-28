@@ -148,12 +148,23 @@ mod tests {
     #[test]
     fn one_undo_restores_the_position_and_its_structure() {
         let path = std::env::temp_dir().join(format!("bsp-move-{}.map", std::process::id()));
-        std::fs::write(&path, crate::fixture::fixture_with_encounters()).unwrap();
+        let mut bytes = crate::fixture::fixture_with_encounters();
+        let at = crate::fixture::sfile(crate::fixture::WEAPONS_AT);
+        bytes[at + 0x2c..at + 0x2e].copy_from_slice(&0i16.to_le_bytes());
+        bytes[at + 0x30] = 0;
+        std::fs::write(&path, bytes).unwrap();
         let mut s = Session::new();
         s.build_scenes = false;
         s.open(MapSource::file(&path)).unwrap();
         s.doc.as_mut().unwrap().collision.bsps = vec![TagId(1), TagId(2)];
         s.set_current_bsp(Some(1));
+        let weapon = BlockKind::Weapons;
+        let old = s.scenario().unwrap().block(weapon).entry(0).unwrap().to_vec();
+        s.apply(Command::set(weapon, 0, "position", Value::Vec3([3., 1., 2.]))).unwrap();
+        assert_eq!(s.scenario().unwrap().get(weapon, 0, "origin bsp").unwrap(), Value::Int(1));
+        assert!(s.undo());
+        assert_eq!(s.scenario().unwrap().block(weapon).entry(0).unwrap(), old.as_slice());
+
         let kind = BlockKind::StartingLocations;
         let row = |s: &Session| s.scenario().unwrap().block(kind).entry(0).unwrap().to_vec();
         let before = row(&s);
