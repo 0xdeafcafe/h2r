@@ -856,3 +856,20 @@ The method reports `stand_in: true` and the selected game state.
 
 A tour sets the state, asks `shell.capture` for the frame, then clears the
 stand-ins. The capture's `state.game` records the game fixture used for it.
+
+## Tour example project
+
+`tour.example {profile?}` builds the Canyon night example from the
+loaded disc in an isolated serve process. It opens Coagulation, creates
+the package, sets its edit target, replays a Warthog speed and seat edit,
+places level objects, and makes example drafts through the editor APIs.
+The sky uses its own simple moon and cloud settings. The example
+includes a four-shot cinematic, layered paint, a menu edit, a HUD edit
+and an Oddball change checked against its scenario. Generated and
+extracted files go to the isolated data directory. The menu uses a
+package string edit when available and an in-memory draft otherwise.
+
+`profile: "project"` keeps the example tabs and gives World the front
+tab. `profile: "workspace"` closes the seed tabs so a drawing recipe can
+open its own. The response includes the package and asset handles,
+current tab state and any refused optional edits under `issues`.
