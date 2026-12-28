@@ -63,7 +63,9 @@ package. The original route stays in the source graph for inspection.
   buttons** expands a distant screen. **Show all routes** reveals the other
   outcomes of a conditional press. The Animation drawer stays closed in Flow.
 - A double press on a folded area unfolds it, and one on a frame's title folds
-  it. **Unfold** opens the whole map.
+  it. **Unfold** opens the whole map. An incoming dot takes a press once a
+  link joins it. To send a link to a screen with no opener, drop it on the
+  screen's card.
 - **Nothing opens these** holds the screens no start, press or moment of the
   game leads to, each with its picture, under the start. Samples have an area
   of their own: they show the kit's parts.

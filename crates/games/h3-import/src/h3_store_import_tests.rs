@@ -564,6 +564,21 @@ fn disc_guardian_imports_into_a_temp_store() {
     assert!(!store.refused_levels().contains_key("guardian"));
     assert_eq!(store.converter().as_deref(), Some(converter_version().as_str()));
     let variant = store.level("guardian").unwrap().variants[&hud].clone();
+    assert!(store.entries(&hud).iter().any(|entry| {
+        entry.variant.as_ref() == Some(&variant) && entry.converter == crate::h3_store_parts::HUD
+    }), "refreshed HUD copy must outrank copies from older HUD steps");
+    let rifle_hud = TagKey::new(FourCC(*b"nhdt"), r"halo3\ui\chud\assault_rifle_h3_hud");
+    let mut repo = TagRepo::open(&root).unwrap();
+    let mut view = h1_store::View::new(&mut repo, &store.level("guardian").unwrap().variants);
+    let tag = tags::repo::TagSource::read(&mut view, &rifle_hud).unwrap().unwrap();
+    let def = tags::defs::Defs::builtin().group(rifle_hud.group).unwrap();
+    let record = tags::defs::decode(def, &tag).unwrap();
+    let Some(tags::defs::Val::Block(widgets)) = record.get("bitmap_widgets") else {
+        panic!("{rifle_hud} has no bitmap widgets");
+    };
+    assert!(widgets.iter().any(|widget| {
+        widget.get("name") == Some(&tags::defs::Val::text(h3_convert::hud::WEAPON_PICTURE_WIDGET))
+    }), "{rifle_hud} has no fitted picture slot");
     let expected: BTreeSet<_> = store.error_lines().into_iter()
         .filter(|(stem, _, _)| *stem == "guardian" || stem.starts_with("shared-"))
         .filter_map(|(stem, key, why)| Some((stem.to_owned(), key.clone(), why?.to_owned())))

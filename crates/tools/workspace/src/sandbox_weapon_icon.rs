@@ -6,6 +6,8 @@
 //! existing alpha, or to about 177 on the transparent layer. The shape and
 //! placement come from the image being edited.
 
+use std::collections::BTreeSet;
+
 use tags::defs::{RawVal, Record, Target, Val};
 use tags::model_loose::LooseModel;
 use tags::repo::{Origin, RawRes, TagKey, sha256};
@@ -14,7 +16,7 @@ use weapon_glyph::draw::{Icon, Tri, Weapon};
 
 use crate::sandbox_health_meter::{int, put};
 
-/// A connected part that comes within this many pixels of the border is frame art.
+/// Margin used when looking for room inside a blank frame.
 pub const EDGE: usize = 3;
 /// The darkness of a seam relative to solid blue (retail: 0x7e and 0xfb).
 pub const CUT_DEPTH: f32 = 0.5;
@@ -67,8 +69,8 @@ fn blue(pixel: &[u8]) -> u8 {
     if pixel[3] == 0 { 0 } else { pixel[2] }
 }
 
-/// Find visible blue components that are inset from the frame. Connectivity
-/// includes the frame's own blue level, which can also occur in the picture.
+/// Find visible blue components apart from the frame. The icon can come
+/// within two pixels of the edge, including in the low-blue fade layer.
 pub fn find(rgba: &[u8], width: usize, height: usize) -> Option<Found> {
     let count = pixel_count(rgba, width, height)?;
     let blue = |i: usize| blue(&rgba[i * 4..][..4]);
@@ -84,12 +86,14 @@ pub fn find(rgba: &[u8], width: usize, height: usize) -> Option<Found> {
         part.push(start);
         seen[start] = true;
         let mut at = 0;
-        let mut touches = false;
+        let mut touches_edge = false;
+        let mut near_edge = false;
         while at < part.len() {
             let i = part[at];
             at += 1;
             let (x, y) = (i % width, i / width);
-            touches |= x < EDGE || y < EDGE || width - x <= EDGE || height - y <= EDGE;
+            touches_edge |= x == 0 || y == 0 || x + 1 == width || y + 1 == height;
+            near_edge |= x < EDGE || y < EDGE || width - x <= EDGE || height - y <= EDGE;
             for ny in y.saturating_sub(1)..=(y + 1).min(height - 1) {
                 for nx in x.saturating_sub(1)..=(x + 1).min(width - 1) {
                     let j = ny * width + nx;
@@ -100,7 +104,8 @@ pub fn find(rgba: &[u8], width: usize, height: usize) -> Option<Found> {
                 }
             }
         }
-        if !touches {
+        // The art has stray one- and two-texel flecks along the edge.
+        if !touches_edge && (!near_edge || part.len() >= EDGE) {
             pixels.extend_from_slice(&part);
         }
     }
@@ -168,6 +173,31 @@ impl Layout {
             Self::Transparent => Ramp::measured(125, 177.0 / 125.0),
         }
     }
+}
+
+/// The fade layer carries the same icon with its blue channel halved.
+/// Its mask separates a picture that touches the frame in the bright layer.
+fn from_fade(
+    rgba: &[u8],
+    width: usize,
+    height: usize,
+    layouts: &[Result<Layout, String>],
+    images: &[(usize, usize, Vec<u8>)],
+) -> Option<Found> {
+    pixel_count(rgba, width, height)?;
+    let frame = blue(&rgba[width / 2 * 4..][..4]);
+    if frame == 0 {
+        return None;
+    }
+    layouts.iter().zip(images).filter_map(|(layer, (_, _, fade))| {
+        let found = layer.as_ref().ok()?.found()?;
+        if found.frame != 0 {
+            return None;
+        }
+        found.pixels.iter().all(|&i| {
+            blue(&rgba[i * 4..][..4]) / 2 == blue(&fade[i * 4..][..4])
+        }).then_some(found)
+    }).max_by_key(|found| found.pixels.len()).map(|found| Found { frame, ..found.clone() })
 }
 
 /// The rightmost clear compartment between the horizontal frame edges.
@@ -367,20 +397,32 @@ pub(crate) fn panel_with(
     paint_icon:impl FnOnce(Rect)->Result<Icon,String>,
 )->Result<(usize,usize),String> {
     let (width, height, _) = images.first().ok_or("no linked panel images")?;
-    let mut rect = None;
     let mut layouts = Vec::new();
     for (i, (w, h, rgba)) in images.iter().enumerate() {
         if (w, h) != (width, height) {
             return Err(format!("image {i} has a different size from its linked panel"));
         }
-        let layout = Layout::read(rgba, *w, *h).map_err(|e| format!("image {i}: {e}"))?;
+        layouts.push(Layout::read(rgba, *w, *h));
+    }
+    for (i, (w, h, rgba)) in images.iter().enumerate() {
+        if matches!(layouts[i], Ok(Layout::Baked(_) | Layout::Transparent)) {
+            continue;
+        }
+        if let Some(part) = from_fade(rgba, *w, *h, &layouts, images) {
+            layouts[i] = Ok(Layout::Baked(part));
+        }
+    }
+    let layouts = layouts.into_iter().enumerate()
+        .map(|(i, layout)| layout.map_err(|e| format!("image {i}: {e}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut rect = None;
+    for layout in &layouts {
         if let Some(area) = layout.rect() {
             rect = Some(match rect {
                 Some(shared) => area.intersect(shared).ok_or("linked panels have no common icon area")?,
                 None => area,
             });
         }
-        layouts.push(layout);
     }
     let rect = rect.ok_or("no linked image has an icon area")?;
     let icon = paint_icon(rect)?;
@@ -395,6 +437,38 @@ pub(crate) fn panel_with(
         *rgba = pixels;
     }
     Ok((icon.width, icon.height))
+}
+
+/// Whole images drawn by the selected panel sequences. Include the
+/// alternate frames of a sequence, which the game uses for flashing.
+pub(crate) fn panel_images(
+    bitmap: &Record,
+    sequences: &BTreeSet<i64>,
+    image_count: usize,
+) -> Result<BTreeSet<usize>, String> {
+    let rows = match bitmap.get("sequences") {
+        Some(Val::Block(rows)) => rows.as_slice(),
+        _ => &[],
+    };
+    let mut images = BTreeSet::new();
+    for &sequence in sequences {
+        let row = usize::try_from(sequence).ok().and_then(|i| rows.get(i));
+        let (first, count) = match row {
+            Some(row) => {
+                if matches!(row.get("sprites"), Some(Val::Block(sprites)) if !sprites.is_empty()) {
+                    return Err(format!("panel sequence {sequence} is a cropped sprite atlas"));
+                }
+                let first = int(row, "first_image").and_then(|i| usize::try_from(i).ok()).unwrap_or(0);
+                let count = int(row, "image_count").and_then(|i| usize::try_from(i).ok()).unwrap_or(0);
+                (first, count.max(1))
+            }
+            None => (0, 1),
+        };
+        let end = first.checked_add(count).filter(|&end| end <= image_count)
+            .ok_or_else(|| format!("panel sequence {sequence} reads {count} images at {first} of {image_count}"))?;
+        images.extend(first..end);
+    }
+    Ok(images)
 }
 
 /// Store an edited 2D image as lossless linear ARGB8888. Dimensions,

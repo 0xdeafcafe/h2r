@@ -39,7 +39,10 @@ pub(crate) struct Desk {
     pub(crate) pick: Option<WidgetKey>,
     pub(crate) sessions: [Option<HudSession>; 3],
     requests: [Option<load::Request>; 3],
-    retained: Vec<(load::Request, HudSession)>,
+    retained: Vec<(load::Request, load::Opened)>,
+    picture_gaps: [Vec<workspace::sandbox_source::WeaponPictureGap>; 3],
+    /// Conversions can replace the tags a cached preview reads.
+    import_stamp: u64,
     saved_base: Option<workspace::hud_design::Designs>,
     mixer: mixer::Mixer,
     live: load::Live,
@@ -53,6 +56,12 @@ pub(crate) struct Desk {
     pub(crate) failure: Option<String>,
     free_drag: bool,
     before: bool,
+}
+
+impl Desk {
+    pub(crate) fn imported(&mut self) {
+        self.import_stamp += 1;
+    }
 }
 
 struct ModelIcon {
@@ -148,7 +157,7 @@ fn mix_picture(cx: &mut Cx<'_, '_>, id: &str, room: [f32; 2]) {
     };
     let mut live = std::mem::take(&mut cx.app.sandbox_design.live);
     match live.update(cx.app, request) {
-        Some(Ok(s)) => canvas::preview(cx, s, room),
+        Some(Ok(opened)) => canvas::preview(cx, &mut opened.session, room),
         Some(Err(why)) => {
             feedback::empty(
                 cx.ui,
@@ -185,6 +194,7 @@ fn ensure(app: &mut App, game: usize, row: Option<usize>) -> Result<(), String> 
                 .is_some_and(|s| prev.already_holding(&request, s))
         })
     {
+        app.problems.set_weapon_picture_gaps(&desk.picture_gaps[game]);
         return Ok(());
     }
     let saved = app
@@ -192,19 +202,21 @@ fn ensure(app: &mut App, game: usize, row: Option<usize>) -> Result<(), String> 
         .retained
         .iter()
         .position(|(key, _)| key == &request);
-    let mut session = if let Some(i) = saved {
+    let load::Opened { mut session, gaps } = if let Some(i) = saved {
         app.sandbox_design.retained.swap_remove(i).1
     } else {
         request.open(app)?
     };
+    app.problems.set_weapon_picture_gaps(&gaps);
     let d = &mut app.sandbox_design;
+    let previous_gaps = std::mem::replace(&mut d.picture_gaps[game], gaps);
     session.set_say(d.say);
     if let (Some(key), Some(previous)) = (
         d.requests[game].replace(request),
         d.sessions[game].replace(session),
     ) && (previous.is_dirty() || previous.can_redo())
     {
-        d.retained.push((key, previous));
+        d.retained.push((key, load::Opened { session: previous, gaps: previous_gaps }));
     }
     Ok(())
 }

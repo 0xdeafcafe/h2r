@@ -1415,7 +1415,9 @@ impl TagField<'_> {
         let mut note = String::new();
         let tip = if path == shown { self.tip } else { self.tip.telling(shown, &mut note) };
         let on = touch(ui, &label(shown, self.id), [(tools - x).max(1.0), size::field()], &tip);
-        cut_to(shown, &path);
+        if on.id != 0 {
+            cut_to(shown, &path);
+        }
         if name_x <= max[0] {
             icon::draw_at(ui, self.icon, [left, mid(y, size::field(), size::ICON)], size::ICON, if well.disabled { 0.35 } else { 1.0 });
         }

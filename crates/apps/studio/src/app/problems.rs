@@ -33,6 +33,7 @@ use crate::api::checks::{CHECKS, ContentCheck, Finding, Severity};
 
 /// Every source, in the order the panel lists them.
 pub const SOURCES: [&str; 7] = ["check", "ui", "hud", "package", "build", "ground", super::xbox::AREA];
+const WEAPON_PICTURE_AREA: &str = "hud.weapon-picture";
 
 /// The source a check's findings belong to: the content checks' areas
 /// `ui` and `hud` are their own sources, `models` and `sounds` are `check`.
@@ -131,9 +132,38 @@ pub struct Problems {
     /// or an asset a later package takes. They list under `package`, and a
     /// refresh keeps them: only a later diff of the level replaces them.
     pub levels: Vec<Conflict>,
+    pub(crate) weapon_picture_gaps: Vec<workspace::sandbox_source::WeaponPictureGap>,
 }
 
 impl Problems {
+    pub(crate) fn set_weapon_picture_gaps(&mut self, gaps: &[workspace::sandbox_source::WeaponPictureGap]) {
+        if self.weapon_picture_gaps == gaps {
+            return;
+        }
+        let rows = gaps.iter().map(|gap| {
+            let result = if gap.panel.is_some() {
+                "The weapon keeps its own panel."
+            } else {
+                "The weapon has no panel of its own."
+            };
+            Problem {
+                source: "hud",
+                area: WEAPON_PICTURE_AREA.into(),
+                code: WEAPON_PICTURE_AREA.into(),
+                severity: Severity::Warning,
+                message: format!("{} · {}. {result}", gap.weapon, gap.why.trim_end_matches('.')),
+                target: gap.weapon.to_string(),
+                path: None,
+                asset: None,
+                tool: Some(ToolKind::Hud),
+                field: None,
+                at: None,
+            }
+        }).collect();
+        self.weapon_picture_gaps = gaps.to_vec();
+        self.replace_rows(WEAPON_PICTURE_AREA, rows);
+    }
+
     pub(super) fn replace_job_rows(&mut self, rows: Vec<Problem>) {
         self.replace_rows("jobs", rows);
     }
@@ -382,6 +412,9 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
     if wanted("check") {
         // What the pictures of the map's objects lack, as they last told it.
         out.rows.extend(app.picture_rows());
+    }
+    if wanted("hud") {
+        out.rows.extend(app.problems.rows.iter().filter(|row| row.area == WEAPON_PICTURE_AREA).cloned());
     }
     if wanted("ground") {
         let rows = app.ground_problem_rows();

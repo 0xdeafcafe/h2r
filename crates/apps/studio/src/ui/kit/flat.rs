@@ -11,7 +11,7 @@ use dear_imgui_rs::{FocusedFlags, Key, MouseButton, MouseCursor, TextureId, Ui, 
 use super::icon::{self, Icon};
 use super::tips::{self, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, aside, cut_to, end_at, fill, label, line, still, text, tight, touch};
+use super::touch::{Touch, aside, cut_to, end_at, exact, fill, label, line, still, text, tight, touch};
 use crate::theme::{self, Paint};
 
 mod measure;
@@ -529,7 +529,9 @@ impl Flat<'_> {
                     }
                     ui.set_cursor_screen_pos(a);
                     let tip = Tip::new(part.name, part.does).note(part.stays.unwrap_or(""));
-                    let on = touch(ui, &label(part.name, &format!("{}-{}", self.id, part.id)), [b[0] - a[0], b[1] - a[1]], &tip);
+                    // This target follows the artwork, which can overlap other
+                    // layers or be too small to hold its name. The name is a tip.
+                    let on = exact(touch(ui, &label(part.name, &format!("{}-{}", self.id, part.id)), [b[0] - a[0], b[1] - a[1]], &tip));
                     // The picture has its look, and only the tip its name.
                     cut_to(part.name, "");
                     if on.hovered {
@@ -990,5 +992,40 @@ mod tests {
         assert_eq!(flat.under([6.0, 6.0]), [1, 0]);
         assert_eq!(flat.under([1.0, 1.0]), [0]);
         assert!(flat.under([20.0, 20.0]).is_empty(), "its ends are not in it");
+    }
+
+    #[test]
+    fn overlapping_art_and_small_labels_keep_their_document_hit_boxes() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use crate::layout_check;
+        use dear_imgui_rs::Condition;
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let display = [640.0, 480.0];
+        let mut h = Headless::new(display, 1.0).unwrap();
+        let parts = [
+            Part { id: "shield", name: "Shield backing", at: [10.0, 10.0, 90.0, 40.0], ..Part::default() },
+            Part { id: "tracker", name: "Motion tracker", at: [20.0, 30.0, 80.0, 90.0], ..Part::default() },
+            Part { id: "count", name: "Frag count", at: [108.0, 10.0, 118.0, 30.0], ..Part::default() },
+        ];
+        let room = [580.0, 400.0];
+        let flat = Flat { id: "test-hud", size: room, parts: &parts, ..Flat::default() };
+        let mut view = View { actual_limit: true, ..View::default() };
+        h.draw(|ui| {
+            ui.window("HUD").position([0.0; 2], Condition::Always).size([620.0, 460.0], Condition::Always).build(|| {
+                flat.show(ui, room, &mut view);
+            });
+        }).unwrap();
+        for part in parts {
+            let (rect, _) = h.scene.find(&format!("###test-hud-{}", part.id)).unwrap();
+            assert_eq!([rect[2] - rect[0], rect[3] - rect[1]], [part.at[2] - part.at[0], part.at[3] - part.at[1]]);
+        }
+        let (items, windows) = (&h.scene.items, &h.scene.windows);
+        let findings: Vec<_> = layout_check::check(items, windows, display)
+            .into_iter()
+            .chain(layout_check::check_items(items, windows))
+            .chain(layout_check::check_text(items, |_| Some(40.0)))
+            .filter(|f| f.item.contains("###test-hud-"))
+            .collect();
+        assert!(findings.is_empty(), "{findings:?}");
     }
 }

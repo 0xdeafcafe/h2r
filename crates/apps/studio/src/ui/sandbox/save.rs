@@ -140,7 +140,7 @@ pub(crate) fn save(app: &mut App) -> Result<(), String> {
         }
         for (request, old) in &d.retained {
             if request.hud().as_deref() == Some(id) {
-                capture(design, old)?;
+                capture(design, &old.session)?;
             }
         }
         if let Some(current) = &d.sessions[game] {

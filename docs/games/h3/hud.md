@@ -423,6 +423,8 @@ the fit. Re-import the HUDs before checking the disc matrix.
 
 The report prints the counts and each widget left out. `HudStep::pairs` lists each HUD's owners in the map (the `bipd` ending in the player's name, the `weap` named as the HUD) for the report.
 
+The HUD step records its own converter version in the tag index. When a map refreshes this step alone, the sandbox can select its HUD over an older copy from the same game and mode.
+
 ## What draws and what does not
 
 | Part | State |

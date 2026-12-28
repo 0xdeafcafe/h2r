@@ -17,6 +17,8 @@ use super::layout::{Area, Pad, Stick};
 use super::tips::Tip;
 use super::tokens as t;
 use super::touch::{Touch, aside, fill, glass, label, line, still, text, tight, touch};
+#[cfg(feature = "native")]
+use crate::probe::{self, GraphHit};
 use crate::theme::{self, Paint, motion};
 
 /// Between two dots of the sheet, and what a node's place snaps to.
@@ -804,6 +806,11 @@ impl Canvas<'_> {
             aside(ui, || {
                 for end in ends(n) {
                     let Some(dot) = self.dot(end) else { continue };
+                    // Dropping a wire on a menu card still reaches its input.
+                    // Before a wire joins it, the input takes no press of its own.
+                    if n.screen && !end.gives && !dot.joined {
+                        continue;
+                    }
                     let c = place.to(dot_at(n, end));
                     let half = DOT_HIT * z * 0.5;
                     if n.screen && end.gives {
@@ -827,6 +834,10 @@ impl Canvas<'_> {
                     ui.set_cursor_screen_pos(at);
                     let side = if end.gives { "out" } else { "in" };
                     let on = touch(ui, &format!("##{}-{side}-{}-{}", self.id, n.id, end.row), span, &Tip::new(dot.name, dot.does));
+                    #[cfg(feature = "native")]
+                    if n.screen && on.id != 0 {
+                        probe::graph_last_item(GraphHit::Port(n.id));
+                    }
                     dots.push((end, on));
                     if !matches!(dot.now, Now::Number { .. } | Now::Colour(_)) || dot.joined || z < WORDS {
                         continue;
@@ -852,7 +863,12 @@ impl Canvas<'_> {
                     ui.set_cursor_screen_pos(at);
                     // A whole screen is small here: the pointer shows it large.
                     let tip = if n.screen { Tip::new(n.name, n.does).note(n.wrong.unwrap_or("")).screen(n.picture.flatten()) } else { Tip::new(n.name, "Double click to open the picture") };
-                    picture = Some(touch(ui, &format!("##{}-picture-{}", self.id, n.id), span, &tip));
+                    let on = touch(ui, &format!("##{}-picture-{}", self.id, n.id), span, &tip);
+                    #[cfg(feature = "native")]
+                    if n.screen && on.id != 0 {
+                        probe::graph_last_item(GraphHit::Card(n.id));
+                    }
+                    picture = Some(on);
                 }
             });
         }
@@ -862,6 +878,10 @@ impl Canvas<'_> {
         ui.set_cursor_screen_pos(at);
         let tip = Tip::new(n.name, n.does).note(n.wrong.unwrap_or(""));
         let body = touch(ui, &label(n.name, &format!("{}-node-{}", self.id, n.id)), span, &tip);
+        #[cfg(feature = "native")]
+        if n.screen && body.id != 0 {
+            probe::graph_last_item(GraphHit::Card(n.id));
+        }
         let body = if place.clip.is_some() { Touch { min: a, max: b, ..body } } else { body };
         super::focus::row(ui);
         if body.hovered {
@@ -1939,6 +1959,43 @@ mod tests {
             assert!(draw(&mut h).contains(&Hit::Value(end(1, row, true))));
         }
         assert!(h.scene.find("###test-button-1-2").is_err(), "Back has no fixed destination");
+    }
+
+    #[test]
+    fn an_unconnected_menu_card_unfolds_when_double_clicked_at_its_edge() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use dear_imgui_rs::Condition;
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::new([640.0, 480.0], 1.0).unwrap();
+        let nodes = [Node {
+            icon: Icon::Folder,
+            name: "Nothing opens these",
+            screen: true,
+            ..node(1, [32.0, 48.0], 1, 0)
+        }];
+        let sheet = canvas(&nodes, &[]);
+        let mut view = View::walking();
+        let mut draw = |h: &mut Headless| {
+            let mut hits = Vec::new();
+            h.draw(|ui| {
+                ui.window("Flow").position([0.0; 2], Condition::Always).size([620.0, 460.0], Condition::Always).build(|| {
+                    hits = sheet.show(ui, [580.0, 400.0], &mut view);
+                });
+            }).unwrap();
+            hits
+        };
+        draw(&mut h);
+        assert!(h.scene.find("##test-in-1-0").is_err());
+        let ([left, _, _, _], [_, mid]) = h.scene.find("###test-node-1").unwrap();
+        let edge = [left + 4.0, mid];
+        h.mouse(edge, false);
+        draw(&mut h);
+        h.mouse(edge, true);
+        draw(&mut h);
+        h.mouse(edge, false);
+        draw(&mut h);
+        h.mouse(edge, true);
+        assert!(draw(&mut h).contains(&Hit::Picture(1)));
     }
 
     #[test]
