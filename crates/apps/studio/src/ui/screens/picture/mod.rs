@@ -811,6 +811,7 @@ impl Screen for Picture {
         if let Some((model, _)) = app.upscale_showing() {
             if !app.upscale.desktop() { return Vec::new(); }
             let mut panes = vec![Pane::new("upscale-queue", "Queue", Icon::Picture, Place::Right).size(size::UPSCALE_PANE)];
+            panes.push(Pane::new("upscale-properties", "Properties", Icon::Settings, Place::Right));
             if model {
                 panes.push(Pane::new("preview", "Preview", Icon::Show, Place::Below).size(PREVIEW_H));
             }
@@ -855,6 +856,15 @@ impl Screen for Picture {
         let Some(at) = self.ready(cx).filter(|at| at.is_there()) else { return };
         match pane {
             "upscale-queue" => self.upscale.queue(cx),
+            "upscale-properties" if self.state == State::Open => {
+                let off = self.off.clone();
+                let (mut open, copy) = (!self.folded, self.only_seen(cx.app));
+                let from = side::draw(cx, at, copy, &mut open, &mut self.named, off.as_deref());
+                self.folded = !open;
+                if let Some(path) = from {
+                    self.bring(cx.app, &path);
+                }
+            }
             "layers" if self.state == State::Open => {
                 let off = self.off.clone();
                 let (mut open, copy, mut from) = (!self.folded, self.only_seen(cx.app), None);
@@ -888,7 +898,7 @@ impl Screen for Picture {
                 let made = self.made.clone().filter(|m| m.on == Some(PaintOn::Glow));
                 self.seen.draw(cx, made.as_deref().and_then(|m| m.glow.as_ref()));
             }
-            "layers" | "colour" | "frames" | "seen" => super::parts::words_in(cx.ui, "There is no picture yet"),
+            "layers" | "colour" | "frames" | "seen" | "upscale-properties" => super::parts::words_in(cx.ui, "There is no picture yet"),
             _ => {
                 if let Some(entry) = at.tag().and_then(|tag| cx.app.shown_tags().tag(tag).cloned()) {
                     self.beside.draw(pane, cx, &entry);
