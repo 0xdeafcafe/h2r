@@ -84,7 +84,11 @@ the window and the API stay one path.
   of map, language or package drops it. `strings.set {..., stage: true}`
   checks the text and the key as a write does, then only drafts it: nothing
   is written, and it answers `{..., staged: true, drafts}` (`drafts` is how
-  many the app holds). A write or a reset of the same key spends its draft.
+  many the app holds). Omit `id` when staging the string selected by
+  `menus.set` in the open level and requested language. In the Screens view,
+  `menus.set {query, string_index}` selects the result at that zero-based
+  position in `strings.list` for the search and language. A write or a reset
+  of the same key spends its draft.
   `strings.draft.list {map?, language?, id?, package?}` answers
   `{count, drafts: [{map, language, id, package, file, text}]}`.
   `strings.draft.save` and `strings.draft.discard` take the same filters, or

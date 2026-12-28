@@ -202,10 +202,7 @@ pub(crate) fn admin() -> LiveAccount {
 pub(crate) fn serving() -> (LiveAccount, Arc<Fake>) {
     let (mut live, _, fake) = account();
     *fake.admin.lock().unwrap() = true;
-    let mut lineup = hopper_edit::HopperSession::new();
-    lineup.new_default_set();
-    let (bytes, table) = lineup.to_serve().unwrap();
-    *fake.playlists.lock().unwrap() = Served { bytes, table };
+    *fake.playlists.lock().unwrap() = super::tour::baseline().unwrap();
     live.sign_in("Maker", "123456", "https://live.test").unwrap();
     (live, fake)
 }
