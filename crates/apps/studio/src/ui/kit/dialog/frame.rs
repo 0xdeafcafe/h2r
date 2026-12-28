@@ -93,6 +93,10 @@ impl Frame {
         matches!(self, Self::New | Self::Open | Self::Report)
     }
 
+    pub(super) fn body_inset(self) -> f32 {
+        if self == Self::SkyPicker { 0.0 } else { size::dialog_inset() }
+    }
+
     pub(super) fn body_top(self) -> f32 {
         match self {
             Self::New | Self::Open | Self::Report => FILE_BODY_TOP,

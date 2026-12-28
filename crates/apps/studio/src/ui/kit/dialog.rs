@@ -290,7 +290,7 @@ impl Body<'_> {
     pub(crate) fn body_named<T: Default>(&self, id: &str, draw: impl FnOnce() -> T) -> T {
         let ui = self.ui;
         let w = self.bounds.width;
-        let pad = size::dialog_inset();
+        let pad = self.frame.body_inset();
         let mut result = T::default();
         popup_anchor::next_window_bounds([w, 0.0], [w, self.bounds.body_max]);
         let flags = ChildFlags::NAV_FLATTENED | ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_AUTO_RESIZE | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
@@ -676,7 +676,7 @@ impl Body<'_> {
         let border = size::dialog_border();
         let sky = self.frame == Frame::SkyPicker;
         let (gap, preferred, max_height, inset) = if sky {
-            let height = self.bounds.body_max - size::SKY_PICKER_TOOLBAR - size::dialog_inset();
+            let height = self.bounds.body_max - ui.cursor_pos()[1] - space::edge();
             (size::PANE_GAP, size::SKY_PICKER_DETAIL, height.max(1.0), border)
         } else if open {
             (size::dialog_column(), OPEN_PREVIEW, size::DIALOG_KIND_ROW * OPEN_VISIBLE_ROWS + 2.0 * border, border)
