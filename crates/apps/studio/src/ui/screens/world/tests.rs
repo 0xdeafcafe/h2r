@@ -440,6 +440,10 @@ fn properties_is_the_level_until_something_is_picked() {
             assert!(has(h, part), "{part}");
         }
         assert!(!has(h, "level-mission"));
+        let rect = |id: &str| h.scene.find(&format!("pane-world-properties>{id}")).unwrap().0;
+        let picture = rect("##level-picture");
+        assert!(picture[1] >= rect("###level-shown")[3], "the picture covers Shown to players");
+        assert!(picture[3] <= rect("###level-plays")[1], "the next section covers the picture");
         // What nothing changes has no mark beside it.
         for part in ["level-kind", "level-faces", "level-xbox"] {
             assert!(!has(h, &format!("{part}-mark")), "{part}");
