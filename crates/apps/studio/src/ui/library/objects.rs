@@ -341,6 +341,14 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
         navigation::{Step, tree_step},
     };
     let Some((_, Ok(View::Objects(out)))) = &mut st.read else { return Asked::default() };
+    let mut dock = Dock::new(ui, Area::here(ui, [ui.content_region_avail()[0], height]));
+    if out.incomplete {
+        dock.top(size::MESSAGE_ROW, |row| feedback::message(ui, Level::Warning, "Some references could not be read", row.width()));
+    }
+    let height = dock.rest().height();
+    if height < 1.0 {
+        return Asked::default();
+    }
     // Filtering has its own expansion state, including any branches the
     // reader folds while searching. Clearing the search restores the tree.
     let mut folds = if out.search { std::mem::take(&mut out.search_folds) } else { std::mem::take(&mut st.folds) };
@@ -357,14 +365,6 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
         st.reveal = Some(address);
     }
     let mut asked = Asked::default();
-    let mut dock = Dock::new(ui, Area::here(ui, [ui.content_region_avail()[0], height]));
-    if out.incomplete {
-        dock.top(size::MESSAGE_ROW, |row| feedback::message(ui, Level::Warning, "Some references could not be read", row.width()));
-    }
-    let height = dock.rest().height();
-    if height < 1.0 {
-        return asked;
-    }
     let mut target = st.reveal.take().and_then(|a| {
         // A click on a shared part should stay under the current owner.
         // A link to another object, on the other hand, goes to its own row.
