@@ -87,7 +87,7 @@ the file as it is.
 | One that cannot be made smaller | its `bitm` tag | as it is, and the check says it may not show | kept |
 | A script's calls of ours | Scripts | the script goes on without them; `time_of_day_get` answers -1 | left out |
 | Time of day | the sky screen | the hour the level's light was baked for | left out |
-| Water, materials and primitives of ours | the package | nothing: a level has the water of its own surfaces and the materials of its own tags | left out |
+| Water of ours with its styles and shores, materials and primitives | the package | nothing: a level has the water of its own surfaces and the materials of its own tags | left out |
 | Rules scripts, game type variants, playlists, Forge variants | the package | the game types on the disc | left out |
 | The areas drawn for the game types' flags | the World | the round area Halo 2 gives each | left out |
 | HUDs, settings pages, sandboxes, VR grips, map pictures, files | the package | nothing | left out |
@@ -248,7 +248,7 @@ one is read here and not run (`map_load::names_its_maps`).
 
 | Test | What goes through it | Run |
 |---|---|---|
-| `crates/tools/starter-map/tests/original_xbox.rs` | four of the disc's maps as they are, three of them written again, and each template of New map | `H2_DISC`, `H2_XBE`: `cargo xtask test -p starter-map --disc -E 'binary(original_xbox)'` |
+| `crates/tools/starter-map/tests/original_xbox.rs` | four of the disc's maps as they are, three of them written again, and each template of New map, and a level whose ground was shaped, stood on in the console's memory by the simulation's collision | `H2_DISC`, `H2_XBE`: `cargo xtask test -p starter-map --disc -E 'binary(original_xbox)'` |
 | `crates/apps/studio/src/headless/xbox_disc.rs` | a multiplayer level and a level of the campaign, sculpted in Studio | the same: `cargo xtask test -p studio --disc -E 'test(xbox_disc)'` |
 | `scripts/xbox-boot-check.sh MAP...` | exported files played in this build with what is ours off, for 600 ticks, after which the player must have a body | `H2_DISC`, `H2_IMAGE` |
 

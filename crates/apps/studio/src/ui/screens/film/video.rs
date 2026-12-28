@@ -13,7 +13,7 @@ use super::picture::{self, Pictures};
 use super::{Shared, act, edit, secs};
 use crate::app::App;
 use crate::app::film::Act;
-use crate::app::film::video::{Make, MakeSet, STRIP};
+use crate::app::film::video::{Make, MakeSet, STRIP, WHERE};
 use crate::app::map_pack::Picture;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::card::Shown;
@@ -38,7 +38,6 @@ const STRIP_H: f32 = 38.0;
 const ROW_PX: [u32; 2] = [172, 100];
 const SIZES: [(u32, &str, &str); 3] = [(720, "720p", "Small, and quick to make"), (1080, "1080p", "As most screens show it"), (2160, "4K", "As large as a large screen shows it")];
 const RATES: [(u32, &str, &str); 2] = [(30, "30", "As most videos have it"), (60, "60", "Smoother, and twice as long to make")];
-const SHOWS: &str = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" };
 
 /// A length of time in words: `20 seconds`, `1 min 44 s`.
 fn long(time: Duration) -> String {
@@ -104,7 +103,7 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, pictures: &mut Pictures) {
             let picture = shown(cx, "now", now.picture.as_ref());
             let (frame, all) = now.progress.as_ref().map_or((0, 0), |p| (p.frame, p.frames));
             let facts = format!("{}, drawing {frame} of {all}", facts(now.make));
-            Row { id: "film-video-now", name: &now.name, facts: &facts, picture, done: Some(frame as f32 / all.max(1) as f32), selected: true, shows: SHOWS }.show(ui, room[0]);
+            Row { id: "film-video-now", name: &now.name, facts: &facts, picture, done: Some(frame as f32 / all.max(1) as f32), selected: true, shows: WHERE.shows }.show(ui, room[0]);
         }
         let film = cx.app.film.desk.as_ref().map(|d| d.film().clone());
         for (n, (name, facts)) in done.iter().enumerate().rev() {
@@ -112,7 +111,7 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, pictures: &mut Pictures) {
             let own = film.as_ref().filter(|f| name.starts_with(&f.name));
             let picture = own.and_then(|f| pictures.small(cx.gpu, "video-row", picture::of(cx.app.film.rev), f, f.range.from + f.range.duration() * 0.5, ROW_PX));
             let id = format!("film-video-{n}");
-            let hit = Row { id: &id, name, facts, picture, done: None, selected: false, shows: SHOWS }.show(ui, room[0]);
+            let hit = Row { id: &id, name, facts, picture, done: None, selected: false, shows: WHERE.shows }.show(ui, room[0]);
             if hit.play || hit.row {
                 act(cx.app, &Act::PlayVideo { n });
             } else if hit.other {
@@ -190,7 +189,7 @@ pub(super) fn centre(cx: &mut Cx<'_, '_>, pictures: &mut Pictures) {
     let strip: Vec<Option<Shown>> = now.as_ref().map(|n| n.strip.iter().enumerate().map(|(k, p)| shown(cx, &format!("strip-{k}"), p.as_ref())).collect()).unwrap_or_default();
     dock.top(STRIP_H, |area| frames(ui, area, STRIP, |k| strip.get(k).copied().flatten()));
     dock.top(space::EDGE, |_| {});
-    dock.fill(|_| words_in(ui, "You can keep working. The video uses the film as it was when you pressed Make the video."));
+    dock.fill(|_| words_in(ui, WHERE.working));
 }
 
 /// How it is made.
@@ -255,8 +254,8 @@ pub(super) fn make(cx: &mut Cx<'_, '_>, shared: &mut Shared) {
         }
         if shared.band(ui, "film-goes-in", "What goes in it", "") {
             words_in(ui, "The people, props, sounds and music are from your Halo 2 disc.");
-            words_in(ui, "A voice you typed for is made on this Mac. It is not the actor.");
-            words_in(ui, "It is saved on this Mac. ick does not send it anywhere.");
+            words_in(ui, WHERE.voices);
+            words_in(ui, WHERE.kept);
         }
         fact(ui, "film-comes-to", "Comes to", "How long the video is, and what kind of file", &format!("{}, MP4", secs(seconds)));
         let off = if cx.app.film.videos.running() {
@@ -266,7 +265,7 @@ pub(super) fn make(cx: &mut Cx<'_, '_>, shared: &mut Shared) {
         } else {
             None
         };
-        let button = Button::new("film-make-video", "Make the video", "Draws every frame, mixes the sound and saves an MP4 with the film").icon(Icon::Film).tone(Tone::Primary).big().off(off);
+        let button = Button::new("film-make-video", "Make the video", WHERE.makes).icon(Icon::Film).tone(Tone::Primary).big().off(off);
         if inset(ui, Pad::sides(space::EDGE, space::EDGE), |w| button.width(w).show(ui)) {
             act(cx.app, &Act::Render {});
         }

@@ -30,7 +30,7 @@ machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe
 # from content/). Not default: the page contract
 # and the machine check without them (docs/apps/web-runtime/web-runtime.md,
 # "Services").
-services = ["machine", "halo1", "dep:h3-import", "dep:agent", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:h1-runtime", "dep:h1-game", "dep:h2-game", "dep:h3-game", "dep:campaign-evolved-game", "dep:settings", "dep:workspace", "dep:live-net", "dep:live-hle", "dep:tags", "dep:tag-defs-data", "dep:zstd-any", "dep:level-store", "dep:serde", "dep:serde_json"]
+services = ["machine", "halo1", "dep:h3-import", "dep:agent", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:forge", "dep:forge-doc", "dep:content-hash", "dep:firefight-kit", "dep:h1-runtime", "dep:h1-game", "dep:h2-game", "dep:h3-game", "dep:campaign-evolved-game", "dep:settings", "dep:workspace", "dep:live-net", "dep:live-hle", "dep:tags", "dep:tag-defs-data", "dep:zstd-any", "dep:level-store", "dep:serde", "dep:serde_json"]
 # Halo 1's disc converted into the tag store (src/halo1.rs): the import the
 # `h2` CLI runs, with the data root's file system (`content::store`).
 halo1 = ["machine", "dep:h1-import", "dep:content", "dep:tag-repo-build", "dep:map", "dep:tags", "dep:hostfs"]
@@ -102,6 +102,13 @@ bink-hle = { path = "../../platform/bink-hle", default-features = false, feature
 # (`movie-player`: `movies_glue::install_from_disc`), and the settings
 # store the page keeps as text (`plan::text_settings`, src/page_settings.rs).
 game = { path = "../../extensions/game", default-features = false, features = ["rules", "movie-player"], optional = true }
+# Forge's maps, built by the page's worker, and the files a player saves
+# (src/forge.rs).
+forge = { workspace = true, optional = true }
+forge-doc = { workspace = true, optional = true }
+content-hash = { workspace = true, optional = true }
+# Which built-in Firefight kits are missing (src/firefight.rs).
+firefight-kit = { path = "../../tools/firefight-kit", optional = true }
 h1-runtime = { path = "../../games/h1-runtime", default-features = false, optional = true }
 # The games' manifests: the health and HUD models the served level's
 # words resolve through (services.rs, as boot registers them).
@@ -122,6 +129,8 @@ live-net = { workspace = true, optional = true }
 # The agent API's relay and gate (src/services.rs `agent`, src/agent.rs),
 # for a page on the dev server; boot's plan brings the agent itself.
 agent = { path = "../../extensions/agent", default-features = false, optional = true }
+# Where the bots of a round can walk (src/services.rs `_nav`).
+bots = { path = "../../live/bots", optional = true }
 # The game's Live client, signed in to the page's server when the page says
 # so (options `live`, src/services.rs `install_live`).
 live-hle = { path = "../../live/live-hle", optional = true }

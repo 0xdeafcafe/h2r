@@ -145,6 +145,8 @@ pub(crate) mod into_package;
 pub mod kinds;
 pub mod day_rows;
 mod fog_shore;
+pub mod film;
+pub(crate) mod film_render;
 pub mod font_edit;
 pub mod controls;
 pub mod level_fog;
@@ -162,6 +164,9 @@ pub mod light_hand;
 pub mod light_inspect;
 pub mod lighting;
 pub mod live;
+/// The account the site has signed in on Live.
+#[path = "live_account/browser.rs"]
+pub mod live_account;
 pub mod lips;
 pub mod lipsync;
 pub mod lipsync_face;
@@ -183,6 +188,7 @@ pub mod map_cards {
 }
 pub mod map_tags;
 mod map_undo;
+pub(crate) mod play_changes;
 pub(crate) mod together;
 pub mod material;
 pub(crate) mod mesh_model;
@@ -191,6 +197,7 @@ pub mod mixes;
 pub(crate) mod model_build;
 pub mod model_damage;
 pub mod model_view;
+pub mod mocap;
 pub mod modeling;
 pub mod navigation;
 /// What New picture asks. What makes one is h2studio's.
@@ -234,6 +241,7 @@ pub mod package_doc {
 pub(crate) mod object_clock;
 pub(crate) mod object_light;
 pub mod package_journal;
+pub mod package_share;
 pub mod past;
 pub mod package_set;
 pub mod package_stack;
@@ -252,6 +260,7 @@ pub mod plants;
 pub mod rocks;
 pub mod patch_store;
 pub mod playlist_edit;
+pub mod playlist_live;
 mod playlist_save;
 pub mod playlist_variants;
 pub mod picture_copies;
@@ -351,6 +360,7 @@ mod stage {
     mod sky;
 }
 pub mod sky_from;
+pub(crate) mod spawn_tag;
 pub mod sky_list;
 pub mod sky_outside;
 pub mod sky_pick;
@@ -609,6 +619,10 @@ pub enum Action {
     /// Save the playlists into the package saves go to.
     SaveHopper,
     DownloadPlaylists,
+    /// Go where the site signs in to Live.
+    Live(live_account::LiveAction),
+    /// Read or replace the playlists Live serves.
+    PlaylistLive(playlist_live::PlaylistLiveAction),
     /// Open this one of the fonts that are listed.
     OpenFont(String),
     /// Give the visitor the open font as it is.
@@ -848,7 +862,14 @@ pub struct App {
     /// The old playlist picked for the one shown, before it is filled from it.
     pub hopper_preset: Option<usize>,
     playlists: playlists::Held,
+    pub live_account: live_account::LiveAccount,
+    pub playlist_live: playlist_live::PlaylistLive,
+    pub(crate) package_share: package_share::Share,
     pub font_edit: font_edit::FontEdit,
+    /// The short film that is open, or the picks for a new one.
+    pub(crate) film: film::Bench,
+    /// The movement that is acted out, with its takes.
+    pub(crate) mocap: mocap::Bench,
     pub controls: controls::Desk,
     pub string_drafts: string_drafts::StringDrafts,
     #[cfg(feature = "web-screens")]
@@ -975,6 +996,8 @@ pub struct App {
     /// What the visitor is told of a long job while they look at something
     /// else.
     pub notices: notices::Notices,
+    /// What was changed during play (`app::play_changes`).
+    pub(crate) play_changes: play_changes::PlayChanges,
     /// Edits that were made together and are one step (`app::together`).
     pub(crate) together: together::Groups,
     /// The time of day that could not be kept, so it is not tried each frame.
@@ -1051,7 +1074,12 @@ impl App {
             hopper_selected: 0,
             hopper_preset: None,
             playlists: Default::default(),
+            live_account: Default::default(),
+            playlist_live: Default::default(),
+            package_share: Default::default(),
             font_edit: Default::default(),
+            film: Default::default(),
+            mocap: Default::default(),
             controls: controls::Desk::default(),
             string_drafts: Default::default(),
             pairing: Default::default(),
@@ -1083,6 +1111,7 @@ impl App {
             xbox: Default::default(),
             dialogs: Default::default(),
             notices: Default::default(),
+            play_changes: Default::default(),
             together: Default::default(),
             unkept: None,
             package_sets: Default::default(),
@@ -1198,6 +1227,12 @@ impl App {
         }
         if self.front_page() == shell::Page::Link(shell::LinkPage::Controls) {
             return (self.controls.can_undo(false), self.controls.can_undo(true));
+        }
+        if self.film_in_front() {
+            return self.film.can();
+        }
+        if self.mocap_in_front() {
+            return self.mocap.edits.can();
         }
         if self.fonts_in_front() {
             return self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo()));
@@ -1501,6 +1536,8 @@ impl App {
             }
             Action::Undo | Action::Redo if self.playlists_in_front() => self.step_doc(Doc::Playlists, action == Action::Undo),
             Action::Undo | Action::Redo if self.strings_in_front() => self.step_strings(action == Action::Undo),
+            Action::Undo | Action::Redo if self.film_in_front() => self.film_history(action == Action::Undo),
+            Action::Undo | Action::Redo if self.mocap_in_front() => self.mocap_history(action == Action::Undo),
             Action::Undo | Action::Redo if self.fonts_in_front() => self.font_step(action == Action::Redo),
             Action::Undo | Action::Redo if self.front_page() == shell::Page::Link(shell::LinkPage::Controls) => {
                 if let Err(why) = self.controls_undo(action == Action::Redo) {
@@ -1677,6 +1714,8 @@ impl App {
             Action::SetEntryVariant(playlist, entry, v) => self.give_entry_variant(playlist, entry, &v),
             Action::SaveHopper => self.save_playlists(),
             Action::DownloadPlaylists => self.download_playlists(),
+            Action::Live(action) => self.run_live(action),
+            Action::PlaylistLive(action) => self.run_playlist_live(action),
             Action::OpenFont(name) => self.font_open(&name),
             Action::SaveFont => self.font_save(),
             Action::SavePose => {
@@ -1830,6 +1869,7 @@ impl App {
             building: &self.building,
             blockout: &self.blockout,
             plan: &self.plan,
+            textures: &self.textures,
             water: &self.water,
             areas: &self.areas,
             bsp: &self.bsp,
@@ -1872,6 +1912,7 @@ impl App {
             building: &mut self.building,
             blockout: &mut self.blockout,
             plan: &mut self.plan,
+            textures: &self.textures,
             water: &mut self.water,
             water_next,
             areas: &mut self.areas,

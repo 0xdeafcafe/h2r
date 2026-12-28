@@ -2,7 +2,7 @@
 // servers' copy of the same root (crates/live/live-server/src/page_meta.rs).
 
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { dashboardPlayerHref, GAMES_ROOT, OLD_STATS_ROOT, STATS_ROOT, gameHref, movedStatsPath, movedTheaterPath, statsPath, theaterHref, ROOMS, STUDIO_PAGE, isPlayPath, movedPlayPath, roomOf, roomPath } from "../src/routes";
 
@@ -36,6 +36,15 @@ describe("the stats site's address", () => {
     // The Worker is sent the old pages (to redirect them) and the new.
     const toml = readFileSync(join("crates/live/live-worker/wrangler.toml"), "utf8");
     for (const p of [`"${OLD_STATS_ROOT}"`, `"${OLD_STATS_ROOT}/*"`, `"${GAMES_ROOT}"`, `"${GAMES_ROOT}/*"`]) expect(toml).toContain(p);
+    // The editor's page too, and its older addresses, which the servers redirect.
+    expect(rs).toContain(`pub const EDITOR_PAGE: &str = "${STUDIO_PAGE}";`);
+    expect(rs).toContain('OLD_EDITOR_PAGES: [&str; 3] = ["/couch/halo2/edit", "/sofa/halo2/edit", "/halo2/editor"]');
+    for (const p of [STUDIO_PAGE, "/couch", "/sofa", "/halo2/editor"]) {
+      expect(toml).toContain(`"${p}"`);
+      expect(toml).toContain(`"${p}/*"`);
+    }
+    // Vite and the static assets serve `ick.html` at that address.
+    expect(existsSync(join(`web/${STUDIO_PAGE.slice(1)}.html`))).toBe(true);
   });
 
   test("the app redirects the old root and /games, replacing the entry", () => {
@@ -89,7 +98,7 @@ describe("the room's addresses", () => {
     expect(roomPath("/sofa", "room")).toBe("/sofa");
     expect(roomPath("/sofa", "play")).toBe("/sofa/halo2");
     expect(roomPath("/sofa", "edit")).toBe(STUDIO_PAGE);
-    expect(STUDIO_PAGE).toBe("/couch/halo2/edit/");
+    expect(STUDIO_PAGE).toBe("/ick");
   });
 
   test("old links to /halo2/ go to the room, and its editor's to Studio", () => {

@@ -845,13 +845,11 @@ fn request_scan(key: ScanKey) -> ScanView {
             s.status = ScanState::Scanning;
             s.inflight.insert(key.clone(), None);
             let k = key.clone();
-            let spawned = std::thread::Builder::new()
-                .name("superbounce-scan".into())
-                .spawn(move || {
-                    let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scan(&k)))
-                        .unwrap_or_else(|_| Err("the scan panicked".into()));
-                    finish_scan(k, found);
-                });
+            let spawned = background::spawn_load("superbounce-scan", move || {
+                let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scan(&k)))
+                    .unwrap_or_else(|_| Err("the scan panicked".into()));
+                finish_scan(k, found);
+            });
             if let Err(e) = spawned {
                 s.inflight.remove(&key);
                 s.status = ScanState::Failed(format!("no scan thread: {e}"));

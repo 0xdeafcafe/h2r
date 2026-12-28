@@ -6,6 +6,18 @@ import { pick } from "../files";
 import type { DiscReport } from "../report";
 import type { PlaySetup } from "../studioPlay";
 import type { PackageAsk } from "./packageLevels";
+import type { BodyHeard } from "./bodyCamera";
+import type { LiveHeard } from "./liveDesk";
+
+/** What the grid room is made for (crates/apps/h2-web/src/map_exports.rs, `TryAsk`). */
+export interface RangeAsk {
+  group: string;
+  name: string;
+  /** Room is left for a vehicle between the targets. */
+  driven: boolean;
+  /** The theme's own, each colour 0 to 1. */
+  colours: { floor: number[]; wall: number[] };
+}
 
 /** Studio's Play (crates/apps/studio/src/play/browser_game.rs): how the open
  * level starts, whether it has changes no disc has, and the World view's size
@@ -16,6 +28,8 @@ export interface PlayAsk {
   /** A Forge variant of the level, as its file holds it: it plays in place of the level. */
   variant?: string;
   size: [number, number];
+  /** The grid room is played in place of the level, for this tag to be tried in. */
+  range?: RangeAsk;
 }
 
 /** One event for Studio (crates/apps/studio/src/web/page.rs, `incoming`). */
@@ -76,6 +90,12 @@ export type HostEvent =
   | { kind: "makingXbox"; doing: string; done: number; of: number }
   | { kind: "madeXbox"; check: string; ofDisc: boolean }
   | { kind: "madeXbox"; why: string }
+  | { kind: "film"; state: "ready" }
+  | { kind: "film"; state: "took"; n: number }
+  | { kind: "film"; state: "done"; name: string; bytes: number }
+  | { kind: "film"; state: "failed"; why: string }
+  | ({ kind: "body" } & BodyHeard)
+  | ({ kind: "live" } & LiveHeard)
   | { kind: "file"; name: string; bytes: Uint8Array }
   | { kind: "levelMesh"; name: string; bytes: Uint8Array }
   | { kind: "structureExported"; name: string; notes: string[] }
@@ -199,12 +219,17 @@ export function droppedOwn<F extends { name: string }>(files: F[]): F[] {
   return files.every((f) => /\.(wav|flac|png|jpe?g|tga|psd|dds|glb|gltf|obj|h2pkg|h2variant|hsc|dat|ttf|otf|map-variants\.json)$/i.test(f.name)) ? files : [];
 }
 
+/** The video among what was dropped: motion capture reads one at a time. */
+export function droppedVideo<F extends { name: string }>(files: F[]): F | undefined {
+  return files.length === 1 && /\.(mp4|mov|m4v)$/i.test(files[0]!.name) ? files[0] : undefined;
+}
+
 /** Which dropped files to open: a disc image, or .map files. A folder is
  * not readable from a drop in every browser, so it goes through the
  * folder picker. */
 export function routeDrop<F extends { name: string; webkitRelativePath?: string }>(files: F[]): { files: F[] } | { why: string } {
   const p = pick(files);
-  if (p.kind === "none") return { why: `${p.why} Drop a disc image, .map files, a WAV or FLAC, a picture, a clip, a model, a .h2pkg package, a game variant (.h2variant), playlists (.dat) or a level's scripts (.hsc), or use File > Open game folder.` };
+  if (p.kind === "none") return { why: `${p.why} Drop a disc image, .map files, a WAV or FLAC, a picture, a clip, a model, a .h2pkg package, a game variant (.h2variant), playlists (.dat) or a level's scripts (.hsc), or a video on Motion capture, or use File > Open game folder.` };
   if (p.kind === "iso") return { files: [p.image] };
   if (p.maps.length === 0) return { why: "Drop a disc image or .map files; open a game folder with File > Open game folder." };
   return { files: p.maps };

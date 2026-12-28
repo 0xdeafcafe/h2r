@@ -73,8 +73,20 @@ pub struct SeeThrough {
     pub shaders: Vec<TagId>,
     /// Its vertices and indices, with the see-through parts alone.
     pub world: World,
+    /// The parts it draws whole, each its material and its range of the
+    /// indices: the ground its water lies on.
+    pub solid: Vec<Solid>,
     /// The lightmap pages those parts name, where they decoded.
     pub pages: HashMap<LightmapKey, Image>,
+}
+
+/// A part a BSP draws whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Solid {
+    /// Its place in [`SeeThrough::shaders`].
+    pub material: u16,
+    pub first_index: u32,
+    pub index_count: u32,
 }
 
 impl Shape {
@@ -187,6 +199,11 @@ impl Shape {
             index: self.index,
             checksum: self.loaded.checksum,
             shaders: self.loaded.shaders.clone(),
+            solid: world
+                .draws
+                .iter()
+                .map(|d| Solid { material: native_render::world::material_level(d.material).map_or(d.material, |(base, _)| base), first_index: d.first_index, index_count: d.index_count })
+                .collect(),
             pages: pages.filter_map(|key| Some((key, self.pages.get(&key)?.clone()))).collect(),
             world: World {
                 vertices: world.vertices.clone(),

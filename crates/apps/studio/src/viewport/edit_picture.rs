@@ -45,7 +45,7 @@ use scenario_edit::layers::{LayerId, Layers};
 use native_render::clouds::Sun;
 use native_render::mist::Light;
 use scenario_edit::native_view::{Lighting, NativeLoad, render_camera};
-use scenario_edit::render::{DEPTH_FORMAT, DayLight, HostedBase, UI_FORMAT, Viewport, Wear, lock};
+use scenario_edit::render::{DEPTH_FORMAT, DayLight, HostedBase, SharedWorlds, UI_FORMAT, Viewport, Wear, lock};
 use sky_clouds::SkyClouds;
 use timeline::host_clock::Instant;
 
@@ -162,6 +162,11 @@ pub(crate) struct EditPicture {
 }
 
 impl EditPicture {
+    /// The structures of the level as the game draws them, once some are in.
+    pub(crate) fn worlds(&self) -> Option<SharedWorlds> {
+        self.open.as_ref().filter(|open| open.vp.has_native()).map(|open| open.vp.native_shared().0)
+    }
+
     /// Draws the level of `desk` from `camera` at `size` pixels. `level` is
     /// a number each level opened has of its own. `None` when the texture
     /// could not be made.

@@ -13,7 +13,7 @@
 about = "Disc, tag and file formats, ours and the game's: plain data, no guest, no host"
 uses = []
 crates = [
-    "asf", "campaign-cards", "content", "content-hash", "firefight", "font", "forge-doc", "game-markers", "host-dirs", "host-log", "hostfs", "hs", "jma", "key-curves", "level-packs", "level-store", "map", "vista-mcc-map", "mappack-layout", "vista-mcc-tags", "pogo", "mopp", "movies", "pathfind", "rules", "settings", "shader-program", "shaders", "surface-materials", "tag-defs-data", "tag-repo-build", "tag-writers", "tags", "tags-material", "variants", "vr-grip", "xbe", "xiso", "xma", "zstd-any",
+    "asf", "campaign-cards", "content", "content-hash", "firefight", "font", "forge-doc", "game-markers", "host-dirs", "host-log", "hostfs", "hs", "jma", "key-curves", "level-packs", "level-store", "map", "vista-mcc-map", "mappack-layout", "vista-mcc-tags", "pogo", "mopp", "movies", "pathfind", "rules", "settings", "shader-program", "shaders", "surface-materials", "tag-defs-data", "tag-repo-build", "tag-writers", "tags", "tags-material", "variants", "vr-grip", "water-shore", "xbe", "xiso", "xma", "zstd-any",
 ]
 
 [recompiler]
@@ -81,7 +81,7 @@ live_owned = ["bot-glue", "net-glue", "theater"]
 about = "Offline work on game data: the editor cores, the profiler; and xtask, the workspace's test runner"
 uses = ["formats", "recompiler", "runtime", "platform", "engine", "live"]
 crates = [
-    "building-kit", "code-edit", "editor-core", "firefight-kit", "forge-build", "geometry-edit", "ground-edit", "hopper-edit", "hud-edit", "hud-kit", "level-palettes", "level-picture", "level-sources", "live-art", "mesh-edit", "perf", "perf-cli", "perf-recording", "scenario-core", "scenario-edit", "sound-dsp", "starter-templates", "structure-pack", "texture-upscale", "texture-upscale-run", "texture-upscale-wire", "weapon-glyph", "xtask", "level-read", "asset-flow", "water-edit", "sky-edit", "skybox", "building-chunks", "mocap", "voice-teach", "mesh-recipe", "asset-compile", "mocap-desk", "play-check", "script-names", "short-film", "film-stage", "face-desk", "film-desk", "script-steps", "move-teach", "command-search", "spark-motion", "spark-guide", "tag-links", "tag-document", "tag-pictures", "game-errors", "sky-weather", "level-weather", "field-shapes", "game-values", "field-pictures", "building-rooms", "paced-work", "play-changes", "rules-steps", "page-play",
+    "building-kit", "code-edit", "editor-core", "firefight-kit", "forge-build", "geometry-edit", "ground-edit", "hopper-edit", "hud-edit", "hud-kit", "level-palettes", "level-picture", "level-sources", "live-art", "mesh-edit", "perf", "perf-cli", "perf-recording", "scenario-core", "scenario-edit", "sound-dsp", "starter-templates", "structure-pack", "texture-upscale", "texture-upscale-run", "texture-upscale-wire", "weapon-glyph", "xtask", "level-read", "asset-flow", "water-edit", "sky-edit", "skybox", "building-chunks", "mocap", "voice-teach", "mesh-recipe", "asset-compile", "mocap-desk", "play-check", "script-names", "short-film", "film-stage", "face-desk", "film-desk", "script-steps", "move-teach", "command-search", "spark-motion", "spark-guide", "tag-links", "tag-document", "tag-pictures", "game-errors", "sky-weather", "level-weather", "field-shapes", "game-values", "field-pictures", "building-rooms", "paced-work", "play-changes", "rules-steps", "page-play", "try-range", "heard", "heard-macro",
 ]
 live_owned = ["live-art"]
 

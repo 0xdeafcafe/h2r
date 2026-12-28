@@ -246,6 +246,15 @@ impl App {
         lit
     }
 
+    /// Whether all of them that can be drawn are read.
+    pub(crate) fn level_objects_read(&self) -> bool {
+        match &self.level_objects.work {
+            Work::Reading(reading) => reading.left.is_empty(),
+            Work::Not(_) => true,
+            _ => false,
+        }
+    }
+
     /// It waits for the level's art, whose floors light what stands on them.
     fn open_level_objects(&mut self, ctx: &gfx::GfxContext) -> Got<Reading> {
         self.level_floors_in()?;

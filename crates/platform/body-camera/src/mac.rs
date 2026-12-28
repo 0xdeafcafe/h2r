@@ -46,6 +46,8 @@ fn vision_available() -> bool {
     AnyClass::get(c"VNDetectHumanBodyPose3DRequest").is_some()
 }
 
+pub(crate) type Held = Arc<Queue>;
+
 pub(crate) fn cameras() -> Vec<CameraInfo> {
     if !vision_available() {
         return Vec::new();
@@ -53,7 +55,7 @@ pub(crate) fn cameras() -> Vec<CameraInfo> {
     autoreleasepool(|_| camera::cameras())
 }
 
-pub(crate) fn start(source: From) -> Result<Arc<Queue>> {
+pub(crate) fn start(source: From) -> Result<Held> {
     if !vision_available() {
         return Err("Body capture needs macOS 14 or later.".into());
     }

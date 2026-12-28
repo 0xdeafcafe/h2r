@@ -27,9 +27,18 @@ use serde_json::{Value, json};
 
 use super::App;
 use super::kept_read::Kept;
-use super::live_account::{Listed, Publish, Published};
+#[cfg(feature = "native")]
+use super::live_account::Published;
+use super::live_account::{Listed, Publish, SIGN_IN_FIRST};
 use super::package_doc::{archive, loaded_local};
 use super::patch_store::{SCRATCH, UNSORTED_OFF};
+
+/// Where a package built from the disc stays.
+const STAYS: &str = if cfg!(feature = "native") {
+    "Studio can't make its recipe yet, so it stays on this Mac."
+} else {
+    "Studio can't make its recipe yet, so it stays in this browser."
+};
 
 /// What puts a [`Said`] right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,6 +204,9 @@ pub struct Check {
     pub file_findings: BTreeMap<String, Vec<Said>>,
     /// The gamertag it is shared as.
     pub who: Option<String>,
+    /// Why the page does not give out its file.
+    #[cfg(not(feature = "native"))]
+    pub(crate) export_off: Option<String>,
 }
 
 impl Check {
@@ -324,7 +336,7 @@ pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, uns
     }
     if loaded.files.iter().any(|(path, bytes)| {
         path.ends_with(".provenance.json")
-            && super::asset_maker::picture_references::provenance_has_halo(bytes)
+            && provenance_has_halo(bytes)
     }) {
         c.note("Contains art made from a Halo picture.", None);
     }
@@ -350,7 +362,7 @@ pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, uns
                 if marked_patches {
                     c.stop(refusal(format!("{patches} in {}", c.name)), None);
                 }
-                c.note(host_shell::words::fixed("Studio can't make its recipe yet, so it stays on this Mac."), None);
+                c.note(host_shell::words::fixed(STAYS), None);
             }
         }
     }
@@ -405,7 +417,7 @@ pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, uns
         Err(why) => c.stop(sentence(&why.to_string()), None),
     }
     if who.is_none() {
-        c.stop("Sign in to Live first, with your gamertag and sign-in code.", Some(Fix::SignIn));
+        c.stop(format!("{SIGN_IN_FIRST}."), Some(Fix::SignIn));
     }
 
     if unsaved > 0 {
@@ -424,9 +436,8 @@ pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, uns
     if document.credit().is_none() {
         c.note("It doesn't say who made it.", Some(Fix::Words));
     }
-    let needs = not_built_in(&p.requires);
-    if !needs.is_empty() {
-        c.note(format!("It needs {} too. Share those as well.", needs.join(", ")), None);
+    if let Some(words) = needs_too(data, &p.requires) {
+        c.note(words, None);
     }
 
     let ready = c.refusal().is_none();
@@ -460,13 +471,36 @@ fn unread_sources(data: &Path, id: &str, check: &mut Check) -> bool {
     !check.file_findings.is_empty()
 }
 
-/// The packages of `ids` that don't come with the game.
-fn not_built_in(ids: &[String]) -> Vec<&str> {
+/// Whether the record beside a picture says it was made from one of Halo's.
+pub(crate) fn provenance_has_halo(bytes: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(bytes).is_ok_and(|v| v["made_from_halo_picture"] == true)
+}
+
+/// What is said of the packages of `ids` that don't come with the game.
+#[cfg(feature = "native")]
+fn needs_too(_data: &Path, ids: &[String]) -> Option<String> {
     if ids.is_empty() {
-        return Vec::new();
+        return None;
     }
     let (baked, _) = boot::packages::baked();
-    ids.iter().map(String::as_str).filter(|id| !baked.iter().any(|l| l.package.name() == *id)).collect()
+    let ids: Vec<&str> = ids.iter().map(String::as_str).filter(|id| !baked.iter().any(|l| l.package.name() == *id)).collect();
+    (!ids.is_empty()).then(|| format!("It needs {} too. Share those as well.", ids.join(", ")))
+}
+
+/// The page does not have the game's own packages, so it tells the ones it
+/// keeps from the ones it cannot place.
+#[cfg(not(feature = "native"))]
+fn needs_too(data: &Path, ids: &[String]) -> Option<String> {
+    let (here, elsewhere): (Vec<&str>, Vec<&str>) =
+        ids.iter().map(String::as_str).partition(|id| super::package_doc::local_dir(data, id).is_ok());
+    let mut said = Vec::new();
+    if !here.is_empty() {
+        said.push(format!("It needs {} too. Share those as well.", here.join(", ")));
+    }
+    if !elsewhere.is_empty() {
+        said.push(format!("It needs {}, which this browser does not have. Share what does not come with the game as well.", elsewhere.join(", ")));
+    }
+    (!said.is_empty()).then(|| said.join(" "))
 }
 
 fn finding_words(f: &Finding) -> String {
@@ -547,6 +581,15 @@ impl OnLive {
     }
 }
 
+/// Why the page does not give out the file of package `id`.
+#[cfg(not(feature = "native"))]
+fn export_off(data: &Path, id: &str) -> Option<String> {
+    if id == SCRATCH {
+        return Some(UNSORTED_OFF.to_owned());
+    }
+    archive::exportable(data, None, id).err().map(|why| why.to_string())
+}
+
 /// The page's last [`check`], and what it was over.
 #[derive(Default)]
 pub struct Share {
@@ -575,17 +618,28 @@ impl App {
     /// something it reads has changed: until then the last one, or none
     /// before the package's first.
     pub(crate) fn share_shown(&mut self, id: &str) -> Option<Check> {
+        // Who is signed in is one of the things it says.
+        #[cfg(not(feature = "native"))]
+        if self.live_account.standing() == super::live_account::Standing::Asking {
+            return None;
+        }
         let who = self.live_account.entry().map(|e| (e.gamertag.clone(), e.xuid));
         let unsaved = self.unsaved_for(id);
         let stamp = (id.to_owned(), self.package_document.revision, self.packages_written(), who.as_ref().map(|w| w.1), unsaved);
         let (data, store, aside) = (self.data_root(), self.tags_root(), self.reads_kept_aside());
         let package = id.to_owned();
-        let read = || move || check(&data, &store, &package, who.as_ref().map(|(g, x)| (g.as_str(), *x)), unsaved).0;
+        let read = || move || {
+            let (found, _) = check(&data, &store, &package, who.as_ref().map(|(g, x)| (g.as_str(), *x)), unsaved);
+            #[cfg(not(feature = "native"))]
+            let found = Check { export_off: export_off(&data, &package), ..found };
+            found
+        };
         let (of, seen) = self.package_share.seen.get(&stamp, aside, read)?;
         (of.0 == id).then(|| Check::clone(seen))
     }
 
     /// `package.share`: waits for Live's answer.
+    #[cfg(feature = "native")]
     pub fn share_now(&mut self, id: &str) -> Result<Published, String> {
         let (c, ready) = self.share_check(id);
         let publish = ready.ok_or_else(|| c.refusal().unwrap_or_default())?;
@@ -606,6 +660,7 @@ impl App {
 
     /// `package.share.words`: sends the title, description and picture that
     /// are newer here than on Live, and waits for its answer.
+    #[cfg(feature = "native")]
     pub fn share_words_now(&mut self, id: &str) -> Result<Published, String> {
         let (c, ready) = self.share_check(id);
         let publish = ready.ok_or_else(|| c.refusal().unwrap_or_default())?;
@@ -633,6 +688,7 @@ impl App {
     }
 
     /// `package.shared`: reads Live's list again.
+    #[cfg(feature = "native")]
     pub fn shared(&mut self, id: &str) -> Result<Value, String> {
         let (c, _) = self.share_check(id);
         self.live_account.read_packages(c.live_id())?;
@@ -644,6 +700,6 @@ impl App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 #[path = "package_share_tests.rs"]
 pub(crate) mod tests;

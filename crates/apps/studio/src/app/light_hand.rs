@@ -72,6 +72,7 @@ fn id_of(placement: usize) -> String {
     format!("placed:{placement}")
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Picks light `id` of the list, and with a placed one its placement, so
     /// that Move, Delete and Properties are of it too.

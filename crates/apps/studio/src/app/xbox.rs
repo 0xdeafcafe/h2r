@@ -225,6 +225,7 @@ impl Work {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why the open level can't go to the original Xbox, if it can't.
     pub fn xbox_export_off(&self) -> Option<&'static str> {

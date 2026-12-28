@@ -30,3 +30,6 @@ crates/engine/sim-bridge/seam-ledger.toml merge=ledger-min
 docs/README.md merge=union
 crates/tools/README.md merge=union
 docs/apps/h2-tools/cli-tools.md merge=union
+
+# The model that finds a person for motion capture in the browser.
+web/public/halo2/body/*.task filter=lfs diff=lfs merge=lfs -text

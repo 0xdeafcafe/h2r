@@ -106,7 +106,7 @@ impl App {
 
     /// Whether other playlists may take the place of the open ones. Those
     /// with changes stay the first time, and the Log says so.
-    fn playlists_give_way(&mut self) -> bool {
+    pub(super) fn playlists_give_way(&mut self) -> bool {
         let Some(now) = self.hoppers.hoppers().filter(|_| self.hoppers.is_dirty()).map(<[_]>::to_vec) else { return true };
         if self.playlists.drops.as_ref() == Some(&now) {
             return true;
@@ -129,6 +129,12 @@ impl App {
         }
         self.refresh_playlist_map_variants();
         self.open_doc(Doc::Playlists);
+    }
+
+    /// Those Live serves are open. They came from no file.
+    pub(super) fn playlists_from_live(&mut self) {
+        self.playlists.came = None;
+        self.playlists_opened();
     }
 
     pub(super) fn playlists_from(&mut self, from: PlaylistsFrom) {

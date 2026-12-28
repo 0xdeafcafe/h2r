@@ -592,4 +592,4 @@ fn points(size: [f32; 2]) -> [u32; 2] {
 
 #[cfg(test)]
 #[path = "ground_tests.rs"]
-mod tests;
+pub(crate) mod tests;

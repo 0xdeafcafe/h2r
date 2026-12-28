@@ -110,10 +110,10 @@ pub fn copy_path(data: &Path, cache: &str) -> PathBuf {
 pub fn write_copy(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("The rebuilt map was not written ({e}).");
     let dir = path.parent().ok_or("The rebuilt map has no folder.")?;
-    std::fs::create_dir_all(dir).map_err(fail)?;
+    hostfs::create_dir_all(dir).map_err(fail)?;
     let part = path.with_extension("map.part");
-    std::fs::write(&part, bytes).map_err(fail)?;
-    std::fs::rename(&part, path).map_err(fail)
+    hostfs::write(&part, bytes).map_err(fail)?;
+    hostfs::rename(&part, path).map_err(fail)
 }
 
 /// A play copy written and waiting for the reload.

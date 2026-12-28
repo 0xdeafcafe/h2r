@@ -126,7 +126,7 @@ wasm-encoder = { version = "=0.263.0", default-features = false, features = ["st
 wasmi = { version = "=2.0.4", default-features = false, features = ["std", "validate"] }
 wasmparser = { version = "=0.228.0", default-features = false, features = ["component-model", "default", "features", "hash-collections", "serde", "simd", "std", "validate"] }
 webp = { version = "=0.3.1", default-features = false }
-wgpu = { version = "=30.0.2", default-features = false, features = ["default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "parking_lot", "serde", "std", "vulkan", "web", "webgpu", "wgsl"] }
+wgpu = { version = "=30.0.2", default-features = false, features = ["default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "parking_lot", "serde", "std", "vulkan", "web", "webgpu", "wgpu-core", "wgsl"] }
 winit = { version = "=0.30.13", default-features = false, features = ["ahash", "bytemuck", "default", "memmap2", "percent-encoding", "rwh_06", "sctk", "sctk-adwaita", "wayland", "wayland-backend", "wayland-client", "wayland-csd-adwaita", "wayland-dlopen", "wayland-protocols", "wayland-protocols-plasma", "x11", "x11-dl", "x11rb"] }
 zip = { version = "=7.4.0", default-features = false }
 zlib-rs = { version = "=0.6.8", default-features = false, features = ["c-allocator", "default", "rust-allocator", "std"] }

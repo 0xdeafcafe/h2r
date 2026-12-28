@@ -161,18 +161,6 @@ pub fn text_settings(text: &str) -> (Settings, Vec<String>) {
     (Arc::new(store), problems.into_iter().map(|p| p.message).collect())
 }
 
-/// The browser's switches over `switches`: Firefight and Forge off. Each
-/// needs a kit built from the disc into a data root (Firefight's ground,
-/// Forge's session map), which the page has none of, and no pre-built kit
-/// comes from Live; so their lobby modes, the main menu's FIREFIGHT row,
-/// their pages and their content packages are not offered there
-/// (`web_runtime::services::page_switches`). Native hosts never call it.
-pub fn browser_switches(switches: hooks::Switches) -> hooks::Switches {
-    switches
-        .with(crate::firefight::feature::FEATURE, false)
-        .with(crate::forge_glue::FEATURE, false)
-}
-
 /// Audible-audio setup on DirectSound's mixer, every host's that plays
 /// sound (boot's audible path, the browser's `install_dsound`): the audio
 /// switches (`audio.hrtf`, `audio.distance_reverb`), then the game
@@ -222,6 +210,16 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
     // The native stages read the maps through these, as boot mounts them.
     #[cfg(feature = "gpu")]
     let native_sources = vfs.clone().map(|vfs| crate::native_map::mount(vfs, None, data_root));
+    let forge = local_forge(features.switches(), None, false, false, false);
+    // Our settings screens and rows, and the skulls menu
+    // (docs/formats/settings/settings-menu.md), over the host's store.
+    let model = settings
+        .clone()
+        .map(|store| {
+            let rows = crate::video_screen::Switches { forge_body: forge, ..crate::video_screen::Switches::PAGE };
+            crate::video_screen::model(store, rows).map(Arc::new).map_err(anyhow::Error::msg)
+        })
+        .transpose()?;
     let core = register_core(
         features,
         CoreInputs {
@@ -229,7 +227,7 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
             rt,
             telemetry,
             vfs: vfs.clone(),
-            model: None,
+            model,
             theater: None,
             campaigns,
             settings: settings.clone(),
@@ -271,7 +269,7 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
             data_root,
         },
     )?;
-    if local_forge(features.switches(), None, false, false, false) {
+    if forge {
         crate::forge_glue::install(features, late.agent.as_ref(), vfs, data_root, settings, live)?;
     }
     register_sim(features, rt)?;
@@ -316,17 +314,14 @@ mod tests {
         assert!(!mixer.lock().unwrap().distance_reverb());
     }
 
-    /// The browser's switches have Firefight and Forge off, so the lobby
-    /// offers neither mode; the native defaults have both on.
+    /// The switches the browser's plan takes offer both modes a worker of the
+    /// page's builds the maps of (docs/apps/web-runtime/web-forge.md).
     #[test]
-    fn the_browser_switches_turn_firefight_and_forge_off() {
-        let native = crate::registration::profile_switches(hooks::Switches::defaults(), false);
-        assert!(crate::firefight::feature::enabled(&native));
-        assert!(crate::forge_glue::enabled(&native));
-        let browser = browser_switches(native);
-        assert!(!crate::firefight::feature::enabled(&browser));
-        assert!(!crate::forge_glue::enabled(&browser));
-        assert!(!local_forge(&browser, None, false, false, false));
+    fn the_browsers_switches_offer_forge_and_firefight() {
+        let browser = crate::registration::profile_switches(hooks::Switches::defaults(), false);
+        assert!(crate::firefight::feature::enabled(&browser));
+        assert!(crate::forge_glue::enabled(&browser));
+        assert!(local_forge(&browser, None, false, false, false));
     }
 
     /// The browser's settings (`web_runtime::page_settings`): the page's

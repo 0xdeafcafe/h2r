@@ -54,6 +54,7 @@ impl LinkPage {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Tool `page`'s own switch, for a tool that has one: the shortcuts, the
     /// settings and the component kit have none.

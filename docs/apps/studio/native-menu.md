@@ -35,7 +35,7 @@ command pane and `shell.menus`.
 
 What each menu holds is in [frame.md](frame.md#menus). The window's row
 (`window_rows`) leaves out the system's own items and what the signed-in
-account is not shown, and has no app menu: About ends Help and Quit ends
+account is not shown, and has no app menu: About ends Help, and Restart ick and Quit end
 File. `shell.capture {menu}` draws one open, by its title.
 
 ### Play on and Bots

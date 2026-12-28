@@ -1,4 +1,4 @@
-use hostfs::{self as fs, PathExt};
+use hostfs::{self as fs, PathExt as _};
 use std::{
     io::{ErrorKind, Read, Write},
     path::{Path, PathBuf},
@@ -6,6 +6,22 @@ use std::{
 };
 
 use forge_doc::{ForgeDoc, Limits, MAX_DOC_BYTES, MAX_PREFAB_BYTES, Prefab};
+
+static REVISION: AtomicU64 = AtomicU64::new(0);
+
+/// Moves with each file this process writes or removes here, so a page that
+/// keeps the files between visits knows when to read them again.
+pub fn revision() -> u64 {
+    REVISION.load(Ordering::Relaxed)
+}
+
+/// `done`, counted by [`revision`] when it is one.
+fn counted<T, E>(done: Result<T, E>) -> Result<T, E> {
+    if done.is_ok() {
+        REVISION.fetch_add(1, Ordering::Relaxed);
+    }
+    done
+}
 
 // Check the real destination before creating the first missing directory.
 // This covers a .git file in a linked worktree as well as a .git directory.
@@ -45,26 +61,6 @@ fn ensure_dir(path: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// Another name for the file `from`, refused when there is one of that name.
-/// The browser's file system has no links, and one tab writes it.
-fn link(from: &Path, to: &Path) -> std::io::Result<()> {
-    #[cfg(not(target_arch = "wasm32"))]
-    return fs::hard_link(from, to);
-    #[cfg(target_arch = "wasm32")]
-    {
-        fs::File::create_new(to)?;
-        fs::copy(from, to).map(drop)
-    }
-}
-
-/// `path` from the root. The browser's paths all are.
-fn absolute(path: &Path) -> std::io::Result<PathBuf> {
-    #[cfg(not(target_arch = "wasm32"))]
-    return std::path::absolute(path);
-    #[cfg(target_arch = "wasm32")]
-    Ok(path.to_owned())
-}
-
 /// Create `<base>.<ext>` in `dir`, or `<base>-2.<ext>` and on, holding
 /// `bytes`, and return the stem it took.
 fn create_unique(dir: &Path, base: &str, ext: &str, bytes: &[u8]) -> Result<String, String> {
@@ -88,7 +84,7 @@ fn create_unique(dir: &Path, base: &str, ext: &str, bytes: &[u8]) -> Result<Stri
                 let suffix = format!("-{n}");
                 format!("{}{suffix}", &base[..base.len().min(64 - suffix.len())])
             };
-            match link(&tmp, &dir.join(format!("{name}.{ext}"))) {
+            match fs::link_new(&tmp, dir.join(format!("{name}.{ext}"))) {
                 Ok(()) => return Ok(name),
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
@@ -97,7 +93,7 @@ fn create_unique(dir: &Path, base: &str, ext: &str, bytes: &[u8]) -> Result<Stri
         Err(std::io::Error::other("No Forge file name available."))
     });
     let _ = fs::remove_file(tmp);
-    result.map_err(|e| e.to_string())
+    counted(result.map_err(|e| e.to_string()))
 }
 
 /// The map variant store (docs/extensions/forge/forge-map-variants.md, "The map variant
@@ -422,7 +418,7 @@ pub mod variants {
     }
 
     fn read_doc(path: &Path, limits: &Limits) -> Result<ForgeDoc, Problem> {
-        let meta = fs::symlink_metadata(&path).map_err(|_| Problem::Unreadable)?;
+        let meta = fs::symlink_metadata(path).map_err(|_| Problem::Unreadable)?;
         if !meta.is_file() {
             return Err(Problem::Unreadable);
         }
@@ -717,11 +713,11 @@ pub mod variants {
         let bytes = doc
             .canonical_json()
             .map_err(|e| Error::Name(e.to_string()))?;
-        let dir = ensure_dir(&absolute(&map_dir(data, &doc.base.map)?).map_err(io)?)
+        let dir = ensure_dir(&fs::absolute(map_dir(data, &doc.base.map)?).map_err(io)?)
             .map_err(Error::Io)?;
         match named(&dir, &doc.title)? {
             Some(file) if replace => {
-                content::store::write_atomic(&path_of(&dir, &file), bytes.as_bytes())
+                counted(content::store::write_atomic(&path_of(&dir, &file), bytes.as_bytes()))
                     .map_err(io)?;
                 Ok(file)
             }
@@ -757,14 +753,14 @@ pub mod variants {
             ));
         }
         let live = map_dir(data, &doc.base.map)?.join(LIVE_DIR);
-        let dir = ensure_dir(&absolute(&live).map_err(io)?).map_err(Error::Io)?;
+        let dir = ensure_dir(&fs::absolute(live).map_err(io)?).map_err(Error::Io)?;
         let path = path_of(&dir, &format!("live-{}", &id[..16]));
         if path.fs_exists() {
             return Ok(false);
         }
         // The canonical bytes, as the store's own files are.
         let text = doc.canonical_json().map_err(|e| Error::Name(e.to_string()))?;
-        content::store::write_atomic(&path, text.as_bytes()).map_err(io)?;
+        counted(content::store::write_atomic(&path, text.as_bytes())).map_err(io)?;
         Ok(true)
     }
 
@@ -857,7 +853,7 @@ pub mod variants {
         let bytes = doc
             .canonical_json()
             .map_err(|e| Error::Name(e.to_string()))?;
-        content::store::write_atomic(&path_of(&dir, file), bytes.as_bytes()).map_err(io)
+        counted(content::store::write_atomic(&path_of(&dir, file), bytes.as_bytes())).map_err(io)
     }
 
     /// Copy a saved or packaged variant under a new name and return the
@@ -879,7 +875,7 @@ pub mod variants {
         if !content::manifest::is_map_name(file) || fs::symlink_metadata(&path).is_err() {
             return Err(Error::Missing(format!("{file} is not a map variant.")));
         }
-        fs::remove_file(path).map_err(io)
+        counted(fs::remove_file(path)).map_err(io)
     }
 }
 
@@ -894,12 +890,12 @@ const MAX_PREFABS: usize = 256;
 pub fn save_prefab(data: &Path, prefab: &Prefab) -> Result<(), String> {
     let bytes = prefab.canonical_json().map_err(|e| e.to_string())?;
     let path =
-        absolute(&data.join("forge").join("prefabs")).map_err(|e| e.to_string())?;
+        fs::absolute(data.join("forge").join("prefabs")).map_err(|e| e.to_string())?;
     let dir = ensure_dir(&path)?;
-    content::store::write_atomic(
+    counted(content::store::write_atomic(
         &dir.join(format!("{}{PREFAB_SUFFIX}", prefab.name)),
         bytes.as_bytes(),
-    )
+    ))
     .map_err(|e| e.to_string())
 }
 

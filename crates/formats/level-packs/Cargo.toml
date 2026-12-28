@@ -16,6 +16,8 @@ serde.workspace = true
 serde_yaml_ng.workspace = true
 thiserror.workspace = true
 toml = { workspace = true }
+# Where a water's shore comes from, which its document says.
+water-shore = { path = "../water-shore" }
 # The C library natively, pure Rust in the browser (docs/formats/zstd-any/zstd-any.md).
 zstd = { package = "zstd-any", path = "../zstd-any" }
 

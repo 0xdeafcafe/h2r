@@ -605,7 +605,7 @@ impl Play {
                 tag.clone(),
                 &format!("{b:?}"),
                 Effect::Reload,
-                if super::objects::drive::placements::live(*b).is_some() {
+                if super::placed::live(*b).is_some() {
                     "placement layout changed"
                 } else {
                     "the game reads these once, as the level loads"

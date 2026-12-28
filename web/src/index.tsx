@@ -78,6 +78,12 @@ function OldPlay() {
   if (to === STUDIO_PAGE) { location.replace(to); return null; }
   return <Navigate href={to} />;
 }
+/** The app at Studio's address: `/ick/` where no server redirects it, or
+ *  `/ick` on a server whose build has no Studio page, which goes home. */
+function NoStudio() {
+  if (location.pathname !== STUDIO_PAGE) { location.replace(STUDIO_PAGE); return null; }
+  return <Navigate href="/" />;
+}
 
 const idle = (f: () => void) =>
   "requestIdleCallback" in globalThis ? requestIdleCallback(f, { timeout: 3000 }) : setTimeout(f, 1500);
@@ -180,6 +186,7 @@ render(
       <Route path={GAMES_ROOT} component={() => <Navigate href={STATS_ROOT} />} />
       <Route path="/signin" component={SignIn} />
       <Route path={ROOMS.flatMap((r) => [r, `${r}/*rest`])} component={Play} />
+      <Route path={STUDIO_PAGE} component={NoStudio} />
       <Route path={[PLAY_ROOT.slice(0, -1), `${PLAY_ROOT}*rest`]} component={OldPlay} />
       <Route path="/games/:id" component={OldGame} />
       <Route path="/players/:tag" component={OldPlayer} />

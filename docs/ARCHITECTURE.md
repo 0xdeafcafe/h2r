@@ -52,7 +52,7 @@ flowchart LR
     Local["local server<br/>live-server"]
     CF["Cloudflare Workers<br/>live-worker"]
     Hosts["dedicated hosts<br/>h2host"]
-    Uplink["Uplink web app"]
+    Site["h2 live web app"]
   end
 
   Image --> Guest
@@ -67,8 +67,8 @@ flowchart LR
   LiveHLE <--> CF
   Hosts <--> CF
   Hosts --> Guest
-  Uplink <--> CF
-  Uplink <--> Local
+  Site <--> CF
+  Site <--> Local
   Studio --> Store
 ```
 
@@ -186,6 +186,7 @@ the workspace checks are in
 | `vista-mcc-map` | formats | Halo 2 Vista and MCC cache containers: Vista (cache v8) and The Master Chief Collection (cache v13), reader, checksum and compression (docs/formats/map/vista-mcc-container.md) | [vista-mcc-container.md](formats/map/vista-mcc-container.md) |  |
 | `vista-mcc-tags` | formats | Halo 2 Vista and MCC tag layouts as an edit table over the Xbox layouts, and element conversion either way (docs/formats/tags/vista-mcc-layouts.md) | [vista-mcc-layouts.md](formats/tags/vista-mcc-layouts.md) |  |
 | `vr-grip` | formats | The VR grip document (the `vr-grip` content item) and the vr.grip calls' wire types | [vr-head-look.md](extensions/game/vr-head-look.md), [agent-api-input.md](extensions/agent/agent-api-input.md) |  |
+| `water-shore` | formats | The shore of a body of water, measured from the ground under it: how deep it is, where its foam lies and where it fades to clear, as the one picture Halo 3's water shader reads | [water.md](engine/native-render/water.md) | in progress |
 | `xbe` | formats | Parses the XBE: header, certificate, sections, libraries, kernel thunks † |  | done |
 | `xenos-ucode` | formats | *(no description)* † |  |  |
 | `xiso` | formats | Reads the XDVDFS game partition (plain XISO or full Redump image) † |  | done |
@@ -345,6 +346,8 @@ the workspace checks are in
 | `game-values` | tools | The game's own values in plain words: the areas of the globals and where each value is kept, what a jump, a fall and a shield come to, and the one list of what a level can hold on the original Xbox and in this game | [globals-editor.md](apps/studio/globals-editor.md) | in progress |
 | `geometry-edit` | tools | The Modeling tool's targets and save: structure clusters, instanced geometry definitions and render-model sections opened as mesh-edit meshes, with undo, the op log, in-place and grown writes (docs/tools/mesh-edit/modeling.md) | [modeling.md](tools/mesh-edit/modeling.md), [modeling-targets.md](tools/mesh-edit/modeling-targets.md) | in progress |
 | `ground-edit` | tools | Studio's ground: a height sheet cut into the game's live patches, with brushes, ramps, caves, clones, mirrors, slices, erosion, new ground from a seed, paint by hand and by rule, lakes and joins to mesh pieces, each one invertible operation, and adaptive triangles under a budget for drawing and collision | [ground.md](apps/studio/ground.md) | in progress |
+| `heard` | tools | For ick's interface tests: what a press asked for, the actions, the calls of the agent API and of the editor's own methods, in order and with their values in words | [ui-hits.md](apps/studio/ui-hits.md) | in progress |
+| `heard-macro` | tools | For ick's interface tests: an attribute on an impl block that tells the test which of its methods the interface called, and with what | [ui-hits.md](apps/studio/ui-hits.md) | in progress |
 | `hopper-edit` | tools | The playlist (multiplayer_hopper.dat) editor's UI-free logic: the working copy, validation, presets, the variant picker's sources, undo and file handling | [editor.md](apps/studio/editor.md) | in progress |
 | `hud-edit` | tools | The HUD editor's UI-free logic: a map's nhdt HUDs and their widgets, the engine's placement, a preview canvas, layout checks, edits with undo and the patched-map save (docs/tools/hud-edit/hud-editor.md) | [hud-editor.md](tools/hud-edit/hud-editor.md) |  |
 | `hud-kit` | tools | HUD elements of ours drawn by Halo 2's own HUD: the element model, the compiler to nhdt widget records, the offline preview over the retail player HUD and its checks (docs/tools/hud-kit/hud-kit.md) | [hud-kit.md](tools/hud-kit/hud-kit.md) | in progress |
@@ -393,6 +396,7 @@ the workspace checks are in
 | `texture-upscale` | tools | Local texture processing and disc pack builder |  |  |
 | `texture-upscale-run` (bin `texture-upscale-run`) | tools | Local Real-ESRGAN texture inference program |  |  |
 | `texture-upscale-wire` | tools | Local texture inference pipe protocol |  |  |
+| `try-range` | tools | Where a vehicle, a weapon or a thing with health is tried: the grid room as a map of its own, its stage of ramps, and the places on it | [try-range.md](tools/try-range/try-range.md) | in progress |
 | `voice-teach` | tools | Teaching a voice from its own lines: which lines are fit to learn from and why the others are not, how far the learning is, the points it is heard at, and what is kept of it | [voice-teach.md](apps/studio/design/voice-teach.md) | in progress |
 | `water-edit` | tools | Studio's water: a look for the map's water level, rectangles, outlines, lakes that fill the ground and rivers that run down it, each one invertible edit; the surfaces they make with depth, shore, flow and foam, and what is drowned or can be forded | [water-and-sky.md](apps/studio/water-and-sky.md) | in progress |
 | `weapon-glyph` | tools | Pickup glyphs drawn from a weapon's own model, for any game: orientation from its markers, one scale clamped to retail's range, line work, the glyph set file and its font patch (docs/platform/input/button-icons.md) | [button-icons.md](platform/input/button-icons.md) |  |
@@ -459,7 +463,7 @@ the workspace checks are in
 | `studio` (bin `h2studio`) | apps | h2studio: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists | [editor.md](apps/studio/editor.md) | in progress |
 | `studio-director` (bin `region-export`, bin `region-train`) | apps | Studio Director observations, encounter planning and offline Incursion geometry |  |  |
 | `studio-proto` | apps | The studio agent API's names, short forms and client: JSON-RPC 2.0 over a local Unix socket, as the game's agent API (docs/apps/studio/agent-api/agent-api.md) | [agent-api.md](apps/studio/agent-api/agent-api.md) |  |
-| `studio-web` (cdylib `studio_web`) | apps | Studio in the browser: the wasm32-unknown-unknown module of the editor at /editor/ (docs/apps/studio-web/web-editor.md) | [web-editor.md](apps/studio-web/web-editor.md) | in progress |
+| `studio-web` (cdylib `studio_web`) | apps | Studio in the browser: the wasm32-unknown-unknown module of the editor at /ick (docs/apps/studio-web/web-editor.md) | [web-editor.md](apps/studio-web/web-editor.md) | in progress |
 | `uwp-host` (bin `h2uwp`) | apps | The Xbox (UWP, Dev Mode) app: a CoreApplication view that runs the game into a composition swap chain, and the Mac-side packaging helpers (AppxManifest, package identity, the app-container API check) | [xbox.md](apps/uwp-host/xbox.md) | in progress: boots on a Series X (DX12, audio); out of memory in App mode |
 | `web-runtime` (cdylib `web_runtime`) | apps | The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/apps/web-runtime/web-runtime.md) | [web-runtime.md](apps/web-runtime/web-runtime.md) | in progress |
 

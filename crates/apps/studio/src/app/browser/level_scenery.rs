@@ -124,6 +124,11 @@ impl App {
         self.level_scenery.made.clone()
     }
 
+    /// Whether all there is of it is read.
+    pub(crate) fn level_scenery_read(&self) -> bool {
+        matches!(self.level_scenery.step, Step::Done)
+    }
+
     fn read_scenery(&mut self, step: Step, ctx: &gfx::GfxContext) -> Got<()> {
         let tables = self.level_tables().ok_or("the game's own tables did not read")?;
         match step {

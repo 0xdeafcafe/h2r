@@ -15,6 +15,10 @@ required-features = ["process"]
 name = "process"
 required-features = ["process"]
 
+[[test]]
+name = "shore"
+required-features = ["process"]
+
 [features]
 default = ["process"]
 # The process itself: the reader, the draw loop and the socket. Without it

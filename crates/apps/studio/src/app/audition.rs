@@ -405,6 +405,7 @@ impl Audition {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn ensure_sound(&mut self, id: TagId) -> Result<(), SoundError> {
         let key = self.sound_key(id);

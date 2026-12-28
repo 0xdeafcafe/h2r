@@ -8,41 +8,60 @@
 //!            Picture <─ Finish: focus, outline, marks, fade, bars <──────────────┘
 //! ```
 
+#[cfg(not(feature = "levels"))]
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
+#[cfg(feature = "levels")]
 use std::time::{Duration, Instant};
 
 use film_stage::light::{drawn, on_body};
 use film_stage::math::Frame;
 use film_stage::{Backdrop, Bodies, Id, Moment, Solid, View, What};
 use level_frame::{LevelFrame, Look, SharedScene};
+#[cfg(feature = "levels")]
 use level_view::wire::OpenParams;
 use native_render::{HostedFrame, RenderOptions, Renderer};
 use scenario_edit::render::lock;
 
 mod cast;
+#[cfg(feature = "levels")]
 mod disc;
 mod finish;
 mod ground;
+#[cfg(not(feature = "levels"))]
+mod page;
+#[cfg(not(feature = "levels"))]
+mod taken;
 mod place;
 mod pose;
 mod shape;
 mod wardrobe;
 
+#[cfg(feature = "levels")]
 pub use disc::{Discs, Iso};
+#[cfg(not(feature = "levels"))]
+pub use page::{Behind, Discs};
+#[cfg(not(feature = "levels"))]
+pub use taken::Taken;
 
 use cast::{CastLayer, SharedCast};
 use finish::{Block, Finish};
 use ground::Ground;
 use place::Place;
 use pose::Cast;
-use wardrobe::{Got, Wardrobe};
+#[cfg(not(feature = "levels"))]
+use page::Wardrobe;
+use wardrobe::Got;
+#[cfg(feature = "levels")]
+use wardrobe::Wardrobe;
 
 /// How far the stage goes, and how far a level does.
 const STAGE_FAR: f32 = 1000.0;
 const LEVEL_FAR: f32 = 4000.0;
 /// The widest blur, as a share of the picture's height.
 const WIDEST: f32 = 0.022;
+#[cfg(feature = "levels")]
 const WAIT: Duration = Duration::from_millis(15);
 /// Frames in a row with nothing left to wait for before a whole picture is
 /// taken: a program that one frame asks for draws in a later one.
@@ -115,6 +134,12 @@ pub struct FilmView {
     finish: Finish,
     bodies: Bodies,
     tick: u32,
+    /// One thing of the disc is read a picture.
+    #[cfg(not(feature = "levels"))]
+    busy: Arc<Cell<bool>>,
+    /// Whole pictures in a row, of the moment that is waited for.
+    #[cfg(not(feature = "levels"))]
+    settled: u32,
 }
 
 impl FilmView {
@@ -130,6 +155,10 @@ impl FilmView {
             ground: Arc::default(),
             bodies: Bodies::default(),
             tick: 0,
+            #[cfg(not(feature = "levels"))]
+            busy: Arc::default(),
+            #[cfg(not(feature = "levels"))]
+            settled: 0,
         }
     }
 
@@ -138,12 +167,38 @@ impl FilmView {
         &self.bodies
     }
 
+    #[cfg(feature = "levels")]
     fn wardrobe(&mut self, map: &str) -> Result<&Wardrobe, String> {
         let (ctx, discs) = (&self.ctx, &self.discs);
         let open = || discs.level(map).map(|open| Wardrobe::open(ctx.clone(), open));
         self.wardrobes.entry(map.to_owned()).or_insert_with(open).as_ref().map_err(Clone::clone)
     }
 
+    #[cfg(not(feature = "levels"))]
+    fn wardrobe(&mut self, map: &str) -> Result<&Wardrobe, String> {
+        let (ctx, discs, busy) = (&self.ctx, &self.discs, &self.busy);
+        let open = || Ok(Wardrobe::open(ctx.clone(), Arc::clone(discs), map, Arc::clone(busy)));
+        self.wardrobes.entry(map.to_owned()).or_insert_with(open).as_ref().map_err(Clone::clone)
+    }
+
+    /// The level a film may stand in, as far as the page has read it.
+    #[cfg(not(feature = "levels"))]
+    pub fn behind(&mut self, map: &str, given: Result<Behind, String>) {
+        match &mut self.place {
+            Some(Ok(place)) if place.map == map => place.take(given),
+            _ => self.place = Some(Ok(Place::given(map, given))),
+        }
+    }
+
+    #[cfg(not(feature = "levels"))]
+    fn place(&mut self, map: &str) -> Result<&mut Place, String> {
+        match &mut self.place {
+            Some(Ok(place)) if place.map == map => Ok(place),
+            _ => Err(format!("{map} is not the level that is open here")),
+        }
+    }
+
+    #[cfg(feature = "levels")]
     fn place(&mut self, map: &str) -> Result<&mut Place, String> {
         let open = match &self.place {
             Some(Ok(place)) => place.map == map,
@@ -172,6 +227,8 @@ impl FilmView {
         if size.iter().any(|v| *v == 0 || *v > most) {
             return Err(format!("a picture of {} by {} cannot be drawn: each side is 1 to {most}", size[0], size[1]));
         }
+        #[cfg(not(feature = "levels"))]
+        self.busy.set(false);
         let (mut reading, mut missing) = (BTreeSet::new(), BTreeSet::new());
         let view = View::of(&moment.camera, moment.seconds, size);
         let mut cast = Cast { moment, view, people: Vec::new(), props: Vec::new() };
@@ -255,6 +312,44 @@ impl FilmView {
         Ok(Picture { texture, size, reading: lines(reading), missing: lines(missing) })
     }
 
+    /// The whole scene, when all it is made of is here: none until then, and
+    /// it is asked again in the next frame, of the same moment.
+    #[cfg(not(feature = "levels"))]
+    pub fn draw_when_whole(&mut self, moment: &Moment, size: [u32; 2], how: &How) -> Result<Option<Picture>, String> {
+        // Small until all is there: only what is asked for is drawn large.
+        let small = size.map(|v| (v / 4).max(16));
+        let first = self.draw(moment, small, &How { quality: Quality::Quick, ..*how })?;
+        self.settled = if first.reading.is_empty() { self.settled + 1 } else { 0 };
+        if self.settled < SETTLED {
+            return Ok(None);
+        }
+        let whole = self.draw(moment, size, how)?;
+        // The next moment may need only what this one had.
+        self.settled = SETTLED - 1;
+        Ok(whole.reading.is_empty().then_some(whole))
+    }
+
+    /// Starts to read `picture` back.
+    #[cfg(not(feature = "levels"))]
+    pub fn take(&self, picture: &Picture) -> Taken {
+        Taken::start(&self.ctx, &picture.texture, picture.size)
+    }
+
+    /// Where a stage may stand in `map`, once its floor and its view are read.
+    #[cfg(not(feature = "levels"))]
+    pub fn opening(&mut self, map: &str) -> Option<Result<([f32; 3], f32), String>> {
+        let place = match self.place(map) {
+            Ok(place) => place,
+            Err(why) => return Some(Err(why)),
+        };
+        match (place.failed(), place.opening()) {
+            (Some(why), _) => Some(Err(why.to_owned())),
+            (None, None) if !place.is_reading() => Some(Err(format!("{map} gave no view that it opens on"))),
+            (None, found) => found,
+        }
+    }
+
+    #[cfg(feature = "levels")]
     /// The whole scene: waits, at most `limit`, for all it is made of.
     pub fn draw_whole(&mut self, moment: &Moment, size: [u32; 2], how: &How, limit: Duration) -> Result<Picture, String> {
         let since = Instant::now();
@@ -274,6 +369,7 @@ impl FilmView {
         self.draw(moment, size, how)
     }
 
+    #[cfg(feature = "levels")]
     /// `picture` as rows of red, green, blue and alpha.
     pub fn read(&self, picture: &Picture) -> Result<Vec<u8>, String> {
         gfx::readback::try_read_texture(&self.ctx, &picture.texture, wgpu::TextureAspect::All, 4, (picture.size[0], picture.size[1]))
@@ -327,6 +423,7 @@ impl FilmView {
         Ok(frame)
     }
 
+    #[cfg(feature = "levels")]
     /// Where a stage may stand in `map`: the floor in the view the level opens
     /// on, and the way the stage is turned to have that view before it. Waits
     /// for the level, at most `limit`.
@@ -387,6 +484,7 @@ fn block(moment: &Moment, view: &View, size: [u32; 2], how: &How, sharp: Option<
 }
 
 /// The files `map` is read from.
+#[cfg(feature = "levels")]
 pub type Open = OpenParams;
 
 #[cfg(test)]

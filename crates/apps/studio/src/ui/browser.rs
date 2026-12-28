@@ -35,6 +35,14 @@ pub mod forge_variant;
 pub(crate) mod forge_palette;
 #[path = "browser/forge_thumbnails.rs"]
 mod forge_thumbnails;
+/// The commands of the game that plays: the native Console's first tab.
+pub(crate) mod console {
+    mod game;
+    pub(in crate::ui) use game::Game;
+
+    /// No bar over it names the game, so the view always does.
+    const NAMES_GAME: f32 = f32::INFINITY;
+}
 /// A cinematic written as a script by hand.
 mod cinematic_drafts;
 /// What can be made and the first steps, for Home.
@@ -225,6 +233,9 @@ impl Studio {
         }
         let scroll_key = serde_json::to_string(&(app.loaded_map(), app.page_key(page))).unwrap_or_default();
         restart_scroll::begin(scroll_key, std::mem::take(&mut self.restart_scroll));
+        screens::film::tick(ui, app, gpu);
+        app.mocap_tick(ui.io().delta_time());
+        app.film_reads_level(self, gpu);
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         bring::draw(ui, app);
@@ -253,6 +264,7 @@ impl Studio {
         for action in actions {
             app.dispatch(action);
         }
+        app.live_tick();
     }
 
     pub(crate) fn world_camera_for_restart(&self, app: &App) -> scenario_edit::geometry::Camera {
@@ -365,7 +377,8 @@ impl Studio {
         let in_fog = world && app.world_tool() == WorldTool::Fog;
         let day = world && app.fog.placing.day_has_keys(ui.frame_count());
         let mist = in_fog && (day || self.viewport.hovered() && app.mist_off().is_none());
-        let context = interact::pane_context(app.front_page(), interact::focused()).unwrap_or_else(|| match app.front_page() {
+        let film = screens::film::keys(app);
+        let context = film.or_else(|| interact::pane_context(app.front_page(), interact::focused())).unwrap_or_else(|| match app.front_page() {
             Page::World if geometry => Context::MeshEdit,
             Page::World if mist => Context::Fog,
             // The day of the Sky tool answers its own, as on its page.
@@ -380,6 +393,7 @@ impl Studio {
             _ if screens::picture::has_keys(app) => Context::Picture,
             _ if screens::clip::has_keys(app) => Context::Clip,
             _ if screens::lips::has_keys(app) => Context::Lips,
+            _ if screens::mocap::has_keys(app) => Context::Mocap,
             _ if screens::cinematic::has_keys(app) => Context::Cinematic,
             _ if screens::playlists::has_keys(app) => Context::Playlists,
             Page::Scripts => Context::LevelScripts,

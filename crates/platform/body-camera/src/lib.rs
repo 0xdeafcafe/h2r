@@ -4,8 +4,17 @@ use std::path::PathBuf;
 
 #[cfg(target_os = "macos")]
 mod mac;
+pub mod page;
 #[cfg(target_os = "macos")]
 mod queue;
+
+// What has the cameras: `Held` is a session of it.
+#[cfg(target_os = "macos")]
+use mac as source;
+#[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
+use none as source;
+#[cfg(target_arch = "wasm32")]
+use page as source;
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -49,60 +58,40 @@ pub enum Event {
 
 /// List the cameras without opening them or asking for access.
 pub fn cameras() -> Vec<CameraInfo> {
-    #[cfg(target_os = "macos")]
-    return mac::cameras();
-    #[cfg(not(target_os = "macos"))]
-    Vec::new()
+    source::cameras()
 }
 
 pub struct Session {
-    #[cfg(target_os = "macos")]
-    queue: std::sync::Arc<queue::Queue>,
+    held: source::Held,
 }
 
 impl Session {
     /// Start a video or camera worker. Source errors that occur after the
     /// worker starts arrive as `Event::Refused`.
     pub fn start(source: From) -> Result<Self> {
-        #[cfg(target_os = "macos")]
-        return mac::start(source).map(|queue| Self { queue });
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = source;
-            Err("Body capture needs macOS 14 or later and Apple Vision.".into())
-        }
+        source::start(source).map(|held| Self { held })
     }
 
     /// Take the next event if one is ready. Camera results can be replaced
     /// by fresher ones while file results are kept in order.
     pub fn next(&self) -> Option<Event> {
-        #[cfg(target_os = "macos")]
-        return self.queue.next();
-        #[cfg(not(target_os = "macos"))]
-        None
+        self.held.next()
     }
 
     /// Take the timestamp and preview paired with the last `NobodyThere`.
     /// Read it before calling `next` again.
     pub fn take_untracked(&self) -> Option<Untracked> {
-        #[cfg(target_os = "macos")]
-        return self.queue.take_untracked();
-        #[cfg(not(target_os = "macos"))]
-        None
+        self.held.take_untracked()
     }
 
     /// Vision's most recently delivered height estimate, in metres.
     pub fn body_height(&self) -> Option<f32> {
-        #[cfg(target_os = "macos")]
-        return self.queue.body_height();
-        #[cfg(not(target_os = "macos"))]
-        None
+        self.held.body_height()
     }
 
     /// Signal the worker to stop and release the source.
     pub fn stop(&self) {
-        #[cfg(target_os = "macos")]
-        self.queue.stop();
+        self.held.stop();
     }
 }
 
@@ -113,3 +102,37 @@ impl Drop for Session {
 }
 
 pub mod face;
+
+/// A system nothing here reads a camera of.
+#[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
+mod none {
+    use crate::{CameraInfo, Event, From, Result, Untracked};
+
+    pub enum Held {}
+
+    pub fn cameras() -> Vec<CameraInfo> {
+        Vec::new()
+    }
+
+    pub fn start(_: From) -> Result<Held> {
+        Err("Body capture needs macOS 14 or later and Apple Vision.".into())
+    }
+
+    impl Held {
+        pub fn next(&self) -> Option<Event> {
+            match *self {}
+        }
+
+        pub fn take_untracked(&self) -> Option<Untracked> {
+            match *self {}
+        }
+
+        pub fn body_height(&self) -> Option<f32> {
+            match *self {}
+        }
+
+        pub fn stop(&self) {
+            match *self {}
+        }
+    }
+}

@@ -16,14 +16,17 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::shell::Cx;
 
-/// Why Live's own cannot be opened.
-pub(super) const LIVE_OFF: Option<&str> = None;
 /// The button that writes a file of them, and what it does.
 pub(super) const EXPORT: (&str, &str) = ("Export…", "Writes them to a file of their own");
 /// Where the game types come from.
 pub(super) const GAMES: &str = "A playlist plays the game types made from a script: the built-in ones, those saved in the game and those of a file.";
 /// What reads them again looks for.
 pub(super) const AGAIN: &str = "Looks for game types and Forge maps saved since";
+
+/// Why Live's own cannot be opened: the page is an admin's alone, so nothing.
+pub(super) fn live_off(_app: &App) -> Option<&'static str> {
+    None
+}
 
 /// Where a copy of the playlist file goes.
 pub(in crate::ui) fn save_dialog(dialogs: bool, app: &App) -> Option<PathBuf> {

@@ -26,6 +26,7 @@ use super::model::free;
 use super::parts::Held;
 use crate::app::App;
 use crate::app::film::Act;
+use crate::app::film::video::WHERE;
 use crate::app::shell::Page;
 use crate::app::shortcuts::Context;
 use crate::ui::interact;
@@ -532,8 +533,8 @@ impl Screen for ShortFilm {
                 Part::Video => {}
             }
             let (words, does) = match desk.part {
-                Part::Video => ("Nothing is sent", "The video is drawn and written on this Mac"),
-                _ => ("Everything stays on this Mac", "Nothing of a film is sent anywhere"),
+                Part::Video => ("Nothing is sent", WHERE.drawn),
+                _ => (WHERE.stays, "Nothing of a film is sent anywhere"),
             };
             cell("film-private", words.to_owned(), does, false);
         }

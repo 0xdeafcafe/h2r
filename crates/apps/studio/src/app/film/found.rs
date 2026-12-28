@@ -3,18 +3,23 @@
 //! level at a time (docs/apps/studio/short-film.md, "What it lists"). A
 //! thing that is in many levels is listed once, from the first that has it.
 //! Nothing read here is written anywhere: a film keeps names.
+//! A page has the files of one level, the open one, and lists that alone.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
+#[cfg(feature = "native")]
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use map::{FourCC, TagId};
 use short_film::Animation;
 
 use crate::app::App;
+#[cfg(not(feature = "native"))]
+use crate::app::art_reads::is_reading;
 use crate::app::edited_map::AnyMap;
 use crate::app::pose::characters_in;
+#[cfg(feature = "native")]
 use crate::app::tag_browse::Locator;
 
 /// The groups a prop is of.
@@ -24,6 +29,9 @@ const PROPS: [&str; 8] = ["scen", "bloc", "mach", "ctrl", "eqip", "weap", "vehi"
 const EYES: usize = 0x218;
 /// As high as the eyes of one that does not say.
 const USUAL_EYES: f64 = 0.6;
+
+/// Before the name of what is nowhere to be found.
+pub(super) const NOT_IN: &str = if cfg!(feature = "native") { "No level of this disc has" } else { "The open level does not have" };
 
 /// An animation of somebody.
 #[derive(Clone, Debug, PartialEq)]
@@ -127,6 +135,12 @@ struct Read {
     failed: Option<String>,
 }
 
+impl Read {
+    fn failed(map: String, why: String) -> Self {
+        Self { map, people: Vec::new(), props: Vec::new(), sounds: Vec::new(), failed: Some(why) }
+    }
+}
+
 #[derive(Default)]
 pub struct Found {
     source: Option<PathBuf>,
@@ -141,6 +155,7 @@ pub struct Found {
     pub reading: Option<String>,
     pub failed: Vec<String>,
     have: HashSet<String>,
+    #[cfg(feature = "native")]
     rx: Option<Receiver<Read>>,
 }
 
@@ -169,10 +184,9 @@ fn moves(map: &mut AnyMap, graph: TagId) -> Arc<[Move]> {
     read.animations.iter().filter_map(one).collect()
 }
 
-fn read_level(at: &Locator, name: &str, have: &mut HashSet<String>) -> Result<Read, String> {
-    let (mut map, _files) = at.open_map(name)?;
+fn read_level(map: &mut AnyMap, name: &str, have: &mut HashSet<String>) -> Result<Read, String> {
     let mut out = Read { map: name.to_owned(), people: Vec::new(), props: Vec::new(), sounds: Vec::new(), failed: None };
-    for row in characters_in(&mut map)? {
+    for row in characters_in(map)? {
         let model = named(&row.group, &row.name);
         if !matches!(row.group.as_str(), "bipd" | "crea") || !have.insert(model.clone()) {
             continue;
@@ -185,7 +199,7 @@ fn read_level(at: &Locator, name: &str, have: &mut HashSet<String>) -> Result<Re
         };
         let eyes = eyes.filter(|h| (0.05..10.0).contains(h)).map_or(USUAL_EYES, f64::from);
         let graph = map.tags().iter().find(|t| t.id == row.graph).and_then(|t| t.name.clone()).unwrap_or_default();
-        let moves = moves(&mut map, row.graph);
+        let moves = moves(map, row.graph);
         out.people.push(Body { name: nice(&row.name), model, map: name.to_owned(), object: row.object, eyes, graph, moves });
     }
     let groups = PROPS.map(|g| FourCC(g.as_bytes().try_into().expect("four letters")));
@@ -204,8 +218,14 @@ fn read_level(at: &Locator, name: &str, have: &mut HashSet<String>) -> Result<Re
 }
 
 impl Found {
+    #[cfg(feature = "native")]
     pub fn reading(&self) -> bool {
         self.rx.is_some()
+    }
+
+    #[cfg(not(feature = "native"))]
+    pub fn reading(&self) -> bool {
+        self.reading.is_some()
     }
 
     pub fn person(&self, model: &str) -> Option<&Body> {
@@ -226,44 +246,51 @@ impl Found {
         all.iter().filter(|b| words.iter().all(|w| b.name.to_lowercase().contains(w) || b.model.contains(w.as_str()))).collect()
     }
 
+    #[cfg(feature = "native")]
     fn take(&mut self) {
-        let Some(rx) = &self.rx else { return };
         let mut news = false;
-        loop {
+        while let Some(rx) = &self.rx {
             match rx.try_recv() {
                 Ok(read) => {
-                    self.read[0] += 1;
-                    self.reading = self.levels.get(self.read[0]).cloned();
-                    self.failed.extend(read.failed.map(|why| format!("{}: {why}", read.map)));
-                    for body in read.people {
-                        if self.have.insert(body.model.clone()) {
-                            self.people.push(body);
-                        }
-                    }
-                    self.props.extend(read.props);
-                    self.sounds.extend(read.sounds);
+                    self.put(read);
                     news = true;
                 }
                 Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    (self.rx, self.reading) = (None, None);
-                    break;
-                }
+                Err(TryRecvError::Disconnected) => (self.rx, self.reading) = (None, None),
             }
         }
         if news {
-            self.people.sort_by(|a, b| a.name.cmp(&b.name));
-            self.props.sort_by(|a, b| a.name.cmp(&b.name));
-            self.sounds.sort_by(|a, b| a.name.cmp(&b.name));
+            self.sort();
         }
+    }
+
+    /// What the next level has goes in the lists.
+    fn put(&mut self, read: Read) {
+        self.read[0] += 1;
+        self.reading = self.levels.get(self.read[0]).cloned();
+        self.failed.extend(read.failed.map(|why| format!("{}: {why}", read.map)));
+        for body in read.people {
+            if self.have.insert(body.model.clone()) {
+                self.people.push(body);
+            }
+        }
+        self.props.extend(read.props);
+        self.sounds.extend(read.sounds);
+    }
+
+    fn sort(&mut self) {
+        self.people.sort_by(|a, b| a.name.cmp(&b.name));
+        self.props.sort_by(|a, b| a.name.cmp(&b.name));
+        self.sounds.sort_by(|a, b| a.name.cmp(&b.name));
     }
 }
 
 impl App {
     /// The lists for the disc that is open: started the first time they are
     /// asked for, and longer as each level is read.
+    #[cfg(feature = "native")]
     pub(crate) fn film_found(&mut self) -> &Found {
-        let source = self.source().map(|s| s.path().to_path_buf());
+        let source = self.film_source();
         if self.film.found.source != source {
             let mut found = Found { source: source.clone(), ..Found::default() };
             if let Some(from) = self.source() {
@@ -274,8 +301,8 @@ impl App {
                 let spawned = std::thread::Builder::new().name("studio-film-lists".into()).spawn(move || {
                     let mut have = HashSet::new();
                     for name in read {
-                        let level = read_level(&at, &name, &mut have)
-                            .unwrap_or_else(|why| Read { map: name, people: Vec::new(), props: Vec::new(), sounds: Vec::new(), failed: Some(why) });
+                        let level = at.open_map(&name).and_then(|(mut map, _files)| read_level(&mut map, &name, &mut have));
+                        let level = level.unwrap_or_else(|why| Read::failed(name, why));
                         if tx.send(level).is_err() {
                             return;
                         }
@@ -291,6 +318,30 @@ impl App {
             self.film.found = found;
         }
         self.film.found.take();
+        &self.film.found
+    }
+
+    /// The lists of the open level, as soon as its bytes are here.
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn film_found(&mut self) -> &Found {
+        let source = self.film_source();
+        if self.film.found.source != source {
+            let levels: Vec<String> = source.iter().filter_map(|_| self.loaded_map().map(str::to_owned)).collect();
+            self.film.found = Found { source, read: [0, levels.len()], reading: levels.first().cloned(), levels, ..Found::default() };
+        }
+        if let Some(level) = self.film.found.reading.clone() {
+            let read = self.disc().read(("film lists", self.level), || {
+                let (mut map, _files) = self.shown_map()?.open()?;
+                read_level(&mut map, &level, &mut HashSet::new())
+            });
+            match read {
+                Err(why) if is_reading(&why) => {}
+                read => {
+                    self.film.found.put(read.unwrap_or_else(|why| Read::failed(level, why)));
+                    self.film.found.sort();
+                }
+            }
+        }
         &self.film.found
     }
 }

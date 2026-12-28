@@ -219,7 +219,7 @@ jobs:
       # The step may fail without holding the deploy, but not silently: a
       # failure writes an error annotation on the run (the next step), and
       # the deploy job warns when the module is missing from what it ships.
-      - name: Build Studio for the browser (/couch/halo2/edit/)
+      - name: Build Studio for the browser (/ick)
         id: studio
         if: matrix.module == 'studio'
         continue-on-error: true
@@ -233,7 +233,7 @@ jobs:
       - name: Studio's web build failed
         if: ${{ always() && matrix.module == 'studio' && steps.studio.outcome == 'failure' }}
         run: |
-          echo "::error title=Studio for the browser did not build::scripts/studio-web.sh failed, so live.forbes.red ships no Studio module and /couch/halo2/edit/ says it is not built. See this job's 'Build Studio' step."
+          echo "::error title=Studio for the browser did not build::scripts/studio-web.sh failed, so live.forbes.red ships no Studio module and /ick says it is not built. See this job's 'Build Studio' step."
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() }}
         with:
@@ -318,7 +318,7 @@ jobs:
       - name: Check Studio's module is in this deploy
         run: |
           if [ ! -s web/public/halo2/studio/studio-web_bg.wasm ]; then
-            echo "::warning title=No Studio module in this deploy::web/public/halo2/studio/studio-web_bg.wasm is missing; /couch/halo2/edit/ will say Studio is not built."
+            echo "::warning title=No Studio module in this deploy::web/public/halo2/studio/studio-web_bg.wasm is missing; /ick will say Studio is not built."
           fi
       - name: Deploy production
         run: crates/live/live-worker/deploy.sh production --yes-production --no-prune

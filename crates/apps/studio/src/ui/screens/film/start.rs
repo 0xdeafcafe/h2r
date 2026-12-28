@@ -9,6 +9,7 @@ use super::picture::{self, Pictures, thumb};
 use super::{PLAIN, Shared, act, backdrop_words};
 use crate::app::film::{Act, Draft, LENGTHS};
 use crate::app::film::found::Found;
+use crate::app::film::video::WHERE;
 use crate::app::shell::LinkPage;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::card::Shown;
@@ -320,7 +321,7 @@ impl Start {
                 let (a, _) = cells[first].corners();
                 let (_, b) = cells[3].corners();
                 let under = if count == 0 && reading { "Reading who is on the disc".to_owned() } else { format!("{count} people and creatures") };
-                let off = (count == 0 && !reading).then_some("Open a Halo 2 disc under Games");
+                let off = (count == 0 && !reading).then_some(WHERE.empty);
                 let line = Line { id: "film-add-someone", icon: Some(Icon::Add), name: "Add someone", under: &under, does: "Everybody the disc has, to search", key: Bound::None, selected: false, off };
                 more = Area::new(a, [b[0] - a[0], b[1] - a[1]]).draw(ui, |a| line.show_high(ui, a.width(), a.height()).clicked) == Some(true);
             }

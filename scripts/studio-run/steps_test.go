@@ -1,0 +1,145 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func file(t *testing.T, text string) (*File, []error) {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "07-home.steps")
+	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return parseFile(p)
+}
+
+func TestAFileIsReadLineByLine(t *testing.T) {
+	f, bad := file(t, `area Home and first run
+c doc.open {"map":"coagulation"}
+feature 4 Open a level # from Home
+also 5 6
+needs 2,3
+limit 90
+c doc.list          
+set NAME [0].name # keep it
+want [0].name == coagulation
+pic open like home-built
+see "the level", whole
+c doc.close {"doc":"map"}
+left "a person at the window"
+`)
+	if len(bad) > 0 {
+		t.Fatal(bad)
+	}
+	if len(f.Setup) != 1 || len(f.Features) != 1 {
+		t.Fatalf("setup %d, features %d", len(f.Setup), len(f.Features))
+	}
+	ft := f.Features[0]
+	if ft.Num != 4 || len(ft.Also) != 2 || len(ft.Needs) != 2 || len(ft.Steps) != 3 {
+		t.Fatalf("%+v", ft)
+	}
+	if ft.Steps[0].Limit != 90*time.Second || ft.Steps[1].Limit != usualLimit {
+		t.Fatal("a limit is for the next step alone")
+	}
+	a := ft.Steps[0].After
+	if len(a) != 4 || a[0].Path != "[0].name" || a[1].Value != "coagulation" || a[2].Value != "home-built" {
+		t.Fatalf("%+v", a)
+	}
+}
+
+func TestFaultsNameTheirLine(t *testing.T) {
+	_, bad := file(t, "area A\nfeature 1 x\nfly away\nc nodots\nwant .a =~ 3\n")
+	if len(bad) != 3 || !strings.Contains(bad[0].Error(), "steps:3") {
+		t.Fatal(bad)
+	}
+}
+
+func TestNamesGiveTheirValues(t *testing.T) {
+	vars := map[string]any{"N": 4.0, "P": `objects\hog`, "L": []any{1.0, 2.0}}
+	get := func(n string) (any, bool) { v, ok := vars[n]; return v, ok }
+	for in, want := range map[string]string{
+		`{"i":"$N"}`:             `{"i":4}`,
+		`{"i":$N}`:               `{"i":4}`,
+		`{"p":"$P"}`:             `{"p":"objects\\hog"}`,
+		`{"p":"bitm:$P","l":$L}`: `{"p":"bitm:objects\\hog","l":[1,2]}`,
+		`{"s":"a \"$N\" b"}`:     `{"s":"a \"4\" b"}`,
+	} {
+		var lack []string
+		got := fill(in, get, &lack)
+		if got != want || len(lack) > 0 || !json.Valid([]byte(got)) {
+			t.Errorf("%s gave %s, wanted %s (%v)", in, got, want, lack)
+		}
+	}
+	var lack []string
+	if fill(`{"p":"$GONE"}`, get, &lack); len(lack) != 1 {
+		t.Error("a name without a value is said")
+	}
+}
+
+func TestWants(t *testing.T) {
+	var answer any
+	json.Unmarshal([]byte(`{"rows":[{"name":"Hog","at":[1,2.0004]},{"name":"Ghost","n":3}],"open":true,"words":"Saved to Mine","none":[]}`), &answer)
+	for line, holds := range map[string]bool{
+		`.rows.# == 2`:             true,
+		`.rows[name=Ghost].n >= 3`: true,
+		`.rows[name~gho].n < 3`:    false,
+		`.rows[-1].name != Hog`:    true,
+		`.rows[0].at ~ [1,2]`:      true,
+		`.rows has Hog`:            true,
+		`.rows hasnt Hog`:          false,
+		`.words has "to mine"`:     true,
+		`.open`:                    true,
+		`.none`:                    false,
+		`.gone == 1`:               false,
+	} {
+		l, err := parseLine("want", line)
+		if err != nil {
+			t.Fatal(line, err)
+		}
+		if why := judge(l, answer, l.Value); (why == "") != holds {
+			t.Errorf("%s: %q", line, why)
+		}
+	}
+}
+
+func TestTheSourceIsRead(t *testing.T) {
+	has, err := ickMethods("../..")
+	if err != nil {
+		t.Skip(err)
+	}
+	if m := has["doc.open"]; len(has) < 1000 || !strings.Contains(m.Params, "map?") {
+		t.Fatalf("%d methods, doc.open %q", len(has), m.Params)
+	}
+	if bad := checkKeys(has["doc.close"], map[string]any{"doc": "map", "dscard": true}); len(bad) != 1 {
+		t.Fatal(bad)
+	}
+}
+
+func TestGamesAndAccountsAreHeldBack(t *testing.T) {
+	ask := &Step{Kind: "c", Method: "assistant.send"}
+	play := &Step{Kind: "c", Method: "playtest.run"}
+	o := &Options{}
+	if o.held(ask) == "" || o.held(play) == "" || o.held(&Step{Kind: "c", Method: "doc.open"}) != "" {
+		t.Fatal("a plain run starts no game and asks nobody")
+	}
+	o = &Options{ickGame: true, outside: true}
+	if o.held(ask) != "" || o.held(play) != "" {
+		t.Fatal("asked for by name, they are made")
+	}
+}
+
+func TestASharedNameIsReadFromTheProtocol(t *testing.T) {
+	// activity.rs has a PACKAGE_BUILD of its own, which is no method.
+	has, err := ickMethods("../..")
+	if err != nil {
+		t.Skip(err)
+	}
+	if _, there := has["package.build"]; !there {
+		t.Fatal("package.build is not found")
+	}
+}

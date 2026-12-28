@@ -103,7 +103,7 @@ impl TagSource for Layer<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::{Kind, course, range};
+    use super::super::{Kind, range};
     use content_kit::stage::{fixture, kit};
     use content_kit::stage::map::child;
     use scenario_edit::{BlockKind, scenario::{Scenario, Value}};
@@ -144,7 +144,7 @@ mod tests {
             let starts = BlockKind::StartingLocations;
             assert_eq!(scenario.block(starts).len(), 1);
             match scenario.get(starts, 0, "position").unwrap() {
-                Value::Vec3(p) => assert_eq!(p, course::SPOT.stand(Kind::Fire)),
+                Value::Vec3(p) => assert_eq!(p, ::try_range::SPOT.stand(Kind::Fire)),
                 other => panic!("{other:?}"),
             }
             assert_eq!(src.tags, original);

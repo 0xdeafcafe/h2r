@@ -138,6 +138,7 @@ impl App {
 }
 
 #[cfg(feature = "native")]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn level_tab_key(&self) -> Option<String> {
         if let Some(map) = self.loaded_halo1() {

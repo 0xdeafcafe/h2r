@@ -480,6 +480,7 @@ fn child(ui: &Ui, id: &str, size: [f32; 2], flags: WindowFlags, body: impl FnOnc
             crate::ui::restart_scroll::scroll(ui);
         }
         body();
+        settle_cursor(ui);
     });
 }
 
@@ -528,7 +529,8 @@ pub(crate) fn cut_to(words: &str, shown: &str) {
 /// a zero-size dummy there, as Dear ImGui asks ("Please submit an item
 /// e.g. Dummy() afterwards"), else its window end asserts. Nothing
 /// otherwise, so a window whose last call drew an item keeps its content
-/// size.
+/// size. Every region of the kit and every part of the frame ends with
+/// this, so a page can finish on a cursor move.
 pub(crate) fn settle_cursor(ui: &Ui) {
     if cursor_set_last(ui) {
         ui.dummy([0.0, 0.0]);

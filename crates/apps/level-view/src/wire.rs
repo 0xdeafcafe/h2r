@@ -9,6 +9,7 @@ pub use level_picture::LevelLook;
 pub use level_picture::dress::Pool;
 use serde::{Deserialize, Serialize};
 pub use level_mist::Shown;
+pub use level_packs::water_authored::Shore;
 pub use sky_edit::Veils;
 
 pub mod method {
@@ -39,7 +40,7 @@ pub mod method {
     /// The air and the mist over the picture, all of it each call
     /// ([`level_picture::air`]).
     pub const AIR: &str = "level.air";
-    /// The styles of the level's own water, all of them each call.
+    /// The styles and the shores of the level's own water, all of them each call.
     pub const WATER: &str = "level.water";
     /// Blocks of the height sheet under the level, and which it has.
     pub const GROUND: &str = "level.ground";
@@ -411,7 +412,7 @@ pub struct AirParams {
 }
 
 /// `level.water`'s params.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WaterParams {
     /// The open they are of; refused for another.
@@ -421,6 +422,10 @@ pub struct WaterParams {
     /// `level_packs::water_authored::Doc::styles`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub styles: BTreeMap<String, String>,
+    /// How each water somebody chose a shore for meets its bank, by the same
+    /// IDs. The rest are measured from the ground.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shores: BTreeMap<String, Shore>,
 }
 
 /// The bytes of one plant in a [`PlantSet`]'s file: nine little-endian

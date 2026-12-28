@@ -2,7 +2,7 @@
 //! names (`app/pending_edits.rs`): the open map's level and its tags, each
 //! script of the level with text it does not have, its cinematics, its
 //! Firefight and Siege setups, our menus' screens, the skull set and the
-//! campaign that are open, the open font, string drafts, and each material, game
+//! campaign that are open, the open font and short film, string drafts, and each material, game
 //! type script, sound and picture of the visitor's own. Nothing waits on
 //! these here: a map with edits is asked about as another opens
 //! (`web::shell`), and a document as its tab closes.
@@ -44,6 +44,8 @@ pub enum PendingEdit {
     MapMode(MapMode),
     /// The font that is open.
     Font,
+    /// The short film that is open.
+    Film,
     /// The cursor and button sets in the working package.
     Controls,
     /// Localised text typed on the Strings page.
@@ -64,6 +66,7 @@ impl PendingEdit {
             Self::MapMode(_) => "Saves it, as a variant of the map, into the package saves go to",
             Self::Strings => "Saves them into the packages they were typed for",
             Self::Font => "Gives you its file",
+            Self::Film => "Keeps it in this browser",
             Self::Controls => "Saves the sets into their package",
             Self::Doc(Doc::Map) => "Saves it into the package saves go to",
             Self::Doc(Doc::SourceAsset(_)) => "Saves it into its package",
@@ -79,7 +82,7 @@ impl PendingEdit {
             Self::Scripts | Self::Shots => "Save it on its own page".to_owned(),
             Self::Font => "A file you download".to_owned(),
             Self::Strings | Self::Controls | Self::Doc(Doc::SourceAsset(_)) => "Save to its package".to_owned(),
-            Self::Doc(Doc::Ui) => "This browser".to_owned(),
+            Self::Film | Self::Doc(Doc::Ui) => "This browser".to_owned(),
             Self::Tags | Self::Cinematics | Self::MapMode(_) | Self::Doc(Doc::Map | Doc::Rules | Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::Forge) => {
                 format!("Save to {}", app.working_summary().name)
             }
@@ -125,9 +128,10 @@ impl App {
         let own = self.tabs().iter().map(|t| t.doc).filter(|&d| matches!(d, Doc::Material(_) | Doc::Rules | Doc::Ui | Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::Forge | Doc::Sound(_) | Doc::SourceAsset(_)));
         let docs = map.into_iter().chain(own.filter(|&d| self.doc_dirty(d))).map(PendingEdit::Doc);
         let font = self.font_edit.open.as_ref().is_some_and(|f| f.unsaved()).then_some(PendingEdit::Font);
+        let film = self.film.unsaved().then_some(PendingEdit::Film);
         let controls = self.controls.dirty().then_some(PendingEdit::Controls);
         let strings = (!self.string_drafts.is_empty()).then_some(PendingEdit::Strings);
-        tags.into_iter().chain(strings).chain(scripts).chain(films).chain(shots).chain(modes).chain(font).chain(controls).chain(docs).collect()
+        tags.into_iter().chain(strings).chain(scripts).chain(films).chain(shots).chain(modes).chain(font).chain(film).chain(controls).chain(docs).collect()
     }
 
     /// Each with its name.
@@ -158,6 +162,7 @@ impl App {
             PendingEdit::MapMode(mode) => format!("{}, set up for {}", map(), mode.label()),
             PendingEdit::Strings => super::frame::plural(self.string_drafts.len(), "string draft", "string drafts"),
             PendingEdit::Font => self.font_draft().unwrap_or_default(),
+            PendingEdit::Film => self.film.title(),
             PendingEdit::Controls => "Cursors and buttons".into(),
             PendingEdit::Doc(Doc::Skulls) => format!("{}, a skull set", self.game_setup.skulls.set.name),
             PendingEdit::Doc(Doc::Campaigns) => format!("{}, a campaign", self.game_setup.campaign.info.name),
@@ -196,6 +201,12 @@ impl App {
                     continue;
                 }
                 PendingEdit::Controls => Action::SaveControls,
+                PendingEdit::Film => {
+                    if let Err(why) = self.film_act(&super::film::Act::Save {}) {
+                        left.push((edit, why));
+                    }
+                    continue;
+                }
                 PendingEdit::Font => {
                     if let Err(why) = self.save_font_draft() {
                         left.push((edit, why));
@@ -267,6 +278,7 @@ impl App {
                 self.open_tool_page(LinkPage::Strings);
             }
             PendingEdit::Font => self.open_tool_page(LinkPage::Fonts),
+            PendingEdit::Film => self.open_tool_page(LinkPage::ShortFilm),
             PendingEdit::Controls => self.open_tool_page(LinkPage::Controls),
             PendingEdit::MapMode(mode) => self.dispatch(Action::GameSetup(SetupAction::OpenMode(mode))),
             PendingEdit::Doc(doc) => self.open_doc(doc),

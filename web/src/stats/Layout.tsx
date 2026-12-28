@@ -130,7 +130,7 @@ export function Strip(props: { kind: "home" | "players"; children?: JSX.Element 
   return (
     <div class={`s-strip s-strip--${props.kind}`} classList={{ "s-strip--shot": !!shot() }}>
       <div class="s-strip-art" aria-hidden="true" style={shot() ? { "background-image": `url("${shot()!.url}")` } : undefined} />
-      <div class="s-strip-mark" aria-hidden="true"><Wordmark height={props.kind === "home" ? 34 : 24} /><small>{{ home: "stats", players: "players" }[props.kind]}</small></div>
+      <div class="s-strip-mark" aria-hidden="true"><small>{{ home: "stats", players: "players" }[props.kind]}</small></div>
       {props.children}
     </div>
   );

@@ -1,0 +1,110 @@
+# One long run of ick and the game
+
+Status: Built. The game side (`g` lines) has not been run yet.
+Code: `scripts/studio-run/main.go` (`main`). Tests: `scripts/studio-run/steps_test.go`.
+Switch: none.
+
+`scripts/studio-run` starts one isolated ick and at most one game, does every
+step of a folder of steps files over one kept connection each, and leaves one
+page that shows what held. Nobody waits on a step. The person's own ick and
+data folder are never touched: the runner makes its own folder and stops only
+the processes it started.
+
+```sh
+go -C scripts/studio-run run . --studio H2STUDIO --disc ISO --steps DIR --out DIR \
+  --book ROWS.jsonl --design DRAWINGS [--game H2 --image IMAGE]
+go -C scripts/studio-run run . --dry --steps DIR    # check the files, start nothing
+```
+
+## How it works
+
+```mermaid
+flowchart TD
+  F[steps files, by name] --> P[parse and check]
+  P --> I[start ick with a new data folder]
+  I --> S[next step]
+  S -->|c| C[call ick]
+  S -->|g| G[start the game once, call it]
+  C --> W[set, want, pic, see]
+  G --> W
+  W -->|held| S
+  W -->|a want failed, refused, too slow| R[write it down, reset, next feature]
+  W -->|the program ended| A[write the log's end, start it again, next feature]
+  R --> S
+  A --> S
+  W --> J[result.jsonl, result.html]
+```
+
+| Part | File | What it does |
+|---|---|---|
+| Steps | `steps.go`, `want.go` | reads the files, finds values in answers, judges a `want` |
+| Connection | `conn.go` | one socket, JSON-RPC lines, a limit for each call |
+| Programs | `program.go` | starts and stops ick and the game, each in a process group of its own |
+| Run | `run.go` | the order, resets, what a feature needs, crashes, pictures |
+| Page | `page.go`, `page.html`, `pictures.go` | totals, failures first, each picture beside its drawing, marks |
+| Check | `catalogue.go`, `book.go` | the methods and params read from the source, the features from the book |
+
+A call refused because a level is still being read is asked again inside its own
+limit. After a level is opened one small frame is drawn, since the level comes
+to the front with it. A picture waits up to 6 seconds until ick says all of it
+is drawn. What was not ready, and what ick itself finds cut off or overlapping,
+stands under the picture.
+
+## The steps file
+
+One thing a line, `#` starts a remark. Files run in the order of their names.
+
+| Line | Meaning |
+|---|---|
+| `area NAME` | the book's area, once at the top |
+| `feature N WORDS` | what the next steps prove |
+| `also N M` | the same steps prove these too |
+| `needs N` | stands on feature N: not run if that failed, its calls done again after a reset |
+| `optional` | the feature runs only with `--all` |
+| `c METHOD PARAMS`, `g METHOD PARAMS` | a call to ick, to the game |
+| `limit SECONDS` | for the next call (15 without it) |
+| `set NAME PATH`, `set NAME = VALUE` | keep a value, used as `$NAME` |
+| `want PATH OP VALUE` | `==` `!=` `>=` `<=` `>` `<` `~` (near) `has` `hasnt`; the path alone means there and not empty |
+| `want refused WORDS` | the call must be refused, in these words |
+| `want file PATH`, `want nofile PATH` | a file is there and not empty, or is not there |
+| `pic NAME like DRAWING` | a picture, and the drawing it goes beside |
+| `see WORDS` | what a person looks for in it, never a pass by itself |
+| `left "WHY"` | a step no program can do |
+| `reset`, `reset all` | nothing open and nothing unsaved; `all` turns the packages of earlier areas off |
+| `restart` | stop the program and start it with the same data |
+
+Paths are `.a.b`, `[0]`, `[-1]`, `[key=value]`, `[key~words]`, `.#` (how many)
+and `.` (the whole answer). `$O`, `$DATA`, `$DISC`, `$H2_DISC`, `$AREA` and
+`$GAME` (the game's socket) are always there. The lines before the first
+`feature` are done again after every reset.
+
+## Interfaces
+
+| Flag | Meaning |
+|---|---|
+| `--only AREA,...`, `--from N` | some files; the results of the others in `--out` are kept |
+| `--all` | the optional features too |
+| `--go-on` | no reset and no skipping after a failure, for writing steps |
+| `--answers` | every whole answer to `answers.jsonl` |
+| `--data DIR`, `--tags DIR` | a data folder to use, a tags tree to copy into it |
+| `--game-args WORDS` | more words for `h2 serve` |
+| `--repo DIR` | the source `--dry` reads the methods from |
+| `--ick-game`, `--outside` | allow the calls held back below |
+
+`--out` holds `result.jsonl` (a line a step, as it goes), `result.html` (written
+every minute and at the end), `pics/`, `drawings/` and `ick.log`. Marks made on
+the page stay in the browser and save as a file.
+
+## Rules and limits
+
+- ick and the game share the one data folder, so the game sees the packages.
+- Calls that start a game from ick are held back without `--ick-game`. Calls
+  that reach an account, a model, a share or a device are held back without
+  `--outside` (`guard.go`).
+- After 25 crashes the run stops.
+- A method the running ick lacks is "not run", never a failure.
+- `TMPDIR` has to be short enough for a socket path of 100 letters.
+
+## Not verified
+
+- `g` lines, `$GAME` and the shared folder against a real game.

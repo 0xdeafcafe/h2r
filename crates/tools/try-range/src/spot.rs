@@ -1,7 +1,7 @@
-//! The stage a tag is tried on (docs/apps/studio/design/tags.md, "Trying it
-//! in the game"): a floor with a ramp, a slope and a drop, made of live
-//! instances (`world.instance.set`) in clear air over the open level, and
-//! taken away after. Nothing of the level is moved for it.
+//! The stage a tag is tried on: a floor with a ramp, a slope and a drop. In the
+//! room it is part of the map ([`crate::room`]). Over an open level it is made
+//! of live instances (`world.instance.set`) in clear air, and taken away
+//! after. Nothing of the level is moved for it.
 //!
 //! ```text
 //!  y                 +-----+          a ramp at 30 degrees, open at its end
@@ -12,11 +12,32 @@
 //!              +---------+-------+
 //! ```
 
-use scenario_edit::geometry::{Ray, Vec3};
+use scenario_core::geometry::{Ray, Vec3};
 use serde_json::{Value, json};
 
-use super::{Kind, Part};
-use crate::play::LIFT;
+use crate::{Kind, LIFT};
+
+/// A part of the stage a vehicle is put at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Start,
+    Ramp,
+    Slope,
+    Drop,
+}
+
+impl Part {
+    pub const ALL: [Self; 4] = [Self::Start, Self::Ramp, Self::Slope, Self::Drop];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Ramp => "ramp",
+            Self::Slope => "slope",
+            Self::Drop => "drop",
+        }
+    }
+}
 
 /// The floor, in the stage's own space: from its low corner to its high one.
 const FLOOR: [[f32; 2]; 2] = [[-12.0, -14.0], [44.0, 14.0]];
@@ -52,6 +73,19 @@ pub struct Pose {
     pub pos: Vec3,
     pub forward: Vec3,
     pub up: Vec3,
+}
+
+impl Pose {
+    /// Level, facing `yaw` degrees from +x.
+    pub fn upright(pos: Vec3, yaw: f32) -> Self {
+        let (s, c) = yaw.to_radians().sin_cos();
+        Self { pos, forward: [c, s, 0.0], up: [0.0, 0.0, 1.0] }
+    }
+
+    /// The way it faces, in degrees from +x.
+    pub fn yaw(&self) -> f32 {
+        self.forward[1].atan2(self.forward[0]).to_degrees()
+    }
 }
 
 /// Where the stage is, or the piece of ground that stands in for it.
@@ -102,6 +136,12 @@ impl Spot {
             Kind::Drive | Kind::Fire => [-6.0, 0.0, LIFT],
             Kind::Damage => [-1.0, 0.0, LIFT],
         })
+    }
+
+    /// How the thing tried stands as it is made: a vehicle down the stage, and
+    /// what is shot at side on.
+    pub fn made(&self, kind: Kind) -> Pose {
+        Pose::upright(self.start(kind), self.yaw() + if kind == Kind::Damage { 90.0 } else { 0.0 })
     }
 
     /// How a vehicle is put at `part`, or `None` where the level's own

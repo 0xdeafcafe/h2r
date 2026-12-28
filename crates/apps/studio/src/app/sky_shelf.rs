@@ -165,7 +165,7 @@ impl App {
     pub fn sky_places(&self) -> Vec<Place> {
         let own = light_sets::map_of(self);
         let is_own = |m: &str| own.as_deref().is_some_and(|own| own.eq_ignore_ascii_case(m));
-        let mut places = self.disc_places();
+        let mut places = self.sky_levels();
         // Shared and the menu have no level under a sky of its own.
         places.retain(|p| MapGroup::classify(&p.map, p.group) != MapGroup::SharedAndMenu);
         places.sort_by_key(|p| !is_own(&p.map));
@@ -178,7 +178,7 @@ impl App {
     }
 
     #[cfg(feature = "native")]
-    fn disc_places(&self) -> Vec<Place> {
+    fn sky_levels(&self) -> Vec<Place> {
         let entries = self.halo2_map_entries();
         let of = |e: &super::map_cards::MapEntry<'_>| Place {
             map: e.stem.to_owned(),
@@ -192,7 +192,7 @@ impl App {
     /// The page reads no level cards: a level is called by its name on the
     /// disc, and has no picture.
     #[cfg(not(feature = "native"))]
-    fn disc_places(&self) -> Vec<Place> {
+    fn sky_levels(&self) -> Vec<Place> {
         let maps = self.start.disc.iter().flat_map(|disc| &disc.maps);
         let of = |m: &crate::web::shell::DiscMap| {
             let file = m.file();

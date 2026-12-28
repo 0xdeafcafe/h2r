@@ -1,0 +1,17 @@
+[package]
+name = "water-shore"
+description = "The shore of a body of water, measured from the ground under it: how deep it is, where its foam lies and where it fades to clear, as the one picture Halo 3's water shader reads"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["engine/native-render/water.md"]
+status = "in progress"
+
+[dependencies]
+serde.workspace = true
+
+[lints]
+workspace = true

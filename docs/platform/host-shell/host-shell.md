@@ -65,6 +65,14 @@ keeps a secret by hand.
 | An answer, an error, a job's line | the line that writes it, with `fixed()` or a word alone |
 | A name written into a package ("This Mac" made a voice line) | kept as it is in the file, and said where it is shown |
 
+## Kept apart (`lib.rs`)
+
+`keep_apart()` leaves the rest of the machine alone for the life of the process:
+no file or link is opened, nothing is shown in the file manager or as a notice,
+and the vault and the clipboard's picture are neither read nor written. `can()`
+answers as before, so a control is on where it would be. It is for a test that
+presses every control ([ui-hits.md](../../apps/studio/ui-hits.md)).
+
 ## The machine (`machine.rs`)
 
 `Machine` is plain values, read on the calling thread once a second at most,

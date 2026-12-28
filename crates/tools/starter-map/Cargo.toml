@@ -58,6 +58,12 @@ tag-defs-data.workspace = true
 # The flood over a structure's portals, and the leaf a point is in.
 h1-convert = { path = "../../games/h1-convert" }
 collision-build = { path = "../collision-build" }
+# The water poured on one.
+water-edit = { path = "../water-edit" }
+# What the simulation reads of a written level, and an edited shape of it.
+sim-collision = { path = "../../engine/sim-collision" }
+geometry-edit = { path = "../geometry-edit" }
+mesh-edit = { path = "../mesh-edit" }
 # An invented structure of the pack.
 building-kit = { path = "../building-kit" }
 # The disc test reads the ISO's maps and writes a package to a temporary

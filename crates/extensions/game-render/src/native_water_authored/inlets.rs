@@ -269,7 +269,7 @@ impl Inlets {
         let start = pack.looks.len();
         let installed = slopes.is_some();
         let (done, _, extra) = surfaces::apply_with(
-            pack, &doc, &crate::native_water_h2::plain_look, surfaces::Unchosen::AsMade,
+            pack, &doc, &crate::native_water_h2::plain_look, surfaces::Unchosen::AsMade, None,
             |style, first| (style == "halo2").then(|| super::styles::halo2(first, slopes.take())),
         );
         for why in done.skipped {

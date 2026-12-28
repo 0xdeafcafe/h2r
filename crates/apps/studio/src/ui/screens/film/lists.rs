@@ -11,6 +11,7 @@ use super::{Goes, Shared, act, edit, secs};
 use crate::app::App;
 use crate::app::film::Act;
 use crate::app::film::found::{Body, Kind};
+use crate::app::film::video::WHERE;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::choice::{Card, cards};
@@ -159,7 +160,7 @@ impl Lists {
         let mut pressed = None;
         scroll(ui, &format!("##{of}"), room, || {
             if rows.is_empty() {
-                let why = if reading { "The levels of the disc are being read" } else if self.find[n].trim().is_empty() { "Open a Halo 2 disc under Games" } else { "None has these words in its name" };
+                let why = if reading { "The levels of the disc are being read" } else if self.find[n].trim().is_empty() { WHERE.empty } else { "None has these words in its name" };
                 feedback::empty(ui, &format!("{of}-none"), Icon::Search, empty, why, None, room);
                 return;
             }
@@ -252,7 +253,7 @@ impl Lists {
         scroll(ui, "##film-sounds", room, || {
             let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0, 0.0]));
             if found.sounds.is_empty() {
-                let why = if found.reading() { "The levels of the disc are being read" } else { "Open a Halo 2 disc under Games" };
+                let why = if found.reading() { "The levels of the disc are being read" } else { WHERE.empty };
                 feedback::empty(ui, "film-no-sounds", Icon::Sound, "No sounds yet", why, None, room);
                 return;
             }

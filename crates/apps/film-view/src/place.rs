@@ -7,32 +7,57 @@ use film_stage::math::{Frame, Vec3};
 use film_stage::{Solid, View, What};
 use level_frame::SharedScene;
 use level_picture::{Level, LevelLook, LevelPicture};
-use level_view::read::{self, Facts, Kept, Step, Steps};
-use level_view::scene::{Lit, Part};
+#[cfg(feature = "levels")]
+use level_view::read::{self, Kept, Step, Steps};
+use level_view::scene::Lit;
+#[cfg(feature = "levels")]
+use level_view::scene::Part;
+#[cfg(feature = "levels")]
 use level_view::state::Shared;
+#[cfg(feature = "levels")]
 use level_view::wire::OpenParams;
 use native_render::HostedFrame;
+#[cfg(feature = "levels")]
 use scenario_edit::collision_view::LevelCollision;
 use scenario_edit::geometry::Camera;
+#[cfg(feature = "levels")]
+use scenario_edit::geometry::Marker;
 use scenario_edit::render::{SharedWorlds, lock};
 
 pub struct Place {
     pub map: String,
+    #[cfg(feature = "levels")]
     steps: Option<Steps>,
+    #[cfg(feature = "levels")]
     _shared: Arc<Shared>,
+    /// More of it is on its way.
+    #[cfg(not(feature = "levels"))]
+    reading: bool,
     picture: LevelPicture,
-    facts: Option<Arc<Facts>>,
+    /// The placements that stand in it until they are put there.
+    #[cfg(feature = "levels")]
+    markers: Option<Arc<Vec<Marker>>>,
+    view_fog: frame_scene::ViewFog,
+    sun: Option<Vec3>,
+    #[cfg(not(feature = "levels"))]
+    faces: Option<Arc<[[Vec3; 3]]>>,
+    #[cfg(feature = "levels")]
     collision: Option<Arc<LevelCollision>>,
     /// The world, and whether it is the game's own and not a sketch of it.
     worlds: Option<(SharedWorlds, bool)>,
     lit: Option<Arc<Mutex<Lit>>>,
     sky: Option<Arc<Mutex<level_view::scene::Sky>>>,
     decals: Option<SharedScene>,
+    #[cfg(feature = "levels")]
     plants: Option<Arc<Mutex<level_view::plants::Plants>>>,
+    #[cfg(not(feature = "levels"))]
+    plants: Option<SharedScene>,
+    #[cfg(feature = "levels")]
     water: Option<Arc<Mutex<level_view::water::Water>>>,
     fog: Option<SharedScene>,
     /// The view the level opens on.
     opening: Option<Camera>,
+    #[cfg(feature = "levels")]
     placed: bool,
     failed: Option<String>,
     gaps: Vec<String>,
@@ -40,6 +65,7 @@ pub struct Place {
 }
 
 impl Place {
+    #[cfg(feature = "levels")]
     pub fn open(ctx: &gfx::GfxContext, open: OpenParams) -> Result<Self, String> {
         let shared = Arc::new(Shared::default());
         let map = open.name.clone();
@@ -50,7 +76,9 @@ impl Place {
             steps: Some(steps),
             _shared: shared,
             picture: LevelPicture::default(),
-            facts: None,
+            markers: None,
+            view_fog: frame_scene::ViewFog::NONE,
+            sun: None,
             collision: None,
             worlds: None,
             lit: None,
@@ -67,11 +95,56 @@ impl Place {
         })
     }
 
+    #[cfg(feature = "levels")]
     fn part<T>(&mut self, what: &str, part: Part<T>) -> Option<Arc<Mutex<T>>> {
         part.map_err(|why| self.gaps.push(format!("{}: its {what}: {why}", self.map))).ok()
     }
 
+    /// What the page has of the level `map`.
+    #[cfg(not(feature = "levels"))]
+    pub fn given(map: &str, given: Result<crate::page::Behind, String>) -> Self {
+        let (b, failed) = match given {
+            Ok(b) => (b, None),
+            Err(why) => (crate::page::Behind::default(), Some(why)),
+        };
+        Self {
+            map: map.to_owned(),
+            reading: b.reading,
+            picture: LevelPicture::default(),
+            view_fog: b.fog,
+            sun: b.sun,
+            faces: b.faces,
+            worlds: b.worlds.map(|w| (w, true)),
+            lit: b.lit,
+            sky: b.sky,
+            decals: b.decals,
+            plants: b.plants,
+            fog: b.haze,
+            opening: b.opening,
+            failed,
+            gaps: b.gaps,
+            ground: None,
+        }
+    }
+
+    /// The same level as it is read now, in the renderer it has.
+    #[cfg(not(feature = "levels"))]
+    pub fn take(&mut self, given: Result<crate::page::Behind, String>) {
+        let now = Self::given(&self.map, given);
+        let was = std::mem::replace(self, now);
+        self.picture = was.picture;
+        let same = match (&was.faces, &self.faces) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        };
+        self.ground = was.ground.filter(|_| same);
+    }
+
+    #[cfg(not(feature = "levels"))]
+    pub fn poll(&mut self) {}
+
     /// Takes in what the reader has done.
+    #[cfg(feature = "levels")]
     pub fn poll(&mut self) {
         while let Some(steps) = &self.steps {
             let step = match steps.try_recv() {
@@ -93,7 +166,7 @@ impl Place {
             match step {
                 Step::Facts(facts) => {
                     self.gaps.extend(facts.gaps.iter().map(|g| format!("{}: {g}", self.map)));
-                    self.facts = Some(facts);
+                    (self.markers, self.view_fog, self.sun) = (Some(Arc::clone(&facts.markers)), facts.fog, facts.sun);
                 }
                 Step::Collision(collision) => self.collision = Some(collision),
                 Step::Camera(camera) => self.opening = Some(camera),
@@ -111,8 +184,8 @@ impl Place {
                 Step::Water(water) => self.water = self.part("water", water),
             }
         }
-        if let (false, Some(lit), Some(facts)) = (self.placed, &self.lit, &self.facts) {
-            lock(lit).place(&facts.markers);
+        if let (false, Some(lit), Some(markers)) = (self.placed, &self.lit, &self.markers) {
+            lock(lit).place(markers);
             self.placed = true;
         }
     }
@@ -125,14 +198,41 @@ impl Place {
         &self.gaps
     }
 
+    #[cfg(feature = "levels")]
     pub fn is_reading(&self) -> bool {
         self.steps.is_some()
+    }
+
+    #[cfg(not(feature = "levels"))]
+    pub fn is_reading(&self) -> bool {
+        self.reading
+    }
+
+    #[cfg(feature = "levels")]
+    fn faces(&self) -> Option<Vec<[Vec3; 3]>> {
+        Some(self.collision.as_ref()?.surfaces.iter().flat_map(|s| s.triangles()).collect())
+    }
+
+    #[cfg(not(feature = "levels"))]
+    fn faces(&self) -> Option<Vec<[Vec3; 3]>> {
+        Some(self.faces.as_ref()?.to_vec())
+    }
+
+    #[cfg(feature = "levels")]
+    fn plants_compile(&self) -> bool {
+        self.plants.as_ref().is_some_and(|p| lock(p).is_compiling())
+    }
+
+    /// A page keeps drawing while they do, by the frame's own report.
+    #[cfg(not(feature = "levels"))]
+    fn plants_compile(&self) -> bool {
+        false
     }
 
     pub fn is_compiling(&self) -> bool {
         self.lit.as_ref().is_some_and(|l| lock(l).is_compiling())
             || self.sky.as_ref().is_some_and(|s| lock(s).is_compiling())
-            || self.plants.as_ref().is_some_and(|p| lock(p).is_compiling())
+            || self.plants_compile()
             || gfx::compile::Compiler::global().queued() > 0
     }
 
@@ -144,8 +244,7 @@ impl Place {
     /// stage there is turned to have that view before it. None until both
     /// are read.
     pub fn opening(&self) -> Option<Result<(Vec3, f32), String>> {
-        let (camera, collision) = (self.opening.as_ref()?, self.collision.as_ref()?);
-        let faces = collision.surfaces.iter().flat_map(|s| s.triangles()).collect();
+        let (camera, faces) = (self.opening.as_ref()?, self.faces()?);
         let level = film_stage::Bodies { solids: vec![Solid::new(What::Ground, faces)], floor: false };
         let ahead = camera.forward();
         let view = View { eye: camera.eye(), axes: film_stage::math::facing(ahead), fov_y: camera.fov_y, aspect: 1.0 };
@@ -164,8 +263,8 @@ impl Place {
             return Some(solid.clone());
         }
         let stage = Frame::standing(at, facing, [0.0; 2], 1.0);
-        let faces = self.collision.as_ref()?.surfaces.iter().flat_map(|s| s.triangles());
-        let solid = Solid::new(What::Ground, faces.map(|t| t.map(|p| stage.within(p))).collect());
+        let faces = self.faces()?;
+        let solid = Solid::new(What::Ground, faces.into_iter().map(|t| t.map(|p| stage.within(p))).collect());
         self.ground = Some((at, facing, solid.clone()));
         Some(solid)
     }
@@ -180,6 +279,7 @@ impl Place {
         if let Some(sky) = &self.sky {
             lock(sky).at(Some(seconds));
         }
+        #[cfg(feature = "levels")]
         if let Some(water) = &self.water {
             let mut water = lock(water);
             water.at(Some(seconds));
@@ -191,16 +291,20 @@ impl Place {
             self.lit.clone().map(|l| l as SharedScene),
             Some(cast),
             self.sky.clone().map(|s| s as SharedScene),
+            #[cfg(feature = "levels")]
             self.water.clone().map(|w| w as SharedScene),
             self.fog.clone(),
         ];
-        let facts = self.facts.as_deref();
-        let look = LevelLook { tag_sun: facts.and_then(|f| f.sun), ..LevelLook::default() };
+        let look = LevelLook { tag_sun: self.sun, ..LevelLook::default() };
         let level = Level {
             worlds,
             objects: None,
+            #[cfg(feature = "levels")]
             collision: self.collision.as_deref(),
-            fog: facts.map_or(frame_scene::ViewFog::NONE, |f| f.fog),
+            // It is for a look a film does not have.
+            #[cfg(not(feature = "levels"))]
+            collision: None,
+            fog: self.view_fog,
             camera,
             dressing: None,
             air: None,

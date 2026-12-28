@@ -22,11 +22,12 @@ use crate::app::path_tool::PathTool;
 use crate::app::{
     NavHistory, NavLocation,
     map_text::MapText, physics_lab::PhysicsLab, playtest_shown::Shown,
-    playtest_static::Readiness, textures::Textures, training::Watching,
+    playtest_static::Readiness, training::Watching,
 };
 use crate::app::place_tools::PlaceTools;
 use crate::app::standing::Standing;
 use crate::app::tag_doc::TagDoc;
+use crate::app::textures::Textures;
 use crate::app::blockout::Blockout;
 use crate::app::blockout_plan::Plans;
 use crate::app::bsp_areas::BspAreas;
@@ -70,7 +71,6 @@ pub(crate) struct Desk<'a> {
     #[cfg(feature = "native")]
     pub(crate) map_text: &'a MapText,
     /// The bitmaps open in the Textures tool.
-    #[cfg(feature = "native")]
     pub(crate) textures: &'a Textures,
     #[cfg(feature = "native")]
     pub(crate) nav: &'a NavHistory,
@@ -225,7 +225,6 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) tags: &'a TagDoc,
     #[cfg(feature = "native")]
     pub(crate) map_text: &'a MapText,
-    #[cfg(feature = "native")]
     pub(crate) textures: &'a Textures,
     #[cfg(feature = "native")]
     pub(crate) nav: &'a NavHistory,
@@ -290,7 +289,6 @@ impl DeskMut<'_> {
             tags: self.tags,
             #[cfg(feature = "native")]
             map_text: self.map_text,
-            #[cfg(feature = "native")]
             textures: self.textures,
             #[cfg(feature = "native")]
             nav: self.nav,

@@ -17,26 +17,12 @@ use scenario_edit::{BlockKind, Scenario};
 use super::*;
 use crate::play::link::Purpose;
 use crate::play::objects::key_index;
+use crate::play::placed::live;
 use crate::play::sync::Transaction;
 use crate::play::tag_sync::Effect;
 
 /// Marks the rows this module owns in Pending, so a publish replaces them.
 const MARK: &str = "placement_edit";
-
-/// Whether the game takes a block's added and removed entries live, and
-/// whether its records make objects. The game makes no live sound scenery
-/// (`placement::BLOCKS` lacks it), and it reads device groups, lights and
-/// decals once, as the level loads. Those blocks wait for a reload, a
-/// changed field as an added entry does (`sync::diff`).
-pub(in crate::play) fn live(kind: BlockKind) -> Option<bool> {
-    use BlockKind::*;
-    match kind {
-        Scenery | Vehicles | Equipment | Weapons | Machines | Crates | Controls | Creatures => Some(true),
-        StartingLocations | NetgameFlags | NetgameEquipment | StartingEquipment => Some(false),
-        SoundScenery => None,
-        DeviceGroups | LightFixtures | Decals => None,
-    }
-}
 
 struct Flight {
     ticket: u64,

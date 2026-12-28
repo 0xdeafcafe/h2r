@@ -152,6 +152,7 @@ impl Desk {
 
 const COPY: &str = "Choose New set to make an editable copy first.";
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub fn controls_open(&mut self, view: View) -> Result<(), String> {
         let key = self.patch_package(None);

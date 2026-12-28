@@ -347,6 +347,7 @@ impl Rooms {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The building of single pieces in hand.
     fn rooms_hand(&self) -> Result<Arc<InRooms>, StructureError> {

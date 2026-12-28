@@ -407,7 +407,7 @@ features = [
   { name = "Kept points", is = "Names a state of a tag, compares with it and goes back", at = "A tag > History", browser = "yes", api = "tag.checkpoint.add, tag.checkpoint.list, tag.checkpoint.restore" },
   { name = "Copy a tag's changes", is = "Into another package, or onto another tag of the kind", at = "A tag > Changes", browser = "yes", api = "tag.copy_changes" },
   { name = "A tag as a file", is = "Writes one tag to a file and reads it back", at = "A tag's menu", browser = "no", api = "tag.export, tag.import" },
-  { name = "Try it", is = "Gives you the weapon or the vehicle in the running game, with your values", at = "A tag > Try it", browser = "no", api = "preview.try, preview.do, preview.stop" },
+  { name = "Try it", is = "Gives you the weapon or the vehicle in the running game, with your values", at = "A tag > Try it", browser = "yes, in the range", api = "preview.try, preview.do, preview.stop" },
   { name = "Every key of a form", is = "Lists the keys that work in the tag you have open", at = "A tag", keys = "Shift+/", browser = "yes" },
 ]
 
@@ -781,11 +781,11 @@ name = "Playing"
 guide = "playing"
 places = ["game", "viewport"]
 features = [
-  { name = "Play", is = "Starts the open level in the game, inside the same window", at = "*Game > Play*", keys = "F5", browser = "no", api = "game.start, play.state" },
-  { name = "Play from here", is = "Puts you where the camera is", at = "*Game > Play from here*", browser = "no", api = "game.start, mirror.player" },
-  { name = "Pause, step and stop", is = "Holds the game, lets a few ticks pass, or ends it and gives the editor back", at = "*Game > Pause*, *Game > Resume*, *Game > Step*, *Game > Stop*", browser = "no", api = "game.control, game.stop" },
-  { name = "Edits as you make them", is = "A thing moved or a value changed is so in the running game at once", at = "*Game > Live editing > Send edits to the game*, *Game > Live editing > Preview in game*", browser = "no", api = "mirror.apply, game.preview, preview.do" },
-  { name = "Pending edits", is = "What the running game has not taken yet, and why", at = "*Game > Pending edits*", browser = "no", api = "mirror.pending, patches.receipt" },
+  { name = "Play", is = "Starts the open level in the game, inside the same window", at = "*Game > Play*", keys = "F5", browser = "yes", api = "game.start, play.state" },
+  { name = "Play from here", is = "Puts you where the camera is", at = "*Game > Play from here*", browser = "yes", api = "game.start, mirror.player" },
+  { name = "Pause, step and stop", is = "Holds the game, lets a few ticks pass, or ends it and gives the editor back", at = "*Game > Pause*, *Game > Resume*, *Game > Step*, *Game > Stop*", browser = "yes, without a step", api = "game.control, game.stop" },
+  { name = "Edits as you make them", is = "A thing moved or a value changed is so in the running game at once", at = "*Game > Live editing > Send edits to the game*, *Game > Live editing > Preview in game*", browser = "yes", api = "mirror.apply, game.preview, preview.do" },
+  { name = "Pending edits", is = "What the running game has not taken yet, and why", at = "*Game > Pending edits*", browser = "in Changes", api = "mirror.pending, patches.receipt" },
   { name = "Pause while you edit", is = "Holds the game as long as an edit is in hand", at = "*Game > Switches > Pause the game while I edit*", browser = "no" },
   { name = "Game audio", is = "Hears the running game in ick", at = "*Game > Switches > Game audio*", browser = "no", api = "game.audio" },
   { name = "Aim select", is = "Picks what the player looks at", at = "*Game > Switches > Aim select*", browser = "no", api = "mirror.aim_select" },
@@ -793,7 +793,7 @@ features = [
   { name = "Hand over the controller", is = "To the game, or back to the camera", at = "*Game > Control > Hand over the controller*", browser = "no", api = "game.camera" },
   { name = "A mission with no picture", is = "Runs a campaign level out of sight, to put squads into and watch", at = "*Game > Control > Run a mission with no picture*", browser = "no", api = "bench.live" },
   { name = "When the game starts", is = "When it is needed, with the level, on Play, or never, and whether it gets ready early", at = "*Game > Start the game > Start the game when needed*, *Game > Start the game > Get the game ready early*, *Game > Start the game > Start the game with the level*, *Game > Start the game > Start the game on Play*, *Game > Start the game > Never start the game*", browser = "no", api = "game.mode" },
-  { name = "Bots and friends", is = "Starts with bots, or lets others join over the network", at = "Play > the arrow beside it", browser = "no", api = "game.start" },
+  { name = "Bots and friends", is = "Starts with bots, or lets others join over the network", at = "Play > the arrow beside it", browser = "bots, in a round", api = "game.start" },
   { name = "Game errors", is = "What the running game says is wrong with the level, over it and in the list, with a button that goes there", at = "*View > Game text*, Problems", browser = "no", api = "problems.list" },
   { name = "Physics of the match", is = "Halo 1, Halo 2, Halo 3 or the level's own, for players, AI, vehicles, grenades and loose things together", at = "Play bar > Play setup, Sandbox", browser = "no", api = "game.settings" },
   { name = "Physics", is = "What moves in the running game, what it touches and how fast", at = "*Game > Inspect > Physics*", browser = "no", api = "physics.inspect" },
@@ -811,7 +811,7 @@ features = [
   { name = "Rendering", is = "Each pass of its picture: leave one out, see it alone, and time it", at = "*Game > Running game > Rendering*", keys = "2, O, S, R", browser = "no", api = "profiler.drawing", page = "rendering" },
   { name = "Objects", is = "Everything alive in the game, by kind, and its memory. Find one in the level or open its tag", at = "*Game > Running game > Objects*", keys = "1, F, J, T, Comma, .", browser = "no", api = "mirror.objects", page = "objects" },
   { name = "Connect to a game", is = "To one that runs already, here or on another computer. It opens to look at, and takes edits once you say so", at = "Session", browser = "no", api = "game.connect, game.disconnect, game.list, game.edit" },
-  { name = "Commands of the game", is = "Typed in the console, with names filled in and earlier ones brought back", at = "Console", keys = "Tab, Up, Down, Enter", browser = "no", api = "shell.panel" },
+  { name = "Commands of the game", is = "Typed in the console, with names filled in and earlier ones brought back", at = "Console", keys = "Tab, Up, Down, Enter", browser = "yes", api = "shell.panel" },
 ]
 
 [[editor]]

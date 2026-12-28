@@ -105,7 +105,15 @@ pub struct Switches {
     pub voice_screen: bool,
     /// A profile picker in Settings when Forge is enabled.
     pub forge_body: bool,
+    /// The Display rows about this machine rather than the picture
+    /// ([`MACHINE_ROWS`]).
+    pub machine_rows: bool,
 }
+
+/// The Display rows a browser's page has nothing for: it draws at its
+/// canvas's size, reaches no headset and has no thread to light a level on.
+const MACHINE_ROWS: [&str; 3] =
+    [RESOLUTION.key, VR_ON_HEADSET.key, crate::setting_defs::BACKGROUND_REBUILD.key];
 
 impl Switches {
     pub const ALL: Switches = Switches {
@@ -118,6 +126,21 @@ impl Switches {
         video_screen: true,
         voice_screen: true,
         forge_body: true,
+        machine_rows: true,
+    };
+
+    /// The rows of the game in a browser's page (`game::plan::register_game`):
+    /// none for a pad's speaker, light or trackpads, which a page does not
+    /// drive, none for voice, which it does not carry, and no
+    /// [`MACHINE_ROWS`].
+    pub const PAGE: Switches = Switches {
+        speaker_row: false,
+        lightbar_row: false,
+        steam_rows: false,
+        touch_rows: false,
+        voice_screen: false,
+        machine_rows: false,
+        ..Switches::ALL
     };
 
     /// This platform's rows: [`Switches::ALL`] with the touch rows in
@@ -429,6 +452,9 @@ pub fn model_with_native_target(
     if !on.fov_row {
         display = display.without(FOV.key);
     }
+    if !on.machine_rows {
+        display = MACHINE_ROWS.into_iter().fold(display, Screen::without);
+    }
     let mut controls = ui::extend(List::Controls, speaker_row::VANILLA_ROWS);
     if on.speaker_row {
         controls = controls
@@ -712,12 +738,35 @@ mod tests {
                 fall_assist_row: false,
                 voice_screen: true,
                 forge_body: false,
+                machine_rows: true,
             },
         )
         .unwrap();
         assert_eq!(bare.count(List::Controls, 6), 6);
         assert_eq!(bare.count(List::Settings, SETTINGS_ROWS), 3);
         assert_eq!(bare.index_of(List::Settings, &RowKind::Setting(forge::body::KEY)), None);
+    }
+
+    /// The browser's: what changes the picture and the play, and no row that
+    /// would do nothing there.
+    #[test]
+    fn the_page_has_the_rows_it_can_act_on() {
+        let page = model(Arc::new(Store::defaults(ALL)), Switches::PAGE).unwrap();
+        let display: Vec<_> = page.rows(DISPLAY_LIST).iter().map(|r| r.kind.clone()).collect();
+        assert_eq!(
+            display,
+            [
+                RowKind::Setting(FPS.key),
+                RowKind::Setting(FOV.key),
+                RowKind::Setting(HUD_POSITION.key),
+                RowKind::Setting(LOD_DISTANCE.key),
+                RowKind::Setting(crate::setting_defs::SOFTEN_FLASHES.key),
+            ]
+        );
+        assert!(!page.rows(GRAPHICS_LIST).is_empty());
+        assert_eq!(page.count(List::Controls, 6), 7, "Fall Assist");
+        assert_eq!(page.count(List::Settings, SETTINGS_ROWS), 4, "Video and Forge Body");
+        assert!(crate::skulls_menu::enabled(page.store()));
     }
 
     /// iOS: the touch controls' rows where Steam's would be, drawn with

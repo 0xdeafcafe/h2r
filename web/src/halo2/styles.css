@@ -236,6 +236,7 @@
 }
 :where(.h2p) .land-foot a { color: inherit; }
 :where(.h2p) .land-music { display: inline-flex; align-items: center; gap: .4em; min-height: 32px; padding: .15em .2em; color: inherit; font: inherit; border: 0; background: none; cursor: pointer; }
+:where(.h2p) .forge-shelf ul { margin: 0; padding: 0; list-style: none; max-height: 30vh; overflow: auto; }
 :where(.h2p) .land-music:hover, :where(.h2p) .land-music:focus-visible, :where(.h2p) .land-foot a:hover { color: #fff; }
 /* The label by the pointer in the room (src/roomHover.ts): a dashboard badge and what a click does. */
 :where(.h2p) .room-tip {
@@ -348,7 +349,7 @@
 
 /* The editor grows out of the PC's monitor (Home.tsx, `startEditor`): a
    cross-document view transition between this box on the glass, holding the
-   BIOS's last picture, and the editor's canvas (web/couch/halo2/edit/index.html),
+   BIOS's last picture, and the editor's canvas (web/ick.html),
    which share the name. Both pictures fill the box as it grows, cropped
    rather than squeezed, so the editor starts in the monitor's own shape. */
 @view-transition { navigation: auto; }

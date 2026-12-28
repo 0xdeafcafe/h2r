@@ -1,7 +1,7 @@
 //! What a press of Play does, and the game types a round is of.
 
 /// A way to play the level that is open. The desktop's are the same, with the
-/// bots' watch and Forge, which a page lacks.
+/// watch over bots and Forge, which a page lacks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Way {
     /// In the level, where the camera is.
@@ -10,7 +10,7 @@ pub enum Way {
     /// A game of the type that is picked, from a spawn; a mission from its
     /// start.
     Round,
-    /// The level runs, seen from Studio's camera.
+    /// The level runs with nobody in it, seen from Studio's camera.
     Free,
 }
 
@@ -39,13 +39,46 @@ impl Way {
             Self::Walk => "Puts you in the level where the camera is",
             Self::Round if mission => "Starts the mission from its beginning",
             Self::Round => "Starts a round of the game type beside it",
-            Self::Free => "Things fall and doors move, and you keep the free camera",
+            Self::Free if mission => "The level runs with nobody in it, from the free camera. A script that waits for a player goes on waiting",
+            Self::Free => "Things fall, doors move and scripts run with nobody in the level, and you keep the free camera",
         }
     }
 
     /// It is played as a game type, which has a box beside Play.
     pub fn takes_type(self, mission: bool) -> bool {
         !mission && self == Self::Round
+    }
+}
+
+/// Where a round or a mission starts you.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Spawn {
+    /// Where the level puts you.
+    #[default]
+    Level,
+    Camera,
+    /// At the thing that is picked in the level.
+    Selection,
+}
+
+impl Spawn {
+    pub const ALL: [Self; 3] = [Self::Level, Self::Camera, Self::Selection];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Level => "level",
+            Self::Camera => "camera",
+            Self::Selection => "selection",
+        }
+    }
+
+    /// As the desktop's Play settings name it.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Level => "Level's spawn",
+            Self::Camera => "Editor camera",
+            Self::Selection => "Selected placement",
+        }
     }
 }
 
@@ -90,4 +123,53 @@ impl GameType {
             Self::Territories => "Territories",
         }
     }
+}
+
+/// How well the bots play, as the game's Clankers page has it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Skill {
+    Easy,
+    #[default]
+    Normal,
+    Heroic,
+    Legendary,
+    /// Normal, Heroic and Easy in turn.
+    Mixed,
+}
+
+impl Skill {
+    pub const ALL: [Self; 5] = [Self::Easy, Self::Normal, Self::Heroic, Self::Legendary, Self::Mixed];
+
+    /// The name the game parses (`game::editor_bots::Difficulty::parse`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Easy => "easy",
+            Self::Normal => "normal",
+            Self::Heroic => "heroic",
+            Self::Legendary => "legendary",
+            Self::Mixed => "mixed",
+        }
+    }
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Easy => "Easy",
+            Self::Normal => "Normal",
+            Self::Heroic => "Heroic",
+            Self::Legendary => "Legendary",
+            Self::Mixed => "Mixed",
+        }
+    }
+}
+
+/// The bots of a round.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Bots {
+    pub count: u8,
+    pub skill: Skill,
+}
+
+impl Bots {
+    /// Sixteen machines in a game, and the person has one.
+    pub const MOST: u8 = 15;
 }

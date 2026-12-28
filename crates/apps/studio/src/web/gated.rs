@@ -20,18 +20,8 @@ pub struct Gated {
 pub const GATED: &[Gated] = &[
     Gated {
         name: "Level checks",
-        why: "the checks start games of their own and drive them over the desktop's link, which the game in the page does not have",
+        why: "the checks start games of their own, one after another, and the page runs one: the level you play",
         instead: "press Play and walk the level, or open Level checks in ick",
-    },
-    Gated {
-        name: "Motion capture",
-        why: "the browser build has no body tracking: the Mac finds the person in the picture",
-        instead: "open Animate > New motion capture in the desktop editor, and use its clips here",
-    },
-    Gated {
-        name: "Short films",
-        why: "the browser build draws no film and writes no video",
-        instead: "open Animate > New short film in the desktop editor",
     },
     Gated {
         name: "The level's art as the game draws it",
@@ -55,7 +45,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "A block-out that follows you as you draw while you walk it",
-        why: "the game in the page takes edits only as it starts",
+        why: "the game in the page takes new shapes only as it starts",
         instead: "Build in Tools > Block-out puts the shapes in the level, and Play walks it",
     },
     Gated {
@@ -70,13 +60,13 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "Whether a level is ready to play, and where its bots can walk",
-        why: "both come from the bots' own code, which is not in the page",
-        instead: "press Play and walk it",
+        why: "the desktop reads the whole level's shape for it in the background, which the page does not do",
+        instead: "press Play and walk it, or play a round with bots, who find their way for themselves",
     },
     Gated {
         name: "What agents leave for you to review, and looks made from a concept",
-        why: "they are the work of programs on the computer, which a page cannot start",
-        instead: "none",
+        why: "the review list and its pictures stay on the computer, and a package file does not carry them. The agents that would read an answer run there too",
+        instead: "open History in ick on the computer the agents work on",
     },
     Gated {
         name: "The scene behind a menu, and the sheet of every screen",
@@ -89,19 +79,9 @@ pub const GATED: &[Gated] = &[
         instead: "Play shows the HUD in the game with your edits, and Menus and HUD draws it at any state you set",
     },
     Gated {
-        name: "Playlists read from Live and published",
-        why: "Live takes them from an admin who is signed in to h2studio",
-        instead: "Playlists makes them, saves them into the package and gives you the file, which h2studio opens and publishes",
-    },
-    Gated {
         name: "A campaign started as one run, and levels of Halo and Halo 3 in it",
         why: "the page's game starts the one level that is open, and h2studio converts the levels of the other games",
         instead: "open a mission and press Play. Campaigns puts the levels of your disc in order and sets what each is played on",
-    },
-    Gated {
-        name: "A package shared",
-        why: "Live is reached from h2studio, and package folders here are in browser storage",
-        instead: "Play starts the open level with the package's changes. The package's page builds its levels for you to download, and exports it as a file h2studio opens",
     },
     Gated {
         name: "Saving over the source",
@@ -114,9 +94,9 @@ pub const GATED: &[Gated] = &[
         instead: "Check after each save, in File > Export map for the original Xbox, does it in the background and lists the same things",
     },
     Gated {
-        name: "Bots, Forge's own tools while a game runs, and a game that runs elsewhere",
-        why: "bots join over a network a page has no sockets for, and a page cannot reach a game on this computer or a device",
-        instead: "Play starts the open level in the page itself, with you in it",
+        name: "A match of bots alone, and a game that runs elsewhere",
+        why: "the game in the page plays the open level as a walk, a round or by itself, and a page cannot reach a game on this computer or a device",
+        instead: "Play starts the open level in the page itself, with you and up to 15 bots in it",
     },
     Gated {
         name: "Profiler",
@@ -174,9 +154,9 @@ pub const GATED: &[Gated] = &[
         instead: "the same methods answer inside the page",
     },
     Gated {
-        name: "Console",
-        why: "Game commands, Terminal and Director go over the desktop's link to a game, which the game in the page does not have",
-        instead: "the Log pane shows what was said and done",
+        name: "Terminal and Director",
+        why: "a page has no shell, and the Director leads a game over the desktop's link",
+        instead: "the Console runs commands in the game that plays, and the Log pane shows what was said and done",
     },
     Gated {
         name: "Recording a sound",
@@ -230,14 +210,12 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::Devices => "Devices",
         LinkPage::Extract => "Tags written out as files",
         LinkPage::Films => "Films and pictures of a game",
-        LinkPage::Mocap => "Motion capture",
-        LinkPage::ShortFilm => "Short films",
         LinkPage::Make => "Picture AI and Make from code",
         LinkPage::GenerateLightmaps => "New baked light in a level",
         LinkPage::Training => "Bots and training",
         LinkPage::LevelChecks => "Level checks",
         LinkPage::GettingReady => "Getting ready",
-        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Controls | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
+        LinkPage::Home | LinkPage::Mocap | LinkPage::ShortFilm | LinkPage::Guide | LinkPage::Games | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Controls | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
     })
 }
 

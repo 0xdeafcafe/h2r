@@ -4,7 +4,7 @@ Status: Built.
 
 | Stage | Interface |
 |---|---|
-| Capture | `body_camera::Session` opens a Mac camera or a local video. |
+| Capture | `body_camera::Session` opens a Mac camera or a local video. In the browser the page does (`body_camera::page`), and `mocap::landmarks::frame` makes a frame of the 33 points its model finds. |
 | Keep | `mocap::Take::to_bytes` stores a versioned MessagePack take in its package. |
 | Preview | `mocap::Live::step` fits an incoming frame with a One Euro filter. |
 | Clean | `mocap::solve` fills gaps, fits the rig and bakes it at 30 frames per second. |

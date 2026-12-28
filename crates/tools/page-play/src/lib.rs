@@ -5,14 +5,18 @@
 //! is one of [`Game`]'s `heard_*`. Nothing here draws, reads a clock or waits.
 
 mod calls;
+mod trial;
 mod ways;
 
 use serde_json::{Value, json};
 
 pub use calls::{Eye, Place};
-pub use ways::{GameType, Way};
+pub use trial::{Tag, Trial, TrialOp, Trying};
+pub use ways::{Bots, GameType, Skill, Spawn, Way};
 
 use calls::{Kind, Sent, Walk};
+use try_range::Kind as TryKind;
+use trial::Went;
 
 /// What the page's host is to do.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,22 +41,38 @@ pub struct Level {
 }
 
 /// A game to start.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Start {
     pub level: Level,
     pub way: Way,
     /// The game type of a round, and none on a mission.
     pub variant: Option<&'static str>,
+    /// Who else plays the round: it is hosted as a lobby they join.
+    pub bots: Option<Bots>,
+    /// The round never ends: nobody plays it.
+    pub endless: bool,
+    /// The grid room is played, made over the level for what is tried.
+    pub range: Option<Value>,
     pub size: [u32; 2],
 }
 
 impl Start {
     /// The setup the host's `playOptions` takes (web/src/halo2/studioPlay.ts).
     pub fn setup(&self) -> Value {
-        match self.variant {
-            Some(variant) => json!({"stem": self.level.stem, "variant": variant}),
-            None => json!({"stem": self.level.stem}),
+        let stem = if self.range.is_some() { try_range::LEVEL } else { &self.level.stem };
+        let mut setup = json!({"stem": stem});
+        if let Some(variant) = self.variant {
+            setup["variant"] = json!(variant);
         }
+        if let Some(bots) = self.bots {
+            setup["bots"] = json!(bots.count);
+            setup["skill"] = json!(bots.skill.name());
+        }
+        if self.endless {
+            setup["timeLimit"] = json!(0);
+            setup["score"] = json!(0);
+        }
+        setup
     }
 }
 
@@ -97,6 +117,16 @@ pub enum Said {
     Bad(String),
 }
 
+/// The wait between the menu and the round the bots join.
+#[derive(Clone, Copy, Debug, Default)]
+struct Lobby {
+    /// The World was in front as the first picture came.
+    in_view: bool,
+    next: f64,
+    /// None before the first picture.
+    until: Option<f64>,
+}
+
 #[derive(Debug, Default)]
 pub struct Game {
     phase: Phase,
@@ -104,6 +134,10 @@ pub struct Game {
     /// What a press of Play does.
     pub way: Way,
     pub game_type: GameType,
+    /// The bots of the next round; none of them is no bots.
+    pub bots: Bots,
+    /// Where the next round or mission starts you.
+    pub spawn: Spawn,
     view: View,
     paused: bool,
     focused: bool,
@@ -111,9 +145,25 @@ pub struct Game {
     last: Option<Way>,
     size: Option<[u32; 2]>,
     walk: Option<Walk>,
+    /// The Spartan is out of the level: it runs with nobody in it.
+    nobody: bool,
+    /// The first picture came, and it is the menu's: the bots are still to
+    /// join the round it starts.
+    lobby: Option<Lobby>,
+    /// What is tried in the grid room, which is the game that runs then.
+    trial: Option<Trial>,
+    /// Why the last one ended by itself.
+    ended: Option<(TryKind, Tag, String)>,
+    /// The answers to calls somebody else made ([`Self::call_apart`]).
+    apart: Vec<(u32, Result<Value, String>)>,
     calls: calls::Calls,
     asks: Vec<Ask>,
     said: Vec<Said>,
+    /// How many games have ended or been replaced, so each has a number of
+    /// its own.
+    run: u32,
+    /// The map the last one was started on.
+    map: String,
 }
 
 const NOT_RUNNING: &str = "No game is running";
@@ -148,20 +198,40 @@ impl Game {
         self.view
     }
 
+    /// The level runs with nobody in it.
+    pub fn nobody(&self) -> bool {
+        self.running() && self.nobody
+    }
+
     /// Whether the game's picture stands where the level's does.
     pub fn shows(&self) -> bool {
         self.running()
     }
 
+    /// Which game this is: another once one is started or has ended.
+    pub fn run(&self) -> u32 {
+        self.run
+    }
+
+    /// The map it was started on, by its file's name.
+    pub fn map(&self) -> &str {
+        &self.map
+    }
+
     /// Why Play cannot be pressed.
     pub fn play_off(&self, level: Option<&Level>) -> Option<String> {
+        self.ready_off().or_else(|| level.is_none().then(|| "Open a level first".to_owned()))
+    }
+
+    /// Why no game can be started at all.
+    pub fn ready_off(&self) -> Option<String> {
         if let Ready::Off(why) = &self.ready {
             return Some(why.clone());
         }
         if self.ready == Ready::None {
             return Some("Open a disc image first".to_owned());
         }
-        level.is_none().then(|| "Open a level first".to_owned())
+        None
     }
 
     pub fn stop_off(&self) -> Option<&'static str> {
@@ -180,19 +250,75 @@ impl Game {
         }
     }
 
-    /// Start `level` the way that is picked; `place` is where the camera is.
+    /// Start `level` the way that is picked; `place` is where the camera
+    /// is, or for a round what [`Self::spawn`] says.
     pub fn play(&mut self, level: Level, place: Place, now: f64) {
         self.begin(self.way, level, place, now);
     }
 
+    /// Where the next start, or a Restart (`again`), wants its place.
+    pub fn starts_at(&self, again: bool) -> Spawn {
+        let way = self.last.filter(|_| again).unwrap_or(self.way);
+        if way == Way::Round { self.spawn } else { Spawn::Camera }
+    }
+
     /// The way it was started last, over what the level is now.
     pub fn restart(&mut self, level: Level, place: Place, now: f64) {
+        if let Some(trying) = self.trial.as_ref().map(|trial| trial.trying.clone()) {
+            return self.try_it(level, trying, now);
+        }
         self.begin(self.last.unwrap_or(self.way), level, place, now);
     }
 
     fn begin(&mut self, way: Way, level: Level, place: Place, now: f64) {
         let variant = (!level.mission && way != Way::Walk).then(|| self.game_type.name());
-        self.start(Start { level, way, variant, size: self.size.unwrap_or([1280, 720]) }, place, now);
+        let endless = !level.mission && way == Way::Free;
+        let bots = (!level.mission && way == Way::Round && self.bots.count > 0).then_some(self.bots);
+        self.start(Start { level, way, variant, bots, endless, range: None, size: self.pixels() }, place, now);
+        self.last = Some(way);
+    }
+
+    fn pixels(&self) -> [u32; 2] {
+        self.size.unwrap_or([1280, 720])
+    }
+
+    /// Try a tag in the grid room, over what `level` is now. The room is a
+    /// game of its own: the one that runs ends.
+    pub fn try_it(&mut self, level: Level, trying: Trying, now: f64) {
+        let start = Start { endless: !level.mission, level, way: Way::Walk, variant: None, bots: None, range: Some(trying.room()), size: self.pixels() };
+        self.start(start, Place::default(), now);
+        self.walk = None;
+        self.ended = None;
+        self.trial = Some(Trial::new(trying));
+    }
+
+    pub fn trial(&self) -> Option<&Trial> {
+        self.trial.as_ref()
+    }
+
+    /// The pane that shows the trial draws it this frame.
+    pub fn trial_seen(&mut self) {
+        if let Some(trial) = &mut self.trial {
+            trial.seen();
+        }
+    }
+
+    pub fn trial_does(&mut self, op: TrialOp) {
+        if let Some(trial) = &mut self.trial {
+            trial.does(op);
+        }
+    }
+
+    /// Why the trial of `tag` as `kind` ended or did not start.
+    pub fn trial_ended(&self, kind: TryKind, tag: &Tag) -> Option<&str> {
+        self.ended.as_ref().filter(|(k, t, _)| *k == kind && t == tag).map(|(.., why)| why.as_str())
+    }
+
+    fn trial_ends(&mut self, why: String) {
+        if let Some(Trial { trying, .. }) = self.trial.take() {
+            self.ended = Some((trying.kind, trying.tag, why));
+        }
+        self.stop();
     }
 
     /// What `start` is made of is still on its way from the disc: it is asked
@@ -206,9 +332,15 @@ impl Game {
     fn start(&mut self, start: Start, place: Place, now: f64) {
         self.over();
         self.view = if start.way == Way::Free { View::Free } else { View::Spartan };
-        self.walk = (start.way == Way::Walk).then(|| Walk::to(place, now));
+        self.walk = match start.way {
+            Way::Walk => Some(Walk::to(place, now)),
+            Way::Free => Some(Walk::away(place, now)),
+            Way::Round if self.spawn == Spawn::Level => None,
+            Way::Round => Some(Walk::to(place, now)),
+        };
+        self.map.clone_from(&start.level.stem);
+        self.lobby = start.bots.map(|_| Lobby::default());
         self.phase = Phase::Starting { words: "Starting the game".to_owned(), share: None };
-        self.last = Some(start.way);
         self.asks.push(Ask::Start(start));
     }
 
@@ -221,11 +353,16 @@ impl Game {
 
     /// Nothing of a game is left.
     fn over(&mut self) {
+        self.run += 1;
         self.phase = Phase::Off;
         self.paused = false;
         self.focused = false;
         self.walk = None;
+        self.nobody = false;
+        self.lobby = None;
+        self.trial = None;
         self.calls = calls::Calls::default();
+        self.apart.clear();
         // What was still to be asked of it goes with it.
         self.asks.clear();
     }
@@ -239,14 +376,24 @@ impl Game {
 
     /// Put the Spartan where the camera is, and look through his eyes.
     pub fn walk_here(&mut self, place: Place, now: f64) {
-        if self.running() {
+        if self.running() && self.trial.is_none() {
             self.walk = Some(Walk::to(place, now));
             self.see(View::Spartan);
         }
     }
 
+    /// Nobody meets the Spartan and nothing can hurt him, and he stays where
+    /// he was put; or he is as any other again.
+    fn unseen(&mut self, on: bool) {
+        for name in calls::UNSEEN {
+            self.call(Kind::Other("The empty level"), "cheat.set", json!({"name": name, "value": on}));
+        }
+    }
+
+    /// The Spartan's eyes, or Studio's camera. A level with nobody in it has
+    /// no eyes to look through: [`Self::walk_here`] puts him in first.
     pub fn see(&mut self, view: View) {
-        if !self.running() || view == self.view {
+        if !self.running() || self.trial.is_some() || view == self.view || (view == View::Spartan && self.nobody && self.walk.is_none()) {
             return;
         }
         self.view = view;
@@ -287,7 +434,7 @@ impl Game {
 
     /// The hour the level's picture stands at: the game's sun goes with it.
     pub fn hour(&mut self, hour: Option<f32>) {
-        if !self.running() || self.calls.hour == hour || self.calls.waits(|kind| matches!(kind, Kind::Hour(_))) {
+        if !self.running() || self.trial.is_some() || self.calls.hour == hour || self.calls.waits(|kind| matches!(kind, Kind::Hour(_))) {
             return;
         }
         let params = hour.map_or_else(|| json!({"reset": true}), |time| json!({"time": time}));
@@ -296,17 +443,45 @@ impl Game {
 
     /// Once a frame: a Spartan who was not there yet is asked for again.
     pub fn tick(&mut self, now: f64) {
-        if !self.running() || self.calls.waits(|kind| *kind == Kind::Walk) {
+        if let Some(trial) = &mut self.trial {
+            if trial.left() {
+                return self.stop();
+            }
+            if self.phase == Phase::Running
+                && let Some((method, params)) = trial.call(now)
+            {
+                self.call(Kind::Trial, method, params);
+            }
             return;
         }
-        let Some(walk) = self.walk.as_ref().filter(|walk| now >= walk.next) else { return };
-        let params = walk.place.params();
-        self.call(Kind::Walk, "sim.state.set", params);
+        if self.lobby.is_some_and(|lobby| lobby.until.is_some() && now >= lobby.next) && !self.calls.waits(|kind| *kind == Kind::Lobby) {
+            self.call(Kind::Lobby, "session.status", json!({}));
+        }
+        if !self.running() || self.calls.waits(|kind| matches!(kind, Kind::Walk(_))) {
+            return;
+        }
+        let Some(walk) = self.walk.filter(|walk| now >= walk.next) else { return };
+        let params = walk.params();
+        self.call(Kind::Walk(walk), "sim.state.set", params);
     }
 
-    fn call(&mut self, kind: Kind, method: &'static str, params: Value) {
+    fn call(&mut self, kind: Kind, method: &'static str, params: Value) -> u32 {
         let id = self.calls.send(kind);
         self.asks.push(Ask::Call { id, method, params });
+        id
+    }
+
+    /// A call this knows nothing of, and its number: [`Self::answer`] has what
+    /// came back. None is made while no game runs.
+    pub fn call_apart(&mut self, method: &'static str, params: Value) -> Option<u32> {
+        self.running().then(|| self.call(Kind::Apart, method, params))
+    }
+
+    /// The answer to the call `id` of [`Self::call_apart`], once it is here;
+    /// taken once.
+    pub fn answer(&mut self, id: u32) -> Option<Result<Value, String>> {
+        let at = self.apart.iter().position(|(asked, _)| *asked == id)?;
+        Some(self.apart.swap_remove(at).1)
     }
 
     /// What the page is to do, in order; taken once.
@@ -347,12 +522,37 @@ impl Game {
         if !self.starting() {
             return;
         }
+        // A round with bots starts at the menu: its lobby is made there.
+        if let Some(lobby) = &mut self.lobby {
+            *lobby = Lobby { in_view, next: now, until: Some(now + calls::LOBBY) };
+            self.phase = Phase::Starting { words: "The bots join".to_owned(), share: None };
+            return;
+        }
+        self.runs(in_view, now);
+    }
+
+    fn runs(&mut self, in_view: bool, now: f64) {
         self.phase = Phase::Running;
         if let Some(walk) = &mut self.walk {
             walk.from(now);
         }
-        if in_view && self.view == View::Spartan {
+        if in_view && self.view == View::Spartan && self.trial.is_none() {
             self.focus(true);
+        }
+    }
+
+    /// Whether the round the bots joined has begun.
+    fn heard_lobby(&mut self, got: &Result<Value, String>, now: f64) {
+        let Some(lobby) = &mut self.lobby else { return };
+        if got.as_ref().is_ok_and(|status| status["phase"] == "gameplay") {
+            let in_view = lobby.in_view;
+            self.lobby = None;
+            return self.runs(in_view, now);
+        }
+        lobby.next = now + calls::RETRY;
+        if lobby.until.is_some_and(|until| now > until) {
+            self.said.push(Said::Bad("The round with bots did not start. Play it without them, or try again".to_owned()));
+            self.stop();
         }
     }
 
@@ -361,10 +561,13 @@ impl Game {
         if self.phase == Phase::Off {
             return;
         }
-        self.over();
         if let Some(why) = why {
+            if self.trial.is_some() {
+                return self.trial_ends(why);
+            }
             self.said.push(Said::Bad(why));
         }
+        self.over();
     }
 
     pub fn heard_focus(&mut self, on: bool) {
@@ -389,17 +592,43 @@ impl Game {
                     self.said.push(Said::Bad(format!("The game's sun stays where it was: {why}")));
                 }
             }
-            (Kind::Walk, Ok(_)) => self.walk = None,
-            (Kind::Walk, Err(why)) => {
+            (Kind::Walk(sent), Ok(_)) => {
+                let away = sent.away;
+                // One asked for since is still on its way.
+                if self.walk.is_some_and(|walk| walk.goes_as(&sent)) {
+                    self.walk = None;
+                }
+                // He is held out there before the next tick, and let go only
+                // once he stands in the level again.
+                if away != self.nobody {
+                    self.nobody = away;
+                    self.unseen(away);
+                }
+            }
+            (Kind::Walk(_), Err(why)) => {
                 // The Spartan is made some ticks into the level.
                 if self.walk.as_mut().is_some_and(|walk| !walk.again(now)) {
-                    self.walk = None;
-                    self.said.push(Said::Bad(format!("The Spartan could not be put at the camera: {why}")));
+                    let away = self.walk.take().is_some_and(|walk| walk.away);
+                    let what = if away { "taken out of the level" } else { "put there" };
+                    self.said.push(Said::Bad(format!("The Spartan could not be {what}: {why}")));
                 }
             }
             (Kind::Pause(on), Err(why)) => {
                 let what = if on { "pause" } else { "go on" };
                 self.said.push(Said::Bad(format!("The game would not {what}: {why}")));
+            }
+            (Kind::Apart, got) => self.apart.push((id, got)),
+            (Kind::Lobby, got) => self.heard_lobby(&got, now),
+            (Kind::Trial, got) => {
+                let Some(trial) = &mut self.trial else { return };
+                let was = trial.live();
+                if let Went::Ends(why) = trial.heard(got, now) {
+                    return self.trial_ends(why);
+                }
+                // The Spartan has it: the keys go with it.
+                if trial.live() && !was {
+                    self.focus(true);
+                }
             }
             (Kind::Other(what), Err(why)) => self.said.push(Said::Bad(format!("{what} could not be changed: {why}"))),
             (Kind::Other(_), Ok(_)) => {}

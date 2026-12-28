@@ -16,6 +16,7 @@ game-core = { path = "../game-core", default-features = false, features = ["rule
 game-rules = { path = "../game-rules", default-features = false, features = ["rules"] }
 forge.workspace = true
 forge-doc.workspace = true
+hostfs.workspace = true
 forge-shapes = { path = "../../formats/forge-shapes" }
 game-markers = { path = "../../formats/game-markers" }
 guest-layout = { path = "../../hooking/guest-layout" }

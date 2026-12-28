@@ -13,10 +13,10 @@ describe("the Games screen's model", () => {
     expect(m.lists).toEqual([]);
     expect(m.disc).toMatchObject({ name: "Halo 2", picture: "cover.webp", crop: BOX_ART_CROP, lines: DISC_LINES.none });
   });
-  test("its first line: open an ISO and h2 Uplink side by side", () => {
+  test("its first line: open an ISO and the stats site side by side", () => {
     expect(firstLine(gamesModelFrom(base))).toEqual([PICK.open, PICK.uplink]);
   });
-  test("with a disc remembered: play, the editor and h2 Uplink", () => {
+  test("with a disc remembered: play, the editor and the stats site", () => {
     const m = gamesModelFrom({ ...base, disc: { name: "halo2.iso" } });
     expect(firstLine(m)).toEqual([PICK.play, PICK.editor, PICK.uplink]);
     expect(m.disc.lines).toEqual(DISC_LINES.ready("halo2.iso"));

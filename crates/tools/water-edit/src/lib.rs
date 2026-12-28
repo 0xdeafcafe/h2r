@@ -37,6 +37,8 @@ pub use look::{Foam, Look, Waves};
 pub use mesh::{Sheet, Vertex};
 pub use query::{Extent, Ford, How, Parts, Sunk, Thing, Wader, Wet};
 pub use rects::Rect;
+pub use water_shore::ShoreKind;
+pub(crate) use water_shore::{calm, smooth};
 
 /// Why an edit or a body was refused. Nothing has changed when one is
 /// returned.
@@ -63,12 +65,6 @@ pub(crate) fn within(what: &str, v: f32, lo: f32, hi: f32) -> Result<f64> {
     } else {
         Err(bad(what, format!("{v} is not between {lo} and {hi}")))
     }
-}
-
-/// 0 at 0 and below, 1 at 1 and above, and level at both.
-pub(crate) fn smooth(t: f64) -> f64 {
-    let t = t.max(0.0).min(1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 #[cfg(test)]

@@ -7,18 +7,23 @@
 //! ```
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex};
+#[cfg(feature = "levels")]
+use std::sync::mpsc;
 
 use film_stage::math::Vec3;
 use level_objects::Seams;
 use level_objects::host::HostObjects;
+#[cfg(feature = "levels")]
 use level_view::read;
 use level_view::scene;
+#[cfg(feature = "levels")]
 use level_view::wire::OpenParams;
 use map::{FourCC, NativeMap, RawPointer, TagId};
 use scenario_edit::native_view::SkeletonNode;
 use scenario_edit::native_view::preview;
 use scenario_edit::object_collision;
+#[cfg(feature = "levels")]
 use scenario_edit::render::lock;
 use tags::anim::{AnimationGraph, AnimationType};
 use tags::anim_move::{self, Step};
@@ -53,8 +58,8 @@ pub struct Clip {
     pub path: Vec<Step>,
 }
 
-type Dress = (String, Option<String>);
-type Named = (String, String);
+pub(crate) type Dress = (String, Option<String>);
+pub(crate) type Named = (String, String);
 
 pub enum Got<T> {
     Asked,
@@ -73,22 +78,26 @@ impl<T> Clone for Got<T> {
 }
 
 #[derive(Default)]
-struct Shelf {
-    things: HashMap<Dress, Got<Thing>>,
-    clips: HashMap<Named, Got<Clip>>,
+pub(crate) struct Shelf {
+    pub(crate) things: HashMap<Dress, Got<Thing>>,
+    pub(crate) clips: HashMap<Named, Got<Clip>>,
+    #[cfg(feature = "levels")]
     failed: Option<String>,
 }
 
+#[cfg(feature = "levels")]
 enum Want {
     Thing(Dress),
     Clip(Named),
 }
 
+#[cfg(feature = "levels")]
 pub struct Wardrobe {
     shelf: Arc<Mutex<Shelf>>,
     wants: mpsc::Sender<Want>,
 }
 
+#[cfg(feature = "levels")]
 impl Wardrobe {
     pub fn open(ctx: gfx::GfxContext, open: OpenParams) -> Self {
         let shelf = Arc::new(Mutex::new(Shelf::default()));
@@ -154,9 +163,12 @@ impl ResourceReader for Raw<'_> {
     }
 }
 
-struct Open<'a> {
-    ctx: &'a gfx::GfxContext,
-    source: scenario_edit::MapSource,
+/// Opens the map once more, for a reader that keeps it.
+pub(crate) type Opens = Box<dyn Fn() -> Result<scene::Files, String>>;
+
+pub(crate) struct Open {
+    ctx: gfx::GfxContext,
+    again: Opens,
     tables: scene::Tables,
     map: NativeMap,
     files: assets::ResourceFiles,
@@ -164,12 +176,25 @@ struct Open<'a> {
     graphs: HashMap<TagId, Arc<AnimationGraph>>,
 }
 
+impl Open {
+    pub(crate) fn new(ctx: &gfx::GfxContext, again: Opens, tables: scene::Tables) -> Result<Self, String> {
+        let (mut map, files) = again()?;
+        let tags = Context::read(&mut map).map_err(|e| e.to_string())?;
+        Ok(Self { ctx: ctx.clone(), again, tables, map, files, tags, graphs: HashMap::new() })
+    }
+
+    /// Lets go of what is kept between reads.
+    #[cfg(not(feature = "levels"))]
+    pub(crate) fn forget(&mut self) {
+        self.graphs.clear();
+    }
+}
+
+#[cfg(feature = "levels")]
 fn serve(ctx: &gfx::GfxContext, open: &OpenParams, wanted: &mpsc::Receiver<Want>, shelf: &Mutex<Shelf>) -> Result<(), String> {
     let source = read::source(open)?;
     let (_, tables, _) = read::tables(open);
-    let (mut map, files) = scene::files(&source)?;
-    let tags = Context::read(&mut map).map_err(|e| e.to_string())?;
-    let mut open = Open { ctx, source, tables, map, files, tags, graphs: HashMap::new() };
+    let mut open = Open::new(ctx, Box::new(move || scene::files(&source)), tables)?;
     // It ends when the wardrobe goes.
     for want in wanted {
         match want {
@@ -195,19 +220,19 @@ fn split(object: &str) -> Result<(FourCC, String), String> {
     Ok((FourCC(group), path.replace('/', "\\")))
 }
 
-impl Open<'_> {
+impl Open {
     fn tag(&self, object: &str) -> Result<TagId, String> {
         let (group, path) = split(object)?;
         let named = |t: &&tags::object::CatalogTag| t.group == group && t.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(&path));
         self.tags.catalog.tags.values().find(named).map(|t| t.id).ok_or_else(|| "the map has no such thing".to_owned())
     }
 
-    fn thing(&mut self, object: &str, variant: Option<&str>) -> Result<Thing, String> {
+    pub(crate) fn thing(&mut self, object: &str, variant: Option<&str>) -> Result<Thing, String> {
         let tag = self.tag(object)?;
         let (definition, _) = object_collision::resolve(&self.tags, tag)?;
         let piece = preview::object(&mut self.map, &self.tags, &mut self.files, definition, variant)?;
         let tables = &self.tables;
-        let (map, files) = scene::files(&self.source)?;
+        let (map, files) = (self.again)()?;
         let (device, queue) = (&self.ctx.device, &self.ctx.queue);
         let mut objects = HostObjects::load_to_dress(
             map,
@@ -251,7 +276,7 @@ impl Open<'_> {
         Ok(graph)
     }
 
-    fn clip(&mut self, object: &str, name: &str) -> Result<Clip, String> {
+    pub(crate) fn clip(&mut self, object: &str, name: &str) -> Result<Clip, String> {
         let tag = self.tag(object)?;
         let (definition, model) = object_collision::resolve(&self.tags, tag)?;
         let first = model.and_then(|m| m.animation).ok_or("it has no animations")?.id;

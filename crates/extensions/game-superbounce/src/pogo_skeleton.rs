@@ -169,34 +169,36 @@ fn read(_: &Key) -> Result<Skeleton, String> {
     Err("this build has no map access".into())
 }
 
+/// Reads `key` and files what it came to.
+fn load(key: &Key) {
+    let found = std::panic::catch_unwind(|| read(key))
+        .unwrap_or_else(|_| Err("reading it panicked".into()));
+    let said = cache().finish(key, found);
+    if let Some(said) = said {
+        eprintln!("{said}");
+    }
+}
+
 /// The skeleton of render model `mode` of the loaded map `map`: `None`
-/// while it is being read (the first call starts that, on its own thread)
-/// and when it did not read.
+/// while it is being read (the first call starts that, off the game's
+/// thread; between two steps in the browser) and when it did not read.
 pub fn request(map: &str, mode: u32) -> Option<Arc<Skeleton>> {
     let key = Key {
         map: map.to_owned(),
         mode,
     };
-    match cache().ask(&key) {
+    // Out of the lock, which a job that did not start takes again.
+    let asked = cache().ask(&key);
+    match asked {
         Ask::Ready(s) => Some(s),
-        Ask::Wait => None,
         Ask::Start => {
             let k = key.clone();
-            let spawned = std::thread::Builder::new()
-                .name("pogo-skeleton".into())
-                .spawn(move || {
-                    let found = std::panic::catch_unwind(|| read(&k))
-                        .unwrap_or_else(|_| Err("reading it panicked".into()));
-                    let said = cache().finish(&k, found);
-                    if let Some(said) = said {
-                        eprintln!("{said}");
-                    }
-                });
-            if spawned.is_err() {
+            if background::spawn_load("pogo-skeleton", move || load(&k)).is_err() {
                 cache().forget(&key);
             }
             None
         }
+        _ => None,
     }
 }
 

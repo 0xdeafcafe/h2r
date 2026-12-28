@@ -27,7 +27,7 @@ use super::page;
 use super::shell::WebStudio;
 use crate::viewport::Gpu;
 
-/// The page's canvas (`web/couch/halo2/edit/index.html`).
+/// The page's canvas (`web/ick.html`).
 const CANVAS_ID: &str = "studio-canvas";
 
 /// The window once the GPU is ready.

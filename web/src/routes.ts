@@ -24,12 +24,15 @@ export const ROOMS = ["/couch", "/sofa"] as const;
 export type RoomRoot = (typeof ROOMS)[number];
 
 /** Where in the room an address puts you: the room, Halo 2 playing on its
- *  TV (`<room>/halo2`), or Studio on its PC (`<room>/halo2/edit`). */
+ *  TV (`<room>/halo2`), or Studio on its PC (`<room>/halo2/edit`, which
+ *  goes on to STUDIO_PAGE). */
 export type RoomAt = "room" | "play" | "edit";
 
-/** Studio in the browser's page: one, built at this address
- *  (web/couch/halo2/edit/index.html); `/sofa/halo2/edit` comes here. */
-export const STUDIO_PAGE = "/couch/halo2/edit/";
+/** Studio in the browser's page, a page of its own (web/ick.html). The
+ *  servers answer its older addresses (`<room>/halo2/edit`,
+ *  `/halo2/editor`) and `/ick/` with a redirect here (page_meta.rs,
+ *  EDITOR_PAGE); the app sends on any that reach it. */
+export const STUDIO_PAGE = "/ick";
 
 /** Where `path` is in the room, or null outside it. An address under a
  *  room that names nothing there is the room. */

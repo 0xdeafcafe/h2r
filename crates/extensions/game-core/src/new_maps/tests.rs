@@ -295,6 +295,46 @@ fn refreshes_on_a_new_map_id_and_removes_what_is_gone() {
     assert_eq!(dirs(data), ["4d53006400000002", "4d53006400000101"]);
 }
 
+/// The browser's game lists the maps Forge built for its lobby, by their
+/// Forge layer, and no other package.
+#[test]
+fn the_browser_game_lists_the_maps_its_worker_built() {
+    let t = Temp::new("browser-forge");
+    package(&t.0, "drift", "drift", &body(4), "");
+    let hash = Sha256::of(b"a document");
+    let mut m = content::Manifest::retail("alpha", Sha256::of(b"alpha"));
+    m.package.format = content::manifest::FORGE_FORMAT;
+    m.result = Some(content::manifest::ResultInfo { geometry: Some(hash) });
+    m.forge.push(content::manifest::ForgeLayer {
+        document: hash,
+        document_file: "document.h2forge".into(),
+        file: "materialised.map".into(),
+        sha256: hash,
+        game: None,
+        build: content::FORGE_BUILD,
+    });
+    let d = t.0.join("maps/forge-1");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("document.h2forge"), b"a document").unwrap();
+    std::fs::write(d.join("materialised.map"), b"a map").unwrap();
+    std::fs::write(d.join("manifest.toml"), m.to_toml()).unwrap();
+    // A built-in Firefight kit, and a map of someone's own with its mode.
+    for folder in ["firefight-alpha", "my-waves"] {
+        let mut kit = content::Manifest::retail("alpha", Sha256::of(b"alpha"));
+        kit.package.mode = Some(content::manifest::MODE_FIREFIGHT.into());
+        kit.patches.push(content::manifest::Layer { file: "kit.ppf".into(), sha256: hash });
+        let d = t.0.join("maps").join(folder);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("kit.ppf"), b"a patch").unwrap();
+        std::fs::write(d.join("manifest.toml"), kit.to_toml()).unwrap();
+    }
+    let names = |browser| -> Vec<String> {
+        listed_library(&t.0.join("maps"), browser).packages().iter().map(|p| p.dir_name().to_owned()).collect()
+    };
+    assert_eq!(names(true), ["firefight-alpha", "forge-1"]);
+    assert_eq!(names(false), ["drift", "firefight-alpha", "forge-1", "my-waves"]);
+}
+
 /// A package of map variants alone is its base's own map: no offer, and its
 /// variants go to the map variant store.
 #[test]
@@ -1239,4 +1279,12 @@ fn only_stamped_builtin_firefight_packages_get_a_cast_recipe() {
     assert_eq!(kit_level(&package, "m-1"), Some(key()));
     package.dir = t.0.join("custom");
     assert!(kit_level(&package, "m-1").is_none());
+}
+
+#[test]
+fn a_slots_picture_is_its_bitmap_and_a_short_slot_has_none() {
+    let mut slot = vec![0; SLOT_BITMAP + 4];
+    slot[SLOT_BITMAP..].copy_from_slice(&0xe174_0012u32.to_le_bytes());
+    assert_eq!(slot_picture(&slot).unwrap(), 0xe174_0012);
+    assert!(slot_picture(&slot[..SLOT_BITMAP + 3]).is_err());
 }

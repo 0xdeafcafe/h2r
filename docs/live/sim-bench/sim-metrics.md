@@ -498,4 +498,4 @@ All of these are additive: a reader of `h2-sim-report/1` that does not
 know them is unaffected, and reports without them still load.
 
 Sim runs are local by default. Set `H2_TELEMETRY_FILE` for a separate
-JSONL capture, or use `--upload` for an Uplink recording.
+JSONL capture, or use `--upload` for a recording on h2 live.

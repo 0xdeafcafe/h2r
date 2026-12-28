@@ -19,13 +19,14 @@ use level_packs::water_authored::{self as authored, Appended};
 use level_packs::water_pack::{Layout, Look, MapRef, Pack, map, param as q};
 use level_packs::water_sheets::{Mirror, Sheet};
 
+use crate::shore::{HARDLY, Wanted};
 use crate::styles::{self, KEYS};
 
 /// Texels a side of the ramp.
 const RAMP: u32 = 32;
 /// From trough to crest of the preset at its own numbers, world units, and
 /// how far apart its crests read (half a tile).
-const PRESET_HEIGHT: f32 = 0.24;
+pub(crate) const PRESET_HEIGHT: f32 = 0.24;
 const PRESET_LENGTH: f32 = 8.0;
 /// Its vertex amplitude over its transform's scale.
 const PRESET_AMPLITUDE: f32 = std::f32::consts::SQRT_2 * 0.1;
@@ -35,20 +36,20 @@ const PRESET_TOP: f32 = 1.2;
 const PRESET_RIPPLES: f32 = 0.5;
 /// The depth over which water fades in at its shore, world units.
 const SHORE: f32 = 0.12;
-/// Of the light of the bed, what is left at a look's `clarity`.
-const HARDLY: f32 = 0.05;
 
 /// Lays the document's sheets into `pack`, with the textures their looks
-/// name. Nothing changes without one.
-pub fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, extra: &mut Vec<Texture>) {
+/// name. Nothing changes without one. Those of Halo 3's water that say how they
+/// meet their bank are returned.
+pub(crate) fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, extra: &mut Vec<Texture>) -> Vec<Wanted> {
+    let mut wanted = Vec::new();
     if doc.sheets.is_empty() {
-        return;
+        return wanted;
     }
     let mut used: HashSet<u64> = crate::surfaces::map_keys(pack);
     used.extend(extra.iter().map(|t| t.key));
     let first = free_keys(&used);
     used.extend((0..KEYS).map(|n| first + n));
-    let Some((mut base, mut textures, _)) = styles::make("halo3", first) else { return };
+    let Some((mut base, mut textures, _)) = styles::make("halo3", first) else { return wanted };
     if let Some(sky) = &doc.sky {
         match cube(sky) {
             Ok(levels) => {
@@ -115,6 +116,9 @@ pub fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, extra: &mu
                 v.water = preset.wave;
             }
         } else if named.is_none() {
+            if let Some(shore) = sheet.shore {
+                wanted.push(Wanted { surface: pack.surfaces.len(), shore, waves: sheet.look.waves[0] });
+            }
             // The ramp's texels are read at their middles.
             let place = |v: f32| (v * (RAMP - 1) as f32 + 0.5) / RAMP as f32;
             for v in &mut surface.vertices {
@@ -132,6 +136,7 @@ pub fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, extra: &mu
         extra.extend(textures);
     }
     extra.extend(flat.into_values().filter(|preset| preset.used).flat_map(|preset| preset.textures));
+    wanted
 }
 
 /// Another game's water, for every sheet that has it.
@@ -297,6 +302,7 @@ mod tests {
                 shine: 0.04,
             },
             drift: [0.0; 2],
+            shore: None,
             corners: vec![
                 corner(0.0, 0.0, 0.0, 1.0),
                 corner(8.0, 0.0, 1.0, 0.0),

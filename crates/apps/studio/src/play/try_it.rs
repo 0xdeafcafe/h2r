@@ -37,15 +37,16 @@ use crate::app::live::Change;
 use crate::app::tag_doc::TagDoc;
 use crate::app::{tag_api, world::Source};
 
-mod course;
 mod effects;
-mod kind;
 mod live;
+mod needs;
 mod place;
 mod range;
-pub mod stage;
 
-pub use kind::Kind;
+pub use ::try_range::spot as stage;
+pub use ::try_range::{Kind, Part};
+pub use needs::{fired_by, seats};
+use needs::{made_of, names};
 pub use place::{Place, TryOptions};
 use place::Effects;
 use stage::{Pose, Spot};
@@ -60,28 +61,6 @@ const QUIET: Duration = Duration::from_millis(400);
 const UNSEEN: u32 = 30;
 /// Player starts looked over for room.
 const STARTS: usize = 8;
-
-/// A part of the stage a vehicle is put at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Part {
-    Start,
-    Ramp,
-    Slope,
-    Drop,
-}
-
-impl Part {
-    pub const ALL: [Self; 4] = [Self::Start, Self::Ramp, Self::Slope, Self::Drop];
-
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Start => "start",
-            Self::Ramp => "ramp",
-            Self::Slope => "slope",
-            Self::Drop => "drop",
-        }
-    }
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
@@ -339,49 +318,6 @@ fn has_seat(seats: &[String], seat: &str) -> Result<(), String> {
     })
 }
 
-/// The labels of a vehicle's seats, the driver's first as the tag has them.
-pub fn seats(doc: &TagDoc, tag: TagId) -> Vec<String> {
-    let Ok(read) = tag_api::read_tag(doc, tag) else { return Vec::new() };
-    let fields = &read["fields"];
-    let rows = fields["seats"].as_array().or_else(|| fields["unit"]["seats"].as_array());
-    rows.into_iter().flatten().filter_map(|s| s["label"].as_str()).filter(|s| !s.is_empty()).map(str::to_owned).collect()
-}
-
-/// The tags `tag` names, of the groups in `of`.
-fn names(doc: &TagDoc, tag: TagId, of: &[&[u8; 4]]) -> Vec<TagId> {
-    let links = doc.tag_refs(tag, None).links;
-    links.iter().map(|l| l.tag).filter(|id| doc.tag(*id).is_some_and(|t| of.contains(&&t.group.0))).collect()
-}
-
-/// The weapon that shows `tag` when it is fired: itself, the first that
-/// fires the projectile, or the first the effect comes from.
-pub fn fired_by(doc: &TagDoc, tag: TagId) -> Result<TagId, String> {
-    let entry = doc.tag(tag).ok_or("The open level does not have it")?;
-    if &entry.group.0 == b"weap" {
-        return Ok(tag);
-    }
-    let group = entry.group.0;
-    let weapons: Vec<TagId> = doc.tags().iter().filter(|t| &t.group.0 == b"weap").map(|t| t.id).collect();
-    if let Some(w) = weapons.iter().find(|w| names(doc, **w, &[&group]).contains(&tag)) {
-        return Ok(*w);
-    }
-    let by_shot = |w: &&TagId| names(doc, **w, &[b"proj"]).into_iter().any(|p| names(doc, p, &[&group]).contains(&tag));
-    if &group == b"effe"
-        && let Some(w) = weapons.iter().find(by_shot)
-    {
-        return Ok(*w);
-    }
-    Err("No weapon of this level fires it".into())
-}
-
-/// The object tag that is made, and the kind the game lists it as.
-fn made_of(doc: &TagDoc, tag: TagId) -> Result<(TagId, Made), String> {
-    if doc.tag(tag).is_some_and(|t| &t.group.0 == b"bipd") {
-        return Ok((tag, Made::Actor));
-    }
-    crate::app::subject::spawn_tag(doc, tag)
-}
-
 /// `tag` and what is read from when its object is made: its model and the
 /// model's collision and physics.
 fn family(doc: &TagDoc, tag: TagId) -> BTreeSet<TagId> {
@@ -603,7 +539,7 @@ impl Play {
         of.extend(weapon);
         let seats = if kind == Kind::Drive { seats(&app.tags, tag) } else { Vec::new() };
         let (spot, mut queue) = if range {
-            (course::SPOT, VecDeque::from([Step::Build, Step::Arrive, Step::Stand]))
+            (::try_range::SPOT, VecDeque::from([Step::Build, Step::Arrive, Step::Stand]))
         } else {
             (spot_for(app, self.has_method(hot::WORLD_INSTANCE_SET)),
                 VecDeque::from([Step::Mark, Step::Lay, Step::Walk, Step::Arrive, Step::Stand]))
@@ -658,7 +594,7 @@ impl Play {
             }
             Op::Upright => {
                 let (pos, yaw) = here.unwrap_or((on.spot.start(on.kind), on.spot.yaw()));
-                on.queue.push_back(Step::Put(upright([pos[0], pos[1], pos[2] + 2.0 * LIFT], yaw)));
+                on.queue.push_back(Step::Put(Pose::upright([pos[0], pos[1], pos[2] + 2.0 * LIFT], yaw)));
             }
             Op::Seat(seat) => {
                 on.seat = Some(seat);
@@ -795,7 +731,7 @@ impl Play {
             let (pos, yaw) = here.unwrap_or((on.spot.start(on.kind), on.spot.yaw()));
             on.queue.extend([Step::Stand, Step::Delete]);
             on.queue.extend(fresh(on.kind, &on.spot, on.weapon).into_iter().map(|step| match step {
-                Step::Make(_) => Step::Make(upright(pos, yaw)),
+                Step::Make(_) => Step::Make(Pose::upright(pos, yaw)),
                 step => step,
             }));
         }
@@ -1111,18 +1047,12 @@ impl Play {
 
 /// What makes a new one of it, after the player stands.
 fn fresh(kind: Kind, spot: &Spot, weapon: Option<TagId>) -> Vec<Step> {
-    let make = Step::Make(upright(spot.start(kind), spot.yaw() + if kind == Kind::Damage { 90.0 } else { 0.0 }));
+    let make = Step::Make(spot.made(kind));
     match kind {
         Kind::Drive => vec![make, Step::Sit],
         Kind::Fire => weapon.map(Step::Give).into_iter().collect(),
         Kind::Damage => std::iter::once(make).chain(weapon.map(Step::Give)).collect(),
     }
-}
-
-/// Level, facing `yaw` degrees from +x.
-fn upright(pos: Vec3, yaw: f32) -> Pose {
-    let (s, c) = yaw.to_radians().sin_cos();
-    Pose { pos, forward: [c, s, 0.0], up: [0.0, 0.0, 1.0] }
 }
 
 /// Where the World looks, then the level's player starts.

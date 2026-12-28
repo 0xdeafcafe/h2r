@@ -72,6 +72,17 @@ pub struct Play {
     /// `hold`: `1` leaves the simulation at rest once the level is loaded:
     /// it draws and nothing moves until `sim.mount`.
     pub hold: bool,
+    /// `bots`: how many bots play the round, 1 to 15. The level is then hosted
+    /// as a System Link lobby on the page's own in-memory sockets, which they
+    /// join, as `h2 play --editor --bots` does.
+    pub bots: Option<u8>,
+    /// `skill`: how well they play (easy, normal, heroic, legendary, mixed).
+    pub skill: Option<String>,
+    /// `live_seed`, where it is the bots' lobby that needs one: XNet's keys
+    /// and nonces are drawn from it.
+    pub seed: Option<[u8; 32]>,
+    /// `forge`: `1` starts the level in Forge (`crate::forge::start`).
+    pub forge: bool,
 }
 
 /// The game's Live, from the page (docs/apps/h2-web/web-play.md, "Xbox Live").
@@ -150,7 +161,7 @@ impl Options {
     /// key or a value out of range is an error, not ignored.
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut o = Self::default();
-        let (mut server, mut accounts, mut seed) = (None, Vec::new(), None);
+        let (mut server, mut accounts, mut seed) = (None, Vec::new(), None::<[u8; 32]>);
         let (mut play, mut stem) = (Play::default(), None);
         for pair in text.split(['&', ';', ' ', '\t', '\n', '\r']).filter(|p| !p.is_empty()) {
             let (key, value) = pair
@@ -203,11 +214,26 @@ impl Options {
                 "difficulty" => play.difficulty = Some(value.to_owned()),
                 "time_limit" => play.time_limit = Some(small(key, value)?),
                 "score" => play.score = Some(small(key, value)?),
+                "bots" => {
+                    let count = number(key, value)?;
+                    if !(1..=15).contains(&count) {
+                        return Err(format!("option bots: {count} is not 1 to 15"));
+                    }
+                    play.bots = Some(count as u8);
+                }
+                "skill" => play.skill = Some(value.to_owned()),
                 "hold" => {
                     play.hold = match value {
                         "1" => true,
                         "0" => false,
                         _ => return Err(format!("option hold: {value:?} is not 0 or 1")),
+                    };
+                }
+                "forge" => {
+                    play.forge = match value {
+                        "1" => true,
+                        "0" => false,
+                        _ => return Err(format!("option forge: {value:?} is not 0 or 1")),
                     };
                 }
                 "agent" => {
@@ -247,11 +273,23 @@ impl Options {
         }
         o.play = match stem {
             Some(stem) => Some(Play { stem, ..play }),
-            None if play != Play::default() => return Err("options variant, difficulty, time_limit, score and hold: need play".into()),
+            None if play != Play::default() => return Err("options variant, difficulty, time_limit, score, hold, forge, bots and skill: need play".into()),
             None => None,
         };
+        if o.play.as_ref().is_some_and(|play| play.bots.is_some() && play.hold) {
+            return Err("options bots and hold: a lobby cannot wait at rest".into());
+        }
+        if o.play.as_ref().is_some_and(|play| play.bots.is_none() && play.skill.is_some()) {
+            return Err("option skill: needs bots".into());
+        }
         if o.play.is_some() && o.level.is_some() {
             return Err("options play and level: one level at a time".into());
+        }
+        if let Some(play) = o.play.as_mut().filter(|play| play.bots.is_some()) {
+            if server.is_some() {
+                return Err("options bots and live: a lobby of bots is this page's own".into());
+            }
+            play.seed = Some(seed.take().ok_or("option bots: needs live_seed")?);
         }
         o.live = match (server, seed) {
             (Some(server), Some(seed)) => Some(Live { server, accounts, seed }),
@@ -284,6 +322,9 @@ mod tests {
         for bad in ["level=a10", "level=/a10", "level=halo1/", "level=halo1/../a10"] {
             assert!(Options::parse(bad).is_err(), "{bad}");
         }
+        assert!(Options::parse("play=lockout&forge=1").unwrap().play.unwrap().forge);
+        assert!(!Options::parse("play=lockout").unwrap().play.unwrap().forge);
+        assert!(Options::parse("forge=1").is_err(), "Forge starts on a level");
         assert!(Options::parse("agent=1").unwrap().agent);
         assert!(!Options::parse("agent=0").unwrap().agent);
         assert!(Options::default().pace);
@@ -303,8 +344,12 @@ mod tests {
     fn options_carry_the_level_studio_plays() {
         let play = Options::parse("play=lockout variant=king score=5 time_limit=600 hold=1").unwrap().play.unwrap();
         assert_eq!((play.stem.as_str(), play.variant.as_deref(), play.score, play.time_limit, play.hold), ("lockout", Some("king"), Some(5), Some(600), true));
+        let seed = "ab".repeat(32);
+        let bots = Options::parse(&format!("play=lockout bots=7 skill=heroic live_seed={seed}")).unwrap().play.unwrap();
+        assert_eq!((bots.bots, bots.skill.as_deref(), bots.seed), (Some(7), Some("heroic"), Some([0xab; 32])));
+        assert!(Options::parse(&format!("play=lockout bots=3 hold=1 live_seed={seed}")).is_err(), "a lobby cannot wait at rest");
         assert_eq!(Options::parse("play=lockout").unwrap().play.unwrap(), Play { stem: "lockout".into(), ..Play::default() });
-        for bad in ["play=", "play=maps/lockout", "play=lockout.map", "variant=king", "hold=1", "play=a hold=2", "play=a score=x", "play=a level=halo1/a10"] {
+        for bad in ["play=", "play=maps/lockout", "play=lockout.map", "variant=king", "hold=1", "play=a hold=2", "play=a bots=0", "play=a bots=16", "play=a bots=3", "play=a skill=easy", "bots=3", "play=a score=x", "play=a level=halo1/a10"] {
             assert!(Options::parse(bad).is_err(), "{bad}");
         }
     }

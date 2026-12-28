@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- The h2 live card (CARDS.live, plan.ts), photographed at 1200 x 630 by
+     run.ts, which serves the sources plan.ts names at /src/<name>. -->
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  @font-face { font-family: Inter; font-weight: 600; src: url("/src/inter") format("truetype"); }
+  html, body { margin: 0; }
+  body { position: relative; width: 1200px; height: 630px; overflow: hidden; background: #070d18; -webkit-font-smoothing: antialiased; }
+  img { position: absolute; right: 0; top: 0; height: 630px; }
+  /* Darkened to the left, under the name. */
+  .shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(4, 8, 16, .72) 10%, rgba(4, 8, 16, .15) 75%); }
+  .name { position: absolute; left: 72px; bottom: 64px; font: 600 64px/1 Inter; letter-spacing: -.035em; color: #fff; }
+</style>
+</head>
+<body>
+<img src="/src/shell" alt="" />
+<div class="shade"></div>
+<div class="name">h2 live</div>
+</body>
+</html>

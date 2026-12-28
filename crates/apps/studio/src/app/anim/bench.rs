@@ -448,6 +448,7 @@ fn frame_of(frame: usize) -> Result<i16, String> {
     i16::try_from(frame).map_err(|_| format!("frame {frame} is past what a clip holds"))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether the page in front is the Clip screen: a graph, shown as its
     /// clips and not as fields or bytes.

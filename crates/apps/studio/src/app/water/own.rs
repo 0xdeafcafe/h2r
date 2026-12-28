@@ -2,6 +2,7 @@
 //! water"): read from the open level's tags with the level, under the IDs the
 //! game gives it, until a running game lists what it has.
 
+use level_packs::water_authored::Doc;
 use scenario_edit::Session;
 use scenario_edit::geometry::{Ray, dot, sub};
 use scenario_edit::water::LevelWater;
@@ -9,6 +10,8 @@ use scenario_edit::water::LevelWater;
 use super::{BuiltIn, Water};
 use crate::app::App;
 
+/// The keys of the level's own water in the document begin with this.
+const OWN: &str = "bsp:";
 /// Why the list is short of a Halo 3 level's water.
 const IN_PACK: &str = "A Halo 3 level's own water is in its pack: a running game lists it";
 /// Why there is no list.
@@ -41,9 +44,19 @@ impl Water {
         }
     }
 
-    /// The styles of the level's own water, by its IDs.
-    pub fn own_styles(&self) -> impl Iterator<Item = (&String, &String)> {
-        self.doc.styles.iter().filter(|(key, _)| key.starts_with("bsp:"))
+    /// What of the document is of the level's own water: the styles and the
+    /// shores by its IDs.
+    pub fn own_doc(&self) -> Doc {
+        let own = |key: &String| key.starts_with(OWN);
+        let styles = self.doc.styles.iter().filter(|(key, _)| own(key)).map(|(key, style)| (key.clone(), style.clone()));
+        let shores = self.doc.shores.iter().filter(|(key, _)| own(key)).map(|(key, shore)| (key.clone(), *shore));
+        Doc { styles: styles.collect(), shores: shores.collect(), ..Doc::default() }
+    }
+
+    /// Whether [`Self::own_doc`] is `was`.
+    pub fn own_is(&self, was: &Doc) -> bool {
+        self.doc.styles.iter().filter(|(key, _)| key.starts_with(OWN)).eq(&was.styles)
+            && self.doc.shores.iter().filter(|(key, _)| key.starts_with(OWN)).eq(&was.shores)
     }
 
     /// Lists what `session`'s level came with, unless a running game has or

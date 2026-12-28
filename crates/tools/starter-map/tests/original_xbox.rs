@@ -21,6 +21,10 @@ use map::{CacheTarget, Map};
 use starter_map::{Kind, Request, Template, build_with, package_map, write};
 use workspace::xbox::{self, Project};
 
+#[path = "../src/loaded.rs"]
+#[allow(dead_code)]
+mod loaded;
+
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
 struct Disc {
@@ -181,5 +185,52 @@ fn the_originals_loader_takes_each_kind_of_new_map() -> Res<()> {
         }
     }
     all_well(failed);
+    Ok(())
+}
+
+/// Ground that was shaped, taken by the original's loader and then asked for
+/// where it lies in the console's memory, by the simulation's collision. A
+/// build that draws the ground and leaves its collision, an export that moves
+/// one part and not what names it, or a loader's row that is wrong breaks it.
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn someone_stands_on_shaped_ground_in_the_consoles_memory() -> Res<()> {
+    use ground_edit::{Brush, Op, Step, Stroke};
+    let mut disc = Disc::open()?;
+    let mut t = Template::named(starter_map::FIRST)?;
+    let land = t.land.as_mut().ok_or("the first template has ground")?;
+    let plain = land.sheet.make()?;
+    let (size, block) = (plain.size(), plain.size()[0] / plain.blocks()[0] as f32);
+    // Off the middle, where the template's things stand.
+    let dig: [f32; 2] = std::array::from_fn(|k| plain.at()[k] as f32 * block + size[k] * 0.5 + 9.0);
+    land.sheet.steps.push(Step::new("Dig", vec![Op::Stroke(Stroke::new(Brush::Raise { by: -2.0 }, vec![dig], 5.0))]));
+    let shaped = land.sheet.make()?;
+    let data = tempfile::tempdir()?;
+    let built = build_with(&t, &Request::new("Old Console", Kind::Multiplayer)?, &|name: &str| disc.read(name, u64::MAX), None)?;
+    let written = write(&built, data.path(), false)?;
+    let mut level = package_map(data.path(), &written.name)?;
+    let tail = scenario_edit::marker_view::game_markers::record::tail_len(&mut Cursor::new(&level), level.len() as u64);
+    level.truncate(level.len() - tail as usize);
+    let made = xbox::make(&level, &Project { map: "ground", ..Project::default() })?.bytes.ok_or("something stops it")?;
+    disc.loads("ground", &made)?;
+
+    let scenario = Map::from_reader(Cursor::new(&made[..]))?.scenario().and_then(|t| t.location).ok_or("no scenario")?.address;
+    let (base, memory) = disc.loader.level();
+    let word = |at: u32| -> u32 {
+        let at = (at - base) as usize;
+        u32::from_le_bytes(memory[at..at + 4].try_into().expect("four bytes"))
+    };
+    let head = word(word(scenario + 0x214) + 8);
+    let level = loaded::Loaded::held(vec![(base, memory.to_vec())], scenario, head)?;
+    let mut stood = 0;
+    for i in 0..225 {
+        let at = [dig[0] - 7.0 + (i % 15) as f32 * 1.01, dig[1] - 7.0 + (i / 15) as f32 * 1.01];
+        let Some(want) = shaped.at_place(at) else { continue };
+        let got = level.floor(at).ok_or_else(|| format!("nothing holds anyone up at {at:?}"))?;
+        // A thing of the template may stand on it, and nothing lies under it.
+        assert!(got > want.z - 0.05, "at {at:?} the ground is {} high and is stood on at {got}", want.z);
+        stood += usize::from((got - want.z).abs() < 0.05);
+    }
+    assert!(stood > 150, "{stood} of 225 places are the shaped ground");
     Ok(())
 }

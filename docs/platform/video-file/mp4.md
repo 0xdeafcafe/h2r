@@ -8,6 +8,7 @@ Picture colour primaries, transfer and matrix are tagged Rec.709.
 |---|---|
 | macOS | AVFoundation writes H.264 or HEVC and AAC through the system encoders. |
 | Other desktop systems | An `ffmpeg` on PATH writes H.264 with `libx264` or HEVC with `libx265`, with AAC when sound is enabled. |
+| A browser | The crate mixes the sound and works the rate out; the page's own encoder writes the file ([a film's video](../../apps/studio-web/web-editor.md#a-films-video)). Built without the `encode` feature. |
 
 Studio offers H.264 for all sizes and HEVC for 4K. On phones and in browsers, H.264 is the broadly supported choice. HEVC playback depends on the device and browser.
 

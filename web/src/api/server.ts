@@ -123,8 +123,10 @@ export function forget(base: string): void {
   s.setItem(KEY_RECENT, JSON.stringify(recentServers().filter((r) => r.base !== base)));
 }
 
-export async function fetchWellKnown(base: string, signal?: AbortSignal): Promise<WellKnown> {
-  const r = await fetch(wellKnownUrl(base), { signal, headers: { accept: "application/json" } });
+export async function fetchWellKnown(
+  base: string, signal?: AbortSignal, fetchFn: (url: string, init?: RequestInit) => Promise<Response> = fetch,
+): Promise<WellKnown> {
+  const r = await fetchFn(wellKnownUrl(base), { signal, headers: { accept: "application/json" } });
   if (!r.ok) throw new Error(`no live server there (HTTP ${r.status})`);
   const wk = (await r.json()) as WellKnown;
   if (!wk || typeof wk.id !== "string") throw new Error("that doesn't look like a live server");

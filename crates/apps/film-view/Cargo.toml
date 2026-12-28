@@ -6,12 +6,21 @@ version.workspace = true
 license.workspace = true
 publish = false
 
+# `levels`: whole levels and the disc read on threads of their own, by
+# `level-view`'s reader. Without it this is the browser's: a page gives the
+# open map's files and the level behind the film, and reads a little a frame
+# (src/page.rs).
+[features]
+default = ["levels"]
+levels = ["level-view/process", "dep:agent-proto-render"]
+
 [[bin]]
 name = "film-view"
 path = "src/main.rs"
+required-features = ["levels"]
 
 [dependencies]
-agent-proto-render = { path = "../../extensions/agent-proto-render" }
+agent-proto-render = { path = "../../extensions/agent-proto-render", optional = true }
 assets.workspace = true
 bytemuck = { version = "1", features = ["derive"] }
 film-stage = { path = "../../tools/film-stage" }
@@ -21,7 +30,7 @@ gfx = { path = "../../platform/gfx" }
 level-frame = { path = "../../engine/level-frame" }
 level-objects = { path = "../../extensions/level-objects" }
 level-picture = { path = "../../tools/level-picture" }
-level-view = { path = "../level-view" }
+level-view = { path = "../level-view", default-features = false }
 map.workspace = true
 native-render = { path = "../../engine/native-render" }
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false, features = ["native-preview"] }

@@ -193,6 +193,12 @@ impl Loader {
         }
     }
 
+    /// Where the last map taken lies in the console's memory, and all that is
+    /// there: its tags, and the last structure whose data is in its file.
+    pub fn level(&self) -> (u32, &[u8]) {
+        (self.ram.arena.base, &self.ram.arena.bytes)
+    }
+
     /// The memory of a console with no map in it.
     fn memory(image: &Image) -> Ram {
         Ram {

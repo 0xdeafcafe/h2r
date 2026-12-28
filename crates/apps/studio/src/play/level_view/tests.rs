@@ -101,13 +101,13 @@ fn what_the_map_wears_crosses_as_files() {
 /// with their level.
 #[test]
 fn the_levels_own_water_is_told_its_styles() {
-    let styles = |style: &str| BTreeMap::from([("bsp:000000af:3".to_owned(), style.to_owned())]);
+    let styles = |style: &str| WaterDoc { styles: BTreeMap::from([("bsp:000000af:3".to_owned(), style.to_owned())]), ..Default::default() };
     let mut wanted = Wanted { water: Some((1, styles("halo1"))), ..Default::default() };
     assert!(wanted.tells());
     wanted.merge(Wanted { pose: Some(json!(1)), ..Default::default() });
     assert_eq!(wanted.water, Some((1, styles("halo1"))));
-    wanted.merge(Wanted { water: Some((1, BTreeMap::new())), ..Default::default() });
-    assert_eq!(wanted.water, Some((1, BTreeMap::new())), "no style is an answer too");
+    wanted.merge(Wanted { water: Some((1, WaterDoc::default())), ..Default::default() });
+    assert_eq!(wanted.water, Some((1, WaterDoc::default())), "no style is an answer too");
     wanted.merge(Wanted { open: Some((2, job("lockout"))), ..Default::default() });
     assert_eq!(wanted.water, None, "another level has its own");
 }

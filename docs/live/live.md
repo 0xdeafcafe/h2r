@@ -34,8 +34,8 @@ its router with a Durable Object event log and R2 blobs.
   [Replay fidelity](web/replay-fidelity.md)
 - **Clankers.** Bot looks follow the gamertag, and the Live player options
   card shows a Clanker's emblem, skill and style when available. Sim runs
-  can upload to Uplink's Clanker Training. [Bots](bots/bots.md#clanker-appearance-and-live-player-options) ·
-  [Training](sim-bench/sim.md#watching-in-uplink)
+  can upload to h2 live's Clanker Training. [Bots](bots/bots.md#clanker-appearance-and-live-player-options) ·
+  [Training](sim-bench/sim.md#watching-on-h2-live)
 - **Game hosting.** The dedicated-host and light-host work is in progress.
   [Dedicated host](live-server/dedicated-host/dedicated-host.md)
 

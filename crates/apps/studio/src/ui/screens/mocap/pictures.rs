@@ -16,7 +16,7 @@ use super::act;
 use crate::app::App;
 use crate::app::anim::PoseModel;
 use crate::app::mocap::hold::Gun;
-use crate::app::mocap::{Act, From, LINES, Places, SEEN, Step, part_words, unseen};
+use crate::app::mocap::{Act, From, LINES, Places, SEEN, Step, WORDS, part_words, unseen};
 use crate::app::pose::{Angle, Character, View};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
@@ -654,14 +654,14 @@ fn off(cx: &mut Cx<'_, '_>) {
     let (ui, room) = (cx.ui, cx.room);
     let none = cx.app.mocap.no_camera();
     if cx.app.mocap.looking() {
-        feedback::empty(ui, "mocap-waits", Icon::Camera, "Waiting for the first picture", "The first time, macOS asks whether ick may use the camera", None, room);
+        feedback::empty(ui, "mocap-waits", Icon::Camera, "Waiting for the first picture", WORDS.first, None, room);
         return;
     }
     let (words, hint, press) = match none {
         Some(why) => ("No camera to turn on", why, ("Refresh", "Looks for cameras again")),
         None => (
             "The camera is off",
-            "Stand where it sees all of you, or let a video go here. The pictures stay on this Mac",
+            WORDS.off,
             ("Turn on the camera", "Shows what it sees. Nothing is recorded yet"),
         ),
     };

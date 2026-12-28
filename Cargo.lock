@@ -5359,6 +5359,7 @@ dependencies = [
  "gfx",
  "guest-layout",
  "hooks",
+ "hostfs",
  "hot-tags",
  "hud-kit-core",
  "input",
@@ -6612,10 +6613,13 @@ dependencies = [
  "anyhow",
  "assets",
  "content",
+ "content-hash",
  "editor-core",
+ "firefight-kit",
  "font",
  "forge",
  "forge-build",
+ "forge-doc",
  "hostfs",
  "infinitier_bik_decoder",
  "level-geo",
@@ -6631,8 +6635,10 @@ dependencies = [
  "tag-defs-data",
  "tag-document",
  "tag-pictures",
+ "tag-repo-build",
  "tags",
  "tempfile",
+ "try-range",
  "workspace",
  "xbe",
  "xiso",
@@ -6892,6 +6898,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7382cf6263419f2d8df38c55d7da83da5c18aef87fc7a7fc1fb1e344edfe14c1"
 dependencies = [
  "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "heard"
+version = "0.1.0"
+dependencies = [
+ "heard-macro",
+]
+
+[[package]]
+name = "heard-macro"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -8069,6 +8091,7 @@ dependencies = [
  "serde_yaml_ng",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
+ "water-shore",
  "zstd-any",
 ]
 
@@ -8204,6 +8227,7 @@ dependencies = [
  "serde_json",
  "shaders",
  "tags-material",
+ "water-shore",
  "wgpu 30.0.2",
 ]
 
@@ -10233,6 +10257,7 @@ name = "page-play"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "try-range",
 ]
 
 [[package]]
@@ -13523,18 +13548,21 @@ dependencies = [
  "forge-build",
  "forge-doc",
  "forge-shapes",
+ "geometry-edit",
  "ground-edit",
  "h1-convert",
  "hostfs",
  "level-packs",
  "lifted",
  "map",
+ "mesh-edit",
  "pathfind",
  "png 0.18.1",
  "scenario-edit",
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "sim-collision",
  "sky-edit",
  "skybox",
  "starter-templates",
@@ -13546,6 +13574,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "timeline",
+ "water-edit",
  "workspace",
  "xiso",
 ]
@@ -13834,6 +13863,8 @@ dependencies = [
  "h2-web",
  "h3-map",
  "h3-tags",
+ "heard",
+ "heard-macro",
  "hopper-edit",
  "host-dirs",
  "host-shell",
@@ -13926,6 +13957,7 @@ dependencies = [
  "term-keys",
  "texture-upscale",
  "timeline",
+ "try-range",
  "ureq",
  "variants",
  "vfs",
@@ -14994,6 +15026,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
+name = "try-range"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blockout-build",
+ "content-kit",
+ "forge-shapes",
+ "map",
+ "scenario-core",
+ "serde",
+ "serde_json",
+ "starter-map",
+ "tag-repo-build",
+ "tags",
+]
+
+[[package]]
 name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15778,6 +15827,14 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "water-shore",
+]
+
+[[package]]
+name = "water-shore"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -15910,9 +15967,14 @@ dependencies = [
  "audio",
  "background",
  "bink-hle",
+ "bots",
  "campaign-evolved-game",
  "content",
+ "content-hash",
  "dsound",
+ "firefight-kit",
+ "forge",
+ "forge-doc",
  "game",
  "gfx",
  "guest-layout",

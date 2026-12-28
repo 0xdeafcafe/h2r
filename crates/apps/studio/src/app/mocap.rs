@@ -18,19 +18,19 @@ pub(crate) mod kept;
 pub(crate) mod hold;
 mod motion;
 pub(crate) mod put;
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
 
 use body_camera::{CameraInfo, Event, From as Source, Picture, Session};
 use mocap::{Clean, Fix, Frame, Joint, Take};
 use mocap_desk::{Did, Ended, History, Recorder, Rules, State};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use timeline::host_clock::Instant;
 
 use super::App;
 use super::shell::{LinkPage, Page};
@@ -52,6 +52,38 @@ const QUALITY: u8 = 72;
 const AT_ONCE: usize = 8;
 /// As tall as the camera takes a person to be until it has measured them.
 const TALL: f32 = 1.8;
+
+/// What the page says of where it runs.
+pub(crate) struct Words {
+    /// Where the pictures are, and what is done to them.
+    pub private: &'static str,
+    pub off: &'static str,
+    /// While the camera has shown nothing yet.
+    pub first: &'static str,
+    pub keep: &'static str,
+    /// Why the pictures cannot be kept.
+    pub keep_off: Option<&'static str>,
+}
+
+#[cfg(feature = "native")]
+pub(crate) const WORDS: Words = Words {
+    private: "Pictures stay on this Mac",
+    off: "Stand where it sees all of you, or let a video go here. The pictures stay on this Mac",
+    first: "The first time, macOS asks whether ick may use the camera",
+    keep: "Files of what the camera saw, beside the takes on this Mac. Without it only where your joints were is kept",
+    keep_off: None,
+};
+
+/// A page sends no picture anywhere and writes none
+/// (docs/apps/studio-web/web-editor.md, "A person in front of the camera").
+#[cfg(not(feature = "native"))]
+pub(crate) const WORDS: Words = Words {
+    private: "Pictures stay in this tab",
+    off: "Stand where it sees all of you, or let a video go here. The pictures stay in this tab and are gone when it closes",
+    first: "The first time, your browser asks whether this site may use the camera, and what finds a person comes from this site: 24 MB",
+    keep: "Files of what the camera saw",
+    keep_off: Some("The page keeps no picture of you: only where your joints were"),
+};
 
 /// The four parts of the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -264,6 +296,8 @@ pub struct Bench {
     pub cameras: Option<Vec<CameraInfo>>,
     pub from: Option<From>,
     session: Option<Session>,
+    /// Record was pressed, and counts in once the camera shows something.
+    begins: bool,
     recorder: Recorder<Shot>,
     /// The newest picture and its number.
     pub picture: Option<(u64, Arc<Picture>)>,
@@ -309,6 +343,7 @@ impl Default for Bench {
             cameras: None,
             from: None,
             session: None,
+            begins: false,
             recorder: Recorder::default(),
             picture: None,
             live: None,
@@ -425,8 +460,22 @@ impl Bench {
             session.stop();
         }
         self.recorder.throw_away();
-        (self.live, self.nobody, self.picture) = (None, false, None);
+        (self.live, self.nobody, self.picture, self.begins) = (None, false, None, false);
         self.motion.still();
+    }
+
+    /// These are the cameras there are.
+    fn know(&mut self, found: Vec<CameraInfo>) {
+        // A browser names none before one was allowed: the first is that one.
+        let unnamed = match &self.from {
+            None => true,
+            Some(From::Camera(camera)) => camera.id.is_empty(),
+            Some(From::Video(_)) => false,
+        };
+        if unnamed {
+            self.from = found.first().cloned().map(From::Camera);
+        }
+        self.cameras = Some(found);
     }
 
     fn go(&mut self, take: Option<u32>) {
@@ -535,6 +584,7 @@ pub fn take_words(take: &Take) -> String {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn mocap_in_front(&self) -> bool {
         self.front_page() == Page::Link(LinkPage::Mocap)
@@ -558,11 +608,11 @@ impl App {
             Act::Rename { name } => return self.mocap_rename(name),
             Act::Step { step } => return self.mocap_step(*step),
             Act::Cameras {} => {
-                let found = body_camera::cameras();
-                if bench.from.is_none() {
-                    bench.from = found.first().cloned().map(From::Camera);
-                }
-                bench.cameras = Some(found);
+                #[cfg(feature = "native")]
+                bench.know(body_camera::cameras());
+                // They come a little later (`mocap_news`).
+                #[cfg(not(feature = "native"))]
+                body_camera::page::look();
             }
             Act::Camera { id } => {
                 if bench.busy() {
@@ -590,6 +640,12 @@ impl App {
                 self.mocap_look()?;
                 let bench = &mut self.mocap;
                 bench.step = Step::Record;
+                // The first time, the page asks for the camera and fetches
+                // what finds a person: it counts once both are there.
+                if !cfg!(feature = "native") && bench.picture.is_none() {
+                    bench.begins = true;
+                    return Ok("The camera is starting. It counts in when there is a picture".to_owned());
+                }
                 let now = bench.now();
                 bench.recorder.begin(Rules::CAMERA, now);
             }
@@ -737,6 +793,8 @@ impl App {
     /// Once a frame, whatever page is in front.
     pub(crate) fn mocap_tick(&mut self, dt: f32) {
         self.mocap.motion.collect();
+        #[cfg(not(feature = "native"))]
+        self.mocap_news();
         if self.mocap.session.is_none() && !self.mocap.playing {
             return;
         }
@@ -767,6 +825,10 @@ impl App {
     pub(crate) fn mocap_event(&mut self, event: Event) {
         let bench = &mut self.mocap;
         let video = matches!(bench.from, Some(From::Video(_)));
+        if matches!(event, Event::Frame { .. } | Event::NobodyThere) && std::mem::take(&mut bench.begins) {
+            let now = bench.now();
+            bench.recorder.begin(Rules::CAMERA, now);
+        }
         match event {
             Event::Frame { frame, picture } => {
                 if (bench.height.is_none() || bench.measured)
@@ -806,6 +868,24 @@ impl App {
             Event::Refused(why) => {
                 bench.close();
                 self.mocap.said = Some(Err(why));
+            }
+        }
+    }
+
+    /// What the browser said that no session has: its cameras, and the video
+    /// that was picked.
+    #[cfg(not(feature = "native"))]
+    fn mocap_news(&mut self) {
+        use body_camera::page::News;
+        for news in body_camera::page::news() {
+            match news {
+                News::Cameras(found) => self.mocap.know(found),
+                News::Picked(_) if !self.mocap_in_front() => {
+                    self.info("A video becomes a take on Animate > New motion capture. Let it go there");
+                }
+                News::Picked(name) => {
+                    let _said = self.mocap_act(&Act::Video { file: name.into() });
+                }
             }
         }
     }
@@ -935,6 +1015,9 @@ impl App {
 
     /// Keep the pictures of the takes in files, or have no file of them.
     fn mocap_pictures(&mut self, keep: bool) -> Result<String, String> {
+        if let Some(why) = WORDS.keep_off.filter(|_| keep) {
+            return Err(why.to_owned());
+        }
         let name = if keep { "Keep the pictures" } else { "Do not keep the pictures" };
         self.mocap.edits.edit(name, None, |e| e.pictures = keep);
         self.mocap_keep()?;
@@ -988,6 +1071,7 @@ impl App {
     }
 
     /// A video let go over the window while the page is in front.
+    #[cfg(feature = "native")]
     pub(crate) fn mocap_file_drop(&mut self, path: &std::path::Path) -> bool {
         let video = path.extension().is_some_and(|e| VIDEOS.iter().any(|v| e.eq_ignore_ascii_case(v)));
         if !video || !self.mocap_in_front() {

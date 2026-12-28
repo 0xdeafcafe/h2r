@@ -10,7 +10,7 @@ use std::sync::Arc;
 use ground_edit::sheet::LATTICE;
 use ground_edit::{Ground, Stretch};
 use hostfs as fs;
-use level_packs::water_authored::Doc;
+use level_packs::water_authored::{Doc, Shore, ShoreKind};
 use level_packs::water_sheets::{MAX_TRIANGLES, Sheet, SheetLook};
 use level_picture::dress::Pool;
 use water_edit::{LEVEL, Op, Pools, Shape, Waters};
@@ -71,7 +71,7 @@ pub(super) fn draw(waters: &Waters, ground: Option<Arc<Ground>>, fine: bool) -> 
         if mesh.triangles.is_empty() {
             continue;
         }
-        shores.push(if on_sheet { [0.0; 2] } else { [look.foam.width, look.foam.amount] });
+        shores.push(if on_sheet || look.shore == ShoreKind::None { [0.0; 2] } else { [look.foam.width, look.foam.amount] });
         let round = |v: f32| (v * 1_000.0).round() / 1_000.0;
         let corners = mesh
             .vertices
@@ -90,6 +90,8 @@ pub(super) fn draw(waters: &Waters, ground: Option<Arc<Ground>>, fine: bool) -> 
                 shine: look.shine,
             },
             drift: drift(waters, &body.id),
+            // Its look's `clarity` is what it is clear to.
+            shore: Some(Shore { kind: look.shore, foam: look.foam.amount, reach: look.foam.width, clear: None }),
             corners: corners.collect(),
             triangles: mesh.triangles,
         });

@@ -14,6 +14,7 @@
 //!   `mouse_button`, `mouse_motion`; `h2rt_key`, `h2rt_mouse_button`,
 //!   `h2rt_mouse_motion`) while the game has focus; `release_input`
 //!   (`h2rt_input_release`) lets go of all of them when it loses it.
+//!   Forge's monitor is offered them first (`forge_input`).
 //!   `service` carries the merged pads into the guest's XInput.
 //! - **DirectSound** (`dsound::register`, the native WMA codec, the
 //!   completion DPC) on a 48 kHz mixer with logical pacing. `service`
@@ -110,6 +111,8 @@ mod enabled {
         agent: Option<agent::relay::Relay>,
         /// The Live client, when the page gave a server.
         live: Option<Arc<live_hle::Hle>>,
+        /// What works out where the bots can walk, while a round has any.
+        _nav: Option<bots::autonav::RunningWorker>,
         /// `xapi::service_input` calls that failed.
         input_errors: u64,
     }
@@ -163,11 +166,9 @@ mod enabled {
     }
 
     /// The plan's switches: boot's profile over the defaults, no light
-    /// host, with Firefight and Forge off (`game::plan::browser_switches`:
-    /// their kits need a data root). The content set reads its features
-    /// from the same ones.
+    /// host. The content set reads its features from the same ones.
     fn page_switches() -> hooks::Switches {
-        game::plan::browser_switches(game::registration::profile_switches(hooks::Switches::defaults(), false))
+        game::registration::profile_switches(hooks::Switches::defaults(), false)
     }
 
     /// One selection for map assembly and the DVD rewrite.
@@ -278,9 +279,19 @@ mod enabled {
         let view = render.has_renderer().then(|| game::plan::View { size: draw::output(), ui_layout: render.ui_layout.clone() });
         #[cfg(not(feature = "draw"))]
         let view = None;
-        let live = live.map(|l| install_live(&runtime, &kernel, l)).transpose()?.flatten();
+        let bots = options.play.as_ref().map(bots_asked).transpose()?.flatten();
+        let live = match (&bots, live) {
+            (Some((_, seed)), _) => install_lobby(&runtime, &kernel, *seed)?,
+            (None, Some(live)) => install_live(&runtime, &kernel, live)?,
+            (None, None) => None,
+        };
+        let bots = bots.map(|(request, _)| request);
         let agent = AGENT_WANTED.with(std::cell::Cell::get);
-        let (plan, game) = install_plan(web, &xapi, settings, presents, view, live.clone(), agent, menu, level, played_size)?;
+        let (plan, game) = install_plan(web, &xapi, settings, presents, view, live.clone(), agent, menu, level, played_size, bots)?;
+        let nav = bots.and_then(|_| {
+            let first = options.play.as_ref().map(|play| play.stem.clone());
+            game::bots_nav_auto::start(std::path::Path::new(""), kernel.vfs()?, first)
+        });
         let agent = game.late.agent.as_ref().map(|glue| agent::relay::Relay::new(glue.agent.clone()));
         // The localized-string lookup's providers and the variant list's
         // additions, as boot installs them after its plan: our strings
@@ -309,6 +320,7 @@ mod enabled {
                 game,
                 agent,
                 live,
+                _nav: nav,
                 input_errors: 0,
             })
         });
@@ -374,6 +386,11 @@ mod enabled {
     /// (`KeyW`, `Space`, `ShiftLeft`; `input::bindings::canonical_key`).
     /// `Ok(false)` for a key the bindings do not know.
     pub fn key(code: &str, down: bool) -> Result<bool, String> {
+        // Forge's monitor first. A release still reaches the bindings, so a
+        // key held from before the monitor was up is not left down.
+        if crate::forge_input::key(code, down) {
+            return if down { Ok(true) } else { with_keyboard(|k| k.key_up(code)) };
+        }
         with_keyboard(|k| if down { k.key_down(code) } else { k.key_up(code) })
     }
 
@@ -381,6 +398,9 @@ mod enabled {
     /// 2 right, 3 back, 4 forward); others are ignored.
     pub fn mouse_button(button: u32, down: bool) -> Result<(), String> {
         use input::bindings::MouseButton;
+        if crate::forge_input::mouse_button(button, down) && down {
+            return Ok(());
+        }
         let b = match button {
             0 => MouseButton::Left,
             1 => MouseButton::Middle,
@@ -395,11 +415,15 @@ mod enabled {
     /// Pointer-lock motion in CSS pixels (+y down): the right stick, as the
     /// host's mouse look turns it.
     pub fn mouse_motion(dx: f64, dy: f64) -> Result<(), String> {
+        if crate::forge_input::mouse_look(dx, dy) {
+            return Ok(());
+        }
         with_keyboard(|k| k.mouse_motion(dx, dy))
     }
 
     /// The game lost focus: every key and mouse button let go.
     pub fn release_input() -> Result<(), String> {
+        crate::forge_input::release();
         with_keyboard(KeyboardMouse::release_all)
     }
 
@@ -694,6 +718,10 @@ mod enabled {
             Some(Box::new(pads.clone())),
             convert,
         )));
+        // Forge's controls take the pads and the keyboard first, as boot's do.
+        if game::forge_glue::enabled(&page_switches()) {
+            input.add_gate(Box::new(game::forge_controls::gate()));
+        }
         // `render.flycam`: while the free camera is on, the pads fly it and
         // the game sees neutral ones, as boot's do.
         #[cfg(feature = "draw")]
@@ -753,6 +781,27 @@ mod enabled {
         game::live_glue::install_configured(rt, k, &config, Some(network), None, None).map_err(|e| format!("live: {e:#}"))
     }
 
+    /// The bots a level starts with, and the seed of their lobby's keys.
+    fn bots_asked(play: &crate::options::Play) -> Result<Option<(game::editor_bots::Request, [u8; 32])>, String> {
+        let (Some(count), Some(seed)) = (play.bots, play.seed) else { return Ok(None) };
+        let difficulty = play.skill.as_deref().map(game::editor_bots::Difficulty::parse).transpose()?.unwrap_or_default();
+        Ok(Some((game::editor_bots::Request::new(count, difficulty)?, seed)))
+    }
+
+    /// The network of a level played with bots, as boot gives Studio's own
+    /// game with bots: System Link on loopback, with no server and no
+    /// account. The sockets are the page's in-memory ones, which reach
+    /// nothing outside it (`live_hle`'s `host_memory`), so any port block
+    /// is free.
+    fn install_lobby(rt: &Arc<Runtime>, k: &kernel::Kernel, seed: [u8; 32]) -> Result<Option<Arc<live_hle::Hle>>, String> {
+        live_hle::seed_random(seed);
+        let here = std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, 24000);
+        let mut network = live_hle::NetworkConfig::new(here);
+        network.loopback_peers.push(here);
+        let config = live_hle::LiveConfig { enabled: true, ..Default::default() };
+        game::live_glue::install_with_network(rt, k, &config, network, None).map_err(|e| format!("the bots' lobby: {e:#}"))
+    }
+
     /// The feature plan: a player's game from the functions boot builds
     /// its plan with (`game::plan::register_game` over
     /// `game::registration`'s `register_core` and `register_late`, the
@@ -777,6 +826,7 @@ mod enabled {
         menu: Option<crate::levels::Menu>,
         level: Option<game::level_boot::Request>,
         played_size: u64,
+        bots: Option<game::editor_bots::Request>,
     ) -> Result<(hooks::Installed, game::plan::Game), String> {
         let rt = web.runtime();
         let k = web.kernel();
@@ -793,12 +843,16 @@ mod enabled {
                 .map_err(|e| format!("map cache: {e:#}"))?;
             web.grow_caches(cfg.extra_cache_bytes);
         }
+        // With bots the level goes to the lobby's host, not to the level boot.
+        let (level, hosted) = if bots.is_some() { (None, level) } else { (level, None) };
         let nowhere = std::path::Path::new("");
         let served = menu.as_ref().map(|m| m.data.as_path()).unwrap_or(nowhere);
         // First-person and world objects sample the active map through
         // the same VFS that serves the disc and the installed levels.
         if let Some(vfs) = k.vfs() {
-            game::hot_glue::install_lightmap_files(vfs);
+            game::hot_glue::install_lightmap_files(Arc::clone(&vfs));
+            // A map Forge's worker built is listed while the game runs.
+            game::map_select::on_vfs_rescan(Box::new(move || lock(&vfs).rescan_maps()));
         }
         // The games and their health and HUD models, which the served
         // level's words resolve through, as boot registers them
@@ -831,6 +885,10 @@ mod enabled {
         }
         #[cfg(not(feature = "draw"))]
         let _ = view;
+        if let (Some(request), Some(level)) = (bots, hosted) {
+            game::editor_bots::request(request)?;
+            game::editor_bots::host::install(&mut features, level, request).map_err(|e| format!("{e:#}"))?;
+        }
         let plan = features.build(&hooks::Base).map_err(|conflicts| {
             let c: Vec<String> = conflicts.iter().map(ToString::to_string).collect();
             format!("feature plan refused: {}", c.join("; "))
@@ -1020,6 +1078,12 @@ mod enabled {
         #[unsafe(no_mangle)]
         pub extern "C" fn h2rt_mouse_motion(dx: f64, dy: f64) -> u32 {
             u32::from(super::mouse_motion(dx, dy).is_err())
+        }
+
+        /// The wheel turned `notches`, up for more: Forge's monitor only.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn h2rt_mouse_wheel(notches: f64) {
+            crate::forge_input::mouse_wheel(notches);
         }
 
         /// Focus left the game: every key and button let go. Returns 0, or
@@ -1465,7 +1529,7 @@ mod enabled {
             assert!(game.late.agent.is_some(), "the agent is in the plan");
             let plan = features.build(&hooks::Base).map_err(|c| format!("{c:?}")).unwrap();
             assert!(plan.is_on("agent"), "the tick observer is planned");
-            for id in ["h1-recordings", "campaign-squad-pools", "h1-ai-control", "h1-hud-text", "h1-scope-zoom", "level-water"] {
+            for id in ["h1-recordings", "campaign-squad-pools", "h1-ai-control", "h1-hud-text", "h1-scope-zoom", "level-water", "video-screen"] {
                 assert!(plan.is_on(id), "missing browser feature {id}");
             }
         }

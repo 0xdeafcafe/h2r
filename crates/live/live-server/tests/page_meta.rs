@@ -16,7 +16,7 @@ use tower::ServiceExt;
 const INDEX: &str = "<!doctype html>\n<html>\n  <head>\n    <meta charset=\"UTF-8\" />\n    \
     <!-- page-meta -->\n    <title>Live Dashboard</title>\n    <!-- /page-meta -->\n    \
     <meta name=\"h2-dash-name\" content=\"Live Dashboard\" />\n    \
-    <meta name=\"h2-stats-name\" content=\"h2 Uplink\" />\n  </head>\n  \
+    <meta name=\"h2-stats-name\" content=\"h2 live\" />\n  </head>\n  \
     <body><!-- game-header --><!-- /game-header --><div id=\"root\"></div></body>\n</html>\n";
 
 struct Web {
@@ -35,6 +35,7 @@ impl Web {
         let dir = temp_dir().join("web");
         std::fs::create_dir_all(dir.join("assets")).unwrap();
         std::fs::write(dir.join("index.html"), INDEX).unwrap();
+        std::fs::write(dir.join("ick.html"), INDEX.replace("\"root\"", "\"studio-canvas\"")).unwrap();
         std::fs::write(dir.join("assets/app.js"), "1").unwrap();
         Web {
             app: live_server::http::router_with_web(h.live.clone(), Some(&dir)),
@@ -92,27 +93,28 @@ async fn every_app_page_gets_its_sections_preview() {
     assert_eq!(meta(&home, "og:url"), "https://live.example/");
     assert_eq!(
         meta(&home, "og:image"),
-        "https://live.example/og/default.jpg"
+        "https://live.example/og/dash.jpg"
     );
     assert_eq!(meta(&home, "twitter:card"), "summary_large_image");
 
     let stats = web.page("/games/halo2").await;
-    assert_eq!(title(&stats), "h2 Uplink");
+    assert_eq!(title(&stats), "h2 live");
     assert_eq!(meta(&stats, "theme-color"), "#071a35");
-    assert_eq!(title(&web.page("/games/halo2/games").await), "Games · h2 Uplink");
+    assert_eq!(meta(&stats, "og:site_name"), "h2 live");
+    assert_eq!(title(&web.page("/games/halo2/games").await), "Games · h2 live");
     assert_eq!(title(&web.page("/dash/players").await), "Players · Live Dashboard");
-    assert_eq!(title(&web.page("/games/halo2/clans").await), "Clans · h2 Uplink");
+    assert_eq!(title(&web.page("/games/halo2/clans").await), "Clans · h2 live");
     // An unknown player or game still gets its section's.
     assert_eq!(
         title(&web.page("/games/halo2/players/nobody").await),
-        "Service Record · h2 Uplink"
+        "Service Record · h2 live"
     );
     assert_eq!(
         title(
             &web.page("/games/halo2/games/0123456789abcdef0123456789abcdef")
                 .await
         ),
-        "Game · h2 Uplink"
+        "Game · h2 live"
     );
     // Files are files; the API stays JSON.
     assert_eq!(web.get("/assets/app.js", "x").await.1, "1");
@@ -125,10 +127,27 @@ async fn every_app_page_gets_its_sections_preview() {
 }
 
 #[tokio::test]
-async fn the_old_stats_pages_move_permanently() {
+async fn the_editor_has_a_page_and_a_card_of_its_own() {
+    let h = harness().await;
+    let web = Web::new(&h);
+    let (status, ick, _) = web.get("/ick", "live.example").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(ick.contains("<div id=\"studio-canvas\"></div>"), "{ick}");
+    assert_eq!(title(&ick), "ick");
+    assert_eq!(meta(&ick, "og:image"), "https://live.example/og/ick.jpg");
+    // A build without it answers with the app.
+    std::fs::remove_file(web.dir.join("ick.html")).unwrap();
+    web.page("/ick").await;
+}
+
+#[tokio::test]
+async fn the_old_pages_move_permanently() {
     let h = harness().await;
     let web = Web::new(&h);
     for (old, new) in [
+        ("/ick/", "/ick"),
+        ("/couch/halo2/edit/", "/ick"),
+        ("/halo2/editor/", "/ick"),
         ("/stats", "/games/halo2"),
         ("/stats/", "/games/halo2"),
         ("/stats?window=30d", "/games/halo2?window=30d"),
@@ -158,7 +177,7 @@ async fn player_and_game_pages_say_who_and_what() {
     let web = Web::new(&h);
 
     let live = web.page(&format!("/games/halo2/games/{id}")).await;
-    assert_eq!(title(&live), "Team Slayer on Lockout · h2 Uplink");
+    assert_eq!(title(&live), "Team Slayer on Lockout · h2 live");
     assert_eq!(meta(&live, "og:title"), "Team Slayer on Lockout");
     let d = meta(&live, "og:description");
     assert!(d.starts_with("Live now"), "{d}");
@@ -194,14 +213,14 @@ async fn player_and_game_pages_say_who_and_what() {
     );
 
     let player = web.page("/games/halo2/players/host/career").await;
-    assert_eq!(title(&player), "Host · h2 Uplink");
+    assert_eq!(title(&player), "Host · h2 live");
     assert_eq!(meta(&player, "og:type"), "profile");
     assert_eq!(
         meta(&player, "og:description"),
         "Host&#39;s service record: 1 game, 1 win, 1 kill, 1.00 K/D."
     );
     // The old link and the JSON the Worker asks for say the same.
-    assert_eq!(title(&web.page("/players/Host").await), "Host · h2 Uplink");
+    assert_eq!(title(&web.page("/players/Host").await), "Host · h2 live");
     let j = h.get("/v1/page-meta?path=/games/halo2/players/Host").await;
     assert_eq!(j.status, StatusCode::OK);
     assert_eq!(j.json()["page"], "Host");
@@ -330,7 +349,7 @@ async fn a_private_server_previews_nothing_of_its_players() {
     .await;
     let web = Web::new(&h);
     let page = web.page("/games/halo2/players/Anyone").await;
-    assert_eq!(title(&page), "Service Record · h2 Uplink");
+    assert_eq!(title(&page), "Service Record · h2 live");
     // The JSON answer, which the Worker asks for, says no more.
     let j = h
         .get("/v1/page-meta?path=/games/halo2/players/Anyone")

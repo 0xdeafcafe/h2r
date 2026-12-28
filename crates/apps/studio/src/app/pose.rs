@@ -214,7 +214,6 @@ pub struct PoseStudio {
     /// The drafts Save as animation made (`app::pose_clip`).
     pub(super) clips: super::pose_clip::PoseClips,
     /// The clips acted out (`app::mocap`).
-    #[cfg(feature = "native")]
     pub(super) mocap: super::pose_clip::PoseClips,
     /// Read from the data root on first use.
     presets: Option<Result<Vec<Preset>, String>>,
@@ -411,6 +410,7 @@ fn id_text(id: TagId) -> String {
 // ---------------------------------------------------------------------
 // The page's commands.
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The objects of the map the Tags tool shows that the page can pose:
     /// each one whose model names an animation graph.
@@ -848,6 +848,7 @@ pub enum Step {
     Opposite,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Every bone's local rotation and translation as posed.
     fn pose_locals(&self) -> Result<(Vec<Node>, Vec<([f32; 4], [f32; 3])>), AnimError> {

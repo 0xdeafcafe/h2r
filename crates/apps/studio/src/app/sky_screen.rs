@@ -353,6 +353,7 @@ fn placed(kind: &Kind) -> &'static [&'static str] {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The places of the open level the sky can be looked at from: its
     /// starts, read once a map.

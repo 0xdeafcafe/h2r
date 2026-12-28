@@ -46,6 +46,9 @@ pub(super) mod tab_menu;
 mod tab_words;
 #[cfg(feature = "native")]
 mod toolbar;
+#[cfg(not(feature = "native"))]
+mod page_facts;
+mod played;
 #[path = "window_panes/changes.rs"]
 pub(in crate::ui) mod changes;
 #[cfg(feature = "native")]
@@ -407,6 +410,7 @@ pub(crate) fn row(ui: &Ui, name: &str, r: Area, body: impl FnOnce()) {
         // What opens from the row has its own inset.
         let _popups = crate::ui::kit::popup_anchor::padding(ui);
         body();
+        crate::ui::kit::touch::settle_cursor(ui);
     });
 }
 

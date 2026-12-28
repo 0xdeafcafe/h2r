@@ -488,7 +488,10 @@ fn said(clock: Clock, at: f32, step: f32) -> String {
         Clock::Millis => format!("{:.0} ms", at * 1000.0),
         Clock::Seconds if step < 0.1 => format!("{at:.2} s"),
         Clock::Seconds if step < 1.0 || at < 60.0 => format!("{at:.1} s"),
-        Clock::Seconds => format!("{}:{:02}", (at / 60.0) as u32, (at % 60.0).round() as u32),
+        Clock::Seconds => {
+            let seconds = at.round() as u32;
+            format!("{}:{:02}", seconds / 60, seconds % 60)
+        }
     }
 }
 
@@ -1811,6 +1814,7 @@ mod tests {
         }
         assert_eq!(steps(Clock::Seconds, 600.0).0, 0.1);
         assert_eq!([(0.5, 0.1), (0.25, 0.05), (90.0, 30.0)].map(|(at, step)| said(Clock::Seconds, at, step)), ["0.5 s", "0.25 s", "1:30"]);
+        assert_eq!(said(Clock::Seconds, 119.999_9, 30.0), "2:00", "a label short of the minute by a rounding is not 1:60");
         assert_eq!(said(Clock::Frames(30.0), 0.5, 0.1), "15");
         // A 60th of a second across 800 points.
         assert_eq!(steps(Clock::Millis, 48_000.0).0, 0.002);

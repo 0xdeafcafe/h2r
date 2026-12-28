@@ -46,6 +46,7 @@ workspace_library(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/hostfs:hostfs",
+        "//crates/formats/water-shore:water-shore",
     ],
     named_deps = {
         "zstd": "//crates/formats/zstd-any:zstd-any",
@@ -70,6 +71,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/hostfs:hostfs",
+        "//crates/formats/water-shore:water-shore",
     ],
     named_deps = {
         "zstd": "//crates/formats/zstd-any:zstd-any",

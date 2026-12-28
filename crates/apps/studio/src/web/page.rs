@@ -13,8 +13,9 @@
 //! shares with Dear ImGui's provider on the main thread (the dear-imgui-rs
 //! WASM guide, "Runtime model").
 
-use js_sys::{Array, Function, Reflect, Uint8Array};
+use js_sys::{Array, Float32Array, Function, Reflect, Uint8Array};
 
+use body_camera::page::Ask as BodyAsk;
 use crate::app::object_light::PreviewLight;
 use crate::app::pose_background::Backdrop;
 use crate::theme::{self, Theme};
@@ -23,8 +24,8 @@ use wasm_bindgen::prelude::*;
 
 use super::made::{Built, Own};
 use super::shell::{Cut, DiscMap, GameSays, Incoming, Request, Structures, cut_too_big, file_too_big, level_too_big, list_too_big, memory, structures_too_big, too_big};
+use super::start::{BodyHeard, FilmAsk, FilmHeard, LiveAsk, LiveHeard};
 
-/// The page's status line over the canvas (`web/couch/halo2/edit/index.html`).
 const THEME_KEY: &str = "h2r.studio.theme";
 const BACKDROP_KEY: &str = "h2r.studio.preview-backdrop";
 const LIGHT_KEY: &str = "h2r.studio.preview-light";
@@ -318,6 +319,40 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             Some(rows) => serde_json::from_str(&rows).map_err(|e| e.to_string()),
             None => Err(string(e, "why")),
         }),
+        "film" => Incoming::Film(match string(e, "state").as_str() {
+            "ready" => FilmHeard::Ready,
+            "took" => FilmHeard::Took(count(e, "n") as u64),
+            "done" => FilmHeard::Done { name: string(e, "name"), bytes: field(e, "bytes").as_f64().unwrap_or(0.0) as u64 },
+            _ => FilmHeard::Failed(string(e, "why")),
+        }),
+        "body" => {
+            let turn = count(e, "turn") as u32;
+            Incoming::Body(match string(e, "state").as_str() {
+                "cameras" => BodyHeard::Cameras(string(e, "list")),
+                "picked" => BodyHeard::Picked(string(e, "name")),
+                "seen" => BodyHeard::Seen {
+                    turn,
+                    time: field(e, "time").as_f64().unwrap_or(0.0),
+                    picture: body_camera::Picture { width: count(e, "width") as u32, height: count(e, "height") as u32, rgba: field(e, "pixels").dyn_into::<Uint8Array>().ok()?.to_vec() },
+                    person: field(e, "points").dyn_into::<Float32Array>().ok().map(|points| points.to_vec()),
+                },
+                "ended" => BodyHeard::Ended(turn),
+                _ => BodyHeard::Failed { turn, why: string(e, "why") },
+            })
+        }
+        "live" => {
+            let turn = count(e, "turn") as u32;
+            Incoming::Live(match string(e, "state").as_str() {
+                "answer" => LiveHeard::Answer {
+                    turn,
+                    json: string(e, "json"),
+                    bytes: field(e, "bytes").dyn_into::<Uint8Array>().map(|bytes| bytes.to_vec()).unwrap_or_default(),
+                },
+                "sent" => LiveHeard::Sent { turn, n: count(e, "n") },
+                "changed" => LiveHeard::Changed,
+                _ => LiveHeard::Failed { turn, why: string(e, "why") },
+            })
+        }
         "structureExported" => {
             let notes = field(e, "notes").dyn_into::<Array>()
                 .map(|notes| notes.iter().filter_map(|line| line.as_string()).collect())
@@ -426,6 +461,24 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::StopXbox => host_request("stopXbox", "", None),
         Request::SaveXbox(name) => host_request("saveXbox", &name, None),
         Request::ForgetMade(name, kept) => host_request("forgetMade", &serde_json::json!({ "name": name, "kept": kept }).to_string(), None),
+        Request::Live(LiveAsk { turn, ask, bytes }) => host_request("live", &format!("{turn} {ask}"), Some(Uint8Array::from(&bytes[..]))),
+        Request::SignIn => host_request("signIn", "", None),
+        Request::Body(ask) => match ask {
+            BodyAsk::Cameras => host_request("bodyCameras", "", None),
+            BodyAsk::Pick => host_request("bodyPick", "", None),
+            BodyAsk::Start { turn, from: body_camera::From::Camera(id) } => host_request("bodyStart", &serde_json::json!({ "turn": turn, "camera": id }).to_string(), None),
+            BodyAsk::Start { turn, from: body_camera::From::File(name) } => host_request("bodyStart", &serde_json::json!({ "turn": turn, "video": name }).to_string(), None),
+            BodyAsk::Took => host_request("bodyTook", "", None),
+            BodyAsk::Stop => host_request("bodyStop", "", None),
+        },
+        Request::Film(ask) => match ask {
+            FilmAsk::Start { ask, sound } => host_request("filmStart", &ask, sound.map(|s| Uint8Array::from(&s[..]))),
+            FilmAsk::Frame { n, pixels } => host_request("filmFrame", &n.to_string(), Some(Uint8Array::from(&pixels[..]))),
+            FilmAsk::End => host_request("filmEnd", "", None),
+            FilmAsk::Stop => host_request("filmStop", "", None),
+            FilmAsk::Play(name) => host_request("filmPlay", &name, None),
+            FilmAsk::Download(name) => host_request("filmDownload", &name, None),
+        },
         Request::StopRead => host_request("stopRead", "", None),
         Request::OpenScenario => host_request("openScenario", "", None),
         Request::ReadBytes(ask) => host_request("readBytes", &ask.json(), None),
@@ -528,7 +581,7 @@ fn start_view(message: Option<&str>, detail: Option<&str>) {
     }
 }
 
-/// Go to another page of the site, relative to /editor/.
+/// Go to another page of the site, relative to /ick.
 pub fn navigate(href: &str) {
     if let Some(w) = web_sys::window() {
         let _ = w.location().set_href(href);

@@ -185,7 +185,8 @@ impl App {
         pack_levels::gather(&dir).map_err(|e| format!("{e:#}"))?;
         self.structure_cuts.held.insert(level.to_owned(), bytes);
         let loose = self.structure_shelf.loose;
-        self.structure_shelf = super::structure_shelf::StructureShelf { loose, ..Default::default() };
+        self.structure_shelf = Default::default();
+        self.structure_shelf.loose = loose;
         self.structures_more();
         let n = if of.structures == 1 { "1 structure".to_owned() } else { format!("{} structures", of.structures) };
         let (title, mb) = (of.title, bytes.div_ceil(MB));

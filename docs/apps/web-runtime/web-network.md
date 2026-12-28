@@ -67,7 +67,7 @@ services call `Hle::tick` between steps (`services::service`).
 | HTTP worker | a background service (`client::Service::run_worker`, `background::serve`, [background-work.md](../../runtime/background/background-work.md)): queued commands reach it at the start of the next step, each request synchronous. `Hle::tick` wakes it only when the heartbeat is due (`client::NextPing`, which the worker moves on after each ping); a retry goes at once (`pause_for`) |
 | Host-facing reads | `Pending::wait` with `client::Waits::Poll` runs nothing: it takes what is there and a later read takes the answer ([Host-facing reads](../../live/live-hle/live-client-hle.md#host-facing-reads)). `Hle::tick` reads the joined session every `live_hle::JOINED_FRESH` so a game start finds the host's advertisement |
 | Polling features | `background::every` jobs: the co-op pinger and guest watcher (`coop_live::start_watchers`), the Forge relay's connector (`forge_glue::link::start_relay`), the game variants' refresh (`game_variants::Refresh`); a sign-in screen's account call (`account_setup::Job`) is a queued job; a guest's start asks for its host's variant options once (`variant_ext::wait_for_host`) |
-| No data root | the game variant store is in memory, no saves are ported (`game_variants::install`), the Custom Game browser's filters last for the run (`custom_games::browser_filters::install`) |
+| Data root | `/data`, in the page's file system: the game variant store and the Custom Game browser's filters are written there and reach the next visit only when the pack is written ([web-content.md](web-content.md)) |
 | Game traffic | `Hle::tick` reads every tunnel (`tunnel_client::pump`) and every WebRTC link (`rtc::tick`) once a step |
 | Clock, randomness | timers read `timeline::host_clock`; XNet's keys and nonces come from the page's seed (`live_hle::seed_random`, xoshiro256**, `network::seeded`) |
 | Accounts | a file held in memory, `LiveConfig::accounts_json` (`page_accounts::accounts`), in place of `accounts_path`; the site's records are the same (`web/src/state/account.ts`, `accountsFile`). An account made or recovered in game is saved into it and handed to the page (`h2rt_live_account`; [web-play.md](../h2-web/web-play.md), "Xbox Live") |
@@ -82,6 +82,10 @@ System Link broadcasts reach nobody. Stream sockets refuse to connect.
 Nothing waits: an empty socket answers `WSAEWOULDBLOCK` and readiness is
 answered at once. `live-hle`'s feature `memory-sockets` uses the same
 adapter natively, to run a game with the browser's sockets.
+
+A round with bots that Studio starts ([web-play.md](../studio-web/web-play.md#bots))
+is hosted on the same sockets. The bots are peers in the host's own
+process, and no datagram of it leaves the page.
 
 ## Game traffic
 

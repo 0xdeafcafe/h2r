@@ -1,16 +1,30 @@
-//! Draw a film snapshot and write its video on a worker thread.
+//! Draw a film snapshot and write its video on a worker thread. A page draws
+//! it frame by frame instead ([`page`]), and the browser writes the file.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+#[cfg(feature = "native")]
+use std::sync::Mutex;
+#[cfg(feature = "native")]
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(feature = "native")]
+use std::time::Instant;
 
-use anyhow::{Context, Result, ensure};
-use video_file::{Encoder, Pixels, SAMPLE_RATE, Settings, mix};
+#[cfg(feature = "native")]
+use anyhow::Context;
+use anyhow::{Result, ensure};
+#[cfg(feature = "native")]
+use video_file::{Encoder, mix};
+use video_file::{Pixels, SAMPLE_RATE, Settings};
 
 pub use video_file::{AudioClip, AudioKind, Codec, Quality, Stereo, Stop};
 
+#[cfg(not(feature = "native"))]
+mod page;
 mod subtitle;
+#[cfg(not(feature = "native"))]
+pub use page::Exports;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Shape {
@@ -90,6 +104,7 @@ impl Options {
     }
 }
 
+#[cfg(feature = "native")]
 #[derive(Clone, Copy, Debug)]
 pub struct FrameRequest {
     /// Seconds from the snapshot's in point.
@@ -103,6 +118,7 @@ pub struct FrameRequest {
 
 /// The film page adapts its normal scene and local sound readers here. The
 /// source is created, used and dropped on the export thread.
+#[cfg(feature = "native")]
 pub trait FrameSource<F>: 'static {
     /// Draw one full-size tightly packed RGBA picture.
     fn frame(&mut self, film: &F, request: FrameRequest, stop: &Stop) -> Result<Vec<u8>>;
@@ -148,6 +164,7 @@ pub enum Status {
     Failed(String),
 }
 
+#[cfg(feature = "native")]
 struct Job {
     stop: Stop,
     latest: Arc<Mutex<Option<Status>>>,
@@ -155,6 +172,7 @@ struct Job {
 
 /// State owned by the film page. A single-slot mailbox carries the latest
 /// progress without queuing an image for every frame.
+#[cfg(feature = "native")]
 #[derive(Default)]
 pub struct Exports {
     active: Option<Job>,
@@ -162,6 +180,7 @@ pub struct Exports {
     finished: Vec<FinishedVideo>,
 }
 
+#[cfg(feature = "native")]
 impl Exports {
     pub fn start<F: Send + 'static, S: FrameSource<F>>(
         &mut self,
@@ -179,12 +198,7 @@ impl Exports {
             options.codec != Codec::Hevc || options.resolution == Resolution::K4,
             "Choose 4K to use HEVC."
         );
-        let frames = (seconds * f64::from(settings.fps)).ceil();
-        ensure!(
-            frames.is_finite() && frames > 0.0 && frames <= u32::MAX as f64,
-            "Choose a valid start and end for the video."
-        );
-        let frames = frames as u64;
+        let frames = frames(seconds, settings.fps)?;
         let path = std::path::absolute(path).context("Resolving the video output path.")?;
         let progress = Progress { frame: 0, frames, picture: None, time_left: None };
         let latest = Arc::new(Mutex::new(None));
@@ -232,12 +246,14 @@ impl Exports {
     }
 }
 
+#[cfg(feature = "native")]
 impl Drop for Exports {
     fn drop(&mut self) {
         self.stop();
     }
 }
 
+#[cfg(feature = "native")]
 impl Job {
     fn report(&self, status: Status) {
         // Release the previous preview outside the lock.
@@ -246,6 +262,7 @@ impl Job {
     }
 }
 
+#[cfg(feature = "native")]
 fn render<F, S: FrameSource<F>>(
     job: &Job,
     path: PathBuf,
@@ -307,6 +324,16 @@ fn render<F, S: FrameSource<F>>(
     }
     let bytes = encoder.finish()?;
     Ok(FinishedVideo { path, bytes, frames, options })
+}
+
+/// How many pictures so many seconds of video have.
+fn frames(seconds: f64, fps: u32) -> Result<u64> {
+    let frames = (seconds * f64::from(fps)).ceil();
+    ensure!(
+        frames.is_finite() && frames > 0.0 && frames <= u32::MAX as f64,
+        "Choose a valid start and end for the video."
+    );
+    Ok(frames as u64)
 }
 
 fn preview(pixels: &[u8], (width, height): (u32, u32)) -> Picture {

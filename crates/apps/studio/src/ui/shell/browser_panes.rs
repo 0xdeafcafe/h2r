@@ -1,24 +1,27 @@
 //! The browser's own panes at the foot of every page
 //! (docs/apps/studio-web/viewport-desk.md, "The shell"): what was said and
-//! done, and what the browser build leaves out. They stand where the native
+//! done, the commands of the game that plays, and what the browser build
+//! leaves out. They stand where the native
 //! window has its Problems, Output and Console (`window_panes`), under the
 //! same names, so the dock (`super::docks`) is the same.
 
 use dear_imgui_rs::Ui;
 use editor_core::Status;
 
-use super::{Cx, Pane, Place, changes};
+use super::{Cx, Pane, Place, changes, page_facts};
+pub(super) use super::played::{during_play, keep_played, level_steps, put_back_played};
 use crate::app::frame::Drawer;
 use crate::app::log::LogLine;
 use crate::app::panes::WINDOW;
 use crate::app::pending_edits::SAVE_ALL;
 use crate::app::shortcuts::Command as Shortcut;
 use crate::app::{Action, App};
+use crate::ui::console::Game;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Pad, column_wide};
 use crate::ui::kit::tips::Bound;
-use crate::ui::kit::tokens::{self as t, space};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::words::paragraph;
 use crate::ui::kit::{bar, lines, row};
 use crate::ui::{Studio, interact};
@@ -28,11 +31,16 @@ use crate::web::gated::GATED;
 pub(super) enum WindowPane {
     Log,
     Changes,
+    /// The commands of the game that plays.
+    Console,
     Missing,
 }
 
-pub(super) fn status_hint(_: &mut Cx<'_, '_>, _: Option<WindowPane>, _: bool) -> Option<String> {
-    None
+pub(super) fn status_hint(cx: &mut Cx<'_, '_>, pane: Option<WindowPane>, focused: bool) -> Option<String> {
+    if !focused || pane != Some(WindowPane::Console) {
+        return None;
+    }
+    cx.studio.chrome.panes.game.hint().map(str::to_owned)
 }
 
 pub(super) fn shows_work(_: &Cx<'_, '_>, _: &str) -> bool {
@@ -47,36 +55,48 @@ pub(super) struct Panes {
     /// The lines picked in the log, and how many had been logged.
     pick: lines::Pick,
     logged: u64,
+    game: Game,
 }
 
 impl WindowPane {
+    /// What the native window calls it, when it has the same.
+    fn drawer(self) -> Option<Drawer> {
+        match self {
+            Self::Changes => Some(Drawer::Changes),
+            Self::Console => Some(Drawer::Console),
+            Self::Log | Self::Missing => None,
+        }
+    }
+
     /// In the order of their tabs.
-    pub(super) const ALL: [Self; 3] = [Self::Log, Self::Changes, Self::Missing];
+    pub(super) const ALL: [Self; 4] = [Self::Log, Self::Changes, Self::Console, Self::Missing];
 
     pub(super) fn pane(self) -> Pane {
         let (id, words, icon) = match self {
             Self::Log => ("log", "Log", Icon::Console),
             Self::Changes => (Drawer::Changes.id(), Drawer::Changes.label(), Icon::List),
+            Self::Console => (Drawer::Console.id(), Drawer::Console.label(), Icon::Script),
             Self::Missing => ("missing", "Not in the browser", Icon::Info),
         };
         let pane = Pane::new(id, words, icon, Place::Foot);
-        if self == Self::Changes { pane.size(280.0) } else { pane }
+        if self.drawer().is_some() { pane.size(280.0) } else { pane }
     }
 }
 
 impl Studio {
     /// The one docked open, if any.
     pub(super) fn window_pane(&self, app: &App) -> Option<WindowPane> {
-        if app.frame.drawer == Some(Drawer::Changes) { Some(WindowPane::Changes) } else { self.chrome.panes.open }
+        let named = WindowPane::ALL.into_iter().find(|pane| pane.drawer().is_some() && pane.drawer() == app.frame.drawer);
+        named.or(self.chrome.panes.open)
     }
 
     /// Dock `pane` open, or with `None` put them away.
     pub(super) fn show_window_pane(&mut self, app: &mut App, pane: Option<WindowPane>) {
-        let is_changes = pane == Some(WindowPane::Changes);
-        if is_changes || app.frame.drawer == Some(Drawer::Changes) {
-            app.frame.drawer = is_changes.then_some(Drawer::Changes);
+        let drawer = pane.and_then(WindowPane::drawer);
+        if drawer.is_some() || self.window_pane(app).is_some_and(|open| open.drawer().is_some()) {
+            app.frame.drawer = drawer;
         }
-        self.chrome.panes.open = pane.filter(|_| !is_changes);
+        self.chrome.panes.open = pane.filter(|_| drawer.is_none());
     }
 
     /// Dock the list of what is left out open.
@@ -88,7 +108,7 @@ impl Studio {
     /// The count after its name.
     pub(super) fn window_pane_note(&mut self, app: &mut App, pane: WindowPane) -> Option<String> {
         let count = match pane {
-            WindowPane::Log => 0,
+            WindowPane::Log | WindowPane::Console => 0,
             WindowPane::Changes => changes::count(self, app),
             WindowPane::Missing => GATED.len(),
         };
@@ -102,8 +122,24 @@ pub(super) fn draw_window_pane(cx: &mut Cx<'_, '_>, pane: WindowPane) {
     match pane {
         WindowPane::Log => log(cx, area),
         WindowPane::Changes => changes::draw(cx),
+        WindowPane::Console => console(cx, area),
         WindowPane::Missing => missing(cx.ui, area.width()),
     }
+}
+
+/// The commands of the game that plays, as the Game tab of the native Console.
+fn console(cx: &mut Cx<'_, '_>, area: Area) {
+    let ui = cx.ui;
+    let [width, height] = area.size();
+    let mut game = std::mem::take(&mut cx.studio.chrome.panes.game);
+    game.sync(cx.app);
+    bar::pane_tools(ui, width, 2.0 * size::TOOL + bar::NEXT, |end| {
+        if matches!(end, bar::End::Right) {
+            game.tools(ui);
+        }
+    });
+    game.draw(ui, cx.app, [width, (height - size::PANE_TOOLS).max(1.0)], cx.focused);
+    cx.studio.chrome.panes.game = game;
 }
 
 /// A line's words, on one line.
@@ -162,23 +198,9 @@ fn missing(ui: &Ui, width: f32) {
     });
 }
 
-/// The browser edits no level.
-pub(super) fn level_steps(_app: &mut App) -> impl Iterator<Item = (u64, String)> + use<> {
-    std::iter::empty()
-}
-
-/// No round is played in the browser.
-pub(super) fn during_play(_: &mut App) -> changes::DuringPlay {
-    changes::DuringPlay::default()
-}
-
-pub(super) fn keep_played(_: &mut App, _: Option<u64>) {}
-
-pub(super) fn put_back_played(_: &mut App, _: Option<u64>) {}
-
-/// No game runs in the browser, so nothing is said of one.
-pub(super) fn facts(_: &mut Studio, _: &mut App) -> Option<changes::Facts> {
-    None
+/// What the page's game says of the changes; nothing while none plays.
+pub(super) fn facts(_: &mut Studio, app: &mut App) -> Option<changes::Facts> {
+    page_facts::facts(app)
 }
 
 /// Undo, Redo and Save all, over the changes they are for.
@@ -200,6 +222,11 @@ pub(super) fn change_tools(cx: &mut Cx<'_, '_>) {
     }
 }
 
-pub(super) fn reload_level(_: &mut Studio) {}
+/// The game starts again, with the level as it is edited.
+pub(super) fn reload_level(_: &mut Studio, app: &mut App) {
+    app.pairing.restart_due = true;
+}
 
-pub(super) fn go_to_change(_: &mut App, _: &serde_json::Value) {}
+pub(super) fn go_to_change(app: &mut App, target: &serde_json::Value) {
+    page_facts::go_to(app, target);
+}

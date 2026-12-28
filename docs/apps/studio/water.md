@@ -64,6 +64,23 @@ The API also accepts `water.tool {"built_in_style":"freshwater"}` for what is li
 
 The pane has each surface's package style. With a game running, a water of the level's own says the style the game last loaded, which can differ while the world reloads or when another package sets a style.
 
+## The shore
+
+Water drawn as Halo 3's meets its bank as Halo 3's own levels have it: waves calm in the shallows, foam along the beach, and clear at the edge ([water.md](../../engine/native-render/water.md#the-shore)). The pane has four rows for the picked water, off with the reason where it is not Halo 3's:
+
+| Row | Does |
+|---|---|
+| **Shore** | **Measured from the ground**, **As made** or **None**. Water a Halo 3 level came with has the last two: its shore is painted |
+| **Foam at edges** | how much lies along the shore. For a measured one |
+| **Foam reaches** | how far out it lies. For a measured one |
+| **Clear to** | how far down one sees into it |
+
+With **All water in this level** ticked a change is for every placed and built-in Halo 3 water, in one undo step. Lakes, sheets and streams made here have the same rows on their look ([water-and-sky.md](water-and-sky.md#looks)).
+
+`water.tool {"select":"water-1","shore":{"kind":"measured","foam":0.5,"clear":3}}` does the same, and `level_shore` in place of `shore` for all of it. `water.list` answers each water's `shore`, with `off` for why it has none.
+
+On an original Xbox there is none: the original has only the water that is part of a level's own surfaces ([xbox-export.md](xbox-export.md)).
+
 ## The level's own water
 
 Water the level came with can be picked and styled, not moved, resized or removed. One water is picked at a time (`selected` or `builtin_selected`).
@@ -99,6 +116,8 @@ surfaces:
 styles:
   placed:water-1: halo3
   bsp:000000af:3: halo1
+shores:
+  placed:water-1: {kind: measured, foam: 0.5, reach: 1.5, clear: 3.0}
 ```
 
 `rect` is `[x0, y0, x1, y1]` in world units with `x0 < x1` and `y0 < y1`, at least 0.05 a side; `height` and the corners are within 4096 world units of the origin; a document holds at most 64 surfaces with unique ids of letters, digits, `-` and `_`. `level_packs::water_authored::Doc::parse` refuses anything else by surface, and the `water` builder (`workspace::water`) runs the same check. `styles` maps `placed:<id>` or a built-in water's id (`bsp:<checksum, 8 lower-case hex>:<index>`) to `halo1`, `halo2` or `halo3`. Built-in parts also support `freshwater`. Every edit writes the file first, through `package_doc::put_item_file`; an edit that cannot be written is not made.
@@ -113,7 +132,7 @@ Each edit sets Studio's reload outbox; the pump sends `water.reload` to the pair
 
 | Method | Does |
 |---|---|
-| `water.tool {on?, picker?, look?, select?, style?, new_style?, built_in_style?}` | the tool in hand or away, the list of looks opened, the look new water takes, the picked water (placed or built-in), its style; answers the state |
+| `water.tool {on?, picker?, look?, select?, style?, new_style?, built_in_style?, shore?, level_shore?}` | the tool in hand or away, the list of looks opened, the look new water takes, the picked water (placed or built-in), its style and its shore; answers the state |
 | `water.list {}` | the placement preference, the surfaces and built-in waters with their package and last loaded styles, the picked one and its source, the looks, the package and file, the reload line |
 | `water.add {rect, height, look?, id?, style?}` | places a surface |
 | `water.set {id, rect?, height?, look?}` | moves, resizes, raises or re-looks a surface |

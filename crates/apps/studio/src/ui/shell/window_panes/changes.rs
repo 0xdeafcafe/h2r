@@ -426,7 +426,7 @@ fn tools(cx: &mut Cx<'_, '_>, book: &Book, width: f32) {
         }
         End::Right => {
             if reload.is_some_and(|b| bar::centred(ui, size::button(), || b.show(ui))) {
-                window_panes::reload_level(cx.studio);
+                window_panes::reload_level(cx.studio, cx.app);
             }
         }
     });

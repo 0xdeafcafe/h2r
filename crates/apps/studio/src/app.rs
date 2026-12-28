@@ -301,6 +301,7 @@ pub(crate) mod shader_users;
 pub mod shader_override;
 pub mod shell;
 pub mod shortcuts;
+pub mod spawn_tag;
 pub mod subject;
 pub mod tag_api;
 pub(crate) mod attach;
@@ -2371,6 +2372,11 @@ impl App {
     /// Run an action. One that would drop unsaved edits is held instead,
     /// and [`Self::pending`] asks the user ([`Self::resolve`]).
     pub fn dispatch(&mut self, action: Action) {
+        // A test that listens keeps what the hand sent (docs/apps/studio/ui-hits.md).
+        #[cfg(all(test, feature = "native"))]
+        if heard::takes(&action) {
+            return;
+        }
         // The Playlists page is a Live admin's: the Live menu shows its
         // row to an admin alone, and a page route asks again.
         let playlists = matches!(&action, Action::OpenPage(key) if key == "playlists")

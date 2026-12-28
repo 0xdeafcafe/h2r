@@ -489,6 +489,12 @@ impl App {
         crate::web::files::DATA.into()
     }
 
+    /// Where the disc's own tags would be: a page writes none out, so
+    /// nothing is there.
+    pub(crate) fn tags_root(&self) -> std::path::PathBuf {
+        self.data_root().join("tags")
+    }
+
     /// The package of the map that is open, when it was made here
     /// ([`super::made_maps`]).
     pub fn opened_package(&self) -> Option<&str> {

@@ -16,6 +16,15 @@ pub use ::tag_document::tag_api::*;
 
 use super::tag_doc::{Access, BlockOp, TagAction, TagDoc, TagWrite};
 
+/// The placement `target` names by its `block` and `index`, if the open level
+/// has it.
+pub fn placement_at(app: &crate::App, target: &Value) -> Option<(scenario_edit::BlockKind, usize)> {
+    let block = target["block"].as_str()?;
+    let index = usize::try_from(target["index"].as_u64()?).ok()?;
+    let kind = scenario_edit::layout::BLOCKS.iter().map(|def| def.kind).find(|kind| block_name(*kind) == block)?;
+    (index < app.session.scenario()?.block(kind).len()).then_some((kind, index))
+}
+
 /// The command that sets the field at `path` to `v` (the JSON
 /// [`read_tag`] gives for it): numbers or arrays of them, enum names or
 /// values, flag-name lists, printable ASCII for fixed text, strings the map has for string IDs,

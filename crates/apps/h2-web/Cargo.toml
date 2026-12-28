@@ -36,7 +36,7 @@ buildings = ["scenario", "dep:level-read", "dep:editor-core"]
 # A map of the visitor's own, built over their disc for Studio
 # (src/made_maps.rs, docs/apps/studio-web/web-editor.md, "A map made here"),
 # and a package built on a level (src/package_build.rs, "A package built").
-maps = ["buildings", "dep:anyhow", "dep:starter-map", "dep:structure-pack", "dep:structure-import", "dep:content", "dep:workspace", "dep:forge", "dep:forge-build", "dep:tag-document", "dep:tag-pictures"]
+maps = ["buildings", "dep:anyhow", "dep:starter-map", "dep:structure-pack", "dep:structure-import", "dep:content", "dep:workspace", "dep:forge", "dep:forge-build", "dep:forge-doc", "dep:content-hash", "dep:firefight-kit", "dep:tag-document", "dep:tag-pictures", "dep:tag-repo-build", "dep:try-range"]
 
 [dependencies]
 xiso = { path = "../../formats/xiso" }
@@ -75,6 +75,8 @@ anyhow = { workspace = true, optional = true }
 forge = { workspace = true, optional = true }
 # A Forge variant built into its map, to be played (src/forge_variant.rs).
 forge-build = { workspace = true, optional = true }
+# The room a tag open in Studio is tried in.
+try-range = { path = "../../tools/try-range", features = ["build"], optional = true }
 # File > Export structure as GLB.
 structure-import = { path = "../../tools/structure-import", optional = true }
 # A package's build, and what it changes of a level's file.
@@ -84,6 +86,12 @@ content = { workspace = true, optional = true }
 tag-document = { path = "../../tools/tag-document", optional = true }
 # The game's pictures and those of the palettes' things (src/pictures.rs).
 tag-pictures = { path = "../../tools/tag-pictures", optional = true }
+# A Forge map for the game in the browser (src/forge_maps.rs).
+forge-doc = { workspace = true, optional = true }
+content-hash = { workspace = true, optional = true }
+# Firefight's maps for the game in the browser (src/firefight_maps.rs).
+firefight-kit = { path = "../../tools/firefight-kit", optional = true }
+tag-repo-build = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The web editor's method names are Studio's: a test checks them against

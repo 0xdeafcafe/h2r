@@ -35,7 +35,8 @@ export function liveOptions(origin: string, me: LocalAccount | null, seed: Uint8
   return parts.join("&");
 }
 
-function readActive(): Record<string, string> {
+/** Which account is signed in, per server. */
+export function readActive(): Record<string, string> {
   try {
     const m = JSON.parse(localStorage.getItem(ACTIVE_KEY) ?? "{}");
     return m && typeof m === "object" ? m : {};

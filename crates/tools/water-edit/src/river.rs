@@ -10,7 +10,7 @@ use ground_edit::{Ground, Op, Ramp, Side};
 
 use crate::doc::Bend;
 use crate::lay::{Note, Vec2};
-use crate::{Result, bad, smooth};
+use crate::{Result, bad};
 
 /// World units from one station to the next, at most.
 const STEP: f64 = 0.75;
@@ -366,9 +366,4 @@ pub fn dig(ground: &Ground, path: &[Bend], deep: f32) -> Result<Vec<Op>> {
 pub(crate) fn beside(s: &Station, t: f64) -> f64 {
     let turned = (s.turn * t.signum() * s.half).max(TIGHT);
     t * s.half * TIGHT / turned
-}
-
-/// How calm its waves are, 0 at the bank and in shallows, 1 in the open.
-pub(crate) fn calm(depth: f64, shore: f64, height: f64) -> f64 {
-    smooth(depth / (2.0 * height + 0.4)) * smooth(shore / (4.0 * height + 0.6))
 }

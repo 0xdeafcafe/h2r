@@ -145,11 +145,13 @@ fn title(map: &str) -> String {
         .unwrap_or_default()
 }
 
-fn package_dir(map: &str) -> String {
+/// The folder of `map`'s package in the maps folder.
+pub fn package_dir(map: &str) -> String {
     format!("firefight-{map}")
 }
 
-fn stamp_path(maps_dir: &Path, map: &str) -> PathBuf {
+/// Where the stamp of `map`'s package is.
+pub fn stamp_path(maps_dir: &Path, map: &str) -> PathBuf {
     maps_dir.join(format!(".firefight-kit-{map}.stamp"))
 }
 
@@ -237,7 +239,7 @@ pub fn pending_with<'a>(targets: &[Target<'a>], maps_dir: &Path) -> Vec<&'a str>
 /// not stop the others.
 pub fn ensure(disc: &dyn DiscMaps, tree: &Path, maps_dir: &Path) -> Vec<Report> {
     let mut reports =
-        ensure_in(&targets(), disc, &|| EliteRows::from_tree(tree), Some(tree), maps_dir);
+        ensure_in(&targets(), disc, &|| EliteRows::from_tree(tree), Some(tree), maps_dir, &|_| {});
     for (map, why) in REFUSED {
         reports.push(Report {
             map: map.to_owned(),
@@ -245,6 +247,34 @@ pub fn ensure(disc: &dyn DiscMaps, tree: &Path, maps_dir: &Path) -> Vec<Report> 
         });
     }
     reports.sort_by_key(|r| MAPS.iter().position(|m| *m == r.map).unwrap_or(MAPS.len()));
+    reports
+}
+
+/// [`ensure`] for the built-in maps `only` names, for a host that builds away
+/// from the maps folder it keeps (the browser's worker, which is told what
+/// its game's [`pending`] says). `heard` is told each map as it comes up, how
+/// many are done and how many there are.
+pub fn ensure_some(
+    only: &[String],
+    disc: &dyn DiscMaps,
+    tree: &Path,
+    maps_dir: &Path,
+    heard: &dyn Fn(&str, usize, usize),
+) -> Vec<Report> {
+    let (targets, unknown): (Vec<_>, Vec<_>) = only.iter().map(|m| target(m).ok_or(m)).partition(Result::is_ok);
+    let targets: Vec<Target<'_>> = targets.into_iter().flatten().collect();
+    let mut reports = ensure_in(
+        &targets,
+        disc,
+        &|| EliteRows::from_tree(tree),
+        Some(tree),
+        maps_dir,
+        &|at| heard(targets[at].map, at, targets.len()),
+    );
+    reports.extend(unknown.into_iter().filter_map(Result::err).map(|map| Report {
+        map: map.clone(),
+        outcome: Outcome::Refused("not a built-in kit".to_owned()),
+    }));
     reports
 }
 
@@ -256,7 +286,7 @@ pub fn ensure_with(
     elite: &dyn Fn() -> Result<EliteRows, String>,
     maps_dir: &Path,
 ) -> Vec<Report> {
-    ensure_in(targets, disc, elite, None, maps_dir)
+    ensure_in(targets, disc, elite, None, maps_dir, &|_| {})
 }
 
 /// The donors a kit's ships and pod are copied from, and how high the
@@ -290,19 +320,22 @@ impl<'a> Ships<'a> {
 }
 
 /// [`ensure_with`] with the ship and pod donors read from the tag tree at
-/// `tree`, when given.
+/// `tree`, when given. `heard` is told each target's place as it comes up.
 fn ensure_in(
     targets: &[Target<'_>],
     disc: &dyn DiscMaps,
     elite: &dyn Fn() -> Result<EliteRows, String>,
     tree: Option<&Path>,
     maps_dir: &Path,
+    heard: &dyn Fn(usize),
 ) -> Vec<Report> {
     let mut rows: Option<Result<EliteRows, String>> = None;
     let mut ships: Option<Option<Ships<'_>>> = None;
     targets
         .iter()
-        .map(|t| {
+        .enumerate()
+        .map(|(at, t)| {
+            heard(at);
             let outcome = if current(t, maps_dir) {
                 Outcome::Current
             } else {

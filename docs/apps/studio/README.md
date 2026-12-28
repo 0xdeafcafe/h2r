@@ -317,7 +317,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Kept points | Names a state of a tag, compares with it and goes back | A tag > History |  | Yes | Yes | `tag.checkpoint.add`, `tag.checkpoint.list`, `tag.checkpoint.restore` |
 | Copy a tag's changes | Into another package, or onto another tag of the kind | A tag > Changes |  | Yes | Yes | `tag.copy_changes` |
 | A tag as a file | Writes one tag to a file and reads it back | A tag's menu |  | Yes | No | `tag.export`, `tag.import` |
-| Try it | Gives you the weapon or the vehicle in the running game, with your values | A tag > Try it |  | Yes | No | `preview.try`, `preview.do`, `preview.stop` |
+| Try it | Gives you the weapon or the vehicle in the running game, with your values | A tag > Try it |  | Yes | Yes, in the range | `preview.try`, `preview.do`, `preview.stop` |
 | Every key of a form | Lists the keys that work in the tag you have open | A tag | `Shift+/` | Yes | Yes |  |
 | **Values for the whole game** ([guide](guide/values.md)) | | | | | | |
 | Values of the game | How fast people run, how high they jump, how shields come back, what a fall does. Each says where it counts | Library > Values |  | Yes | No | `globals.areas`, `globals.read`, `globals.set`, `globals.back` |
@@ -553,11 +553,11 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Playlist files | Keeps the playlists in the package, or writes them to a file | **Game > Game types > Save playlist file**, **Game > Game types > Export playlist file...** |  | Yes | Yes | `doc.save_as` |
 | Put playlists on Live | Shows what differs from what Live has, puts yours there, and goes back | Playlists > Live |  | Yes | No | `playlist.live.open`, `playlist.live.changes`, `playlist.live.publish`, `playlist.live.restore` |
 | **Playing** ([guide](guide/playing.md)) | | | | | | |
-| Play | Starts the open level in the game, inside the same window | **Game > Play** | `F5` | Yes | No | `game.start`, `play.state` |
-| Play from here | Puts you where the camera is | **Game > Play from here** |  | Yes | No | `game.start`, `mirror.player` |
-| Pause, step and stop | Holds the game, lets a few ticks pass, or ends it and gives the editor back | **Game > Pause**, **Game > Resume**, **Game > Step**, **Game > Stop** |  | Yes | No | `game.control`, `game.stop` |
-| Edits as you make them | A thing moved or a value changed is so in the running game at once | **Game > Live editing > Send edits to the game**, **Game > Live editing > Preview in game** |  | Yes | No | `mirror.apply`, `game.preview`, `preview.do` |
-| Pending edits | What the running game has not taken yet, and why | **Game > Pending edits** |  | Yes | No | `mirror.pending`, `patches.receipt` |
+| Play | Starts the open level in the game, inside the same window | **Game > Play** | `F5` | Yes | Yes | `game.start`, `play.state` |
+| Play from here | Puts you where the camera is | **Game > Play from here** |  | Yes | Yes | `game.start`, `mirror.player` |
+| Pause, step and stop | Holds the game, lets a few ticks pass, or ends it and gives the editor back | **Game > Pause**, **Game > Resume**, **Game > Step**, **Game > Stop** |  | Yes | Yes, without a step | `game.control`, `game.stop` |
+| Edits as you make them | A thing moved or a value changed is so in the running game at once | **Game > Live editing > Send edits to the game**, **Game > Live editing > Preview in game** |  | Yes | Yes | `mirror.apply`, `game.preview`, `preview.do` |
+| Pending edits | What the running game has not taken yet, and why | **Game > Pending edits** |  | Yes | In part: in Changes | `mirror.pending`, `patches.receipt` |
 | Pause while you edit | Holds the game as long as an edit is in hand | **Game > Switches > Pause the game while I edit** |  | Yes | No |  |
 | Game audio | Hears the running game in ick | **Game > Switches > Game audio** |  | Yes | No | `game.audio` |
 | Aim select | Picks what the player looks at | **Game > Switches > Aim select** |  | Yes | No | `mirror.aim_select` |
@@ -565,7 +565,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Hand over the controller | To the game, or back to the camera | **Game > Control > Hand over the controller** |  | Yes | No | `game.camera` |
 | A mission with no picture | Runs a campaign level out of sight, to put squads into and watch | **Game > Control > Run a mission with no picture** |  | Yes | No | `bench.live` |
 | When the game starts | When it is needed, with the level, on Play, or never, and whether it gets ready early | **Game > Start the game > Start the game when needed**, **Game > Start the game > Get the game ready early**, **Game > Start the game > Start the game with the level**, **Game > Start the game > Start the game on Play**, **Game > Start the game > Never start the game** |  | Yes | No | `game.mode` |
-| Bots and friends | Starts with bots, or lets others join over the network | Play > the arrow beside it |  | Yes | No | `game.start` |
+| Bots and friends | Starts with bots, or lets others join over the network | Play > the arrow beside it |  | Yes | In part: bots, in a round | `game.start` |
 | Game errors | What the running game says is wrong with the level, over it and in the list, with a button that goes there | **View > Game text**, Problems |  | Yes | No | `problems.list` |
 | Physics of the match | Halo 1, Halo 2, Halo 3 or the level's own, for players, AI, vehicles, grenades and loose things together | Play bar > Play setup, Sandbox |  | Yes | No | `game.settings` |
 | Physics | What moves in the running game, what it touches and how fast | **Game > Inspect > Physics** |  | Yes | No | `physics.inspect` |
@@ -577,7 +577,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Rendering | Each pass of its picture: leave one out, see it alone, and time it | **Game > Running game > Rendering** | `2`, `O`, `S`, `R` | Yes | No | `profiler.drawing` |
 | Objects | Everything alive in the game, by kind, and its memory. Find one in the level or open its tag | **Game > Running game > Objects** | `1`, `F`, `J`, `T`, `,`, `.` | Yes | No | `mirror.objects` |
 | Connect to a game | To one that runs already, here or on another computer. It opens to look at, and takes edits once you say so | Session |  | Yes | No | `game.connect`, `game.disconnect`, `game.list`, `game.edit` |
-| Commands of the game | Typed in the console, with names filled in and earlier ones brought back | Console | `Tab`, `Up`, `Down`, `Enter` | Yes | No | `shell.panel` |
+| Commands of the game | Typed in the console, with names filled in and earlier ones brought back | Console | `Tab`, `Up`, `Down`, `Enter` | Yes | Yes | `shell.panel` |
 | **Level checks** ([guide](guide/checks.md)) | | | | | | |
 | Level checks | Plays levels by itself, with no picture, and says which have faults and where | Its tab, from a level's card or Playtest |  | Yes | No | `play_check.start`, `play_check.stop`, `play_check.state`, `play_check.show` |
 | Clanker plays a campaign | Our bot goes through a campaign level, and the page shows how far it came and what stopped it | Level checks > Campaign |  | Yes | No | `play_check.start`, `play_check.route`, `play_check.picture` |

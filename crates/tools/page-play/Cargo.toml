@@ -14,6 +14,8 @@ status = "in progress"
 # caller hands in the time and carries the asks to the page.
 [dependencies]
 serde_json.workspace = true
+# The places of the room a tag is tried in.
+try-range = { path = "../try-range" }
 
 [lints]
 workspace = true

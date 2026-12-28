@@ -1,12 +1,13 @@
 //! How water looks: the looks as pictures, and the numbers of the one that is
 //! picked. A look is the map's: all the water that has it changes with it.
 
-use water_edit::{Halo, Look, Op, Waters};
+use water_edit::{Halo, Look, Op, ShoreKind, Waters};
 
 use super::Target;
 use crate::app::map_pack::Picture;
 use crate::app::tag_api;
 use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::field::Combo;
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::tile;
 use crate::ui::kit::icon::Icon;
@@ -138,11 +139,13 @@ fn numbers(cx: &mut Cx<'_, '_>, on: &Target, was: &Look, advanced: bool) {
     let all_of_it = format!("All water that looks like {} changes with it", words(&was.name));
     let mut changed = false;
     let of: Halo = on.whose(cx.app);
+    let bare = (look.shore == ShoreKind::None).then_some("It has no shore");
     // What this Halo's water has no use for is off, and says why.
     let off = |id: &str| match id {
         "water-clear" => of.no_depth(),
         "water-shine" => of.no_shine(),
         "water-ripples" => None,
+        "water-foam" | "water-foam-width" => of.no_waves().or(bare),
         _ => of.no_waves(),
     };
     let number = |id: &'static str, name: &'static str, does: &'static str, usual: f32, value: &mut f32, ends: [f32; 2], step: f32, unit: &'static str| {
@@ -188,6 +191,17 @@ fn numbers(cx: &mut Cx<'_, '_>, on: &Target, was: &Look, advanced: bool) {
             0.01,
             units,
         );
+        let tip = Tip::new("Shore", super::shore::TIP).note(&all_of_it);
+        let words = ShoreKind::ALL.map(ShoreKind::words);
+        let on = ShoreKind::ALL.iter().position(|kind| *kind == look.shore).unwrap_or(0);
+        let mut picked = None;
+        land::property(ui, "water-look-shore", tip, None, |w| {
+            picked = Combo::new("water-look-shore", tip, words[on], w).off(of.no_waves()).choose(ui, &words, on);
+        });
+        if let Some(n) = picked.filter(|n| *n != on) {
+            look.shore = ShoreKind::ALL[n];
+            changed = true;
+        }
         changed |= number("water-foam", "Foam at edges", "How much lies along the shore", usual.foam.amount, &mut look.foam.amount, [0.0, 1.0], 0.005, "");
         changed |= number("water-shine", "Shine", "How much of the sky it shows, looked straight down on", usual.shine, &mut look.shine, [0.0, 1.0], 0.002, "");
     }

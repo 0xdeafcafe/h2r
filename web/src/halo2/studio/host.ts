@@ -17,12 +17,16 @@ import type { DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, Fil
 import { canRemember, type PlaceMode } from "../remember";
 import { browserDisc, plainFolder, placeAction, type DiscChoice } from "../browserDisc";
 import { pick } from "../files";
-import { droppedFiles, gameFolder, hasFolderPaths, missingFromFolder, type GameFolder } from "../gameFolder";
+import { droppedFiles, gameFolder, hasFolderPaths, cannotPlayFolder, missingFromFolder, type GameFolder } from "../gameFolder";
 import { discImage } from "../liftedRun";
 import type { MapReport } from "../report";
 import { SideWorker } from "../side";
 import { buildings, stopCut } from "./buildings";
+import { endFilm, filmFile, filmFrame, startFilm, stopFilm } from "./filmVideo";
+import type { FilmAsk } from "./filmCodec";
+import { cameras, keepVideo, startBody, stopBody, tookBody, type BodyAsk, type BodyHeard } from "./bodyCamera";
 import { keep, kept as keptFiles } from "./kept";
+import { live, onSignIn, pageEnv, SIGN_IN, type LiveAsk } from "./liveDesk";
 import { asFile, build, forget, isNew, joined, parted, stopBuild, whole, type Package, type Named } from "./madeMaps";
 import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLevels";
 import { StudioPlay } from "./play";
@@ -32,8 +36,9 @@ import { pictures, stopPictures, type PictureAsk } from "./pictures";
 import { stopLists, tagLists } from "./tagLists";
 import { findValues, stopValues } from "./values";
 import { convertedMap, convertedPath, donorsIn, isOther, otherGames, reportOf } from "./otherGames";
+import { tryRange } from "./tryRange";
 import { makeXbox, stopXbox, why as xboxWhy, xboxFile } from "./xbox";
-import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk, type PlayAsk, type StructureAsk, type XboxAsk } from "./model";
+import { askedFiles, discFiles, droppedOwn, droppedVideo, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk, type PlayAsk, type StructureAsk, type XboxAsk } from "./model";
 
 let queue: HostEvent[] = [];
 let opened: Opened | null = null;
@@ -192,7 +197,7 @@ async function readDiscFiles(files: File[], name: string, prepared: GameFolder |
   const image = discImage(opened);
   if (typeof image === "string") {
     play?.ready.stop();
-    push({ kind: "playReady", state: "off", words: image });
+    push({ kind: "playReady", state: "off", words: folder && !folder.image ? cannotPlayFolder(folder.missing) : image });
   } else play?.ready.start(image);
 }
 
@@ -286,8 +291,9 @@ async function readBytes(q: BytesAsk) {
 }
 
 /** Play the open level as it is here: the disc's own as the disc has it, and
- * one with changes, or one made here, as the whole map the worker writes. */
-async function startPlay({ setup, changed, variant, size }: PlayAsk, patches: Uint8Array) {
+ * one with changes, or one made here, as the whole map the worker writes. A tag
+ * that is tried has the grid room made over that level and played instead. */
+async function startPlay({ setup, changed, variant, size, range }: PlayAsk, patches: Uint8Array) {
   const disc = opened;
   const map = current;
   if (!play) return;
@@ -306,7 +312,8 @@ async function startPlay({ setup, changed, variant, size }: PlayAsk, patches: Ui
   const whole = async () => variant === undefined
     ? (await ask<DocSaved>({ op: "doc.save", ...at, patches: bytes })).blob
     : (await ask<VariantBuilt>({ op: "variant.build", files: levelFiles(maps, map).map(({ name, map }) => ({ name, ...bareOf(disc, map) })), variant })).blob;
-  await play.start(image, setup, own ? whole : null, size);
+  const room = range && (async () => tryRange(range, fileName(map.path).toLowerCase(), own ? await whole() : null, everyMap(disc)));
+  await play.start(image, setup, room ?? (own ? whole : null), size);
 }
 
 async function save(name: string, patches: Uint8Array) {
@@ -576,6 +583,33 @@ function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** A finished video in a tab of its own, which this browser plays. */
+function playFilm(file: Blob) {
+  const url = URL.createObjectURL(file);
+  if (!window.open(url, "_blank")) throw new Error("The browser did not open a tab for the video. Allow pop-ups for this site, or download it.");
+}
+
+/** What the camera says, to Studio. */
+const heard = (what: BodyHeard) => push({ kind: "body", ...what });
+
+/** The video a person picked or dropped stays here; Studio has its name. */
+function takeVideo(file: File) {
+  keepVideo(file);
+  heard({ state: "picked", name: file.name });
+}
+
+/** Asks Live for Studio: `text` is the ask's number, a space and the ask. */
+async function askLive(text: string, bytes: Uint8Array) {
+  const at = text.indexOf(" ");
+  const turn = Number(text.slice(0, at));
+  try {
+    const answer = await live(pageEnv(), JSON.parse(text.slice(at + 1)) as LiveAsk, bytes, (n) => push({ kind: "live", state: "sent", turn, n }));
+    push({ kind: "live", state: "answer", turn, ...answer });
+  } catch (e) {
+    push({ kind: "live", state: "failed", turn, why: (e as Error).message ?? String(e) });
+  }
+}
+
 /** A plain file input, where the browser has no File System Access API. */
 function input(accept: string, folder: boolean): Promise<File[]> {
   return new Promise((ok) => {
@@ -733,6 +767,47 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "saveXbox":
       download(xboxFile(), text);
       break;
+    case "filmStart":
+      startFilm(JSON.parse(text) as FilmAsk, bytes, (what) => push({ kind: "film", ...what }));
+      break;
+    case "filmFrame":
+      filmFrame(Number(text), bytes ?? new Uint8Array());
+      break;
+    case "filmEnd":
+      endFilm();
+      break;
+    case "filmStop":
+      stopFilm();
+      break;
+    case "filmPlay":
+      playFilm(filmFile(text));
+      break;
+    case "filmDownload":
+      download(filmFile(text), text);
+      break;
+    case "bodyCameras":
+      heard(await cameras());
+      break;
+    case "bodyPick": {
+      const [file] = await input(".mp4,.mov,.m4v", false);
+      if (file) takeVideo(file);
+      break;
+    }
+    case "bodyStart":
+      await startBody(JSON.parse(text) as BodyAsk, heard);
+      break;
+    case "bodyTook":
+      tookBody();
+      break;
+    case "bodyStop":
+      stopBody();
+      break;
+    case "live":
+      await askLive(text, bytes ?? new Uint8Array());
+      break;
+    case "signIn":
+      if (!window.open(SIGN_IN, "_blank")) throw new Error("The browser did not open a tab for the sign-in. Allow pop-ups for this site, or open the dashboard yourself.");
+      break;
     case "forgetMade": {
       const gone = JSON.parse(text) as { name: string; kept: string[] };
       await forget(gone.name, gone.kept);
@@ -885,6 +960,8 @@ function listenForDrops(target: EventTarget) {
         if (turn === discTurn) await openChoice(folder);
         return;
       }
+      const video = droppedVideo(files);
+      if (video) return takeVideo(video);
       const own = droppedOwn(files);
       if (own.length > 0) {
         await dropOwn(own);
@@ -920,6 +997,7 @@ export function install(canvas: HTMLElement) {
   };
   (globalThis as unknown as { h2rStudioHost: StudioHost }).h2rStudioHost = host;
   listenForDrops(canvas);
+  onSignIn(() => push({ kind: "live", state: "changed" }));
   window.addEventListener("pagehide", () => {
     if (!nextWorkspace) return;
     try {

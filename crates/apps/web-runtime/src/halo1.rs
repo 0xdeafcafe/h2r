@@ -169,7 +169,7 @@ pub fn at_boot(
         let level_serve = match crate::levels::prepare(data, halo2, set, store) {
             Ok(serve) => serve,
             Err(e) => {
-                say_outcome(Err(format!("Imported levels not listed: {e:#}")));
+                say_outcome(Err(format!("The map list was not made, so imported levels and Forge's maps are not in it: {e:#}")));
                 return None;
             }
         };
