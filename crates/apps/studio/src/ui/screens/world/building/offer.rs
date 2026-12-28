@@ -11,7 +11,8 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size as sizes, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::scroll;
+use crate::ui::kit::{bar, pane};
 use crate::ui::screens::world::metres::{METRES, size};
 use crate::ui::screens::world::{land, parts};
 use crate::ui::shell::Cx;
@@ -54,9 +55,8 @@ impl Offer {
             });
             return;
         }
-        let [x, y] = ui.cursor_screen_pos();
         scroll(ui, "##building-ask", [ASK_W, h], || self.ask(cx, styles));
-        ui.set_cursor_screen_pos([x + ASK_W, y]);
+        ui.same_line_with_spacing(0.0, 0.0);
         scroll(ui, "##building-cards", [w - ASK_W, h], || self.cards(cx, ui.content_region_avail()[0]));
     }
 
@@ -157,26 +157,25 @@ impl Offer {
         if count == 0 {
             return;
         }
-        let gap = space::WORD;
-        let across = (((w - space::EDGE) / (CARD[0] + gap)).floor() as usize).max(1);
-        let [x, y] = ui.cursor_screen_pos();
         let mut pressed = None;
-        for n in 0..count {
-            let card = &cx.app.building.offer().cards[n];
-            let (id, shown, judged) = (card.id, card.picture.clone(), &card.made.judged);
-            let (name, note) = (size(judged.size), format!("{} triangles", crate::ui::kit::words::thousands(judged.faces)));
-            let did: Vec<String> = card.made.steps.iter().map(|s| s.says()).collect();
-            let does = if did.is_empty() { format!("{} as the game has it", card.base) } else { format!("Begun as {}. {}", card.base, did.join(". ")) };
-            let picture = picture(cx, &format!("card-{n}"), shown.as_ref());
-            ui.set_cursor_screen_pos([x + space::EDGE + (n % across) as f32 * (CARD[0] + gap), y + gap + (n / across) as f32 * (CARD[1] + gap)]);
-            let part = format!("building-card-{n}");
-            let off = busy.then_some("Wait for the work that runs");
-            let card = Card { id: &part, tip: Tip::new(&name, &does), note: &note, picture, icon: Icon::Building, selected: self.picked == Some(id), off };
-            if card.show(ui).clicked {
-                pressed = Some(id);
-            }
-        }
-        end_at(ui, [x, y + gap + count.div_ceil(across) as f32 * (CARD[1] + gap)]);
+        pane::inset(ui, w, |_| {
+            bar::action_group_spaced(ui, space::WORD, |row| {
+                for n in 0..count {
+                    let card = &cx.app.building.offer().cards[n];
+                    let (id, shown, judged) = (card.id, card.picture.clone(), &card.made.judged);
+                    let (name, note) = (size(judged.size), format!("{} triangles", crate::ui::kit::words::thousands(judged.faces)));
+                    let did: Vec<String> = card.made.steps.iter().map(|s| s.says()).collect();
+                    let does = if did.is_empty() { format!("{} as the game has it", card.base) } else { format!("Begun as {}. {}", card.base, did.join(". ")) };
+                    let picture = picture(cx, &format!("card-{n}"), shown.as_ref());
+                    let part = format!("building-card-{n}");
+                    let off = busy.then_some("Wait for the work that runs");
+                    let card = Card { id: &part, tip: Tip::new(&name, &does), note: &note, picture, icon: Icon::Building, selected: self.picked == Some(id), off };
+                    if row.item(CARD[0], |ui| card.show(ui)).clicked {
+                        pressed = Some(id);
+                    }
+                }
+            });
+        });
         if let Some(id) = pressed.filter(|_| !busy) {
             self.picked = Some(id);
             let done = cx.app.building_open_card(id);
