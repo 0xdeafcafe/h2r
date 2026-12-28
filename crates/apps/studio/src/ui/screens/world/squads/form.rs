@@ -397,8 +397,14 @@ impl Form {
         if mine.is_empty() && !squad {
             return;
         }
-        let note = if mine.is_empty() && !about.idle { "No problems" } else { "" };
-        if !self.band(ui, "squad-match", "In a match", note) {
+        let note = if about.idle && squad {
+            "Campaign and Firefight".into()
+        } else if mine.is_empty() {
+            "No problems".into()
+        } else {
+            names::count(mine.len(), "finding")
+        };
+        if !self.band(ui, "squad-match", "In a match", &note) {
             return;
         }
         for f in mine.iter().take(MOST) {

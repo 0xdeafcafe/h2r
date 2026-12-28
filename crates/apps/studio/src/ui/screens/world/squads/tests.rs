@@ -58,13 +58,15 @@ fn a_squad_picked_in_the_list_shows_its_members_and_the_one_picked_its_rows() {
     assert!(h.scene.find("pane-world-squad>###start-character").is_err());
     click(&mut h, &mut app, "pane-world-squad>###squad-start-1");
     assert_eq!(app.encounters.selected, Some(Target::Start(0, 1)));
-    assert!(h.scene.find("pane-world-squad>###start-character").is_err(), "character overrides are under More");
+    assert!(h.scene.find("pane-world-squad>###start-character-name").is_err(), "character overrides are under More");
     let row = |field: &str| h.scene.find(&format!("pane-world-squad>###{field}")).unwrap().0[1];
-    assert!(row("squad-team") < row("squad-start-1"));
-    assert!(row("squad-start-1") < row("start-initial_weapon"));
-    assert!(row("start-initial_weapon") < row("start-position"));
-    assert!(row("start-position") < row("start-facing"));
-    assert!(row("start-facing") < row("squad-initial_order"));
+    assert!(row("squad-team-name") < row("squad-start-1"));
+    assert!(row("squad-start-1") < row("start-initial_weapon-name"));
+    assert!(row("start-initial_weapon-name") < row("start-position-name"));
+    assert!(row("start-position-name") < row("start-facing-name"));
+    assert!(row("start-facing-name") < row("squad-initial_order-name"));
+    click(&mut h, &mut app, "pane-world-squad>###squad-more");
+    assert!(h.scene.find("pane-world-squad>###start-character").is_ok());
     // A repeat pick follows the member again. The squad row returns to its parent.
     click(&mut h, &mut app, "pane-world-squad>###squad-start-1");
     assert_eq!(app.encounters.selected, Some(Target::Start(0, 1)));
