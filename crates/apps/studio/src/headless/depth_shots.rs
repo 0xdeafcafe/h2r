@@ -57,6 +57,10 @@ impl Shots {
         }
         self.save(h, &mut games, "games", &["win:screen-games", "##games-row-"]);
         games.frame.drawer = Some(Drawer::Console);
+        if let Err(e) = h.frames(&mut games, 3) {
+            self.problems.push(format!("{:?}: {e}", h.size));
+        }
+        self.step(h, &mut games, Step::Click("###console-view-2".into(), Button::Left));
         self.save(h, &mut games, "drawer", &["log-copy-all"]);
         if let Err(e) = h.frames(&mut level, 3) {
             self.problems.push(format!("{:?}: {e}", h.size));

@@ -134,7 +134,7 @@ fn menu_captures(sizes: &[[f32; 2]], scale: f32, suffix: &str) {
                 "file" => "save",
                 "edit" => "undo",
                 "view" => "back",
-                "level" => "maps",
+                "level" => "scripts",
                 "tag" => "tags",
                 "game" => "game-audio",
                 "animate" => "films",
