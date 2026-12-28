@@ -419,6 +419,7 @@ impl StandIns {
         let previous_link =
             std::mem::replace(&mut app.assistant.links, Links::signed_in_stand_in());
         self.assistant = Some((app.assistant.settings(), previous_link));
+        let here = app.assistant_package().map(|id| On::Packages([id].into())).unwrap_or_default();
         // Set the list directly. Adding or testing a live server would
         // start it. These names are for the Settings rows alone.
         app.assistant_settings(|settings| {
@@ -432,7 +433,7 @@ impl StandIns {
                 name: name.into(),
                 about: about.into(),
                 from: "Tour stand-in".into(),
-                on: On::Off,
+                on: if name == "writing-game-types" { On::Everywhere } else { here.clone() },
             })
             .into();
             settings.servers = servers.into();

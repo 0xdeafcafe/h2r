@@ -137,13 +137,14 @@ impl Sections {
                     continue;
                 }
                 let (id, name, about) = part.item();
-                let fold = (query.is_empty() && children().next().is_some()).then(|| !self.folded.contains(&part));
+                let branch = children().next().is_some();
+                let fold = (query.is_empty() && parent.is_none()).then(|| branch && !self.folded.contains(&part));
                 let picked = selected == part || (fold == Some(false) && selected.parent() == Some(part));
                 let key = format!("settings-section-{id}");
                 let row = Row::new(&key, name)
                     .tree(usize::from(parent.is_some()), fold)
                     .does(about)
-                    .selected(picked, cx.focused);
+                    .selected(picked, true);
                 let hit = column.put(|_| match part {
                     General => row.icon(Icon::Settings),
                     Appearance => row.icon(Icon::Show),
@@ -156,12 +157,12 @@ impl Sections {
                 if hit.at.focused {
                     focused = Some(part);
                 }
-                if let Some(open) = hit.fold {
+                if let Some(open) = hit.fold.filter(|_| branch) {
                     self.folded.retain(|p| *p != part);
                     if !open {
                         self.folded.push(part);
                     }
-                } else if hit.clicked || hit.opened {
+                } else if hit.clicked || hit.opened || hit.fold.is_some() {
                     if part == Keys {
                         if let Err(why) = cx.app.open_page("shortcuts") {
                             cx.app.error(why);

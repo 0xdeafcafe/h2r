@@ -19,7 +19,11 @@ impl Guide {
         let pictures = Pictures::read(cx.app);
         let (firsts, done) = first::steps(cx.app, &pictures);
         let offs = cx.app.try_offs();
-        let shown: Vec<_> = firsts.iter().map(|f| pictures.of(cx, f.level)).collect();
+        let playing = cx.app.loaded_map().map(str::to_owned);
+        let shown: Vec<_> = firsts.iter().map(|f| {
+            let level = if matches!(f.icon, super::Icon::Play) { playing.as_deref().unwrap_or(f.level) } else { f.level };
+            pictures.of(cx, level)
+        }).collect();
         let made: Vec<_> = TOPICS.iter().map(|topic| pictures.of(cx, topic.picture())).collect();
         let (mut to, mut hit) = (None, None);
         Area::here(ui, cx.room).scroll(ui, &format!("##guide-{START}"), |column| {

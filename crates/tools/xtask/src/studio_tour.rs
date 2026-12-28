@@ -501,9 +501,11 @@ fn open_state(session: &studio::Studio, step: &Step, record: &mut Record<'_>, ex
     for (method, params) in &step.calls {
         let mut params = substitute(params, record.level);
         let drive_frame = session.drive_frame();
+        let empty = session.empty_disc_dir();
         if let Some(fields) = params.as_object_mut() {
             for value in fields.values_mut() {
                 let path = match value.as_str() {
+                    Some("$empty_disc_dir") => empty.to_str().context("the empty disc folder needs a UTF-8 path"),
                     Some("$tour_drive_frame") => drive_frame.to_str().context("the drive still needs a UTF-8 output path"),
                     Some("$disc_dir") => session.disc_dir().context("the disc has no UTF-8 parent folder"),
                     Some("$example_picture") => example["assets"]["picture_file"].as_str()
@@ -919,6 +921,14 @@ fn capture_all<'a>(options: &'a Options, out: &Path, selected: &[&'a Step]) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_home_scans_an_empty_folder_before_opening() {
+        let home = manifest().unwrap().into_iter().find(|step| step.id == "home-first").unwrap();
+        assert!(home.reference.is_some_and(|state| state.no_disc));
+        assert_eq!(home.calls[0].0, "content.sources");
+        assert_eq!(home.calls[0].1, json!({"folder": "$empty_disc_dir", "wait": true}));
+    }
 
     #[test]
     fn studio_tour_manifest_is_valid() {

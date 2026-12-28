@@ -187,7 +187,8 @@ checks still apply, and the omission appears in the page report.
 
 The ordered calls open the pictured tools and documents and select
 real objects on the local disc. `$disc_dir` names the supplied disc's
-parent folder. `$tour_drive_frame` names a private PNG for the Warthog
+parent folder. `$empty_disc_dir` names an empty folder in the isolated
+worker so Home can finish its first scan with no games. `$tour_drive_frame` names a private PNG for the Warthog
 model render that feeds the Drive grid. `$example_picture` names the painted source saved by
 the example. The tour's `tour.select_placement` action
 uses the scenario API to resolve a name or the nearest named example of

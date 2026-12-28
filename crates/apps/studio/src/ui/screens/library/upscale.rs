@@ -57,19 +57,28 @@ const KINDS: [(Kind, &str, &str); 7] = [
 ];
 
 fn kinds(ui: &Ui, room: f32, s: &mut Settings) {
-    let sizes = KINDS.map(|(_, name, _)| [
-        (size::CHECK + space::tab() + ui.calc_text_size(name)[0]).ceil(),
-        size::button(),
-    ]);
-    flow(ui, room, [space::word(), space::GROUP], &sizes, |index, _| {
-        let (kind, name, help) = KINDS[index];
-        let mut on = s.kinds.contains(&kind);
-        if button::check(ui, &format!("large-{kind:?}"), &Tip::new(name, help), &mut on, false, None) {
-            if on {
-                s.kinds.insert(kind);
-            } else {
-                s.kinds.remove(&kind);
-            }
+    // The four surface maps share a row. Interface pictures start below them.
+    column_wide(ui, room, |column| {
+        column.gap(space::GROUP);
+        let (surfaces, interface) = KINDS.split_at(4);
+        for group in [surfaces, interface] {
+            column.put(|width| {
+                let sizes = group.iter().map(|(_, name, _)| [
+                    (size::CHECK + space::tab() + ui.calc_text_size(name)[0]).ceil(),
+                    size::button(),
+                ]).collect::<Vec<_>>();
+                flow(ui, width, [space::word(), space::GROUP], &sizes, |index, _| {
+                    let (kind, name, help) = group[index];
+                    let mut on = s.kinds.contains(&kind);
+                    if button::check(ui, &format!("large-{kind:?}"), &Tip::new(name, help), &mut on, false, None) {
+                        if on {
+                            s.kinds.insert(kind);
+                        } else {
+                            s.kinds.remove(&kind);
+                        }
+                    }
+                });
+            });
         }
     });
 }

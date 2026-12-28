@@ -148,7 +148,7 @@ and purple in the empty document area or while Home needs the first disc.
 | The screen's own | what the screen in front reports ([screens.md](screens.md)) |
 | Home | the name of the disc or folder, or **No disc** while choosing the first source |
 | Nothing open | in the empty document area |
-| The game | the link to the running game; a press opens its session menu |
+| The game | one short connection state. The tooltip includes pending edits and reloads. A press opens the session menu |
 
 ### Menus
 

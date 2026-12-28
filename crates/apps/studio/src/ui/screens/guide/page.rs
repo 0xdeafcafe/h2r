@@ -9,7 +9,7 @@ use crate::app::shortcuts::{self, Context};
 use crate::ui::guide::{icon, show};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Column, Len, Pad, Stick};
+use crate::ui::kit::layout::{Area, Column, Len, Pad};
 use crate::ui::kit::prose;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -38,8 +38,10 @@ impl Guide {
         let mut hit = None;
         let all = Area::here(ui, cx.room).pad(Pad::sides(space::EDGE, 0.0));
         let width = if sound { size::GUIDE_SOUND_ARTICLE } else { size::GUIDE_ARTICLE };
-        all.stick(Stick::Top, [width, all.height()]).scroll(ui, &format!("##guide-{id}"), |column| {
-            column.inset(Pad::sides(0.0, prose::ARTICLE_INSET), |article| {
+        all.scroll(ui, &format!("##guide-{id}"), |column| {
+            // Keep the scrollbar at the pane edge, outside the article.
+            let gutter = (column.width() - width).max(0.0) * 0.5;
+            column.inset(Pad { left: gutter.floor(), right: gutter.ceil(), ..Pad::sides(0.0, prose::ARTICLE_INSET) }, |article| {
                 let does = topic.map(tries).unwrap_or_default();
                 let try_it = Button::new("guide-try", "Try it", &does)
                     .key(Bound::Own("Enter")).tone(Tone::Primary).off(off.as_deref()).wide(ui);
