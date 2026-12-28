@@ -164,7 +164,7 @@ fn library_filter(p: &P) -> Result<impl Fn(&Entry) -> bool + use<>, RpcError> {
         })?),
     };
     let find = p.opt_str("find")?.unwrap_or_default().to_ascii_lowercase();
-    Ok(move |e| sort.is_none_or(|s| s == e.sort) && e.name.to_ascii_lowercase().contains(&find))
+    Ok(move |e: &Entry| sort.is_none_or(|s| s == e.sort) && e.name.to_ascii_lowercase().contains(&find))
 }
 
 fn listed(app: &mut App, p: &P) -> Reply {

@@ -234,7 +234,7 @@ impl StandIns {
                     }
                 }
             }
-            if let Some(upscale) = request.upscale {
+            if let Some(upscale) = &request.upscale {
                 match upscale {
                     Upscale::None => self.restore_upscale(app),
                     Upscale::Building => pictures::upscale(app, &mut self.upscale)?,
