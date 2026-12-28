@@ -120,7 +120,6 @@ pub(super) struct Assistant {
     large: Option<PathBuf>,
     /// Why the last thing asked for did not happen.
     wrong: String,
-    working: Option<&'static str>,
 }
 
 /// What of a conversation's map, or its tag, tells it from the others.
@@ -140,7 +139,11 @@ impl SharedPane for Assistant {
     }
 
     fn note(&self, app: &App) -> Option<String> {
-        app.assistant.wants_owner().then(|| "has something for you".to_owned()).or_else(|| self.working.map(str::to_owned))
+        if app.assistant.wants_owner() {
+            Some("has something for you".to_owned())
+        } else {
+            app.assistant.shown.as_deref().is_some_and(|id| app.assistant.working(id)).then(|| "working".to_owned())
+        }
     }
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
@@ -150,7 +153,6 @@ impl SharedPane for Assistant {
             self.say.take();
         }
         let shown = cx.app.assistant.shown.clone().filter(|id| cx.app.assistant.get(id).is_some());
-        self.working = shown.as_deref().is_some_and(|id| cx.app.assistant.working(id)).then_some("working");
         let [x, y] = cx.ui.cursor_screen_pos();
         self.tools(cx, shown.as_deref());
         let [w, h] = [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)];
@@ -196,7 +198,8 @@ impl Assistant {
                     self.say.take();
                 }
                 bar::next(ui);
-                bar::said(ui, &words);
+                let _bold = crate::ui::kit::words::push_bold(ui);
+                bar::centred(ui, ui.text_line_height(), || crate::ui::kit::words::body(ui, &words));
             }
             End::Right => {
                 let does = "Choose how Claude or Codex connects";

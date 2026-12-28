@@ -25,6 +25,9 @@ use crate::theme;
 use super::Assistant;
 
 const HINT: &str = "Ask, or say what to change";
+const LIVE: &str = "Edit this draft only";
+const PROVIDER_W: f32 = 88.0;
+const SCOPE_W: f32 = 180.0;
 const NO_DIALOGS: &str = "File pickers open in the window only";
 
 #[derive(Default)]
@@ -122,14 +125,14 @@ impl Assistant {
         fill(&theme::paint(), [x, y], [x + width, y + 1.0], t::LINE);
         let left = x + space::EDGE;
         let wide = width - 2.0 * space::EDGE;
-        ui.set_cursor_screen_pos([left, y + space::ICON]);
+        ui.set_cursor_screen_pos([left, y + space::EDGE]);
         if !self.wrong.is_empty() {
             feedback::explain(ui, Level::Error, &self.wrong, wide);
             ui.set_cursor_screen_pos([left, ui.item_rect_max()[1]]);
         }
         self.waiting(cx, id, left);
         self.along(cx, left, wide);
-        let at = ui.cursor_screen_pos()[1] + space::ICON;
+        let at = ui.cursor_screen_pos()[1] + space::EDGE;
         ui.set_cursor_screen_pos([left, at]);
         let say = Foot::say(width, std::mem::take(&mut self.say.takes));
         let tall = say.height(ui, &cx.app.assistant.draft.text);
@@ -138,7 +141,7 @@ impl Assistant {
         if cx.app.assistant.draft.text.len() != was {
             self.wrong.clear();
         }
-        let under = at + tall + space::ICON;
+        let under = at + tall + space::EDGE;
         ui.set_cursor_screen_pos([left, under]);
         let send = self.acts(cx, id, wide);
         if send || (hit.sent && !cx.app.assistant.draft.is_empty()) {
@@ -146,7 +149,7 @@ impl Assistant {
             self.said.to_end();
             self.say.take();
         }
-        let foot = ui.item_rect_max()[1] + space::ICON;
+        let foot = ui.item_rect_max()[1] + space::EDGE;
         if (self.say.rest - (foot - y - tall)).abs() > 0.5 {
             crate::perf::keep_drawing("assistant");
         }
@@ -205,11 +208,10 @@ impl Assistant {
             .map(|((goes, (short, long)), id)| Label { id, icon: goes.icon(), words: short, tip: Tip::new(goes.kind(), long).note("Press to leave it out") })
             .collect();
         let [_, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([left, y + space::ICON]);
-        let hit = talk::labels(ui, &labels, (wide - size::BUTTON - space::ICON).max(1.0));
+        let hit = talk::labels(ui, &labels, (wide - size::BUTTON - space::EDGE).max(1.0));
         drop(labels);
-        let below = ui.cursor_screen_pos()[1].max(y + space::ICON + size::BUTTON);
-        ui.set_cursor_screen_pos([left + wide - size::BUTTON, y + space::ICON]);
+        let below = ui.cursor_screen_pos()[1].max(y + size::BUTTON);
+        ui.set_cursor_screen_pos([left + wide - size::BUTTON, y]);
         let no_dialogs = (!cx.studio.dialogs).then_some(NO_DIALOGS);
         let attach = Tool::new("assistant-attach", Icon::Upload, "Add a file or a picture", "Attach a file to this message, or drop it here");
         if attach.side(size::BUTTON).off(no_dialogs).show(ui)
@@ -261,11 +263,11 @@ impl Assistant {
         let send = Button::new("assistant-send", "Send", does).tone(Tone::Primary).key(Bound::Panel("Send what is written")).off(nothing);
         let stop = Button::new("assistant-stop", "Stop", "Ends the answer. What it did so far stays").icon(Icon::Stop).key(Bound::Panel("Stop the answer"));
         let end = x + wide - send.natural(ui);
-        let actions = if working { end - space::ICON - stop.natural(ui) } else { end };
-        let room = actions - space::WORD - x;
-        let wraps = room < 230.0;
+        let actions = if working { end - space::EDGE - stop.natural(ui) } else { end };
+        let room = actions - space::EDGE - x;
+        let wraps = room < PROVIDER_W + SCOPE_W + space::EDGE;
         let fields = if wraps { wide } else { room };
-        let provider = (fields * 0.39).min(150.0);
+        let provider = PROVIDER_W.min((fields - space::EDGE).max(1.0) * 0.5);
         let combo = Combo::new("assistant-who", tip, choice.label(), provider).ink(if ready { t::TEXT } else { t::WARN }).off(off);
         if let Some(to) = combo.choose(ui, &words, on).map(|n| Choice::ALL[n]) {
             let model = settings.models.get(to.id()).cloned();
@@ -274,24 +276,25 @@ impl Assistant {
                 None => cx.app.assistant_settings(|s| s.choice = to),
             }
         }
-        ui.set_cursor_screen_pos([x + provider + space::ICON, y]);
-        let choices = ["Edit this draft", "Work in a copy"];
+        ui.same_line_with_spacing(0.0, space::EDGE);
+        let choices = [LIVE, "Work in a copy"];
         let on = usize::from(cx.app.assistants.works_in() == WorksIn::Copy);
         let tip = Tip::new("May touch", "Edit the open level with Undo, or send edits to Review from a copy").note("Applies to all assistants");
         let (shown, off) = if cx.app.agent_edits.open().is_some() {
             ("Requested edit only", Some("Finish the open Agent request before changing the scope"))
         } else if cx.app.loaded_map().is_none() {
-            ("Edit this draft", Some("Open a level to work in a copy"))
+            (LIVE, Some("Open a level to work in a copy"))
         } else {
             (choices[on], off)
         };
-        let scope = Combo::new("assistant-scope", tip, shown, fields - provider - space::ICON).icon(Icon::Lock).off(off);
+        let scope_w = (fields - provider - space::EDGE).clamp(1.0, SCOPE_W);
+        let scope = Combo::new("assistant-scope", tip, shown, scope_w).icon(Icon::Lock).off(off);
         if let Some(n) = scope.choose(ui, &choices, on)
             && cx.app.assistants.set_works_in([WorksIn::Live, WorksIn::Copy][n]).is_err()
         {
             self.wrong = "Could not save where assistants may edit".into();
         }
-        let y = if wraps { y + size::BUTTON + space::ICON } else { y };
+        let y = if wraps { y + size::BUTTON + space::EDGE } else { y };
         if let Some(id) = id.filter(|_| working) {
             ui.set_cursor_screen_pos([actions, y]);
             let io = ui.io();

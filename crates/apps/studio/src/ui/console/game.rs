@@ -4,15 +4,16 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use agent_proto::{CallError, Client, Endpoint};
-use dear_imgui_rs::{HistoryDirection, InputTextCallback as Callback, InputTextCallbackHandler, Key, TextCallbackData, Ui};
+use dear_imgui_rs::{HistoryDirection, InputTextCallback as Callback, InputTextCallbackHandler, Key, MouseButton, TextCallbackData, Ui};
 use serde_json::{Value, json};
 
 use crate::app::App;
-use crate::ui::kit::{bar, feedback, keys, lines::{self, Pick}, words};
+use crate::ui::kit::{bar, feedback, keys, lines::{self, Pick}, pane, words};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::popup_anchor::Rect;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -37,6 +38,7 @@ pub(super) struct Game {
 struct Line {
     command: String,
     words: String,
+    reply: Option<String>,
     ink: [f32;4],
 }
 
@@ -216,6 +218,10 @@ impl Game {
         if self.level.is_empty() { "No game running" } else { &self.level }
     }
 
+    pub(super) fn connected(&self) -> bool {
+        !self.level.is_empty() && self.off.is_none()
+    }
+
     pub(super) fn sync(&mut self, app: &App) {
         let Ok((endpoint, paused)) = crate::api::preview::paired(app) else {
             self.off = Some("No game is running. Start a game or connect to one to use Game commands.");
@@ -255,12 +261,15 @@ impl Game {
                 self.loading = false;
             } else {
                 let command = self.prompt.history.last().cloned().unwrap_or_default();
-                let (words, ink) = match answer {
-                    Ok(v) => (format!("{}    {}", v["value"], v["type"].as_str().unwrap_or_default()), t::OK),
-                    Err(why) if why.contains("snapshot") => ("This command needs game objects. The console can read scripts and globals only.".into(), t::WARN),
-                    Err(why) => (crate::plain::shown(&why).to_string(), t::ERROR),
+                let (words, reply, ink) = match answer {
+                    Ok(v) => {
+                        let value = v["value"].to_string();
+                        (format!("{value}    {}", v["type"].as_str().unwrap_or_default()), Some(value), t::OK)
+                    }
+                    Err(why) if why.contains("snapshot") => ("This command needs game objects. The console can read scripts and globals only.".into(), None, t::WARN),
+                    Err(why) => (crate::plain::shown(&why).to_string(), None, t::ERROR),
                 };
-                self.lines.push(Line { command, words, ink });
+                self.lines.push(Line { command, words, reply, ink });
                 self.grown = true;
             }
         }
@@ -289,18 +298,33 @@ impl Game {
 
     pub(super) fn draw(&mut self, ui: &Ui, app: &App, [w,h]: [f32;2], focused: bool) {
         let [x,y] = ui.cursor_screen_pos();
+        pane::ground(ui, [w, h], true);
         let body = (h - size::PANE_TOOLS).max(1.0);
         let reason = self.off.or(if self.loading { Some("Reading commands from the game…") }
             else if self.pending.is_some() { Some("Waiting for the game…") } else { None });
         let previous = self.text.clone();
-        let mut send = false;
-        let width = (w - 76.0).max(1.0);
+        let hint = reason.is_none() && !self.prompt.matches.is_empty();
+        let badge = if hint { feedback::key_hint_width(ui, "Tab", "") } else { 0.0 };
+        let width = (w - 2.0 * space::FIELD - badge).max(1.0);
         ui.set_cursor_screen_pos([x + space::FIELD, y + body + space::FIELD]);
         if reason.is_none() && std::mem::take(&mut self.focus) { ui.set_keyboard_focus_here(); }
         let tip = Tip::new("Game command", "Tab completes a name. Up and Down choose a match or recall a command").key(Bound::Own("Enter"));
+        let _mono = words::push_code(ui);
         let field = TextField::new("game-prompt", tip, reason.unwrap_or("Type a HaloScript expression"), width).on_return().off(reason);
-        send |= field.with_callback(ui, &mut self.text, Edit(&mut self.prompt), Callback::ALWAYS | Callback::COMPLETION | Callback::HISTORY | Callback::EDIT);
+        let mut send = field.with_callback(ui, &mut self.text, Edit(&mut self.prompt), Callback::ALWAYS | Callback::COMPLETION | Callback::HISTORY | Callback::EDIT);
+        drop(_mono);
         let typing = ui.is_item_active();
+        let from = Rect { min: ui.item_rect_min(), max: ui.item_rect_max() };
+        let menu = ui.is_item_hovered() && ui.is_mouse_clicked(MouseButton::Right)
+            || ui.is_item_focused() && (ui.is_key_pressed(Key::Menu) || ui.io().key_shift() && ui.is_key_pressed(Key::F10));
+        let off = reason.or(self.text.trim().is_empty().then_some("Type an expression first"));
+        if let Some(_menu) = menu::context_at(ui, "game-prompt", from, menu) {
+            send |= MenuRow::new("game-send", "Run").icon(Icon::Play).does("Reads this expression from the game").off(off).show(ui);
+        }
+        if hint {
+            ui.same_line_with_spacing(0.0, 0.0);
+            feedback::key_hint(ui, "Tab", "");
+        }
         if typing && !self.prompt.matches.is_empty() { keys::hold_tab(); }
         if ui.is_key_pressed(Key::Escape) && (!self.prompt.matches.is_empty() || self.prompt.signature.is_some()) {
             self.prompt.signature = None;
@@ -309,12 +333,9 @@ impl Game {
             self.text = previous;
             self.focus = true;
         }
-        ui.set_cursor_screen_pos([x + width + space::WORD, y + body + space::FIELD]);
-        let off = reason.or(self.text.trim().is_empty().then_some("Type an expression first"));
-        send |= Button::new("game-send", "Run", "Reads this expression from the game").icon(Icon::Play).off(off).show(ui);
         if send && off.is_none() && let Ok((endpoint, false)) = crate::api::preview::paired(app) {
             let text = std::mem::take(&mut self.text);
-            self.lines.push(Line { command: text.clone(), words: format!("> {text}"), ink: t::TEXT });
+            self.lines.push(Line { command: text.clone(), words: format!("> {text}"), reply: None, ink: t::TEXT });
             self.prompt.history.push(text.clone());
             self.prompt.recall = None;
             self.prompt.signature = None;
@@ -332,6 +353,10 @@ impl Game {
             let retry = Button::new("retry-game-names", "Read commands again", why);
             if retry.show(ui) { self.unavailable = None; }
         }
+        pane::inset(ui, w, |_| {
+            let _mono = words::push_code(ui);
+            words::muted(ui, format!("Halo 2  ·  {}", self.level()));
+        });
         let top = ui.cursor_screen_pos()[1];
         let room = (body - (top-y)).max(1.0);
         if !typing && self.pick.keys(ui, focused) { self.copy(ui); }
@@ -339,7 +364,12 @@ impl Game {
         let grown = std::mem::take(&mut self.grown);
         lines::list(ui, "##game-replies", [w,room], self.lines.len(), grown, None, |n| {
             let line = &self.lines[n];
-            let hit = lines::line(ui, "game-reply", n, &mut self.pick, "", &line.words, line.ink, false);
+            let (prompt, text) = if line.words.starts_with("> ") {
+                (">", line.command.as_str())
+            } else {
+                ("", line.reply.as_deref().unwrap_or(&line.words))
+            };
+            let hit = lines::line(ui, "game-reply", n, &mut self.pick, prompt, text, line.ink, false);
             if let Some(_menu) = menu::context(ui, &format!("game-line-{n}"), &hit) {
                 if MenuRow::new("copy", "Copy").does("Copies this line").show(ui) { super::copy_text(ui, &line.words); }
                 if MenuRow::new("command", "Copy command").does("Copies the expression without the prompt").show(ui) { super::copy_text(ui, &line.command); }
@@ -351,10 +381,12 @@ impl Game {
             let p = &mut self.prompt;
             let start = p.selected.saturating_sub(2);
             let count = p.matches.len().saturating_sub(start).min(3);
-            let height = (size::ROW * count as f32 + 44.0).min(room);
-            let width = w.min(360.0);
-            ui.set_cursor_screen_pos([x + (w-width)*0.4, y+body-height]);
+            let height = (size::ROW * count as f32 + 2.0 * size::ROW + space::FIELD).min(room);
+            let width = w.min(288.0);
+            ui.set_cursor_screen_pos([x + 384.0_f32.min(w - width), y + body - height]);
             scroll(ui, "##game-matches", [width, height], || tight(ui, || {
+                let at = ui.cursor_screen_pos();
+                crate::ui::kit::touch::fill(&crate::theme::paint(), at, [at[0] + width, at[1] + height], t::POPUP);
                 for n in start..start+count {
                     let f = &p.names[p.matches[n]];
                     let hit = Row::new(&format!("game-match-{n}"), f["name"].as_str().unwrap_or_default()).list()
@@ -367,7 +399,10 @@ impl Game {
                 }
                 let f = &p.names[signature];
                 let signature = f["call"].as_str().or_else(|| f["name"].as_str()).unwrap_or_default();
-                words::body(ui, signature);
+                {
+                    let _code = words::push_code(ui);
+                    words::body(ui, signature);
+                }
                 if let Some(usage) = f["usage"].as_str() { words::muted(ui, usage); }
                 else if f["own_arguments"] == true { words::muted(ui, "This function reads its own arguments"); }
             }));

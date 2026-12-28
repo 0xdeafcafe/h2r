@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{Key, MouseButton, Ui};
 use serde_json::Value;
 
 use crate::app::App;
@@ -19,10 +19,11 @@ use crate::assistant::wire::clip;
 use crate::assistant::says;
 use crate::ui::interact;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::popup_anchor::Rect;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -34,6 +35,8 @@ use super::{Assistant, Pictures};
 
 /// The bar at the right of what scrolls.
 const BAR: f32 = 10.0;
+const TRANSCRIPT_INSET: f32 = space::EDGE + space::GROUP;
+const MESSAGE_INSET: f32 = 24.0;
 /// Rows of a change that show before the rest is asked for.
 const ROWS: usize = 6;
 /// The longest a tool's own words are when they are folded open.
@@ -193,7 +196,7 @@ impl Assistant {
         }
         let working = cx.app.assistant.working(id);
         let [x, y] = ui.cursor_screen_pos();
-        let width = room[0] - 2.0 * space::EDGE - BAR;
+        let width = (room[0] - 2.0 * TRANSCRIPT_INSET - BAR).max(1.0);
         let asked = self.asks.any(cx.app, id);
         if c.entries.is_empty() && !asked {
             return self.nothing_yet(cx, id, room);
@@ -222,12 +225,12 @@ impl Assistant {
             let entries = page.app.assistant.get(id).map(|c| c.entries.as_slice()).unwrap_or_default();
             self.said.tall.resize(entries.len(), (0, 0.0));
             let [left, top] = ui.cursor_screen_pos();
-            let left = left + space::EDGE;
+            let left = left + TRANSCRIPT_INSET;
             page.left = left;
             // Pad above short conversations only. Re-measure without that
             // padding, so extra space never becomes part of the scroll range.
             let pad = if self.said.content > 0.0 { (height - self.said.content).max(0.0) } else { 0.0 };
-            let mut down = top + pad + space::WORD;
+            let mut down = top + pad + TRANSCRIPT_INSET;
             for (n, e) in entries.iter().enumerate() {
                 let turn_ends = matches!(entries.get(n + 1), Some(Entry::You { .. })) || (n + 1 == entries.len() && !working);
                 let part = match (&shows, e) {
@@ -244,9 +247,9 @@ impl Assistant {
                 ui.set_cursor_screen_pos([left, down]);
                 page.entry(n, e, part, width);
                 if turn_ends && matches!(e, Entry::Said { .. }) {
-                    page.copy(n, entries);
+                    page.copy(n, entries, [left, down], width);
                 }
-                let foot = ui.cursor_screen_pos()[1] + space::WORD;
+                let foot = ui.cursor_screen_pos()[1] + TRANSCRIPT_INSET;
                 self.said.tall[n] = (look, foot - down);
                 down = foot;
             }
@@ -342,7 +345,7 @@ impl Page<'_, '_> {
                 if !files.is_empty() {
                     said.push_str(&format!("\n{}", files.join(", ")));
                 }
-                let inset = (width * 0.07).round();
+                let inset = MESSAGE_INSET.min((width - 1.0).max(0.0));
                 ui.set_cursor_screen_pos([self.left + inset, ui.cursor_screen_pos()[1]]);
                 let on = talk::yours(ui, &key, if said.is_empty() { "A picture" } else { &said }, width - inset);
                 self.pictures(&key, &message.pictures, width);
@@ -392,14 +395,17 @@ impl Page<'_, '_> {
     }
 
     /// Copies the whole answer that ends at entry `n`.
-    fn copy(&mut self, n: usize, entries: &[Entry]) {
+    fn copy(&mut self, n: usize, entries: &[Entry], min: [f32; 2], width: f32) {
         let ui = self.ui;
-        let y = ui.cursor_screen_pos()[1];
-        ui.set_cursor_screen_pos([self.left, y]);
-        if Tool::new(&format!("assistant-copy-{n}"), Icon::Copy, "Copy the answer", "Puts its words on the clipboard").side(size::ROW).show(ui) {
+        let max = [min[0] + width, ui.cursor_screen_pos()[1]];
+        let ask = ui.is_window_hovered() && ui.is_mouse_hovering_rect(min, max) && ui.is_mouse_clicked(MouseButton::Right)
+            || ui.is_item_focused() && (ui.is_key_pressed(Key::Menu) || ui.io().key_shift() && ui.is_key_pressed(Key::F10));
+        let id = format!("assistant-copy-{n}");
+        if let Some(_menu) = menu::context_at(ui, &id, Rect { min, max }, ask)
+            && MenuRow::new(&id, "Copy the answer").does("Puts its words on the clipboard").icon(Icon::Copy).show(ui)
+        {
             self.todo.push(Do::Copy(answer(entries, n)));
         }
-        end_at(ui, [self.left, y + size::ROW]);
     }
 
     fn pictures(&mut self, key: &str, all: &[PathBuf], width: f32) {
@@ -475,7 +481,8 @@ impl Page<'_, '_> {
         let header = |title: &str, w: f32, todo: &mut Vec<Do>| {
             let key = format!("assistant-used-{id}");
             let [x, y] = ui.cursor_screen_pos();
-            let row = Row::new(&key, title).tree(0, Some(open)).icon(Icon::Level)
+            let note = if c.undone { "Taken back" } else if c.rows.is_empty() { "" } else { &count };
+            let row = Row::new(&key, title).tree(0, Some(open)).icon(Icon::Level).note(note)
                 .does("Show the request and its result").show_width(ui, w);
             if row.clicked || row.fold.is_some() {
                 todo.push(Do::Fold(id.to_owned()));

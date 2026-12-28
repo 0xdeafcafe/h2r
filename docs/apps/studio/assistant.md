@@ -25,7 +25,7 @@ conversations, one conversation, and the connections.
 
 | Part | What it does |
 |---|---|
-| Text | Markdown: heads, lists, tables, code with a copy button, links that open web pages only (`markdown::page`). A text that comes in lumps shows at an even speed (`said::shows`). |
+| Text | Markdown: heads, lists, tables, code with a copy button, links that open web pages only (`markdown::page`). A text that comes in lumps shows at an even speed (`said::shows`). Right-click the last part of a reply for **Copy the answer**. |
 | The end | Short conversations sit against the input. A longer one follows the newest reply until the reader scrolls up. **Newest** resumes following. |
 | A tool | One plain line (`says::line`). It folds open to what it was given and what came back. |
 | A picture | In the text, and large when it is pressed. It is kept beside the conversation. |
@@ -52,7 +52,7 @@ Map textures stay out of automatic picture replies. The owner can still
 export them locally and attach pictures of their own.
 
 The lock beside the model changes the same level preference as Settings.
-**Edit this draft** puts edits on Undo. **Work in a copy** sends them to
+**Edit this draft only** puts edits on Undo. **Work in a copy** sends them to
 Review. An open Agent request names the only edit allowed and takes
 precedence over that preference. The assistant cannot set its own scope.
 If the level or package changes during a reply, the conversation's editing
