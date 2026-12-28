@@ -39,6 +39,9 @@ fn with_no_script_the_pane_starts_one_then_an_event_and_its_trigger_is_picked() 
     let mut app = level(&t);
     let mut h = window(&mut app, WorldTool::Event);
     assert!(h.scene.find("tools-world>##event-put-area").is_ok());
+    assert!(h.scene.find("tools-world>###event-try").is_ok());
+    assert!(h.scene.find("pane-world-events>##events-try").is_err());
+    assert!(h.scene.find("pane-world-events>###events-none").is_err());
     click(&mut h, &mut app, "pane-world-event>###event-none");
     assert_eq!(app.events_now().reading, Reading::Ready);
     click(&mut h, &mut app, "pane-world-event>###event-first");
@@ -50,6 +53,9 @@ fn with_no_script_the_pane_starts_one_then_an_event_and_its_trigger_is_picked() 
     // Its own rows come with it, and its row in the list says it.
     assert!(h.scene.find("pane-world-event>###event-area").is_ok());
     assert!(h.scene.find("pane-world-events>###event-0").is_ok());
+    let row = |id: &str| h.scene.find(&format!("pane-world-event>###{id}")).unwrap().0[1];
+    let when = ["event-name", "event-happens", "event-area", "event-who", "event-after-name", "event-often", "event-if", "event-do"];
+    assert!(when.windows(2).all(|pair| row(pair[0]) < row(pair[1])));
 }
 
 #[test]
@@ -135,7 +141,7 @@ fn the_status_says_what_a_press_does_and_what_is_wrong() {
     let mut app = level(&t);
     let mut hand = Events::default();
     hand.read(&mut app);
-    assert!(hand.status(&app).hint.contains("Start a script"));
+    assert!(hand.status(&app).hint.contains("start a script"));
     app.event_apply(EventAction::Start).unwrap();
     app.event_apply(EventAction::Add { name: None, event: Some(Box::new(says("hello", "hi"))) }).unwrap();
     app.event_apply(EventAction::Here).unwrap_err();
