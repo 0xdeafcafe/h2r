@@ -189,9 +189,13 @@ impl Walk<'_> {
     }
 
     fn until(&mut self, what: &str, ready: impl Fn(&Self) -> bool) -> Result<()> {
+        self.until_for(what, Duration::from_secs(60), ready)
+    }
+
+    fn until_for(&mut self, what: &str, timeout: Duration, ready: impl Fn(&Self) -> bool) -> Result<()> {
         let start = Instant::now();
         while !ready(self) {
-            ensure!(start.elapsed() < Duration::from_secs(60), "timed out waiting for {what}: {:?}", self.app.status());
+            ensure!(start.elapsed() < timeout, "timed out waiting for {what}: {:?}", self.app.status());
             self.input(Step::Sleep(15))?;
         }
         self.input(Step::Wait(2))

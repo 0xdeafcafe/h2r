@@ -1,6 +1,6 @@
 //! Landscape edits through the controls of a disc-backed Ground starter.
 
-use std::{fs, path::Path};
+use std::{fs, path::Path, time::Duration};
 
 use anyhow::{Context, Result, ensure};
 use dear_imgui_rs::{Key, MouseButton};
@@ -56,6 +56,9 @@ fn new_ground(w: &mut Walk<'_>) {
         w.shortcut(Key::A, false)?;
         w.input(Step::Type(MAP.into()))?;
         w.click("###new-map-build")?;
+        w.until_for("starter map build", Duration::from_secs(120), |w| {
+            w.app.new_map_error().is_some() || w.app.new_map_written().is_some()
+        })?;
         ground_ready(w)
     });
 }
