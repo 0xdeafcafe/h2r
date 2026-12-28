@@ -109,12 +109,15 @@ impl List {
 impl Controls {
     pub(super) fn sets(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        if Button::new("controls-new", "New set", "Copy the selected set and type a name")
-            .icon(Icon::Add)
-            .key(Bound::Own("N"))
-            .beside_field()
-            .show(ui)
-        {
+        let new = Button::new("controls-new", "New set", "Copy the selected set and type a name")
+            .icon(Icon::Add).key(Bound::Own("N")).beside_field();
+        let mut start = false;
+        bar::pane_tools(ui, ui.content_region_avail()[0], 0.0, |end| {
+            if matches!(end, bar::End::Left) {
+                start = bar::centred(ui, size::button(), || new.show(ui));
+            }
+        });
+        if start {
             self.list.start(cx.app, true, false);
         }
         let d = &cx.app.controls;

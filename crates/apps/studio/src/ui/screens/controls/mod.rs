@@ -15,7 +15,8 @@ use crate::ui::kit::control_canvas::{self as canvas, Edit};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{bar, button, tabs, words};
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::{bar, button, feedback, tabs};
 use crate::ui::shell::{Bars, Cx, Pane, Place, Screen, Status};
 use content::controls::CursorSet;
 use dear_imgui_rs::{Key, MouseButton, Ui};
@@ -132,13 +133,16 @@ impl Controls {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = cx.room;
-        let gap = (w * 0.025).min(3.0 * space::word());
-        let edge = (w * 0.02).min(2.0 * space::word());
-        let top = size::TOOL + space::icon();
-        let side = ((w - gap - 2.0 * edge) * 3.0 / 7.0).min(h - top - 2.0 * edge).floor().max(1.0);
-        let left = x + ((w - side * 7.0 / 3.0 - gap) * 0.5).max(0.0);
-        let start = y + ((h - side - top) * 0.5).max(0.0);
-        ui.set_cursor_screen_pos([left, start]);
+        let gap = size::TOOL.min(w * 0.1);
+        let selector = size::TOOL + space::icon();
+        let canvas = 352.0;
+        let menu = [472.0, 354.0];
+        let scale = ((w - gap) / (canvas + menu[0])).min((h - selector) / menu[1]).clamp(0.0, 1.0);
+        let side = (canvas * scale).floor().max(1.0);
+        let menu = menu.map(|d| (d * scale).floor().max(1.0));
+        let left = crate::ui::kit::touch::mid(x, w, side + gap + menu[0]);
+        let top = crate::ui::kit::touch::mid(y, h, menu[1]).max(y + selector);
+        ui.set_cursor_screen_pos([left, top - selector]);
         if let Some(i) = tabs::named(
             ui,
             "controls-state",
@@ -152,7 +156,7 @@ impl Controls {
         let image = self.texture(cx, cx.app.controls.cursor, pressed);
         let mut set = cx.app.controls.cursor_set().clone();
         let hot = set.hot[usize::from(pressed && !set.same)];
-        ui.set_cursor_screen_pos([left, start + top]);
+        ui.set_cursor_screen_pos([left, top]);
         let (over, edit) = canvas::canvas(ui, image.map(|p| p.0), side, hot, cx.app.controls.stock().then_some(COPY));
         cx.app.controls.over_picture = over;
         match edit {
@@ -164,8 +168,8 @@ impl Controls {
             Some(Edit::Make) => cx.app.controls_make(),
             None => (),
         }
-        ui.set_cursor_screen_pos([left + side + gap, start + top]);
-        self.preview.draw(cx, &set, pressed, None, false, [side * 4.0 / 3.0, side]);
+        ui.set_cursor_screen_pos([left + side + gap, top]);
+        self.preview.draw(cx, &set, pressed, None, false, menu);
     }
 }
 
@@ -180,11 +184,10 @@ impl Screen for Controls {
 
     fn panes(&self, app: &App) -> Vec<Pane> {
         let (sets, props) = match app.controls.view {
-            View::Screen => ("Cursor sets", "Properties"),
-            View::Headset => ("Cursor sets", "Headset"),
+            View::Screen | View::Headset => ("Cursor sets", "Properties"),
             View::Buttons => ("Button sets", glyphs::name(app.controls.unit)),
         };
-        vec![Pane::new(LEFT, sets, Icon::List, Place::Left).size(238.0), Pane::new(RIGHT, props, Icon::Info, Place::Right).size(300.0)]
+        vec![Pane::new(LEFT, sets, Icon::List, Place::Left), Pane::new(RIGHT, props, Icon::Info, Place::Right)]
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
@@ -247,8 +250,8 @@ impl Screen for Controls {
             ) {
                 app.controls.error = app.controls_open(if i == 0 { self.last_cursor } else { View::Buttons }).err();
             }
-            bar::gap(ui);
             if app.controls.view != View::Buttons {
+                bar::gap(ui);
                 if let Some(i) = tabs::named(
                     ui,
                     "controls-where",
@@ -268,7 +271,7 @@ impl Screen for Controls {
         self.keys(cx);
         if let Some(why) = cx.app.controls.error.as_ref() {
             let y = cx.ui.cursor_screen_pos()[1];
-            words::paragraph(cx.ui, why, crate::ui::kit::tokens::GOLD, cx.room[0]);
+            feedback::explain(cx.ui, Level::Warning, why, cx.room[0]);
             cx.room[1] = (cx.room[1] - (cx.ui.cursor_screen_pos()[1] - y)).max(1.0);
         }
         if !cx.app.controls.ready() {
@@ -304,11 +307,11 @@ impl Screen for Controls {
 
     fn status(&self, app: &App) -> Status {
         let hint = match app.controls.view {
-            View::Headset => "Point at the menu. Hold Space to press.",
+            View::Headset => "Drag to aim at the menu. Hold Space to press.",
             _ if app.controls.stock() => COPY,
             View::Screen => "Drag the hot spot. Drop a new picture on the canvas.",
             View::Buttons if app.controls.listening => "Press a control on your controller. Escape stops listening.",
-            View::Buttons => "Drop a picture on a button. Press P to set its binding.",
+            View::Buttons => "Drop a picture on a button to replace it.",
         };
         Status { hint: hint.into(), ..Default::default() }
     }
