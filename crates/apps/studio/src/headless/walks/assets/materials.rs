@@ -11,6 +11,21 @@ fn node(graph: &Graph, title: &str) -> Result<NodeId> {
         .with_context(|| format!("no {title} node"))
 }
 
+fn pane(w: &mut Walk<'_>, place: &str, caption: &str) -> Result<()> {
+    // Shared panes also take a slot. Follow the caption across layouts.
+    let prefix = format!("{caption}###material-{place}-");
+    let item = w.h.scene.items.iter().find(|i| i.label.starts_with(&prefix))
+        .with_context(|| format!("no {caption} tab at {place}"))?;
+    let selector = item.label[caption.len()..].to_owned();
+    w.click(&selector)
+}
+
+fn property(w: &mut Walk<'_>, target: &str) -> Result<()> {
+    let pane = w.h.scene.items.iter().find(|i| i.label.ends_with(target))
+        .with_context(|| format!("missing {target}"))?.window.clone();
+    w.reveal(&pane, target)
+}
+
 fn exactly(w: &mut Walk<'_>, id: u64, before: Graph, op: Op) -> Result<()> {
     let mut expected = Document::open(before.clone()).map_err(|why| anyhow!("{why}"))?;
     expected.apply(&op).map_err(|why| anyhow!("{why}"))?;
@@ -31,8 +46,8 @@ fn material_graph_edits_a_copy_and_keeps_the_source() -> Result<()> {
         let mut id = 0;
         w.step("open-copy", |w| {
             tag_id = tag(w, *b"shad", MATERIAL)?;
-            for pane in [0, 1, 2] {
-                w.click(&format!("###material-below-{pane}"))?;
+            for caption in ["Changes", "Used by", "History"] {
+                pane(w, "below", caption)?;
             }
             w.click("tools-material>###material-view-1")?;
             w.input(Step::Wait(4))?;
@@ -59,7 +74,9 @@ fn material_graph_edits_a_copy_and_keeps_the_source() -> Result<()> {
             let paint = node(&before, "Paint")?;
             let title = part(rect(w, &format!("###material-node-{}", paint.0))?, 0.5, 0.08);
             w.click(&point(title))?;
-            number_type(w, &format!("##node-{}-amount-n", paint.0), "0.35")?;
+            let target = format!("##node-{}-amount-n", paint.0);
+            property(w, &target)?;
+            number_type(w, &target, "0.35")?;
             exactly(w, id, before, Op::Value { node: paint, input: "amount".into(), value: Value::Number(0.35) })
         });
         w.step("move-card", |w| {
@@ -140,17 +157,19 @@ fn material_graph_edits_a_copy_and_keeps_the_source() -> Result<()> {
                 exactly(w, id, before, Op::Add { kind: added.kind.clone(), at: added.at })?;
                 w.shortcut(Key::Z, false)?;
             }
-            w.click("###material-right-1")?;
+            pane(w, "right", "Changes")?;
             rect(w, "###material-change-0")?;
-            w.click("###material-right-2")?;
-            w.click("###material-right-3")?;
+            pane(w, "right", "Used by")?;
+            pane(w, "right", "History")?;
             let edited = graph(w, id)?;
             w.click("###material-step-true-0")?;
             ensure!(graph(w, id)? != edited, "history did not undo");
             w.click("###material-step-false-0")?;
             ensure!(graph(w, id)? == edited, "history did not redo");
-            w.click("###material-right-0")?;
-            w.click("###material-foot-1")?;
+            pane(w, "right", "Properties")?;
+            pane(w, "foot", "Output")?;
+            rect(w, "win:###pane-window-jobs")?;
+            pane(w, "foot", "Problems")?;
             w.click("###material-problem-0")?;
             rect(w, "win:###pane-material-graph")?;
             Ok(())
@@ -321,6 +340,27 @@ fn missing_picture_and_overlay_are_repaired_independently() -> Result<()> {
             w.input(Step::Wait(4))?;
             let Some(Doc::Material(id)) = w.app.front_doc() else { return Err(anyhow!("the repaired graph did not reopen")) };
             ensure!(graph(w, id)? == saved, "the repaired picture did not survive Save");
+            Ok(())
+        });
+        w.step("show-white-surface", |w| {
+            let path = path.with_file_name("white.h2shader");
+            let mut white = Document::open(Graph::new("White")).map_err(|why| anyhow!("{why}"))?;
+            let surface = white.graph().surface().context("missing Surface")?.id;
+            for input in ["colour", "reflection"] {
+                let op = Op::Value { node: surface, input: input.into(), value: Value::Colour([1.; 3]) };
+                white.apply(&op).map_err(|why| anyhow!("{why}"))?;
+            }
+            std::fs::write(&path, serde_json::to_string(white.graph())?)?;
+            w.app.dispatch(Action::Material(MaterialAction::Open(path)));
+            w.until("white surface warning", |w| w.h.scene.find("###material-problem-0-fix").is_ok())?;
+            let Some(Doc::Material(open)) = w.app.front_doc() else { return Err(anyhow!("the white material did not open")) };
+            w.words("", "Colour and Reflection both reach full white");
+            w.click("###material-problem-0-fix")?;
+            property(w, "###node-values")?;
+            property(w, "###material-covers-field")?;
+            ensure!(&graph(w, open)? == white.graph(), "Show me edited the surface");
+            w.click("##problems-Close")?;
+            ensure!(w.h.scene.find("###material-problem-0").is_err(), "Problems stayed open");
             Ok(())
         });
         Ok(())

@@ -907,7 +907,7 @@ fn shader_surface_edits_while_a_pulse_is_selected() -> Result<()> {
         let before = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph().clone();
         w.step("surface-cover", |w| {
             w.click("###material-covers-field")?;
-            w.click("###material-covers-field-1")?;
+            w.click("###menu-material-covers-field-1")?;
             let graph = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph();
             let mut expected = before.clone();
             expected.look.cover = Cover::CutOut;
