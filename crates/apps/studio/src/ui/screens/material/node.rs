@@ -220,6 +220,10 @@ impl Side {
                 let _ = field.choose_palette(ui, "None", &["None"], 0, blocked);
             });
         }
+        let tip = Tip::new("Last change", WHY);
+        Property { id: "material-last-change", tip, fixed: true, off: Some(WHY), ..Property::default() }.show(ui, |w, _| {
+            field::Shown::new("material-last-change", tip, "Not sent", w).show(ui);
+        });
         words_in(ui, WHY);
     }
 
