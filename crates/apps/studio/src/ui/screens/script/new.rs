@@ -42,7 +42,7 @@ impl New {
         };
         let full = (!cx.app.session.allow_growth()).then_some("A new one makes a full table grow: turn on Edit > Allow growing full blocks first");
         let actions = &mut *cx.actions;
-        crate::ui::kit::dialog::Dialog::new(ID).lead("Add a script or global to this scenario.").show(ui, want, |d| {
+        crate::ui::kit::dialog::Dialog::new(ID).lead("Add a script or global to this level.").show(ui, want, |d| {
             d.body(|| {
                 let problem = nav::name_refusal(l, kind.as_str() == GLOBAL, name.trim());
                 d.input("Name", "script-new-name", Tip::new("Name", "What other scripts call it by"), "door_opens", name, problem);

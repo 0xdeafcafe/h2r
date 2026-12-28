@@ -501,7 +501,7 @@ impl App {
                 Ok(BspSaved { to: dir.display().to_string(), patch: None, bytes: 0 })
             }
             SaveTarget::File(_) | SaveTarget::Package(_) => Err(
-                "this scenario saves to its own file or map package: save it there (leave out the package)".into(),
+                "this level saves to its own file or map package: save it there (leave out the package)".into(),
             ),
             SaveTarget::Nothing => Err("no level is open".into()),
             SaveTarget::EditTarget(_) => self.save_bsp_patch(package),
@@ -514,7 +514,7 @@ impl App {
         let source = self.session.source().cloned().ok_or("no level is open")?;
         // One with a package's geometry laid over it is still the disc's.
         if (source.bytes.is_some() && self.laid_geometry().is_none()) || self.session.is_derived() {
-            return Err("the open scenario is a package's map, not the disc's: save it with its package".into());
+            return Err("the open level is a package's map, not the disc's: save it with its package".into());
         }
         let map = self.session.map_name().ok_or("no level is open")?.to_owned();
         let changes = self.geometry_changes();
