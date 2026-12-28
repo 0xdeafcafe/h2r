@@ -11,7 +11,8 @@ have it back? It is one list of everything that was done, in plain sentences
 with a picture each. Pick one and it shows the thing itself before and after.
 Going back is a new entry, so nothing is ever lost.
 
-There is nothing to set up. The first edit is the first entry.
+Before the first edit, open a level or make a save point. The level card
+returns to World. The list and timeline appear with the first entry.
 
 What a package changes of Halo 2 is another question. That is on
 [the package's page](package.md).
