@@ -401,8 +401,8 @@ impl Sound {
     /// The page of a sound with nothing in it.
     fn empty(cx: &mut Cx<'_, '_>, id: u64) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
         let room = cx.room;
+        let area = crate::ui::kit::layout::Area::here(ui, room);
         let reading = cx.app.mixes.get(id).is_ok_and(|m| m.reading() > 0);
         let taken = cx.app.mix_recorder(id).filter(|r| r.is_taking()).map(|r| r.seconds());
         if let Some(taken) = taken {
@@ -416,25 +416,20 @@ impl Sound {
         if reading {
             feedback::empty(ui, "sound-reading", Icon::Wave, "Reading the sound", "Its waveform shows as soon as it is read", None, room);
         } else {
-            use crate::ui::kit::{card::{Card, CHOICE}, tips::Tip, tokens::{size, space}, touch::scroll, words};
+            use crate::ui::kit::{card::{Card, CHOICE}, layout::{Pad, Stick}, tips::Tip, tokens::{size, space}, words};
             #[cfg(feature = "native")]
             let off = None;
             #[cfg(not(feature = "native"))]
             let off = Some(crate::app::mixes::NOT_HERE);
-            let width = (room[0] - 2.0 * space::EDGE).clamp(1.0, 400.0);
             let height = size::ROW + 4.0 * (CHOICE + space::WORD);
-            scroll(ui, "##sound-start", room, || {
-                ui.set_cursor_screen_pos([
-                    x + ((room[0] - width) * 0.5).floor(),
-                    y + ((room[1] - height) * 0.5).max(space::EDGE).floor(),
-                ]);
-                ui.group(|| {
-                    words::bold_text(ui, &cx.studio.fonts(), "What should it sound like?");
-                    let choice = |id, name, note, icon, selected, off| {
-                        words::gap_after_item(ui, space::WORD);
+            area.pad(Pad::all(space::EDGE)).stick(Stick::Centre, [size::EMPTY_WIDTH, height])
+                .scroll(ui, "##sound-start", |column| {
+                    column.gap(space::WORD);
+                    column.put(|_| words::bold_text(ui, &cx.studio.fonts(), "What should it sound like?"));
+                    let mut choice = |id, name, note, icon, selected, off| column.put(|width| {
                         Card { id, tip: Tip::new(name, note), note, picture: None, icon, selected, off }
                             .choice(ui, width).clicked
-                    };
+                    });
                     if choice("sound-import", "Bring in a file", "WAV or FLAC. Drop several and each is a take", Icon::FolderOpen, true, None) {
                         import(cx, id);
                     }
@@ -457,9 +452,9 @@ impl Sound {
                         }
                     }
                 });
-            });
         }
-        if let Some(what) = drag::land(ui, [x, y], [x + room[0], y + room[1]], tracks::takes)
+        let (a, b) = area.corners();
+        if let Some(what) = drag::land(ui, a, b, tracks::takes)
             && let drag::Cargo::Tag { path, .. } = what.what
         {
             cx.actions.push(act(MixAction::Take { mix: id, sound: path, track: None, at: 0 }));
