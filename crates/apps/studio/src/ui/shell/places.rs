@@ -3,13 +3,42 @@
 
 use super::Place;
 use crate::ui::kit::layout::{Area, Len, Stick};
-use crate::ui::kit::tokens::size::{DIALOG_BUTTON, DOC_MIN, LIST_SIDE_MIN, PANE_GAP};
+use crate::app::panes::PANE_MIN;
+use crate::ui::kit::tokens::size::{DOC_MIN, LIST_SIDE_MIN, PANE_GAP};
 
 /// The least the document keeps, across and down. Across, the World's bar
 /// has its right end whole there, and the arrow for the tools at its left.
 pub(super) const DOCUMENT: [f32; 2] = [DOC_MIN, LIST_SIDE_MIN];
 /// The least a pane is given.
-pub(super) const PANE: f32 = DIALOG_BUTTON[0];
+pub(super) const PANE: f32 = PANE_MIN;
+
+pub(super) fn upright(place: Place) -> bool {
+    matches!(place, Place::Left | Place::Right)
+}
+
+pub(super) fn extent(area: Area, place: Place) -> f32 {
+    area.size()[usize::from(!upright(place))]
+}
+
+/// A drawer can cover the room inside the window's bars.
+pub(super) fn drawer_ends(room: f32) -> [f32; 2] {
+    [PANE.min(room), room]
+}
+
+fn column(has: impl Fn(Place) -> bool) -> bool {
+    has(Place::Right) || has(Place::Below)
+}
+
+/// A docked splitter leaves room for the bars and the other docked panes.
+pub(super) fn docked_ends(all: Area, place: Place, has: impl Fn(Place) -> bool) -> [f32; 2] {
+    let alongside = match place {
+        Place::Left => if column(has) { PANE + PANE_GAP } else { 0.0 },
+        Place::Right => if has(Place::Left) { PANE + PANE_GAP } else { 0.0 },
+        Place::Below => PANE,
+        Place::Foot => super::doc_tabs::HEIGHT,
+    };
+    drawer_ends((extent(all, place) - alongside - PANE_GAP).max(0.0))
+}
 
 /// The rectangles of one frame.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -30,21 +59,16 @@ impl Placed {
 /// Cut `all` up. `has` says whether something is docked at a place, `size`
 /// how wide it is (how tall, for `Below` and `Foot`). The columns run the
 /// full height and the foot is under the document alone.
-pub(super) fn place(all: Area, has: impl Fn(Place) -> bool, size: impl Fn(Place) -> f32) -> Placed {
+pub(super) fn with_sizes(all: Area, has: impl Fn(Place) -> bool, size: impl Fn(Place) -> (f32, bool)) -> Placed {
     let mut out = Placed { document: all, ..Placed::default() };
     let right = has(Place::Right);
     let below = has(Place::Below);
     let left = has(Place::Left).then(|| size(Place::Left));
-    let column = (right || below).then(|| size(Place::Right));
-    if left.is_some() || column.is_some() {
-        let wide = [left, column].into_iter().flatten().map(|v| v + PANE_GAP).sum::<f32>();
-        // Columns too wide for the window give way alike.
-        let fit = ((all.width() - DOCUMENT[0]).max(0.0) / wide.max(1.0)).min(1.0);
-        let pane_width = |width: Option<f32>| {
-            Len::Is(width.map_or(0.0, |v| ((v + PANE_GAP) * fit - PANE_GAP).max(PANE).floor()))
-        };
-        let gap = |width: Option<f32>| Len::Is(width.map_or(0.0, |_| PANE_GAP));
-        let parts = [pane_width(left), gap(left), Len::REST, gap(column), pane_width(column)];
+    let right_column = (right || below).then(|| size(Place::Right));
+    if left.is_some() || right_column.is_some() {
+        let [left_w, right_w] = widths(all.width(), left, right_column);
+        let gap = |width: Option<(f32, bool)>| Len::Is(width.map_or(0.0, |_| PANE_GAP));
+        let parts = [Len::Is(left_w), gap(left), Len::REST, gap(right_column), Len::Is(right_w)];
         let columns = all.columns(&parts, 0.0);
         let [left_area, left_gap, document, right_gap, column_area] = columns[..] else { unreachable!() };
         out.document = document;
@@ -52,11 +76,11 @@ pub(super) fn place(all: Area, has: impl Fn(Place) -> bool, size: impl Fn(Place)
             out.panes.push((Place::Left, left_area));
             out.gaps.push((Place::Left, left_gap));
         }
-        if column.is_some() {
+        if right_column.is_some() {
             out.gaps.push((Place::Right, right_gap));
             match (right, below) {
                 (true, true) => {
-                    let below = size(Place::Below).clamp(PANE, (all.height() - PANE_GAP - PANE).max(PANE)).floor();
+                    let below = size(Place::Below).0.clamp(PANE, (all.height() - PANE_GAP - PANE).max(PANE)).floor();
                     let rows = column_area.rows(&[Len::REST, Len::Is(PANE_GAP), Len::Is(below)], 0.0);
                     let [right, gap, below] = rows[..] else { unreachable!() };
                     out.panes.extend([(Place::Right, right), (Place::Below, below)]);
@@ -68,7 +92,9 @@ pub(super) fn place(all: Area, has: impl Fn(Place) -> bool, size: impl Fn(Place)
         }
     }
     if has(Place::Foot) {
-        let foot = size(Place::Foot).min(all.height() - DOCUMENT[1] - PANE_GAP).max(PANE).floor();
+        let (height, user_sized) = size(Place::Foot);
+        let doc = if user_sized { super::doc_tabs::HEIGHT } else { DOCUMENT[1] };
+        let foot = height.min(all.height() - doc - PANE_GAP).max(PANE).floor();
         let rows = out.document.rows(&[Len::REST, Len::Is(PANE_GAP), Len::Is(foot)], 0.0);
         let [document, gap, foot] = rows[..] else { unreachable!() };
         out.document = document;
@@ -76,6 +102,42 @@ pub(super) fn place(all: Area, has: impl Fn(Place) -> bool, size: impl Fn(Place)
         out.gaps.push((Place::Foot, gap));
     }
     out
+}
+
+/// Keep the usual document width when the columns follow their defaults.
+/// A size set on a grip may use that room, and takes precedence over an
+/// opposite column on its usual size when the two would not fit.
+fn widths(room: f32, left: Option<(f32, bool)>, right: Option<(f32, bool)>) -> [f32; 2] {
+    let count = usize::from(left.is_some()) + usize::from(right.is_some());
+    let wanted = [left, right].map(|size| size.map_or(0.0, |(v, _)| v.max(PANE)));
+    let explicit = [left, right].map(|size| size.is_some_and(|(_, set)| set));
+    if explicit == [false, false] {
+        let wide = wanted.iter().sum::<f32>() + count as f32 * PANE_GAP;
+        let fit = ((room - DOCUMENT[0]).max(0.0) / wide.max(1.0)).min(1.0);
+        return [left, right].map(|size| size.map_or(0.0, |(v, _)| ((v + PANE_GAP) * fit - PANE_GAP).max(PANE).floor()));
+    }
+
+    let free = (room - count as f32 * PANE_GAP).max(0.0);
+    if wanted.iter().sum::<f32>() <= free {
+        return wanted.map(f32::floor);
+    }
+    let least = PANE.min(free / count as f32);
+    match (left, right, explicit) {
+        (Some(_), None, _) => [free.floor(), 0.0],
+        (None, Some(_), _) => [0.0, free.floor()],
+        (_, _, [true, false]) => {
+            let left = wanted[0].min(free - least);
+            [left.floor(), (free - left).floor()]
+        }
+        (_, _, [false, true]) => {
+            let right = wanted[1].min(free - least);
+            [(free - right).floor(), right.floor()]
+        }
+        _ => {
+            let left = (free * wanted[0] / (wanted[0] + wanted[1])).clamp(least, free - least);
+            [left.floor(), (free - left).floor()]
+        }
+    }
 }
 
 /// Where the panes of `place`, put away, slide out over `all`: along the
@@ -91,6 +153,10 @@ pub(super) fn slid_out(all: Area, place: Place, size: f32) -> Area {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn place(all: Area, has: impl Fn(Place) -> bool, size: impl Fn(Place) -> f32) -> Placed {
+        with_sizes(all, has, |place| (size(place), false))
+    }
 
     fn size(place: Place) -> f32 {
         match place {

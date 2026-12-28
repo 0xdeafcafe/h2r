@@ -13,6 +13,16 @@ use crate::ui::{Studio, problems};
 
 pub(super) type WindowPane = Drawer;
 
+/// Outside presses leave work in sight. The pane's own close and edge
+/// tab still put it away.
+pub(super) fn shows_work(cx: &Cx<'_, '_>, id: &str) -> bool {
+    match Drawer::parse(id) {
+        Some(Drawer::Jobs) => cx.studio.console.output_shows_work(cx.app),
+        Some(Drawer::Chat) => cx.app.assistant.shown.as_deref().is_some_and(|id| cx.app.assistant.working(id)),
+        _ => false,
+    }
+}
+
 impl Drawer {
     pub(super) fn pane(self) -> Pane {
         let icon = match self {

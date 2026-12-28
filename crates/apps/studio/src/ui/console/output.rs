@@ -89,6 +89,10 @@ impl Entry<'_> {
 }
 
 impl ConsoleUi {
+    pub(in crate::ui) fn output_shows_work(&self, app: &App) -> bool {
+        self.output_filter != 2 && !app.activity().is_empty()
+    }
+
     pub(in crate::ui) fn output_status_hint(&self, app: &App) -> Option<&'static str> {
         let job = self.selected.filter(|_| self.task.is_none())?;
         app.light_bake.run(job).filter(|_| app.jobs.running().any(|(id, ..)| id == job))?;
