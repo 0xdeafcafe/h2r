@@ -965,8 +965,8 @@ pub const TABLE: &[Shortcut] = &[
     // Home (`ui::screens::home`).
     over(panel(cmd("N"), X::Home, "Make something new")),
     over(panel(cmd("O"), X::Home, "Open a level")),
-    panel(key("Up"), X::Home, "The one opened after"),
-    panel(key("Down"), X::Home, "The one opened before"),
+    panel(key("Up"), X::Home, "The row above"),
+    panel(key("Down"), X::Home, "The row below"),
     panel(key("Enter"), X::Home, "Open it where you left it"),
     panel(key("Delete"), X::Home, "Take it off the list"),
     panel(key("1"), X::Home, "Open the first of the list"),

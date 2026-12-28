@@ -774,6 +774,7 @@ impl Studio {
                 }
                 Row::Item(item) => {
                     if item.entry.id() == Some("play-headset") {
+                        super::play_on::submenu(ui, app);
                         self.bots_row(ui, app);
                     }
                     let mut state = self.native_state(app, item.entry);
@@ -995,8 +996,8 @@ mod tests {
         }
         let mut twice = Vec::new();
         for menu in Place::ALL {
-            // Bots is drawn by the toolbar (`bots_row`).
-            let also: &[Icon] = if menu == Place::Game { &[Icon::Bot] } else { &[] };
+            // Play on and Bots are drawn by `play_on::submenu` and `bots_row`.
+            let also: &[Icon] = if menu == Place::Game { &[Icon::Device, Icon::Bot] } else { &[] };
             walk(menu.title(), &rows(menu), also, &mut twice);
         }
         assert!(twice.is_empty(), "{twice:#?}");

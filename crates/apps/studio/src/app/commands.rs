@@ -18,6 +18,7 @@ pub(crate) mod catalogue;
 pub(crate) mod menu_bar;
 pub(crate) mod panels;
 mod quick_open;
+mod useful;
 pub(crate) use quick_open::QuickTags;
 
 use super::assets::{self, Query, Root};

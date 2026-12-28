@@ -630,6 +630,35 @@ pub fn kind_words(kind: Kind) -> &'static str {
     }
 }
 
+/// The game a disc or folder of maps is known by. The levels Halo for
+/// Windows added are read from their Custom Edition files, so a folder of
+/// those alone is Halo for Windows; with a community map it is Custom
+/// Edition's.
+pub(crate) fn known_as(kind: Kind, maps: &[String]) -> Kind {
+    let mut levels = maps.iter().filter(|m| !no_level(m)).peekable();
+    let windows = |m: &String| h1_store::sources::PC_LEVELS.iter().any(|l| l.eq_ignore_ascii_case(m));
+    if kind == Kind::Halo1Ce && levels.peek().is_some() && levels.all(windows) { Kind::Halo1Pc } else { kind }
+}
+
+fn source_words(s: &Source) -> &'static str {
+    kind_words(known_as(s.kind, &s.maps))
+}
+
+/// Two folders of one name have their own after it, or where they are when
+/// that is the same too.
+fn tell_apart(rows: &mut [Row]) {
+    let names: Vec<(String, String)> = rows.iter().map(|r| (r.name.clone(), leaf(&r.path))).collect();
+    let folder = |r: &Row| !r.disc && !r.path.as_os_str().is_empty();
+    let twins = |name: &str| names.iter().filter(|(n, _)| n == name).count() > 1;
+    for (n, row) in rows.iter_mut().enumerate().filter(|(_, r)| folder(r)) {
+        let (name, own) = &names[n];
+        if twins(name) {
+            let same = names.iter().filter(|of| *of == &names[n]).count() > 1;
+            row.name = format!("{name}, {}", if same { short_place(&row.path) } else { own.clone() });
+        }
+    }
+}
+
 fn is_disc(kind: Kind) -> bool {
     matches!(kind, Kind::Halo2Xbox | Kind::MapPack | Kind::Halo1Xbox | Kind::Halo3Xbox)
 }
@@ -867,6 +896,7 @@ impl App {
             let row = self.source_row(s, look, &stores);
             rows.push(row);
         }
+        tell_apart(&mut rows);
         rows.extend(self.opened_rows());
         for place in self.games.list.now().places.iter().filter(|p| look.is_some_and(|l| l.gone.contains(&p.path))) {
             let kind = place.kinds.iter().find_map(|k| Kind::from_slug(k));
@@ -898,7 +928,7 @@ impl App {
         let known = look.and_then(|l| l.levels.iter().find(|f| f.slug == s.kind.slug() && f.path == s.path));
         let alone = &self.games.list.now().alone;
 
-        let mut row = Row::new(id.clone(), Some(s.kind.game()), kind_words(s.kind), &s.path, State::Ready);
+        let mut row = Row::new(id.clone(), Some(s.kind.game()), source_words(s), &s.path, State::Ready);
         (row.kind, row.disc, row.files, row.bytes, row.store) = (Some(s.kind), is_disc(s.kind), s.maps.len(), s.bytes, store);
         if s.kind == Kind::Halo1Pc {
             row.state = State::Unread(opens(s.kind).err().unwrap_or_default().to_owned());
@@ -964,7 +994,7 @@ impl App {
             Some(n) => self.games.queue[n].id.clone(),
             None => self.games_far()?.source,
         };
-        Some(self.content_source(&before).map_or(before, |s| kind_words(s.kind).to_owned()))
+        Some(self.content_source(&before).map_or(before, |s| source_words(s).to_owned()))
     }
 
     /// The disc and the files that are open and in no place.

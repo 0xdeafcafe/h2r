@@ -22,6 +22,7 @@ use self::parts::{Pack, beside, counted};
 use super::model::free;
 use crate::app::changes_rows::RowKey;
 use crate::app::changes_view::View;
+use crate::app::panes::PACKAGES;
 use crate::app::patch_store::UNSORTED_OFF;
 use crate::app::{Action, App};
 use crate::ui::kit::bar;
@@ -35,7 +36,6 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::map_list::MapListUi;
 use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
 
-const PACKAGES: &str = "packages";
 /// The row of the shortcuts that shows a package's history.
 const PAST: &str = "The package's history";
 /// The paired pane. On a package the document holds the comparison
@@ -391,7 +391,7 @@ impl Changes {
     }
 
     fn panes_of(&self, view: View) -> Vec<Pane> {
-        let mut panes = vec![Pane::new(PACKAGES, "Packages", Icon::Package, Place::Left).size(size::LEFT.0)];
+        let mut panes = vec![Pane::new(PACKAGES, "Package", Icon::Package, Place::Left).size(size::LEFT.0)];
         if view == View::Changes && !self.cards.is_empty() {
             panes.push(Pane::new(COMPARE, "Changes", Icon::Picture, Place::Foot).size(size::PACKAGE_SHELF));
         }

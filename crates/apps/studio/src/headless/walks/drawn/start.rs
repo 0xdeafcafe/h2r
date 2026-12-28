@@ -6,6 +6,54 @@ use dear_imgui_rs::Key;
 use super::{Step, Walk, walk, workspace};
 use crate::app::shell::LinkPage;
 
+/// home-first.png: with no disc Home asks for it, says what is wrong with a
+/// file that is none, and reads the one that is given.
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn a_first_run_asks_for_the_disc() -> anyhow::Result<()> {
+    walk("drawn-home-first", |run| {
+        let mut app = run.fresh();
+        // The folder ick looks for games in, with none in it.
+        let games = run.data.path().join("games");
+        std::fs::create_dir_all(&games)?;
+        app.set_content_folder(games.clone());
+        let mut w = run.open_on(app, false)?;
+        let say = |w: &mut Walk<'_>, words: &str| -> anyhow::Result<()> {
+            w.click("##start-disc")?;
+            w.shortcut(Key::A, false)?;
+            workspace::text(w, words)
+        };
+        w.step("no-disc", |w: &mut Walk<'_>| {
+            w.until("the look for games", |w| w.app.content().is_some())?;
+            workspace::page(w, LinkPage::Home)?;
+            w.words("", "Add your Halo 2 disc");
+            w.h.scene.find("##start-disc").map(drop)
+        });
+        w.step("a-file-that-is-no-disc", |w| {
+            say(w, &games.join("holiday.iso").display().to_string())?;
+            w.key(Key::Enter)?;
+            workspace::away(w)?;
+            w.words("", "is not a Halo disc");
+            ensure!(w.app.source().is_none(), "it opened something");
+            Ok(())
+        });
+        w.step("the-disc-is-read", |w| {
+            let disc = w.run.disc.clone();
+            say(w, &disc)?;
+            w.key(Key::Enter)?;
+            w.until("the reading", |w| w.app.workspace.extraction().is_some())?;
+            w.h.scene.find("###start-disc-cancel").map(drop)
+        });
+        w.step("stop-keeps-the-disc", |w| {
+            w.click("###start-disc-cancel")?;
+            w.until("the end of the level being read", |w| w.app.workspace.extraction().is_none())?;
+            ensure!(w.app.source().is_some(), "the disc went with it");
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
 /// home.png: "A row on to the tabs, opens it there".
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]

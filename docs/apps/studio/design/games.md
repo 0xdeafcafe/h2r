@@ -56,6 +56,14 @@ The list is `<data>/studio/games.json`: the places added, what was taken off,
 and the levels left alone. Taking a game off takes nothing off the disk. The
 places are looked in at the start and every 5 seconds.
 
+## A game's name
+
+A disc or folder is called by its kind (`app/games.rs`, `known_as`). A folder
+with only the six levels Halo for Windows added is **Halo for Windows**,
+though ick reads them from their Custom Edition files. One with a map
+somebody made is **Halo Custom Edition**. Two folders with one name have the
+folder's own name after it.
+
 ## A level's name and picture
 
 Both are read from the game's files as they are, so a level has them before it

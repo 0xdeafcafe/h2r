@@ -30,6 +30,13 @@ fn of(kind: Kind) -> Icon {
     }
 }
 
+/// "Play on" in the Game menu: the same places. With nothing linked it has
+/// this computer and the way to link one.
+pub(in crate::ui) fn submenu(ui: &Ui, app: &mut App) {
+    let does = format!("Where Play plays: {}", app.play_bar().field());
+    menu::sub_with_icon(ui, "game-play-on", "Play on", &does, None, Some(Icon::Device), || rows(ui, app));
+}
+
 /// The places, for a list that is open, and the ways to more of them.
 pub(in crate::ui) fn rows(ui: &Ui, app: &mut App) {
     let hub = &app.devices;

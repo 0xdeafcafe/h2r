@@ -371,7 +371,7 @@ impl Studio {
                     app.open_review_history();
                 }
             }
-            Assistant => self.toggle_assistant(app),
+            Assistant => Self::toggle_assistant(app),
             AskSpark => {
                 #[cfg(feature = "native")]
                 app.spark.call();

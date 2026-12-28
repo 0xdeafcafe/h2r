@@ -352,7 +352,9 @@ fn the_package_saves_go_to_stands_beside_a_document() {
         h.studio.shell.pick("package");
         frames(h, app, 3);
         let second = |name: &str| name.contains("pane-package-package") && !name.contains("pane-package-packages");
-        assert!(h.scene.windows.iter().any(|w| second(&w.name)), "it stands at the left of its own page too");
+        assert!(!h.scene.windows.iter().any(|w| second(&w.name)), "on its own page the tab is the list of packages");
+        let tabs: Vec<_> = h.scene.items.iter().filter(|i| i.label.starts_with("Package")).map(|i| i.label.clone()).collect();
+        assert_eq!(tabs.iter().filter(|l| l.contains("package-left")).count(), 1, "one tab at the left: {tabs:?}");
 
         app.open_page("strings").unwrap();
         frames(h, app, 3);

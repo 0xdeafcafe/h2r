@@ -396,7 +396,7 @@ fn repairs(app: &mut App, dialogs: bool, rows: &mut Vec<Row>) {
 
 /// Games found in the disc folder that are not converted.
 fn convert(app: &App, rows: &mut Vec<Row>) {
-    let (total, names) = games_to_import(app.conversion_sources().map(|source| source.kind));
+    let (total, names) = games_to_import(app.conversion_sources().map(|source| crate::app::games::known_as(source.kind, &source.maps)));
     if total == 0 {
         return;
     }

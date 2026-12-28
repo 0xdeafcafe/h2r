@@ -18,14 +18,14 @@ fn only_what_is_ticked_goes_on_the_list_and_what_is_there_says_so() {
     let t = Temp::new("games-look");
     let mut app = app(&t);
     let folder = t.0.join("shelf");
-    let [one, two] = [("one", "timberland"), ("two", "gephyrophobia")].map(|(dir, map)| custom_edition(&folder.join(dir), &[map]));
+    let [one, two] = [("one", "timberland"), ("two", "coldsnap")].map(|(dir, map)| custom_edition(&folder.join(dir), &[map]));
     app.games_look_in(&folder);
     assert_eq!(app.games_looking(), Some(folder.as_path()));
     app.wait_games_look();
     assert!(app.games_looking().is_none());
     let found = app.games_found().unwrap();
     let words: Vec<_> = found.held.iter().map(|h| (h.name.as_str(), h.says(), h.on)).collect();
-    assert_eq!(words, [("one", "Halo Custom Edition, 1 level", true), ("two", "Halo Custom Edition, 1 level", true)]);
+    assert_eq!(words, [("one", "Halo for Windows, 1 level", true), ("two", "Halo Custom Edition, 1 level", true)]);
     found.flip(1);
     assert_eq!((found.count(), found.add_off()), (1, None));
     app.games_add_found().unwrap();

@@ -70,6 +70,24 @@ fn each_game_says_how_it_stands_and_what_it_needs_next() {
 }
 
 #[test]
+fn two_windows_folders_have_a_name_each() {
+    let t = Temp::new("games-windows");
+    let mut app = app(&t);
+    let sources = vec![
+        source(Kind::Halo1Ce, "/discs/h1pc", &["bitmaps", "infinity", "timberland", "ui"]),
+        source(Kind::Halo1Ce, "/discs/mine", &["coldsnap"]),
+    ];
+    let names = |app: &mut App| app.games_rows().iter().filter(|r| r.kind == Some(Kind::Halo1Ce)).map(|r| r.name.clone()).collect::<Vec<_>>();
+    app.set_content_for_shot(Found::for_test(t.0.join("disc"), Scan { sources, unknown: vec![] }, vec![]));
+    assert_eq!(names(&mut app), ["Halo for Windows", "Halo Custom Edition"]);
+
+    let mut rows = [("/a/one", "Twin"), ("/b/two", "Twin"), ("/c/maps", "Same"), ("/d/maps", "Same"), ("/e", "Lone")]
+        .map(|(path, name)| Row::new(path.to_owned(), None, name, Path::new(path), State::Ready));
+    tell_apart(&mut rows);
+    assert_eq!(rows.map(|r| r.name), ["Twin, one", "Twin, two", "Same, c/maps", "Same, d/maps", "Lone"]);
+}
+
+#[test]
 fn a_level_that_failed_is_red_until_it_is_left_alone() {
     let t = Temp::new("games-failed");
     let mut app = app(&t);

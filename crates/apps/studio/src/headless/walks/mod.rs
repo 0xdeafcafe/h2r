@@ -65,11 +65,23 @@ impl Run {
 
     /// Native ick with nothing open.
     fn start(&mut self, world: bool) -> Result<Walk<'_>> {
-        let h = Headless::new(SIZE, 1.)?;
         // Launch settings only.
-        let mut app = Box::new(App::new());
+        let app = self.fresh();
+        self.open_on(app, world)
+    }
+
+    /// ick on this walk's data folder, with nothing opened.
+    fn fresh(&self) -> App {
+        let mut app = App::new();
         app.set_data_root(self.data.path().join("data"));
         app.edits_to_target();
+        app
+    }
+
+    /// A walk in `app`, which opens no disc of its own accord.
+    fn open_on(&mut self, app: App, world: bool) -> Result<Walk<'_>> {
+        let h = Headless::new(SIZE, 1.)?;
+        let mut app = Box::new(app);
         app.no_window = true;
         app.loads.background = true;
         app.pairing.game_never = true;
@@ -81,6 +93,7 @@ impl Run {
     }
 
     fn open_with_world(&mut self, world: bool) -> Result<Walk<'_>> {
+        // Even the ISO is opened in the level picker.
         let mut w = self.start(world)?;
         w.step("disc", |w| {
             w.input(Step::Wait(5))?;

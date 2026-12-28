@@ -1601,10 +1601,7 @@ impl Studio {
 
     /// View > Assistant: bring it out with the keyboard in its box, or put
     /// it away when the keyboard is there. What it is doing goes on.
-    fn toggle_assistant(&mut self, app: &mut App) {
-        if self.shell.toggle_chat(app) {
-            return;
-        }
+    fn toggle_assistant(app: &mut App) {
         let pane = &mut app.frame.assistant;
         match pane.out && pane.keys {
             true => pane.out = false,
