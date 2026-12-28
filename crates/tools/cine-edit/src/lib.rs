@@ -27,6 +27,7 @@ mod edit;
 mod ending;
 mod file;
 mod history;
+pub mod lamp;
 pub mod play;
 mod shake;
 mod snap;

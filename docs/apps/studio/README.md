@@ -358,7 +358,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Sounds and effects | The engine, the shot, the dust, from the game or from a file | New asset > Sounds and effects |  | Yes | No | `asset.attachment.file` |
 | What is missing | Lists it and mends what can be mended | New asset |  | Yes | No | `asset.mend`, `asset.compile` |
 | Try it in the level | Stands it in the open level, to drive or to fire | New asset > Try it |  | Yes | No | `asset.try`, `asset.drop` |
-| Your things | What you made, half made too, and where each is used | Library > Yours |  | Yes | No | `asset.list`, `asset.where_used`, `asset.open`, `asset.save` |
+| Your things | What you made, half made too, and where each is used | Library > Yours |  | Yes | No | `asset.documents`, `asset.where_used`, `asset.open`, `asset.save` |
 | **Rig and pose** ([guide](guide/rig.md)) | | | | | | |
 | Pose | Puts a character in a pose, drawn as the game draws him | **Animate > Pose** |  | Yes | In part: characters of the open level | `pose.open`, `pose.set`, `pose.render`, `pose.characters` |
 | Hands and feet where you want them | Drag a hand and the arm follows | Pose |  | Yes | Yes | `pose.ik` |

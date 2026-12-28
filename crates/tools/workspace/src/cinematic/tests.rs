@@ -1194,3 +1194,57 @@ fn a_weapon_the_map_has_not_got_is_named() {
     let why = put_in(&mut set, &[&doc]).unwrap_err();
     assert!(why.contains(&format!("no tag {GUN}.weap")), "{why}");
 }
+
+#[test]
+fn a_light_is_a_lamp_in_the_map() {
+    use cine_edit::timeline::Light;
+    let mut set = empty_map();
+    let mut doc = scene("scene");
+    let light = Light {
+        spot: Spot::Flag {
+            flag: "scene_mark".into(),
+        },
+        colour: Keyed::Fixed([1.0, 0.5, 0.0]),
+        brightness: Keyed::Fixed(2.0),
+        reach: Keyed::Fixed(4.0),
+    };
+    put(&mut doc, 30, 40, What::Light(light));
+    let report = put_in(&mut set, &[&doc]).unwrap();
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+
+    let compiled = doc.compiled();
+    let [lamp] = &compiled.lamps[..] else {
+        panic!("{:?}", compiled.lamps);
+    };
+    let light = set.find(cc(b"ligh"), &lamp.tag).expect("its light");
+    let object = set.find(cc(b"scen"), &lamp.tag).expect("its object");
+    let bytes = &block(&set, light).bytes;
+    assert_eq!(bytes[4..6], [0, 0], "a sphere");
+    assert_eq!(floats::<2>(bytes, 0x08), [1.0, 1.0]);
+    assert_eq!(floats::<2>(bytes, 0x18), [4.0, 4.0]);
+    assert_eq!(floats::<3>(bytes, 0x64), [1.0, 0.5, 0.0]);
+    assert_eq!(floats::<2>(bytes, 0x70), [2.0, 2.0]);
+    let attached = block(&set, object).fixups.iter().find(|f| f.offset == 0x94);
+    let Some(FixupKind::Block { count: 1, child }) = attached.map(|f| &f.kind) else {
+        panic!("{attached:?}");
+    };
+    assert!(child.fixups.iter().any(|f| f.kind == FixupKind::TagRef(light)));
+
+    // Placed as scenery that waits for the script, under its own name.
+    let (count, palette) = rows(&set, 0x58);
+    assert_eq!(count, 1);
+    assert_eq!(palette.fixups[0].kind, FixupKind::TagRef(object));
+    let (count, placed) = rows(&set, 0x50);
+    assert_eq!(count, 1);
+    assert_eq!(tags::bytes::u32_at(&placed.bytes, 4), 1, "not there by itself");
+    let (count, names) = rows(&set, 0x48);
+    assert_eq!(count, 2, "the hero's and the lamp's");
+    assert!(named(&names.bytes[0x24..], 0, &lamp.object));
+    assert_eq!(names.bytes[0x24 + 0x20..][..2], [6, 0]);
+
+    let scripts = scripts(&set);
+    let calls = scripts.builtin_names().unwrap();
+    for call in ["object_create", "object_teleport", "object_destroy"] {
+        assert!(calls.values().any(|n| n == call), "no {call}");
+    }
+}

@@ -749,3 +749,23 @@ fn a_wide_twin_lists_and_opens_its_sections_from_the_wgeo_tag_and_refuses_a_save
     lift(&mut retail, [4.0, 4.0, 0.0], 1.0);
     assert!(retail.changes().is_ok());
 }
+
+/// A face that wears a material past the structure's list saves once the
+/// material is added to it, and only what is worn is added.
+#[test]
+fn a_face_can_wear_a_material_the_save_adds_to_the_list() {
+    let (_, mut s) = opened();
+    let bsp = cluster().tag;
+    let wear = |s: &mut GeometrySession, material| {
+        let ops = [MeshOp::Mode { mode: SelectMode::Face }, MeshOp::SelectAll, MeshOp::SetMaterial { material }];
+        s.apply(cluster(), &ops, None).unwrap();
+    };
+    wear(&mut s, 1);
+    assert!(s.changes().unwrap_err().to_string().contains("outside the structure's 1 materials"));
+    assert!(s.worn_materials().is_empty());
+    s.add_material(bsp, [1; 0x20]);
+    s.add_material(bsp, [2; 0x20]);
+    let saved = s.changes().unwrap();
+    assert!(saved.raw.is_empty() && saved.appended.iter().all(|a| a.reload), "a running game has it after a reload");
+    assert_eq!(s.worn_materials(), [(bsp, &[[1; 0x20]][..])]);
+}

@@ -999,15 +999,15 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DOC_UNDO,
-        "Undo the document's last edit; a tag tab's id undoes in that tag's own stack. model is the models' last step, a move of their faces (model.wrap.set) with what was painted with it",
-        r#"{"doc?":"map|playlists|model|... or a tag tab's id (default: the tool shown)"}"#,
+        "Undo the document's last edit; a tag tab's id undoes in that tag's own stack. model is the models' last step, a move of their faces (model.wrap.set) with what was painted with it. strings is the texts, whatever is in front: what was there before comes back as a draft, which strings.draft.save writes",
+        r#"{"doc?":"map|playlists|model|strings|... or a tag tab's id (default: the tool shown)"}"#,
         r#"{"done":"boolean","can_undo":"boolean","can_redo":"boolean","log":"[string]"}"#,
         r#"{"doc":"map"}"#,
     ),
     def(
         m::DOC_REDO,
-        "Redo the document's last undone edit; a tag tab's id redoes in that tag's own stack. model is the step of the models that doc.undo took back",
-        r#"{"doc?":"map|playlists|model|... or a tag tab's id (default: the tool shown)"}"#,
+        "Redo the document's last undone edit; a tag tab's id redoes in that tag's own stack. model is the step of the models that doc.undo took back, and strings that of the texts",
+        r#"{"doc?":"map|playlists|model|strings|... or a tag tab's id (default: the tool shown)"}"#,
         r#"{"done":"boolean","can_undo":"boolean","can_redo":"boolean","log":"[string]"}"#,
         r#"{"doc":"map"}"#,
     ),
@@ -1869,7 +1869,9 @@ impl Api {
     /// Answers one request; `None` for a notification (no id).
     pub fn handle(&mut self, app: &mut App, req: Request) -> Option<Response> {
         let id = req.id.clone();
+        let was = std::mem::replace(&mut self.commands.program, true);
         let r = self.call(app, &req.method, req.params);
+        self.commands.program = was;
         let id = id?;
         Some(match r {
             Ok(v) => Response::ok(id, v),
@@ -2090,6 +2092,7 @@ impl Api {
             None | Some(BarTarget::Registered(_)) => Err(err(code::REFUSED, format!("{id} is unavailable"))),
             Some(BarTarget::Method { name, params }) => Ok(json!({"result": self.call(app, name, params)?})),
             Some(BarTarget::Action(action)) => {
+                self.persons_switch(&action)?;
                 Ok(json!({"result": {"log": app.perform(action, false).map_err(scenario::refused)?}}))
             }
             Some(BarTarget::Disabled) => {

@@ -7,7 +7,7 @@ const BOX: &str = "o body\nv -1 0 -1\nv 1 0 -1\nv 1 0 1\nv -1 0 1\nv -1 1 -1\nv 
 /// The methods here that need an asset in front.
 pub(super) fn is(method: &str) -> bool {
     const NEW: &[&str] = &[
-        "asset.list", "asset.open", "asset.state", "asset.set", "asset.step", "asset.mend", "asset.save", "asset.like", "asset.pictures",
+        "asset.documents", "asset.open", "asset.state", "asset.set", "asset.step", "asset.mend", "asset.save", "asset.like", "asset.pictures",
         "asset.pick", "asset.picture.own", "asset.sheet", "asset.scale", "asset.model.file", "asset.model.shape", "asset.marks.guess", "asset.try",
         "asset.concept.draw", "asset.view", "asset.marks.copy", "asset.damage.file", "asset.damage.preview", "asset.attachment.file",
     ];
@@ -53,7 +53,7 @@ fn a_new_vehicle_is_made_set_and_saved() {
     assert!(api.call(&mut app, "asset.set", json!({"field": "concept.wrods", "value": "x"})).is_err());
     call(&mut api, &mut app, "asset.save", json!({}));
     assert_eq!(call(&mut api, &mut app, "asset.state", json!({}))["unsaved"], false);
-    let list = call(&mut api, &mut app, "asset.list", json!({}));
+    let list = call(&mut api, &mut app, "asset.documents", json!({}));
     assert_eq!(list["assets"][0]["name"], "farm_truck");
 }
 

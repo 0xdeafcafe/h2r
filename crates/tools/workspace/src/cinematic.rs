@@ -20,6 +20,7 @@ use crate::build::{Cx, Failure, Loaded, Target};
 use crate::builders::Job;
 
 pub(crate) mod install;
+mod lamps;
 mod mixes;
 pub(crate) mod subtitle;
 mod walks;

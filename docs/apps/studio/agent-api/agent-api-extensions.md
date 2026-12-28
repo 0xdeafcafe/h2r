@@ -76,6 +76,9 @@ the window and the API stay one path.
   changes. A key the map lacks in that language is `REFUSED`, and a
   strings file that does not read is `REFUSED` and left as it is. It
   answers `{package, file, map, id, language, text, changed}`.
+  A write is a step of the strings' history: `doc.undo {"doc": "strings"}`,
+  or Undo with the Strings page in front, brings what was there before back
+  as a draft, which `strings.draft.save` writes.
   `strings.reset {id, language, package?, map?}` takes the line out (the last
   one takes the file and the item) and answers `{..., removed}`; a string
   with no override is `removed: false`.
@@ -479,6 +482,10 @@ the window and the API stay one path.
   `geometry.check` gives each open target's write class and
   `save_refusal`, why a save would be refused (Allow unverified geometry
   writes off, `allow_unverified`, or an edit that changes a count).
+  No method turns that switch on, and a program that runs its menu row
+  (`command.run`, `shell.menu`) is refused: a person does it in Tools >
+  Write rules. `mesh.stats`, `bsp.mesh.state` and `bsp.whole.state` answer
+  `allow_unverified` too.
   `geometry.lower_lods {target?, on?}` is **Use for lower LODs** on an
   open model section (`Action::Model(ModelAction::UseForLowerLods)`, one
   undo step; `on` defaults to true) and answers `changed`; any other

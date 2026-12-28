@@ -29,6 +29,7 @@ use crate::import::section_source;
 use crate::level_collision::{GROWN_ALIGN, GrownBlock, LevelEdit};
 use crate::level_rebuild::{self, LevelChange, StructureLevel};
 use crate::live::LiveCollision;
+use crate::material_list;
 use collision_build::rebuild::{SectionEdit, Tri};
 use crate::skin::{self, Reskin};
 use crate::target::{Target, TargetKind};
@@ -501,6 +502,9 @@ pub struct GeometrySession {
     surgery_refusal: Option<mesh_edit::seal::Seal>,
     /// Render models a map's save writes nothing of ([`Self::set_apart`]).
     apart: Vec<TagId>,
+    /// The materials each structure's list gains with the save
+    /// ([`Self::add_material`]).
+    materials: BTreeMap<TagId, Vec<material_list::Element>>,
 }
 
 /// What [`GeometrySession::classify`] works out for one mesh.
@@ -687,6 +691,44 @@ impl GeometrySession {
     /// is of them.
     pub fn set_apart(&mut self, models: Vec<TagId>) {
         self.apart = models;
+    }
+
+    /// Puts a material after those structure `tag` lists: a face can wear it
+    /// from now on, and a save makes the list longer
+    /// ([`material_list::lengthen`]) while a face does. It is no step.
+    pub fn add_material(&mut self, tag: TagId, element: material_list::Element) {
+        self.materials.entry(tag).or_default().push(element);
+    }
+
+    /// Takes back all but the first `keep` materials added to structure
+    /// `tag`'s list, whose edit was refused.
+    pub fn keep_materials(&mut self, tag: TagId, keep: usize) {
+        if let Some(added) = self.materials.get_mut(&tag) {
+            added.truncate(keep);
+        }
+    }
+
+    /// The materials added to structure `tag`'s list.
+    pub fn added_materials(&self, tag: TagId) -> &[material_list::Element] {
+        self.materials.get(&tag).map_or(&[], Vec::as_slice)
+    }
+
+    /// Of those, the ones a save writes: up to the last a face wears, so
+    /// each keeps its number.
+    pub fn worn_materials(&self) -> Vec<(TagId, &[material_list::Element])> {
+        let worn = |tag: TagId, added: &[material_list::Element]| {
+            let of = self.opened.iter().filter(|o| o.target.tag == tag).filter_map(|o| match &o.source {
+                Source::Structure { material_count, .. } => Some((self.mesh(o.target)?, *material_count)),
+                Source::Model { .. } | Source::Coll { .. } => None,
+            });
+            let past = of.flat_map(|(mesh, listed)| {
+                let worn = mesh.face_ids().map(move |f| mesh.face_material(f)).filter(|&m| m != u16::MAX);
+                worn.map(move |m| (usize::from(m) + 1).saturating_sub(listed))
+            });
+            past.max().unwrap_or(0).min(added.len())
+        };
+        let all = self.materials.iter().map(|(&tag, added)| (tag, &added[..worn(tag, added)]));
+        all.filter(|(_, added)| !added.is_empty()).collect()
     }
 
     /// Whether `t` is of a model that is kept somewhere else.
@@ -1745,11 +1787,12 @@ impl GeometrySession {
                     return Err(why.clone());
                 }
                 if class == WriteClass::Grown {
-                    if let Some(material) = export.materials.iter().copied()
-                        .find(|&m| m != u16::MAX && usize::from(m) >= *material_count)
-                    {
-                        return Err(format!("material {material} is outside the structure's {material_count} materials"));
+                    let past = |count: usize| export.materials.iter().copied().find(|&m| m != u16::MAX && usize::from(m) >= count);
+                    let count = material_count + self.added_materials(o.target.tag).len();
+                    if let Some(material) = past(count) {
+                        return Err(format!("material {material} is outside the structure's {count} materials"));
                     }
+                    let relists = past(*material_count).is_some();
                     let g = grow::grow(
                         section,
                         export,
@@ -1767,7 +1810,7 @@ impl GeometrySession {
                         section,
                         record,
                         &g,
-                        &Owner::Structure,
+                        &Owner::Structure { relists },
                         &mut p,
                     )?;
                 } else {
@@ -2126,7 +2169,9 @@ impl GeometrySession {
 
 /// Whose section a grown write is, and what its record holds of it.
 enum Owner<'a> {
-    Structure,
+    /// `relists`: it wears a material the save adds to the structure's list,
+    /// which a running game has once it reads the level again.
+    Structure { relists: bool },
     /// With the bones its vertices name, when they changed.
     Model(Option<&'a Reskin>),
 }
@@ -2182,7 +2227,7 @@ fn grown_writes(
 ) -> Result<(), String> {
     let mut rec = record.bytes.clone();
     match owner {
-        Owner::Structure => {
+        Owner::Structure { .. } => {
             for (at, v) in g.structure_info() {
                 put16(&mut rec, at, v);
             }
@@ -2196,7 +2241,8 @@ fn grown_writes(
             }
         }
     }
-    if g.fits(src) && !src.is_away() {
+    let relists = matches!(owner, Owner::Structure { relists: true });
+    if g.fits(src) && !src.is_away() && !relists {
         let runs = changed_runs(&src.bytes, &g.encoded.block);
         raw_writes(target, src, runs, &mut p.raw);
         diff_writes(record.at, &record.bytes, &rec, &mut p.tags);
@@ -2242,7 +2288,7 @@ fn grown_writes(
         old: src.block,
         old_size: src.block_size,
         writes,
-        reload,
+        reload: reload || relists,
     });
     Ok(())
 }

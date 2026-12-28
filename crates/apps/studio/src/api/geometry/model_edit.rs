@@ -32,7 +32,7 @@ pub(super) const STATS: MethodDef = def(
     m::MESH_STATS,
     "The open mesh's live counts (triangles as the export draws them) and its selection's by kind, the select mode, the write class, and why a save would be refused now",
     r#"{"target?":"string"}"#,
-    r#"{"target":"string","geometry":"render|collision|both","mode":"vert|edge|face","verts":"integer","edges":"integer","faces":"integer","triangles":"integer","selected_verts":"integer","selected_edges":"integer","selected_faces":"integer","class":"string","moved":"integer","save_refusal":"string|null"}"#,
+    r#"{"target":"string","geometry":"render|collision|both","mode":"vert|edge|face","verts":"integer","edges":"integer","faces":"integer","triangles":"integer","selected_verts":"integer","selected_edges":"integer","selected_faces":"integer","class":"string","moved":"integer","save_refusal":"string|null","allow_unverified":"boolean (the person's switch Allow unverified geometry writes)"}"#,
     r#"{}"#,
 );
 pub(super) const SAVE: MethodDef = def(
@@ -266,6 +266,7 @@ pub(super) fn call(app: &mut App, method: &str, p: &P) -> Reply {
             v["class"] = s["class"].clone();
             v["moved"] = s["moved"].clone();
             v["save_refusal"] = json!(app.geometry_save_refusal());
+            v["allow_unverified"] = json!(app.modeling.allow_unverified);
             Ok(v)
         }
         m::MESH_SAVE => {

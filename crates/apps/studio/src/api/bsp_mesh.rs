@@ -41,7 +41,7 @@ const fn def(
 }
 
 /// What every call answers: the open area's state.
-const STATE: &str = r#"{"target":"string|null","geometry":"render|both|null (both while edits rebuild the level collision)","area":"string","local":"boolean","mode":"vert|edge|face","selected":"integer","verts":"integer","faces":"integer","ops":"integer","collision":"{state:file|in_step|pending|stale,removed?,added?}","keep_collision":"boolean","lightmap_stale":"integer","needs_rebake":"boolean","class":"unchanged|in_place|grown_raw|grown_blocks","save_refusal":"string|null","sealed":"{sealed:boolean,open:integer,non_manifold:integer}","instance":"{definition,placement}|null"}"#;
+const STATE: &str = r#"{"target":"string|null","geometry":"render|both|null (both while edits rebuild the level collision)","area":"string","local":"boolean","mode":"vert|edge|face","selected":"integer","verts":"integer","faces":"integer","ops":"integer","collision":"{state:file|in_step|pending|stale,removed?,added?}","keep_collision":"boolean","lightmap_stale":"integer","needs_rebake":"boolean","class":"unchanged|in_place|grown_raw|grown_blocks","save_refusal":"string|null","allow_unverified":"boolean (the person's switch Allow unverified geometry writes)","sealed":"{sealed:boolean,open:integer,non_manifold:integer}","instance":"{definition,placement}|null"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -189,6 +189,7 @@ pub fn state_json(s: Option<&BspStatus>, keep: bool) -> Value {
 fn state(app: &mut App) -> Value {
     let s = app.bsp_status();
     let mut v = state_json(s.as_ref(), app.bsp.keep_collision);
+    v["allow_unverified"] = json!(app.modeling.allow_unverified);
     if let Some(seal) = seal_status(app) {
         let s = &seal.seal;
         v["sealed"] = json!({"sealed": s.is_sealed(), "open": s.open.len(), "non_manifold": s.non_manifold.len()});

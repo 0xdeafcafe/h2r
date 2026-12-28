@@ -707,6 +707,16 @@ fn a_user_package_opens_over_its_disc_map_from_the_list() {
     assert_eq!(app.opened_package(), Some("example-edit"));
     assert_eq!(app.session.package_dir(), Some("example-edit"));
     assert!((flag_x(&app) - 7.0).abs() < 1e-6);
+    // Closed again, Home has it, also in a run with no window to write down
+    // what was in front.
+    app.dispatch(Action::CloseDoc(Doc::Map));
+    let list = app.work_list();
+    let mine: Vec<_> = list.iter().filter(|i| i.entry == "example-edit").collect();
+    assert_eq!(mine.len(), 1, "{list:?}");
+    let id = mine[0].id();
+    app.dispatch(Action::OpenWork { id, landed: false });
+    app.wait_loads();
+    assert_eq!(app.opened_package(), Some("example-edit"));
 }
 
 #[test]

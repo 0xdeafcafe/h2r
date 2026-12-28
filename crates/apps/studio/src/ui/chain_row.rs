@@ -210,7 +210,7 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
                 },
             }
             if state.page != 1 && !query.is_empty() {
-                rows.retain(|r| [&r.title,&r.note,&r.detail,&r.id].iter().any(|s| s.to_lowercase().contains(&query)));
+                rows.retain(|r| r.says(&query));
             }
             let initial = if state.page == 0 && query.is_empty() { first_level(&rows) } else { 0 };
             reset |= ask.is_some();
@@ -223,11 +223,23 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
             let (one, many) = [("level","levels"), ("tag","tags"), ("package","packages"), ("recent level","recent levels")][state.page];
             d.note(frame::plural(rows.iter().filter(|r| !matches!(r.action, Some(Pick::Import(_)))).count(), one, many));
             let mut accept = false;
+            let others = if state.page == 0 && rows.is_empty() { elsewhere(&games, game, &query) } else { Vec::new() };
+            let mut other = None;
             d.split_preview(["##open-list","open-divider","##open-detail"],&mut state.side,|pane,room| match pane {
                 PreviewPane::Choices => {
                     if rows.is_empty() {
-                        words::wrapped(ui,if state.page == 1 && app.shown_tags().tags().is_empty() { "Open a level to see its tags" }
+                        if others.is_empty() {
+                            words::wrapped(ui,if state.page == 1 && app.shown_tags().tags().is_empty() { "Open a level to see its tags" }
                             else if query.is_empty() { "Nothing here yet. Browse for a file or choose another list." } else { "No matches in this list" });
+                        } else {
+                            words::wrapped(ui, &format!("No matches in {}", games[game].label));
+                        }
+                        for (i, n) in &others {
+                            let label = format!("Show {n} in {}", games[*i].label);
+                            if Button::new(&format!("open-elsewhere-{}", games[*i].key), &label, "Looks for the same words in this game").show(ui) {
+                                other = Some(*i);
+                            }
+                        }
                     }
                     open_parts::choices(ui, rows.len(), at, room[1], reset, |i| {
                         let r = &rows[i];
@@ -253,6 +265,7 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
                     accept |= open_parts::detail(ui, room[0], shot, &r.note, description.as_deref()).clicked;
                 },
             });
+            if let Some(i) = other { state.tab = Some(games[i].key.clone()); }
             d.select(at);
             if let Some(r) = rows.get(at) { action = r.action.clone(); reason = r.off.clone(); }
             if accept { picked = action.clone(); }
@@ -405,6 +418,19 @@ fn starts_on(games: &[&Tab<'_>], last: Option<&str>) -> usize {
         .unwrap_or(0)
 }
 
+/// The other games with a level `query` finds, and how many each has: what
+/// Open says when the game shown has none.
+fn elsewhere(games: &[&Tab<'_>], shown: usize, query: &str) -> Vec<(usize, usize)> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let found = |t: &Tab<'_>| {
+        let levels = t.groups.iter().flat_map(|g| g.entries.iter().map(move |e| Choice::level(e, &g.label)));
+        levels.filter(|r| !matches!(r.action, Some(Pick::Import(_))) && r.says(query)).count()
+    };
+    games.iter().enumerate().filter(|(i, _)| *i != shown).map(|(i, t)| (i, found(t))).filter(|(_, n)| *n > 0).collect()
+}
+
 /// The row in front: the current level, else the first that can open.
 fn first_level(rows: &[Choice]) -> usize {
     rows.iter().position(|r| matches!(r.action, Some(Pick::Back)))
@@ -413,6 +439,10 @@ fn first_level(rows: &[Choice]) -> usize {
 }
 
 impl Choice {
+    /// It has `query` (lower case) in its words.
+    fn says(&self, query: &str) -> bool {
+        [&self.title, &self.note, &self.detail, &self.id].iter().any(|s| s.to_lowercase().contains(query))
+    }
     fn level(e: &Entry<'_>, note:&str) -> Self {
         let off = match &e.what { What::Locked(why) => Some(why.clone()), What::Unsupported(why) => Some(why.to_string()), _ => None };
         let open = match &e.what { What::Open(w) | What::ImportOpen {open:w,..} => Some(w), _ => None };
@@ -836,6 +866,26 @@ mod tests {
         assert_eq!(on(false, Some("gone")), 1);
         assert_eq!(on(true, Some("a10")), 2, "the open level's");
         assert_eq!(starts_on(&[], None), 0);
+    }
+
+    #[test]
+    fn open_says_which_other_game_has_the_level_looked_for() {
+        use crate::app::level_catalog::Group;
+        let entry = |id: &str| Entry {
+            id: id.into(), title: id.into(), stem: id.into(), line: String::new(), mode: level_sources::Mode::Multiplayer,
+            what: What::Open(OpenWith::Select(id.into())), current: false, card: None, picture: None, package_dir: None,
+            tip: None, edition: String::new(), rank: 0, also: Vec::new(),
+        };
+        let tab = |key: &str, ids: &[&str]| Tab {
+            key: key.into(), label: key.into(),
+            groups: vec![Group { label: String::new(), entries: ids.iter().map(|id| entry(id)).collect() }],
+        };
+        let tabs = [tab("halo1", &["a10"]), tab("halo2", &["lockout", "midship"]), tab("halo3", &["guardian"])];
+        let games: Vec<_> = tabs.iter().collect();
+        assert_eq!(elsewhere(&games, 0, "lock"), [(1, 1)], "Lockout is under Halo 2");
+        assert_eq!(elsewhere(&games, 1, "lock"), [], "the game shown is not another one");
+        assert_eq!(elsewhere(&games, 1, "nothing"), []);
+        assert_eq!(elsewhere(&games, 0, ""), [], "nothing was looked for");
     }
 
     #[test]

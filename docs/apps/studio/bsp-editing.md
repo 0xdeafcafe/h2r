@@ -2,7 +2,7 @@
 
 Status: Partly built (the whole BSP: the tool with its bar, pane and keys, the operations, selection, soft shaping, the viewport gizmo, retexturing, painting and a shader dropped on the surface are built; re-clustering and face-only paint are not, see the [plan](notes/2026-12-07-whole-bsp-editing.md)). The [proof walk](proof-walks.md) targets a base wall on Coagulation. A game run with a saved geometry patch remains unverified.
 Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/screens/world/geometry/` (`Geometry`, `Form`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc/map_patch.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `rebuild_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/app/bsp_build.rs` (`BuildOp`, `BuildTools`), `crates/tools/geometry-edit/src/{whole_build,health}.rs`, `crates/apps/studio/src/app/bsp_surface.rs` (`surface_plan`, `surface_apply`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. The rendered BSP: `crates/apps/studio/src/app/rendered_bsp.rs` (`RenderedBsp`, `App::update_bsp`), `crates/apps/studio/src/play/rendered_bsp.rs` (`Play::pump_rendered_bsp`), `crates/apps/studio/src/ui/areas/cells.rs` (`bsp_menu`, `picker`), `crates/apps/studio/src/ui/areas.rs` (`bsp_picker`, `rendered_note`, `level_details_row`), `crates/apps/studio/src/api/areas.rs` (`area.rendered`, `area.render`, `area.map`). Tests: `app::rendered_bsp::tests`, `ui::areas::tests`, `ui::screens::world::geometry::stage_tests`, `ui::uv::tests`, `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::screens::world::geometry::tests`, `app::bsp_build::tests`, `viewport::bsp_build::tests`, `geometry_edit::session::health::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`, `agent::sim::tests` (`a_queued_bsp_switch_answers_at_once_and_sim_bsps_reads_it_pending_until_the_switch`).
-Switch: **Allow unverified geometry writes** gates the save. Find it under Tools in the desktop app and Tools > Settings > General in the browser.
+Switch: **Allow unverified geometry writes** gates the save. Find it under Tools > Write rules in the desktop app and Tools > Settings > General in the browser. It is off at every start and only a person turns it on: `command.run` and `shell.menu` refuse a program that asks (`Api::persons_switch`), and `bsp.whole.state`, `bsp.mesh.state`, `mesh.stats` and `geometry.check` answer which way it stands (`allow_unverified`).
 
 World → Geometry opens the level as one mesh. Pick a point, edge, face
 or connected piece on the stage. Level structure can focus editing on
@@ -473,7 +473,7 @@ The BSP's materials are read when it opens: element 0x20 bytes at
 `sbsp +0xa4`, the shader's id at `+0xc`, and each shader's base map
 (`native_render::load::base_map`). Retexturing is `MeshOp::SetMaterial`
 with an index of that list, one undo step of the map. A shader the list
-lacks is added to the structure's materials block (`App::add_slot`, a block add on `materials` of the structure's tag) in the same call, by `bsp.whole.op` `set_material` with `shader`, and by a drop on the
+lacks is added to the structure's materials block (`App::add_slot`) in the same call, by `bsp.whole.op` `set_material` with `shader`, and by a drop on the
 surface. The geometry and the tag document keep separate histories: one
 undo of the geometry takes the faces back and leaves the added slot, which
 no face uses.
@@ -507,10 +507,17 @@ steps, the collision rebuild and the save are the retexture's own.
 | The whole BSP is not open | none yet: the drop opens the default structure's whole BSP, then plans again | `open the whole BSP, then change the material of the faces under the pointer to <new>` |
 
 A shader the BSP's list lacks adds ` (the shader is added to the BSP's materials)` to the line:
-its slot is one more element of the materials block. A structure's block does
-not grow past the room its map gave it, so on a blank level, whose one material
-fills it, no other shader goes on: the check says the refusal the apply would meet (`App::slot_refusal`, the block
-Add's `TagDoc::block_refusal`). A
+its slot is one more element of the materials block. A list that fills the room
+its map gave it has no more there, so the shader is kept with the geometry
+(`GeometrySession::add_material`) and goes on the list when the geometry is
+saved (`geometry_edit::material_list`). The longer list stays inside the
+structure, where the game and every reader look for it: it takes the old place
+of one of the level collision's blocks, which is written again in the ordinary
+metadata, as a block of collision that grew is. Only what a face wears is
+added, and every material keeps its number. A running game shows it once it
+reads the level again. A save with no such place is refused, saying how many
+materials the level lists. The check says the refusal the apply would meet
+(`App::slot_refusal`). A
 refusal is a sentence with its reason: no level is open, the pointer meets
 no surface, the tag is not a shader, the faces already use the shader, the
 shader's slot cannot be added, or

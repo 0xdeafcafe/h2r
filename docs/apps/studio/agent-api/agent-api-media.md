@@ -252,7 +252,7 @@ Without `id` each works on the asset in front. [New asset](../new-asset-flow.md)
 | Method | Does |
 |---|---|
 | `asset.new {kind, name, package?, from?}` | With `kind` vehicle, weapon or skybox: makes the document in the package (default the edit target), from nothing or from one of the game's (`vehi:path`), and opens it. Answers `asset.state` |
-| `asset.list {}` | The assets of the local packages, with the `id` of each that is open |
+| `asset.documents {}` | The new assets of the local packages (`asset.list` is the Browser's rows), with the `id` of each that is open |
 | `asset.open {package, name}` | Opens a saved one on the first step that is missing |
 | `asset.state {id?}` | The document, each step's state and faults, what was measured of the model, and `try_off` |
 | `asset.set {id?, field, value}` | Sets one field by its path (`concept.words`, `physics.marks.driver.at`), `+` for a new entry, null to take one out |

@@ -43,7 +43,7 @@ const fn def(
 }
 
 /// What every call answers: the whole BSP's state.
-const STATE: &str = r#"{"open":"boolean","bsp":"string (tag id, hex)","label":"string","instances":"boolean","clusters":"integer","definitions":"integer","verts":"integer","faces":"integer","mode":"vert|edge|face|null","selected":"integer","selected_clusters":"integer","edited":"integer (clusters whose surface an edit changed)","collision":"{state:file|in_step|pending|stale,removed?,added?}","keep_collision":"boolean","lightmap_stale":"integer","needs_rebake":"boolean","can_undo":"boolean","trying":"{op,error:string|null}|null","save_refusal":"string|null"}"#;
+const STATE: &str = r#"{"open":"boolean","bsp":"string (tag id, hex)","label":"string","instances":"boolean","clusters":"integer","definitions":"integer","verts":"integer","faces":"integer","mode":"vert|edge|face|null","selected":"integer","selected_clusters":"integer","edited":"integer (clusters whose surface an edit changed)","collision":"{state:file|in_step|pending|stale,removed?,added?}","keep_collision":"boolean","lightmap_stale":"integer","needs_rebake":"boolean","can_undo":"boolean","trying":"{op,error:string|null}|null","save_refusal":"string|null","allow_unverified":"boolean (the person's switch Allow unverified geometry writes)"}"#;
 
 const SHAPE_PARAMS: &str = r#"{"kind":"soft|raise|flatten|smooth|round_off|dab|transform","matrix?":"[[4],[4],[4]] (transform)","translate?":"[x,y,z]","rotate?":"[x,y,z] radians","scale?":"[x,y,z]","pivot?":"[x,y,z]","distance?":"number (raise)","axis?":"[x,y,z]","radius?":"number (0 = the selection alone; default a third of the selection's size)","falloff?":"smooth|linear|sphere|constant","iterations?":"integer","factor?":"number","brush?":"raise|lower|smooth|flatten|pinch","centre?":"[x,y,z]","strength?":"number"}"#;
 
@@ -204,7 +204,9 @@ pub fn state_json(s: Option<&WholeStatus>, refusal: Option<String>) -> Value {
 fn state(app: &mut App) -> Value {
     let s = app.whole_status();
     let refusal = s.as_ref().and_then(|_| app.bsp_save_refusal());
-    state_json(s.as_ref(), refusal)
+    let mut v = state_json(s.as_ref(), refusal);
+    v["allow_unverified"] = json!(app.modeling.allow_unverified);
+    v
 }
 
 fn parse_mode(v: Option<&str>) -> Result<Option<SelectMode>, RpcError> {

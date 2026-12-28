@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Timeline;
 use crate::compile::Limit;
+use crate::lamp::Lamp;
 use crate::timeline::Vec3;
 use crate::walk::Walk;
 
@@ -236,6 +237,8 @@ pub struct Compiled {
     pub walks: Vec<Walk>,
     /// The weapons the build places for actors to hold.
     pub held: Vec<Held>,
+    /// The lamps the build places for its lights.
+    pub lamps: Vec<Lamp>,
     /// What of the timeline the game doesn't play, or plays another way.
     pub limits: Vec<Limit>,
 }

@@ -6,6 +6,7 @@ use studio_proto::{code, method as m};
 use std::sync::{Arc, mpsc, atomic::{AtomicBool, Ordering}};
 use super::{Api, RpcError, MethodDef, P, Reply, asset_compile, command_methods, err, scenario};
 use crate::App;
+use crate::app::Action;
 use crate::app::commands::{self, BarEntry, BarTarget, CommandSources};
 use crate::app::assets::AssetId;
 use crate::app::tag_api;
@@ -24,6 +25,8 @@ pub(super) struct CommandBar {
     /// The call being answered is the assistant's (`scope::Actor::Chat`): the
     /// method a row runs passes the assistant's scope as a call of its own would.
     pub(super) chat: bool,
+    /// The call came over the socket, from a program and not the window.
+    pub(super) program: bool,
 }
 
 impl CommandBar {
@@ -214,6 +217,17 @@ impl Api {
         Ok(cancelled)
     }
 
+    /// Refuses a program's call that would turn on a safety switch which is a
+    /// person's to turn on: it has no method, and running its menu row is no
+    /// way round that. Turning it off is anyone's.
+    pub(super) fn persons_switch(&self, action: &Action) -> Result<(), RpcError> {
+        let program = self.commands.program || self.commands.chat;
+        if !program || !matches!(action, Action::SetAllowUnverifiedGeometry(true)) {
+            return Ok(());
+        }
+        Err(err(code::REFUSED, "Allow unverified geometry writes is a safety switch, and only a person can turn it on: Tools > Write rules in ick. geometry.check says which way it stands (allow_unverified)"))
+    }
+
     pub(super) fn command(&mut self, app: &mut App, method: &str, p: &P, methods: &[MethodDef]) -> Reply {
         if method == m::COMMAND_LIST {
             let (send, recv) = mpsc::channel();
@@ -262,6 +276,7 @@ impl Api {
             )?,
             BarTarget::Method { name, params } => self.call(app, name, params)?,
             BarTarget::Action(action) => {
+                self.persons_switch(&action)?;
                 json!({"log":app.perform(action, false).map_err(scenario::refused)?})
             }
             BarTarget::Disabled => {

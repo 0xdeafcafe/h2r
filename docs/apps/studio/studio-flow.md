@@ -195,7 +195,11 @@ without a `doc`, and the unsaved-changes prompt all ask `App::edit_owner`
 the first with a step of: the document in front (a tag tab; a camera
 track's tab, whose step is its editor's; the bitmap on the Textures
 canvas), Water, the Sky tool, then the active tool's stack (the
-plan draft, block-out document, edit-mode target or the map's timeline). The
+plan draft, block-out document, edit-mode target or the map's timeline). A
+change of the level's own sky made with another tool in hand, as
+`skybox.arrange` does, goes before the ground's and the map's steps while it is
+newer than they are (`App::sky_next`, **Test**
+`undo_with_the_ground_in_hand_takes_a_later_change_of_the_sky_first`). The
 Cinematics page in front is the cinematic's history alone
 (`EditOwner::Cinematic`, [cinematics.md](cinematics.md#undo)),
 never the session behind it. The game type page's Presets lens in front is

@@ -5,7 +5,9 @@
 //!
 //! The owner of a direction is the first of the front chain
 //! ([`App::edit_chain`]: the document in front, Water, the ground, Environment, then
-//! the active tool) that has a step to take. When none has and the map is
+//! the active tool) that has a step to take. A change of the level's own sky
+//! made after the ground's and the map's newest goes before those
+//! ([`App::sky_next`]). When none has and the map is
 //! dirty, the stacks the map's unsaved mark counts (the scenario session,
 //! tags, bitmaps, scripts) and the other dirty tools follow
 //! ([`App::edit_fallback`]). The Fonts page with a font open and the Pose
@@ -96,8 +98,8 @@ pub enum EditOwner {
 }
 
 impl App {
-    /// The owners Undo and Redo try, front first.
-    fn edit_chain(&self) -> Vec<EditOwner> {
+    /// The owners Undo (`undo`), or Redo, tries, front first.
+    fn edit_chain(&self, undo: bool) -> Vec<EditOwner> {
         // Every edit in Forge mode is the variant's (`forge_mode_gate`).
         if self.forge_mode_on() {
             return vec![EditOwner::Doc(Doc::Forge)];
@@ -198,6 +200,9 @@ impl App {
         }
         if self.paints_things() {
             chain.push(EditOwner::Rocks);
+        }
+        if self.sky_next(undo) {
+            chain.push(EditOwner::Environment);
         }
         if self.terrain.takes_undo() {
             chain.push(EditOwner::Terrain);
@@ -304,7 +309,7 @@ impl App {
             let (u, r) = self.edit_can(*o);
             if undo { u } else { r }
         };
-        let front = self.edit_chain().into_iter().find(can);
+        let front = self.edit_chain(undo).into_iter().find(can);
         // With a font open on the Fonts page, a step it lacks is off: it
         // never falls through to an editor behind the page (undoing another
         // document stays an explicit choice, made in that document). Nor does it from a
@@ -457,7 +462,7 @@ impl App {
     /// it was ("Undid in ascension").
     pub(super) fn edit_run(&mut self, undo: bool) {
         let owner = self.edit_owner(undo);
-        let behind = owner.filter(|o| !self.edit_chain().contains(o));
+        let behind = owner.filter(|o| !self.edit_chain(undo).contains(o));
         if let Some(owner) = behind {
             self.bring_owner_forward(owner);
         }
@@ -599,7 +604,7 @@ impl App {
             Some(owner) => {
                 let whose = self.edit_owner_name(owner);
                 match self.edit_step_title(owner, undo) {
-                    Some(step) if self.edit_chain().contains(&owner) => format!("{verb} {step}"),
+                    Some(step) if self.edit_chain(undo).contains(&owner) => format!("{verb} {step}"),
                     Some(step) => format!("{verb} {step} in {whose}"),
                     None => format!("{verb} in {whose}"),
                 }

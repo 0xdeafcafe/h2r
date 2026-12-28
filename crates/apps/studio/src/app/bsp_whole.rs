@@ -463,6 +463,8 @@ impl App {
         let keep = self.bsp.keep_collision;
         self.modeling.session.keep_collision(tag, keep);
         let StructureRead { targets, materials } = read;
+        #[cfg(feature = "native")]
+        let materials = self.with_added(tag, materials)?;
         let opened = self.modeling.session.open_structure_read(targets);
         self.areas.mode = AreaMode::Geometry;
         self.areas.hover = None;
@@ -472,6 +474,22 @@ impl App {
         let faces: usize = self.desk().whole_meshes().iter().map(|(_, m)| m.face_count()).sum();
         self.info(format!("opened the whole BSP: {} areas, {faces} faces", opened.len()));
         Ok(())
+    }
+
+    /// `listed`, the materials of structure `tag` as the map has them, and
+    /// those faces were given since (`App::add_slot`).
+    #[cfg(feature = "native")]
+    fn with_added(&self, tag: TagId, mut listed: Vec<WholeMaterial>) -> Result<Vec<WholeMaterial>, String> {
+        let added = self.modeling.session.added_materials(tag);
+        if added.is_empty() {
+            return Ok(listed);
+        }
+        let mut map = self.session.source().ok_or("no map is open")?.open().map_err(|e| e.to_string())?;
+        for element in added {
+            let shader = TagId(u32::from_le_bytes([element[0xc], element[0xd], element[0xe], element[0xf]]));
+            listed.push(material_at(&mut map, listed.len(), shader));
+        }
+        Ok(listed)
     }
 
     /// `steps` as one undo step of the whole BSP, the run before it sealed.

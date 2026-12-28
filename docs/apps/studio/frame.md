@@ -693,7 +693,7 @@ Down change the preview. Return or a double click opens the selection.
 
 | List | What opens |
 |---|---|
-| Levels | A game selector filters the catalogue. It starts on the game of the open level, else of the one opened last, else Halo 2. A source to import whole follows the levels. Levels retain their edition and kind. Each file stem has one row per game, preferring installed sources, then the disc folder, then manually opened sources. A missing import offers **Import** or **Import and open**. Locked entries give the reason. |
+| Levels | A game selector filters the catalogue. It starts on the game of the open level, else of the one opened last, else Halo 2. A search the game shown has no match for names the other games that have one, each a button that shows them. A source to import whole follows the levels. Levels retain their edition and kind. Each file stem has one row per game, preferring installed sources, then the disc folder, then manually opened sources. A missing import offers **Import** or **Import and open**. Locked entries give the reason. |
 | Tags | Tags of the displayed level, by name, path or group. The tag opens through its asset editor. |
 | Packages | Local packages, packages for the open level and packaged levels. **Open package** selects this list. |
 | Recent | The last levels whose source is still available, newest first. Choose **Recent levels** from the Open arrow to start here. |

@@ -30,6 +30,8 @@ use super::App;
 use super::modeling::ModelAction;
 use super::shell::Page;
 use super::terrain::sheet::Sheet;
+#[cfg(feature = "native")]
+use super::world_tool::WorldTool;
 
 /// The number of a step that has its name with it.
 fn number<T>((number, _): (u64, T)) -> u64 {
@@ -248,6 +250,27 @@ impl App {
         self.sync_tags();
         let next = if undo { self.sky_top() } else { self.sky_redo() };
         next.is_some_and(|(stack, serial)| self.map_step_of(stack, serial, undo))
+    }
+
+    /// Whether the step Undo (`undo`), or Redo, takes next is a change of the
+    /// level's own sky or water, with another of the level's tools in hand:
+    /// `skybox.arrange` and its like change them whatever is held. It is then
+    /// the newest of those, the ground's and the map's, or the oldest undone.
+    /// A tool whose steps have no number on the map's counter takes its own.
+    #[cfg(feature = "native")]
+    pub(super) fn sky_next(&self, undo: bool) -> bool {
+        let own = self.world_tool() == WorldTool::Building || self.cameras_take_undo() || self.plan_takes_undo();
+        if self.front_page() != Page::World || own || self.blockout.takes_undo() || self.geometry_takes_undo() {
+            return false;
+        }
+        let sheet = self.terrain.sheet().filter(|_| self.terrain.takes_undo());
+        let ground = |undo, made| sheet.and_then(|sheet| sheet.in_turn(undo, made).next()).map(number);
+        let made = ground(true, 0).max(self.map_newest()).unwrap_or(0);
+        if undo {
+            return self.level_docs_next(true, 0).is_some_and(|serial| serial > made);
+        }
+        let others = ground(false, made).into_iter().chain(self.map_next_serial(false)).min();
+        self.level_docs_next(false, made).is_some_and(|serial| serial > made && others.is_none_or(|other| serial < other))
     }
 
     /// The number of the step Undo takes next.

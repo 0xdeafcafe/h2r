@@ -467,6 +467,11 @@ fn a_shader_drop_is_one_undo_step_keeps_the_selection_and_adds_a_missing_slot() 
     let w = app.bsp.whole.as_ref().unwrap();
     assert_eq!(w.materials.len(), 2, "the shader gained a slot");
     assert_eq!(w.materials[1].shader, Some(floor_shader));
+    // The save makes the level's list longer with it.
+    app.modeling.allow_unverified = true;
+    let changes = app.geometry_changes();
+    assert_eq!(changes.refusal, None);
+    assert!(changes.grown.iter().any(|g| g.count == 2 && g.bytes.len() == 0x40), "{:?}", changes.grown.len());
     assert_eq!(app.whole_material_faces().into_iter().collect::<Vec<_>>(), [(1, 2)]);
     assert_eq!(floor_faces(&app), selected, "the selection is as it was");
 

@@ -343,6 +343,29 @@ impl App {
         self.keep_work(left.into_iter().chain(shown).collect());
     }
 
+    /// A level of a package was opened: it is the last one now, with the
+    /// camera it was left with. A level of a disc is in the levels last
+    /// opened as soon as it is asked for (`App::remember_level`), which has
+    /// no words for one of a package.
+    pub(super) fn remember_package_level(&mut self) {
+        let (Some(map), Some(entry)) = (self.loaded_map(), self.opened_package()) else { return };
+        let new = Item {
+            key: self.page_key(Page::World),
+            title: self.name_of_map(map),
+            map: map.to_owned(),
+            entry: entry.to_owned(),
+            package: self.patch_package(None),
+            at: now(),
+            ..Item::default()
+        };
+        let id = new.id();
+        let kept = self.work.list.now().iter().find(|i| i.id() == id).cloned();
+        self.keep_work(vec![match kept {
+            Some(kept) => Item { at: new.at, ..kept },
+            None => new,
+        }]);
+    }
+
     /// Put `items` at the front of the list, the last of them first.
     fn keep_work(&mut self, items: Vec<Item>) {
         if items.is_empty() {

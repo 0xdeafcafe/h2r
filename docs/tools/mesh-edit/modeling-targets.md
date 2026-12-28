@@ -118,8 +118,12 @@ source block `encode(decode(block))` is the block.
   coordinates, and the group's cluster references are for objects
   ([native-world.md](../../engine/native-render/world/native-world.md)), so a
   cluster's counts can change.
-- **Deferred.** New materials (the block at `sbsp+0xa4` grows and the
-  cluster's predicted resources change), new clusters, new instanced
+- **A material the structure does not list** goes after those it does
+  (`GeometrySession::add_material`): the save writes a longer block at
+  `sbsp+0xa4`, inside the structure (`geometry_edit::material_list`). The
+  cluster's predicted resources stay, so they do not name the new
+  shader's pictures.
+- **Deferred.** New clusters, new instanced
   definitions, the second visibility code (`0x1000` entries), in-tag
   sections (`GeometryHeader::embedded_section`, 44 on the disc).
 

@@ -11,7 +11,7 @@ use map::{FourCC, TagId};
 use tags::object::{OBJECT_TYPES, ObjectType};
 use tags::repo::TagKey;
 
-use super::{Cinematic, Compiled, Files, Held, NAME_MAX, Quiet, Start, Title, mixes, walks};
+use super::{Cinematic, Compiled, Files, Held, NAME_MAX, Quiet, Start, Title, lamps, mixes, walks};
 use crate::animation::alone;
 use crate::build::Cx;
 use crate::strings::extend_list;
@@ -61,6 +61,8 @@ const PALETTE: usize = 0x28;
 const NODE_DATA: u32 = 0x10;
 /// The most rows a 16-bit index reaches.
 const ROWS_MAX: usize = i16::MAX as usize;
+/// The most object names the game looks through (`0x000bb765`).
+const NAMES_MAX: usize = 640;
 
 /// A unit's name for the marker of its right hand.
 const RIGHT_HAND: u32 = 0x158;
@@ -470,6 +472,26 @@ impl Level {
         choices.write(&mut self.root);
         placed.write(&mut self.root);
         Ok(())
+    }
+
+    /// Says when lamps can't be placed: a name is taken, or there are too many.
+    fn room_for(&mut self, lamps: &[lamps::Made]) {
+        if lamps.is_empty() {
+            return;
+        }
+        let names = self.objects.names(0);
+        for lamp in lamps {
+            if names.iter().any(|n| n.eq_ignore_ascii_case(&lamp.object)) {
+                self.problems
+                    .push(format!("it has an object {:?} already", lamp.object));
+            }
+        }
+        let all = names.len() + lamps.len();
+        if all > NAMES_MAX {
+            self.problems.push(format!(
+                "no room for its lights: with them the map has {all} named objects, and the game takes {NAMES_MAX}. A light that changes needs one for each step"
+            ));
+        }
     }
 
     /// The tag of a biped or vehicle the scenario places, by its name.
@@ -888,7 +910,9 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
     let sounds = mixed.chain(compiled.quiet.iter().map(|q| &q.tag));
     let sounds = sounds.map(|tag| Cx::key(SND, tag));
     let graphs = compiled.walks.iter().map(|w| Cx::key(JMAD, &w.graph));
-    let coming: BTreeSet<TagKey> = sounds.chain(graphs).collect();
+    let coming: BTreeSet<TagKey> = (sounds.chain(graphs))
+        .chain(lamps::keys(&compiled))
+        .collect();
     for key in &coming {
         if cx.find(key).is_some() {
             level.problems.push(format!("it has a {key} already"));
@@ -909,6 +933,11 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
         level.problems.extend(why);
         Vec::new()
     });
+    let lit = lamps::made(&compiled).unwrap_or_else(|why| {
+        level.problems.push(why);
+        Vec::new()
+    });
+    level.room_for(&lit);
 
     source += &compiled.end_source;
     for name in [&doc.script, &doc.end_script()] {
@@ -932,6 +961,9 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
 
     let mut names = level.names(cx.set);
     names.coming = coming;
+    // They are placed in this order once nothing stands in the way.
+    let lamps = lit.iter().map(|l| (l.object.clone(), lamps::SCENERY as i16));
+    names.objects.extend(lamps);
     let catalog = Catalog::of_map(&scripts.all).map_err(|e| format!("the map's scripts: {e}"))?;
     let find = |t: u16, _: &str, token: &[u8]| names.find(t, token);
     let options = Options {
@@ -969,6 +1001,20 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
         quieted(cx, q)?;
     }
     walks::install(cx, &walked)?;
+    for lamp in lit {
+        let object = cine_edit::timeline::Actor {
+            name: lamp.object.clone(),
+            object: lamp.object.clone(),
+            tag: Some(format!("scen:{}", lamp.tag)),
+            position: lamp.position,
+            yaw: 0.0,
+        };
+        lamps::install(cx, lamp)?;
+        level.actor(cx.set, &object)?;
+    }
+    if !level.problems.is_empty() {
+        return Err(in_the_way(&level.problems));
+    }
     let names = level.names(cx.set);
     let mut notes = missing_animations(cx, &after, scripts.all.scripts().len(), &names);
     let mut root = std::mem::replace(&mut level.root, Block::new(Vec::new()));
