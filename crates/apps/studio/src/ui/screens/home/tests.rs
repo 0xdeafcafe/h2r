@@ -90,6 +90,8 @@ fn with_no_disc_the_page_asks_for_one_and_opens_what_it_is_given() {
         for id in ["win:screen-home", "##start-disc", "###get-started-open", "###start-devices", "###home-topic-sound", "###home-disc"] {
             h.scene.find(id).unwrap_or_else(|e| panic!("{id}: {e}"));
         }
+        assert!(crate::probe::says("status-row", "No disc"));
+        assert!(!crate::probe::says("status-row", "Nothing open"));
         let field = h.scene.find("##start-disc").unwrap().0;
         let choose = h.scene.find("###start-disc-file").unwrap().0;
         let panel = h.scene.find("win:home-page").unwrap().0;
@@ -368,6 +370,8 @@ fn home_layout_shows_getting_started_and_real_recent_work_at_three_widths() {
             let [x, y, ..] = rect("win:home-page");
             let hero = rect("###start-lead");
             assert!(rows(&h).is_empty(), "the lead has no duplicate");
+            assert!(crate::probe::says("status-row", "disc"));
+            assert!(!crate::probe::says("status-row", "Nothing open"));
             assert!(crate::probe::says("home-page", "You had it open"));
             assert!(!crate::probe::says("home-page", "No changes recorded"));
             assert!(crate::probe::says("home-page", "Ground, bases"));

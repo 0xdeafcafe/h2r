@@ -35,6 +35,8 @@ pub(in crate::ui::screens) struct Home {
     all_waits: bool,
     /// The page asks for the disc.
     asks: bool,
+    /// A first disc, as opposed to adding a source to a working library.
+    first: bool,
 }
 
 /// What the page's keys asked for this frame.
@@ -67,6 +69,7 @@ impl Screen for Home {
         let read = Levels::read(cx.app);
         self.asks = self.disc.shows(cx.app, &found);
         let first = self.asks && self.disc.first(&found);
+        self.first = first;
         let keys = self.keys(cx, first);
 
         let [ways, middle, right] = parts::frame(ui, cx.room);
@@ -90,7 +93,19 @@ impl Screen for Home {
             does: "Puts it back where it was",
             acts: true,
         });
-        Status { hint: hint.to_owned(), cells: cells.into_iter().collect() }
+        let source = if self.first {
+            Some(Cell { id: "home-no-disc", words: "No disc".into(), does: "Choose a disc or folder to open", acts: false })
+        } else {
+            let path = app.source().map(|s| s.path()).or_else(|| app.halo1_source().map(|s| s.path()))
+                .or_else(|| app.content().map(|found| found.folder.as_path()));
+            path.map(|path| Cell {
+                id: "home-source",
+                words: path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned(),
+                does: "The disc or folder the levels come from",
+                acts: false,
+            })
+        };
+        Status { hint: hint.to_owned(), cells: cells.into_iter().chain(source).collect() }
     }
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {

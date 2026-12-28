@@ -132,8 +132,9 @@ impl Studio {
             let words = format!("Editing the game on {name}");
             cells.push(Cell { icon: Some(Icon::Device), ..Cell::new(Does::Device, "status-device", crate::ui::kit::words::fit(ui, &words, WORDS_MAX), "What you change shows in the game that runs there. A press opens the Devices page") });
         }
-        let nothing = app.front_tab_name().is_none();
-        if nothing {
+        let no_disc = said.cells.iter().any(|cell| cell.id == "home-no-disc");
+        let nothing = app.front_tab_name().is_none() && !said.cells.iter().any(|cell| cell.id == "home-source");
+        if nothing && !no_disc {
             cells.push(Cell { acts: false, ..Cell::new(Does::Nothing, "status-nothing", "Nothing open", "Open a level, a tag or a package") });
         }
         // The kit fits cells from the right, so a restart stays beside the game
@@ -200,7 +201,7 @@ impl Studio {
                 _ => "Ready".to_owned(),
             }
         };
-        let mode = match (playing, nothing) {
+        let mode = match (playing, nothing || no_disc) {
             (true, _) => Mode::Playing,
             (_, true) => Mode::Nothing,
             _ => Mode::Ready,
