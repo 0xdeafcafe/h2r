@@ -2,6 +2,7 @@
 use anyhow::{Context, Result, anyhow, ensure};
 use dear_imgui_rs::Key;
 use geometry_edit::CollisionState;
+use geometry_edit::mesh_edit::SelectMode;
 use geometry_edit::mesh_edit::math::sub;
 use serde_json::json;
 
@@ -20,25 +21,43 @@ const DISTANCE: f32 = 0.35;
 
 fn geometry(w: &mut Walk<'_>) -> Result<()> {
     ensure!(w.app.session.is_open(), "no open level");
-    // Give World focus without selecting an object.
-    w.input(Step::Move("win:screen-world".into()))?;
-    w.h.button(dear_imgui_rs::MouseButton::Middle, true);
-    w.input(Step::Wait(1))?;
-    w.h.button(dear_imgui_rs::MouseButton::Middle, false);
-    w.input(Step::Wait(1))?;
+    // A stationary middle click opens the World menu and the next
+    // click can just dismiss it. Take focus with the look button.
+    w.input(Step::Click("win:screen-world".into(), crate::script::Button::Right))?;
     w.key(Key::Tab)?;
     w.until("whole BSP", |w| w.app.bsp.whole.is_some())?;
     ensure!(w.app.world_tool() == WorldTool::Geometry, "Tab did not take Geometry");
     w.settled()
 }
 
+fn face_mode(w: &mut Walk<'_>, keyboard: bool) -> Result<()> {
+    if keyboard {
+        w.key(Key::Key3)?;
+    } else {
+        w.click("tools-world>###geometry-pick-2")?;
+    }
+    let mode = w.app.whole_status().context("no open geometry")?.mode;
+    ensure!(
+        mode == Some(SelectMode::Face) && !w.app.bsp.build.piece,
+        "Face did not take: mode={mode:?}, piece={}, status={:?}",
+        w.app.bsp.build.piece, w.app.status()
+    );
+    Ok(())
+}
+
 fn controls(w: &mut Walk<'_>) -> Result<()> {
     for name in ["Vertex", "Edge", "Face", "Piece"] {
         w.words("tools-world", name);
     }
-    for id in ["box", "lasso", "brush", "move", "turn", "size", "soft", "reach", "falloff"] {
-        let target = format!("tools-world>##geometry-{id}");
-        w.check(w.h.scene.find(&target).is_ok(), target);
+    let tools = ["box", "lasso", "brush", "move", "turn", "size", "soft", "reach", "falloff"];
+    let hidden: Vec<_> = tools.into_iter().map(|id| format!("##geometry-{id}"))
+        .filter(|id| w.h.scene.find(&format!("tools-world>{id}")).is_err()).collect();
+    if !hidden.is_empty() {
+        w.click("tools-world>##world-more")?;
+        for id in hidden {
+            w.check(w.h.scene.find(&id).is_ok(), format!("{id} missing from bar and overflow"));
+        }
+        w.click("win:tools-world@1,1")?;
     }
     for op in BuildOp::ALL {
         let target = format!("pane-world-geometry>###{}", op.id());
@@ -70,7 +89,7 @@ fn material(app: &App, wall: Wall) -> Result<u16> {
     used.into_iter()
         .take(4)
         .map(|(index, _)| index)
-        .find(|&slot| shader(slot).is_some() && shader(slot) != shader(wall.old))
+        .find(|&slot| whole.materials.iter().any(|m| m.index == slot && !m.water && m.shader.is_some() && m.shader != shader(wall.old)))
         .context("no card with a different shader")
 }
 
@@ -174,25 +193,47 @@ fn coagulation_base_wall() -> Result<()> {
         w.step("base", |w| {
             let wall = Wall::find(&w.app)?;
             found = Some(wall);
-            w.click("tools-world>###geometry-pick-2")?;
+            face_mode(w, false)?;
             w.look(wall.eye(-1.), wall.centre)
         });
         let original = w.last.clone();
         let wall = || found.context("no base wall");
         w.step("face", |w| {
             let wall = wall()?;
-            w.click(&point(w.project(wall.centre)?))?;
+            let at = w.project(wall.centre)?.map(f32::floor);
+            let [l, t, r, b] = w.view()?;
+            let lens = w.h.studio.viewport.drawn_by.context("no camera")?;
+            let ray = lens.ray((at[0] - l) / (r - l), (at[1] - t) / (b - t), (r - l) / (b - t));
+            let hit = w.app.desk().whole_hit(&ray);
+            ensure!(
+                hit.is_some_and(|h| (h.target, h.face) == (wall.room, wall.face)),
+                "pixel {at:?} missed {:?} {:?}: {hit:?}", wall.room, wall.face
+            );
+            w.click(&point(at))?;
             w.words(WORLD, "1 face");
             w.words(STATUS, "E pulls it out");
             let g = &w.app.modeling.session;
             ensure!(
                 g.mesh(wall.room).is_some_and(|m| m.selection().faces().eq([wall.face]))
                     && w.app.desk().whole_rooms_selected() == [wall.room.index],
-                "click selected the wrong face"
+                "click at {at:?} hit {hit:?}, selected {:?}, rooms {:?}",
+                g.mesh(wall.room).map(|m| m.selection()), w.app.desk().whole_rooms_selected()
             );
             Ok(())
         });
         let selected = w.last.clone();
+        w.step("rail-pull", |w| {
+            let wall = wall()?;
+            w.click("pane-world-geometry>###pull")?;
+            ensure!(w.app.desk().whole_trying().is_some_and(|t| t.op == BuildOp::Pull), "Pull did not start");
+            wall.surface(&w.app, w.app.bsp.build.pull, wall.old)?;
+            w.click("###geometry-put-back")?;
+            ensure!(w.app.desk().whole_trying().is_none(), "Put it back left a preview");
+            wall.surface(&w.app, 0., wall.old)?;
+            let centre = point(w.project(wall.centre)?);
+            w.h.aim(&centre)?;
+            w.input(Step::Wait(2))
+        });
         w.step("pointer-pull", |w| {
             let wall = wall()?;
             w.key(Key::E)?;
@@ -292,7 +333,7 @@ fn coagulation_base_wall() -> Result<()> {
             geometry(w)?;
             w.check(w.app.laid_geometry() == Some("scratch"), "the saved patch was not loaded");
             let wall = wall()?;
-            w.click("tools-world>###geometry-pick-2")?;
+            face_mode(w, true)?;
             w.look(wall.eye(-1.), wall.centre)?;
             wall.surface(&w.app, DISTANCE, paint_slot()?)
         });

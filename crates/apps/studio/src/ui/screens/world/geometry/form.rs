@@ -23,7 +23,7 @@ use crate::app::mesh_tool::ToolKey;
 #[cfg(feature = "native")]
 use crate::app::textures::BitmapAction;
 use crate::app::{Action, App};
-use crate::ui::kit::words::thousands;
+use crate::ui::kit::words::{fit_key, thousands};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone, Tool};
 use crate::ui::kit::card::{self, Card};
@@ -162,7 +162,7 @@ const fn keys(op: BuildOp) -> Bound {
         BuildOp::Cut => Bound::Own("Ctrl+R"),
         BuildOp::Bridge | BuildOp::Fill => Bound::Own("F"),
         BuildOp::Delete => Bound::Own("X"),
-        _ => Bound::None,
+        _ => Bound::Focused("Return"),
     }
 }
 
@@ -492,7 +492,7 @@ impl Form {
             shape(cx, some);
         }
         if self.band(ui, SURFACE, "geometry-surface", "Surface", "") {
-            self.surface(cx, now, some);
+            self.surface(cx, now, some && s.mode == Some(geometry_edit::mesh_edit::SelectMode::Face));
         }
         let rooms_note = match now.rooms.as_slice() {
             [] => String::new(),
@@ -565,6 +565,9 @@ impl Form {
     /// What a material's card shows: how the material looks, the picture of
     /// its texture when it has no look, and nothing while it is read.
     fn swatch(&mut self, cx: &mut Cx<'_, '_>, m: &WholeMaterial, width: f32, read: &mut bool) -> Option<TextureId> {
+        if m.water {
+            return None;
+        }
         // Two pixels to a point, for a sharp picture on every display.
         let size = [width, card::SMALL_PICTURE[1]].map(|v| (v * 2.0) as u32);
         match m.shader.map_or(Look::None, |shader| self.looks.show(cx.app, cx.gpu, shader, size)) {
@@ -589,29 +592,46 @@ impl Form {
         let mut picked = None;
         // The materials most faces have, as cards.
         let [x, y] = ui.cursor_screen_pos();
-        let across = ui.content_region_avail()[0] - 2.0 * space::ICON;
-        let w = ((across - (CARDS - 1) as f32 * space::ICON) / CARDS as f32).floor().max(1.0);
+        let gap = space::ICON;
+        let across = ui.content_region_avail()[0] - 2.0 * gap;
+        let cards: Vec<_> = now.materials.iter().take(CARDS).filter_map(|&(index, faces)| {
+            materials.iter().find(|m| m.index == index).map(|m| (m, faces))
+        }).collect();
+        // Keep four across only when every caption fits. Otherwise use
+        // balanced rows and keep the distinguishing end of long tag names.
+        let widest = cards.iter().map(|(m, _)| ui.calc_text_size(short(&m.name))[0].ceil() + 2.0 * gap)
+            .fold(card::SMALL[0], f32::max);
+        let columns = [4, 2, 1].into_iter().find(|&n| {
+            n <= cards.len() && n as f32 * (widest + gap) <= across + gap
+        }).unwrap_or(1);
+        let w = ((across + gap) / columns as f32).floor().max(gap + 1.0) - gap;
         let mut read = false;
-        for (n, (index, faces)) in now.materials.iter().take(CARDS).enumerate() {
-            let Some(m) = materials.iter().find(|m| m.index == *index) else { continue };
+        for (n, &(m, faces)) in cards.iter().enumerate() {
             let picture = self.swatch(cx, m, w, &mut read);
-            let id = format!("geometry-material-{index}");
-            let note = count(*faces, "face", "faces");
-            ui.set_cursor_screen_pos([x + space::ICON + n as f32 * (w + space::ICON), y + space::ICON]);
-            let tip = Tip::new(short(&m.name), "Puts this material on the selected faces").note(&m.name);
-            let one = Card { id: &id, tip, note: &note, picture, icon: Icon::Material, selected: now.material == Some(*index), off };
+            let id = format!("geometry-material-{}", m.index);
+            let note = count(faces, "face", "faces");
+            ui.set_cursor_screen_pos([x + gap + (n % columns) as f32 * (w + gap),
+                y + gap + (n / columns) as f32 * (card::SMALL[1] + gap)]);
+            let name = fit_key(ui, short(&m.name), w - 2.0 * gap);
+            let (icon, does) = if m.water {
+                (Icon::Water, "Puts water on the selected faces. Its reflections need the level around it")
+            } else {
+                (Icon::Material, "Puts this material on the selected faces")
+            };
+            let tip = Tip::new(&name, does).note(&m.name);
+            let one = Card { id: &id, tip, note: &note, picture, icon, selected: now.material == Some(m.index), off };
             if one.small(ui, w, "").clicked {
-                picked = Some(*index);
+                picked = Some(m.index);
             }
         }
-        end_at(ui, [x, y + card::SMALL[1] + 2.0 * space::ICON]);
+        end_at(ui, [x, y + gap + cards.len().div_ceil(columns) as f32 * (card::SMALL[1] + gap)]);
 
         let names: Vec<&str> = materials.iter().map(|m| short(&m.name)).collect();
         let on = now.material.and_then(|k| materials.iter().position(|m| m.index == k));
         let shown = match on {
             Some(n) => names[n],
             None if some => "Several",
-            None => "Nothing is selected",
+            None => "Select faces first",
         };
         let tip = Tip::new("Material", "What the selected faces are made of");
         land::property(ui, "geometry-material", tip, None, |w| {
