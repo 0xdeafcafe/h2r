@@ -361,6 +361,11 @@ impl<'a> Combo<'a> {
         self
     }
 
+    pub(super) fn item_label(mut self, label: &'a str) -> Self {
+        self.label = Some(label);
+        self
+    }
+
     fn face(&self, ui: &Ui) -> Touch {
         self.face_with(ui, "")
     }
