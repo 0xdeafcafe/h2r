@@ -1227,6 +1227,7 @@ pub(crate) struct IndexReading {
 #[cfg(feature = "native")]
 #[derive(Default)]
 pub struct GraphState {
+    pub(super) revision: u64,
     /// The tree the Index (or the running job) is for.
     root: Option<PathBuf>,
     index: Option<Arc<Index>>,
@@ -1245,7 +1246,7 @@ impl GraphState {
         if let Some(job) = &self.job {
             job.abandoned.store(true, Ordering::Release);
         }
-        *self = GraphState::default();
+        *self = GraphState { revision: self.revision.wrapping_add(1), ..Default::default() };
     }
 }
 

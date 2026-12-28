@@ -5,15 +5,13 @@
 //! providers included. A method that asks for something first turns the
 //! pane to a form ([`form`]), and a message goes to the assistant
 //! ([`ask`]).
-use dear_imgui_rs::{Key, MouseButton, Ui, WindowHoveredFlags};
+use dear_imgui_rs::{Key, MouseButton, PopupQueryFlags, Ui, WindowHoveredFlags};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
 use super::kit::dialog::{Body, Dialog};
 use super::kit::find::{self, CommandPane, Found, Go, On};
-use super::kit::focus;
 use super::kit::popup_anchor;
-use super::kit::tips::Bound;
 use super::map_list::MapListUi;
 use super::tags::preview::Card;
 use crate::api::Api;
@@ -67,10 +65,10 @@ enum Depth {
     Form,
 }
 
-/// What a frame's keys do. Escape steps back and closes from the results;
+/// Escape leaves a form or closes the results;
 /// the toggle and a click outside always close.
 fn verdict(pressed: Pressed, depth: Depth) -> Verdict {
-    let deep = matches!(depth, Depth::Within | Depth::Form);
+    let deep = depth == Depth::Form;
     match pressed {
         Pressed { toggle: true, .. } | Pressed { outside: true, .. } => Verdict::Close,
         Pressed { escape: true, .. } if deep => Verdict::Back,
@@ -121,6 +119,9 @@ pub(super) struct PaletteUi {
     ask: Option<usize>,
     /// What the rows are for: what was typed and the tag it was inside.
     listed: Option<(String, Option<(String, bool)>)>,
+    pending: Option<crate::api::command::Pending>,
+    /// A key pressed while the answers still belong to previous typing.
+    deferred: Option<Go>,
     /// The Index was still being read when they were asked for.
     unread: bool,
     within: Option<Within>,
@@ -201,10 +202,27 @@ impl PaletteUi {
             let row = &self.rows[form.row];
             (text(row, "label").to_owned(), text(row, "detail").to_owned())
         }).unwrap_or_default();
-        // Keep the command frame when results become a scrolling form,
-        // so the fields cannot size the popup past its pinned footer.
-        let dialog = Dialog::new(POPUP).command();
-        let dialog = if self.form.is_some() { dialog.title(&title).lead(&lead) } else { dialog };
+        if open && self.form.is_none() {
+            if let Some(reply) = self.pending.as_ref().and_then(|job| job.take()) {
+                self.pending = None;
+                self.receive(app, reply);
+            }
+            if opening {
+                self.pane.none = Some("Searching…");
+                // Paint the field before taking even a snapshot of the workspace.
+                crate::perf::keep_drawing("command pane opening");
+            } else if self.stale() || (self.unread && app.index().is_ok())
+                || (!self.unread && api.command_content_changed(app))
+            {
+                self.list(app, api);
+            }
+        }
+        let count = self.found.len() + usize::from(self.pane.none.is_some());
+        let dialog = if self.form.is_some() {
+            Dialog::new(POPUP).title(&title).lead(&lead)
+        } else {
+            Dialog::new(POPUP).command(count)
+        };
         dialog.show(ui, &mut open, |d| {
             let mut pressed = self.pressed(ui, opening);
             pressed.escape = d.take_escape();
@@ -216,7 +234,8 @@ impl PaletteUi {
             self.closing
         });
         if !open {
-            api.end_command_bar();
+            self.pending = None;
+            self.deferred = None;
         }
         app.dialogs.show("command-bar", open);
     }
@@ -238,7 +257,9 @@ impl PaletteUi {
                 use crate::app::shortcuts::{self, Command, Context};
                 shortcuts::resolve(Context::Global, chord) == Some(Command::CommandBar)
             }),
-            outside: !opening && ui.is_mouse_clicked(MouseButton::Left) && !ui.is_window_hovered_with_flags(WindowHoveredFlags::ROOT_AND_CHILD_WINDOWS),
+            outside: !opening && ui.is_mouse_clicked(MouseButton::Left)
+                && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID)
+                && !ui.is_window_hovered_with_flags(WindowHoveredFlags::ROOT_AND_CHILD_WINDOWS),
             empty: self.pane.typed.is_empty() && key(Key::Backspace),
         }
     }
@@ -282,40 +303,39 @@ impl PaletteUi {
             }
             return;
         }
-        if self.stale() || (self.unread && app.index().is_ok()) {
-            self.list(app, api);
-        }
         if self.unread {
             crate::perf::keep_drawing("command pane waits for the Index");
         }
-        self.refresh(ui, app);
         popup_anchor::accent_edge();
         let wrong = self.pane.wrong.clone();
-        let mut go = d.command_results(&wrong, |room| {
+        let before = self.pane.typed.clone();
+        let go = d.command_results(|room| {
             let (wells, rows) = (&mut self.wells, &self.rows);
             self.pane.show(ui, room, &self.found, &mut |ui, n, size| {
                 rows.get(n).is_some_and(|row| wells.show(ui, app, gpu, pictures, row, size))
             })
         });
-        let current = match self.pane.on { On::Result(n) => self.found.get(n).map(|f| (n, f)), _ => None };
-        let inside = current.is_some_and(|(_, f)| f.inside);
-        d.note(key_hint(inside, self.within.is_some()));
-        let verb = current.and_then(|(_, f)| Go::Open.words(f)).unwrap_or_else(|| "Open".into());
-        let off = current.map_or(Some("Choose a result first"), |(_, f)| Go::Open.off(f));
-        // Return in the search or results is handled by CommandPane. A
-        // group can expand and select its next row during the same press.
-        let enter = plain_return(ui);
-        let cancel = enter && !ui.is_window_appearing() && focus::owns(ui, ui.get_id("###command-pane-cancel").raw());
-        let open = !enter || focus::owns(ui, ui.get_id("###command-pane-ok").raw());
-        match d.action("command-pane", &verb, false, off) {
-            _ if cancel => return self.close(),
-            Some(true) if open && go.is_none() => go = current.map(|(n, _)| (n, Go::Open)),
-            Some(false) => return self.close(),
-            _ => {}
+        if self.pane.typed != before {
+            self.deferred = None;
+            self.list(app, api);
         }
-        // What was picked was picked of the rows before this frame's typing.
-        if let Some((n, how)) = go.filter(|_| !self.stale()) {
-            self.go(ui, app, api, n, how);
+        if self.pending.is_some() || self.stale() || self.unread {
+            if let Some(key) = Go::pressed(ui) {
+                self.deferred = Some(key);
+            }
+            return;
+        }
+        let deferred = self.deferred.take().and_then(|how| match self.pane.on {
+            On::Result(n) if how.words(&self.found[n]).is_some() => Some((n, how)),
+            _ => None,
+        });
+        if let Some((n, how)) = go.or(deferred) {
+            if let Some(why) = how.off(&self.found[n]) {
+                self.pane.wrong = why.to_owned();
+            } else {
+                self.pane.wrong.clear();
+                self.go(ui, app, api, n, how);
+            }
         }
         if self.pane.wrong != wrong {
             crate::perf::keep_drawing("command pane error");
@@ -339,58 +359,47 @@ impl PaletteUi {
     fn list(&mut self, app: &mut App, api: &mut Api) {
         let within = self.within.as_ref().map(|w| (w.key.clone(), w.users));
         let typed = self.pane.typed.clone();
-        self.rows.clear();
-        self.ask = None;
-        if std::mem::take(&mut self.unread) {
-            self.pane.wrong.clear();
+        self.listed = Some((typed.clone(), within));
+        self.unread = false;
+        self.pending = None;
+        self.pane.wrong.clear();
+        match api.list_commands(app, &self.of(json!({"query": typed, "limit": LIMIT}))) {
+            Ok(job) => self.pending = Some(job),
+            Err(error) => self.receive(app, Err(error)),
         }
+    }
+
+    fn receive(&mut self, app: &App, reply: crate::api::Reply) {
         self.wells.afresh();
-        match api.call(app, m::COMMAND_LIST, self.of(json!({"query": typed, "limit": LIMIT}))) {
+        self.pane.on = On::First;
+        self.ask = None;
+        self.rows.clear();
+        self.found.clear();
+        self.pane.none = None;
+        match reply {
             Ok(mut result) => {
+                self.pane.wrong = text(&result, "warning").to_owned();
                 if let Value::Array(rows) = result["entries"].take() {
                     self.rows = rows;
                 }
             }
             Err(error) => {
+                self.deferred = None;
                 self.unread = error.code == code::NOT_YET;
                 self.pane.wrong = error.message;
+                return;
             }
         }
-        self.pane.cut = self.rows.len() >= LIMIT;
-        self.pane.none = match self.unread {
-            true => Some(("Reading the tag index", "Results appear when the index is ready")),
-            false => nothing(app, &typed, within.as_ref().map(|(_, users)| *users)),
-        };
-        let shown = app.shown_map_name().map(str::to_owned);
-        self.found = self.rows.iter().map(|row| rows::found(row, shown.as_deref())).collect();
-        self.pane.inside = commands::open_tag(app)
-            .and_then(|id| app.shown_tags().tag(id))
-            .map(|tag| kinds::file_name(rows::split(&tag.name).1, tag.group))
-            .unwrap_or_default();
-        if within.is_none()
-            && let Some(at) = ask::place(&typed, &self.rows)
-        {
-            let n = if at == ask::At::First { 0 } else { self.rows.len() };
-            self.rows.insert(n, json!({"id": "agent", "kind": "agent"}));
-            self.found.insert(n, ask::row(app, &typed));
-            self.ask = Some(n);
+        let shown = app.shown_map_name();
+        self.found = self.rows.iter().map(|row| rows::found(row, shown)).collect();
+        let typed = self.pane.typed.trim();
+        if self.rows.is_empty() {
+            self.pane.none = Some(nothing(app, typed, self.within.as_ref().map(|w| w.users)));
         }
-        self.listed = Some((typed, within));
-    }
-
-    /// What of the results changes while they stand: where a message would
-    /// go, and what was read of the picked one.
-    fn refresh(&mut self, ui: &Ui, app: &mut App) {
-        if let Some(n) = self.ask {
-            self.found[n] = ask::row(app, &self.pane.typed);
-        }
-        let On::Result(n) = self.pane.on else { return };
-        let (Some(row), Some(found)) = (self.rows.get(n), self.found.get_mut(n)) else { return };
-        if let Some(facts) = self.wells.hold(ui, app, row) {
-            found.facts = facts;
-        }
-        if found.plays.is_some() {
-            found.plays = Some(Wells::playing(app));
+        if !typed.is_empty() {
+            self.ask = Some(self.rows.len());
+            self.rows.push(json!({"id": "agent", "kind": "agent"}));
+            self.found.push(ask::row());
         }
     }
 
@@ -440,15 +449,12 @@ impl PaletteUi {
             (Go::Copy, tag) => {
                 let path = tag.map_or_else(|| text(&row["field"], "path").to_owned(), |key| key.path);
                 super::interact::set_system_text(ui, &path);
-                let said = "Path copied";
-                let facts = &mut self.found[n].facts;
-                if !facts.iter().any(|f| f == said) {
-                    facts.push(said.to_owned());
-                }
             }
             (Go::Play, _) => {
                 if let Err(why) = self.wells.play(app, row) {
-                    self.pane.wrong = why.to_owned();
+                    self.pane.wrong = why;
+                } else {
+                    self.found[n].plays = Some(Wells::playing(app));
                 }
             }
             (Go::InTree | Go::Inside | Go::Users, None) => {}
@@ -464,23 +470,6 @@ impl PaletteUi {
     }
 }
 
-/// The search already shows the match count, so the footer can name the keys.
-fn key_hint(inside: bool, within: bool) -> String {
-    use crate::app::shortcuts::Command;
-
-    let mut hints = vec!["↑↓ Move".to_owned()];
-    if inside {
-        hints.push(format!("{} Search inside", Bound::Own("Tab").chord()));
-    }
-    let leave = if within { "Back" } else { "Close" };
-    hints.push(format!("{} {leave}", Bound::Own("Esc").chord()));
-    let toggle = Bound::Shell(Command::CommandBar).chord();
-    if !toggle.is_empty() {
-        hints.push(format!("{toggle} Command pane"));
-    }
-    hints.join("   ")
-}
-
 /// The dialog treats unmodified Return as its default action.
 fn plain_return(ui: &Ui) -> bool {
     let io = ui.io();
@@ -488,18 +477,14 @@ fn plain_return(ui: &Ui) -> bool {
         && [Key::Enter, Key::KeypadEnter].into_iter().any(|key| ui.is_key_pressed_with_repeat(key, false))
 }
 
-/// What the pane says when it has nothing to show for `typed`: the words,
-/// and what to do about it. `within` is whether it lists the users of a tag,
-/// or what is in it.
-fn nothing(app: &App, typed: &str, within: Option<bool>) -> Option<(&'static str, &'static str)> {
-    use find::Kind;
+fn nothing(app: &App, typed: &str, within: Option<bool>) -> &'static str {
     match find::asked(typed).0 {
-        _ if within == Some(true) && typed.trim().is_empty() => Some(("Nothing uses it", "No tag of any level refers to it")),
-        _ if within == Some(true) => Some(("No tag by that name uses it", "Backspace goes back to everything")),
-        _ if within == Some(false) => Some(("No field by that name or value", "Backspace goes back to everything")),
-        Some(Kind::Field) if commands::open_tag(app).is_none() => Some(("No tag is open", "Open one, and its fields are here")),
-        Some(Kind::Placed) if !app.session.is_open() => Some(("No level is open", "Open one, and what stands in it is here")),
-        _ => None,
+        _ if within == Some(true) && typed.is_empty() => "Nothing uses it",
+        _ if within == Some(true) => "No tag by that name uses it",
+        _ if within == Some(false) => "No field by that name or value",
+        Some(find::Kind::Field) if commands::open_tag(app).is_none() => "No tag is open",
+        Some(find::Kind::Placed) if !app.session.is_open() => "No level is open",
+        _ => "Nothing found",
     }
 }
 
@@ -517,13 +502,27 @@ mod tests {
         }
         let escape = Pressed { escape: true, ..none };
         assert_eq!(verdict(escape, Depth::Everything), Verdict::Close);
-        assert_eq!(verdict(escape, Depth::Within), Verdict::Back);
+        assert_eq!(verdict(escape, Depth::Within), Verdict::Close);
         assert_eq!(verdict(escape, Depth::Form), Verdict::Back);
         // Backspace leaves a tag, and nothing else.
         let empty = Pressed { empty: true, ..none };
         assert_eq!(verdict(empty, Depth::Within), Verdict::Back);
         assert_eq!(verdict(empty, Depth::Everything), Verdict::Stay);
         assert_eq!(verdict(empty, Depth::Form), Verdict::Stay);
+    }
+
+    #[test]
+    fn ask_follows_real_results_and_a_miss_is_one_line() {
+        let app = App::new();
+        let mut p = PaletteUi { pane: CommandPane::with("hello".into()), ..PaletteUi::default() };
+        p.receive(&app, Ok(json!({"entries":[]})));
+        assert_eq!((p.pane.none, p.ask), (Some("Nothing found"), Some(0)));
+        p.receive(&app, Ok(json!({"entries":[{"kind":"command","label":"Hello"}]})));
+        assert_eq!((p.pane.none, p.ask), (None, Some(1)));
+        assert_eq!(p.found[1].words, "Ask the assistant");
+        p.pane.typed.clear();
+        p.receive(&app, Ok(json!({"entries":[]})));
+        assert!(p.found.is_empty());
     }
 
     #[test]

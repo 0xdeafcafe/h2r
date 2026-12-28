@@ -3,7 +3,8 @@
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
-use super::{Api, MethodDef, P, Reply, command_methods, err, scenario};
+use std::sync::{Arc, mpsc, atomic::{AtomicBool, Ordering}};
+use super::{Api, RpcError, MethodDef, P, Reply, command_methods, err, scenario};
 use crate::App;
 use crate::app::commands::{self, BarEntry, BarTarget, CommandSources};
 use crate::app::assets::AssetId;
@@ -14,7 +15,9 @@ const HISTORY: usize = 40;
 
 #[derive(Default)]
 pub(super) struct CommandBar {
-    sources: Option<CommandSources>,
+    worker: Option<mpsc::Sender<Job>>,
+    content: Option<commands::Content>,
+    refresh: bool,
     recent: Vec<String>,
     /// The call being answered is the assistant's (`scope::Actor::Chat`): the
     /// method a row runs passes the assistant's scope as a call of its own would.
@@ -35,7 +38,7 @@ fn methods_as_commands(methods: &[MethodDef]) -> impl Iterator<Item = BarEntry> 
         .filter(|d| command_methods::is_action(d))
         .map(|d| BarEntry {
             id: format!("method:{}", d.name),
-            // Raw API methods: their own, advanced section of the bar.
+            // Available only when commands are explicitly requested.
             kind: "method",
             label: d.name.into(),
             detail: d.summary.into(),
@@ -46,23 +49,111 @@ fn methods_as_commands(methods: &[MethodDef]) -> impl Iterator<Item = BarEntry> 
         })
 }
 
+/// The worker never borrows the window. Dropping a pending request
+/// supersedes its reply. A newer request still needs any preceding
+/// snapshot, even one sent with an abandoned search.
+struct Job {
+    snapshot: Option<commands::Snapshot>,
+    query: String,
+    within: bool,
+    users: Option<Arc<std::collections::BTreeSet<tags::repo::TagKey>>>,
+    limit: usize,
+    cancelled: Arc<AtomicBool>,
+    answer: Answer,
+}
+
+enum Answer {
+    List(mpsc::Sender<Value>),
+    Run(mpsc::Sender<Vec<BarEntry>>),
+}
+
+pub(crate) struct Pending {
+    result: mpsc::Receiver<Value>,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+}
+
+fn stopped() -> RpcError {
+    err(code::REFUSED, "Command search stopped. Open the command pane again.")
+}
+
+impl Pending {
+    pub(crate) fn take(&self) -> Option<Reply> {
+        match self.result.try_recv() {
+            Ok(value) => Some(Ok(value)),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err(stopped())),
+        }
+    }
+}
+
+fn listed(rows: Vec<BarEntry>, warning: Option<&str>) -> Value {
+    let entries: Vec<Value> = rows.into_iter().map(|row| {
+        let fields = match &row.target {
+            BarTarget::Registered(def) => command_methods::fields(def),
+            _ => Vec::new(),
+        };
+        let mut out = json!({
+            "id": row.id, "label": row.label, "kind": row.kind, "detail": row.detail,
+            "shortcut": host_shell::words::say(&row.shortcut), "enabled": !matches!(row.target, BarTarget::Disabled),
+            "fields": fields,
+        });
+        if let Some(f) = &row.field {
+            out["field"] = json!({
+                "tag": f.tag, "crumbs": f.crumbs, "value": f.value, "type": f.type_words,
+                "path": f.path, "on": f.on, "matched": f.matched,
+            });
+        }
+        if let Some(on) = row.on {
+            out["on"] = json!(on);
+        }
+        out
+    }).collect();
+
+    let mut result = json!({"entries": entries});
+    if let Some(why) = warning { result["warning"] = json!(why); }
+    result
+}
+
+fn serve(jobs: mpsc::Receiver<Job>) {
+    let mut sources = CommandSources::default();
+    for job in jobs {
+        if let Some(snapshot) = job.snapshot {
+            sources.update(snapshot);
+        }
+        if job.cancelled.load(Ordering::Acquire) { continue; }
+        let rows = sources.search(&job.query, job.within, job.users.as_deref(), job.limit);
+        if job.cancelled.load(Ordering::Acquire) { continue; }
+        match job.answer {
+            Answer::List(reply) => { let _ = reply.send(listed(rows, sources.warning())); }
+            Answer::Run(reply) => { let _ = reply.send(rows); }
+        }
+        super::server::wake();
+    }
+}
+
 impl Api {
-    /// Keep the extracted tag keys and project catalogue between keystrokes.
     pub(crate) fn begin_command_bar(&mut self) {
-        self.commands.sources = Some(CommandSources::default());
+        self.commands.refresh = true;
     }
 
-    pub(crate) fn end_command_bar(&mut self) {
-        self.commands.sources = None;
+    pub(crate) fn command_content_changed(&self, app: &App) -> bool {
+        self.commands.content.as_ref().is_some_and(|c| !c.current(app))
     }
 
-    pub(super) fn command(
-        &mut self,
-        app: &mut App,
-        method: &str,
-        p: &P,
-        methods: &[MethodDef],
-    ) -> Reply {
+    /// The window can draw immediately and take this exact reply later.
+    pub(crate) fn list_commands(&mut self, app: &mut App, params: &Value) -> Result<Pending, RpcError> {
+        let (reply, result) = mpsc::channel();
+        let cancelled = self.submit(app, &P(params), None, Answer::List(reply))?;
+        Ok(Pending { result, cancelled })
+    }
+
+    fn submit(&mut self, app: &mut App, p: &P, methods: Option<&[MethodDef]>, answer: Answer) -> Result<Arc<AtomicBool>, RpcError> {
         let query = p.str("query")?;
         let within = match p.get("in") {
             None | Some(Value::Null) => None,
@@ -74,54 +165,52 @@ impl Api {
         let users = match p.get("users_of") {
             None | Some(Value::Null) => None,
             Some(tag) => match AssetId::parse(&format!("tag:{}", tag.as_str().unwrap_or_default())) {
-                Ok(AssetId::Tag(key)) => Some(super::nodes::index_of(app)?.users_of(&key)),
+                Ok(AssetId::Tag(key)) => Some(std::sync::Arc::new(super::nodes::index_of(app)?.users_of(&key))),
                 _ => return Err(err(code::INVALID_PARAMS, format!("users_of: {tag} is not a tag (<group>:<path>)"))),
             },
         };
-        let limit = if method == m::COMMAND_RUN {
-            MAX_ROWS
-        } else {
-            p.opt_usize("limit")?.unwrap_or(80).min(MAX_ROWS)
-        };
-        app.sync_tabs();
-        let extras = || {
+
+        let limit = if matches!(answer, Answer::Run(_)) { MAX_ROWS } else { p.opt_usize("limit")?.unwrap_or(80).min(MAX_ROWS) };
+        let content = commands::Content::read(app, within);
+        let fresh = methods.is_some() || self.commands.refresh || self.commands.content.as_ref() != Some(&content);
+        let snapshot = if fresh {
+            app.sync_tabs();
             let mut rows = commands::menu_bar::entries(app);
-            rows.extend(methods_as_commands(methods));
-            rows
-        };
-        let mut fresh = CommandSources::default();
-        let sources = self.commands.sources.as_mut().unwrap_or(&mut fresh);
-        let recent = &self.commands.recent;
-        let rows = match &users {
-            Some(users) => commands::user_rows(app, query, users, recent, limit, sources),
-            None => commands::command_rows(app, query, within, extras, recent, limit, sources),
-        };
-
-        if method == m::COMMAND_LIST {
-            let entries: Vec<Value> = rows.into_iter().map(|row| {
-                let fields = match &row.target {
-                    BarTarget::Registered(def) => command_methods::fields(def),
-                    _ => Vec::new(),
-                };
-                let mut out = json!({
-                    "id": row.id, "label": row.label, "kind": row.kind, "detail": row.detail,
-                    "shortcut": host_shell::words::say(&row.shortcut), "enabled": !matches!(row.target, BarTarget::Disabled),
-                    "fields": fields,
-                });
-                if let Some(f) = &row.field {
-                    out["field"] = json!({
-                        "tag": f.tag, "crumbs": f.crumbs, "value": f.value, "type": f.type_words,
-                        "path": f.path, "on": f.on, "matched": f.matched,
-                    });
-                }
-                if let Some(on) = row.on {
-                    out["on"] = json!(on);
-                }
-                out
-            }).collect();
-            return Ok(json!({"entries": entries}));
+            match methods {
+                Some(defs) => rows.extend(methods_as_commands(defs)),
+                None => rows.extend(methods_as_commands(&self.method_table().ordered)),
+            }
+            Some(commands::Snapshot::capture(app, &content, self.commands.content.as_ref(), rows, &self.commands.recent))
+        } else { None };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let job = Job { snapshot, query: query.to_owned(), within: within.is_some(), users, limit, cancelled: cancelled.clone(), answer };
+        if self.commands.worker.is_none() {
+            let (send, jobs) = mpsc::channel();
+            std::thread::Builder::new().name("command-search".into()).spawn(move || serve(jobs))
+                .map_err(|why| err(code::REFUSED, format!("Could not start command search: {why}")))?;
+            self.commands.worker = Some(send);
         }
+        if self.commands.worker.as_ref().unwrap().send(job).is_err() {
+            self.commands.worker = None;
+            self.commands.content = None;
+            return Err(stopped());
+        }
+        self.commands.refresh = false;
+        self.commands.content = Some(content);
+        Ok(cancelled)
+    }
 
+    pub(super) fn command(&mut self, app: &mut App, method: &str, p: &P, methods: &[MethodDef]) -> Reply {
+        if method == m::COMMAND_LIST {
+            let (send, recv) = mpsc::channel();
+            self.submit(app, p, Some(methods), Answer::List(send))?;
+            return recv.recv().map_err(|_| stopped());
+        }
+        // Re-evaluate enabled state, selection and destinations before
+        // executing. No action supplied by a caller is trusted.
+        let (send, recv) = mpsc::channel();
+        self.submit(app, p, Some(methods), Answer::Run(send))?;
+        let rows = recv.recv().map_err(|_| stopped())?;
         let id = p.str("id")?;
         let row = rows.into_iter().find(|row| row.id == id).ok_or_else(|| {
             err(
@@ -170,61 +259,22 @@ impl Api {
     }
 }
 
-/// What the command pane does with its text (docs/apps/studio/assistant.md,
-/// "The command pane"): run its first row, or send the text to the
-/// assistant.
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Route {
-    /// `entries[i]`, as Enter on it runs it.
     Run(usize),
-    /// The assistant's.
     Ask,
 }
 
-/// The kinds the pane lists after everything else: what was open before,
-/// the keys, and the API's methods.
-fn last(row: &Value) -> bool {
-    matches!(row["kind"].as_str(), Some("recent" | "help" | "method"))
-}
-
-/// The pane's routing of `text` over `entries` (`command.list`'s rows for
-/// it, in order): the first row runs when it names the text ([`names`]) or
-/// the text starts with a prefix ([`commands::prefixed`]); with no row, or
-/// a first row that does not name it, the text goes to the agent.
+/// The index already removed prose and restricted advanced results.
+/// Return and shell.command take the same first row, including initials.
 pub(crate) fn route(text: &str, entries: &[Value]) -> Route {
-    let text = text.trim();
-    let first = entries.iter().position(|e| !last(e)).unwrap_or(0);
-    match entries.get(first) {
-        Some(_) if commands::prefixed(text) => Route::Run(first),
-        Some(row) if names(row, text) => Route::Run(first),
-        _ => Route::Ask,
-    }
-}
-
-/// Whether `row` names `text`: each of its words, case-blind, is in the
-/// row's label or shortcut, a destination's place (a tag's path, a
-/// level's), or a field's crumbs and value. What a command, a setting or
-/// a key says of itself is prose and never counts, so a sentence for the
-/// agent does not run the command whose words happen to be in it.
-pub(crate) fn names(row: &Value, text: &str) -> bool {
-    let s = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_owned();
-    let mut hay = vec![s(row, "label"), s(row, "shortcut")];
-    if !matches!(row["kind"].as_str(), Some("command" | "setting" | "help" | "method")) {
-        hay.push(s(row, "detail"));
-    }
-    let field = &row["field"];
-    if field.is_object() {
-        hay.push(s(field, "value"));
-        hay.extend(field["crumbs"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
-    }
-    let hay = hay.join(" ").to_lowercase();
-    let mut words = text.split_whitespace().peekable();
-    words.peek().is_some() && words.all(|w| hay.contains(&w.to_lowercase()))
+    if text.trim().is_empty() || entries.is_empty() { Route::Ask } else { Route::Run(0) }
 }
 
 impl Api {
     /// `shell.command {text}`: the command pane's Enter on `text`
-    /// ([`route`]): a row that names it runs (`command.run`), anything
+    /// ([`route`]): the first result runs (`command.run`), anything
     /// else goes to the assistant (`App::ask_assistant`).
     pub(super) fn shell_command(&mut self, app: &mut App, p: &P) -> Reply {
         let text = p.str("text")?.trim().to_owned();
@@ -255,32 +305,16 @@ impl Api {
     }
 }
 
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn the_bar_runs_a_row_that_names_the_text_and_sends_the_rest() {
-        let command = json!({"kind": "command", "label": "Command pane...", "detail": "Go to anything, run any command", "shortcut": "Cmd+K"});
-        let key = json!({"kind": "help", "label": "Frame the selection", "detail": "Level", "shortcut": "F"});
-        let tag = json!({"kind": "tag", "label": "battle_rifle", "detail": r"objects\weapons\rifle\battle_rifle"});
-        let field = json!({"kind": "field", "label": "Rounds per second", "detail": "",
-            "field": {"value": "9.5", "crumbs": ["Barrels", "0"]}});
-        let method = json!({"kind": "method", "label": "shell.front", "detail": "Bring a tab forward"});
-        // Every word in the label, a tag's path or a field's value and crumbs.
-        assert_eq!(route("command pane", &[command.clone()]), Route::Run(0));
-        assert_eq!(route("rifle weapons", &[tag.clone()]), Route::Run(0));
-        assert_eq!(route("barrels 9.5", &[field.clone()]), Route::Run(0));
-        // A command's description is prose: a sentence holding its words is the agent's.
-        assert_eq!(route("go to anything", &[command.clone()]), Route::Ask);
-        assert_eq!(route("make the grunts more aggressive", &[tag.clone()]), Route::Ask);
-        assert_eq!(route("make the grunts more aggressive", &[]), Route::Ask);
-        // A prefix is a search of one kind: its first row runs.
-        assert_eq!(route("#brfl", &[tag.clone()]), Route::Run(0));
-        assert_eq!(route("#brfl", &[]), Route::Ask);
-        // The keys and the API's methods come last, so its first row is the tag.
-        assert_eq!(route("battle_rifle", &[method.clone(), key.clone(), tag]), Route::Run(2));
-        assert_eq!(route("shell.front", &[method]), Route::Run(0));
-        assert_eq!(route("?frame", &[key]), Route::Run(0));
+    fn only_a_miss_sends_the_words_to_the_assistant() {
+        let tag = json!({"kind":"tag", "label":"hinge_light_long"});
+        assert_eq!(route("hll", &[tag]), Route::Run(0));
+        assert_eq!(route("hello", &[]), Route::Ask);
+        assert_eq!(route(">shell.front", &[json!({"kind":"method"})]), Route::Run(0));
     }
 }

@@ -1,9 +1,5 @@
-//! The command pane (Command K, Command P): one search over everything
-//! with a name. A first letter narrows it to one kind (`#` tags, `>`
-//! commands), the results stand in groups with their counts, and the side
-//! shows the picked one's picture, its facts and what the keys do with it
-//! (docs/apps/studio/component-kit.md, "Command pane").
-
+//! The command pane. A field, one ranked list, and a picture only when
+//! one is ready (docs/apps/studio/component-kit.md, "Command pane").
 use std::ops::Range;
 
 use dear_imgui_rs::{Key, MouseButton, Ui, WindowHoveredFlags, sys};
@@ -12,11 +8,11 @@ use super::field::Search;
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, label, line, mid, past_tab, scroll, text, tight, touch};
-use super::words;
+use super::touch::{end_at, fill, label, line, mid, past_tab, scroll, text, tight, bare_touch};
+use super::menu::{self, MenuRow};
 use crate::theme::{self, Paint};
 
-/// What a result is, in the order the groups stand.
+/// What a result is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     Tag,
@@ -33,7 +29,7 @@ pub(crate) enum Kind {
     Recent,
     /// What is typed, as a message to the agent.
     Agent,
-    /// A method of Studio's API: folded away while every kind shows.
+    /// A method of Studio's API, only when asked for.
     Method,
 }
 
@@ -54,46 +50,6 @@ impl Kind {
         }
     }
 
-    pub(crate) const fn title(self) -> &'static str {
-        match self {
-            Kind::Tag => "Tags",
-            Kind::Placed => "In this level",
-            Kind::File => "Levels and packages",
-            Kind::Field => "Fields",
-            Kind::Command => "Commands",
-            Kind::Setting => "Settings",
-            Kind::Help => "Help",
-            Kind::Recent => "Recent",
-            Kind::Agent => "Agent",
-            Kind::Method => "API methods",
-        }
-    }
-
-    const fn does(self) -> &'static str {
-        match self {
-            Kind::Tag => "Shows only tags",
-            Kind::Placed => "Shows only what stands in the open level",
-            Kind::File => "Shows only levels and packages",
-            Kind::Field => "Shows only fields of the open tag",
-            Kind::Command => "Shows only what Studio can do",
-            Kind::Setting => "Shows only settings",
-            Kind::Help => "Shows only help",
-            Kind::Recent => "Shows where you were",
-            Kind::Agent => "Sends what is typed to the agent",
-            Kind::Method => "Shows only the API's methods",
-        }
-    }
-
-    /// Whether a search narrowed to this kind shows `kind` too: a setting,
-    /// a page of help and an API method are run as a command is.
-    fn holds(self, kind: Kind) -> bool {
-        self == kind || (self == Kind::Command && matches!(kind, Kind::Setting | Kind::Help | Kind::Method))
-    }
-
-    /// Whether its best result can put its group first.
-    fn leads(self) -> bool {
-        !matches!(self, Kind::Help | Kind::Recent | Kind::Agent | Kind::Method)
-    }
 }
 
 /// What is typed, split into the kind it is narrowed to and the words.
@@ -155,8 +111,6 @@ pub(crate) struct Found {
     pub note: String,
     /// A command's keys, as the shortcut table writes them.
     pub keys: String,
-    /// What the side says of it, a paragraph each.
-    pub facts: Vec<String>,
     /// What Return does with it, when its kind's own word is wrong.
     pub verb: &'static str,
     /// It can be opened beside what is in front.
@@ -183,7 +137,6 @@ impl Found {
             words: words.into(),
             note: note.into(),
             keys: String::new(),
-            facts: Vec::new(),
             verb: "",
             beside: false,
             tree: "",
@@ -238,7 +191,7 @@ impl Go {
                     Kind::Command | Kind::Method => "Run",
                     Kind::Setting => "Change",
                     Kind::Placed | Kind::Field => "Go to it",
-                    Kind::Agent => "Send to the agent",
+                    Kind::Agent => "Ask",
                     _ => "Open",
                 }
                 .into(),
@@ -259,7 +212,7 @@ impl Go {
     }
 
     /// The one the keys pressed this frame ask for.
-    fn pressed(ui: &Ui) -> Option<Go> {
+    pub(crate) fn pressed(ui: &Ui) -> Option<Go> {
         let io = ui.io();
         let cmd = io.key_super() || io.key_ctrl();
         // Held, the press that opened the pane would also run its first row.
@@ -280,130 +233,49 @@ impl Go {
     }
 }
 
-/// What the pane is on: a result, or the row that shows the rest of a group.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum On {
-    /// The first there is.
     #[default]
     First,
     Result(usize),
-    More(Kind),
 }
 
-/// The pane's state, kept by the window.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CommandPane {
     pub typed: String,
     pub on: On,
-    /// Whose fields the fields are: the open tag's name.
-    pub inside: String,
-    /// What it searches inside of, when it is not everything.
     pub within: String,
-    /// It lists what uses that, not what is in it.
     pub users: bool,
-    /// What went wrong, over the foot's words until something is typed.
     pub wrong: String,
-    /// There is more than it was given.
-    pub cut: bool,
-    /// What it says when nothing is found: the words, and the hint.
-    pub none: Option<(&'static str, &'static str)>,
-    /// The Kit page shows it among other parts: Tab stays the page's.
+    /// A single line above the assistant when nothing matched.
+    pub none: Option<&'static str>,
     pub shown_only: bool,
-    /// The groups shown whole.
-    pub(super) opened: Vec<Kind>,
-    /// The search had the keyboard last frame, wants it, and wants its
-    /// caret at the end when it has it.
     pub(super) typing: bool,
     pub(super) wants: bool,
     pub(super) caret: bool,
 }
 
-/// The pane at its full size, its list and the picture at its side.
 pub(crate) const SIZE: [f32; 2] = [860.0, 520.0];
-const LIST_W: f32 = 558.0;
-const PICTURE_H: f32 = 190.0;
 const HEAD_H: f32 = 36.0;
-const TABS_H: f32 = 24.0;
-pub(super) const FOOT_H: f32 = 26.0;
-const GROUP_H: f32 = size::ROW;
+const FOOT_H: f32 = 26.0;
 const RESULT_H: f32 = size::BLOCK;
-/// The results of one kind while every kind shows.
-const FEW: usize = 3;
-/// The rows Page Up and Page Down move in a list of one group.
-const PAGE: i32 = 12;
 
-/// A line of the list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Line {
-    Head(Kind, usize),
-    Result(usize),
-    /// The rest of a group, and how many that is.
-    More(Kind, usize),
+pub(super) fn height(rows: usize) -> f32 {
+    HEAD_H + FOOT_H + rows.max(2) as f32 * RESULT_H
 }
 
-impl Line {
-    fn height(self) -> f32 {
-        if matches!(self, Line::Head(..)) { GROUP_H } else { RESULT_H }
-    }
-
-    fn on(self) -> Option<On> {
-        match self {
-            Line::Head(..) => None,
-            Line::Result(n) => Some(On::Result(n)),
-            Line::More(kind, _) => Some(On::More(kind)),
-        }
-    }
+fn visible(count: usize, top: f32, height: f32) -> Range<usize> {
+    let first = (top / RESULT_H).floor() as usize;
+    let end = ((top + height) / RESULT_H).ceil() as usize;
+    first.min(count)..end.min(count)
 }
 
-/// The results in their groups, a header over each: a few of each kind
-/// with a row for the rest, or all of a kind it is narrowed to, that stands
-/// alone or was opened. The group of the best result comes first and the
-/// others keep their order, with where you were near the end.
-fn grouped(kinds: &[Kind], narrowed: Option<Kind>, opened: &[Kind]) -> Vec<Line> {
-    let mut order: Vec<Kind> = Kind::ALL.into_iter().filter(|k| kinds.contains(k) && narrowed.is_none_or(|n| n.holds(*k))).collect();
-    let lead = kinds.first().copied().filter(|k| *k == Kind::Agent).or_else(|| kinds.iter().copied().find(|k| k.leads()));
-    if let Some(at) = lead.and_then(|k| order.iter().position(|o| *o == k)) {
-        order[..=at].rotate_right(1);
+fn moved(at: usize, count: usize, step: i32, page: i32, rows: usize) -> usize {
+    if step != 0 {
+        (at as i32 + step).rem_euclid(count as i32) as usize
+    } else {
+        (at as i32 + page * rows as i32).clamp(0, count as i32 - 1) as usize
     }
-    let whole = narrowed.is_some() || order.len() == 1;
-    let mut lines = Vec::new();
-    for kind in order {
-        let of: Vec<usize> = (0..kinds.len()).filter(|n| kinds[*n] == kind).collect();
-        let shown = match kind {
-            _ if whole || opened.contains(&kind) => of.len(),
-            Kind::Method => 0,
-            // One left over takes the room of the row that would offer it.
-            _ if of.len() <= FEW + 1 => of.len(),
-            _ => FEW,
-        };
-        lines.push(Line::Head(kind, of.len()));
-        lines.extend(of[..shown].iter().copied().map(Line::Result));
-        if shown < of.len() {
-            lines.push(Line::More(kind, of.len() - shown));
-        }
-    }
-    lines
-}
-
-/// The place in `order` a page down (or up) from `at`: the next group's
-/// first row, or a page of rows in a list of one group.
-fn paged(lines: &[Line], at: usize, down: bool) -> usize {
-    let mut starts = Vec::new();
-    let mut rows = 0_usize;
-    for l in lines {
-        match l {
-            Line::Head(..) => starts.push(rows),
-            _ => rows += 1,
-        }
-    }
-    let last = rows.saturating_sub(1);
-    if starts.len() < 2 {
-        let step = if down { PAGE } else { -PAGE };
-        return (at as i32 + step).clamp(0, last as i32) as usize;
-    }
-    let here = starts.iter().rposition(|s| *s <= at).unwrap_or(0);
-    let next = if down { (here + 1) % starts.len() } else { (here + starts.len() - 1) % starts.len() };
-    starts[next].min(last)
 }
 
 /// Keep `keys` from moving the keyboard's ring while the search has them.
@@ -418,138 +290,124 @@ fn claim(keys: &[Key]) {
     }
 }
 
+
 impl CommandPane {
-    /// It opens with `typed` in the search, the caret after it.
     pub(crate) fn with(typed: String) -> Self {
         Self { typed, wants: true, caret: true, ..Self::default() }
     }
 
-    /// Put the keyboard back in the search, the caret at its end.
     pub(crate) fn type_on(&mut self) {
         (self.wants, self.caret) = (true, true);
     }
 
-    /// What is typed is no longer what the list was for.
-    fn afresh(&mut self) {
-        self.on = On::First;
-        self.opened.clear();
-        self.wrong.clear();
-        crate::perf::keep_drawing("command pane");
-    }
-
-    /// Show the whole of `kind`, on the first row that was not shown.
-    fn open_group(&mut self, kinds: &[Kind], kind: Kind) {
-        let shown = if kind == Kind::Method { 0 } else { FEW };
-        let next = kinds.iter().enumerate().filter(|(_, k)| **k == kind).map(|(n, _)| n).nth(shown);
-        self.on = next.map_or(On::First, On::Result);
-        self.opened.push(kind);
-        self.type_on();
-    }
-
-    /// Draw it at the cursor, `room` big: the search, the kinds, the
-    /// results of what is typed (`found`, the best first) and the side.
-    /// `well` draws a result's picture in the size it is given and says
-    /// whether it had one. The result to go to, and how. Its window and
-    /// Escape are the caller's.
+    /// The list owns no ordering of its own. Its indices are precisely
+    /// those of the reply, including the final assistant row.
     pub(crate) fn show(&mut self, ui: &Ui, room: [f32; 2], found: &[Found], well: &mut dyn FnMut(&Ui, usize, [f32; 2]) -> bool) -> Option<(usize, Go)> {
         let [x, y] = ui.cursor_screen_pos();
-        let b = [x + room[0], y + room[1]];
+        let bottom = y + room[1];
         let dl = theme::paint();
-        fill(&dl, [x, y], b, t::PANE);
-        let live = crate::ui::kit::touch::posed().is_none();
+        fill(&dl, [x, y], [x + room[0], bottom], t::PANE);
         let before = self.typed.clone();
-        let typing = self.head(ui, room[0], found);
-        self.kinds(ui, [x + space::WORD, y + HEAD_H]);
-        let old = self.typed != before;
-        let kinds: Vec<Kind> = found.iter().map(|f| f.kind).collect();
-        let lines = grouped(&kinds, asked(&self.typed).0, &self.opened);
-        let order: Vec<On> = lines.iter().filter_map(|l| l.on()).collect();
-        let mut at = order.iter().position(|o| *o == self.on).unwrap_or(0);
-        let mut moved = false;
-        if live && typing && !order.is_empty() {
-            claim(&[Key::UpArrow, Key::DownArrow, Key::PageUp, Key::PageDown]);
-            let of = |down, up| i32::from(ui.is_key_pressed(down)) - i32::from(ui.is_key_pressed(up));
-            let (step, page) = (of(Key::DownArrow, Key::UpArrow), of(Key::PageDown, Key::PageUp));
-            if step != 0 {
-                at = (at as i32 + step).rem_euclid(order.len() as i32) as usize;
-            } else if page != 0 {
-                at = paged(&lines, at, page > 0);
+        let typing = self.head(ui, room[0]) && super::touch::posed().is_none();
+        let notice = self.none.is_some() && (found.is_empty() || found[0].kind == Kind::Agent);
+        let top = y + HEAD_H + if notice { RESULT_H } else { 0.0 };
+        let body = (bottom - top - FOOT_H).max(1.0);
+        let mut reveal = self.on == On::First;
+        let mut at = match self.on { On::Result(n) if n < found.len() => n, _ => 0 };
+        if typing && !found.is_empty() {
+            claim(&[Key::UpArrow, Key::DownArrow, Key::PageUp, Key::PageDown, Key::Home, Key::End]);
+            let delta = |down, up| i32::from(ui.is_key_pressed(down)) - i32::from(ui.is_key_pressed(up));
+            let step = delta(Key::DownArrow, Key::UpArrow);
+            let page = delta(Key::PageDown, Key::PageUp);
+            if ui.is_key_pressed(Key::Home) {
+                at = 0;
+                reveal = true;
+            } else if ui.is_key_pressed(Key::End) {
+                at = found.len() - 1;
+                reveal = true;
+            } else if step != 0 || page != 0 {
+                at = moved(at, found.len(), step, page, ((body / RESULT_H) as usize).max(1));
+                reveal = true;
             }
-            moved = step != 0 || page != 0;
         }
-        self.on = order.get(at).copied().unwrap_or_default();
+        self.on = if found.is_empty() { On::First } else { On::Result(at) };
+        let current = found.get(at);
+        if typing && !self.shown_only && current.is_some_and(|f| f.inside) { claim(&[Key::Tab]); }
+        if notice {
+            text(ui, &dl, x + space::WORD, y + HEAD_H, RESULT_H, room[0] - space::WORD, t::DIM, self.none.unwrap_or_default());
+        }
+        let mut width = room[0];
+        // No child, placeholder or divider when the picture is missing.
+        if current.is_some() && before == self.typed && width >= 480.0 {
+            let picture = (room[0] * 0.34).min(body * 1.4).round();
+            ui.set_cursor_screen_pos([x + width - picture, top]);
+            if well(ui, at, [picture, body]) {
+                width -= picture + 1.0;
+                fill(&dl, [x + width, top], [x + width + 1.0, top + body], t::LINE);
+            }
+        }
         let mut go = None;
-        let top = y + HEAD_H + TABS_H;
-        let foot = if self.shown_only { FOOT_H } else { 0.0 };
-        let body = (room[1] - HEAD_H - TABS_H - foot).max(RESULT_H);
-        let list_w = LIST_W.min((room[0] * 0.65).round());
-        ui.set_cursor_screen_pos([x + 1.0, top]);
-        let mut opens = None;
-        scroll(ui, "##command-pane-list", [list_w - 1.0, body], || {
-            (go, opens) = self.list(ui, found, &lines, body, moved);
-        });
-        let mut go = go.map(|n| (n, Go::Open));
-        if order.is_empty() {
-            let (words, hint) = self.none.unwrap_or(("Nothing by that name", "A kind over the list narrows the search"));
-            ui.set_cursor_screen_pos([x, top]);
-            super::feedback::empty(ui, "command-pane-none", Icon::Search, words, hint, None, [list_w, body]);
-        }
-        fill(&dl, [x + list_w, top], [x + list_w + 1.0, top + body], t::LINE);
-        let key = (live && typing).then(|| Go::pressed(ui)).flatten();
-        match self.on {
-            On::Result(n) if n < found.len() => {
-                let f = &found[n];
-                if f.inside && typing && !self.shown_only {
-                    // The search box would pass Tab on to the next part.
-                    claim(&[Key::Tab]);
-                }
-                let tab = |how: &Go| *how != Go::Inside || !self.shown_only;
-                let side = self.side(ui, [x + list_w + 1.0, top], [room[0] - list_w - 2.0, body], n, f, well);
-                let how = side.or(key.filter(tab)).filter(|how| how.words(f).is_some());
-                if let Some(why) = how.and_then(|how| how.off(f)) {
-                    self.wrong = why.to_owned();
-                } else {
-                    go = go.or(how.map(|how| (n, how)));
+        ui.set_cursor_screen_pos([x, top]);
+        scroll(ui, "##command-pane-list", [width, body], || {
+            let [left, start] = ui.cursor_screen_pos();
+            let wide = ui.content_region_avail()[0];
+            let top = ui.scroll_y();
+            if reveal {
+                let row = at as f32 * RESULT_H;
+                if row < top { ui.set_scroll_y(row); }
+                else if row + RESULT_H > top + body { ui.set_scroll_y(row + RESULT_H - body); }
+            }
+            let words = asked(&self.typed).1.to_owned();
+            for n in visible(found.len(), top, body) {
+                ui.set_cursor_screen_pos([left, start + n as f32 * RESULT_H]);
+                if let Some(how) = self.result(ui, n, &found[n], &words, wide) {
+                    go = Some((n, how));
                 }
             }
-            On::More(kind) if key == Some(Go::Open) => opens = Some(kind),
-            _ => {}
+            end_at(ui, [left, start + found.len() as f32 * RESULT_H]);
+        });
+        let key = typing.then(|| Go::pressed(ui)).flatten().filter(|how| *how != Go::Inside || !self.shown_only);
+        if let Some(how) = key && current.is_some_and(|f| how.words(f).is_some()) {
+            go = Some((at, how));
         }
-        if let Some(kind) = opens {
-            self.open_group(&kinds, kind);
+        if let Some((n, how)) = go && let Some(why) = how.off(&found[n]) {
+            self.wrong = why.to_owned();
+            go = None;
         }
-        // Return and a press both take the keyboard out of the search.
-        let pressed = ui.is_mouse_released(MouseButton::Left) && ui.is_window_hovered_with_flags(WindowHoveredFlags::ROOT_AND_CHILD_WINDOWS);
-        if pressed || key.is_some_and(|how| how != Go::Inside) {
+        if key.is_some() || ui.is_mouse_released(MouseButton::Left) && ui.is_window_hovered_with_flags(WindowHoveredFlags::ROOT_AND_CHILD_WINDOWS) {
             self.type_on();
         }
-        if old {
-            // `found` is of the words before these: a place in it is some
-            // other result's in the list to come.
-            self.on = On::First;
-        }
-        if self.shown_only {
-            self.foot(ui, &dl, [x, b[1] - FOOT_H], room[0]);
-            line(&dl, [x, y], b, t::ACCENT);
-        }
-        end_at(ui, [x, b[1]]);
+        let selected = match self.on { On::Result(n) => found.get(n), _ => None };
+        let hint = if !self.wrong.is_empty() {
+            self.wrong.clone()
+        } else if let Some(why) = selected.and_then(|f| f.off.as_ref()) {
+            why.clone()
+        } else {
+            let mut hints = vec!["↑↓ Move".to_owned()];
+            if let Some(f) = selected {
+                for how in [Go::Open, Go::Beside, Go::Inside] {
+                    if let Some(words) = how.words(f) {
+                        hints.push(format!("{} {words}", Bound::Own(how.keys()).chord()));
+                    }
+                }
+            }
+            hints.join("   ")
+        };
+        let ink = if self.wrong.is_empty() { t::DIM } else { t::ERROR };
+        text(ui, &dl, x + space::WORD, bottom - FOOT_H, FOOT_H, room[0] - 2.0 * space::WORD, ink, &hint);
+        if self.shown_only { line(&dl, [x, y], [x + room[0], bottom], t::ACCENT); }
+        end_at(ui, [x, bottom]);
         go
     }
 
-    /// The search and how much it found. Whether it is being typed in: the
+    /// The search. Whether it is being typed in: the
     /// frame Return leaves it counts.
-    fn head(&mut self, ui: &Ui, wide: f32, found: &[Found]) -> bool {
+    fn head(&mut self, ui: &Ui, wide: f32) -> bool {
         let [x, y] = ui.cursor_screen_pos();
         let dl = theme::paint();
         fill(&dl, [x, y], [x + wide, y + HEAD_H], t::WINDOW);
-        let words = match found.iter().filter(|f| f.kind != Kind::Agent).count() {
-            0 if self.none.is_some() => String::new(),
-            n if self.cut => format!("The best {}", crate::ui::kit::words::thousands(n)),
-            1 => "1 match".to_owned(),
-            n => format!("{} matches", crate::ui::kit::words::thousands(n)),
-        };
         let mut left = x;
-        let mut hint = "Search everything, or ask the agent".to_owned();
+        let mut hint = "Search everything, or ask the assistant".to_owned();
         if !self.within.is_empty() {
             let name = if self.users { format!("Uses {} \u{203a}", self.within) } else { format!("{} \u{203a}", self.within) };
             left += text(ui, &dl, left, y, HEAD_H, wide * 0.4, t::LINK, &name) + space::edge();
@@ -564,7 +422,7 @@ impl CommandPane {
         if live && self.wants {
             ui.set_keyboard_focus_here();
         }
-        let search = Search { id: "command-pane-search", tip, hint: &hint, width: x + wide - left, count: &words };
+        let search = Search { id: "command-pane-search", tip, hint: &hint, width: x + wide - left, count: "" };
         // Inside a tag it is another box: one that is being typed in keeps
         // its own words, and would put the last ones back over these.
         let inside = (!self.within.is_empty()).then(|| ui.push_id("inside"));
@@ -574,228 +432,55 @@ impl CommandPane {
         // for until the search has the keyboard.
         self.wants &= !typing;
         if typed {
-            self.afresh();
+            self.wrong.clear();
+            crate::perf::keep_drawing("command pane");
         }
         std::mem::replace(&mut self.typing, typing) || typing
     }
 
-    /// The kinds, each with the letter that narrows to it.
-    fn kinds(&mut self, ui: &Ui, at: [f32; 2]) {
-        ui.set_cursor_screen_pos(at);
-        if !self.within.is_empty() {
-            let words = match self.users {
-                true => "The tags that use it, in any level. Backspace goes back to everything",
-                false => "Its fields, by name or value. Backspace goes back to everything",
-            };
-            text(ui, &theme::paint(), at[0], at[1], size::BLOCK, SIZE[0], t::DIM, words);
-            return;
-        }
-        let now = asked(&self.typed).0;
-        let every = [None].into_iter().chain(Kind::ALL.into_iter().filter(|k| k.prefix().is_some()).map(Some));
-        for (n, kind) in every.enumerate() {
-            if n > 0 {
-                ui.same_line_with_spacing(0.0, 0.0);
-            }
-            let (words, does) = match kind {
-                None => ("Everything".to_owned(), "Shows every kind of thing"),
-                Some(k) => (format!("{} {}", k.title(), k.prefix().unwrap_or_default()), k.does()),
-            };
-            let w = (ui.calc_text_size(&words)[0] + 2.0 * space::WORD).ceil();
-            let on = tight(ui, || touch(ui, &label(&words, &format!("command-pane-kind-{n}")), [w, size::BLOCK], &Tip::new(&words, does)));
-            let dl = theme::paint();
-            let lit = now == kind;
-            fill(&dl, on.min, on.max, if lit { t::LINE } else { on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::ACCENT) });
-            text(ui, &dl, on.min[0] + space::WORD, on.min[1], size::BLOCK, w, t::TEXT, &words);
-            on.ring(ui, &dl, false);
-            if on.clicked {
-                let rest = asked(&self.typed).1.to_owned();
-                self.typed = kind.and_then(Kind::prefix).map_or(rest.clone(), |c| format!("{c}{rest}"));
-                self.afresh();
-            }
-        }
-    }
 
-    /// The lines in sight. The result pressed twice, or with Return, and
-    /// the group to show whole.
-    fn list(&mut self, ui: &Ui, found: &[Found], lines: &[Line], h: f32, moved: bool) -> (Option<usize>, Option<Kind>) {
-        let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0];
-        let top = ui.scroll_y();
-        let words = asked(&self.typed).1.to_owned();
-        let (mut go, mut opens) = (None, None);
-        let mut at = 0.0;
-        for l in lines {
-            let tall = l.height();
-            if moved && l.on() == Some(self.on) {
-                // The first of a group brings its header with it.
-                if at - GROUP_H < top {
-                    ui.set_scroll_y((at - GROUP_H).max(0.0));
-                } else if at + tall > top + h {
-                    ui.set_scroll_y(at + tall - h);
-                }
-            }
-            if at + tall >= top && at <= top + h {
-                ui.set_cursor_screen_pos([x, y + at]);
-                match *l {
-                    Line::Head(kind, count) => self.group(ui, kind, count, w),
-                    Line::Result(n) => go = self.result(ui, n, &found[n], &words, w).then_some(n).or(go),
-                    Line::More(kind, count) => opens = self.more(ui, kind, count, w).then_some(kind).or(opens),
-                }
-            }
-            at += tall;
-        }
-        end_at(ui, [x, y + at]);
-        (go, opens)
-    }
-
-    fn group(&self, ui: &Ui, kind: Kind, count: usize, w: f32) {
-        let [x, y] = ui.cursor_screen_pos();
-        let dl = theme::paint();
-        fill(&dl, [x, y], [x + w, y + GROUP_H], t::BAND);
-        let title = match kind {
-            Kind::Field if !self.inside.is_empty() => format!("Fields in {}", self.inside),
-            _ => kind.title().to_owned(),
-        };
-        let grid = super::row::RowGrid::new(ui, x, w, 0, 0.0);
-        // The agent's row is one thing to do, not a count of results.
-        let count = if kind == Kind::Agent { String::new() } else { crate::ui::kit::words::thousands(count) };
-        super::audit::row(ui, &title, grid, y, GROUP_H);
-        let fit = grid.fit(ui, &title, &count);
-        text(ui, &dl, grid.name, y, GROUP_H, fit.room, t::LABEL, &title);
-        text(ui, &dl, fit.x, y, GROUP_H, fit.width, t::DIM, fit.value);
-    }
-
-    /// The row that shows the rest of a group. One press is enough.
-    fn more(&mut self, ui: &Ui, kind: Kind, count: usize, w: f32) -> bool {
-        let words = match kind {
-            Kind::Method => format!("Show {} API methods", crate::ui::kit::words::thousands(count)),
-            _ => format!("{} more", crate::ui::kit::words::thousands(count)),
-        };
-        let id = format!("command-pane-more-{}", kind as usize);
-        let lit = self.on == On::More(kind);
-        let tip = Tip::new(&words, "Shows the rest of the group");
-        let on = stop(ui, lit, || touch(ui, &label(&words, &id), [w, RESULT_H], &tip));
-        let dl = theme::paint();
-        fill(&dl, on.min, on.max, if lit { t::SELECTED } else { on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::ACCENT) });
-        let x = super::row::RowGrid::new(ui, on.min[0], w, 0, 0.0).name;
-        text(ui, &dl, x, on.min[1], RESULT_H, w, if lit { t::ON_SELECTED } else { t::LINK }, &words);
-        on.ring(ui, &dl, lit);
-        if on.focused {
-            self.on = On::More(kind);
-        }
-        on.clicked
-    }
-
-    /// A result: a click picks it, and a double click or Return goes to
-    /// it. One that is off can be picked, and says why.
-    fn result(&mut self, ui: &Ui, n: usize, f: &Found, typed: &str, w: f32) -> bool {
-        let keys = host_shell::words::keys(&f.keys);
-        let detail = [&f.note[..], &keys[..]].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
-        let tip = Tip::new(&f.words, f.off.as_deref().unwrap_or("")).note(&detail);
+    fn result(&mut self, ui: &Ui, n: usize, f: &Found, typed: &str, w: f32) -> Option<Go> {
         let lit = self.on == On::Result(n);
-        let on = stop(ui, lit, || touch(ui, &label(&f.words, &format!("command-pane-{n}")), [w, RESULT_H], &tip));
+        let id = format!("command-pane-{n}");
+        let on = stop(ui, lit, || bare_touch(ui, &label(&f.words, &id), [w, RESULT_H]));
         let dl = theme::paint();
         fill(&dl, on.min, on.max, if lit { t::SELECTED } else { on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::ACCENT) });
-        let (ink, dim) = match (lit, f.off.is_some()) {
-            (true, _) => (t::ON_SELECTED, t::ON_SELECTED),
-            (_, true) => (t::DIM, t::DIM),
-            _ => (t::TEXT, t::DIM),
+        let (ink, bright, dim) = match (lit, f.off.is_some()) {
+            (true, _) => (t::ON_SELECTED_NOTE, t::ON_SELECTED, t::ON_SELECTED_NOTE),
+            (_, true) => (t::DIM, t::LABEL, t::DIM),
+            _ => (t::LABEL, t::TEXT, t::DIM),
         };
         let y = on.min[1];
         let grid = super::row::RowGrid::new(ui, on.min[0], w, 0, 0.0);
         icon::draw_at(ui, f.icon, [grid.icon, mid(y, RESULT_H, size::ICON)], size::ICON, if f.off.is_some() && !lit { 0.5 } else { 1.0 });
-        let value = if keys.is_empty() { &f.note } else { &keys };
         super::audit::row(ui, &f.words, grid, y, RESULT_H);
-        let fit = grid.fit(ui, &f.words, value);
-        let used = marked(ui, &dl, [grid.name, y], RESULT_H, fit.room, ink, &f.words, &matched(&f.words, typed));
-        if !keys.is_empty() && used + space::word() + ui.calc_text_size(&f.note)[0] <= fit.room {
-            text(ui, &dl, grid.name + used + space::word(), y, RESULT_H, fit.room - used - space::word(), dim, &f.note);
+        let note = if f.keys.is_empty() { f.note.clone() } else { format!("{}   {}", f.note, host_shell::words::keys(&f.keys)) };
+        let fit = grid.fit(ui, &f.words, &note);
+        let parts = if f.kind == Kind::Agent { Vec::new() } else { command_search::highlights(&f.words, typed) };
+        let mut used = 0.0;
+        let mut from = 0;
+        for part in parts {
+            used += text(ui, &dl, grid.name + used, y, RESULT_H, fit.room - used, ink, &f.words[from..part.start]);
+            let _bold = super::words::push_bold(ui);
+            used += text(ui, &dl, grid.name + used, y, RESULT_H, fit.room - used, bright, &f.words[part.clone()]);
+            from = part.end;
         }
-        text(ui, &dl, fit.x, y, RESULT_H, fit.width, if keys.is_empty() { dim } else { ink }, fit.value);
+        text(ui, &dl, grid.name + used, y, RESULT_H, fit.room - used, ink, &f.words[from..]);
+        text(ui, &dl, fit.x, y, RESULT_H, fit.width, dim, fit.value);
         on.ring(ui, &dl, lit);
-        let double = crate::ui::kit::touch::posed().is_none() && lit && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
-        if on.focused || on.clicked {
+        if on.focused || on.clicked || on.asks_menu(ui) {
             self.on = On::Result(n);
         }
-        (double || on.key(ui, Key::Enter) || on.key(ui, Key::KeypadEnter)) && f.off.is_none()
-    }
-
-    /// The picked result's picture, name, facts and what can be done.
-    #[allow(clippy::too_many_arguments)]
-    fn side(&self, ui: &Ui, [x, y]: [f32; 2], [w, h]: [f32; 2], n: usize, f: &Found, well: &mut dyn FnMut(&Ui, usize, [f32; 2]) -> bool) -> Option<Go> {
-        let picture = PICTURE_H.min(h - RESULT_H);
-        let mut top = y;
-        if f.kind != Kind::Agent && picture > 0.0 {
-            fill(&theme::paint(), [x, y], [x + w, y + picture], t::WELL);
-            ui.set_cursor_screen_pos([x, y]);
-            scroll(ui, "##command-pane-well", [w, picture], || {
-                if !well(ui, n, [w, picture]) {
-                    let glyph = 48.0_f32.min(picture);
-                    icon::draw_at(ui, f.icon, [mid(x, w, glyph), mid(y, picture, glyph)], glyph, 1.0);
-                }
-            });
-            top += picture;
-        }
-        let mut go = None;
-        ui.set_cursor_screen_pos([x, top]);
-        scroll(ui, "##command-pane-facts", [w, h - (top - y)], || {
-            let room = w - 2.0 * space::WORD;
-            let left = ui.cursor_pos()[0] + space::WORD;
-            ui.dummy([1.0, space::edge()]);
-            let say = |words: &str, ink| {
-                if !words.is_empty() {
-                    ui.set_cursor_pos([left, ui.cursor_pos()[1]]);
-                    words::paragraph(ui, words, ink, room);
-                }
-            };
-            {
-                let _bold = crate::ui::kit::words::push_bold(ui);
-                say(&f.words, t::TEXT);
-            }
-            say(&f.note, t::DIM);
-            for fact in &f.facts {
-                say(fact, t::TEXT);
-            }
-            say(f.off.as_deref().unwrap_or_default(), t::WARN);
-            ui.dummy([1.0, space::edge()]);
-            for (n, how) in Go::ALL.into_iter().enumerate() {
+        if let Some(_popup) = menu::context(ui, &id, &on) {
+            for (i, how) in Go::ALL.into_iter().enumerate() {
                 let Some(words) = how.words(f) else { continue };
-                let _off = crate::ui::kit::touch::disabled::off(ui, how.off(f));
-                let chord = Bound::Own(how.keys()).chord();
-                let tip = Tip::new(&words, "What the keys beside it do too").note(&chord);
-                let on = tight(ui, || touch(ui, &label(&words, &format!("command-pane-go-{n}")), [w - 1.0, size::BLOCK], &tip));
-                let dl = theme::paint();
-                fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::ACCENT));
-                let from = on.min[0] + space::WORD;
-                text(ui, &dl, from, on.min[1], size::BLOCK, 36.0, t::LABEL, &chord);
-                text(ui, &dl, from + 36.0, on.min[1], size::BLOCK, room - 36.0, t::TEXT, &words);
-                on.ring(ui, &dl, false);
-                if on.clicked {
-                    go = Some(how);
+                if MenuRow::new(&format!("command-pane-go-{i}"), &words).key(Bound::Own(how.keys())).off(how.off(f)).show(ui) {
+                    self.type_on();
+                    return Some(how);
                 }
             }
-        });
-        go
-    }
-
-    /// The keys that work anywhere in it, or what went wrong.
-    fn foot(&self, ui: &Ui, dl: &Paint, [x, y]: [f32; 2], w: f32) {
-        fill(dl, [x, y], [x + w, y + FOOT_H], t::WINDOW);
-        let mut at = x + space::WORD;
-        if !self.wrong.is_empty() {
-            text(ui, dl, at, y, FOOT_H, w - 2.0 * space::WORD, t::ERROR, &self.wrong);
-            return;
         }
-        let tab = format!("{} go inside", Bound::Own("Tab").chord());
-        let esc = format!("{} {}", Bound::Own("Esc").chord(), if self.within.is_empty() { "closes" } else { "back" });
-        for words in ["\u{2191}\u{2193} move", &tab, &esc] {
-            at += text(ui, dl, at, y, FOOT_H, w, t::DIM, words) + 2.0 * space::WORD;
-        }
-        let words = format!("{} or {} from anywhere", Bound::Own("Cmd+K").chord(), Bound::Own("Cmd+P").chord());
-        let ww = ui.calc_text_size(&words)[0];
-        if at + ww + 2.0 * space::WORD < x + w {
-            text(ui, dl, x + w - ww - space::WORD, y, FOOT_H, ww + 1.0, t::DIM, &words);
-        }
+        on.clicked.then_some(if f.beside && (ui.io().key_ctrl() || ui.io().key_super()) { Go::Beside } else { Go::Open })
     }
 }
 
@@ -861,37 +546,20 @@ mod tests {
     }
 
     #[test]
-    fn recent_stands_last_and_a_group_shows_a_few() {
-        let mut kinds = vec![Kind::Recent];
-        kinds.extend([Kind::Tag; 7]);
-        let lines = grouped(&kinds, None, &[]);
-        assert_eq!(lines[0], Line::Head(Kind::Tag, 7));
-        assert_eq!(lines[1 + FEW], Line::More(Kind::Tag, 7 - FEW));
-        assert_eq!(lines[lines.len() - 1], Line::Result(0));
-        assert_eq!(grouped(&kinds, Some(Kind::Tag), &[]).len(), 8, "one kind shows whole");
-        assert_eq!(grouped(&kinds, None, &[Kind::Tag]).len(), 8 + 2, "and so does a group that was opened");
+    fn only_rows_in_view_are_visited() {
+        assert_eq!(visible(200, 0.0, RESULT_H * 12.0), 0..12);
+        assert_eq!(visible(200, RESULT_H * 191.5, RESULT_H * 12.0), 191..200);
+        assert_eq!(visible(2, 0.0, RESULT_H * 12.0), 0..2);
+        assert!(visible(2, 999.0, 100.0).is_empty());
     }
 
     #[test]
-    fn the_best_results_group_is_first_and_the_apis_methods_are_folded() {
-        let kinds = [Kind::Method, Kind::Recent, Kind::Command, Kind::Tag, Kind::Setting];
-        let lines = grouped(&kinds, None, &[]);
-        assert_eq!(lines[0], Line::Head(Kind::Command, 1), "where you were and the methods never lead");
-        assert_eq!(lines[lines.len() - 1], Line::More(Kind::Method, 1));
-        assert_eq!(grouped(&[Kind::Agent, Kind::Tag], None, &[])[0], Line::Head(Kind::Agent, 1), "a message to the agent does");
-        let commands = grouped(&kinds, Some(Kind::Command), &[]);
-        assert!(commands.contains(&Line::Result(4)) && commands.contains(&Line::Result(0)), "a setting and a method are run as commands are");
-    }
-
-    #[test]
-    fn a_page_down_goes_to_the_next_group() {
-        let kinds = [Kind::Tag, Kind::Tag, Kind::Command, Kind::Command];
-        let lines = grouped(&kinds, None, &[]);
-        assert_eq!(paged(&lines, 1, true), 2);
-        assert_eq!(paged(&lines, 3, true), 0, "and round");
-        let one = grouped(&[Kind::Tag; 30], None, &[]);
-        assert_eq!(paged(&one, 0, true), PAGE as usize);
-        assert_eq!(paged(&one, 25, true), 29);
+    fn a_page_is_a_screenful_and_stops_at_either_end() {
+        assert_eq!(moved(2, 50, 0, 1, 13), 15);
+        assert_eq!(moved(2, 50, 0, -1, 13), 0);
+        assert_eq!(moved(49, 50, 0, 1, 13), 49);
+        assert_eq!(moved(49, 50, 1, 0, 13), 0);
+        assert_eq!(moved(0, 50, -1, 0, 13), 49);
     }
 
     #[test]
