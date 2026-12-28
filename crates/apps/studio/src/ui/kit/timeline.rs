@@ -21,6 +21,8 @@ use crate::theme::{self, Paint, motion};
 
 /// The starting width of the names rail and its drag limits.
 const NAMES: f32 = 196.0;
+const FILM_NAMES: f32 = 126.0;
+const FILM_ROW: f32 = 24.0;
 const SOUND_NAMES: f32 = 160.0;
 const NAMES_BOUNDS: [f32; 2] = [120.0, 480.0];
 /// How tall a track with a curve drags to.
@@ -256,6 +258,7 @@ pub(crate) struct Span {
     pub head: f32,
     pub picked: BTreeSet<Item>,
     names: f32,
+    film: bool,
     hand: Hand,
     pinch: f32,
     /// Bring this track into sight.
@@ -274,6 +277,7 @@ impl Default for Span {
             head: 0.0,
             picked: BTreeSet::new(),
             names: NAMES,
+            film: false,
             hand: Hand::None,
             pinch: 0.0,
             go: None,
@@ -285,6 +289,20 @@ impl Default for Span {
 }
 
 impl Span {
+    /// Film events and saved clips share a taller ruler and shorter name rail.
+    pub(crate) fn film() -> Self {
+        Self { names: FILM_NAMES, film: true, ..Self::default() }
+    }
+
+    fn ruler_height(&self) -> f32 {
+        if self.film { FILM_ROW } else { size::RULER }
+    }
+
+    fn track_height(&self, track: &Track<'_>) -> f32 {
+        let height = track.height();
+        if self.film && track.high <= 0.0 { height.max(FILM_ROW) } else { height }
+    }
+
     /// For a timeline whose tracks have no names beside them: one curve, in
     /// a pane.
     pub(crate) fn bare() -> Self {
@@ -501,8 +519,8 @@ impl Timeline<'_> {
         let across = Across::new(span, lane[0], lane[1] - lane[0], self.length);
         tight(ui, || {
             self.ruler(ui, corner, names, room[0], &across, live, span, &mut hits);
-            ui.set_cursor_screen_pos([corner[0], corner[1] + size::RULER]);
-            let size = [room[0], (room[1] - size::RULER).max(1.0)];
+            ui.set_cursor_screen_pos([corner[0], corner[1] + span.ruler_height()]);
+            let size = [room[0], (room[1] - span.ruler_height()).max(1.0)];
             scroll(ui, &format!("##{}-tracks", self.id), size, || {
                 self.rows(ui, size, names, &across, live, span, &mut hits);
             });
@@ -545,14 +563,14 @@ impl Timeline<'_> {
     #[allow(clippy::too_many_arguments)]
     fn ruler(&self, ui: &Ui, corner: [f32; 2], names: f32, wide: f32, across: &Across, live: bool, span: &mut Span, hits: &mut Vec<Hit>) {
         let [x, y] = corner;
-        let foot = y + size::RULER;
+        let foot = y + span.ruler_height();
         let dl = theme::paint();
         fill(&dl, corner, [x + wide, foot], t::WINDOW);
         // The names' column, whose edge drags.
-        self.edge(ui, "names", [x + names, y], size::RULER, live, span);
+        self.edge(ui, "names", [x + names, y], span.ruler_height(), live, span);
         ui.set_cursor_screen_pos([x + names, y]);
         let tip = Tip::new("Ruler", "Click to go there, drag to play under the pointer. Shift and a drag sets the part that repeats").key(Bound::Own("Space"));
-        let on = touch(ui, &format!("##{}-ruler", self.id), [(wide - names).max(1.0), size::RULER], &tip);
+        let on = touch(ui, &format!("##{}-ruler", self.id), [(wide - names).max(1.0), span.ruler_height()], &tip);
         let _caption = crate::ui::kit::words::push_caption(ui);
         let (step, parts) = steps(self.clock, across.per);
         let clip = dl.clip(on.min, on.max);
@@ -564,7 +582,7 @@ impl Timeline<'_> {
             let at = n as f32 * step;
             let mark = across.x(at).round();
             fill(&dl, [mark, foot - 8.0], [mark + 1.0, foot], RULER_TICK);
-            text(ui, &dl, mark + 4.0, y, size::RULER - 4.0, APART * 2.0, t::DIM, &said(self.clock, at, step));
+            text(ui, &dl, mark + 4.0, y, span.ruler_height() - 4.0, APART * 2.0, t::DIM, &said(self.clock, at, step));
             for k in 1..parts {
                 let small = across.x(at + step * k as f32 / parts as f32).round();
                 fill(&dl, [small, foot - 4.0], [small + 1.0, foot], RULER_TICK);
@@ -574,7 +592,7 @@ impl Timeline<'_> {
         for m in self.marks {
             let at = across.x(m.at).round();
             fill(&dl, [at, y], [at + 1.0, foot], t::GOLD);
-            text(ui, &dl, at + 4.0, y, size::RULER, 120.0, t::GOLD, m.name);
+            text(ui, &dl, at + 4.0, y, span.ruler_height(), 120.0, t::GOLD, m.name);
         }
         let head = across.x(span.head).round();
         dl.add_poly(&[[head - 5.0, foot - 11.0], [head + 6.0, foot - 11.0], [head + 6.0, foot - 5.0], [head + 0.5, foot], [head - 5.0, foot - 5.0]], theme::ink(t::TEXT));
@@ -592,9 +610,9 @@ impl Timeline<'_> {
         if names > 0.0 && self.clock == Clock::Hours {
             // At the ruler, for what a screen has at the left of it.
             let w = ui.calc_text_size(&now)[0].ceil();
-            text(ui, &dl, x + names - w - space::EDGE, y, size::RULER, w + 1.0, t::TEXT, &now);
+            text(ui, &dl, x + names - w - space::EDGE, y, span.ruler_height(), w + 1.0, t::TEXT, &now);
         } else if names > 0.0 {
-            text(ui, &dl, x + space::EDGE, y, size::RULER, names - 2.0 * space::EDGE, t::DIM, &now);
+            text(ui, &dl, x + space::EDGE, y, span.ruler_height(), names - 2.0 * space::EDGE, t::DIM, &now);
         }
         on.ring(ui, &dl, false);
         if !live {
@@ -648,7 +666,7 @@ impl Timeline<'_> {
             span.hand = Hand::Names;
         }
         if live && edge.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-            span.names = if span.sweeps { SOUND_NAMES } else { NAMES };
+            span.names = if span.sweeps { SOUND_NAMES } else if span.film { FILM_NAMES } else { NAMES };
         }
         lit
     }
@@ -661,7 +679,7 @@ impl Timeline<'_> {
         let mut rows: Vec<Row> = Vec::with_capacity(self.tracks.len());
         let mut y = top;
         for (n, track) in self.tracks.iter().enumerate() {
-            let high = track.height();
+            let high = span.track_height(track);
             rows.push(Row { track: n, top: y, high, strip: sweep::over(track) });
             y += high;
         }
@@ -735,7 +753,7 @@ impl Timeline<'_> {
     #[allow(clippy::too_many_arguments)]
     fn name(&self, ui: &Ui, x: f32, names: f32, row: &Row, live: bool, span: &mut Span, hits: &mut Vec<Hit>) -> Touch {
         let track = &self.tracks[row.track];
-        let line_h = row.high.min(size::TRACK);
+        let line_h = row.high.min(span.ruler_height());
         aside(ui, || {
             if track.high > 0.0 {
                 ui.set_cursor_screen_pos([x, row.top + row.high - 3.0]);
@@ -1184,7 +1202,7 @@ impl Timeline<'_> {
         }
         let (wheel, aside) = (ui.io().mouse_wheel(), ui.io().mouse_wheel_h());
         span.pinch += crate::ui::interact::pinch_take();
-        let near = if ui.io().key_super() || ui.io().key_ctrl() || ui.is_mouse_hovering_rect([across.x, corner[1]], [corner[0] + room[0], corner[1] + size::RULER]) { wheel } else { 0.0 };
+        let near = if ui.io().key_super() || ui.io().key_ctrl() || ui.is_mouse_hovering_rect([across.x, corner[1]], [corner[0] + room[0], corner[1] + span.ruler_height()]) { wheel } else { 0.0 };
         let factor = NEARER.powf(near) * (1.0 + std::mem::take(&mut span.pinch)).clamp(0.5, 2.0);
         if factor != 1.0 {
             let x = ui.io().mouse_pos()[0];
@@ -1360,7 +1378,7 @@ impl Timeline<'_> {
         fill(dl, [a[0], b[1] - 1.0], b, LANE_RULE);
 
         if names > 0.0 {
-            self.paint_name(ui, dl, row, x, lane[0], name, picked);
+            self.paint_name(ui, dl, row, x, lane[0], name, picked, span);
         }
 
         let _in = dl.clip(lane, b);
@@ -1400,11 +1418,11 @@ impl Timeline<'_> {
 
     /// A track's name with its tick, its arrow and its note, up to `right`.
     #[allow(clippy::too_many_arguments)]
-    fn paint_name(&self, ui: &Ui, dl: &Paint, row: &Row, x: f32, right: f32, name: &Touch, picked: bool) {
+    fn paint_name(&self, ui: &Ui, dl: &Paint, row: &Row, x: f32, right: f32, name: &Touch, picked: bool, span: &Span) {
         let track = &self.tracks[row.track];
         let faint = if track.muted == Some(true) { CLIP_FAINT } else { 1.0 };
         let (a, b) = ([x, row.top], [right, row.top + row.high]);
-        let line_h = row.high.min(size::TRACK);
+        let line_h = row.high.min(span.ruler_height());
         let tick = [x + 2.0, mid(row.top, line_h, size::CHECK)];
         let pointed = ui.is_mouse_hovering_rect(a, b) && ui.is_window_hovered();
         if let Some(muted) = track.muted
@@ -1614,6 +1632,8 @@ mod tests {
         assert_eq!(Span::default().names, 196.0);
         assert_eq!(Span::bare().names, 0.0);
         assert_eq!(Span::sweeping().names, 160.0);
+        let film = Span::film();
+        assert_eq!((film.names, film.ruler_height(), film.track_height(&Track::default())), (126.0, 24.0, 24.0));
         assert_eq!((size::RULER, Track::default().height()), (20.0, 20.0));
         assert_eq!(Track { high: size::WAVE_TRACK, ..Track::default() }.height(), 40.0);
     }
