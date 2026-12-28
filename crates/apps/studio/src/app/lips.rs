@@ -211,7 +211,8 @@ impl Showing {
 
     /// How far open the mouth is at `at` seconds, 0 to 1.
     pub fn open(&self, at: f32) -> f32 {
-        self.curve.get(tick_at(at)).map_or(0.0, |b| f32::from(*b) / 255.0)
+        let tick = tick_at(at).min(self.ticks().saturating_sub(1));
+        self.curve.get(tick).map_or(0.0, |b| f32::from(*b) / 255.0)
     }
 }
 

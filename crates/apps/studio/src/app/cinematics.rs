@@ -463,7 +463,7 @@ pub struct CinematicsTool {
     /// The shot Studio's view last went to (its scene and `Shot::index`),
     /// and the BSP it plays in by index and name ([`bsp`]): the
     /// inspector's BSP row for that shot.
-    pub(crate) shot_seen: Option<(String, usize)>,
+    pub(crate) shot_seen: Option<(String, usize, Option<u16>)>,
     pub shot_bsp: Option<(u16, String)>,
     /// The shown cutscene as a set piece, read again whenever its source
     /// or the map changes; `Err` why it does not read.

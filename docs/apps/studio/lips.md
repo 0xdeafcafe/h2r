@@ -51,6 +51,9 @@ words and their shapes are Studio's own (`Sheet`).
 | The curve of a line whose mouth is in a shared cache | the same file and patch, with a copy of every mouth the sound has (`whole: true`). Drawn back to what the sound came with, the copy goes on the next Save | with the level that is built. The shared cache is not written, so other levels keep the mouth they have |
 | The words, their shapes, the gain | `lips/<sound>-<range>-<take>.yaml` of the package that is saved to, on Save (`App::lips_keep`) | they do not |
 
+Save from Lips keeps the mouth and its timing sheet. At the end of the
+line the preview holds the last mouth sample, which **Key it here** uses.
+
 **Export map** writes the curves the package has, and those not saved yet, over
 the ones the map's own sounds came with (`App::mouths_exported`). A take that
 came without one, or has it in a shared cache, has no place in the map's file:

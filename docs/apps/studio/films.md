@@ -98,7 +98,7 @@ and its tick range identify a clip. The title is only its name.
 | Make | **A clip starts here** (I) and **It ends here** (O) mark a range on the timeline, with or without a game, and **Save the clip** (C) keeps it (`Films::add_clip`). A clip with no title takes Theater's "Clip N". A range already saved is refused, as Theater does |
 | Rename | F2 on a clip card or a picked clip on the timeline opens its name in Properties. Return keeps the title and Escape restores it. A refused name stays in the field with the reason beside it (`ui::kit::rename`) |
 | Trim, delete | Trim in Properties or by dragging on the timeline (`Films::trim_clip`). Deleting a clip leaves the film. A film's own Delete leaves its clips, which then list with the missing film as their problem |
-| Undo | each edit is a step with the list as it was before and after (`gallery::Step`). `Films::step` takes it only while the list is still as the step left it, for Theater writes the same file |
+| Undo | each edit is a step with the list as it was before and after (`gallery::Step`). `Films::step` takes it only while the list is still as the step left it, for Theater writes the same file. A write error keeps the step available to retry |
 
 A clip in the player is tied to the session. After a restart, the clip
 is still in the list, and a double-click plays it again.

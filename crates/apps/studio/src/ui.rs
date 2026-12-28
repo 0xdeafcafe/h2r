@@ -1199,11 +1199,7 @@ impl Studio {
                     let rules_menu = app.rules_view.enabled
                         && self.native_menu
                         && app.visible_doc() == Some(crate::app::Doc::Rules);
-                    if app.pose_in_front() {
-                        // The pose is kept: its name takes the keys.
-                        app.pose.asked = Some(crate::app::pose::RigPane::Poses);
-                        app.pose.save_asked = true;
-                    } else if !rules_menu {
+                    if !rules_menu {
                         match app.save_action() {
                             Ok(action) => actions.push(action),
                             Err(why) => app.info(why),

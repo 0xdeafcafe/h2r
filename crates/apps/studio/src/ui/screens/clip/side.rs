@@ -298,7 +298,7 @@ fn placement(ui: &Ui, app: &mut App, s: &Showing) {
         ("clip-doing", "Doing", "How he moves when it plays: combat, crouch, or any", "any", place.mode),
         ("clip-with", "Holding", "The kind of weapon he holds: rifle, pistol, or any", "any", place.class),
         ("clip-type", "Of the type", "The weapon itself, by the name its clips have, or any", "any", place.weapon_type),
-        ("clip-when", "When", "What the game or a script plays it by: idle, melee, wave", "As the name", place.action),
+        ("clip-when", "When", "What the game or a script plays it by: idle, melee, wave", "Set an action", place.action),
     ];
     for (n, (id, name, does, hint, mut value)) in rows.into_iter().enumerate() {
         let tip = Tip::new(name, does);

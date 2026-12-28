@@ -203,18 +203,25 @@ impl App {
     /// whose camera Studio follows (Follow camera, a camera point) is
     /// already there; one whose camera is an animation is framed at the
     /// cutscene flag it is put at. Once a shot: a camera the author moves
-    /// stays where they put it.
+    /// stays where they put it. A literal switch can also change the BSP
+    /// within a shot.
     pub(crate) fn cinematic_view_bsp(&mut self) {
         let tick = self.cinematics.shown_tick();
         let shot = self.cinematics.piece().and_then(|p| p.shot_at(tick)).map(|s| s.index);
-        let (Some(index), Some(scene)) = (shot, self.cinematics.selected.clone()) else { return };
-        let seen = Some((scene, index));
+        let (Some(index), Some(scene)) = (shot, self.cinematics.selected.clone()) else {
+            if self.cinematics.shot_seen.take().is_some() {
+                self.cinematics.shot_bsp = None;
+                self.update_bsp();
+            }
+            return;
+        };
+        let bsp = self.cinematic_shot_bsp(tick);
+        let seen = Some((scene, index, bsp));
         if self.cinematics.shot_seen == seen {
             return;
         }
         self.cinematics.shot_seen = seen;
         self.update_bsp();
-        let bsp = self.cinematic_shot_bsp(tick);
         let list = self.scenario_bsps();
         self.cinematics.shot_bsp = bsp.map(|i| (i, list.iter().find(|b| b.index == i).map_or_else(|| format!("BSP {i}"), |b| b.name.clone())));
         if !self.cinematics.follow || self.cinematics.camera_at_tick(tick).is_some() {
