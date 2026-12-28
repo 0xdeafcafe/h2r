@@ -20,7 +20,7 @@ use crate::ui::shell::Cx;
 
 const KEY: &str = "fonts/line-in-";
 /// What each font is shown by, where it has the letters.
-const WORDS: &str = "The quick brown fox 0123456789";
+const WORDS: &str = "The quick brown fox 01234";
 /// With fewer of its letters than this a font is of signs, and shows the
 /// first of its own.
 const LETTERS: usize = 8;
@@ -64,8 +64,8 @@ fn read_and_draw(fe: &FontEdit, name: &str) -> Drawn {
 fn called(slots: &[usize]) -> String {
     match slots {
         [] => String::new(),
-        [one] => format!("font {one}"),
-        all => format!("fonts {}", all.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")),
+        [one] => format!("Font {one}"),
+        all => format!("Font {}", all.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")),
     }
 }
 
@@ -184,7 +184,7 @@ mod tests {
 
     #[test]
     fn a_font_says_which_the_game_knows_it_by() {
-        assert_eq!([called(&[]), called(&[2]), called(&[2, 5])], ["", "font 2", "fonts 2, 5"]);
+        assert_eq!([called(&[]), called(&[2]), called(&[2, 5])], ["", "Font 2", "Font 2, 5"]);
         assert!(does(&listed("x", &[])).contains("no line") && does(&listed("x", &[1])).contains("2 KB"));
     }
 }

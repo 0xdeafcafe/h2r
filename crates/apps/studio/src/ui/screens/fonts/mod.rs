@@ -25,13 +25,13 @@ use crate::theme;
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::interact;
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Button, ButtonKind, Tool};
 use crate::ui::kit::feedback::{self, Level, ToastHit};
 use crate::ui::kit::field::{Combo, Number, search};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{bar, tabs};
+use crate::ui::kit::{bar, pane, tabs, touch};
 use crate::ui::screens::model::free;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -45,10 +45,11 @@ const LENSES: [(&str, &str); 3] = [
     ("Glyph", "The character picked, large, to paint and to place"),
     ("On screen", "Your line as the game draws it, on a screen of 640 by 480"),
 ];
-const FIND: &str = "A-Z, U+0041";
-const FIND_W: f32 = 160.0;
-const ZOOM_W: f32 = 56.0;
-const BRUSH_W: f32 = 72.0;
+const FIND: &str = "Find A-Z, U+0041";
+const FIND_W: f32 = 224.0;
+const ZOOM_W: f32 = 64.0;
+const SHEET_W: f32 = 352.0;
+const BRUSH_W: f32 = 68.0;
 /// The brush, across.
 const BRUSH: [f32; 2] = [0.5, 32.0];
 /// The strip over the page that says why something did not go through.
@@ -390,33 +391,46 @@ impl Fonts {
         if self.sheet_hidden || room[0] < 464.0 || room[1] < 130.0 {
             return self.glyph.draw(cx);
         }
-        let [x, y] = ui.cursor_screen_pos();
-        let width = (room[0] * 0.39).clamp(182.0, 360.0).floor();
-        let top = size::SEARCH.max(size::FIELD) + space::WORD;
-        let gap = space::ICON;
-        let zoom = self.inset_zoom.unwrap_or(1);
-        ui.set_cursor_screen_pos([x + gap, y + gap]);
-        let find = Tip::new("Find a character", "Type a letter, a code such as U+0041 or a range such as A-Z");
-        search(ui, "fonts-find", find, FIND, &mut self.find, width - ZOOM_W - 3.0 * gap);
-        ui.set_cursor_screen_pos([x + width - ZOOM_W - gap, y + gap]);
-        let tip = Tip::new("Sheet zoom", "Changes only the sheet beside the character").key(Bound::Focused("+ -"));
-        let inset = Combo::new("fonts-inset-zoom", tip, sheet::ZOOMS[zoom], ZOOM_W).choose(ui, &sheet::ZOOMS, zoom);
-        if inset.is_some() {
-            self.sheet.go();
-        }
-        ui.set_cursor_screen_pos([x, y + top]);
-        cx.room = [width, room[1] - top];
-        let full = std::mem::replace(&mut self.sheet.zoom, inset.unwrap_or(zoom));
-        self.sheet.has_keys = false;
-        let ask = if self.found.is_empty() {
-            self.no_match(cx);
-            None
-        } else {
-            self.sheet.draw(cx, &self.found, true)
-        };
-        self.inset_zoom = Some(std::mem::replace(&mut self.sheet.zoom, full));
-        ui.set_cursor_screen_pos([x + width + gap, y]);
-        cx.room = [room[0] - width - gap, room[1]];
+        let width = (room[0] * 0.4).floor().min(SHEET_W);
+        let mut ask = None;
+        touch::still(ui, "fonts-sheet-pane", [width, room[1]], || {
+            pane::ground(ui, [width, room[1]], false);
+            let title = pane::Title {
+                id: "fonts-sheet-title", words: "Sheet", focused: self.sheet.has_keys,
+                pin: pane::Pin::None, menu: false, closes: true, moves: false, fills: false,
+                key: Bound::Panel("Show or hide the sheet"),
+            };
+            if title.show(ui, width) == Some(pane::PaneHit::Close) {
+                self.toggle_sheet();
+            }
+            let zoom = self.inset_zoom.unwrap_or(1);
+            let mut inset = None;
+            let find_w = FIND_W.min((width - ZOOM_W - 2.0 * space::edge()).max(1.0));
+            bar::pane_tools(ui, width, ZOOM_W, |end| match end {
+                bar::End::Left => bar::centred(ui, size::SEARCH, || {
+                    let tip = Tip::new("Find a character", "Type a letter, a code such as U+0041 or a range such as A-Z");
+                    search(ui, "fonts-find", tip, FIND, &mut self.find, find_w);
+                }),
+                bar::End::Right => {
+                    let tip = Tip::new("Sheet zoom", "Changes only the sheet beside the character").key(Bound::Focused("+ -"));
+                    inset = Combo::new("fonts-inset-zoom", tip, sheet::ZOOMS[zoom], ZOOM_W).bar().choose(ui, &sheet::ZOOMS, zoom);
+                }
+            });
+            if inset.is_some() {
+                self.sheet.go();
+            }
+            cx.room = [width, room[1] - size::PANE_TITLE - size::PANE_TOOLS];
+            let full = std::mem::replace(&mut self.sheet.zoom, inset.unwrap_or(zoom));
+            self.sheet.has_keys = false;
+            if self.found.is_empty() {
+                self.no_match(cx);
+            } else {
+                ask = self.sheet.draw(cx, &self.found, true);
+            }
+            self.inset_zoom = Some(std::mem::replace(&mut self.sheet.zoom, full));
+        });
+        ui.same_line_with_spacing(0.0, size::PANE_GAP);
+        cx.room = [room[0] - width - size::PANE_GAP, room[1]];
         cx.focused = focused && !self.sheet.has_keys;
         if ask == Some(Ask::Paint) {
             ui.set_keyboard_focus_here();
@@ -466,11 +480,15 @@ impl Fonts {
         bar::gap(ui);
         let off = cx.app.font_edit.open.is_none().then_some("No font is open");
         #[cfg(feature = "native")]
-        if Tool::new("fonts-save-as", Icon::Save, "Save font as\u{2026}", "Writes the font with your changes to a file. Save writes there from then on").off(off).show(ui) {
+        if bar::centred(ui, size::FIELD, || Button::from_label("Save font as…##fonts-save-as", ButtonKind::Secondary)
+            .beside_field().does("Writes the font with your changes to a file. Save writes there from then on").off(off).show(ui))
+        {
             save_as(cx.app);
         }
         #[cfg(not(feature = "native"))]
-        if Tool::new("fonts-save", Icon::Save, "Download the font", "Gives you the font with your changes, under its own name").off(off).show(ui) {
+        if bar::centred(ui, size::FIELD, || Button::from_label("Download the font##fonts-save", ButtonKind::Secondary)
+            .beside_field().does("Gives you the font with your changes, under its own name").off(off).show(ui))
+        {
             cx.actions.push(Action::SaveFont);
         }
         if off.is_some() {
@@ -578,7 +596,7 @@ impl Screen for Fonts {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = vec![Pane::new(FONTS, "Fonts", Icon::List, Place::Left)];
         if app.font_edit.open.is_some() {
-            panes.push(Pane::new(LINE, "Your line", Icon::Text, Place::Foot).size(148.0));
+            panes.push(Pane::new(LINE, "Your line", Icon::Text, Place::Foot).size(156.0));
             panes.push(Pane::new(ABOUT, "Properties", Icon::Info, Place::Right));
             panes.push(Pane::new(IMPORT, "Import", Icon::Insert, Place::Right));
         }

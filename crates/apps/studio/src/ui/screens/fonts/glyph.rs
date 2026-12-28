@@ -12,6 +12,7 @@ use super::{Ask, BRUSH, bare, named, once};
 use crate::app::font_edit::label;
 use crate::app::map_pack::Picture;
 use crate::theme;
+use crate::ui::kit::bar;
 use crate::ui::kit::easel::{Easel, EaselHit, Mark, View};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
@@ -21,7 +22,7 @@ use crate::ui::kit::touch::{fill, text};
 use crate::ui::shell::Cx;
 
 const KEY: &str = "fonts/glyph";
-pub(super) const HINT: &str = "Left paints, right rubs out. Drag a line by its end to place the character. Escape goes back to the sheet";
+pub(super) const HINT: &str = "Left paints, right rubs out. Drag a guide by its end. Escape goes back to the sheet.";
 /// How near the end of a line the pointer takes it, in points.
 const REACH: f32 = 7.0;
 
@@ -139,6 +140,11 @@ impl Desk {
             let hit = feedback::empty(ui, "font-glyph-none", Icon::Text, "No character is picked", "", Some(("To the sheet", "Shows every character")), room);
             return hit.then_some(Ask::Sheet);
         };
+        let bearing = fe.open.as_ref().and_then(|open| {
+            let font = open.font();
+            font.has_glyph(unit).then(|| font.record(font.glyph_index(unit)).ok()).flatten()
+                .filter(|record| record.width > 0 && record.height > 0).map(|record| f32::from(record.y_offset))
+        });
         let Some(p) = fe.painting() else {
             let act = Some(("To the sheet", "Shows every character"));
             let hit = feedback::empty(ui, "font-glyph-bad", Icon::Warning, "This character can't be read", "Import it again from a font file", act, room);
@@ -163,10 +169,15 @@ impl Desk {
             Hand::Paint(_) => None,
             Hand::None => guides.near(hit.at, size_of, REACH / hit.lies.zoom).filter(|_| hit.touch.hovered && !hit.moving).map(|g| (g, 0.0)),
         };
+        let ink_top = bearing.map(|bearing| guides.of(Guide::Baseline) - bearing);
+        let top_edges = ink_top.map(|top| [[[0.0, top], [size_of[0], top]]]);
         let marks = |hit: &EaselHit| {
             let mut marks = Vec::new();
             let (a, b) = (hit.lies.pixel(hit.touch.min), hit.lies.pixel(hit.touch.max));
             let taken = taken(hit);
+            if let Some(edges) = &top_edges {
+                marks.push(Mark::Rim { lines: edges, ink: t::DIM, dashed: true });
+            }
             for guide in Guide::ALL {
                 let mine = taken.filter(|(g, _)| *g == guide);
                 let at = guides.of(guide) + mine.map_or(0.0, |(_, by)| by);
@@ -200,6 +211,30 @@ impl Desk {
         let hit = easel.show(ui, room, &mut self.view, marks);
         let line = taken(&hit);
         names(ui, &hit, &guides, line);
+        let [left, top] = hit.lies.screen([0.0, ink_top.unwrap_or_default()]);
+        let [right, bottom] = hit.lies.screen(size_of);
+        let edge = space::edge();
+        let dl = theme::paint();
+        if let Some(bearing) = bearing {
+            let baseline = hit.lies.screen([0.0, guides.of(Guide::Baseline)])[1];
+            let across = (hit.touch.max[0] - right - 2.0 * edge).max(0.0);
+            text(ui, &dl, right + edge, top - size::ROW * 0.5, size::ROW, across, t::DIM, "Top");
+            text(ui, &dl, right + edge, baseline - size::ROW * 0.5, size::ROW, across, t::LABEL, &format!("{bearing} px"));
+        }
+        let pen_width = guides.of(Guide::Next) - guides.of(Guide::Pen);
+        let measure = format!("{pen_width} px");
+        let text_w = ui.calc_text_size(&measure)[0].ceil();
+        let centre = (left + right - text_w) * 0.5;
+        if bottom + size::ROW <= hit.touch.max[1] {
+            text(ui, &dl, centre, bottom, size::ROW, text_w + 1.0, t::DIM, &measure);
+        }
+        let after = ui.cursor_screen_pos();
+        let footer = hit.touch.max[1] - edge;
+        let zoom = format!("{}×", hit.lies.zoom);
+        let zoom_w = ui.calc_text_size(&zoom)[0].ceil() + 2.0 * space::WORD;
+        bar::facts(ui, [hit.touch.min[0] + edge, footer], (room[0] - zoom_w - 3.0 * edge).max(1.0), &name, "");
+        bar::facts(ui, [hit.touch.max[0] - zoom_w - edge, footer], zoom_w, &zoom, "");
+        ui.set_cursor_screen_pos(after);
         if let Some((guide, _)) = line {
             ui.set_mouse_cursor(Some(if guide.axis() == 0 { MouseCursor::ResizeEW } else { MouseCursor::ResizeNS }));
         }

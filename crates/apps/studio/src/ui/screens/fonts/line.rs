@@ -17,7 +17,7 @@ use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{fill, scroll, text};
+use crate::ui::kit::touch::{across as scroll_across, fill, line, text};
 use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::Cx;
 
@@ -28,13 +28,12 @@ const SCREEN: [u32; 2] = [640, 480];
 /// What the screen shows behind the line.
 const BEHIND: [u8; 3] = [14, 17, 22];
 const SCALES: [(&str, &str); 3] = [
-    ("1x", "A pixel of the font is one point"),
-    ("2x", "A pixel of the font is two points"),
-    ("3x", "A pixel of the font is three points"),
+    ("1×", "A pixel of the font is one point"),
+    ("2×", "A pixel of the font is two points"),
+    ("3×", "A pixel of the font is three points"),
 ];
-/// The least the field is, and the room for the words after it.
-const FIELD: f32 = 160.0;
-const SAYS: f32 = 190.0;
+/// The largest the preview's text field gets.
+const FIELD_W: f32 = 480.0;
 
 type Drawn = Result<Arc<Picture>, String>;
 
@@ -104,36 +103,44 @@ impl Line {
     pub(super) fn pane(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
         let Some(open) = &cx.app.font_edit.open else { return };
-        let [x, y] = ui.cursor_screen_pos();
         let switch = tabs::switch_width(ui, &SCALES);
-        let says = if room[0] >= FIELD + SAYS + switch + 4.0 * space::EDGE { SAYS } else { 0.0 };
-        let field = (room[0] - switch - says - 4.0 * space::EDGE).max(1.0);
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON + 2.0]);
-        TextField::new("fonts-text", Tip::new("Your line", "Type anything. It is drawn as the game spaces it"), "Type a line", field).show(ui, &mut self.text);
-        ui.set_cursor_screen_pos([x + field + 2.0 * space::EDGE, y + space::ICON]);
-        if let Some(n) = tabs::switch(ui, "fonts-scale", &SCALES, self.scale) {
-            self.scale = n;
-        }
         let drawn = self.drawn(open);
-        if says > 0.0
-            && let Ok(picture) = &drawn
-        {
-            let (words, past) = width_in_words(if self.text.is_empty() { 0 } else { picture.width });
-            ui.set_cursor_screen_pos([x + room[0] - says - space::EDGE, y + space::ICON + 2.0]);
-            feedback::message(ui, if past { Level::Warning } else { Level::Info }, &words, says);
-        }
-        let head = size::TOOL + 2.0 * space::ICON;
-        ui.set_cursor_screen_pos([x, y + head]);
-        let below = [room[0], (room[1] - head).max(1.0)];
+        let width = drawn.as_ref().ok().map(|p| width_in_words(if self.text.is_empty() { 0 } else { p.width }));
+        let says = width.as_ref().map_or(0.0, |(words, past)| {
+            ui.calc_text_size(words)[0].ceil() + if *past { size::ICON + space::icon() } else { 0.0 }
+        });
+        let says = if room[0] - says >= FIELD_W * 0.5 + switch { says } else { 0.0 };
+        let field = (room[0] - switch - says - 2.0 * space::edge()).clamp(1.0, FIELD_W);
+        bar::pane_tools(ui, room[0], says + space::icon(), |end| match end {
+            bar::End::Left => {
+                bar::centred(ui, size::FIELD, || {
+                    TextField::new("fonts-text", Tip::new("Your line", "Type anything. It is drawn as the game spaces it"), "Type a line", field).show(ui, &mut self.text);
+                });
+                bar::next(ui);
+                if let Some(n) = tabs::switch(ui, "fonts-scale", &SCALES, self.scale) {
+                    self.scale = n;
+                }
+            }
+            bar::End::Right => {
+                if let Some((words, past)) = width.as_ref().filter(|_| says > 0.0) {
+                    if *past {
+                        bar::centred(ui, size::row(), || feedback::message(ui, Level::Warning, words, says));
+                    } else {
+                        bar::said(ui, words);
+                    }
+                }
+            }
+        });
+        let below = [room[0], (room[1] - size::PANE_TOOLS).max(1.0)];
+        let drawn = self.drawn(open);
         match drawn {
             Ok(picture) => {
                 let id = cx.studio.map_list.picture(cx.gpu, KEY, &picture);
                 let scale = self.scale as f32 + 1.0;
-                scroll(ui, "##fonts-your-line", below, || strip(ui, id, [picture.width, picture.height], scale, below));
+                scroll_across(ui, "##fonts-your-line", below, || strip(ui, id, [picture.width, picture.height], scale, below));
             }
             Err(why) => {
-                ui.set_cursor_screen_pos([x + space::EDGE, y + head + space::ICON]);
-                feedback::explain(ui, Level::Error, &why, (room[0] - 2.0 * space::EDGE).max(1.0));
+                crate::ui::kit::pane::inset(ui, room[0], |w| feedback::explain(ui, Level::Error, &why, w));
             }
         }
     }
@@ -191,12 +198,15 @@ impl Line {
 /// The line at `scale` points a pixel, with a mark where the screen ends.
 fn strip(ui: &Ui, picture: Option<dear_imgui_rs::TextureId>, [wide, high]: [u32; 2], scale: f32, room: [f32; 2]) {
     let [x, y] = ui.cursor_screen_pos();
-    let at = [x + space::EDGE, y + space::ICON];
+    let inset = space::edge() + space::icon();
     let shown = [wide as f32 * scale, high as f32 * scale];
     let dl = theme::paint();
-    let tall = (shown[1] + 2.0 * space::ICON).max(room[1] - 2.0);
-    let across = shown[0] + 2.0 * space::EDGE;
-    fill(&dl, [x, y], [x + across.max(room[0]), y + tall], t::WELL);
+    let tall = (shown[1] + 2.0 * space::icon()).max(room[1]);
+    let across = shown[0] + 2.0 * inset;
+    let at = [x + inset, y + ((tall - shown[1]) * 0.5).floor()];
+    let far = [x + across.max(room[0]), y + tall];
+    fill(&dl, [x, y], far, t::WELL);
+    line(&dl, [x, y], far, t::LINE);
     if let Some(picture) = picture {
         square(ui, true, || icon::part(ui, picture, at, [at[0] + shown[0], at[1] + shown[1]], [0.0; 2], [1.0; 2]));
     }
@@ -205,8 +215,7 @@ fn strip(ui: &Ui, picture: Option<dear_imgui_rs::TextureId>, [wide, high]: [u32;
         fill(&dl, [end, y], [end + 1.0, y + tall], t::GOLD);
         text(ui, &dl, end + space::ICON, y, size::ROW, 160.0, t::GOLD, "The screen ends here");
     }
-    ui.set_cursor_screen_pos([x, y]);
-    ui.dummy([across, (shown[1] + 2.0 * space::ICON).max(1.0)]);
+    ui.dummy([across, (shown[1] + 2.0 * space::icon()).max(1.0)]);
 }
 
 #[cfg(test)]
