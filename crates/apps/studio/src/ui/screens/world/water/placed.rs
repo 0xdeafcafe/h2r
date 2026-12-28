@@ -149,8 +149,10 @@ pub(super) fn own(cx: &mut Cx<'_, '_>, b: &BuiltIn, name: &str) {
     if open {
         parts::open_tag(cx, &b.look, Some(*b"shad"));
     }
-    if style_at(&b.loaded_style) != style_at(cx.app.water.style_of(&b.id)) {
-        land::say(ui, Level::Info, &format!("The game loaded it as {}", style_words(&b.loaded_style)));
+    if let Some(loaded) = b.loaded_style.as_deref()
+        && style_at(loaded) != style_at(cx.app.water.style_of(&b.id))
+    {
+        land::say(ui, Level::Info, &format!("The game loaded it as {}", style_words(loaded)));
     }
     land::acts(ui, |w| {
         if Button::new("water-go", "Go to it", "Brings it to the middle of the picture").width(w).show(ui) {

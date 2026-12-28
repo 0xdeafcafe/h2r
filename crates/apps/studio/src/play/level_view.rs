@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use agent_proto::{CallError, Client, Endpoint};
 use ::level_view::wire::{
-    self, AirParams, Bakes, BodiesParams, DressParams, Eye, EyesParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
+    self, AirParams, Bakes, BodiesParams, DressParams, Eye, EyesParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt, WaterParams,
 };
 use scenario_edit::MapSource;
 use scenario_edit::geometry::Camera;
@@ -147,6 +147,9 @@ struct Wanted {
     /// The air and mist of the level that opened at this `world_rev`; none
     /// for its own.
     air: Option<(u64, Haze)>,
+    /// The styles of the own water of the level that opened at this
+    /// `world_rev`, by the water's ID.
+    water: Option<(u64, BTreeMap<String, String>)>,
     /// The height sheet of the level that opened at this `world_rev`.
     ground: Option<(u64, Laid)>,
     /// The plants laid on the level that opened at this `world_rev`.
@@ -175,6 +178,7 @@ impl Wanted {
             || self.bodies.is_some()
             || self.dress.is_some()
             || self.air.is_some()
+            || self.water.is_some()
             || self.ground.is_some()
             || self.plants.is_some()
             || self.eyes.is_some()
@@ -189,6 +193,7 @@ impl Wanted {
             if !open.1.params.keep {
                 (self.place, self.life, self.dress, self.air) = (None, None, None, None);
                 (self.ground, self.plants, self.pose, self.bodies) = (None, None, None, None);
+                self.water = None;
                 self.eyes = None;
                 self.images.clear();
             }
@@ -202,6 +207,7 @@ impl Wanted {
         self.bodies = newer.bodies.or(self.bodies.take());
         self.dress = newer.dress.or(self.dress.take());
         self.air = newer.air.or(self.air.take());
+        self.water = newer.water.or(self.water.take());
         self.ground = match (self.ground.take(), newer.ground) {
             (Some((on, mut waits)), Some((world, laid))) if on == world => {
                 waits.merge(laid);
@@ -390,6 +396,11 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
         {
             let (veils, mist) = (air.veils.map(Arc::unwrap_or_clone), air.mist.map(Arc::unwrap_or_clone));
             let _ = call(&mut client, control, wire::method::AIR, json!(AirParams { serial, air: veils, mist }))?;
+        }
+        if let Some((world, styles)) = wanted.water
+            && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
+        {
+            let _ = call(&mut client, control, wire::method::WATER, json!(WaterParams { serial, styles }))?;
         }
         if let Some((world, laid)) = wanted.ground
             && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
@@ -667,6 +678,8 @@ struct Sent {
     look: Option<LevelLook>,
     dress: Worn,
     air: Haze,
+    /// The styles of the level's own water, by its ID.
+    water: BTreeMap<String, String>,
     /// It has a height sheet.
     ground: bool,
     plants: plants::Sets,
@@ -1228,6 +1241,7 @@ impl LevelView {
             self.sent.eyes.clear();
             self.turned = None;
             self.sent.air = Haze::default();
+            self.sent.water.clear();
             self.sent.ground = false;
             self.sent.life = None;
             (self.sent.run, self.sent.run_at) = (None, None);
@@ -1254,6 +1268,10 @@ impl LevelView {
         if self.sent.air != inputs.air {
             self.sent.air = inputs.air.clone();
             wanted.air = Some((world, inputs.air));
+        }
+        if !app.water.own_styles().eq(&self.sent.water) {
+            self.sent.water = app.water.own_styles().map(|(id, style)| (id.clone(), style.clone())).collect();
+            wanted.water = Some((world, self.sent.water.clone()));
         }
         wanted.ground = Laid::of(&mut app.terrain, &mut self.sent.ground).map(|laid| (world, laid));
         wanted.plants = plants::Laid::of(app, &mut self.sent.plants).map(|laid| (world, laid));
@@ -1299,7 +1317,7 @@ impl LevelView {
             }
         }
         if wanted.open.is_some() || wanted.look.is_some() || wanted.size.is_some()
-            || wanted.dress.is_some() || wanted.air.is_some()
+            || wanted.dress.is_some() || wanted.air.is_some() || wanted.water.is_some()
         {
             self.expect_capture_draw();
         }

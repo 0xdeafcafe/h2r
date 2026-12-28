@@ -1,7 +1,7 @@
 //! "Water of": whose water the picked one is, Halo 1's, Halo 2's or Halo 3's,
 //! first in the pane; and whose the next one is, on the options bar.
 
-use super::{NOT_LISTED, placed, told};
+use super::{placed, told};
 use crate::app::water::STYLES;
 use crate::app::water_of::{Halo, own_material};
 use crate::app::{Action, App};
@@ -62,8 +62,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, whole: &mut bool) {
         let ids = ["water-whose-halo1", "water-whose-halo2", "water-whose-halo3"];
         land::property(ui, "water-whose", tip, None, |width| to = three(cx, "water-whose", ids, on, off, Some(width)));
     }
-    let listed = cx.app.water.listed;
-    let does = if listed { "Changes all of the level's water together, and what is made next" } else { NOT_LISTED };
+    let does = cx.app.water.short().unwrap_or("Changes all of the level's water together, and what is made next");
     if land::tick(ui, "water-of-all", "Changes", "All water in this level", does, whole) && *whole {
         to = to.or(on);
     }
