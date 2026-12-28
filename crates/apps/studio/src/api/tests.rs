@@ -251,10 +251,17 @@ fn evolved_paks(t: &Temp) -> PathBuf {
 
 /// The example params of `d` with the test's paths and values in.
 fn example(d: &MethodDef, t: &Temp, app: &mut App) -> Value {
+    // The placeholders sit inside JSON strings, sometimes before a suffix.
+    // Insert the encoded contents, without the enclosing quotes.
+    fn fill(text: &str, name: &str, value: &str) -> String {
+        let quoted = serde_json::to_string(value).unwrap();
+        text.replace(name, &quoted[1..quoted.len() - 1])
+    }
+
     let mut text = d.example.to_owned();
     let out = t.path("out");
     std::fs::create_dir_all(&out).unwrap();
-    text = text.replace("$MAP", &t.path("example.map").display().to_string());
+    text = fill(&text, "$MAP", &t.path("example.map").to_string_lossy());
     if text.contains("$DISC") {
         let disc = t.path("disc");
         std::fs::create_dir_all(&disc).unwrap();
@@ -263,30 +270,30 @@ fn example(d: &MethodDef, t: &Temp, app: &mut App) -> Value {
             crate::app::workspace::tests::invented_map("example"),
         )
         .unwrap();
-        text = text.replace("$DISC", &disc.display().to_string());
+        text = fill(&text, "$DISC", &disc.to_string_lossy());
     }
-    text = text.replace("$OUT", &out.display().to_string());
+    text = fill(&text, "$OUT", &out.to_string_lossy());
     if text.contains("$CONTENT") {
         let folder = t.path("content");
         content_tests::folder(&folder);
-        text = text.replace("$CONTENT", &folder.display().to_string());
+        text = fill(&text, "$CONTENT", &folder.to_string_lossy());
     }
     if text.contains("$PAKS") {
-        text = text.replace("$PAKS", &evolved_paks(t).display().to_string());
+        text = fill(&text, "$PAKS", &evolved_paks(t).to_string_lossy());
     }
     if text.contains("$DEFINITIONS") {
         // An empty folder stands in for the schemas: the scan opens and
         // notes that it could not load them.
         let defs = std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS").map(PathBuf::from).unwrap_or_else(|| t.path("definitions"));
         std::fs::create_dir_all(&defs).unwrap();
-        text = text.replace("$DEFINITIONS", &defs.display().to_string());
+        text = fill(&text, "$DEFINITIONS", &defs.to_string_lossy());
     }
     if text.contains("$SEEN") {
-        text = text.replace("$SEEN", &app.playlist_live.hash().expect("Live's playlists were read"));
+        text = fill(&text, "$SEEN", &app.playlist_live.hash().expect("Live's playlists were read"));
     }
     if text.contains("$SCREEN") {
         let first = crate::app::UiScreens::tree()[0].0;
-        text = text.replace("$SCREEN", first);
+        text = fill(&text, "$SCREEN", first);
     }
     let mut params: Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: example {text}: {e}", d.name));
     if d.name == super::assistant::ASK {
@@ -1684,7 +1691,7 @@ fn doc_save_rewrites_the_open_package() {
     let path = app.session.maps_dir().join("example-edit");
     let result = call(&mut api, &mut app, m::DOC_SAVE, json!({"doc":"map"}));
     assert_eq!(result["saved"], true);
-    assert_eq!(result["path"], path.display().to_string());
+    assert_eq!(Path::new(result["path"].as_str().unwrap()), path);
     assert!(!app.is_dirty());
     app.dispatch(Action::SelectMap("example".into()));
     app.dispatch(Action::OpenPackageEntry("example-edit".into()));
@@ -6808,7 +6815,7 @@ fn ui_sheet_renders_a_folders_previews_into_one_png() {
         m::UI_SHEET,
         json!({"folder": format!("ours/{folder}"), "out": out.display().to_string(), "columns": 2}),
     );
-    assert_eq!(sheet["path"], out.display().to_string());
+    assert_eq!(Path::new(sheet["path"].as_str().unwrap()), out);
     let bytes = std::fs::read(&out).unwrap();
     assert_eq!(&bytes[1..4], b"PNG");
     let (w, h) = (sheet["width"].as_u64().unwrap(), sheet["height"].as_u64().unwrap());
@@ -7048,7 +7055,9 @@ fn ui_save_writes_the_yaml_into_the_ui_package() {
     let saved = call(&mut api, &mut app, m::UI_SAVE, json!({}));
     assert_eq!(saved["sink"], "ours");
     let file = crate::app::ui_screens::edit::ours::file_of(&checkout, UI_EDIT_SCREEN);
-    assert_eq!(saved["written"], json!([file.display().to_string()]));
+    let written: Vec<_> = saved["written"]
+        .as_array().unwrap().iter().map(|p| Path::new(p.as_str().unwrap())).collect();
+    assert_eq!(written, [file.as_path()]);
     assert!(std::fs::read_to_string(&file).unwrap().contains("Saved by the API"));
     assert_eq!(call(&mut api, &mut app, m::UI_EDITS, json!({}))["ours_dirty"], false);
 
@@ -7070,7 +7079,7 @@ fn ui_animate_writes_a_filmstrip_outside_git() {
         m::UI_ANIMATE,
         json!({"phase": "open", "frames": 3, "out": out.display().to_string()}),
     );
-    assert_eq!(film["path"], out.display().to_string());
+    assert_eq!(Path::new(film["path"].as_str().unwrap()), out);
     assert!(out.exists());
     let frames = film["frames"].as_array().unwrap();
     assert_eq!(frames.len(), 3);
@@ -8130,7 +8139,7 @@ fn the_workspace_reports_the_start_page_and_extracts_an_invented_disc() {
         json!({"disc": disc.display().to_string()}),
     );
     assert_eq!(started["maps"], json!(["example"]));
-    assert_eq!(started["root"], json!(app.tags_root().display().to_string()));
+    assert_eq!(Path::new(started["root"].as_str().unwrap()), app.tags_root());
     app.wait_workspace();
 
     let status = call(&mut api, &mut app, m::WORKSPACE_STATUS, json!({}));
