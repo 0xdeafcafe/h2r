@@ -10,6 +10,7 @@ use std::sync::Arc;
 use geometry_edit::mesh_edit::{Brush, Falloff, Mesh, MeshOp, Stroke};
 use geometry_edit::{GeometrySession, Target, TargetInfo, TargetKind, WriteClass};
 use scenario_edit::geometry::RawFiles;
+use scenario_edit::native_view::preview::SectionEdit;
 use scenario_edit::{BspPatch, GeometryChanges, GeometryGrown, RawPatch, Session};
 use tags::collision::shape_edit::{self, ShapeEdit};
 use tags::collision::{PHMO, PhysicsModel, ShapeType};
@@ -23,7 +24,7 @@ mod section;
 #[cfg(feature = "native")]
 pub use in_game::{InGame, in_game};
 pub(crate) use own::OwnShape;
-pub(crate) use section::section_edit;
+use section::section_edit;
 
 /// Why a save with geometry edits is refused while the session switch is
 /// off.
@@ -678,6 +679,20 @@ impl App {
             })
             .collect()
     }
+
+    /// What of `meshes`, open sections of `mode`, is drawn in place of the
+    /// saved ones, with the bones their weights name.
+    pub(crate) fn section_edits<'a>(
+        &self,
+        mode: map::TagId,
+        meshes: impl IntoIterator<Item = &'a (usize, Arc<Mesh>)>,
+    ) -> Vec<SectionEdit> {
+        let bones = |i: usize| {
+            let t = Target::new(TargetKind::ModeSection, mode, u32::try_from(i).ok()?);
+            self.modeling.session.edited_bones(t)
+        };
+        meshes.into_iter().filter_map(|(i, mesh)| section_edit(*i, mesh, bones(*i))).collect()
+    }
 }
 
 #[cfg(test)]
@@ -697,11 +712,12 @@ mod tests {
             ..Source::default()
         };
         let (mut mesh, _) = Mesh::from_triangles(source).expect("a triangle");
-        assert_eq!(section_edit(2, &mesh), None);
+        assert_eq!(section_edit(2, &mesh, None), None);
         mesh.apply(&MeshOp::SelectAll).expect("select");
-        assert_eq!(section_edit(2, &mesh), None, "a selection is not an edit");
+        assert_eq!(section_edit(2, &mesh, None), None, "a selection is not an edit");
         mesh.apply(&MeshOp::Flip).expect("flip");
-        let edit = section_edit(2, &mesh).expect("edited");
+        let edit = section_edit(2, &mesh, Some(&[3, 8])).expect("edited");
+        assert_eq!(edit.node_map.as_deref(), Some(&[3u8, 8][..]), "a stroke can bring it a bone");
         assert_eq!((edit.section, edit.materials.as_slice()), (2, &[4u16][..]));
         assert_ne!(edit.triangles, [[0, 1, 2]]);
     }

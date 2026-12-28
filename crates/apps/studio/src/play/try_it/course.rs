@@ -14,7 +14,14 @@ use crate::app::pose_background::{Background, grid};
 
 pub(super) const SPOT: Spot = Spot { at: [0.0; 3], quarter: 0, built: true };
 
-pub(super) fn build(player: Player) -> Result<(Layout, Brushed), String> {
+/// How far to each side of the start's line the targets stand. A shot is
+/// taken from the start; a vehicle, up to a tank, drives between them.
+fn aside(driven: bool) -> f32 {
+    if driven { 3.0 } else { 1.5 }
+}
+
+/// `driven` leaves a vehicle a lane between the targets.
+pub(super) fn build(player: Player, driven: bool) -> Result<(Layout, Brushed), String> {
     let template = starter_map::Template::named("range").map_err(|e| e.to_string())?;
     let mut layout = template.lit_layout(player).map_err(|e| e.to_string())?;
     let bay = &mut layout.bays[0];
@@ -32,7 +39,7 @@ pub(super) fn build(player: Player) -> Result<(Layout, Brushed), String> {
 
     let mut doc = template.structure.ok_or("The range template has no structure")?;
     doc.materials.clear();
-    doc.brushes = brushes(layout.bays[0].spawn.point[0]);
+    doc.brushes = brushes(layout.bays[0].spawn.point[0], aside(driven));
     let starter = Starter::builtin().map_err(|e| e.to_string())?;
     let built = blockout_build::build(&doc, &starter).map_err(|e| e.to_string())?;
     if !built.report.problems.is_empty() {
@@ -77,7 +84,7 @@ fn brush(id: &str, shape: Shape, at: [f32; 3], size: [u16; 3]) -> Brush {
     }
 }
 
-fn brushes(start: f32) -> Vec<Brush> {
+fn brushes(start: f32, aside: f32) -> Vec<Brush> {
     // Spot's ramp rises 3.464 over 6. Brush dimensions are hundredths,
     // so trim a 4.33 rise over 7.5 at x = 20 before laying the floor.
     let mut trim = brush("trim-ramp", Shape::Block, [20.0, 3.0, -1.0], [200, 800, 600]);
@@ -91,8 +98,8 @@ fn brushes(start: f32) -> Vec<Brush> {
             out.push(brush(&format!("floor-{x}-{y}"), Shape::FloorPlate, [x as f32, y as f32, -1.0], [2000, 2000, 100]));
         }
     }
-    out.push(brush("slope", Shape::Ramp, [10.0, -12.0, 0.0], [1500, 800, 400]));
-    out.push(brush("deck", Shape::Block, [25.0, -12.0, 0.0], [900, 800, 400]));
+    out.push(brush("slope", Shape::Ramp, [6.25, -12.0, 0.0], [1875, 800, 500]));
+    out.push(brush("deck", Shape::Block, [25.0, -12.0, 0.0], [900, 800, 500]));
     out.push(brush("wall", Shape::Wall, [46.0, -8.0, 0.0], [50, 1600, 500]));
 
     // A separate lane outside the ramp, rising and falling on each bump.
@@ -105,7 +112,7 @@ fn brushes(start: f32) -> Vec<Brush> {
         out.push(down);
     }
     for (i, far) in BOARDS.into_iter().enumerate() {
-        let y = if i % 2 == 0 { -2.0 } else { 1.0 };
+        let y = if i % 2 == 0 { -aside } else { aside } - 0.5;
         let mut board = brush(&format!("board-{i}"), Shape::Block, [start + f32::from(far), y, 0.0], [10, 100, 120]);
         board.kind = Some("target".into());
         out.push(board);
@@ -190,7 +197,7 @@ mod tests {
 
     #[test]
     fn one_start_facing_down_the_grid() {
-        let (layout, course) = build(PLAYER).unwrap();
+        let (layout, course) = build(PLAYER, false).unwrap();
         assert_eq!(layout.player, PLAYER);
         assert_eq!(layout.bays.len(), 1);
         let bay = &layout.bays[0];
@@ -214,9 +221,23 @@ mod tests {
         assert_eq!(course.material.iter().filter(|&&m| m == 1).count(), BOARDS.len() * 2);
     }
 
+    /// A tank is wider than the two units between the targets a weapon is
+    /// fired at.
+    #[test]
+    fn a_vehicle_has_a_lane_between_the_targets() {
+        let (_, course) = build(PLAYER, true).unwrap();
+        for far in BOARDS {
+            let x = -8.0 + f32::from(far) + 0.05;
+            for y in [-2.4, -1.5, 0.0, 1.5, 2.4] {
+                assert!(course.collision.leaf_at([x, y, 0.6]).is_some(), "blocked at {x}, {y}");
+            }
+        }
+        assert!(course.collision.leaf_at([-2.95, -3.0, 0.6]).is_none(), "the nearest target stands beside it");
+    }
+
     #[test]
     fn the_driving_surfaces_and_boards_are_solid() {
-        let (_, course) = build(PLAYER).unwrap();
+        let (_, course) = build(PLAYER, false).unwrap();
         let open = |p| course.collision.leaf_at(p).is_some();
         let surface = |x, y, z: f32| {
             assert!(open([x, y, z + 0.02]), "blocked above {x}, {y}, {z}");
@@ -234,7 +255,7 @@ mod tests {
             x == 20.0 && y == 4.0 && (z - 3.464).abs() < 1e-5
         }));
         surface(20.1, 7.0, 0.0);
-        surface(33.9, -8.0, 4.0);
+        surface(33.9, -8.0, 5.0);
         surface(34.1, -8.0, 0.0);
         surface(8.4, 15.0, 0.08);
         surface(9.2, 15.0, 0.08);

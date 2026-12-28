@@ -574,7 +574,7 @@ impl Play {
         };
         let building = if range {
             let subject = make.map(|(id, _)| id).or(weapon).ok_or("Nothing to put on the range")?;
-            Some(range::start(app, subject, effects)?)
+            Some(range::start(app, subject, kind == Kind::Drive, effects)?)
         } else {
             for method in needs {
                 self.require_method(method)?;

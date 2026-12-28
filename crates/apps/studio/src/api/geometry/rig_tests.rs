@@ -137,6 +137,8 @@ fn a_section_that_lacked_a_bone_is_saved_with_it() {
     let dab = json!({"bone": "arm", "brush": "set", "centre": [0.1, 0.1, 0.1], "radius": 0.05, "strength": 0.25, "falloff": "constant"});
     let painted = call(&mut api, &mut app, m::RIG_PAINT, dab);
     assert_eq!(painted["class"], "grown_raw", "{painted}");
+    let on = app.modeling.session.active.expect("the open section");
+    assert_eq!(app.modeling.session.edited_bones(on), Some(&[0u8, 1][..]), "the Model view poses it by these");
     let corner = |api: &mut Api, app: &mut App| {
         let all = call(api, app, m::RIG_WEIGHTS, json!({"on": "all"}));
         let mut shared: Vec<Value> = all["vertices"].as_array().unwrap().clone();

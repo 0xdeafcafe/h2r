@@ -123,7 +123,7 @@ impl App {
             let (mut map, mut files) = shown.open()?;
             let mut other = super::Pickable::read(&mut map, &mut files, mode)?;
             let meshes = self.model_section_meshes(mode, other.sections());
-            let edits: Vec<_> = meshes.iter().filter_map(|(i, m)| super::section_edit(*i, m)).collect();
+            let edits = self.section_edits(mode, &meshes);
             if let Some(why) = other.set_edits(&edits).into_iter().next() {
                 return Err(why);
             }

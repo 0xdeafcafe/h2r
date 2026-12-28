@@ -70,8 +70,9 @@ position, velocity, health and shield. Use a level of your own, on flat ground, 
 `game_values::limits` is the one list: what, the original Xbox, this game, how
 it is counted, what one too many does, and the source line. Properties, Place,
 Problems, an Xbox export (`crates/tools/workspace/src/xbox.rs`) and the pane
-read it. The numbers are the engine's own constants; a number exists nowhere
-in the list that a crate already has.
+read it. The numbers are the engine's own constants, and what a running game
+fills is read from [the table its pools are made from](../../engine/pool-sizes/pool-sizes.md),
+so no number is written twice.
 
 | Where | Shows |
 |---|---|
@@ -82,9 +83,12 @@ in the list that a crate already has.
 | Place | a bar for what is in hand, and how many more fit |
 
 **While it plays** is read only when asked. **Play and measure** starts the
-game, or takes the one ick started, and reads `sim.pools` and `world.pools`.
-This game's column there is the running game's own answer. Sounds are left
-out: the game's API has no count of them.
+game, or takes the one ick started, and reads `sim.pools`, `world.pools` and,
+for the sounds, `audio.voices`. Before that the rows say what each keeps, and
+"as the original" for one that is not raised. After it, this game's column is
+the running game's own answer, so a game started with `H2_POOLS=original` shows
+the original's sizes. The game keeps no mark of the most marks on walls or
+sounds it had at once: those two rows have the count of that moment.
 
 ## Agent API
 

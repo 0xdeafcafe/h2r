@@ -48,6 +48,7 @@
 tag_defs_data::install_for_tests!();
 
 pub mod ai;
+pub mod bring;
 pub mod build;
 pub mod coverage;
 pub mod disc;

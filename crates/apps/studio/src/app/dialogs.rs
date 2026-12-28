@@ -311,14 +311,18 @@ fn tool_page(id: &str) -> Option<super::shell::LinkPage> {
     super::shell::LinkPage::from_key(id).filter(|p| p.is_tool())
 }
 
-/// `name`, `kind`, `starter` and `replace` of a `shell.dialog {id: "new-map"}`.
+/// `name`, `kind`, `starter`, `replace` and `bring` of a `shell.dialog {id: "new-map"}`.
 fn preset_new_map(form: &mut NewMapForm, fields: &Value) -> Result<(), DialogError> {
     let Some(map) = fields.as_object() else {
-        return if fields.is_null() { Ok(()) } else { Err(DialogError::Invalid("fields is an object: name, kind, starter, replace".into())) };
+        return if fields.is_null() { Ok(()) } else { Err(DialogError::Invalid("fields is an object: name, kind, starter, replace, bring".into())) };
     };
     for (key, value) in map {
         if key == "replace" {
             form.replace = value.as_bool().ok_or_else(|| DialogError::Invalid("replace is true or false".into()))?;
+            continue;
+        }
+        if key == "bring" {
+            form.bring = value.as_bool().ok_or_else(|| DialogError::Invalid("bring is true or false".into()))?;
             continue;
         }
         let text = value.as_str().ok_or_else(|| DialogError::Invalid(format!("{key} is a string")))?;
@@ -336,7 +340,7 @@ fn preset_new_map(form: &mut NewMapForm, fields: &Value) -> Result<(), DialogErr
                     .find(|name| *name == text)
                     .ok_or_else(|| DialogError::Invalid(format!("no starter {text:?} (map.templates lists them)")))?;
             }
-            other => return Err(DialogError::Invalid(format!("the New dialog takes name, kind, starter and replace, not {other}"))),
+            other => return Err(DialogError::Invalid(format!("the New dialog takes name, kind, starter, replace and bring, not {other}"))),
         }
     }
     Ok(())
@@ -373,6 +377,8 @@ mod tests {
         assert!(!form.replace, "that was said of the yard");
         assert!(preset_new_map(&mut form, &json!({"replace": "yes"})).is_err());
         assert!(preset_new_map(&mut form, &json!({"replace": true})).is_ok() && form.replace);
+        assert!(preset_new_map(&mut form, &json!({"bring": 1})).is_err());
+        assert!(preset_new_map(&mut form, &json!({"bring": true})).is_ok() && form.bring);
     }
 
     #[test]

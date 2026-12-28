@@ -56,7 +56,7 @@ pub const FLOOR_REACH_UP: f32 = 2.0;
 /// How far above the floor a dropped placement is put.
 pub const FLOOR_LIFT: f32 = 0.05;
 /// The most placements one recipe may expand to.
-pub const MAX_PLACEMENTS: usize = 256;
+pub const MAX_PLACEMENTS: usize = 1024;
 /// The most types an `each` takes when it gives no `max`.
 pub const EACH_MAX: usize = 64;
 /// The most Elites a probe recipe stands (`firefight_kit::ground::MAX_STANDS`).

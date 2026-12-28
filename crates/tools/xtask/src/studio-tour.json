@@ -1217,7 +1217,7 @@
       ["shell.open",{"page":"world"}],
       ["world.tool",{"tool":"select"}],
       ["tour.stand_in",{"game":"running"}],
-      ["shell.dialog",{"id":"new-map","fields":{"name":"Quarry","kind":"multiplayer","starter":"ground"}}]
+      ["shell.dialog",{"id":"new-map","fields":{"name":"Quarry","kind":"multiplayer","starter":"ground","bring":true}}]
     ],
     "after": [
       ["shell.dialog",{"id":"new-map","open":false}]
@@ -1242,7 +1242,7 @@
       ["shell.open",{"page":"world"}],
       ["world.tool",{"tool":"select"}],
       ["tour.stand_in",{"game":"running"}],
-      ["shell.dialog",{"id":"new-map","fields":{"name":"Quarry","kind":"multiplayer","starter":"ground"}}]
+      ["shell.dialog",{"id":"new-map","fields":{"name":"Quarry","kind":"multiplayer","starter":"ground","bring":true}}]
     ],
     "after": [
       ["shell.dialog",{"id":"new-map","open":false}]
@@ -2556,17 +2556,16 @@
   {
     "id": "weapon-hammer-wrap",
     "area": "tags",
-    "level": "coagulation",
+    "level": "08b_deltacontrol",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["tour.stand_in",{"dirty":"world"}],
-      ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle"}],
-      ["pixels.import",{"tag":"bitm:objects\\weapons\\rifle\\battle_rifle\\battle_rifle","package":"canyon-night"}],
-      ["model.view",{"tag":"hlmt:objects\\weapons\\rifle\\battle_rifle\\battle_rifle","bench":"wrap","wrap":"picture","shows":"held"}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\melee\\gravity_hammer\\gravity_hammer"}],
+      ["model.view",{"tag":"weap:objects\\weapons\\melee\\gravity_hammer\\gravity_hammer","bench":"wrap","wrap":"picture"}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
-    "reference": {"theme":"dark","gaps":["The held model’s Wrap view must keep a UV piece selected and show its piece controls."]},
+    "reference": {"theme":"dark","gaps":["The Wrap view must keep a UV piece selected and show its piece controls."]},
     "width": 1440,
     "height": 900
   },
@@ -2600,11 +2599,11 @@
       ["tour.stand_in",{"dirty":"world"}],
       ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle"}],
       ["pixels.import",{"tag":"bitm:objects\\weapons\\rifle\\battle_rifle\\battle_rifle","package":"canyon-night"}],
-      ["model.view",{"tag":"hlmt:objects\\weapons\\rifle\\battle_rifle\\battle_rifle","bench":"wrap","wrap":"picture","shows":"held"}],
+      ["model.view",{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle","bench":"wrap","wrap":"picture","shows":"hands"}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
-    "reference": {"theme":"dark","gaps":["The held model’s Wrap view must keep a UV piece selected and show its piece controls."]},
+    "reference": {"theme":"dark","gaps":["The Wrap view must keep a UV piece selected and show its piece controls."]},
     "width": 1440,
     "height": 900
   },
@@ -4187,7 +4186,7 @@
     "dialog": "new-map",
     "drawing": "dialogs",
     "calls": [
-      ["shell.dialog",{"id":"new-map","fields":{"name":"Canyon night","kind":"multiplayer","starter":"ground"}}]
+      ["shell.dialog",{"id":"new-map","fields":{"name":"Canyon night","kind":"multiplayer","starter":"ground","bring":true}}]
     ],
     "reference": {"theme":"dark","gaps":[],"crop":[40,580,480,258],"studio_window":"###new-map"},
     "width": 1440,

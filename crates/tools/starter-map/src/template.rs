@@ -183,6 +183,10 @@ pub struct Flag {
     /// A hill corner's hill, 0 to 7.
     #[serde(default)]
     pub hill: Option<u8>,
+    /// Which game types leave it out, as the scenario says it
+    /// (`map::scenario_layout::flag_rules`); none do when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<i64>,
 }
 
 impl Flag {
@@ -203,6 +207,10 @@ pub struct Item {
     /// the collection's own when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub respawn: Option<i16>,
+    /// The game types it is there in, by the scenario's four slots
+    /// (`map::scenario_layout::game_types`); all of them when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub games: Option<[i64; 4]>,
 }
 
 impl Item {

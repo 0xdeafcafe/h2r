@@ -576,6 +576,13 @@ fn sheet_word(name: &str) -> &str {
     }
 }
 
+/// Which of `sheets` the bar has room for: colour, bumps and glow. A material
+/// can have more, such as a detail that repeats: those are in Preview settings.
+fn on_bar(sheets: &[Sheet]) -> Vec<usize> {
+    let of = |word: &&str| sheets.iter().position(|s| sheet_word(&s.name) == *word);
+    ["Colour", "Bumps", "Glow"].iter().filter_map(of).collect()
+}
+
 /// The picture compared with the one of `sheets` at `on`: the next that lies
 /// the same way.
 fn other(sheets: &[Sheet], on: usize) -> Option<&Sheet> {
@@ -1442,6 +1449,30 @@ impl Lay {
             wear = bar::centred(ui, size::field(), || tabs::switch(ui, "model-lay-wearing-bar", &wearing, on));
             bar::gap(ui);
         }
+        let sheets = &made.sheets;
+        let mut sheet = None;
+        let barred = on_bar(sheets);
+        if weapon && self.hands.is_none() && barred.len() > 1 {
+            let opts: Vec<_> = barred.iter().map(|n| &sheets[*n]).map(|s| (sheet_word(&s.name), "Shows this picture on the sheet")).collect();
+            let tip = Tip::new("Compare", "Two of them at once, with a line to drag between").key(Bound::Own("Shift+V"));
+            let on = place_of(sheets, self.sheet.as_deref());
+            let none = other(sheets, on).is_none().then_some("No other of its pictures lies the same way");
+            let compare_width = (size::CHECK + space::tab() + ui.calc_text_size(tip.name)[0]).ceil();
+            if has_room(label_width("Sheet") + tabs::switch_width(ui, &opts) + compare_width + 2.0 * bar::gap_width() + size::TOOL) {
+                bar::word(ui, "Sheet");
+                // One that is chosen in Preview settings alone is none of these.
+                let at = barred.iter().position(|n| *n == on).unwrap_or(opts.len());
+                sheet = bar::centred(ui, size::field(), || tabs::switch(ui, "model-lay-picture-bar", &opts, at)).map(|n| sheets[barred[n]].name.clone());
+                bar::next(ui);
+                let mut compare = self.compares && none.is_none();
+                if bar::centred(ui, size::button(), || button::check(ui, "model-lay-compare-bar", &tip, &mut compare, false, none)) {
+                    self.compares = compare;
+                }
+                bar::gap(ui);
+            }
+        }
+        // The sheets come before the size of the squares, which the pictures
+        // have no use for.
         if has_room(label_width("Each") + size::VALUE_ROW_INLINE + bar::gap_width() + size::TOOL) {
             bar::word(ui, "Each");
             {
@@ -1450,25 +1481,6 @@ impl Lay {
                 Self::checker_field(ui, &mut cx.app.model_view.wearing, size::VALUE_ROW_INLINE, true);
             }
             bar::gap(ui);
-        }
-        let sheets = &made.sheets;
-        let mut sheet = None;
-        if weapon && self.hands.is_none() && (2..=3).contains(&sheets.len()) {
-            let opts: Vec<_> = sheets.iter().map(|s| (sheet_word(&s.name), "Shows this picture on the sheet")).collect();
-            let tip = Tip::new("Compare", "Two of them at once, with a line to drag between").key(Bound::Own("Shift+V"));
-            let on = place_of(sheets, self.sheet.as_deref());
-            let none = other(sheets, on).is_none().then_some("No other of its pictures lies the same way");
-            let compare_width = (size::CHECK + space::tab() + ui.calc_text_size(tip.name)[0]).ceil();
-            if has_room(label_width("Sheet") + tabs::switch_width(ui, &opts) + compare_width + 2.0 * bar::gap_width() + size::TOOL) {
-                bar::word(ui, "Sheet");
-                sheet = bar::centred(ui, size::field(), || tabs::switch(ui, "model-lay-picture-bar", &opts, on)).map(|n| sheets[n].name.clone());
-                bar::next(ui);
-                let mut compare = self.compares && none.is_none();
-                if bar::centred(ui, size::button(), || button::check(ui, "model-lay-compare-bar", &tip, &mut compare, false, none)) {
-                    self.compares = compare;
-                }
-                bar::gap(ui);
-            }
         }
         let selected = MODES.iter().position(|m| m.2 == self.mode).unwrap_or(0);
         let open = Tool::new("model-lay-pick", Icon::Face, "Pick", MODES[selected].1).more().show(ui);
@@ -2058,6 +2070,14 @@ mod tests {
         assert!(other(&sheets, 1).is_none(), "nothing else lies as the detail does");
         assert!(other(&sheets[..1], 0).is_none() && other(&[], 0).is_none());
         assert_eq!(["Base map", "Bump map", "Self-illumination map", "Detail map", "Picture"].map(sheet_word), ["Colour", "Bumps", "Glow", "Detail", "Picture"]);
+    }
+
+    #[test]
+    fn the_bar_has_colour_bumps_and_glow_whatever_else_a_material_has() {
+        let sheets = ["Base map", "Detail map", "Self-illumination map", "Bump map", "Second detail map"].map(sheet);
+        assert_eq!(on_bar(&sheets), [0, 3, 2]);
+        assert_eq!(on_bar(&sheets[..2]), [0]);
+        assert!(on_bar(&[]).is_empty());
     }
 
     #[test]

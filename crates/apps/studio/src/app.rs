@@ -642,6 +642,8 @@ pub enum Action {
         modes: Option<Vec<starter_map::Mode>>,
         /// In place of the map of its name (`app::replaced_map`).
         replace: bool,
+        /// With the bases and weapons of the starter's source level.
+        bring: bool,
     },
     Undo,
     Redo,
@@ -2717,14 +2719,15 @@ impl App {
             }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
-            Action::NewMap { title, kind, template, replace, modes, saves_to } => {
+            Action::NewMap { title, kind, template, replace, bring, modes, saves_to } => {
                 self.dialogs.land = true;
                 let built = starter_map::Template::named(template).map_err(|why| why.to_string())
                     .and_then(|mut selected| {
                         if kind == starter_map::Kind::Multiplayer && let Some(modes) = modes {
                             selected.multiplayer.modes = modes;
                         }
-                        self.start_new_map_with(&title, kind, replace, selected)
+                        let from = if bring { new_map::StartFrom::Source } else { new_map::StartFrom::Starter };
+                        self.start_new_map_from(&title, kind, replace, selected, from)
                     });
                 if let Err(e) = built {
                     self.dialogs.land = false;

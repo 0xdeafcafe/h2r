@@ -30,7 +30,8 @@ Desktop and browser Home share the [kit containers](component-kit.md#containers)
 in `ui/screens/home/parts.rs`. The left and right columns take 240 and 304
 points including their dividers. Below 1,000 points of inner width, the
 right column follows the cards in the middle scroll area. The cards fit
-five per row, or as many as show their words whole. In a short window the links and their foot scroll
+five per row, or as many as show their words whole: four at 1440 with the
+Library out, whose pictures are then square. In a short window the links and their foot scroll
 together so the disc and the checkbox stay within reach.
 
 | Part | Does |

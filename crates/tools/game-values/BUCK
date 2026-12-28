@@ -41,6 +41,8 @@ workspace_library(
     deps = [
         "//build/third-party/rust:serde_json",
         "//crates/engine/level-geo:level-geo",
+        "//crates/engine/pool-sizes:pool-sizes",
+        "//crates/engine/sim-sound:sim-sound",
         "//crates/formats/map:map",
         "//crates/tools/collision-build:collision-build",
     ],
@@ -59,8 +61,10 @@ workspace_test(
     deps = [
         "//build/third-party/rust:serde_json",
         "//crates/engine/level-geo:level-geo",
+        "//crates/engine/pool-sizes:pool-sizes",
         "//crates/engine/sim-effects:sim-effects",
         "//crates/engine/sim-objects:sim-objects",
+        "//crates/engine/sim-sound:sim-sound",
         "//crates/formats/map:map",
         "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",

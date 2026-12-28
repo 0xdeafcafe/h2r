@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn what_is_in_the_hands_shows_on_wrap_alone() {
-        let mut state = ViewState { hands: true, ..ViewState::default() };
+        let mut state = ViewState::default();
         let on: Vec<Bench> = Bench::ALL
             .into_iter()
             .filter(|bench| {

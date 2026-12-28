@@ -335,10 +335,11 @@ fn home_card_grid_fits_1000_1440_and_2000_points() {
     use super::parts::{CARD_H, across_count};
     use crate::ui::kit::layout::{Area, Len, Pad};
     use crate::ui::kit::tokens::space;
-    // The words of the cards need about 70 points.
-    for (width, middle, across) in [(600., 350., 2), (1000., 750., 4), (1440., 886., 5), (2000., 1446., 5)] {
+    // The longest line of the cards, "Shape, damage,", is about 78 points. At
+    // 1440 with the Library out the middle is 240 narrower.
+    for (width, middle, across, photo) in [(600., 350., 2, 56.), (1000., 750., 4, 56.), (1440., 646., 4, 46.), (1440., 886., 5, 56.), (2000., 1446., 5, 56.)] {
         let grid = Area::new([0.; 2], [middle, 400.]).pad(Pad::all(space::EDGE));
-        assert_eq!(across_count(grid.width(), |room| room >= 70.0), across, "{width} pt");
+        assert_eq!(across_count(grid.width(), |room| room >= 78.0), (across, photo), "{width} pt");
         let rows = grid.rows(&[Len::Is(CARD_H); 2], space::ICON);
         let cards = rows[0].columns(&vec![Len::REST; across], space::ICON);
         assert_eq!(cards[0].corners().0, [8., 8.]);

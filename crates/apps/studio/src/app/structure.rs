@@ -2,7 +2,7 @@
 //! `structure.*` methods run them (docs/apps/studio/structure-import.md): a
 //! new map built over a mesh, a package's structure replaced, structures of
 //! the player's pack stood in it, and a structure BSP written as a GLB. The
-//! builds are `start_new_map_mesh`, `start_restructure` and
+//! builds are `start_new_map_from`, `start_restructure` and
 //! `start_place_structures` (app/new_map.rs); the caller waits for one
 //! (`wait_new_map`, the API) or lets `poll_new_map` finish it (the window).
 use std::path::{Path, PathBuf};
@@ -410,7 +410,7 @@ impl App {
         replace: bool,
     ) -> Result<(), StructureError> {
         let mesh = self.read_mesh(file, options)?;
-        self.start_new_map_mesh(title, kind, replace, template, Some(mesh), false)
+        self.start_new_map_from(title, kind, replace, template, super::new_map::StartFrom::Mesh(mesh))
             .map_err(Refused)
     }
 

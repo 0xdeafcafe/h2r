@@ -206,6 +206,8 @@ pub struct Studio {
     native_menu: bool,
     /// What each item of the system menu runs, by tag (`native_menu`).
     native_entries: Vec<native_menu::Entry>,
+    /// The rows of Play on and Bots that menu has.
+    native_live: native_menu::choice::Live,
     /// The system menu's picks for the frame under way.
     native_picks: Vec<native_menu::Pick>,
     /// When the system's menu bar last heard every command's state.
@@ -417,6 +419,7 @@ impl Studio {
             pieces: Default::default(),
             native_menu: false,
             native_entries: Vec::new(),
+            native_live: Default::default(),
             native_picks: Vec::new(),
             native_synced: f64::NEG_INFINITY,
             fonts,

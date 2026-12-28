@@ -29,7 +29,7 @@ What each row does and when it shows is in [home.md](../home.md#home).
 | Bands and links | Bands are 28 high. The left links are 24 high, with a 16 icon at 12 and text at 36. Shortcuts end 12 from the right |
 | Under 1000 wide | The right column goes under the middle one |
 | What to carry on with | A 248 by 140 picture inset 12, then a 16 gap. The title, last visit and up to three lines of changes stand over the buttons. The words move below the picture in a narrow pane |
-| Getting started cards | Five across where they fit, else as many as show their words whole. Cards are 62 high with 8 around the grid and 4 between cards. A 56 by 46 picture sits 8 from the words |
+| Getting started cards | Five across where they fit, else as many as show their words whole, with a picture 46 square before a card fewer. Four at 1440 with the Library out. Cards are 62 high with 8 around the grid and 4 between cards. A 56 by 46 picture sits 8 from the words |
 | A row of the list | 40 high, seven before **N more**. A 48 by 28 thumbnail, name over kind, changes, place (104) and time (88). The time stays on the right |
 | The search over the list | 180, down to 72 |
 | The foot of the left column | 65 high at the bottom, or below the links in a short window |

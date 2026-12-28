@@ -151,7 +151,7 @@ fn playing(cx: &mut Cx<'_, '_>, columns: &[Column<'_>]) {
     let off = if runs { None } else { catalogue::off(cx.app, catalogue::get("play")) };
     let busy = matches!(measured, Measured::Reading).then(|| "The game is being read".to_owned());
     let off = busy.or(off);
-    let what = "objects, effects, particles, lights, characters.";
+    let what = "objects, effects, particles, lights, characters, sounds.";
     let note = match &measured {
         Measured::Never => format!("{what} Not measured yet."),
         Measured::Waiting => format!("{what} Waiting for the game to load the level."),
@@ -179,7 +179,11 @@ fn playing(cx: &mut Cx<'_, '_>, columns: &[Column<'_>]) {
         return;
     }
     for p in PLAYING {
-        let tip = Tip::new(p.name, p.counted);
+        // One the game has not been given more of says so.
+        let mut tip = Tip::new(p.name, p.counted);
+        if !p.raised() {
+            tip = tip.note("This game keeps no more than an original Xbox");
+        }
         let seen = match &measured {
             Measured::Read(all) => all.iter().find(|(id, _)| *id == p.id).map(|(_, seen)| *seen),
             _ => None,
@@ -191,9 +195,9 @@ fn playing(cx: &mut Cx<'_, '_>, columns: &[Column<'_>]) {
             let cells = [MeterCell::Words(p.name), MeterCell::Words(&full), meter(&most, &xbox, seen.most, p.xbox), meter(&most, &here, seen.most, seen.here)];
             row::metered_row(ui, &id, sign(near(seen.most, p.xbox)), &tip, columns, &cells, false, cx.focused);
         } else {
-            // What this game keeps is only known from the game itself.
-            let xbox = format!("Keeps {}", p.unit.number(p.xbox));
-            let cells = [p.name, "", &xbox, "Not measured"].map(MeterCell::Words);
+            // How full it gets is only known from a game that runs.
+            let (xbox, here) = (format!("Keeps {}", p.unit.whole(p.xbox)), format!("Keeps {}", p.kept()));
+            let cells = [p.name, "", &xbox, &here].map(MeterCell::Words);
             row::metered_row(ui, &id, None, &tip, columns, &cells, false, cx.focused);
         }
     }

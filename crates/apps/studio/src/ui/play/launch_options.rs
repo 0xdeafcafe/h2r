@@ -11,8 +11,11 @@ use crate::ui::kit::field::{self, Combo, TextField};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::{form::Property, tokens::size, touch};
+use crate::ui::native_menu::choice::{self, Choice, Does};
 
 const TYPES_SHOWN: usize = 12;
+/// The submenu of how good the bots are.
+pub(in crate::ui) const SKILL: &str = "How well they play";
 
 #[derive(Default)]
 pub(in crate::ui) struct Picker {
@@ -129,25 +132,54 @@ fn bot_rows(ui: &Ui, play: &mut Play) {
     bot_skill(ui, play);
 }
 
-pub(in crate::ui) fn bot_counts(ui: &Ui, play: &mut Play) {
-    let count = play.bots.map_or(0, |b| b.count);
-    let skill = play.bots.map_or(Difficulty::default(), |b| b.difficulty);
-    for n in 0..=15u8 {
+/// How many bots there are and how good they are: none, at their usual,
+/// before anyone says.
+fn bots(play: &Play) -> (u8, Difficulty) {
+    play.bots.map_or((0, Difficulty::default()), |b| (b.count, b.difficulty))
+}
+
+/// Why how well they play cannot be said, if it cannot.
+fn skill_off(play: &Play) -> Option<&'static str> {
+    (bots(play).0 == 0).then_some("Add a bot first")
+}
+
+/// The rows of Bots, in ick's menus and in the system's: how many, then how
+/// well they play.
+pub(in crate::ui) fn bot_choices(play: &Play) -> [Vec<Choice>; 2] {
+    let (count, skill) = bots(play);
+    let counts = (0..=15u8).map(|n| {
         let words = if n == 0 { "None".to_owned() } else { n.to_string() };
-        if MenuRow::new(&format!("bots-{n}"), &words).does("Bots in the game from its next start").radio(n == count).show(ui) {
-            play.bots = Bots::new(n, skill).ok();
-        }
+        Choice::new(format!("bots-{n}"), words, Does::Bots(n)).says("Bots in the game from its next start").radio(n == count)
+    });
+    let skills = Difficulty::ALL.into_iter().map(|d| {
+        let row = Choice::new(d.label(), d.label(), Does::Skill(d)).says("Mixed is Normal, Heroic and Easy in turn");
+        row.radio(d == skill).off(skill_off(play))
+    });
+    [counts.collect(), skills.collect()]
+}
+
+/// Does what a row of [`bot_choices`] says.
+pub(in crate::ui) fn run_bots(play: &mut Play, does: &Does) {
+    let (count, skill) = bots(play);
+    match does {
+        Does::Bots(n) => play.bots = Bots::new(*n, skill).ok(),
+        Does::Skill(d) => play.bots = Bots::new(count, *d).ok(),
+        _ => {}
+    }
+}
+
+pub(in crate::ui) fn bot_counts(ui: &Ui, play: &mut Play) {
+    let [counts, _] = bot_choices(play);
+    if let Some(does) = choice::rows(ui, &counts) {
+        run_bots(play, &does);
     }
 }
 
 pub(in crate::ui) fn bot_skill(ui: &Ui, play: &mut Play) {
-    let count = play.bots.map_or(0, |b| b.count);
-    let skill = play.bots.map_or(Difficulty::default(), |b| b.difficulty);
-    menu::sub(ui, "bar-skill", "How well they play", "The bots' skill", (count == 0).then_some("Add a bot first"), || {
-        for d in Difficulty::ALL {
-            if MenuRow::new(d.label(), d.label()).does("Mixed is Normal, Heroic and Easy in turn").radio(d == skill).show(ui) {
-                play.bots = Bots::new(count, d).ok();
-            }
+    let [_, skills] = bot_choices(play);
+    menu::sub(ui, "bar-skill", SKILL, "The bots' skill", skill_off(play), || {
+        if let Some(does) = choice::rows(ui, &skills) {
+            run_bots(play, &does);
         }
     });
 }
@@ -155,6 +187,19 @@ pub(in crate::ui) fn bot_skill(ui: &Ui, play: &mut Play) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_of_bots_sets_the_next_start_and_is_then_the_one_marked() {
+        let mut play = crate::ui::play::PlayUi::default().play;
+        let on = |play: &Play, at: usize| bot_choices(play)[at].iter().filter(|c| c.on == Some(true)).map(|c| c.words.clone()).collect::<Vec<_>>();
+        assert_eq!(on(&play, 0), ["None"]);
+        assert!(bot_choices(&play)[1].iter().all(|c| c.off.is_some()), "no bots to be good at it");
+        run_bots(&mut play, &Does::Bots(4));
+        run_bots(&mut play, &Does::Skill(Difficulty::ALL[1]));
+        assert_eq!((on(&play, 0), on(&play, 1)), (vec!["4".to_owned()], vec![Difficulty::ALL[1].label().to_owned()]));
+        run_bots(&mut play, &Does::Join);
+        assert_eq!(on(&play, 0), ["4"], "not theirs");
+    }
 
     #[test]
     fn next_start_accepts_rules_and_variants_from_a_file() {

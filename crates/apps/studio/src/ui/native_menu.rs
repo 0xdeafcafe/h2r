@@ -10,10 +10,12 @@
 
 use dear_imgui_rs::{Io, Ui};
 
+use self::choice::{Choice, Live};
 use super::kit::icon::Icon;
 use super::kit::menu::MenuRow;
 use super::kit::tips::Bound;
-use super::{Studio, interact, kit};
+use super::play::launch_options::{SKILL, bot_choices, run_bots};
+use super::{Studio, interact, kit, play_on};
 use crate::app::commands::MenuCommand;
 use crate::app::commands::catalogue::{self, Bind, Def, Menu as Place, Run, SUBMENUS};
 #[cfg(target_os = "macos")]
@@ -23,6 +25,7 @@ use crate::app::rules_view::RulesViewCommand;
 use crate::app::shortcuts::{self, Chord, Command as K, Context, Typing};
 use crate::app::{Action, App};
 
+pub(super) mod choice;
 #[cfg(target_os = "macos")]
 mod appkit;
 #[cfg(not(target_os = "macos"))]
@@ -46,13 +49,15 @@ mod appkit {
 }
 
 /// What a menu item runs: a command of the catalogue, the Rules spike's
-/// own Find and Select All or a pane of the current page.
+/// own Find and Select All, a pane of the current page, or a row of Play on
+/// or Bots by its place in [`choice::Live`].
 #[derive(Clone, Copy)]
 pub(super) enum Entry {
     Def(&'static Def),
     RulesFind,
     RulesSelectAll,
     Pane { id: &'static str, words: &'static str },
+    Live(usize),
 }
 
 impl Entry {
@@ -72,6 +77,9 @@ impl Entry {
         }
     }
 }
+
+/// The command Play on and Bots stand before.
+const AFTER_LIVE: &str = "play-headset";
 
 /// Modifier bits of a [`Key`].
 pub(super) const SHIFT: u8 = 1;
@@ -238,6 +246,8 @@ pub(super) struct State {
     pub why: Option<String>,
 }
 
+/// A row whose device was taken away since the menu was made.
+const GONE: &str = "It is not there any more";
 const SOURCE_ONLY: &str = "Click into a script to use this command";
 
 /// Entries whose keys stay with the window: what they do depends on the
@@ -248,7 +258,7 @@ const SOURCE_ONLY: &str = "Click into a script to use this command";
 fn keeps_key_in_window(entry: Entry) -> bool {
     match entry {
         Entry::RulesFind | Entry::RulesSelectAll => true,
-        Entry::Pane { .. } => false,
+        Entry::Pane { .. } | Entry::Live(_) => false,
         Entry::Def(d) => matches!(
             d.run,
             Run::Clip(_)
@@ -273,7 +283,7 @@ fn key_text(entry: Entry) -> String {
         Entry::Def(d) => d.shortcut(),
         Entry::RulesSelectAll => "Cmd+A".into(),
         Entry::RulesFind => shortcuts::text(K::Find),
-        Entry::Pane { .. } => String::new(),
+        Entry::Pane { .. } | Entry::Live(_) => String::new(),
     }
 }
 
@@ -297,7 +307,7 @@ fn entry_icon(entry: Entry) -> Option<Icon> {
         Entry::Def(d) => picture(d.id),
         Entry::RulesSelectAll => Some(Icon::Marquee),
         // The command pane has the glass, and one pane is like another.
-        Entry::RulesFind | Entry::Pane { .. } => None,
+        Entry::RulesFind | Entry::Pane { .. } | Entry::Live(_) => None,
     }
 }
 
@@ -330,6 +340,8 @@ fn title(entry: Entry) -> String {
         Entry::RulesFind => "Find".to_owned(),
         Entry::RulesSelectAll => "Select All".to_owned(),
         Entry::Pane { words, .. } => words.to_owned(),
+        // Its words are its choice's ([`live_state`]).
+        Entry::Live(_) => String::new(),
     }
 }
 
@@ -359,6 +371,26 @@ fn shown_title(app: &App, entry: Entry) -> String {
     }
 }
 
+/// The rows of Play on and Bots as they are now. The bots are off altogether
+/// where the next start has none to choose, and `bots_off` says why.
+fn live_of(app: &App, play: &crate::play::Play, bots_off: Option<&'static str>) -> Live {
+    let mut bots = bot_choices(play);
+    if bots_off.is_some() {
+        for c in bots.iter_mut().flatten() {
+            c.off = bots_off.map(str::to_owned);
+        }
+    }
+    Live { play_on: play_on::choices(app), bots }
+}
+
+/// How a row of Play on or Bots is now.
+fn live_state(choice: Option<&Choice>) -> State {
+    choice.map_or_else(
+        || State { why: Some(GONE.to_owned()), ..State::default() },
+        |c| State { enabled: c.off.is_none(), checked: c.on == Some(true), title: c.title(), why: c.off.clone() },
+    )
+}
+
 /// An entry's [`State`]: `window` answers a window item's reason and mark.
 /// An entry is off exactly when it has a reason, so an off row always
 /// says why (`native_rows_say_why_when_off`).
@@ -381,6 +413,7 @@ fn state_of(app: &App, entry: Entry, window: impl Fn(WindowItem) -> (Option<&'st
             let why = pane.is_none().then(|| "This pane belongs to another page".to_owned());
             (why, pane.is_some_and(|pane| pane.rect.is_some()))
         }
+        Entry::Live(_) => (Some(GONE.to_owned()), false),
         // The game link and the choice of campaign or round belong to the window.
     };
     State { enabled: why.is_none(), checked, title: shown_title(app, entry), why }
@@ -398,7 +431,7 @@ pub(crate) fn titles(app: &App) -> Vec<(&'static str, Vec<&'static str>)> {
             }
         }
     }
-    menus(app)
+    menus(app, &Live::default())
         .into_iter()
         .map(|m| {
             let mut out = Vec::new();
@@ -415,10 +448,10 @@ fn item(entry: Entry) -> Row {
 }
 
 /// The menus, in the bar's order (`catalogue::Menu::ALL`), each its
-/// [`rows`].
-pub(super) fn menus(app: &App) -> Vec<Menu> {
+/// [`rows`], with `live` in Game.
+pub(super) fn menus(app: &App, live: &Live) -> Vec<Menu> {
     Place::ALL.into_iter().map(|menu| {
-        let mut rows = rows(menu);
+        let mut rows = rows(menu, live);
         if menu == Place::Window && !app.frame.panes.seen.is_empty() {
             rows.push(Row::Separator);
             rows.extend(app.frame.panes.seen.iter().map(|p| item(Entry::Pane { id: p.id, words: p.words })));
@@ -437,9 +470,31 @@ fn same_panes(entries: &[Entry], app: &App) -> bool {
     installed.eq(app.frame.panes.seen.iter().map(|p| (p.id, p.words)))
 }
 
+/// Play on and Bots as the system's bar has them. A [`choice::Live`] with no
+/// rows has neither.
+fn live_rows(live: &Live) -> Vec<Row> {
+    let mut at = 0;
+    let mut section = |choices: &[Choice]| -> Vec<Row> {
+        let rows = choices.iter().enumerate();
+        let rows = rows.map(|(i, c)| Row::Item(Item { entry: Entry::Live(at + i), title: c.title(), key: None })).collect();
+        at += choices.len();
+        rows
+    };
+    let [mut places, ways] = live.play_on.each_ref().map(|c| section(c));
+    let [mut bots, skills] = live.bots.each_ref().map(|c| section(c));
+    if places.is_empty() || bots.is_empty() {
+        return Vec::new();
+    }
+    places.push(Row::Separator);
+    places.extend(ways);
+    bots.extend([Row::Separator, Row::Submenu(SKILL, skills)]);
+    vec![Row::Submenu("Play on", places), Row::Submenu("Bots", bots)]
+}
+
 /// A menu's catalogue rows, group by group: a group of [`SUBMENUS`] is a
-/// submenu, any other a section between rules.
-fn rows(menu: Place) -> Vec<Row> {
+/// submenu, any other a section between rules. `live` stands before
+/// [`AFTER_LIVE`].
+fn rows(menu: Place, live: &Live) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     // Whether the last group drawn was a submenu: two submenus sit
     // together, anything else has a rule between.
@@ -459,6 +514,9 @@ fn rows(menu: Place) -> Vec<Row> {
             // account's row opens its fields.
             if matches!(d.run, Run::Methods(_)) && id != ACCOUNT {
                 continue;
+            }
+            if id == AFTER_LIVE {
+                group_rows.extend(live_rows(live));
             }
             group_rows.push(item(Entry::Def(d)));
             if id == "paste" {
@@ -517,7 +575,8 @@ fn window_rows(app: &App, menu: Place) -> Vec<Row> {
         }
         out
     }
-    let mut out = kept(app, rows(menu));
+    // The window draws Play on and Bots itself, where they come in.
+    let mut out = kept(app, rows(menu, &Live::default()));
     let last = match menu {
         Place::File => "quit",
         Place::Help => "about",
@@ -557,10 +616,31 @@ impl Studio {
     /// Put the menus in the system menu bar too, where there is one.
     pub fn install_native_menu(&mut self, app: &App) {
         self.sync_native_theme();
-        let menus = menus(app);
+        self.native_live = self.live(app);
+        let menus = menus(app, &self.native_live);
         if appkit::install(&menus) {
             self.native_entries = flat(&menus);
             self.native_menu = true;
+        }
+    }
+
+    /// The rows of Play on and Bots as they are now.
+    fn live(&mut self, app: &App) -> Live {
+        let off = self.bots_off(app);
+        live_of(app, &self.play.play, off)
+    }
+
+    /// Runs row `at` of the menu that was made last, as it is now.
+    fn run_live(&mut self, app: &mut App, at: usize) {
+        let Some(id) = self.native_live.all().nth(at).map(|c| c.id.clone()) else { return };
+        let now = self.live(app);
+        match now.all().find(|c| c.id == id) {
+            None => app.error(GONE),
+            Some(Choice { off: Some(why), .. }) => app.error(why.clone()),
+            Some(c) => {
+                play_on::run(app, &c.does);
+                run_bots(&mut self.play.play, &c.does);
+            }
         }
     }
 
@@ -611,7 +691,8 @@ impl Studio {
     /// with a click.
     #[cfg(test)]
     pub(crate) fn pick_menu_item(&mut self, app: &App, io: &mut Io, id: &str, key: bool) {
-        self.native_entries = flat(&menus(app));
+        self.native_live = self.live(app);
+        self.native_entries = flat(&menus(app, &self.native_live));
         self.native_menu = true;
         let tag = self.native_entries.iter().position(|e| e.id() == Some(id)).unwrap();
         let by = if key { By::Key { again: false } } else { By::Item };
@@ -621,6 +702,9 @@ impl Studio {
     /// Whether an entry can run now, whether it shows a check (a toggle
     /// that is on, or the page in front), its words now, and why it is off.
     fn native_state(&mut self, app: &App, entry: Entry) -> State {
+        if let Entry::Live(at) = entry {
+            return live_state(self.native_live.all().nth(at));
+        }
         if let Some(command) = code_command(entry) && let Some(edit) = kit::code::menu_edit(command, false) {
             return State { enabled: edit.off.is_none(), checked: false, title: title(entry), why: edit.off.map(str::to_owned) };
         }
@@ -705,9 +789,10 @@ impl Studio {
             }
         }
         let rules_front = app.rules_view.enabled && app.front_doc() == Some(crate::app::Doc::Rules);
+        let focus = rules_front && app.rules_view.focus_owner == "editor";
         if !same_panes(&self.native_entries, app) {
             self.install_native_menu(app);
-            appkit::set_rules_focus(rules_front && app.rules_view.focus_owner == "editor");
+            appkit::set_rules_focus(focus);
         }
         // Every command's state is a good part of a frame, so the system's bar
         // follows at the pace of an idle window. A pick from it asks again
@@ -717,6 +802,15 @@ impl Studio {
             return;
         }
         self.native_synced = now;
+        if self.native_menu {
+            let live = self.live(app);
+            if live.same_rows(&self.native_live) {
+                self.native_live = live;
+            } else {
+                self.install_native_menu(app);
+                appkit::set_rules_focus(focus);
+            }
+        }
         let states: Vec<State> = (0..self.native_entries.len())
             .map(|i| {
                 let entry = self.native_entries[i];
@@ -773,8 +867,8 @@ impl Studio {
                     });
                 }
                 Row::Item(item) => {
-                    if item.entry.id() == Some("play-headset") {
-                        super::play_on::submenu(ui, app);
+                    if item.entry.id() == Some(AFTER_LIVE) {
+                        play_on::submenu(ui, app);
                         self.bots_row(ui, app);
                     }
                     let mut state = self.native_state(app, item.entry);
@@ -787,6 +881,8 @@ impl Studio {
                         Entry::Pane { id, .. } => (format!("pane-{id}"), Bound::None),
                         Entry::RulesFind => ("rules-find".to_owned(), Bound::Shell(K::Find)),
                         Entry::RulesSelectAll => ("rules-select-all".to_owned(), Bound::Own("Cmd+A")),
+                        // The system's bar alone has them as rows of the menu.
+                        Entry::Live(_) => continue,
                     };
                     // The words change (Undo names its owner); the id stays.
                     let row = MenuRow::new(&id, &state.title).does(&does).key(key).off(state.why.as_deref());
@@ -829,6 +925,7 @@ impl Studio {
                 }
             },
             Entry::Pane { id, .. } => self.shell.pick(id),
+            Entry::Live(at) => self.run_live(app, at),
             // The system runs these itself.
             Entry::RulesFind | Entry::RulesSelectAll => {}
         }
@@ -897,7 +994,7 @@ mod tests {
     #[test]
     fn every_menu_bar_command_is_in_its_menu_once() {
         let app = App::new();
-        let menus = menus(&app);
+        let menus = menus(&app, &Live::default());
         let all = items(&menus);
         let mut seen: HashMap<&str, usize> = HashMap::new();
         for (menu, item) in &all {
@@ -938,7 +1035,7 @@ mod tests {
         let mut app = App::new();
         app.dispatch(Action::OpenPage("shortcuts".into()));
         h.frames(&mut app, 5).unwrap();
-        let entries = flat(&menus(&app));
+        let entries = flat(&menus(&app, &Live::default()));
         assert!(same_panes(&entries, &app));
         let places = entries.iter().copied().find(|e| matches!(e, Entry::Pane { id: "places", .. })).unwrap();
         for shown in [true, false] {
@@ -998,7 +1095,7 @@ mod tests {
         for menu in Place::ALL {
             // Play on and Bots are drawn by `play_on::submenu` and `bots_row`.
             let also: &[Icon] = if menu == Place::Game { &[Icon::Device, Icon::Bot] } else { &[] };
-            walk(menu.title(), &rows(menu), also, &mut twice);
+            walk(menu.title(), &rows(menu, &Live::default()), also, &mut twice);
         }
         assert!(twice.is_empty(), "{twice:#?}");
     }
@@ -1006,7 +1103,7 @@ mod tests {
     #[test]
     fn the_bar_has_the_owners_menus_and_quit_is_the_apps() {
         let app = App::new();
-        let menus = menus(&app);
+        let menus = menus(&app, &Live::default());
         let titles: Vec<_> = menus.iter().map(|m| m.title).collect();
         assert_eq!(titles, [crate::brand::PRODUCT, "File", "Edit", "View", "Level", "Tag", "Game", "Animate", "Tools", "Window", "Help"]);
         let all = items(&menus);
@@ -1062,7 +1159,7 @@ mod tests {
     #[test]
     fn commands_carry_their_shortcuts_and_the_text_keys_stay_in_the_window() {
         let app = App::new();
-        let menus = menus(&app);
+        let menus = menus(&app, &Live::default());
         let all = items(&menus);
         let key_of = |id: &str| all.iter().find(|(_, i)| i.entry.id() == Some(id)).and_then(|(_, i)| i.key.clone());
         assert_eq!(key_of("open-source"), Some(Key { chars: "o".into(), mods: CMD }));
@@ -1090,7 +1187,7 @@ mod tests {
     #[test]
     fn a_menu_key_goes_to_the_page_that_has_its_own_row() {
         let app = App::new();
-        let menus = menus(&app);
+        let menus = menus(&app, &Live::default());
         let all = items(&menus);
         let entry = |id: &str| all.iter().find(|(_, i)| i.entry.id() == Some(id)).unwrap().1.entry;
         let key = By::Key { again: false };
@@ -1135,7 +1232,7 @@ mod tests {
     #[test]
     fn two_items_never_share_a_key_equivalent() {
         let app = App::new();
-        let menus = menus(&app);
+        let menus = menus(&app, &Live::default());
         let mut seen = Vec::new();
         for (_, item) in items(&menus) {
             if let Some(key) = &item.key {
@@ -1157,7 +1254,7 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(t.0.join("data"));
         app.dispatch(Action::OpenSource(path));
-        let flat = flat(&menus(&app));
+        let flat = flat(&menus(&app, &Live::default()));
         let entry = |id: &str| *flat.iter().find(|e| e.id() == Some(id)).unwrap();
         let (undo, redo) = (entry("undo"), entry("redo"));
         let titles = |app: &App| (shown_title(app, undo), shown_title(app, redo));
@@ -1183,10 +1280,30 @@ mod tests {
         assert_eq!(titles(&app), ("Undo".to_owned(), "Redo Set position".to_owned()));
     }
 
+    /// Play on and Bots are in the system's Game menu before the headset, a
+    /// row for each choice, and off with their reason where ick's are.
+    #[test]
+    fn the_systems_game_menu_has_play_on_and_bots() {
+        let app = App::new();
+        let live = live_of(&app, &crate::ui::play::PlayUi::default().play, Some("Open a level first"));
+        let menus = menus(&app, &live);
+        let game = menus.iter().find(|m| m.title == Place::Game.title()).unwrap();
+        let at = |title: &str| game.rows.iter().position(|r| matches!(r, Row::Submenu(t, _) if *t == title)).unwrap();
+        let headset = game.rows.iter().position(|r| matches!(r, Row::Item(i) if i.entry.id() == Some(AFTER_LIVE))).unwrap();
+        assert_eq!([at("Play on"), at("Bots")], [headset - 2, headset - 1]);
+        let entries = flat(&menus);
+        let shown: Vec<_> = entries.iter().filter_map(|e| if let Entry::Live(n) = e { live.all().nth(*n) } else { None }).collect();
+        assert!(shown.iter().copied().eq(live.all()), "each once, in order");
+        let state = |id: &str| live_state(live.all().find(|c| c.id == id));
+        assert!(state("play-on-here").checked && state("play-on-add").enabled);
+        assert_eq!(state("bots-4").why.as_deref(), Some("Open a level first"));
+        assert_eq!(live_state(None).why.as_deref(), Some(GONE));
+    }
+
     #[test]
     fn a_pick_is_the_index_of_the_item_in_menu_order() {
         let app = App::new();
-        let menus = menus(&app);
+        let menus = menus(&app, &Live::default());
         let flat = flat(&menus);
         assert_eq!(flat.len(), items(&menus).len());
         for (i, (_, item)) in items(&menus).into_iter().enumerate() {
@@ -1215,7 +1332,7 @@ mod tests {
             if opened {
                 app.dispatch(Action::OpenSource(path.clone()));
             }
-            for entry in flat(&menus(&app)) {
+            for entry in flat(&menus(&app, &Live::default())) {
                 // A window item's reason is `Studio::item_off`'s, which
                 // this state stands in for.
                 let state = state_of(&app, entry, |_| (Some("Open an ick window to choose files"), false));
