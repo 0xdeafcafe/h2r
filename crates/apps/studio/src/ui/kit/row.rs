@@ -100,6 +100,7 @@ pub(crate) struct Row<'a> {
     words: &'a str,
     icon: Option<Icon>,
     picture: Option<TextureId>,
+    picture_pixels: Option<[u32; 2]>,
     cutout: Option<(TextureId, [f32; 2])>,
     enlarge: bool,
     picture_slot: bool,
@@ -172,7 +173,15 @@ impl<'a> Row<'a> {
     pub(crate) fn picture(mut self, picture: Option<TextureId>) -> Self {
         self.picture_slot = true;
         self.picture = picture;
+        self.picture_pixels = None;
         self
+    }
+
+    /// Keep the source dimensions so the landscape well crops to fill.
+    pub(crate) fn photo(self, picture: Option<super::card::Shown>) -> Self {
+        let mut row = self.picture(picture.map(|p| p.0));
+        row.picture_pixels = picture.map(|p| p.1);
+        row
     }
 
     /// An object silhouette occupies one row square, without a frame or
@@ -321,11 +330,15 @@ impl<'a> Row<'a> {
         let level = rows.level(self.depth, self.list) + usize::from(leading_tick);
         let action = if self.trail.is_some() { size::row() } else { rows.action_width() };
         let mut grid = RowGrid::new(ui, x, w, level, action);
+        if self.landscape {
+            grid.icon = x + space::EDGE;
+        }
         let photo = self.landscape && grid.value - grid.icon >= size::OPEN_PICTURE[0] + space::WORD + size::ICON;
         let plain = self.list && Rows::here(ui).is_none() && self.icon.is_none() && !self.picture_slot
             && self.swatch.is_none() && self.tick.is_none() && self.open.is_none();
-        if photo {
-            grid.name = grid.icon + size::OPEN_PICTURE[0] + space::WORD;
+        if self.landscape {
+            let slot = if photo { size::OPEN_PICTURE[0] } else { size::ICON };
+            grid.name = grid.icon + slot + space::WORD;
         } else if plain {
             grid.name = x + space::edge();
         }
@@ -361,7 +374,10 @@ impl<'a> Row<'a> {
         let face = Touch { hovered: on.hovered || (!disabled && trail && over(ui, [on.max[0], y], b)), ..on };
         let lit = !disabled && row_lit(&on, self.selected, self.focused);
         if !disabled {
-            fill(&dl, a, b, if picking && lit { t::DIALOG_PICK } else { row_fill(&face, self.selected, self.focused) });
+            fill(&dl, a, b, if picking && lit && !self.landscape { t::DIALOG_PICK } else { row_fill(&face, self.selected, self.focused) });
+        }
+        if self.landscape {
+            fill(&dl, [x, b[1] - size::DIALOG_BORDER], b, t::ROW_LINE);
         }
         let [label_ink, note_ink] = if selection.is_some() {
             [theme::on_select(lit, ink), theme::on_select(lit, t::DIM)]
@@ -409,7 +425,11 @@ impl<'a> Row<'a> {
                 theme::ink(theme::white(icon_alpha)));
         } else if let Some(picture) = self.picture {
             let faint = if !disabled && self.dim && !lit { 0.4 } else { icon_alpha };
-            super::card::picture::part(ui, picture, [a, b_icon], [[0.0; 2], [1.0; 2]], theme::value_ink(theme::white(faint)));
+            let uv = self.picture_pixels.map_or([[0.0; 2], [1.0; 2]], |pixels| {
+                let (from, to) = super::card::cover_uv(pixels, art, [0.5; 2]);
+                [from, to]
+            });
+            super::card::picture::part(ui, picture, [a, b_icon], uv, theme::value_ink(theme::white(faint)));
             line(&dl, a, b_icon, t::FIELD_LINE);
         } else if let Some(icon) = self.icon {
             icon::on_face(ui, icon, a, size::ICON, icon_alpha, lit);
