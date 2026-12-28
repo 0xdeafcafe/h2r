@@ -40,12 +40,15 @@ first step that is missing.
 `asset_flow::steps` gives each step its state from the document and from what
 was measured of the model:
 
-| State | Means |
-|---|---|
-| Done | it has what it needs |
-| Missing | the game does not take it without this |
-| Can wait | the game takes it, and it is plainer for it |
-| Borrowed | one of the game's own does for it |
+| State | Means | In the tree |
+|---|---|---|
+| Done | it has what it needs | a green tick |
+| Missing | the game does not take it without this | **Missing** in gold. **Pick one** where pictures wait to be picked from, **Stuck to body** for a wheel or a turret that is not a part of its own, **2 to fix** for a model that is there with something wrong |
+| Can wait | the game takes it, and it is plainer for it | **Can wait** |
+| Borrowed | one of the game's own does for it | **From** and its name |
+
+The step that is open says nothing of itself until it is done: its parts under
+it do. The foot counts the steps that are needed and those that can wait.
 
 An asset that starts from one of the game's borrows that one's animations,
 effects and sounds (`Asset::borrowed`), and each page names what lends them.
@@ -53,12 +56,22 @@ effects and sounds (`Asset::borrowed`), and each page names what lends them.
 | Step | Ways |
 |---|---|
 | Concept | Words, up to six pictures to go by, four tries at once, More like this or a picture of your own. Draw it here opens the asset's canvas in Picture. Save it there and use it as the concept. Set the scale of the four-view model sheet from a line of known length |
-| Model | Import a mesh file, Build here from pieces, or build a recipe from the concept and scaled sheet. Show triangles, switch projection, and place the sheet beside the model or in its corner |
+| Model | Import a mesh file, Build here from pieces, or build a recipe from the concept and scaled sheet. The tools over the model pick a part, turn the model a quarter and take loose pieces apart. Move and Size open the parts as pieces, with the one that is picked. Show triangles, switch projection, and place the sheet beside the model or in its corner |
 | Materials | what each is made of, a shader of the game, or a picture of your own |
 | Physics and seats | Copy another vehicle's marks or guess them from the parts. Switch to See through to inspect the marks inside the body. Drag a mark to move it. Steers sets the angle for the steering wheels and Spring sets the travel of every wheel. The drive donor supplies the tyre material |
 | Damage | Set health, choose which parts come off at 75, 50, 25 and 0 percent, or import a mesh for a state |
 | Effects, Sounds | Assign a tag or import a local effect description or sound for an event. The page shows borrowed tags and any slot the compiler cannot use |
 | Try it | Preview damage states, see what is left, put the vehicle in the level and open the drive or damage trial |
+
+The model stands on the blue grid of the other previews
+(`pose_backdrop_gpu::over_canvas`). Orthographic and Build here draw the ground
+as lines, a square apart, because that grid is seen in perspective.
+
+What is wrong comes first at the right, under **Fix these**: each with why it
+matters and its buttons, and **Fix both** when more than one can be mended with
+a press. **Good** lists only what was measured: it stands on the ground, it has
+no holes, a picture lies on each part, it has few enough triangles, and each
+wheel is a part of its own.
 
 Lengths in the document are world units, with ahead +X, left +Y and up +Z. The
 pages show metres (`UNITS_PER_METRE`).

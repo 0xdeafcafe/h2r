@@ -22,7 +22,7 @@ Act something out in front of your Mac's camera, and a character does it. Your f
 3. **Record**: Press `Space`. It counts to five. `Space` stops it, and it stops by itself when you walk off.
 4. **Use a video instead**: Drop an MP4 or MOV on the page.
 5. **Clean it up**: Under **Clean up**, hold the feet still and take the shake out. `G` goes to the next guess, `F` fixes that joint by hand, `T` trims to the action.
-6. **Keep it**: Replace one of his clips or add a new one, then press **Save**.
+6. **Keep it**: Replace one of his clips or add a new one, look at **Check** for a warning, then press **Save**.
 
 ## Give a line your face
 

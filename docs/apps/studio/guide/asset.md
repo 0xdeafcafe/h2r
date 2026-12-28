@@ -10,7 +10,7 @@ Make a vehicle, a weapon or a skybox of your own, one step at a time, from a pic
 
 ## What is where
 
-- **The steps**: At the left, with what each still needs
+- **The steps**: At the left: a green tick on what is done, and in gold what is missing
 - **The step's page**: In the middle: the pictures, or the model with its marks
 - **What is wrong**: At the right, with a button that mends it
 - **Next**: Goes to the step after
@@ -29,7 +29,7 @@ A skybox has **Concept**, **Materials**, **Effects** and **Try it**.
 
 ## You don't need all of it
 
-Start from one of the game's vehicles or weapons, and yours borrows its movement, effects and sounds. A step says **Borrowed** where it does. **Can wait** means the game takes it without.
+Start from one of the game's vehicles or weapons, and yours borrows its movement, effects and sounds. A part says **From** and that one's name where it does. **Can wait** means the game takes it without.
 
 ## What Cmd+S keeps
 
