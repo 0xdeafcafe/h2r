@@ -21,23 +21,37 @@ use crate::ground::{Land, tests as grounds};
 use crate::loaded::Loaded;
 use crate::{Kind, Request, Template, build};
 
-/// The invented base with the one shader template ground is drawn by.
+/// A weapon and a vehicle for the invented base: every multiplayer level has a
+/// spawner of each ([`crate::Census::items`]). Collections, with nothing in them.
+const ITEMS: [(&[u8; 4], &str); 2] = [(b"itmc", "test\\arms"), (b"vehc", "test\\cars")];
+
+/// The invented base with the one shader template ground is drawn by, and
+/// [`ITEMS`].
 fn base() -> (content_kit::stage::fixture::Fake, Base) {
     let (mut src, mut base) = content_kit::stage::fixture::make();
     let stem = TagKey::new(content_kit::stage::kit::STEM, h1_convert::shad::TEX_BUMP_DETAIL_BLEND_DETAIL.stem);
-    let node = Node { bytes: vec![0; 4], count: 1, size: 4, align: 4, fields: Vec::new() };
-    let tree = Tree { region: Region::Metadata, format: Default::default(), nodes: vec![node], raws: Vec::new(), losses: Vec::new() };
-    src.tags.push(LooseTag { key: stem.clone(), body: Body::Tree(tree) });
-    base.keys.push(stem);
+    let mut put = |key: TagKey, size: u32| {
+        let node = Node { bytes: vec![0; size as usize], count: 1, size, align: 4, fields: Vec::new() };
+        let tree = Tree { region: Region::Metadata, format: Default::default(), nodes: vec![node], raws: Vec::new(), losses: Vec::new() };
+        src.tags.push(LooseTag { key: key.clone(), body: Body::Tree(tree) });
+        base.keys.push(key);
+    };
+    put(stem, 4);
+    for (group, path) in ITEMS {
+        put(TagKey::new(map::FourCC(*group), path), 0xc);
+    }
     (src, base)
 }
 
-/// The courtyard with nothing the invented base has not: its walls stand on
-/// `recipe`, or on their own floor.
+/// The courtyard with nothing the invented base has not: its weapon and its
+/// vehicle are [`ITEMS`], and its walls stand on `recipe`, or on their own floor.
 fn template(recipe: Option<&Recipe>) -> Template {
     let mut t = Template::named("courtyard").expect("the template");
     t.pieces.clear();
-    t.multiplayer.items.clear();
+    assert_eq!(t.multiplayer.items.len(), ITEMS.len(), "a weapon and a vehicle");
+    for (item, (group, path)) in t.multiplayer.items.iter_mut().zip(ITEMS) {
+        item.tag = format!("{}:{path}", String::from_utf8_lossy(group));
+    }
     t.multiplayer.starts_with.clear();
     t.multiplayer.keep.clear();
     t.multiplayer.roles.clear();
