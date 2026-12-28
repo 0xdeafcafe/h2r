@@ -416,39 +416,48 @@ impl Sound {
         if reading {
             feedback::empty(ui, "sound-reading", Icon::Wave, "Reading the sound", "Its waveform shows as soon as it is read", None, room);
         } else {
-            use crate::ui::kit::{card::Card, pane, tips::Tip, touch::scroll, words};
+            use crate::ui::kit::{card::{Card, CHOICE}, tips::Tip, tokens::{size, space}, touch::scroll, words};
             #[cfg(feature = "native")]
             let off = None;
             #[cfg(not(feature = "native"))]
             let off = Some(crate::app::mixes::NOT_HERE);
-            scroll(ui, "##sound-start", room, || pane::inset(ui, room[0], |width| {
-                words::section(ui, "Drop a sound here");
-                let choice = |id, name, note, icon, off| {
-                    Card { id, tip: Tip::new(name, note), note, picture: None, icon, selected: false, off }
-                        .choice(ui, width.min(420.0)).clicked
-                };
-                if choice("sound-import", "Bring in a file", "Choose a WAV or FLAC", Icon::FolderOpen, None) {
-                    import(cx, id);
-                }
-                if choice("sound-library", "Start from one in the game", "Drag a sound from the Library onto this page", Icon::Sound, None) {
-                    cx.show_pane("library");
-                }
-                if choice("sound-mic", "Record it here", "Set up the microphone and record a take", Icon::Record, off) {
-                    side::press(cx, id);
-                    cx.show_pane(PROPERTIES);
-                }
-                #[cfg(feature = "native")]
-                let speech = None;
-                #[cfg(not(feature = "native"))]
-                let speech = Some("Open Studio on the desktop to make a spoken line");
-                if choice("sound-voice", "Have it said", "Open a voice to make a spoken line", Icon::Mic, speech) {
-                    #[cfg(feature = "native")]
-                    {
-                        let voice = cx.app.voices.doc.clone().unwrap_or_else(|| crate::app::voices::ANNOUNCER.into());
-                        cx.app.open_voice(&voice);
+            let width = (room[0] - 2.0 * space::EDGE).clamp(1.0, 400.0);
+            let height = size::ROW + 4.0 * (CHOICE + space::WORD);
+            scroll(ui, "##sound-start", room, || {
+                ui.set_cursor_screen_pos([
+                    x + ((room[0] - width) * 0.5).floor(),
+                    y + ((room[1] - height) * 0.5).max(space::EDGE).floor(),
+                ]);
+                ui.group(|| {
+                    words::bold_text(ui, &cx.studio.fonts(), "What should it sound like?");
+                    let choice = |id, name, note, icon, selected, off| {
+                        words::gap_after_item(ui, space::WORD);
+                        Card { id, tip: Tip::new(name, note), note, picture: None, icon, selected, off }
+                            .choice(ui, width).clicked
+                    };
+                    if choice("sound-import", "Bring in a file", "WAV or FLAC. Drop several and each is a take", Icon::FolderOpen, true, None) {
+                        import(cx, id);
                     }
-                }
-            }));
+                    if choice("sound-library", "Start from one in the game", "Drag a sound from the Library onto this page", Icon::Sound, false, None) {
+                        cx.show_pane("library");
+                    }
+                    if choice("sound-mic", "Record it here", "Set up the microphone and record a take", Icon::Record, false, off) {
+                        side::press(cx, id);
+                        cx.show_pane(PROPERTIES);
+                    }
+                    #[cfg(feature = "native")]
+                    let speech = None;
+                    #[cfg(not(feature = "native"))]
+                    let speech = Some("Open Studio on the desktop to make a spoken line");
+                    if choice("sound-voice", "Have it said", "A line in one of your voices", Icon::Mic, false, speech) {
+                        #[cfg(feature = "native")]
+                        {
+                            let voice = cx.app.voices.doc.clone().unwrap_or_else(|| crate::app::voices::ANNOUNCER.into());
+                            cx.app.open_voice(&voice);
+                        }
+                    }
+                });
+            });
         }
         if let Some(what) = drag::land(ui, [x, y], [x + room[0], y + room[1]], tracks::takes)
             && let drag::Cargo::Tag { path, .. } = what.what

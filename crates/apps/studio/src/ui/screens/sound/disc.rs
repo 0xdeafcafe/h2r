@@ -21,7 +21,7 @@ use crate::ui::kit::row::{Row, facts::kv};
 use crate::ui::kit::tips::{self, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::scroll;
-use crate::ui::kit::{bar, words};
+use crate::ui::kit::{bar, form, words};
 use crate::ui::shell::{Cx, Pane, Place};
 use crate::ui::sound::{self, Bank, Read, SoundUi, Take};
 
@@ -45,19 +45,22 @@ pub(super) fn panes(app: &App) -> Vec<Pane> {
     if let Some(key) = key {
         let (title, icon) = match key.group {
             DIALOGUE => ("Lines", Icon::Mic),
-            lsnd::LSND => ("Tracks", Icon::Sound),
             _ => ("Sound", Icon::Sound),
         };
         panes.push(Pane::new(SOUND, title, icon, Place::Left).size(size::LEFT.0));
         #[cfg(feature = "native")]
         if key.group == lsnd::LSND {
-            panes.push(Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(192.0));
+            panes.push(Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(248.0));
         }
         if !app.frame.aside_folded && tag::entry(app).is_some() {
             panes.extend(tag::side::panes(key.group, false).into_iter().filter(|p| p.id != "preview"));
         }
     }
-    panes.push(Pane::new(TAKES, "Takes", Icon::Wave, Place::Foot).size(160.0));
+    let height = match app.front_page() {
+        Page::Doc(Doc::Sound(id)) if app.mixes.get(id).is_ok_and(|m| m.project().tracks.is_empty()) => 120.0,
+        _ => 220.0,
+    };
+    panes.push(Pane::new(TAKES, "Takes", Icon::Wave, Place::Foot).size(height));
     panes
 }
 
@@ -119,6 +122,7 @@ struct View {
 #[derive(Default)]
 pub(super) struct Disc {
     beside: tag::side::Panes,
+    folded: [bool; 4],
     // Keep only small navigation state when switching tabs, never decoded samples.
     saved: BTreeMap<String, View>,
     address: String,
@@ -422,54 +426,76 @@ impl Disc {
             let (r, p) = st.pick;
             let info = &bank.info.ranges[r][p];
             let cells = sound::row_cells(&bank.rows[n], false);
-            words::section(ui, "This take");
-            kv(ui, "Name", &super::wave::take_name(&bank, st.pick));
-            kv(ui, "Length", &cells.length);
-            kv(ui, "On disc", &format!("{} bytes in {} chunks", info.encoded_bytes, info.chunks));
-            kv(ui, "Volume", &format!("{:+} dB", info.gain_db));
-            kv(ui, "Skipped", &format!("{:.1}%", info.skip_fraction * 100.0));
-            if bank.rows[n].levels.is_ok() {
-                kv(ui, "Loudness", &format!("{} LUFS", cells.loudness));
-                kv(ui, "Peak", &format!("{} dBFS", cells.peak));
-                if let Some(why) = &cells.clipped { words::warning(ui, why); }
-            } else {
-                problem(ui, &cells.loudness);
-            }
-            if let Some(t) = cells.mouth { kv(ui, "Mouth", &t); }
-            if bank.held.is_none() && let Some(id) = self.view.selected {
-                replacement(cx, st, id);
-                #[cfg(feature = "native")]
-                if (self.dialogue.is_some() || sound::is_dialogue(&bank.info, &bank.rows))
-                    && let Some(path) = cx.app.shown_tags().tag(id).map(|t| t.name.clone())
-                {
-                    sound::new_line(ui, cx.app, &path);
+            if band(ui, "sound-take-band", "This take", &mut self.folded[0]) {
+                let name = super::wave::take_name(&bank, st.pick);
+                let volume = format!("{:+.1} dB", info.gain_db);
+                let played = if info.skip_fraction == 0.0 {
+                    "As often as the others".to_owned()
+                } else {
+                    format!("{:.1}% skipped", info.skip_fraction * 100.0)
+                };
+                let stored = format!("{} bytes in {} chunks", info.encoded_bytes, info.chunks);
+                for (id, label, value) in [
+                    ("sound-take-name", "Name", name.as_str()),
+                    ("sound-take-volume", "Volume", &volume),
+                    ("sound-take-played", "Played", &played),
+                    ("sound-take-length", "Length", &cells.length),
+                    ("sound-take-storage", "On disc", &stored),
+                ] {
+                    sound_fact(ui, id, label, value);
+                }
+                if bank.rows[n].levels.is_ok() {
+                    sound_fact(ui, "sound-take-loudness", "Loudness", &format!("{} LUFS", cells.loudness));
+                    sound_fact(ui, "sound-take-peak", "Peak", &format!("{} dBFS", cells.peak));
+                    if let Some(why) = &cells.clipped { words::warning(ui, why); }
+                } else {
+                    problem(ui, &cells.loudness);
+                }
+                if let Some(t) = cells.mouth { sound_fact(ui, "sound-take-mouth", "Mouth", &t); }
+                if bank.held.is_none() && let Some(id) = self.view.selected {
+                    replacement(cx, st, id);
+                    #[cfg(feature = "native")]
+                    if (self.dialogue.is_some() || sound::is_dialogue(&bank.info, &bank.rows))
+                        && let Some(path) = cx.app.shown_tags().tag(id).map(|t| t.name.clone())
+                    {
+                        sound::new_line(ui, cx.app, &path);
+                    }
                 }
             }
         }
-        words::section(ui, "The sound");
         let info = &bank.info;
-        let kind = side::class_words(info.class);
-        let other = || ::workspace::import::class_name(info.class).map(|s| s.replace('_', " ")).unwrap_or_else(|| format!("Class {}", info.class));
-        kv(ui, "Kind", &if kind == "Another kind" { other() } else { kind.to_owned() });
-        if let Some(p) = info.playback {
-            kv(ui, "Volume", &format!("{:+.1} dB ± {:.1}", p.gain_db, p.gain_range_db));
-            kv(ui, "Pitch", &format!("{:+} to {:+} cents", p.pitch_cents[0], p.pitch_cents[1]));
-            for (name, value, flag) in [("Full to", p.distance[0], 0x400), ("Gone by", p.distance[1], 0x800)] {
-                if info.flags & flag != 0 { kv(ui, name, "Set by the kind of sound"); }
-                else { kv(ui, name, &format!("{value:.1} units")); }
+        if band(ui, "sound-kind-band", "The sound", &mut self.folded[1]) {
+            let kind = side::class_words(info.class);
+            let other = || ::workspace::import::class_name(info.class).map(|s| s.replace('_', " ")).unwrap_or_else(|| format!("Class {}", info.class));
+            sound_fact(ui, "sound-kind", "Kind", &if kind == "Another kind" { other() } else { kind.to_owned() });
+            if let Some(p) = info.playback {
+                sound_fact(ui, "sound-volume", "Volume", &format!("{:+.1} dB", p.gain_db));
+                sound_fact(ui, "sound-varies", "Varies by", &format!("{:.1} dB", p.gain_range_db));
+                sound_fact(ui, "sound-pitch", "Pitch", &format!("{:+} to {:+} cents", p.pitch_cents[0], p.pitch_cents[1]));
+            } else {
+                words::wrapped(ui, "This sound has no playback settings of its own.");
             }
-        } else {
-            words::wrapped(ui, "This sound has no playback settings of its own.");
         }
-        words::section(ui, "On the disc");
-        kv(ui, "Rate", &info.sample_rate.map_or_else(|| "Unknown".into(), |hz| format!("{hz} Hz")));
-        kv(ui, "Channels", &info.encoding);
-        if info.max_play_time_ms > 0 {
-            kv(ui, "Longest play", &format!("{:.2} s", info.max_play_time_ms as f64 * 0.001));
+        if let Some(p) = info.playback
+            && band(ui, "sound-distance-band", "How far it carries", &mut self.folded[2])
+        {
+            for (id, name, value, flag) in [
+                ("sound-full-up-to", "Full up to", p.distance[0], 0x400),
+                ("sound-gone-at", "Gone at", p.distance[1], 0x800),
+            ] {
+                let value = if info.flags & flag != 0 { "Set by the kind of sound".into() } else { format!("{value:.1} units") };
+                sound_fact(ui, id, name, &value);
+            }
         }
-        kv(ui, "Format", &sound::compression_words(&info.compression));
-        kv(ui, "Flags", &sound::flag_words(info.flags));
-        tips::says(ui, format!("{:#06x}", info.flags));
+        if band(ui, "sound-disc-band", "On the disc", &mut self.folded[3]) {
+            let rate = info.sample_rate.map_or_else(|| "Unknown rate".into(), |hz| format!("{hz} Hz"));
+            sound_fact(ui, "sound-disc-format", "Kept as", &format!("{rate}, {}, {}", info.encoding, sound::compression_words(&info.compression)));
+            if info.max_play_time_ms > 0 {
+                sound_fact(ui, "sound-disc-play-time", "Longest play", &format!("{:.2} s", info.max_play_time_ms as f64 * 0.001));
+            }
+            sound_fact(ui, "sound-disc-flags", "Flags", &sound::flag_words(info.flags));
+            tips::says(ui, format!("{:#06x}", info.flags));
+        }
     }
 
     pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>) {
@@ -524,6 +550,17 @@ impl Disc {
         }
         self.drawing.show(cx, &bank, self.view.selected, &mut self.view.wave);
     }
+}
+
+fn band(ui: &Ui, id: &str, name: &str, folded: &mut bool) -> bool {
+    let mut open = !*folded;
+    form::band(ui, id, name, "", &mut open);
+    *folded = !open;
+    open
+}
+
+fn sound_fact(ui: &Ui, id: &str, name: &str, value: &str) {
+    super::super::parts::fact(ui, id, name, value, value);
 }
 
 pub(super) fn problem(ui: &Ui, why: &str) {

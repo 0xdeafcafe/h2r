@@ -25,7 +25,7 @@ const REMOVE_W: f32 = 320.0;
 const EMPTY_H: f32 = 160.0;
 /// Under this the table's columns are the narrow ones.
 const WIDE: f32 = 760.0;
-const LENGTH_W: f32 = 60.0;
+const LENGTH_W: f32 = 64.0;
 
 #[derive(Default)]
 pub(super) struct Lines {
@@ -164,7 +164,7 @@ impl Lines {
             return;
         }
 
-        let (name_w, wave_w, from_w) = if w >= WIDE { (212.0, 140.0, 168.0) } else { (148.0, 72.0, 104.0) };
+        let (name_w, wave_w, from_w) = if w >= WIDE { (136.0, 168.0, 88.0) } else { (136.0, 72.0, 88.0) };
         let col = |title, width, right| Column { title, width, right };
         let columns = [col("Line", name_w, false), col("Sound", wave_w, false), col("Length", LENGTH_W, true), col("Words", 0.0, false), col("Words from", from_w, false)];
         if let Some(n) = row::table_head(ui, "voice-lines", &columns, self.sorted).filter(|n| *n != 1) {

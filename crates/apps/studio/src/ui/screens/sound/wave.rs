@@ -54,7 +54,7 @@ pub(super) fn takes(cx: &mut Cx<'_, '_>, bank: &Bank, id: Option<TagId>, st: &mu
         table.column(*name, Some(TableColumnWidth::Stretch(*weight)));
     }
     table.head(&(2..columns.len()).collect::<Vec<_>>());
-    let height = size::ROW + 8.0;
+    let height = 36.0;
     for (n, r) in bank.rows.iter().enumerate() {
         let pick = (r.range, r.permutation);
         let name = take_name(bank, pick);

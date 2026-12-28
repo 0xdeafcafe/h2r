@@ -24,7 +24,7 @@ use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::Cx;
 
 /// How tall the pane starts.
-pub(super) const HIGH: f32 = 312.0;
+pub(super) const HIGH: f32 = 348.0;
 /// How tall the curve starts.
 const CURVE: f32 = 64.0;
 const TICK: f32 = 1.0 / HZ;

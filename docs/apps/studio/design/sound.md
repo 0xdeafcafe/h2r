@@ -26,7 +26,7 @@ middle of the document and its docks follow one selection.
 
 | View | Left | Document | Below | Properties |
 |---|---|---|---|---|
-| Wave (`snd!`) | Pitch ranges and takes | One wave per channel on the same clock | Takes with levels, length and mouth ticks | Playback, encoding, replacement and preview |
+| Wave (`snd!`) | Pitch ranges and takes | One wave per channel on the same clock | Takes with levels, length and mouth ticks | Take, playback, carrying distance, encoding, replacement and preview |
 | Lines (`udlg`) | Search the recorded lines by name or sound | The chosen line's Wave | Takes of that line | Character, linked sound, take and playback |
 | Music (`lsnd`) | Tracks, pieces and occasional sounds | Start, loop and end in order, with alternate routes below | Takes and, on desktop, the Timeline rehearsal | Piece, track and rehearsal settings |
 | Tracks | Library | Editable clips and volume lines | Imported clips and recorded takes | Selection, destination and final sound |
@@ -350,7 +350,7 @@ open again with the sound. Nothing is saved until **Save**.
 
 | State | Shows |
 |---|---|
-| Nothing in it | Drop a sound, bring in a file, choose a game sound, record a take or open a voice. Takes starts empty |
+| Nothing in it | The centred choices bring in a file, choose a game sound, record a take or open a voice. Takes starts empty |
 | A file is being read | "Reading the sound" |
 | A change is being worked out | The clip is heard as it was, and the status bar says how many are left |
 | Too loud | The finished sound would be cut off at its loudest: how many samples, in the status bar. A press on it evens it out |

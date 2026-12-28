@@ -20,13 +20,12 @@ use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 
 /// How long after the last letter the words are fitted, in seconds.
 const STOPPED: f64 = 0.6;
-const WORDS_H: f32 = 72.0;
+const WORDS_H: f32 = 52.0;
 
 const NO_SHAPE: &str = "No word is said here. Pick a shape, or put the playhead on one";
 
@@ -49,11 +48,10 @@ fn languages(count: usize) -> String {
 
 /// A button as wide as the pane.
 fn button(ui: &Ui, id: &str, words: &str, does: &str, icon: Icon, off: Option<&str>) -> bool {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    let wide = ui.content_region_avail()[0] - space::EDGE;
-    let hit = Button::new(id, words, does).icon(icon).width(wide).beside_field().off(off).show(ui);
-    end_at(ui, [x, y + size::FIELD + 2.0 * space::ICON]);
+    let mut hit = false;
+    crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |w| {
+        hit = Button::new(id, words, does).icon(icon).width(w).beside_field().off(off).show(ui);
+    });
     hit
 }
 
@@ -151,15 +149,12 @@ impl Side {
         let now = ui.time();
         self.typed.take_if(|t| (t.0, t.1) != (s.id, s.take));
         let mut text = self.typed.as_ref().map_or_else(|| s.sheet.text.clone(), |t| t.2.clone());
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        let wide = ui.content_region_avail()[0] - space::EDGE;
         let tip = Tip::new("The words", off.unwrap_or("What is said. The words are fitted to the sound again as you stop"));
-        let changed = {
+        let mut changed = false;
+        crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |w| {
             let _off = crate::ui::kit::touch::disabled::off(ui, off);
-            area(ui, "lips-text", tip, &mut text, [wide, WORDS_H])
-        };
-        end_at(ui, [x, y + WORDS_H + 2.0 * space::ICON]);
+            changed = area(ui, "lips-text", tip, &mut text, [w, WORDS_H]);
+        });
         if changed && off.is_none() {
             self.typed = Some((s.id, s.take, text, now));
         }
@@ -174,9 +169,13 @@ impl Side {
             }
         }
         let none = off.or(s.sheet.text.trim().is_empty().then_some("Write what is said first")).or(s.wave.as_ref().err().map(String::as_str));
-        if button(ui, "lips-fit-words", "Fit the words to the sound", "Puts each word where it is heard again. Words that were moved go back", Icon::Text, none) {
-            act(app, &Act::Fit {});
-        }
+        let does = "Puts each word where it is heard again. Words that were moved go back";
+        property(ui, "lips-fit-row", Tip::new("Fit", does), "", none, |w| {
+            let fit = Button::new("lips-fit-words", "Fit the words to the sound", does).off(none);
+            if fit.width(fit.natural(ui).min(w)).show(ui) {
+                act(app, &Act::Fit {});
+            }
+        });
         let shown = app.lips_texts(s.name());
         let said: Vec<String> = shown.iter().map(|(l, text)| format!("{}: {text}", language(*l))).collect();
         let does = if said.is_empty() { "The level has no words to show for this line".to_owned() } else { said.join("\n") };

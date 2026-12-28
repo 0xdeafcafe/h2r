@@ -29,7 +29,7 @@ use crate::ui::shell::Cx;
 use crate::voice::dataset::{leaf, norm};
 use crate::voice::Engine;
 
-const FACE_H: f32 = 160.0;
+const FACE_H: f32 = 150.0;
 /// How many of a voice's lines are asked whose face says them.
 const ASKED: usize = 8;
 /// Frames what is set about a voice holds before its file is read again.

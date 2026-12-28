@@ -15,15 +15,15 @@ use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, fill, line, mid, scroll, text};
-use crate::ui::kit::words::paragraph;
+use crate::ui::kit::words::{paragraph, push_bold};
 use crate::ui::shell::Cx;
 
 /// How wide the steps are, at the most, and the room round them.
-const WIDTH: f32 = 604.0;
-const EDGE: f32 = 2.0 * space::EDGE;
-const PAD: f32 = 1.5 * space::EDGE;
+const WIDTH: f32 = 640.0;
+const TOP: f32 = 24.0;
+const PAD: [f32; 2] = [16.0, 12.0];
 /// Where a step's words start: after its mark.
-const LEAD: f32 = PAD + size::ICON + space::WORD;
+const LEAD: f32 = PAD[0] + size::ICON + space::WORD;
 /// The edge of the step that runs.
 const LIT: f32 = 2.0;
 const CLIP_H: f32 = size::WAVE_TRACK;
@@ -57,20 +57,20 @@ impl Steps {
         scroll(ui, "##voice-steps", room, || {
             let [x, y] = ui.cursor_screen_pos();
             let avail = ui.content_region_avail()[0];
-            let w = (avail - 2.0 * EDGE).min(WIDTH).max(1.0);
+            let w = (avail - 2.0 * space::EDGE).min(WIDTH).max(1.0);
             let left = x + ((avail - w) * 0.5).max(0.0).round();
-            let mut top = y + EDGE;
+            let mut top = y + TOP;
             for (n, card) in setup.cards.iter().enumerate() {
                 let tall = self.tall.get(n).copied().unwrap_or(0.0);
                 let end = step(ui, card, [left, top], w, tall, &mut act);
                 if let Some(t) = self.tall.get_mut(n) {
                     *t = end - top;
                 }
-                top = end + space::WORD;
+                top = end;
             }
-            ui.set_cursor_screen_pos([left, top]);
+            ui.set_cursor_screen_pos([left, top + space::WORD]);
             paragraph(ui, &setup.note, t::DIM, w);
-            let below = ui.item_rect_max()[1] + EDGE;
+            let below = ui.item_rect_max()[1] + space::EDGE;
             end_at(ui, [x, below]);
         });
         if let Some(act) = act {
@@ -109,29 +109,41 @@ fn step(ui: &Ui, card: &Card, [x, y]: [f32; 2], w: f32, tall: f32, act: &mut Opt
     let runs = card.mark == Mark::Running;
     if tall > 0.0 {
         let max = [x + w, y + tall];
-        fill(&dl, [x, y], max, if runs { t::SELECTED_CARD } else { t::LIST });
+        fill(&dl, [x, y], max, if runs { t::SELECTED_CARD } else { t::WINDOW });
         line(&dl, [x, y], max, t::LINE);
         if runs {
             fill(&dl, [x, y], [x + LIT, max[1]], t::ACCENT);
         }
     }
-    let (left, right) = (x + LEAD, x + w - PAD);
-    let mut top = y + PAD;
-    icon::draw(ui, icon_of(card.mark), [x + PAD, mid(top, size::ROW, size::ICON)]);
+    let buttons: Vec<_> = card.buttons.iter().enumerate().map(|(n, b)| {
+        let tone = if n == 0 && card.mark != Mark::Done && b.off.is_none() { Tone::Primary } else { Tone::Plain };
+        let key = if b.act == Act::Write { Bound::Panel("Start another line") } else { Bound::None };
+        (format!("voice-step-{}", b.act.id()), b, tone, key)
+    }).collect();
+    let widest = buttons.iter().map(|(id, b, _, _)| Button::new(id, &b.words, &b.does).natural(ui)).fold(0.0, f32::max);
+    let beside = !buttons.is_empty() && w - LEAD - PAD[0] - widest >= size::COMBO_MIN;
+    let (left, edge) = (x + LEAD, x + w - PAD[0]);
+    let right = if beside { edge - widest - space::WORD } else { edge };
+    let first = y + PAD[1];
+    let mut top = first;
+    icon::draw(ui, icon_of(card.mark), [x + PAD[0], mid(top, size::ROW, size::ICON)]);
     let count = card.count.as_deref().unwrap_or("");
     let cw = ui.calc_text_size(count)[0].ceil();
-    text(ui, &dl, left, top, size::ROW, right - left - cw - space::WORD, t::TEXT, &card.title);
+    {
+        let _bold = push_bold(ui);
+        text(ui, &dl, left, top, size::ROW, right - left - cw - space::WORD, t::TEXT, &card.title);
+    }
     text(ui, &dl, right - cw, top, size::ROW, cw + 1.0, t::DIM, count);
     top += size::ROW;
 
     ui.set_cursor_screen_pos([left, top]);
-    paragraph(ui, &card.words, t::LABEL, right - left);
+    paragraph(ui, &card.words, t::DIM, right - left);
     top = ui.item_rect_max()[1] + space::WORD;
 
     if runs {
         ui.set_cursor_screen_pos([left, top]);
         feedback::progress(ui, right - left, card.progress);
-        top += 3.0 + space::WORD;
+        top = ui.item_rect_max()[1] + space::WORD;
     }
     if let Some(clip) = &card.clip {
         listening(ui, clip, [left, top], right - left);
@@ -141,22 +153,24 @@ fn step(ui: &Ui, card: &Card, [x, y]: [f32; 2], w: f32, tall: f32, act: &mut Opt
         text(ui, &dl, left, top, size::ROW, right - left, t::DIM, left_of);
         top += size::ROW + space::ICON;
     }
-    if !card.buttons.is_empty() {
-        ui.set_cursor_screen_pos([left, top]);
-        bar::action_group_spaced(ui, space::word(), |row| {
-            for (n, b) in card.buttons.iter().enumerate() {
-                // The first one is the step, unless it was done before.
-                let tone = if n == 0 && card.mark != Mark::Done && b.off.is_none() { Tone::Primary } else { Tone::Plain };
-                let key = if b.act == Act::Write { Bound::Panel("Start another line") } else { Bound::None };
-                let id = format!("voice-step-{}", b.act.id());
-                if row.show(Button::new(&id, &b.words, &b.does).tone(tone).key(key).off(b.off.as_deref())) {
+    if !buttons.is_empty() {
+        ui.set_cursor_screen_pos(if beside { [edge - widest, first] } else { [left, top] });
+        let show = |row: &mut bar::ActionGroup<'_>| {
+            for (id, b, tone, key) in &buttons {
+                if row.show(Button::new(id, &b.words, &b.does).tone(*tone).key(*key).off(b.off.as_deref())) {
                     *act = Some(b.act);
                 }
             }
-        });
-        top = ui.item_rect_max()[1] + space::icon();
+        };
+        if beside {
+            let _room = crate::ui::kit::pane::window::RightRoom::new(ui, (ui.content_region_avail()[0] - widest).max(0.0));
+            ui.group(|| bar::action_group_spaced(ui, space::WORD, show));
+        } else {
+            ui.group(|| bar::action_group_spaced(ui, space::WORD, show));
+        }
+        top = top.max(ui.item_rect_max()[1] + space::icon());
     }
-    let end = top - space::ICON + PAD;
+    let end = top - space::ICON + PAD[1];
     end_at(ui, [x, end]);
     end
 }
