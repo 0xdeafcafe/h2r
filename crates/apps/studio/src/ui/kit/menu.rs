@@ -382,6 +382,7 @@ impl<'a> MenuRow<'a> {
         let underline = (ui.io().key_alt() || on.focused || (ui.is_window_focused() && super::keys::steering())).then(|| letter.map(|(at, _)| at)).flatten();
         let dim = if lit { t::ON_SELECTED } else { t::DIM };
         let right = if let Some(grid) = grid {
+            super::audit::row(ui, self.id, grid, y, size::MENU_ROW);
             let fit = grid.fit(ui, &words, &chord);
             let name = super::words::fit_key(ui, &words, fit.room);
             words_at(ui, &dl, [grid.name, y], size::MENU_ROW, ink, &name, underline.filter(|_| name == words));

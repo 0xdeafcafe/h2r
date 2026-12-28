@@ -58,6 +58,7 @@ impl Moment<'_> {
             let centre = [grid.arrow + size::ICON * 0.5, y + MOMENT * 0.5];
             dl.add_circle(centre, DOT, theme::ink(if lit { t::ON_SELECTED } else { ink })).filled(true).build();
         }
+        super::audit::row(ui, self.id, grid, y, MOMENT);
         let fit = grid.fit(ui, self.tip.name, self.note);
         let ink = theme::faded(if lit { t::ON_SELECTED } else { t::TEXT }, bright);
         text(ui, &dl, grid.name, y, MOMENT, fit.room, ink, self.tip.name);
@@ -121,6 +122,7 @@ pub(crate) fn day_head(ui: &Ui, id: &str, words: &str, count: usize, open: bool,
 fn head_words(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], width: f32, words: &str, count: usize) {
     let count = count.to_string();
     let grid = RowGrid::new(ui, x, width, 0, 0.0);
+    super::audit::row(ui, words, grid, y, HEAD);
     let fit = grid.fit(ui, words, &count);
     {
         let _bold = super::words::push_bold(ui);
@@ -155,6 +157,7 @@ pub(crate) fn point(ui: &Ui, id: &str, tip: &Tip<'_>, time: &str, selected: bool
     let middle = (y + POINT * 0.5).floor();
     let grid = RowGrid::new(ui, on.min[0], width, 1, 0.0);
     diamond(&dl, [grid.icon + size::ICON * 0.5, middle], 4.0, theme::on_select(lit, t::GOLD));
+    super::audit::row(ui, id, grid, y, POINT);
     let fit = grid.fit(ui, &words, time);
     let x = grid.name;
     let rule_end = fit.x - space::WORD;

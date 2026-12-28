@@ -143,6 +143,7 @@ impl<'a> Finding<'a> {
         let columns = columns(w);
         let fix_w = columns[2].width;
         let grid = RowGrid::at(x, x + w, 1 + usize::from(self.inside), fix_w - space::icon());
+        super::audit::row(ui, self.id, grid, y, size::ROW);
         let fit = grid.fit(ui, self.what, self.place);
         let lit = self.selected && self.focused;
         let dl = theme::paint();

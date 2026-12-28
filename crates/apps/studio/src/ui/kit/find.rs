@@ -657,6 +657,7 @@ impl CommandPane {
         let grid = super::row::RowGrid::new(ui, x, w, 0, 0.0);
         // The agent's row is one thing to do, not a count of results.
         let count = if kind == Kind::Agent { String::new() } else { crate::ui::kit::words::thousands(count) };
+        super::audit::row(ui, &title, grid, y, size::BAND);
         let fit = grid.fit(ui, &title, &count);
         text(ui, &dl, grid.name, y, size::BAND, fit.room, t::LABEL, &title);
         text(ui, &dl, fit.x, y, size::BAND, fit.width, t::DIM, fit.value);
@@ -702,6 +703,7 @@ impl CommandPane {
         let grid = super::row::RowGrid::new(ui, on.min[0], w, 0, 0.0);
         icon::draw_at(ui, f.icon, [grid.icon, mid(y, size::row(), size::ICON)], size::ICON, if f.off.is_some() && !lit { 0.5 } else { 1.0 });
         let value = if keys.is_empty() { &f.note } else { &keys };
+        super::audit::row(ui, &f.words, grid, y, size::row());
         let fit = grid.fit(ui, &f.words, value);
         let used = marked(ui, &dl, [grid.name, y], size::row(), fit.room, ink, &f.words, &matched(&f.words, typed));
         if !keys.is_empty() && used + space::word() + ui.calc_text_size(&f.note)[0] <= fit.room {

@@ -203,6 +203,7 @@ impl Thing<'_> {
     pub(crate) fn show(&self, ui: &Ui, columns: &Columns, width: f32, selected: bool, focused: bool) -> ThingHit {
         let [x, y] = ui.cursor_screen_pos();
         let grid = RowGrid::new(ui, x, width, 0, columns.act);
+        super::audit::row(ui, self.id, grid, y, THING);
         let [has, state, size_at, _] = columns.places(grid.end);
         let body = if self.act.is_some() { grid.action - x } else { width };
         let note = [self.place, self.has, self.state, self.size].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(". ");
@@ -227,7 +228,7 @@ impl Thing<'_> {
             self.dot.say(ui, &dl, [at, y], THING, DOT_W + fit.width, dim, fit.value);
         } else {
             text(ui, &dl, grid.name, y, THING, has - GAP - grid.name, ink, self.tip.name);
-            let right = |at, w, words: &str, colour| {
+            let right = |at: f32, w: f32, words: &str, colour: [f32; 4]| {
                 text(ui, &dl, at + w - ui.calc_text_size(words)[0], y, THING, w + 1.0, colour, words);
             };
             right(has, columns.has, self.has, soft);

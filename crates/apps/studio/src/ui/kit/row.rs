@@ -357,6 +357,9 @@ impl<'a> Row<'a> {
             icon::on_face(ui, icon, a, size::ICON, icon_alpha, lit);
         }
         let shown = if self.changed { format!("{} *", self.words) } else { self.words.to_owned() };
+        if !natural {
+            super::audit::row(ui, self.id, grid, y, height);
+        }
         let fit = grid.fit(ui, &shown, self.note);
         let at = grid.name;
         let room = fit.room;

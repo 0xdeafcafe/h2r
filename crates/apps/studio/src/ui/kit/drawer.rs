@@ -236,6 +236,7 @@ impl<'a> Row<'a> {
             let gw = ui.calc_text_size(glyph)[0];
             dl.add_text([mid(grid.icon, GLYPH, gw), ty], ink(tone), glyph);
         }
+        audit::row(ui, self.id, grid, y, h);
         let fit = grid.fit(ui, self.title, self.meta);
         let left = grid.name;
         let title_room = fit.room;

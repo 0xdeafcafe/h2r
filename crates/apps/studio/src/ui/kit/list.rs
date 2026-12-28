@@ -535,6 +535,7 @@ impl<'a> BlockList<'a> {
         let number_ink = if lit { t::ON_SELECTED } else { t::DIM };
         text(ui, &dl, number + column - number_w, y, size::row(), number_w + 1.0, number_ink, &number_words);
         grid.name = number + column + space::word();
+        super::audit::row(ui, &id, grid, y, size::row());
         let fit = grid.fit(ui, name, &entry.facts);
         let note_ink = if lit { t::ON_SELECTED_NOTE } else { t::DIM };
         let name_ink = if lit { t::ON_SELECTED } else if entry.name.is_empty() { t::DIM } else { t::TEXT };

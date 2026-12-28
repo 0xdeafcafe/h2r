@@ -356,6 +356,9 @@ pub(crate) fn band(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool) 
     section_face(&dl, on.min, on.max, &on);
     let actions = super::row::Rows::here(ui).unwrap_or_default().action_width();
     let grid = super::row::RowGrid::new(ui, on.min[0], w, 0, actions);
+    if super::row::Rows::here(ui).is_some() {
+        super::audit::row(ui, id, grid, on.min[1], size::BAND);
+    }
     let fit = grid.fit(ui, words, note);
     let arrow = if *open { Icon::Opened } else { Icon::Closed };
     icon::draw(ui, arrow, [grid.icon, mid(on.min[1], size::BAND, size::ICON)]);

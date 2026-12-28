@@ -120,6 +120,7 @@ impl<'a> Link<'a> {
         let grid = super::row::RowGrid::new(ui, on.min[0], width, 0, 0.0);
         icon::draw_at(ui, self.icon, [grid.icon, mid(y, LINK, size::ICON)], size::ICON, if self.off.is_some() { 0.6 } else { 1.0 });
         let chord = self.tip.key.chord();
+        super::audit::row(ui, self.id, grid, y, LINK);
         let fit = grid.fit(ui, self.tip.name, &chord);
         let ink = on.ease(t::LINK, t::ACCENT_HOVER, t::ACCENT_PRESS);
         let w = text(ui, &dl, grid.name, y, LINK, fit.room, ink, self.tip.name);
