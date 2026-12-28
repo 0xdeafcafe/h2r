@@ -1,14 +1,14 @@
 //! The whole BSP in the viewport (docs/apps/studio/bsp-editing.md, "The
 //! whole BSP"), as Blender's edit mode: a click picks across every
 //! cluster, a left drag boxes, lassoes or paints the selection (the strip
-//! chooses; B and C too), the keymap runs on the whole selection, G, R and
+//! chooses; Shift+B and C too), the keymap runs on the whole selection, G, R and
 //! S start a live drag that X, Y and Z constrain (Shift for the plane) and
 //! a typed number sets, with proportional editing (O) whose falloff circle
 //! is drawn round the pivot and whose radius the wheel changes; Enter or a
 //! click keeps it, Esc or a right click takes it back. With Paint on, a
 //! left drag paints the base map of the face under the pointer.
 //!
-//! E, I, Ctrl+B and Ctrl+R try the operation they name, which then follows
+//! E, I, B and Ctrl+R try the operation they name, which then follows
 //! the pointer or a typed number ([`super::bsp_build`]), as the Geometry
 //! tool's tiles do. The edges the edits opened are drawn red.
 //!
@@ -152,6 +152,12 @@ impl WholeInput {
         let io = ui.io();
         let held = (io.key_ctrl() || io.key_super(), io.key_shift(), io.key_alt());
         let pressed = |k: Key| ui.is_key_pressed_with_repeat(k, false);
+        if held == (false, true, false) && pressed(Key::B) {
+            let mut tools = desk.bsp.whole_tools.clone();
+            (tools.select, tools.paint) = (SelectTool::Box, false);
+            actions.push(StageAction::Bsp(BspAction::WholeTools(tools)));
+            return true;
+        }
         if held == (false, false, false) {
             if pressed(Key::Tab) {
                 actions.push(StageAction::LeaveGeometry);
@@ -164,13 +170,16 @@ impl WholeInput {
                 actions.push(whole(WholeAction::Op { ops: vec![MeshOp::Mode { mode: SelectMode::Face }], merge: None }));
                 return true;
             }
-            // O proportional, B box, C paint selection, P paint the texture.
+            if pressed(Key::B) {
+                let op = BuildOp::Bevel;
+                self.hint = None;
+                actions.push(whole(WholeAction::Try { op, tools: desk.bsp.build.started(op), ray: None }));
+                return true;
+            }
+            // O proportional, C paint selection, P paint the texture.
             let mut t = desk.bsp.whole_tools.clone();
             let changed = if pressed(Key::O) {
                 t.soft = !t.soft;
-                true
-            } else if pressed(Key::B) {
-                (t.select, t.paint) = (SelectTool::Box, false);
                 true
             } else if pressed(Key::C) {
                 (t.select, t.paint) = (SelectTool::Paint, false);

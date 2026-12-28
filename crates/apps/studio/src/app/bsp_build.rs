@@ -69,7 +69,7 @@ impl BuildOp {
         match self {
             BuildOp::Pull => "Pull out",
             BuildOp::Inset => "Inset",
-            BuildOp::Bevel => "Bevel",
+            BuildOp::Bevel => "Round",
             BuildOp::Cut => "Cut",
             BuildOp::Divide => "Divide",
             BuildOp::Slice => "Slice",
@@ -359,7 +359,7 @@ impl Desk<'_> {
                 Some("Pull out works on faces, or on edges with one face: pick those instead of points".into())
             }
             (BuildOp::Inset, SelectMode::Vert | SelectMode::Edge) => Some("Inset works on faces: pick faces instead".into()),
-            (BuildOp::Bevel, SelectMode::Vert) => Some("Bevel works on edges: pick the edges to bevel".into()),
+            (BuildOp::Bevel, SelectMode::Vert) => Some("Pick the edges to round".into()),
             _ => None,
         }
     }

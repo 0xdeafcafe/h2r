@@ -133,6 +133,34 @@ fn material_row(w: &mut Walk<'_>, wall: Wall, slot: u16) -> Result<()> {
     wall.surface(&w.app, DISTANCE, slot)
 }
 
+fn round_edge(w: &mut Walk<'_>, wall: Wall, slot: u16) -> Result<()> {
+    let eye = wall.eye(-1.);
+    w.look(eye, wall.centre)?;
+    w.key(Key::Key2)?;
+    // Aim a point inside the cap, close enough to pick its edge.
+    let mut at = w.project(wall.cap_edge(DISTANCE))?;
+    let centre = w.project(wall.cap(DISTANCE))?;
+    for i in 0..2 {
+        at[i] += (centre[i] - at[i]) * 0.02;
+    }
+    w.click(&point(at))?;
+    let counts_at = |app: &App| app.modeling.session.mesh(wall.room).map(|m| m.counts()).context("no wall mesh");
+    let before = w.app.modeling.session.mesh(wall.room).context("no wall mesh")?;
+    ensure!(before.selection().edges().count() == 1, "click did not pick one edge");
+    let counts = before.counts();
+    w.key(Key::B)?;
+    ensure!(w.app.desk().whole_trying().is_some_and(|t| t.op == BuildOp::Bevel && t.error.is_none()),
+        "B did not round the edge: {:?}", w.app.desk().whole_trying().map(|t| &t.error));
+    w.key(Key::Enter)?;
+    ensure!(w.app.desk().whole_trying().is_none() && counts_at(&w.app)?.2 == counts.2 + 1,
+        "keeping Round did not add its face");
+    w.shortcut(Key::Z, false)?;
+    ensure!(counts_at(&w.app)? == counts, "one Undo did not take Round back");
+    face_mode(w, true)?;
+    w.click(&point(w.project(wall.cap(DISTANCE))?))?;
+    wall.surface(&w.app, DISTANCE, slot)
+}
+
 fn pull_arrows(w: &mut Walk<'_>, wall: Wall) -> Result<()> {
     let eye = wall.eye(-1.);
     w.look([eye[0] + 0.41, eye[1] - 0.57, eye[2] + 0.66], wall.centre)?;
@@ -370,6 +398,7 @@ fn coagulation_base_wall() -> Result<()> {
             w.compare(&unpainted, field, edit, true)
         });
         w.step("material-row", |w| material_row(w, wall()?, paint_slot()?));
+        w.step("round-edge", |w| round_edge(w, wall()?, paint_slot()?));
         w.step("refused-bridge", refuse);
         w.step("finished-wall", |w| {
             if w.app.unseen_error().is_some() {

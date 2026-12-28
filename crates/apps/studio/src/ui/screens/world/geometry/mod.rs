@@ -55,7 +55,7 @@ const PIECE: usize = 3;
 const MODES: [SelectMode; 3] = [SelectMode::Vert, SelectMode::Edge, SelectMode::Face];
 
 const DRAGS: [(SelectTool, &str, Icon, &str, &str, &str); 3] = [
-    (SelectTool::Box, "geometry-box", Icon::Marquee, "Box", "A drag selects what is in a box", "B"),
+    (SelectTool::Box, "geometry-box", Icon::Marquee, "Box", "A drag selects what is in a box", "Shift+B"),
     (SelectTool::Lasso, "geometry-lasso", Icon::Lasso, "Lasso", "A drag draws round what it selects", ""),
     (SelectTool::Paint, "geometry-brush", Icon::Paint, "Paint selection", "A drag selects what it goes over", "C"),
 ];

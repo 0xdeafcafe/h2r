@@ -157,7 +157,7 @@ pub(super) const fn does(op: BuildOp) -> &'static str {
     match op {
         BuildOp::Pull => "Pulls the selected faces out of the level, or pushes them in",
         BuildOp::Inset => "Draws a smaller copy of the selected faces inside them",
-        BuildOp::Bevel => "Cuts the selected edges off at a slant",
+        BuildOp::Bevel => "Rounds the selected edges with a sloping face",
         BuildOp::Cut => "Cuts a ring of new edges round the level through one edge",
         BuildOp::Divide => "Cuts every selected edge into equal parts",
         BuildOp::Slice => "Cuts the selection in half with a flat plane",
@@ -174,7 +174,7 @@ const fn keys(op: BuildOp) -> Bound {
     match op {
         BuildOp::Pull => Bound::Own("E"),
         BuildOp::Inset => Bound::Own("I"),
-        BuildOp::Bevel => Bound::Own("Ctrl+B"),
+        BuildOp::Bevel => Bound::Own("B"),
         BuildOp::Cut => Bound::Own("Ctrl+R"),
         BuildOp::Bridge | BuildOp::Fill => Bound::Own("F"),
         BuildOp::Delete => Bound::Own("X"),
@@ -404,7 +404,8 @@ impl Form {
             } else {
                 does(op)
             };
-            if Tool::new(&id, icon(op), name, tip).key(keys(op)).on(part.is_none() && build.op == op).off(off).show(ui) {
+            let key = if part.is_some() && op == BuildOp::Bevel { Bound::Own("Ctrl+B") } else { keys(op) };
+            if Tool::new(&id, icon(op), name, tip).key(key).on(part.is_none() && build.op == op).off(off).show(ui) {
                 if let Some(k) = command {
                     tools::key(cx, part, k);
                     self.open[LAST] = true;
