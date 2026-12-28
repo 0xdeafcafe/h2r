@@ -76,9 +76,9 @@ fn sandbox_hud_axis() -> Result<()> {
             w.compare(&before, [l, t, r, bottom], [l, t, r, first_row], true)
         });
         w.step("keyboard", |w| {
-            // A clicked source takes keyboard focus. Move through the
-            // remaining source cells to Halo 3 and activate it with Return.
-            w.input(super::Step::Key(Key::Tab, 2))?;
+            // The first Tab enters keyboard navigation at the clicked cell.
+            // The next two reach Halo 3 without applying the Halo 2 choice.
+            w.input(super::Step::Key(Key::Tab, 3))?;
             w.key(Key::Enter)?;
             source(w, "halo3")?;
             picture(w)
