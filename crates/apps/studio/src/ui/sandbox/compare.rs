@@ -149,9 +149,16 @@ fn vital(piece: &Widget) -> Option<Vital> {
         return None;
     }
     let inputs = piece.inputs();
-    if piece.special() == SPECIAL_SHIELD || (inputs == [16, 0, 0, 0] && matches!(piece.special(), 0 | 0x0800)) {
+    // The converted HUDs read more than the meter's own value, so their names
+    // say which of the pieces that read it is the meter.
+    let name = names::plain(piece);
+    let shield = piece.special() == SPECIAL_SHIELD
+        || (inputs == [16, 0, 0, 0] && matches!(piece.special(), 0 | 0x0800))
+        || name == "shield_meter"
+        || (name == "meter" && inputs.contains(&16));
+    if shield {
         Some(Vital::Shield)
-    } else if inputs == [17, 0, 0, 0] {
+    } else if inputs == [17, 0, 0, 0] || name == "health_meter" {
         Some(Vital::Health)
     } else {
         None
@@ -1082,6 +1089,22 @@ mod tests {
         let mut session = HudSession::open_with(source, "Compare", None).unwrap();
         session.select(id).unwrap();
         (session, shared.unwrap_or(used))
+    }
+
+    #[test]
+    fn the_shield_meter_of_a_converted_hud_is_known_by_its_name() {
+        let (session, _) = session(true, false);
+        let mut piece = session.hud().unwrap().widget(PANEL).unwrap().clone();
+        assert!(!is_shield(&piece));
+        piece.name = "h1_shield_meter".into();
+        assert!(is_shield(&piece));
+        piece.name = "h1_health_meter".into();
+        assert!(!is_shield(&piece) && vital(&piece) == Some(Vital::Health));
+        // Halo 3 calls every bar a meter: this one reads the shield.
+        piece.name = "meter".into();
+        assert!(!is_shield(&piece));
+        piece.bytes[bitmap::INPUTS + 1] = 16;
+        assert!(is_shield(&piece));
     }
 
     fn with_sessions(missing: bool) -> (App, TagId, TagId) {
