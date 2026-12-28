@@ -75,6 +75,7 @@ impl Inputs {
     /// and what the renderer's own process is told.
     pub(crate) fn with_layers(&self, layers: &Layers) -> LevelLook {
         LevelLook {
+            bsps: None,
             sun: self.sun,
             sun_scale: self.sun_scale,
             tag_sun: self.tag_sun,

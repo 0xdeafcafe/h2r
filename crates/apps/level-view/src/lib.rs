@@ -18,6 +18,7 @@
 #[cfg(feature = "process")]
 pub mod bodies;
 pub mod carried;
+pub mod atlas;
 pub mod decals;
 #[cfg(feature = "process")]
 pub mod draw;
