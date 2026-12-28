@@ -22,6 +22,7 @@ pub(super) struct PoseChain {
     graph: TagId,
     /// How many documents the graph had.
     docs: usize,
+    own: u64,
     chain: Result<Chain, String>,
     clips: Rc<Vec<Entry>>,
     source_bones: HashMap<TagId, Vec<Option<String>>>,
@@ -158,7 +159,13 @@ impl App {
         let (graph, own) = (c.graph, c.doc);
         let docs = self.anim_docs(graph).len();
         let kept = self.pose.chain.take();
-        let kept = kept.filter(|c| (c.graph, c.docs) == (graph, docs) && !c.chain.as_ref().is_ok_and(|c| c.stale(self)));
+        let kept = kept.filter(|c| {
+            (c.graph, c.own, c.docs) == (graph, own, docs)
+                && match &c.chain {
+                    Ok(chain) => !chain.stale(self),
+                    Err(why) => !is_reading(why),
+                }
+        });
         let mut chain = match kept {
             Some(chain) => chain,
             None => {
@@ -169,7 +176,7 @@ impl App {
                 let mut names = std::collections::HashSet::new();
                 let clips = chain.iter().flat_map(|c| c.animations.iter())
                     .filter(|e| names.insert(e.name.clone()) && stands(e)).cloned().collect();
-                PoseChain { graph, docs, chain, clips: Rc::new(clips), source_bones: HashMap::new() }
+                PoseChain { graph, docs, own, chain, clips: Rc::new(clips), source_bones: HashMap::new() }
             }
         };
         let out = f(self, &mut chain);
@@ -182,7 +189,6 @@ impl App {
     pub fn pose_clips(&mut self) -> Result<Rc<Vec<Entry>>, String> {
         self.with_pose_chain(|_, c| c.chain.as_ref().map(|_| c.clips.clone()).map_err(Clone::clone))
     }
-
 }
 
 #[cfg(all(test, feature = "native"))]

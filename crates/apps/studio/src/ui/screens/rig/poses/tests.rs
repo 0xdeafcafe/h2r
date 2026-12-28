@@ -97,4 +97,13 @@ fn shelf_controls_preview_then_apply_saved_pose_and_clip_in_one_undo_each() {
     assert_eq!(app.pose_step_title(true).as_deref(), Some("Apply combat, idle"));
     assert!(app.pose_undo(false).unwrap());
     assert_eq!(app.pose_local(1).unwrap(), working);
+
+    h.step(&mut app, &Step::Move(row.into())).unwrap();
+    h.step(&mut app, &Step::Down).unwrap();
+    h.step(&mut app, &Step::Move("###rig-picture".into())).unwrap();
+    assert_eq!(app.pose_local(1).unwrap(), working);
+    h.step(&mut app, &Step::Up).unwrap();
+    assert_eq!(app.pose_local(1).unwrap(), saved);
+    assert!(app.pose_undo(false).unwrap());
+    assert_eq!(app.pose_local(1).unwrap(), working);
 }

@@ -112,7 +112,7 @@ fn lines(saved: &[Preset], clips: &[Entry], typed: &str, folded: [bool; 2], colu
         }
     };
     group(Line::Saved, folded[0], saved.iter().enumerate().filter(|(_, p)| fits(&p.name, typed)).map(|(i, _)| Line::Kept(i)).collect());
-    group(Line::Clips, folded[1], clips.iter().enumerate().filter(|(_, e)| fits(&spoken(&e.name), typed)).map(|(i, _)| Line::Clip(i)).collect());
+    group(Line::Clips, folded[1], clips.iter().enumerate().filter(|(_, e)| fits(&e.name, typed) || fits(&spoken(&e.name), typed)).map(|(i, _)| Line::Clip(i)).collect());
     out
 }
 
@@ -354,7 +354,8 @@ impl Poses {
             return result.clone();
         }
         let ready = load().map(|start| {
-            let picture = thumbs::project(c, &start).map(Arc::new);
+            let picture = (start.has_keys() || start.unmatched.is_empty())
+                .then(|| thumbs::project(c, &start)).flatten().map(Arc::new);
             Rc::new(Prepared { start, picture })
         });
         if ready.as_ref().is_err_and(|why| is_reading(why)) {
@@ -414,7 +415,7 @@ impl Poses {
                 self.hover = Some(Hover { frame: ui.frame_count(), row: hit.at, revision, name: name.to_owned(), prepared: prepared.clone() });
             }
         }
-        if prepared.is_ok() {
+        if prepared.as_ref().is_ok_and(|p| p.start.has_keys() || p.start.unmatched.is_empty()) {
             let (of, raw) = match &item {
                 Item::Saved(name) => (SAVED, name),
                 Item::Clip(name) => (CLIPS, name),

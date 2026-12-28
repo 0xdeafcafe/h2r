@@ -3,9 +3,16 @@
 //! and endpoints. Edit the same rest-relative rotations as other bones.
 
 use anim_edit::{Node, mirror::side_of};
+use dear_imgui_rs::Ui;
 use tags::anim_keys::Kind;
 
-use super::*;
+use super::{Hand, Side, limb_of, press, property, stays, tell, words_in};
+use crate::app::App;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::Button;
+use crate::ui::kit::field::Shown;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::Tip;
 
 const DIGITS: [(&str, &str); 6] = [
     ("thumb", "Thumb"),
@@ -132,7 +139,7 @@ pub(super) fn draw(side: &mut Side, ui: &Ui, app: &mut App, hand: &mut Hand) {
             let tip = Tip::new(ids.fingers, why);
             property(ui, ids.name, tip, "", Some(why), |w| {
                 let id = format!("{}-field", ids.name);
-                let mut field = crate::ui::kit::field::Shown::new(&id, tip, "Unavailable", w);
+                let mut field = Shown::new(&id, tip, "Unavailable", w);
                 field.off = Some(why);
                 field.show(ui);
             });
@@ -141,7 +148,7 @@ pub(super) fn draw(side: &mut Side, ui: &Ui, app: &mut App, hand: &mut Hand) {
         if !side.band(ui, ids.name, ids.fingers, "", false) {
             continue;
         }
-        words_in(ui, "This rig has no calibrated curl. Turn each joint on its own axes.");
+        words_in(ui, "A curl slider needs calibrated bend axes and limits. Turn each joint on its own axes.");
         for ((key, digit), chain) in DIGITS.iter().zip(&bones.digits) {
             for (index, &joint) in chain.iter().enumerate() {
                 let number = index + 1;
@@ -178,9 +185,10 @@ fn pick_hand(ui: &Ui, app: &mut App, ids: &SideIds, bones: Option<&HandBones>) {
 
 fn hand_actions(ui: &Ui, app: &mut App, hands: &[Option<HandBones>; 2]) {
     let selected = app.pose.selected;
+    let arm_end = selected.and_then(|n| limb_of(app, n)).map(|l| l.end);
     let active = hands.iter().position(|bones| {
         bones.as_ref().is_some_and(|b| b.bones().any(|n| Some(n) == selected)
-            || selected.and_then(|n| limb_of(app, n)).is_some_and(|l| l.end == b.wrist))
+            || arm_end == Some(b.wrist))
     });
     let from = active.and_then(|i| hands[i].as_ref());
     let pairs = active.and_then(|i| {
@@ -311,6 +319,7 @@ mod tests {
             if !ui.is_mouse_down(MouseButton::Left) && !ui.is_any_item_active() {
                 hand.drag = None;
             }
+            probe::want(vec!["##rig-left-fingers-index-2-field-2".into()]);
             probe::begin();
             ui.window("Pose hands test").position([0.0, 0.0], Condition::Always)
                 .size([360.0, 620.0], Condition::Always).build(|| {
@@ -320,6 +329,7 @@ mod tests {
                     draw(side, ui, app, hand);
                 });
             let items = probe::items();
+            probe::want(Vec::new());
             let _ = ctx.render_legacy();
             items
         }
@@ -360,7 +370,9 @@ mod tests {
         let mut hand = Hand::default();
         let mut gesture = |app: &mut App, id: &str, dx: f32| {
             let items = frame(&mut ctx, app, &mut side, &mut hand);
-            let item = items.iter().find(|item| item.label.split_once("###").is_some_and(|(_, key)| key == id)).expect(id);
+            let item = items.iter().find(|item| {
+                item.label.strip_prefix("##") == Some(id) || item.label.split_once("###").is_some_and(|(_, key)| key == id)
+            }).expect(id);
             let [l, t, r, b] = item.rect;
             let at = [(l + r) * 0.5, (t + b) * 0.5];
             ctx.io_mut().add_mouse_pos_event(at);
@@ -387,7 +399,7 @@ mod tests {
         let items = gesture(&mut app, "rig-left-fingers", 0.0);
         assert!(items.iter().any(|i| i.label.ends_with("##rig-left-fingers-index-2-field-2")));
         assert!(!items.iter().any(|i| i.label.ends_with("###rig-left-fingers-middle-1-name")));
-        gesture(&mut app, "rig-left-fingers-index-2-name", -12.0);
+        gesture(&mut app, "rig-left-fingers-index-2-field-2", -16.0);
         assert_eq!(app.pose_keyed(first).unwrap(), [false, false]);
         assert_eq!(app.pose_keyed(second).unwrap(), [true, false]);
         assert_eq!(app.pose_keyed(opposite).unwrap(), [false, false]);
@@ -395,7 +407,7 @@ mod tests {
         assert!(app.pose_undo(false).unwrap());
         assert_eq!(app.pose_keyed(second).unwrap(), [false, false], "one undo for both drag frames");
 
-        gesture(&mut app, "rig-left-fingers-index-2-name", -12.0);
+        gesture(&mut app, "rig-left-fingers-index-2-field-2", -16.0);
         gesture(&mut app, "rig-hand-mirror", 0.0);
         assert_eq!(app.pose_keyed(opposite).unwrap(), [true, false]);
         gesture(&mut app, "rig-hand-rest", 0.0);
