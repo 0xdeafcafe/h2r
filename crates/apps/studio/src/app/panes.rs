@@ -19,6 +19,9 @@ pub const LIBRARY: &str = "library";
 pub const LEVEL: &str = "level";
 /// The id of the Package, what is saved to it.
 pub const PACKAGE: &str = "package";
+/// The Package on a package's own page: the list of them all, which has the
+/// place and the tab of [`PACKAGE`] there.
+pub const PACKAGES: &str = "packages";
 /// The id of the assistant.
 pub const ASSISTANT: &str = "assistant";
 /// Its word among the window's own panes at the foot while it is put away.
@@ -32,7 +35,7 @@ pub const WINDOW: &str = "window";
 /// place can be put away to its edge, where their names stay, and nothing
 /// closes them.
 pub fn stays(id: &str) -> bool {
-    [LEVEL, LIBRARY, PACKAGE].contains(&id)
+    [LEVEL, LIBRARY, PACKAGE, PACKAGES].contains(&id)
 }
 
 /// Where a pane sits. Those of one place share it, as tabs.

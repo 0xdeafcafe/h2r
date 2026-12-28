@@ -11,7 +11,7 @@ use super::places::{self, Placed};
 use super::window_panes::{self, WindowPane};
 use super::{Cx, FLAGS, Pane, Place, Shell, doc_tabs, empty};
 use crate::app::App;
-use crate::app::panes::{ASSISTANT, CHAT, LEVEL, LIBRARY, Layout, PAGES, Seen, WINDOW, stays};
+use crate::app::panes::{ASSISTANT, CHAT, LEVEL, LIBRARY, Layout, PACKAGE, PACKAGES, PAGES, Seen, WINDOW, stays};
 use crate::app::shell::Page;
 use crate::app::shortcuts::Command as K;
 use crate::theme;
@@ -261,9 +261,13 @@ impl Shell {
             items.push(Item { pane: empty::PROPERTIES, kind: Kind::Own, leads: true });
         }
         // At the left what is in the document in front is the first tab:
-        // the Level, or the page's own. The others keep their order.
-        let follows = |i: &Item| i.pane.place == Place::Left && matches!(i.kind, Kind::Shared(_)) && i.pane.id != LEVEL;
-        items.sort_by_key(follows);
+        // the Level, or the page's own. The Library and the Package follow,
+        // on a package's own page too.
+        items.sort_by_key(|i: &Item| match (i.pane.place, i.pane.id, i.kind) {
+            (Place::Left, PACKAGE | PACKAGES, _) => 2,
+            (Place::Left, id, Kind::Shared(_)) if id != LEVEL => 1,
+            _ => 0,
+        });
         // Chat is the assistant's word at the foot while it is put away.
         let window = WindowPane::ALL.into_iter().map(|p| Item { pane: p.pane(), kind: Kind::Window(p), leads: true });
         items.extend(window.filter(|i| i.pane.id != CHAT || !app.frame.assistant.out));

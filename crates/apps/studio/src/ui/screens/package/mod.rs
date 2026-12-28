@@ -308,6 +308,7 @@ impl Screen for Package {
                 Some(format!("Changes in {}", name(package)))
             }
             "about" if selected(app) => Some("Selected change".to_owned()),
+            crate::app::panes::PACKAGES => Some("Packages".to_owned()),
             _ => None,
         }
     }

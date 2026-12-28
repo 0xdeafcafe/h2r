@@ -139,6 +139,11 @@ fn the_library_and_the_package_follow_the_pages_own_tab() {
     assert_eq!(left(None), [LIBRARY, "package"], "no level is open");
     let campaigns = shell.screens.iter().position(|s| s.id() == "campaigns");
     assert_eq!(left(campaigns), ["saved", LIBRARY, "package"]);
+
+    let own = shell.screens.iter().position(|s| s.id() == "package");
+    let items = shell.items(own, &app, Page::Doc(crate::app::Doc::Package), false);
+    let tabs: Vec<_> = items.iter().filter(|i| i.pane.place == Place::Left).map(|i| i.pane.words).collect();
+    assert_eq!(tabs, ["Library", "Package"], "the list of packages is the Package there");
 }
 
 #[test]
