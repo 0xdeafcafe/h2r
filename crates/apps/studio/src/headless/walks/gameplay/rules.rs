@@ -37,8 +37,16 @@ fn rules_script_edit() -> Result<()> {
             ensure!(w.app.front_doc() == Some(Doc::Rules), "Rules did not open");
             w.click("##rules-source")?;
             w.click("###menu-rules-new")?;
-            w.click("###rules-new-blank")?;
-            w.click("###rules-new")?;
+            w.click("###rules-new-dialog>###rules-new-blank")?;
+            w.click("###rules-new-dialog>###rules-new-ok")?;
+            ensure!(
+                w.h.scene.find("win:###rules-new-dialog").is_err(),
+                "The script starting-point dialog did not close after Create"
+            );
+            ensure!(
+                w.app.rules.text == crate::app::rules_edit::BLANK,
+                "Create did not open the blank script"
+            );
             w.click(TEXT)?;
             w.gameplay_replace(FIRST)?;
             w.click("##rules-format")?;
