@@ -25,7 +25,7 @@ answering `NOT_YET` until their tools register.
 
 Open a render section with `geometry.open` and select elements with
 `mesh.select`. Each UV method accepts an optional `target` and otherwise
-uses the active target. The Modeling inspector uses the same mesh operations.
+uses the active target. World Geometry uses the same operations in Wrap.
 
 | Method | Example params | Result |
 |---|---|---|

@@ -1,16 +1,15 @@
 # Editing the level's geometry in the Geometry tool
 
 Status: Partly built (the whole BSP: the tool with its bar, pane and keys, the operations, selection, soft shaping, the viewport gizmo, retexturing, painting and a shader dropped on the surface are built; re-clustering and face-only paint are not, see the [plan](notes/2026-12-07-whole-bsp-editing.md)). Tested on the invented level map only; no game run has loaded a saved geometry patch.
-Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/screens/world/geometry/` (`Geometry`, `Form`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc/map_patch.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `rebuild_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/app/bsp_build.rs` (`BuildOp`, `BuildTools`), `crates/tools/geometry-edit/src/{whole_build,health}.rs`, `crates/apps/studio/src/app/bsp_surface.rs` (`surface_plan`, `surface_apply`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. The rendered BSP: `crates/apps/studio/src/app/rendered_bsp.rs` (`RenderedBsp`, `camera_bsp`), `crates/apps/studio/src/play/rendered_bsp.rs` (`Play::pump_rendered_bsp`), `crates/apps/studio/src/ui/areas/cells.rs` (`picker`), `crates/apps/studio/src/ui/areas.rs` (`bsp_picker`, `rendered_note`, `level_details_row`), `crates/apps/studio/src/api/areas.rs` (`area.rendered`, `area.render`). Tests: `app::rendered_bsp::tests`, `ui::areas::tests`, `ui::areas::cells::tests`, `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::screens::world::geometry::tests`, `app::bsp_build::tests`, `viewport::bsp_build::tests`, `geometry_edit::session::health::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`, `agent::sim::tests` (`a_queued_bsp_switch_answers_at_once_and_sim_bsps_reads_it_pending_until_the_switch`).
+Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/screens/world/geometry/` (`Geometry`, `Form`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc/map_patch.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `rebuild_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/app/bsp_build.rs` (`BuildOp`, `BuildTools`), `crates/tools/geometry-edit/src/{whole_build,health}.rs`, `crates/apps/studio/src/app/bsp_surface.rs` (`surface_plan`, `surface_apply`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. The rendered BSP: `crates/apps/studio/src/app/rendered_bsp.rs` (`RenderedBsp`, `camera_bsp`), `crates/apps/studio/src/play/rendered_bsp.rs` (`Play::pump_rendered_bsp`), `crates/apps/studio/src/ui/areas/cells.rs` (`picker`), `crates/apps/studio/src/ui/areas.rs` (`bsp_picker`, `rendered_note`, `level_details_row`), `crates/apps/studio/src/api/areas.rs` (`area.rendered`, `area.render`). Tests: `app::rendered_bsp::tests`, `ui::areas::tests`, `ui::screens::world::geometry::stage_tests`, `ui::uv::tests`, `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::screens::world::geometry::tests`, `app::bsp_build::tests`, `viewport::bsp_build::tests`, `geometry_edit::session::health::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`, `agent::sim::tests` (`a_queued_bsp_switch_answers_at_once_and_sim_bsps_reads_it_pending_until_the_switch`).
 Switch: none (Edit > Allow unverified geometry writes gates the save).
 
-The Scenario home's Geometry tool edits the structure BSP's own render geometry in
-the World, like Blender's edit mode: click a cluster to open it and pick
-its face, edge or vertex, then move, extrude, delete or merge. Each edit
-is one Modeling op (`MeshOp`, [modeling.md](../../tools/mesh-edit/modeling.md)),
-one undo step, with the structure's level collision rebuilt with it. The
-rule: an edit the collision cannot follow is refused whole, with the
-reason, and changes nothing.
+World → Geometry opens the level as one mesh. Pick a point, edge, face
+or connected piece on the stage. Level structure can focus editing on
+one cluster or instance definition. Both scopes use the same tools and
+save destination. Each edit is one undo step. With collision in step,
+a surface edit that collision cannot follow is refused in full.
+See [modeling.md](../../tools/mesh-edit/modeling.md) for the mesh operations.
 
 ## How it works
 
@@ -37,35 +36,29 @@ Tab takes it, and the whole level opens as one mesh with it
 `ui/screens/world/geometry/mod.rs` (`Geometry`) has the options bar, the
 chip and the status bar, `geometry/form.rs` (`Form`) the pane, `geometry/looks.rs` its material cards.
 
-```
- [Vertex|Edge|Face|Piece] [box][lasso][paint] [move][turn][size] [soft] Reach  Falls off
-┌─────────────────────────────────────────┐ ┌ Geometry ──────────────────┐
-│                                         │ │ Pull out  Inset  Bevel Cut │
-│        ┌─────────┐                      │ │ Divide  Slice  Bridge Fill │
-│        │selection│  Pull out 0.50       │ │ Mirror  Copy…  Weld Delete │
-│        └─────────┘  Type a number, or…  │ │ ▾ Pull out                 │
-│                                         │ │   Distance  Taper          │
-│   ── opened edge  Not sealed: 3 open    │ │   [Keep it] [Put it back]  │
-│                   edges                 │ │ ▸ Selection       3 faces  │
-│                                         │ │ ▸ Move, turn and size      │
-│                                         │ │ ▸ Shape the ground         │
-│                                         │ │ ▾ Surface                  │
-│                                         │ │ ▾ Room                     │
-│ 3 faces                                 │ │ ▸ Pieces                   │
-│ Sealed   Collision in step              │ │ ▾ Limits and saving        │
-└─────────────────────────────────────────┘ └────────────────────────────┘
- Move the pointer… Return keeps it. Esc puts it back.  [The game would refuse this]
+```text
+ [Vertex | Edge | Face | Piece] [Box  Lasso  Paint] [Move  Turn  Size] [Soft]
+ Level structure      World stage                Rail    Geometry
+   BSP name             Selected faces            Pull     Distance
+     Clusters                                     Inset    Taper
+     Instances                                    Bevel    Keep it
+   Structure tags       Sealed                    More     Selection
+                        Collision in step         Wrap     Surface
+ Wrap (when open)
+   Move  Turn  Size   Island  Pin  Unpin   Flat  Box  Cylinder  Lay flat
+   Selected corners on the material picture
 ```
 
 | Part of the pane | What it has | Action | API |
 |---|---|---|---|
-| The tiles | the twelve [operations](#the-operations). One that cannot be done is grey, and its tooltip says why | `WholeAction::Try`, `Build` | `bsp.whole.build` |
+| Stage rail | the twelve [operations](#the-operations). One that cannot be done is grey, and its tooltip says why | `WholeAction::Try`, `Build` | `bsp.whole.build` |
 | The operation in hand | its numbers; while it is tried, **Keep it** and **Put it back** | `BspAction::BuildTools`, `WholeAction::DragEnd` | `bsp.whole.build` |
 | Selection | everything, nothing, the rest, more, less, joined, facing the same way | `WholeAction::Select` | `bsp.whole.select` |
 | Move, turn and size | the three typed, done as one step | `WholeAction::Shape` | `bsp.whole.shape` |
 | Shape the ground | raise, smooth, round off; how far a soft edit reaches | `WholeAction::Shape` | `bsp.whole.shape` |
 | Surface | the selected faces' material, the four most used as cards, each on a ball in the level's light, or its texture when nothing of it draws alone (`looks.rs`); the texture's size and turn; painting it ([below](#retexture-and-paint)) | `MeshOp::SetMaterial`, `MeshOp::UvTransform` | `bsp.whole.op`, `bsp.whole.paint` |
-| Room | which structure is open, the room the selection is in, the placed pieces, collision kept in step and what the picture shows of it | `WholeAction::Open`, `WholeSelect::Room`, `BspAction::KeepCollision`, `CollisionView`, `RebuildCollision` | `bsp.whole.open`, `bsp.whole.select {room}`, `area.mode`, `bsp.mesh.rebuild_collision` |
+| Level structure | structure, cluster or instance definition, with face counts and access to the raw tags | `WholeAction::Open`, `WholeSelect::Room`, `AreaAction::Edit` | `area.list`, `area.select`, `bsp.whole.select {room}` |
+| Room | include placed pieces, keep collision in step and choose what the stage shows | `WholeAction::Open`, `BspAction::KeepCollision`, `CollisionView`, `RebuildCollision` | `bsp.whole.open`, `area.mode`, `bsp.mesh.rebuild_collision` |
 | Pieces | take the rest of a piece, move it, copy it, make it a placed piece, set placed pieces into their rooms, as a save does ([bsp-surgery.md](bsp-surgery.md)) | `BspAction::Surgery` | `bsp.mesh.snip`, `bsp.mesh.transform`, `bsp.mesh.settle` |
 | Limits and saving | sealed or not, how full the level is, why a room would be refused, where the edits have got to in the paired game, **Save the geometry** | `BspAction::Save` | `bsp.whole.check`, `bsp.mesh.save` |
 
@@ -82,10 +75,33 @@ chip and the status bar, `geometry/form.rs` (`Form`) the pane, `geometry/looks.r
   a disc map keeps the light it shipped with.
 - Another tool puts it away. What was changed stays changed, and saves.
 
-An area opened on its own (`geometry.open`, a cell of the Library's area
-grid) keeps its own tools in the pane: `ui/areas/cells.rs` (`picker`) and
-`ui/modeling.rs` (`edit_body`), with **Open the whole level** over them.
-Its commands are Modeling ops (`bsp.mesh.*`).
+### Working on a part
+
+**Level structure** groups rows by BSP on desktop and in the browser
+(`ui/areas/cells.rs`). A click frames a cluster and selects its faces in
+the open structure. Double-click, Return or the edit icon focuses the
+part on the stage. An instance definition is shared by its placements.
+**Open the whole level** returns to work across rooms. The disclosure
+**Structure tags** opens Tag data. Raw Halo 1 lists its tags and counts
+read-only.
+
+The focused part has the same selection switch, handles, operation rail,
+selection commands and transform fields. **More mesh tools** includes
+merge, duplicate, dissolve, triangulation, quads, normals, Retopo and
+Simplify. The last adjustable operation has its own property rows.
+**Show** controls wire and normals. Sculpt works on a cluster. Its brush
+settings, the collision box controls, checks and Save are in Geometry
+(`ui/modeling.rs`, `ui/modeling/tools.rs`). Hover or focus Add to preview
+the box.
+
+**Wrap** opens a resizable sheet beneath the stage (`ui/uv.rs`).
+It follows the selection across rooms. A single material shows its
+picture. A mixed selection keeps the corners editable without choosing
+a picture for them. The sheet uses the model's pixel coordinates, zoom,
+pan, selection outlines and pins. Drag to move, turn or size unpinned
+corners. Island extends the pick. Pin, Unpin, the flat, box and cylinder
+projections and Lay flat edit the same mesh session. A drag commits one
+step on release. Escape discards its preview.
 
 ### Visual or collision
 
@@ -106,9 +122,9 @@ kind it is (`app::geometry_kind::GeometryKind`, the colours in
 | World, edit mode (`mesh_overlay`) | selected faces, edges and vertices in the kind's colour (purple under orange for both); a label at the top left |
 | World, sculpt brush | orange rim with a purple ring round it; `Visual + collision · Sculpt` at the cursor |
 | World, a collision surface selected | its edges purple |
-| Geometry tool, area picker, surface inspector | the kind badge (glyph and word); its tooltip says what an edit changes |
+| Level structure and Geometry | the row tooltip explains what editing changes and the stage names the kind of the focused part |
 
-The collision view is three icons beside the badge. It switches the
+The **Shows** row in Geometry chooses the collision view. It switches the
 Layers list's own rows, so the two never disagree
 (`App::set_collision_view`, `App::collision_view`):
 
@@ -225,23 +241,16 @@ scripts' `switch_bsp`). Studio's own drawing holds them all. Which one
 the live World shows is the game's, read back from it; picking an area
 (`area.select`) never changes it.
 
-```
- World toolbar  [Rendered BSP: bsp_02 ▾]   read back: the status's at.bsp
-   RENDERED BSP
-   The game renders bsp_02 (its active BSP, read back)
-   ▣ bsp_00   41 clusters, 9,120 faces · the game loads it, then the camera frames it
-   ▣ bsp_02 ✓ 37 clusters, 8,804 faces · the game renders it
-   ◉ Follow the camera                     (switch; a held game only)
-   ─────────
-   ▢ Draw BSP switch volume…
-   BSP areas  (the grid: selection and editing, as before)
-```
+In **Level structure**, **Rendered BSP** selects the part to load in the
+paired game. **Follow camera** keeps it with the editor camera. On a
+multi-part level **Draw BSP switch volume** takes the Volume tool.
+Draw the trigger, then set **Change structure here** in Properties.
 
 | Step | What happens | Code |
 |---|---|---|
-| Pick a BSP (toolbar, Level details, palette `Switch BSP… bsp_03`, `area.render`) | `AreaAction::Render(index)`: the switch is queued | `App::render_bsp` |
+| Pick a BSP (Level structure, palette `Switch BSP… bsp_03`, `area.render`) | `AreaAction::Render(index)`: the switch is queued | `App::render_bsp` |
 | Send | `sim.bsp.switch {bsp, queue: true}`: the game's own `switch_bsp` body stores the request, so the sim, lighting and objects follow at its switch point; answered at once, so the link is not held through the load | `Play::pump_rendered_bsp` |
-| Wait | the toolbar and the World's top-left read `Loading bsp_03…` until the game's status (`at.bsp`) reads 3; 60 s without it is an error line | `App::rendered_bsp_tick`, `ui::areas::rendered_note` |
+| Wait | Level structure and the World's top-left read `Loading bsp_03…` until the game's status (`at.bsp`) reads 3; 60 s without it is an error line | `App::rendered_bsp_tick`, `ui::areas::rendered_note` |
 | Done | the camera frames the BSP's bounds (its areas' union); the line says `The game renders bsp_03` | `App::frame_bsp` |
 | Refused | a co-op or lab game, a build without `sim.bsp.switch`, a map load: the error line; with no game on the level the camera frames the BSP and says why nothing switched | `App::rendered_bsp_refused` |
 

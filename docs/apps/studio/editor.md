@@ -440,8 +440,8 @@ and its `Hud*` actions, `ui/screens/hud/` draws it
 The developer's page is [modeling.md](../../tools/mesh-edit/modeling.md), with the targets and
 the save in [modeling-targets.md](../../tools/mesh-edit/modeling-targets.md). `app/modeling.rs`
 (`Modeling`, `ModelAction`) holds the geometry session over the open map
-and hands its writes to the map's save; `ui/modeling.rs` draws the map
-inspector's Modeling section; `api/geometry.rs` is `geometry.*` and
+and hands its writes to the map’s save. World Geometry uses
+`ui/modeling.rs` for focused part properties. `api/geometry.rs` serves `geometry.*` and
 `mesh.*`. The viewport redraws open structure targets through
 `Viewport::set_native_section`. A model section in edit mode is
 worked on in the Model screen's Shape bench

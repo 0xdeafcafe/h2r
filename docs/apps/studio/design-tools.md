@@ -232,7 +232,7 @@ See [The form](editor-tags.md#the-form) for element controls.
 | A colour | A swatch that opens its picker | `swatch` |
 | A choice that changes the look | Tiles that show it | `thumbnail_grid` |
 | The last operation's options | A head naming it over its values, shown only while there is one | `last_op_head` |
-| One of many like things (a BSP's clusters) | A grid of cells: its short name over a 4 pt bar of its size against the biggest, a caption over the grid naming what the bars measure, the cells spread evenly over their rows so none is stranded alone. Click goes there, hover shows it in the World | `size_cell`, `size_share` |
+| A BSP’s clusters | One row per cluster with its face count. Hover outlines it in the World. Click frames it and double-click edits it. | `ui/areas/cells.rs`, `Row` |
 | A kind or state | A filled badge: glyph and one word, for a selection or an exceptional state | `mark_badge` |
 | A type or source in a header | An outlined caption chip, as the write chip is outlined. On a line of controls it centres on their text line | `feedback::badge::badge` |
 
