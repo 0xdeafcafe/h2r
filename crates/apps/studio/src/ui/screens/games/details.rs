@@ -23,8 +23,8 @@ use crate::ui::kit::row::Row as Line;
 use crate::ui::kit::things::Banner;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::home::Pen;
+use crate::ui::kit::touch::scroll;
+use crate::ui::kit::layout::{Pad, column};
 use crate::ui::screens::model::parts::words_in;
 use crate::ui::screens::parts::facts::{band, fact};
 use crate::ui::shell::Cx;
@@ -341,13 +341,14 @@ impl Games {
         }
         let mut ask = None;
         if let Some(picture) = levels::picture(cx, row, level) {
-            let mut pen = Pen::here(ui).inside(space::EDGE);
-            pen.gap(space::EDGE);
-            let shot = Shot { id: "games-level-picture", tip: Tip::new(&title, "Opens it"), note: "", picture: Some(picture), icon: Icon::Level, off: None };
-            if pen.put(ui, |w| shot.alone(ui, [w, (w * 9.0 / 16.0).round()])).clicked {
-                ask = Some(Ask::Open(row.id.clone(), Some(level.stem.clone())));
-            }
-            end_at(ui, [pen.x - space::EDGE, pen.y + space::ICON]);
+            column(ui, |col| {
+                col.inset(Pad { bottom: space::ICON, ..Pad::all(space::EDGE) }, |picture_col| {
+                    let shot = Shot { id: "games-level-picture", tip: Tip::new(&title, "Opens it"), note: "", picture: Some(picture), icon: Icon::Level, off: None };
+                    if picture_col.put(|w| shot.alone(ui, [w, (w * 9.0 / 16.0).round()])).clicked {
+                        ask = Some(Ask::Open(row.id.clone(), Some(level.stem.clone())));
+                    }
+                });
+            });
         }
         fact(ui, "games-level-state", "State", "Whether it opens", level.state.words());
         fact(ui, "games-level-file", "Map file", "What the game calls it", &level.file);
@@ -475,11 +476,9 @@ fn reason_row(ui: &Ui, id: &str, reason: &Reason, open: Option<bool>) -> bool {
 
 /// Buttons in the pane's edges. The one pressed.
 pub(super) fn buttons(ui: &Ui, all: &[Button<'_>]) -> Option<usize> {
-    let mut pen = Pen::here(ui).inside(space::EDGE);
-    pen.gap(space::ICON);
-    let hit = pen.buttons(ui, all);
-    end_at(ui, [pen.x - space::EDGE, pen.y + space::EDGE]);
-    hit
+    column(ui, |col| {
+        col.inset(Pad { top: space::ICON, ..Pad::all(space::EDGE) }, |inner| crate::ui::screens::parts::buttons(ui, inner, all))
+    })
 }
 
 /// `6,655`.

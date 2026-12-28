@@ -3,7 +3,7 @@
 //! only in ick for the computer. A page reads the disc where it is and can
 //! keep no list of others.
 
-use super::home::{Maps, Pen, busy, reading};
+use super::home::{Maps, busy, reading};
 use crate::app::App;
 use crate::app::frame::plural;
 use crate::app::shell::{LinkPage, Page};
@@ -16,7 +16,8 @@ use crate::ui::kit::start::{self, INSET};
 use crate::ui::kit::things::{self, Columns, Dot, Thing};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::layout::{Area, Column, Pad};
+use crate::ui::kit::words;
 use crate::ui::shell::{Bars, Cx, Pane, Place, Screen, Status};
 use crate::web::start::Ask;
 
@@ -39,7 +40,7 @@ pub(in crate::ui::screens) struct Games {
 
 impl Games {
     /// The disc in the row of the list, and what the browser does not read.
-    fn list(&mut self, cx: &mut Cx<'_, '_>, pen: &mut Pen) {
+    fn list(&mut self, cx: &mut Cx<'_, '_>, column: &mut Column<'_>) {
         let ui = cx.ui;
         let name = cx.app.start.disc.as_ref().map(|d| d.name.clone());
         let levels = cx.app.start.disc.as_ref().map_or(0, |d| d.maps.len());
@@ -69,13 +70,13 @@ impl Games {
             off: None,
         };
         let rows: Vec<Thing<'_>> = disc.into_iter().chain([other]).collect();
-        let columns = Columns::of(ui, &rows, pen.w);
+        let columns = Columns::of(ui, &rows, column.width());
         if rows.len() == 2 {
-            pen.put(ui, |w| things::group(ui, "Halo 2", "Opens as it is, straight from the disc", w));
-            pen.put(ui, |w| rows[0].show(ui, &columns, w, false, false));
+            column.put(|w| things::group(ui, "Halo 2", "Opens as it is, straight from the disc", w));
+            column.put(|w| rows[0].show(ui, &columns, w, false, false));
         }
-        pen.put(ui, |w| things::group(ui, "Halo and Halo 3", "", w));
-        pen.put(ui, |w| rows[rows.len() - 1].show(ui, &columns, w, false, false));
+        column.put(|w| things::group(ui, "Halo and Halo 3", "", w));
+        column.put(|w| rows[rows.len() - 1].show(ui, &columns, w, false, false));
     }
 }
 
@@ -91,20 +92,17 @@ impl Screen for Games {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let focused = cx.focused;
-        scroll(ui, "##games-list", cx.room, || {
-            let mut pen = Pen::here(ui);
-            let left = pen.x;
-            reading(ui, cx.app, &mut pen);
+        Area::here(ui, cx.room).scroll(ui, "##games-list", |column| {
+            reading(ui, cx.app, column);
             if cx.app.start.disc.is_some() {
-                self.list(cx, &mut pen);
-                self.maps.draw(ui, cx.app, &mut pen, focused);
+                self.list(cx, column);
+                self.maps.draw(ui, cx.app, column, focused);
             } else {
                 let height = size::DIALOG_PREVIEW * 0.75;
-                pen.put(ui, |w| feedback::empty(ui, "games-none", Icon::Disc, "No disc is open",
+                column.put(|w| feedback::empty(ui, "games-none", Icon::Disc, "No disc is open",
                     "Choose Open a disc or Open a folder above, or drop it here.", None, [w, height]));
-                self.list(cx, &mut pen);
+                self.list(cx, column);
             }
-            end_at(ui, [left, pen.y]);
         });
     }
 
@@ -118,27 +116,23 @@ impl Screen for Games {
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        scroll(ui, "##games-here", cx.room, || {
-            let mut pen = Pen::here(ui);
-            let left = pen.x;
-            pen.put(ui, |w| start::section_note(ui, "Your disc stays here", "", w));
-            let mut inner = pen.inside(INSET);
-            inner.gap(space::EDGE);
-            for words in STAYS {
-                inner.tell(ui, t::TEXT, words);
+        Area::here(ui, cx.room).scroll(ui, "##games-here", |column| {
+            column.put(|w| start::section_note(ui, "Your disc stays here", "", w));
+            column.inset(Pad::sides(INSET, space::EDGE), |inner| {
                 inner.gap(space::WORD);
-            }
-            pen.y = inner.y;
-            pen.put(ui, |w| start::section_note(ui, "Here and in the app", "", w));
-            let mut inner = pen.inside(INSET);
-            inner.gap(space::ICON);
-            for (here, words) in HERE {
-                let words = if here { words.to_owned() } else { format!("{words}: in ick for the computer") };
-                inner.put(ui, |w| start::fact(ui, if here { Icon::Done } else { Icon::Remove }, &words, w));
-            }
-            inner.gap(space::WORD);
-            inner.tell(ui, t::DIM, &format!("ick for the computer, and how to build it, is at {GET}."));
-            end_at(ui, [left, inner.y + INSET]);
+                for body in STAYS {
+                    inner.put(|w| words::paragraph(ui, body, t::TEXT, w));
+                }
+            });
+            column.put(|w| start::section_note(ui, "Here and in the app", "", w));
+            column.inset(Pad { top: space::ICON, ..Pad::all(INSET) }, |inner| {
+                for (here, words) in HERE {
+                    let words = if here { words.to_owned() } else { format!("{words}: in ick for the computer") };
+                    inner.put(|w| start::fact(ui, if here { Icon::Done } else { Icon::Remove }, &words, w));
+                }
+                inner.space(space::WORD);
+                inner.put(|w| words::paragraph(ui, &format!("ick for the computer, and how to build it, is at {GET}."), t::DIM, w));
+            });
         });
     }
 

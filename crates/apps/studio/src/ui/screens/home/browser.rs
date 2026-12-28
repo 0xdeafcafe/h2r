@@ -13,7 +13,8 @@ use crate::app::shortcuts::Command;
 use crate::ui::guide;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::{self, Column};
+use crate::ui::kit::row;
+use crate::ui::kit::layout::{Column, Pad, across, Len, column_wide};
 use crate::ui::kit::start::{self, INSET, Link, STEP_WORDS, Stage};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -91,7 +92,7 @@ impl Screen for Home {
         scroll(ui, "##home-page", [middle, h], || {
             let mut pen = Pen::here(ui);
             let left = pen.x;
-            reading(ui, cx.app, &mut pen);
+            pen.put(ui, |w| column_wide(ui, w, |col| reading(ui, cx.app, col)));
             choose_disc(ui, cx.app, &mut pen, &mut self.change_place);
             disc_storage(ui, cx.app, &mut pen, &mut self.change_place);
             if cx.app.start.disc.is_some() {
@@ -116,7 +117,7 @@ impl Screen for Home {
                 if browse {
                     ui.set_scroll_from_pos_y(pen.y - ui.window_pos()[1], 0.0);
                 }
-                self.maps.draw(ui, cx.app, &mut pen, focused);
+                pen.put(ui, |w| column_wide(ui, w, |col| self.maps.draw(ui, cx.app, col, focused)));
             } else {
                 first(ui, cx, &mut pen);
                 self.made.draw(ui, cx.app, &mut pen, focused);
@@ -308,20 +309,20 @@ fn disc_storage(ui: &Ui, app: &mut App, pen: &mut Pen, change: &mut bool) {
 }
 
 /// What is being read, over the rest of the page.
-pub(in crate::ui::screens) fn reading(ui: &Ui, app: &mut App, pen: &mut Pen) {
+pub(in crate::ui::screens) fn reading(ui: &Ui, app: &mut App, column: &mut Column<'_>) {
     let Some(name) = &app.start.reading else { return };
-    let mut inner = Pen { y: pen.y + INSET, ..pen.inside(INSET) };
-    inner.put(ui, |w| start::outcome(ui, Icon::Refresh, &format!("Reading {name}"), "", w));
-    inner.gap(space::WORD);
-    inner.put(ui, |w| feedback::progress(ui, w, None));
+    column.inset(Pad::all(INSET), |inner| {
+    inner.put(|w| start::outcome(ui, Icon::Refresh, &format!("Reading {name}"), "", w));
+    inner.space(space::WORD);
+    inner.put(|w| feedback::progress(ui, w, None));
     if app.start.can_cancel_read {
-        inner.gap(space::WORD);
-        if inner.put(ui, |_| Button::new("web-read-cancel", "Cancel", "Stops reading the disc or level").show(ui)) {
+        inner.space(space::WORD);
+        if inner.put(|_| Button::new("web-read-cancel", "Cancel", "Stops reading the disc or level").show(ui)) {
             app.start.cancel_read();
         }
     }
-    pen.y = inner.y + INSET;
-    pen.put(ui, |w| start::rule(ui, w));
+    });
+    column.put(|w| start::rule(ui, w));
 }
 
 /// Before there is a disc: what to do, the first step open, and what can
@@ -386,7 +387,7 @@ fn current_level(cx: &mut Cx<'_, '_>, pen: &mut Pen) {
 }
 
 impl Maps {
-    pub(in crate::ui::screens) fn draw(&mut self, ui: &Ui, app: &mut App, pen: &mut Pen, focused: bool) {
+    pub(in crate::ui::screens) fn draw(&mut self, ui: &Ui, app: &mut App, column: &mut Column<'_>, focused: bool) {
         let Some(disc) = &app.start.disc else { return };
         let shown: Vec<&DiscMap> = disc.maps.iter().filter(|m| find::fits(&format!("{} {} {}", m.name, m.file(), m.kind), &self.find).is_some()).collect();
         let picked = shown.iter().find(|m| Some(&m.path) == self.picked.as_ref());
@@ -395,26 +396,28 @@ impl Maps {
         let open = Button::new("start-open", &words, "Reads the level's tags, then the level").tone(Tone::Primary).off(why);
         let open_w = open.natural(ui);
         let title = format!("{}, {} levels", disc.name, disc.maps.len());
-        let find_w = (pen.w - start::title_width(ui, &title) - open_w - 3.0 * INSET - space::WORD).clamp(FIND[1], FIND[0]);
-        let mut ask = pen.put(ui, |w| {
+        let find_w = (column.width() - start::title_width(ui, &title) - open_w - 3.0 * INSET - space::WORD).clamp(FIND[1], FIND[0]);
+        let mut ask = column.put(|w| {
             start::section(ui, &title, w, [find_w + space::WORD + open_w, size::SEARCH], || {
-                let [x, y] = ui.cursor_screen_pos();
-                let tip = Tip::new("Find a level", "Lists only those with these words in their name or kind");
-                field::search(ui, "start-find", tip, "Find a level", &mut self.find, find_w);
-                ui.set_cursor_screen_pos([x + find_w + space::WORD, y]);
-                open.beside_field().show(ui).then(|| picked.map(|m| m.path.clone())).flatten()
+                let mut hit = false;
+                across(ui, [find_w + space::WORD + open_w, size::SEARCH], &[Len::REST, Len::Is(open_w)], space::WORD, |n, cell| {
+                    if n == 0 {
+                        let tip = Tip::new("Find a level", "Lists only those with these words in their name or kind");
+                        field::search(ui, "start-find", tip, "Find a level", &mut self.find, cell.width());
+                    } else {
+                        hit = open.beside_field().width(cell.width()).show(ui);
+                    }
+                });
+                hit.then(|| picked.map(|m| m.path.clone())).flatten()
             })
         });
         if shown.is_empty() {
-            const TALL: f32 = 200.0;
-            let foot = pen.y + TALL;
-            pen.put(ui, |w| feedback::empty(ui, "start-none", Icon::Search, "No level matches", "Try part of its name", None, [w, TALL]));
-            pen.y = foot;
+            column.band(size::ROW * 10.0, |a| feedback::empty(ui, "start-none", Icon::Search, "No level matches", "Try part of its name", None, a.size()));
             return;
         }
-        let columns = [("Level", 0.0), ("File", 180.0), ("Kind", 110.0), ("Size", 72.0)].map(|(title, width)| Column { title, width, right: title == "Size" });
+        let columns = [("Level", 0.0), ("File", 180.0), ("Kind", 110.0), ("Size", 72.0)].map(|(title, width)| row::Column { title, width, right: title == "Size" });
         let mut to = None;
-        pen.put(ui, |_| {
+        column.put(|_| {
             row::table_head(ui, "start-maps", &columns, None);
             for m in &shown {
                 let here = app.start.file.as_deref() == Some(m.file());
