@@ -16,12 +16,11 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Change, Combo, Number, Vector, search};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::pane::window;
 use crate::ui::kit::row::{Row as KitRow, Rows};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::end_at;
 use crate::ui::kit::words;
 use crate::ui::kit::{bar, marks};
 use crate::ui::shell::Cx;
@@ -232,22 +231,20 @@ fn row_image(rgba: &[u8]) -> Arc<Picture> {
 fn weapons_pane(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let state = &mut cx.app.sandbox_design.weapons;
-    search(
-        ui,
-        "sandbox-weapon-find",
-        Tip::new("Find a weapon", "Filters the weapons by name"),
-        "Find a weapon",
-        &mut state.typed,
-        cx.room[0],
-    );
+    let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+    dock.top(size::SEARCH, |bar| search(
+        ui, "sandbox-weapon-find", Tip::new("Find a weapon", "Filters the weapons by name"),
+        "Find a weapon", &mut state.typed, bar.width(),
+    ));
     let query = state.typed.trim().to_lowercase();
     if let Some(detail) = &state.refused {
-        ui.group(|| bar::stated(
-            ui,
-            "sandbox-weapon-refused",
-            &Tip::new("Weapon unavailable", "The weapon could not be held for the preview").note(detail),
-            "Could not hold this weapon",
-        ));
+        dock.top(size::TOOL, |head| {
+            let note = words::fit(ui, "Could not hold this weapon", head.width() - 2.0 * space::icon());
+            bar::stated(ui, "sandbox-weapon-refused",
+                &Tip::new("Weapon unavailable", "The weapon could not be held for the preview").note(detail),
+                &note,
+            );
+        });
     }
     if state.glyphs.count > state.rows.len() {
         for index in state.rows.len()..state.glyphs.count {
@@ -259,7 +256,7 @@ fn weapons_pane(cx: &mut Cx<'_, '_>) {
     state.glyphs.count = state.rows.len();
 
     let mut chosen = None;
-    window::body(ui, "##sandbox-weapon-rows", || Rows::default().within(ui, || {
+    dock.rest().scroll(ui, "##sandbox-weapon-rows", |column| column.put(|width| Rows::default().within(ui, || {
         let mut any = false;
         for (game, title) in GAMES.into_iter().enumerate() {
             let mut rows = state.rows.iter().enumerate().filter(|(_, row)| matches(row, game, &query)).peekable();
@@ -287,9 +284,9 @@ fn weapons_pane(cx: &mut Cx<'_, '_>) {
         }
         if !any {
             let words = if state.rows.is_empty() { "No weapons available" } else { "No matching weapons" };
-            feedback::empty(ui, "sandbox-weapons-empty", Icon::Weapon, words, "", None, [cx.room[0], size::row() * 4.0]);
+            feedback::empty(ui, "sandbox-weapons-empty", Icon::Weapon, words, "", None, [width, size::row() * 4.0]);
         }
-    }));
+    })));
     if let Some(index) = chosen {
         let refused = super::hold(cx.app, index).err();
         let state = &mut cx.app.sandbox_design.weapons;
@@ -408,23 +405,20 @@ fn picture_fields(ui: &Ui, fit: &mut Fit) {
     let width = reset.natural(ui);
     let same = Tip::new("Same in all three HUDs", "Uses this fitting in every HUD for this weapon").key(Bound::Focused("Space"));
     let room = ui.content_region_avail()[0];
-    let mut draw = |end| match end {
-        bar::End::Left => {
+    let same_width = ui.calc_text_size(same.name)[0] + size::CHECK + 2.0 * space::tab();
+    let parts = [[same_width, size::button()], [width, size::button()]];
+    let mut draw = |n, area: Area| {
+        if n == 0 {
             let changed = fit.same != defaults.same;
             button::check(ui, "sandbox-picture-same", &same, &mut fit.same, changed, None);
-        }
-        bar::End::Right => {
-            if reset.off((*fit == defaults).then_some("The picture already has its default fitting")).show(ui) {
-                *fit = defaults.clone();
-            }
+        } else if reset.width(area.width()).off((*fit == defaults).then_some("The picture already has its default fitting")).show(ui) {
+            *fit = defaults.clone();
         }
     };
-    let needed = ui.calc_text_size(same.name)[0] + size::CHECK + space::tab() + width + 3.0 * space::EDGE;
-    if room >= needed {
-        bar::ends(ui, room, width, draw);
+    if room >= same_width + width + space::edge() {
+        layout::across(ui, [room, size::button()], &[Len::REST, Len::Is(width)], space::edge(), draw);
     } else {
-        draw(bar::End::Left);
-        draw(bar::End::Right);
+        layout::flow(ui, room, [space::edge(), space::FIELD], &parts, &mut draw);
     }
 }
 
@@ -536,21 +530,19 @@ impl Handle {
 }
 
 fn inset_layout([x, y, w, h]: [f32; 4], window: [f32; 2], room: [f32; 2], pixels: [usize; 2]) -> ([f32; 2], [f32; 2]) {
-    let gap = space::EDGE;
-    let desired = pixels.map(|side| side as f32 * 8.0 + 48.0);
-    let available = [room[0] - 2.0 * gap, room[1] - 2.0 * gap - size::ROW];
-    let canvas = [desired[0].min(available[0]).max(1.0), desired[1].min(available[1]).max(1.0)];
-    let card_height = canvas[1] + size::ROW;
-    let below = y + h + 24.0;
-    let top = if below + card_height <= window[1] + room[1] - gap { below } else { y - card_height - 24.0 };
-    let keep =
-        |v: f32, axis: usize, span: f32| v.max(window[axis] + gap).min((window[axis] + room[axis] - gap - span).max(window[axis] + gap));
-    ([keep(x + w * 0.5 - canvas[0] * 0.5, 0, canvas[0]), keep(top, 1, card_height)], canvas)
+    let [pw, ph] = pixels.map(|side| side as f32 * 8.0);
+    let frame = [pw.min(room[0]), (ph + size::TOOL).min(room[1])];
+    let below = y + h + size::STRIP;
+    let top = if below + frame[1] <= window[1] + room[1] { below } else { y - frame[1] - size::STRIP };
+    let keep = |v: f32, axis: usize| {
+        v.clamp(window[axis], (window[axis] + room[axis] - frame[axis]).max(window[axis]))
+    };
+    ([keep(x + (w - frame[0]) * 0.5, 0), keep(top, 1)], frame)
 }
 
 /// The icon rect is the HUD panel's screen-space x, y, width and height.
 /// Call while the HUD picture is the current window.
-pub(crate) fn overlay(cx: &mut Cx<'_, '_>, rect: [f32; 4]) {
+pub(super) fn overlay(cx: &mut Cx<'_, '_>, stage: Area, rect: [f32; 4]) {
     let ui = cx.ui;
     let hud = cx.app.sandbox_design.game;
     let state = &mut cx.app.sandbox_design.weapons;
@@ -565,10 +557,12 @@ pub(crate) fn overlay(cx: &mut Cx<'_, '_>, rect: [f32; 4]) {
     }
     let pixels = state.panel.filter(|[w, h]| *w > 0 && *h > 0 && *w <= 512 && *h <= 512).unwrap_or(GLYPH);
     let [x, y, w, h] = rect;
-    let saved = ui.cursor_screen_pos();
-    let (window, window_size) = (ui.window_pos(), ui.window_size());
-    let (at, room) = inset_layout(rect, window, window_size, pixels);
-    let foot = [at[0] + room[0], at[1] + room[1] + size::ROW];
+    let inset = stage.pad(Pad::all(space::edge()));
+    let (window, _) = inset.corners();
+    let (at, frame) = inset_layout(rect, window, inset.size(), pixels);
+    let inset = inset.pad(Pad { left: at[0] - window[0], top: at[1] - window[1], ..Pad::default() })
+        .stick(Stick::TopLeft, frame);
+    let (at, foot) = inset.corners();
 
     picture::frame(ui, [[x - 2.0, y - 2.0], [x + w + 2.0, y + h + 2.0]], crate::theme::FLAT_BUTTON, Some(t::STAGE_GOLD));
     let centre = x + w * 0.5;
@@ -580,39 +574,41 @@ pub(crate) fn overlay(cx: &mut Cx<'_, '_>, rect: [f32; 4]) {
         None
     };
     if let Some(ends) = tether.filter(|_| (at[0]..=foot[0]).contains(&centre)) {
-        let local = |p: [f32; 2]| Some([0, 1].map(|i| (p[i] - window[i]) / window_size[i].max(1.0)));
-        marks::Over::new(window, window_size).trace(&ends.map(|y| local([centre, y])), t::STAGE_GOLD, false);
+        let (origin, _) = stage.corners();
+        let size = stage.size();
+        let local = |p: [f32; 2]| Some([0, 1].map(|i| (p[i] - origin[i]) / size[i].max(1.0)));
+        marks::Over::new(origin, size).trace(&ends.map(|y| local([centre, y])), t::STAGE_GOLD, false);
     }
     let image = inset_picture(cx, &target, pixels);
     picture::frame(ui, [at, foot], t::POPUP, None);
     let tip = Tip::new("Weapon picture inset", "Drag the picture to move it or drag a corner to resize it")
         .key(Bound::Focused("Arrows, Page Up, Page Down"));
-    ui.set_cursor_screen_pos([at[0] + space::icon(), at[1]]);
-    bar::stated(ui, "sandbox-picture-inset-pixels", &tip, &format!("{} × {} px", pixels[0], pixels[1]));
-    let canvas = [at[0], at[1] + size::ROW];
-    ui.set_cursor_screen_pos(canvas);
-
-    match image {
+    let mut dock = Dock::new(ui, inset);
+    let head = dock.cut(Edge::Top, Len::Is(size::TOOL)).pad(Pad::sides(space::icon(), 0.0));
+    head.draw(ui, |head| {
+        let words = words::fit(ui, &format!("{} × {} px", pixels[0], pixels[1]), head.width() - 2.0 * space::icon());
+        bar::stated(ui, "sandbox-picture-inset-pixels", &tip, &words);
+    });
+    dock.fill(|canvas| match image {
         Ok((texture, bounds)) => {
             let view = &mut cx.app.sandbox_design.weapons.view;
-            let hit = inset_canvas(ui, room, view, texture, pixels, bounds, &tip);
+            let hit = inset_canvas(ui, canvas.size(), view, texture, pixels, bounds, &tip);
             let zoom = format!("{}×", hit.lies.zoom);
-            ui.set_cursor_screen_pos([foot[0] - ui.calc_text_size(&zoom)[0] - space::icon(), at[1]]);
-            words::readout(ui, &zoom, None);
+            let width = ui.calc_text_size(&zoom)[0].ceil();
+            head.stick(Stick::TopRight, [width, size::TOOL]).draw(ui, |_| words::readout(ui, &zoom, None));
             steer_inset(cx.app, ui, target, bounds, hit);
         }
         Err(detail) => {
             let on = crate::ui::kit::touch::touch(
                 ui,
                 "###sandbox-picture-unavailable",
-                room,
+                canvas.size(),
                 &Tip::new("Picture unavailable", "The selected source could not provide a picture").note(&detail),
             );
             picture::unavailable_at(ui, [on.min, on.max], 1.0, "Picture unavailable", "Try another picture source");
         }
-    }
+    });
     picture::frame(ui, [at, foot], crate::theme::FLAT_BUTTON, Some(t::LINK));
-    end_at(ui, saved);
 }
 
 fn inset_canvas(
@@ -800,8 +796,8 @@ mod tests {
         rgba[(8 + 2) * 4 + 3] = 1;
         assert_eq!(Bounds::of([4, 3], &rgba), Bounds { min: [1.0, 1.0], max: [3.0, 3.0] });
 
-        let (at, room) = inset_layout([480.0, 380.0, 30.0, 14.0], [20.0, 30.0], [510.0, 390.0], GLYPH);
-        assert!(at[0] + room[0] <= 530.0 && at[1] + room[1] + size::ROW < 380.0);
+        let (at, frame) = inset_layout([480.0, 380.0, 30.0, 14.0], [20.0, 30.0], [510.0, 390.0], GLYPH);
+        assert!(at[0] + frame[0] <= 530.0 && at[1] + frame[1] < 380.0);
     }
 
     #[test]

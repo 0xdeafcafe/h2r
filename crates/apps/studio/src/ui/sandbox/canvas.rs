@@ -17,6 +17,7 @@ use crate::ui::kit::card::picture;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::flat::{Flat, Frame, Hit, Part, Tone, View};
 use crate::ui::kit::keys;
+use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::kit::works::Works;
 use crate::ui::shell::Cx;
@@ -667,33 +668,30 @@ fn answer(
 
 fn passive(
     ui: &Ui,
-    [w, h]: [f32; 2],
+    area: Area,
     texture: Option<TextureId>,
     [pw, ph]: [f32; 2],
     why: &str,
     inset: f32,
 ) -> ([f32; 2], f32) {
-    let corner = ui.cursor_screen_pos();
-    let end = [corner[0] + w, corner[1] + h];
-    let scale = ((w - 2.0 * inset).max(1.0) / pw).min((h - 2.0 * inset).max(1.0) / ph);
-    let at = [
-        (corner[0] + (w - pw * scale) * 0.5).round(),
-        (corner[1] + (h - ph * scale) * 0.5).round(),
-    ];
-    let foot = [at[0] + pw * scale, at[1] + ph * scale];
-    picture::frame(ui, [corner, end], if texture.is_some() { crate::theme::VIEWPORT_BG } else { t::DOCUMENT }, None);
-    if let Some(texture) = texture {
-        picture::part(ui, texture, [at, foot], [[0.0; 2], [1.0; 2]], crate::theme::value_ink(crate::theme::IMAGE));
-        picture::frame(ui, [at, foot], crate::theme::FLAT_BUTTON, Some(t::LINE));
-    } else {
-        feedback::picture_notice(
-            ui,
-            [corner[0], corner[1], w, h],
-            why,
-            feedback::PictureNotice::Waiting,
-        );
-    }
-    ui.dummy([w, h]);
+    let inner = area.pad(Pad::all(inset));
+    let scale = (inner.width() / pw).min(inner.height() / ph);
+    let (at, foot) = inner.stick(Stick::Centre, [pw * scale, ph * scale]).corners();
+    area.draw(ui, |area| {
+        let (corner, end) = area.corners();
+        picture::frame(ui, [corner, end], if texture.is_some() { crate::theme::VIEWPORT_BG } else { t::DOCUMENT }, None);
+        if let Some(texture) = texture {
+            picture::part(ui, texture, [at, foot], [[0.0; 2], [1.0; 2]], crate::theme::value_ink(crate::theme::IMAGE));
+            picture::frame(ui, [at, foot], crate::theme::FLAT_BUTTON, Some(t::LINE));
+        } else {
+            feedback::picture_notice(
+                ui,
+                [corner[0], corner[1], area.width(), area.height()],
+                why,
+                feedback::PictureNotice::Waiting,
+            );
+        }
+    });
     (at, scale)
 }
 
@@ -720,7 +718,8 @@ pub(super) fn render(
 
 /// The main document in Design or Weapons mode.
 pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
-    let (ui, room) = (cx.ui, cx.room.map(|v| v.max(1.0)));
+    let ui = cx.ui;
+    let area = Area::here(ui, cx.room);
     let game = cx.app.sandbox_design.game;
     if game >= GAMES.len() || cx.app.sandbox_design.sessions[game].is_none() {
         DOCUMENTS.with(|docs| {
@@ -731,7 +730,7 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
         if weapons {
             cx.app.sandbox_design.weapons.panel = None;
         }
-        passive(ui, room, None, SCREEN, NO_HUD, space::edge());
+        passive(ui, area, None, SCREEN, NO_HUD, space::edge());
         return;
     }
     let state = super::playback::state(cx.app);
@@ -768,7 +767,7 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
             );
         }
         if weapons {
-            weapon_picture(cx, doc, &id, background, room, shape);
+            weapon_picture(cx, doc, &id, background, area, shape);
         } else {
             if cx.focused {
                 keys::here(|| {
@@ -799,7 +798,7 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
             let texture = doc.texture(cx, &id, background, icon);
             let mut pick = cx.app.sandbox_design.pick;
             doc.view.snaps = !cx.app.sandbox_design.free_drag;
-            let hits = draw_flat(ui, room, doc, texture, pick);
+            let hits = area.draw(ui, |area| draw_flat(ui, area.size(), doc, texture, pick)).unwrap_or_default();
             if doc.view.drags() || hits.iter().any(|hit| matches!(hit, Hit::Put { .. })) {
                 // Keep the frame still until placement has finished.
                 cx.app.sandbox_design.playback.playing = false;
@@ -822,7 +821,7 @@ fn weapon_picture(
     doc: &mut Document,
     id: &str,
     background: Option<Arc<Picture>>,
-    room: [f32; 2],
+    area: Area,
     shape: Shape,
 ) {
     let [w, h] = shape.size();
@@ -845,19 +844,21 @@ fn weapon_picture(
     let no_icon = icon.is_none();
     let texture = doc.texture(cx, id, background, icon);
     let ui = cx.ui;
-    let corner = ui.cursor_screen_pos();
-    let (origin, scale) = passive(ui, room, texture, shape.size(), NO_HUD, space::edge());
-    if let (Some(_), Some([x, y, right, bottom])) = (texture, at) {
-        super::weapons::overlay(
-            cx,
-            [
-                origin[0] + x as f32 * scale,
-                origin[1] + y as f32 * scale,
-                (right - x) as f32 * scale,
-                (bottom - y) as f32 * scale,
-            ],
-        );
-    }
+    let (corner, _) = area.corners();
+    area.draw(ui, |area| {
+        let (origin, scale) = passive(ui, area, texture, shape.size(), NO_HUD, space::edge());
+        if let (Some(_), Some([x, y, right, bottom])) = (texture, at) {
+            super::weapons::overlay(
+                cx, area,
+                [
+                    origin[0] + x as f32 * scale,
+                    origin[1] + y as f32 * scale,
+                    (right - x) as f32 * scale,
+                    (bottom - y) as f32 * scale,
+                ],
+            );
+        }
+    });
     if texture.is_some()
         && cx.app.sandbox_design.weapons.selected.is_some()
         && (at.is_none() || no_icon)
@@ -869,7 +870,7 @@ fn weapon_picture(
         };
         feedback::picture_toasts(
             ui,
-            [corner[0], corner[1], room[0], room[1]],
+            [corner[0], corner[1], area.width(), area.height()],
             [(words, Level::Info)],
         );
     }
@@ -886,7 +887,7 @@ pub(crate) fn preview(cx: &mut Cx<'_, '_>, session: &mut HudSession, room: [f32;
         let texture = doc.texture(cx, "sandbox-hud-mixer", background, None);
         passive(
             cx.ui,
-            room.map(|v| v.max(1.0)),
+            Area::here(cx.ui, room),
             texture,
             shape.size(),
             NO_HUD,
