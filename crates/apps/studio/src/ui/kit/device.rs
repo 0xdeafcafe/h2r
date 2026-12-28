@@ -19,7 +19,7 @@ use dear_imgui_rs::{TextureId, Ui};
 
 #[cfg(feature = "native")]
 use super::card::Shown;
-use super::feedback::{self, badge};
+use super::keys::cap;
 use super::row::{row_fill, row_lit};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
@@ -40,6 +40,11 @@ pub(crate) struct Model<'a> {
 /// The code of the first Xbox, which says none itself.
 pub(crate) const ORIGINAL_XBOX: &str = "Original Xbox";
 
+const ROW_HEIGHT: f32 = 64.0;
+const ROW_PLATE: f32 = 52.0;
+const ROW_PROGRESS: f32 = 2.0;
+const PLATE_INSET: f32 = 2.0;
+
 /// A destination. A remote computer has no model code and uses a plain frame.
 pub(crate) struct DeviceRow<'a> {
     pub id: &'a str,
@@ -58,9 +63,8 @@ thread_local! {
 
 impl DeviceRow<'_> {
     pub(crate) fn show(&self, ui: &Ui, fonts: &Fonts, focused: bool) -> Touch {
-        const SIDE: f32 = 18.0;
         let w = ui.content_region_avail()[0].max(1.0);
-        let h = size::row().clamp(20.0, 22.0);
+        let h = ROW_HEIGHT;
         let preview = self.picture.and_then(|m| PREVIEWS.with_borrow(|pictures| pictures.get(m.code).copied()));
         let tip = if self.tip.key == Bound::None { self.tip.key(Bound::Focused("Return")) } else { self.tip };
         let tip = tip.picture(preview);
@@ -69,38 +73,77 @@ impl DeviceRow<'_> {
         let dl = theme::paint();
         let lit = row_lit(&on, self.selected, focused);
         let ink = if lit { t::ON_SELECTED } else { t::TEXT };
-        let muted = if lit { ink } else { t::DIM };
+        let muted = if lit { t::ON_SELECTED_NOTE } else { t::DIM };
+        let clip = dl.clip(on.min, on.max);
         fill(&dl, on.min, on.max, row_fill(&on, self.selected, focused));
-        let gap = space::edge();
-        let at = [on.min[0] + gap, mid(on.min[1], h, SIDE)];
-        if let Some(model) = self.picture {
-            model.plate(ui, fonts, at, [SIDE; 2], if self.away { 0.55 } else { 1.0 });
-        } else {
-            let [x, y] = at;
-            line(&dl, [x + 2.0, y + 3.0], [x + SIDE - 2.0, y + 13.0], muted);
-            fill(&dl, [x, y + 14.0], [x + SIDE, y + 15.0], muted);
+        fill(&dl, [on.min[0], on.max[1] - 1.0], on.max, t::ROW_LINE);
+
+        let gap = space::EDGE;
+        let show_plate = w >= ROW_PLATE + 3.0 * gap + size::ICON;
+        if show_plate {
+            let at = [on.min[0] + gap, mid(on.min[1], h, ROW_PLATE)];
+            let bright = if self.away { 0.55 } else { 1.0 };
+            if let Some(model) = self.picture {
+                model.plate(ui, fonts, at, [ROW_PLATE; 2], bright);
+            } else {
+                computer_plate(&dl, at, bright, muted);
+            }
         }
-        let x = at[0] + SIDE + gap;
+        let x = on.min[0] + gap + if show_plate { ROW_PLATE + gap } else { 0.0 };
         let mut room = (on.max[0] - x - gap).max(0.0);
         if let Bound::Own(key) = self.tip.key {
-            let width = badge::width(ui, key);
-            if room > width + gap {
-                badge::at(ui, [on.max[0] - gap - width, mid(on.min[1], h, size::BADGE)], muted, key);
+            let width = cap::width(ui, key);
+            if room > width + gap + size::ICON {
+                let right = on.max[0] - gap;
+                let top = mid(on.min[1], h, cap::HEIGHT);
+                cap::draw(ui, &dl, [[right - width, top], [right, top + cap::HEIGHT]], key);
                 room -= width + gap;
             }
         }
-        let status_w = ui.calc_text_size(self.status)[0].ceil().min(room * 0.44);
-        let name_w = if status_w > 0.0 { room - status_w - gap } else { room };
-        text(ui, &dl, x, on.min[1], h, name_w, ink, tip.name);
-        text(ui, &dl, x + room - status_w, on.min[1], h, status_w, muted, self.status);
+
+        let model = self.picture.map_or("", |model| model.code);
+        let model = (!model.is_empty() && model != tip.name).then_some(model);
+        let status = (!self.status.is_empty()).then_some(self.status);
+        let line = size::BODY_LINE;
+        let rows = 1 + usize::from(model.is_some()) + usize::from(status.is_some());
+        let y = mid(on.min[1], h, rows as f32 * line);
+        {
+            let _bold = super::words::push_bold(ui);
+            text(ui, &dl, x, y, line, room, ink, tip.name);
+        }
+        for (n, words) in model.into_iter().chain(status).enumerate() {
+            text(ui, &dl, x, y + (n + 1) as f32 * line, line, room, muted, words);
+        }
         if let Some(done) = self.progress {
-            let top = [on.min[0], on.max[1] - feedback::PROGRESS_HEIGHT.min(2.0)];
+            let top = [on.min[0], on.max[1] - ROW_PROGRESS];
             let end = [top[0] + w * done.clamp(0.0, 1.0), on.max[1]];
             fill(&dl, top, end, if lit { ink } else { t::ACCENT });
         }
+        drop(clip);
         on.ring(ui, &dl, lit);
         on
     }
+}
+
+fn plate_face(dl: &theme::Paint, at: [f32; 2], [width, height]: [f32; 2], bright: f32) {
+    let end = [at[0] + width, at[1] + height];
+    let [top, bottom] = t::PLATE.map(|ink| theme::ink(theme::faded(ink, bright)));
+    dl.add_rect_down(at, end, top, bottom);
+    line(dl, at, end, t::SHADE);
+}
+
+fn computer_plate(dl: &theme::Paint, [x, y]: [f32; 2], bright: f32, ink: [f32; 4]) {
+    const SCREEN: [f32; 2] = [36.0, 24.0];
+    const BASE: f32 = 42.0;
+    plate_face(dl, [x, y], [ROW_PLATE; 2], bright);
+    let [left, top] = [mid(x, ROW_PLATE, SCREEN[0]), mid(y, ROW_PLATE, SCREEN[1] + 4.0)];
+    let right = left + SCREEN[0];
+    let foot = top + SCREEN[1];
+    fill(dl, [left, top], [right, foot], t::DOCUMENT);
+    fill(dl, [left + PLATE_INSET, top + PLATE_INSET], [right - PLATE_INSET, foot - PLATE_INSET], t::VALUE);
+    line(dl, [left, top], [right, foot], ink);
+    let base = mid(x, ROW_PLATE, BASE);
+    fill(dl, [base, foot + 2.0], [base + BASE, foot + 4.0], ink);
 }
 
 impl<'a> Model<'a> {
@@ -118,14 +161,12 @@ impl<'a> Model<'a> {
     pub(crate) fn plate(self, ui: &Ui, fonts: &Fonts, at: [f32; 2], size: [f32; 2], bright: f32) {
         const MARK: f32 = 18.0;
         let dl = theme::paint();
-        let faint = |mut ink: [f32; 4]| {
-            ink[3] *= bright;
-            theme::ink(ink)
-        };
-        dl.add_rect_down(at, [at[0] + size[0], at[1] + size[1]], faint(t::PLATE[0]), faint(t::PLATE[1]));
+        plate_face(&dl, at, size, bright);
         let side = size[0].min(size[1]);
-        let edge = (side * 0.08).max(1.0);
-        let room = [size[0] - 2.0 * edge, size[1] - 2.0 * edge];
+        let room = size.map(|length| length - 2.0 * PLATE_INSET);
+        if side <= 2.0 * PLATE_INSET {
+            return;
+        }
         #[cfg(feature = "native")]
         if let Some((picture, [w, h])) = picture(self.code, room[0].max(room[1]) * ui.io().display_framebuffer_scale()[0].max(1.0)) {
             let fit = (room[0] / w as f32).min(room[1] / h as f32);

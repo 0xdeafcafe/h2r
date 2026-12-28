@@ -197,7 +197,11 @@ fn message_lines(ui: &Ui, level: Level, words: &str, width: f32, wrap: bool) {
     } else {
         text(ui, &dl, x + lead, y, row, width - lead, t::TEXT, words);
     }
-    ui.dummy([width, height]);
+    if wrap {
+        ui.dummy([width, height]);
+    } else {
+        super::touch::tight(ui, || ui.dummy([width, height]));
+    }
 }
 
 /// How wide a [`state`] that says `words` is.
