@@ -170,6 +170,7 @@ pub(super) fn face_window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
         if pixel && let Ok(face) = &source {
             let hit = Row::new("pick-face", &title(face)).list().icon(Icon::Mesh).does("Open the surface under this pixel").show(ui);
             if hit.clicked {
+                app.pairing.inspect.lens = 0;
                 frame::hop(app, Address::Other { kind: "game".into(), rest: face.clone() });
             }
         }
