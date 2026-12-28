@@ -7,7 +7,7 @@ Switch: `H2_STUDIO` (the socket path).
 
 | Namespace | Methods |
 |---|---|
-| `upscale` | [Larger pictures](../design/upscale.md#studio-api) on desktop. `estimate {scale?, network?, kinds?}`, `start`, `status`, `stop`, `enable {enabled}`, `exclude {tag, exclude}`, `compare {view, line?}` |
+| `upscale` | [Larger pictures](../design/upscale.md#studio-api) on desktop. `estimate {scale?, network?, kinds?}`, `start`, `status`, `stop`, `enable {enabled}`, `exclude {tag, exclude}`, `compare {view, line?, ready?, zoom?}` |
 | `sound` | `read {tag, range?, permutation?, bins?}`, `play {tag, range?, permutation?, from_ms?}`, `stop`, `measure {tag \| clip \| path, range?, permutation?, class?, limit?}` ([Content checks](agent-api-media.md#content-checks)) |
 | `ui` | `palette {query, run?}`, `screens`, `pick {screen, state \| retail}`, `press {input}`, `widgets`, `render {out}`, `select_folder {folder \| root}`, `sheet {folder?, root?, states?, columns?, out?}`; the shown screen's edits, of our screens or a retail one: `select {id?}`, `move {id, dx, dy}`, `set_rect {id, rect}`, `set_text {id, text}`, `revert {id?}`, `undo`, `redo`, `edits`, `save`, `animate {phase, frames?, out?}` ([ui-builder.md](../../../extensions/game/ui-builder.md#editing-in-the-editor)); `check {screen?, state?, aspect?}` ([Content checks](agent-api-media.md#content-checks)) |
 | `card` | `list {store?}`, `render {level, camera?, out?, size?, store?, discard?}`: Halo 1 levels' menu pictures, built from the tag store and drawn from their card cameras at 880x828; `NO_GPU` with no renderer ([level-cards.md](../../../games/h1/level-cards.md)) |

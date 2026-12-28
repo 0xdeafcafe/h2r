@@ -8,7 +8,30 @@ pub use disc::Normal;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 pub use texture_pack::{DIR, Pack, Selection, pixel_hash, tag_key};
-pub use work::{Cost, Progress, Report, run};
+pub use work::{Cost, Frame, Progress, Report, run, run_watching};
+pub use texture_pack::Texture;
+
+/// Preview Sharpen on a small, uncompressed colour crop. No pack writes,
+/// model fetch or interaction with the running build.
+pub fn sharpen_sample(width: u32, height: u32, rgba: &[u8], scale: u32) -> anyhow::Result<Vec<u8>> {
+    anyhow::ensure!((1..=256).contains(&width) && (1..=256).contains(&height)
+        && rgba.len() == (width * height * 4) as usize && matches!(scale, 2 | 4),
+        "Choose a colour crop up to 256 pixels per side at 2× or 4×");
+    let source = Source {
+        width,
+        height,
+        kind: Kind::Colour,
+        map: String::new(),
+        tag: String::new(),
+        image: 0,
+        normal: Normal::default(),
+        wrap: false,
+        sprites: Vec::new(),
+        cube: false,
+    };
+    let mut chains = filter::process(&source, &[rgba.to_vec()], scale, None)?;
+    Ok(std::mem::take(&mut chains[0][0]))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

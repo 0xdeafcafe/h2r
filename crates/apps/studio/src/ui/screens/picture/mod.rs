@@ -302,6 +302,9 @@ impl Picture {
             self.at = LayerId::default();
             self.frames.other(cx);
         }
+        if cx.app.upscale_showing().is_some() && cx.app.front_tag_doc() == at.tag() {
+            self.at = cx.app.pixels.at;
+        }
         if let Some(tag) = at.tag() {
             self.at = self.frames.follow(cx.app, tag, self.at);
         }
@@ -757,6 +760,14 @@ impl Screen for Picture {
         if !at.is_some_and(Front::is_there) {
             return Vec::new();
         }
+        if let Some((model, _)) = app.upscale_showing() {
+            if !app.upscale.desktop() { return Vec::new(); }
+            let mut panes = vec![Pane::new("upscale-queue", "Queue", Icon::Picture, Place::Right)];
+            if model {
+                panes.push(Pane::new("preview", "Preview", Icon::Show, Place::Below).size(PREVIEW_H));
+            }
+            return panes;
+        }
         if at.and_then(Front::tag).is_none() {
             return vec![
                 Pane::new("preview", "Preview", Icon::Show, Place::Right).size(PREVIEW_H),
@@ -795,6 +806,7 @@ impl Screen for Picture {
     fn pane(&mut self, pane: &str, cx: &mut Cx<'_, '_>) {
         let Some(at) = self.ready(cx).filter(|at| at.is_there()) else { return };
         match pane {
+            "upscale-queue" => self.upscale.queue(cx),
             "layers" if self.state == State::Open => {
                 let off = self.off.clone();
                 let (mut open, copy, mut from) = (!self.folded, self.only_seen(cx.app), None);
@@ -904,7 +916,7 @@ impl Screen for Picture {
                             self.wrap.leave(cx);
                             self.sheet.leave(cx.app);
                             self.bands.leave(&mut self.run);
-                            cx.app.upscale_view(Some(false), 0.5);
+                            cx.app.upscale_view(Some(false), 1.0 / 3.0);
                         }
                     } else {
                         cx.app.upscale_view(None, 0.5);
@@ -962,8 +974,8 @@ impl Screen for Picture {
             return Status { hint: String::new(), cells };
         }
         if let Some((model, _)) = app.upscale_showing() {
-            let hint = if model { "Choose and turn the model in Preview. Drag the line or use the arrow keys." }
-                else { "Drag the line or use the arrow keys. Zoom with + and -, fit with 0." };
+            let hint = if model { "Choose and turn the model in Preview. Tab to a divider and use the arrow keys." }
+                else { "Drag either divider. Arrows move the loupe or the focused divider. Zoom with + and −, fit with 0." };
             return Status { hint: hint.into(), cells };
         }
         if let Some(d) = &app.pixels.doc {

@@ -14,7 +14,7 @@ use super::touch::{Touch, cut_to, end_at, fill, label, line, mid, text, tight, t
 use crate::theme::{self, Paint};
 
 mod thumbnail;
-pub(crate) use thumbnail::{RowThumb, THUMB_PICTURE, THUMB_ROW_H, ThumbHit, ThumbRow, media_image, thumb_row};
+pub(crate) use thumbnail::{RowThumb, THUMB_PICTURE, THUMB_ROW_H, ThumbHit, ThumbRow, media_image, thumb_row, thumb_row_with};
 
 /// How tall a tile is.
 pub(crate) const TILE: f32 = 52.0;
