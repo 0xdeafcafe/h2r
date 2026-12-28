@@ -12,10 +12,13 @@ use crate::ui::kit::button::{Button, check};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Shown;
 use crate::ui::kit::form::{self, Property};
+use crate::ui::kit::layout::Area;
+#[cfg(feature = "native")]
+use crate::ui::kit::layout::Pad;
 use crate::ui::kit::tabs;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::{pane, tokens::space};
+use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 mod sections;
@@ -23,6 +26,12 @@ use sections::{Part, Sections};
 
 #[cfg(feature = "native")]
 mod assistant;
+
+/// Align freestanding content with the page's fields at the regular width.
+#[cfg(feature = "native")]
+fn field_inset(width: f32) -> Pad {
+    Pad { left: form::PAGE_FIELD.min((width - crate::ui::kit::tokens::size::FORM_W).max(0.0)), ..Pad::default() }
+}
 
 const ASK: (&str, &str) = ("Allow notifications", "Asks this browser, or the system, to let ick show them");
 
@@ -130,7 +139,7 @@ impl Screen for Settings {
         if cx.focused && crate::ui::interact::page_escape(ui) {
             cx.app.close_tool_page(LinkPage::Settings);
         }
-        pane::ground(ui, cx.room, false);
+        Area::here(ui, cx.room).paint(t::PANE);
         let mut turned = None;
         form::page(ui, "settings", || {
             self.general |= self.sections.mark(ui, Part::General);

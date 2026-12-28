@@ -5,10 +5,10 @@ use dear_imgui_rs::Ui;
 
 use crate::ui::interact::{self, Panel};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{feedback, field};
 use crate::ui::shell::Cx;
 
@@ -97,15 +97,22 @@ impl Sections {
 
     pub(super) fn pane(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let w = cx.room[0];
         interact::find_here(ui, Panel::Page);
-        let tip = Tip::new("Search settings", "Searches section names and the settings in them");
-        field::search(ui, "settings-find", tip, "Search settings", &mut self.find, w);
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.top(size::SEARCH, |search| {
+            let tip = Tip::new("Search settings", "Searches section names and the settings in them");
+            field::search(ui, "settings-find", tip, "Search settings", &mut self.find, search.width());
+        });
+        dock.fill(|list| self.list(cx, list));
+    }
+
+    fn list(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
+        let ui = cx.ui;
         let query = self.find.trim().to_lowercase();
         let desktop = cx.app.upscale.desktop();
         let available = |part: Part| desktop || part.parent().is_none();
         let found = |part: Part| available(part) && (part.matches(&query) || part.parent().is_some_and(|p| p.matches(&query)));
-        let room = [w, ui.content_region_avail()[1].max(1.0)];
+        let room = area.size();
         if !ALL.into_iter().any(found) {
             if feedback::empty(ui, "settings-none", Icon::Search, "No matching setting", "", Some(("Show all", "Clears the search")), room) {
                 self.find.clear();
@@ -113,7 +120,7 @@ impl Sections {
             return;
         }
         let mut focused = None;
-        scroll(ui, "##settings-list", room, || {
+        area.scroll(ui, "##settings-list", |column| {
             for part in ALL {
                 let children = || ALL.into_iter().filter(|p| p.parent() == Some(part) && available(*p));
                 if !found(part) && !children().any(found) {
@@ -131,7 +138,7 @@ impl Sections {
                     .tree(usize::from(parent.is_some()), fold)
                     .does(about)
                     .selected(picked, cx.focused);
-                let hit = match part {
+                let hit = column.put(|_| match part {
                     General => row.icon(Icon::Settings),
                     Appearance => row.icon(Icon::Show),
                     Assistant => row.icon(Icon::Chat),
@@ -139,7 +146,7 @@ impl Sections {
                     Notices => row.icon(Icon::Info),
                     Keys => row.icon(Icon::Key),
                     _ => row,
-                }.show(ui);
+                }.show(ui));
                 if hit.at.focused {
                     focused = Some(part);
                 }
@@ -171,7 +178,8 @@ impl Sections {
             Connections | Larger | Cost => size::BLOCK,
             _ => 0.0,
         };
-        let y = ui.cursor_screen_pos()[1] - ui.window_pos()[1] - inset;
+        let (mark, _) = Area::here(ui, [0.0, 0.0]).corners();
+        let y = mark[1] - ui.window_pos()[1] - inset;
         if part == General || y <= 1.0 {
             self.at_top = part;
         }

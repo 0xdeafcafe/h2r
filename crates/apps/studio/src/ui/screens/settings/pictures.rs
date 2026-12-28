@@ -16,6 +16,7 @@ use crate::ui::kit::compare::{Compare, Sight, Way};
 use crate::ui::kit::dialog::Dialog;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Len, Pad, Stick};
 use crate::ui::kit::row::{Row, Table};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -28,7 +29,6 @@ use crate::viewport::level::Loading;
 const BEFORE: &str = "settings-sample-before";
 const AFTER: &str = "settings-sample-after";
 const CROP: [u32; 2] = [160, 64];
-const PREVIEW_HEIGHT: f32 = 188.0;
 
 #[derive(Default)]
 pub(super) struct Sample {
@@ -77,7 +77,10 @@ impl Catalogue {
             let path = choice.path.to_ascii_lowercase();
             (!choice.name().eq_ignore_ascii_case("launcher_metal"), !path.starts_with("objects\\"), path)
         });
-        let sample = choices.iter().enumerate().find_map(|(n, choice)| {
+        let sample = choices.iter().enumerate().filter(|(_, choice)| {
+            // These are fallback textures, including the lettered diagnostic grid.
+            !choice.path.split(['/', '\\']).any(|part| part.eq_ignore_ascii_case("default"))
+        }).find_map(|(n, choice)| {
             read_crop(&mut map, &mut files, choice.tag).ok().flatten().map(|picture| (n, picture))
         });
         Ok(Self { choices, sample })
@@ -147,25 +150,30 @@ fn contrast_crop(source: &Picture) -> Option<Picture> {
 impl Sample {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, sections: &mut Sections) {
         let ui = cx.ui;
-        let width = ui.content_region_avail()[0];
-        let left = form::PAGE_FIELD + size::FORM_W + space::edge() + space::field();
-        let gap = 3.0 * space::edge();
-        if width - left - gap >= 2.0 * size::FORM_INLINE_MIN {
-            let _padding = crate::theme::push_cell_padding([0.0, 0.0]);
-            if let Some(cols) = Table::plain(ui, "settings-picture-columns", 3, [width, 0.0]) {
-                cols.column("Pack", Some(TableColumnWidth::Fixed(left)));
-                cols.column("Gap", Some(TableColumnWidth::Fixed(gap)));
-                cols.column("Preview", Some(TableColumnWidth::Stretch(1.0)));
-                cols.row(0.0);
-                cols.cell(0);
-                Self::choices(cx, sections, left);
-                cols.cell(2);
-                self.show(cx, ui.content_region_avail()[0]);
+        layout::column(ui, |column| {
+            let width = column.width();
+            let left = form::PAGE_FIELD + size::FORM_W + space::edge() + space::FIELD;
+            let gap = 3.0 * space::edge();
+            if width >= left + gap + size::LEFT.0 {
+                column.put(|width| {
+                    let _padding = crate::theme::push_cell_padding([0.0, 0.0]);
+                    if let Some(cols) = Table::plain(ui, "settings-picture-columns", 3, [width, 0.0]) {
+                        cols.column("Pack", Some(TableColumnWidth::Fixed(left)));
+                        cols.column("Gap", Some(TableColumnWidth::Fixed(gap)));
+                        cols.column("Preview", Some(TableColumnWidth::Stretch(1.0)));
+                        cols.row(0.0);
+                        cols.cell(0);
+                        Self::choices(cx, sections, left);
+                        cols.cell(2);
+                        self.show(cx, ui.content_region_avail()[0]);
+                    }
+                });
+            } else {
+                column.gap(space::edge());
+                column.put(|width| Self::choices(cx, sections, width));
+                column.put(|width| self.show(cx, width));
             }
-        } else {
-            Self::choices(cx, sections, width);
-            self.show(cx, width);
-        }
+        });
     }
 
     fn choices(cx: &mut Cx<'_, '_>, sections: &mut Sections, width: f32) {
@@ -178,15 +186,15 @@ impl Sample {
 
     pub(super) fn progress(&self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let width = ui.content_region_avail()[0];
-        let inset = form::PAGE_FIELD.min((width - size::FORM_W).max(0.0));
-        ui.indent_by(inset);
         let same_map = self.map.as_ref().is_some_and(|(key, name)| {
             *key == cx.app.picture_world() && name.as_deref() == cx.app.shown_map_name()
         });
         let tag = self.chosen.filter(|_| same_map).and_then(|n| self.choices.get(n)).map(|choice| choice.tag);
-        controls::progress(ui, cx.app, ui.content_region_avail()[0], tag);
-        ui.unindent_by(inset);
+        layout::column(ui, |column| {
+            column.inset(crate::ui::screens::settings::field_inset(column.width()), |body| {
+                body.put(|width| controls::progress(ui, cx.app, width, tag));
+            });
+        });
     }
 
     fn refresh(&mut self, app: &App) {
@@ -272,35 +280,58 @@ impl Sample {
         }
     }
 
-    fn show(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
+    fn preview_actions(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
         let ui = cx.ui;
-        self.refresh(cx.app);
-        if !self.choices.is_empty() {
-            let compare = Button::new("settings-upscale", "Compare sizes", "Open this texture and its queue in Upscale").tone(Tone::Link)
-                .off(self.original.is_none().then_some("Choose a texture with a preview"));
-            let name = self.chosen.map_or("Choose a texture", |n| self.choices[n].name());
-            let x = ui.cursor_screen_pos()[0];
-            let compare_w = compare.natural(ui);
-            let name_room = width - compare_w - space::word();
-            let inline = name_room >= size::COMBO_MIN;
-            let name_room = if inline { name_room } else { width };
-            let label = words::fit(ui, name, (name_room - button::button_width(ui, crate::theme::ELLIPSIS)).max(1.0));
-            if button::picker(ui, label.trim_end_matches(crate::theme::ELLIPSIS), "settings-sample-pick") {
-                self.picker = true;
-                self.query.clear();
-            }
-            if inline {
-                ui.same_line_with_spacing(0.0, (x + width - compare_w - ui.item_rect_max()[0]).max(space::word()));
-            }
-            if compare.width(compare_w.min(width)).show(ui)
+        if self.choices.is_empty() {
+            return;
+        }
+        let compare = Button::new("settings-upscale", "Compare sizes", "Open this texture and its queue in Upscale").tone(Tone::Link)
+            .off(self.original.is_none().then_some("Choose a texture with a preview"));
+        let name = self.chosen.map_or("Choose a texture", |n| self.choices[n].name());
+        let compare_w = compare.natural(ui);
+        let mut draw = |i, cell: Area| {
+            if i == 0 {
+                layout::across(ui, cell.size(), &[Len::Is(size::ICON), Len::REST], space::icon(), |part, title| {
+                    if part == 0 {
+                        let (at, _) = title.stick(Stick::Left, [size::ICON; 2]).corners();
+                        crate::ui::kit::icon::draw_at(ui, Icon::Picture, at, size::ICON, 1.0);
+                    } else {
+                        let label = words::fit(ui, name, (title.width() - button::button_width(ui, crate::theme::ELLIPSIS)).max(1.0));
+                        if button::picker(ui, label.trim_end_matches(crate::theme::ELLIPSIS), "settings-sample-pick") {
+                            self.picker = true;
+                            self.query.clear();
+                        }
+                    }
+                });
+            } else if cell.stick(Stick::Right, [cell.width(), size::button()]).draw(ui, |link| compare.width(link.width()).show(ui)) == Some(true)
                 && let Some(n) = self.chosen
                 && let Err(why) = cx.app.open_upscale_picture(self.choices[n].tag, 0)
             {
                 cx.app.error(why);
             }
-            self.pick(cx);
+        };
+        if width >= compare_w + space::word() + size::COMBO_MIN {
+            layout::across(ui, [width, size::PANE_TITLE], &[Len::REST, Len::Is(compare_w)], space::word(), draw);
+        } else {
+            let sizes = [[width, size::PANE_TITLE], [compare_w.min(width), size::PANE_TITLE]];
+            layout::flow(ui, width, [space::word(), space::GROUP], &sizes, &mut draw);
         }
+        self.pick(cx);
+    }
 
+    fn show(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
+        let ui = cx.ui;
+        self.refresh(cx.app);
+        layout::column_wide(ui, width, |column| {
+            column.inset(Pad::sides(space::edge(), 0.0), |header| {
+                header.put(|width| self.preview_actions(cx, width));
+            });
+            column.put(|width| self.preview(cx, width));
+        });
+    }
+
+    fn preview(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
+        let ui = cx.ui;
         let Some(original) = &self.original else {
             let message = if self.catalogue.is_some() || self.reading.is_some() {
                 crate::perf::keep_drawing("larger-pictures");
@@ -340,7 +371,9 @@ impl Sample {
             ghosts: &[],
             way: Way::Line,
         };
-        preview.show(ui, [width, PREVIEW_HEIGHT], &mut self.sight);
+        layout::column_wide(ui, width, |column| {
+            column.band(size::LEFT.1[0], |area| preview.show(ui, area.size(), &mut self.sight));
+        });
         if cx.app.upscale.settings.network {
             words::paragraph(ui, "This sample uses Sharpen. Compare the model result after the build.", t::DIM, width);
         }

@@ -92,5 +92,6 @@ when those capacities are known. Check again after changing the choices.
 One checked pack can wait behind it, with free space checked again when
 it starts. **Stop** cancels the queued build as well. **Show queue** opens
 Upscale on the sample picture when one is available. The draggable sample
-uses a local Sharpen crop from the disc. Packs stay on this computer.
+uses a local Sharpen crop from the disc. Automatic selection skips the disc's
+fallback textures. Packs stay on this computer.
 The browser explains which settings need the desktop app.
