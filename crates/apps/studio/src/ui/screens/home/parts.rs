@@ -248,7 +248,15 @@ fn topic_card(ui: &Ui, area: Area, topic: &Topic, photo: Option<Shown>) -> bool 
     line(&theme::paint(), on.min, on.max, on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT));
     let inside = area.pad(Pad { left: BORDER + space::ICON, right: BORDER + space::EDGE, ..Pad::default() });
     let cells = inside.columns(&[Len::Is(PHOTO[0]), Len::REST], space::WORD);
-    preview(ui, cells[0].stick(Stick::Centre, PHOTO), photo, guide::icon(topic.page));
+    let frame = cells[0].stick(Stick::Centre, PHOTO);
+    let icon = guide::icon(topic.page);
+    if matches!(topic.id, "model" | "sound" | "voice" | "hud") && !frame.is_empty() {
+        let (at, end) = frame.corners();
+        card::picture::preview(ui, &theme::paint(), at, end, photo, icon);
+        line(&theme::paint(), at, end, t::LINE);
+    } else {
+        preview(ui, frame, photo, icon);
+    }
     let room = cells[1].width();
     let name = words::wrap_lines(ui, topic.name, room);
     if let Some(first) = name.first() {

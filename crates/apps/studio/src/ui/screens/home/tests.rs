@@ -7,7 +7,6 @@ use serde_json::{Value, json};
 use crate::app::draft_journal::Recovered;
 use crate::app::frame::{Drawer, LibraryScope};
 use crate::app::level_catalog::What;
-use crate::app::level_catalog_tests::scanned;
 use crate::app::map_cards_tests::Temp;
 use crate::app::string_drafts::DraftKey;
 use crate::app::tags_side::Opened;
@@ -17,6 +16,13 @@ use crate::script::{Button, Step};
 use crate::theme::{self, Theme};
 
 const WIDE: [f32; 2] = [1440.0, 900.0];
+
+/// A ready disc may start in the empty document area. Open Home explicitly.
+fn scanned(t: &Temp) -> App {
+    let mut app = crate::app::level_catalog_tests::scanned(t);
+    app.dispatch(crate::app::Action::ShowHome);
+    app
+}
 
 fn click(label: &str) -> Step {
     Step::Click(label.into(), Button::Left)
@@ -373,16 +379,16 @@ fn home_layout_shows_getting_started_and_real_recent_work_at_three_widths() {
                 let filter = rect(id);
                 assert!(filter[1] >= y && filter[3] <= y + 28.0, "{id} in the band");
             }
-            // No sound render in this fixture. Outside the central icon
-            // the entire frame has the document colour in either theme.
-            let sound = rect("###home-topic-sound");
+            // The four topics without level previews have full kit pictures.
             let pixel = |x: f32, y: f32| {
                 let start = 4 * (y as usize * pixels as usize + x as usize);
                 [rgba[start], rgba[start + 1], rgba[start + 2]]
             };
-            let document = pixel(x + 4.0, y + 50.0);
-            assert_eq!(pixel(sound[0] + 12.0, sound[1] + 15.0), document);
-            assert_eq!(pixel(sound[0] + 54.0, sound[1] + 41.0), document);
+            for id in ["model", "sound", "voice", "hud"] {
+                let [left, top, ..] = rect(&format!("###home-topic-{id}"));
+                // Opposite corners outside the old centred icon.
+                assert_ne!(pixel(left + 12.0, top + 15.0), pixel(left + 54.0, top + 41.0), "{id}");
+            }
             let card = rect("###home-topic-level");
             assert_eq!([card[0], card[1], card[3]], [x + 8.0, y + 229.0, y + 291.0]);
             if width == WIDE[0] {
