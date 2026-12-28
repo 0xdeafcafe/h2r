@@ -518,7 +518,10 @@ A Monster award requires an actual launch above
 16 units/s. The run counts starts, linked launches and Monster awards
 separately. A proven start can still miss the requested chain.
 
-**Run** launches Superbounce with up to 15 seated bots. Each starting spot
+**Run** answers at once. When where the bots can walk is not read yet, it is
+read behind it (`App::sim_ask`), and Stop calls that off too.
+
+It launches Superbounce with up to 15 seated bots. Each starting spot
 belongs to one seat. Studio reuses a playing game on this level with bots
 at the selected speed.
 

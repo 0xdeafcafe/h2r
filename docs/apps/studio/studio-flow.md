@@ -301,6 +301,33 @@ A kind with no picture of its own says so in the centre and offers **In
 game**. A control that cannot run is drawn disabled with its reason on
 hover.
 
+### What was changed during play
+
+The one Changes tab has a group, **Changed during play**, of what was done to
+the open level while a game ran (`ui/shell/window_panes/changes.rs`,
+`app/play_changes.rs`). With nothing in it there is no group. The level's
+other unsaved edits are then under **Other changes**.
+
+| Control | What it does |
+|---|---|
+| Keep, Keep all | the change leaves the group and is an unsaved edit like any other |
+| Put back, Put all back | the thing is as it was before the change, in the level, and the game is sent that like any edit |
+
+- Saving the level keeps all of them. A second round adds to the group.
+- A drag or a typed run is one row, as it is one step of Undo.
+- A placement or a tag is put back by a step of its own, though other things were
+  changed after it. Undo brings the change again.
+- Other documents (ground, geometry, scripts and so on) go back by Undo, so
+  theirs has to be the newest step. Redo brings the change again.
+- Put back is off when a later change is on top of this one, and its tooltip
+  says which.
+- Put all back is one press. What could not go back stays in the group, with
+  why.
+
+Which steps are of play is worked out by
+[play-changes](../../tools/play-changes/play-changes.md). Agents have the group
+as [`change.during_play`](agent-api/agent-api-workspace.md#what-was-changed-during-play).
+
 ### Voices and the announcer
 
 Voices are assets, and a new line starts from a voice or from a sound.

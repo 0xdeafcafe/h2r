@@ -171,6 +171,7 @@ fn smoothing_a_raised_corner_pulls_it_down_and_ops_fan_out_with_one_pivot() {
     call(&mut api, &mut app, m::BSP_WHOLE_SHAPE, json!({"kind": "flatten", "radius": 0}));
     assert_eq!(app.modeling.session.steps(true).count(), steps + 1);
     let (normal, centre) = app.desk().whole_frame();
+    let centre = centre.expect("the floor is selected");
     let mesh = app.modeling.session.mesh(floor()).unwrap();
     assert!(mesh.selection().verts().count() > 3, "the floor is selected");
     for v in mesh.selection().verts() {

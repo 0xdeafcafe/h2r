@@ -1044,8 +1044,23 @@ matched to what the game said by where it is in the game, else by its tag and
 path. What the game has that no unsaved edit is of has a row too. The tab's
 count is the number of rows.
 
-With no game running each unsaved step of the open level has a row, up to 50
-of them, and one more row counts the edits before those.
+What was changed while a game ran is a group of its own there, to
+[keep or put back](studio-flow.md#what-was-changed-during-play), during the
+round and after it.
+
+With no game running each other unsaved step of the open level has a row, up
+to 50 of them, and one more row counts the edits before those.
+
+**While playing** in the Game pane starts with what the game does with a
+change made now (`during_rows` in `ui/play.rs`):
+
+| Row | Says |
+|---|---|
+| Lights and sky | Live |
+| Move objects | Free cam: things are moved from the free camera |
+| Starts and goals | Live, or Next load where the game does not take them (`play::placed_live`) |
+
+All three say Not sent while edits are not being sent to the game.
 
 **Reload level** is over the table only when a change needs it. It checks the
 host's reload or relaunch route, the session's permissions and any operation
