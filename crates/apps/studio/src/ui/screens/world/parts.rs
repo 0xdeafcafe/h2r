@@ -28,6 +28,12 @@ const AXES_W: f32 = super::view::SHOW_W;
 
 /// Snap, and the steps it goes in. Picking a step turns it on.
 pub(super) fn snap(cx: &mut Cx<'_, '_>) {
+    snapping(cx, true);
+}
+
+/// Structures face the camera on drop. Keep the grid step for moving
+/// things afterwards in Place's menu.
+pub(super) fn snapping(cx: &mut Cx<'_, '_>, grid: bool) {
     let ui = cx.ui;
     let snap = &mut cx.studio.viewport.snap;
     let on = snap.grid || snap.angle;
@@ -35,7 +41,26 @@ pub(super) fn snap(cx: &mut Cx<'_, '_>) {
     if Tool::new("world-snap", Icon::Snap, "Snap", does).switch(on).show(ui) {
         (snap.grid, snap.angle) = (!on, !on);
     }
+    if grid {
+        bar::next(ui);
+        grid_step(cx);
+    }
     bar::next(ui);
+    let snap = &mut cx.studio.viewport.snap;
+    let angles: Vec<String> = ANGLE_STEPS.iter().map(|a| format!("{a}\u{b0}")).collect();
+    let shown = format!("{}\u{b0}", snap.angle_step);
+    let at = ANGLE_STEPS.iter().position(|s| *s == snap.angle_step).unwrap_or(0);
+    let words: Vec<&str> = angles.iter().map(String::as_str).collect();
+    let tip = Tip::new("Angle", "How far one step of a turn is").note("Degrees");
+    let width = if grid { ANGLE_W } else { size::VALUE_ROW_NUMBER };
+    if let Some(n) = Combo::new("world-angle", tip, &shown, width).bar().choose(ui, &words, at) {
+        (snap.angle_step, snap.angle) = (ANGLE_STEPS[n], true);
+    }
+}
+
+pub(super) fn grid_step(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let snap = &mut cx.studio.viewport.snap;
     let grids: Vec<String> = GRID_STEPS.iter().map(f32::to_string).collect();
     let shown = snap.grid_step.to_string();
     let at = GRID_STEPS.iter().position(|s| *s == snap.grid_step).unwrap_or(0);
@@ -43,15 +68,6 @@ pub(super) fn snap(cx: &mut Cx<'_, '_>) {
     let tip = Tip::new("Grid", "How far one step of a move is").note("World units");
     if let Some(n) = Combo::new("world-grid", tip, &shown, GRID_W).bar().choose(ui, &words, at) {
         (snap.grid_step, snap.grid) = (GRID_STEPS[n], true);
-    }
-    bar::next(ui);
-    let angles: Vec<String> = ANGLE_STEPS.iter().map(|a| format!("{a}\u{b0}")).collect();
-    let shown = format!("{}\u{b0}", snap.angle_step);
-    let at = ANGLE_STEPS.iter().position(|s| *s == snap.angle_step).unwrap_or(0);
-    let words: Vec<&str> = angles.iter().map(String::as_str).collect();
-    let tip = Tip::new("Angle", "How far one step of a turn is").note("Degrees");
-    if let Some(n) = Combo::new("world-angle", tip, &shown, ANGLE_W).bar().choose(ui, &words, at) {
-        (snap.angle_step, snap.angle) = (ANGLE_STEPS[n], true);
     }
 }
 

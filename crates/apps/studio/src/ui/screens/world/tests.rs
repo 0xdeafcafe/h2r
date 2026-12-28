@@ -1298,13 +1298,59 @@ fn inspecting_a_structure_before_drop_does_not_change_the_map() {
         level_read::pack::finish(&dir, &index).unwrap();
         press(h, app, "strip-world>##place");
         press(h, app, "pane-world-library>###structures");
+        let (rect, _) = h.scene.find(&format!("pane-world-library>###structures-{key}")).unwrap();
+        assert_eq!(rect[3] - rect[1], size::PLACE_PICTURE);
         press(h, app, &format!("pane-world-library>###structures-{key}"));
         assert_eq!(app.structure_shelf.picked.as_ref(), Some(&key));
         assert!(app.session.stood().is_empty());
         assert!(h.scene.find("pane-world-properties>###stand-source").is_ok());
+        assert!(h.scene.find("pane-world-properties>##structure-at-0").is_ok());
+        assert!(h.scene.find("pane-world-properties>##structure-turn").is_ok());
+        assert!(app.frame.panes.rect("matching-doorways").is_none());
         press(h, app, "pane-world-properties>###close-source");
         assert!(app.structure_shelf.picked.is_none());
         assert!(h.scene.find("pane-world-properties>###stand-source").is_err());
+    });
+}
+
+#[test]
+fn matching_doorways_follow_the_cut_without_placing_it() {
+    use structure_pack::{Index, Joint, JointKind, Kind, Recipes, pack::{FOLDER, Row, Summary}};
+    world("structure-joins", |h, app| {
+        let mut index = Index::default();
+        let mut recipe = Recipes::built_in().unwrap().structures.remove(0);
+        for (key, kind) in [("walkway", Kind::Bridge), ("tower", Kind::Tower), ("base", Kind::Base)] {
+            recipe.key = key.to_owned();
+            recipe.name = key.to_owned();
+            recipe.kind = kind;
+            let summary = Summary {
+                recipe: recipe.clone(), from: "Yard".into(), size: [1.0; 3], triangles: 12, objects: 0,
+                holes_closed: 0, holes_left: 0, joints: 1, rims: 0, solid_faces: 6, ladders: 0,
+                open: 0.0, open_objects: 0, things: vec![], parted: 0, missing: vec![],
+            };
+            index.structures.push(Row { summary, pictures: vec![] });
+        }
+        let dir = app.data_root().join(FOLDER);
+        std::fs::create_dir_all(&dir).unwrap();
+        level_read::pack::finish(&dir, &index).unwrap();
+        app.structure_shelf().unwrap().unwrap();
+        for (key, width) in [("walkway", 1.0), ("tower", 1.0), ("base", 2.0)] {
+            let door = Joint { name: "doorway-1".into(), kind: JointKind::Doorway, at: [0.0; 3],
+                out: [1.0, 0.0, 0.0], size: [width, 1.5], edges: vec![] };
+            app.structure_shelf.ends.insert(key.to_owned(), Some(vec![door]));
+        }
+        app.take_world_tool(WorldTool::Place).unwrap();
+        app.structure_shelf.picked = Some("walkway".into());
+        frames(h, app, 5);
+        assert!(h.scene.find("pane-world-properties>###source-match").is_ok());
+        assert!(h.scene.find("pane-world-matching-doorways>###match-0-base-0").is_err());
+        press(h, app, "pane-world-matching-doorways>###match-0-tower-0");
+        assert_eq!(app.structure_shelf.picked.as_deref(), Some("tower"));
+        assert!(h.scene.find("pane-world-library>###structures-tower").is_ok());
+        press(h, app, "pane-world-library>###structures-back");
+        assert!(app.structure_shelf.picked.is_none());
+        assert!(app.frame.panes.rect("matching-doorways").is_none());
+        assert!(app.session.stood().is_empty());
     });
 }
 

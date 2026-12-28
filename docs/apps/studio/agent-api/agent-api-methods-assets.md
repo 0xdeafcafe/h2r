@@ -326,6 +326,7 @@ the page. They start no trial and make no package edit.
 
 | Call | View |
 |---|---|
+| `world.tool {"tool":"place","browse_structures":true}` | Open the Structures shelf even when no local pack is installed |
 | `world.tool {"tool":"place","inspect":"<key>"}` | Select a local cut from `structure.pack` in Properties without placing it |
 | `shader.graph.new {"template":"metal","object":"<tag>"}` | Check the object before creating the graph. Use `shell.front` with `material:<graph>` to see the ball and that object |
 | `shader.graph.select {graph, node, problems?}` | Select and reveal a node from `shader.graph.read` and show its Properties when the graph is drawn. `problems: true` also opens the graph's Problems pane. Answers the graph and node numbers. Refuses an unknown graph or node |

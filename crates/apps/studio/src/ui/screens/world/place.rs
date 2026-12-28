@@ -167,16 +167,27 @@ impl Hand for Place {
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
+        #[cfg(feature = "native")]
+        {
+            if super::structures::inspecting(cx) || cx.app.world.browse_structures {
+                let now = way(cx.app);
+                ways(cx, now);
+                bar::gap(ui);
+                parts::snapping(cx, false);
+                bar::gap(ui);
+                super::structures::show_joins(cx);
+                return;
+            }
+        }
         parts::snap(cx);
         bar::gap(ui);
         #[cfg(feature = "native")]
-        {
+        let ground = {
             let now = way(cx.app);
             ways(cx, now);
             bar::gap(ui);
-        }
-        #[cfg(feature = "native")]
-        let ground = if cx.app.place_scatters() { &mut cx.app.place_tools.scatter.spec.ground } else { &mut cx.app.tool_options.gravity };
+            if cx.app.place_scatters() { &mut cx.app.place_tools.scatter.spec.ground } else { &mut cx.app.tool_options.gravity }
+        };
         // The browser puts one down at a press.
         #[cfg(not(feature = "native"))]
         let ground = &mut cx.app.tool_options.gravity;
@@ -220,7 +231,9 @@ impl Hand for Place {
 
     fn status(&self, app: &App) -> Status {
         #[cfg(feature = "native")]
-        let hint = if app.place_scatters() {
+        let hint = if let Some(status) = super::structures::status(app) {
+            return status;
+        } else if app.place_scatters() {
             if app.place_tools.scatter.region.is_some() {
                 "Drag again to change the scatter area."
             } else {
@@ -250,20 +263,35 @@ impl Hand for Place {
 
     fn others(&mut self, cx: &mut Cx<'_, '_>) {
         #[cfg(feature = "native")]
-        if !cx.app.place_scatters() {
-            let ui = cx.ui;
-            let options = &mut cx.app.tool_options;
-            menu::group(ui, "How it lands");
-            let does = "One put down near another thing's marker goes onto it, as a weapon onto a rack";
-            if MenuRow::from_label("Join the marker near it###place-onto-on").check(options.snap_markers).does(does).show(ui) {
-                options.snap_markers = !options.snap_markers;
+        {
+            if super::structures::inspecting(cx) || cx.app.world.browse_structures {
+                let ui = cx.ui;
+                menu::group(ui, "Grid");
+                parts::grid_step(cx);
+                let ground = if cx.app.place_scatters() { &mut cx.app.place_tools.scatter.spec.ground } else { &mut cx.app.tool_options.gravity };
+                if MenuRow::from_label("Rest on the ground###place-drop").check(*ground).does("Rests each new thing on the ground under it").show(ui) {
+                    *ground = !*ground;
+                }
+                let turns = super::lay::turns(cx);
+                if MenuRow::from_label("Any way round###place-random").check(turns).does("Turns each new one a different way").show(ui) {
+                    super::lay::set_turns(cx, !turns);
+                }
             }
-            for (n, id, name, does) in [
-                (1, "place-tilted-on", "Random tilt", "Tips each new one forward or back"),
-                (2, "place-rolled-on", "Random roll", "Tips each new one to a side"),
-            ] {
-                if MenuRow::from_label(&format!("{name}###{id}")).check(options.random[n]).does(does).show(ui) {
-                    options.random[n] = !options.random[n];
+            if !cx.app.place_scatters() {
+                let ui = cx.ui;
+                let options = &mut cx.app.tool_options;
+                menu::group(ui, "How it lands");
+                let does = "One put down near another thing's marker goes onto it, as a weapon onto a rack";
+                if MenuRow::from_label("Join the marker near it###place-onto-on").check(options.snap_markers).does(does).show(ui) {
+                    options.snap_markers = !options.snap_markers;
+                }
+                for (n, id, name, does) in [
+                    (1, "place-tilted-on", "Random tilt", "Tips each new one forward or back"),
+                    (2, "place-rolled-on", "Random roll", "Tips each new one to a side"),
+                ] {
+                    if MenuRow::from_label(&format!("{name}###{id}")).check(options.random[n]).does(does).show(ui) {
+                        options.random[n] = !options.random[n];
+                    }
                 }
             }
         }

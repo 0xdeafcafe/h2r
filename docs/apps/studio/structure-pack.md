@@ -429,12 +429,13 @@ With a level open, the Library's **Pieces** have a group of their own for the
 pack.
 
 ```
-▾ Structures                        66
-  Bases
+▾ Structures  From your disc
+  Style  [All styles       ▾]
+▾ Bases
   ┌──────┐ Coagulation base
   │  pic │ 52 × 47 × 22 m
-  └──────┘
-  Towers
+  └──────┘ Coagulation / No joins
+▸ Towers
   ...
 ```
 
@@ -443,9 +444,12 @@ pack.
 | Search | Finds by name, level, style, kind and `tags`, every word at once |
 | Drag one onto the level | It stands where it is let go, on the ground or a wall, its front to the camera to the nearest 15 degrees, and is selected. The map is then [built with it](#moved-by-hand) |
 | Style | Restrict the search to Human, Covenant, Forerunner or Flood |
-| Click a cut or press Return | Inspect its source, dimensions, collision, holes and accompanying objects in Properties |
-| Select a matching opening | Inspect the other cut. Kind and size agree within 0.001 world units. The outline, floor and clearance still need checking, so snapping is unavailable |
-| Place at view centre | Stand it at the camera target in one undo step |
+| Click a cut or press Return | Focus the Library on structures and inspect the cut's source, dimensions, collision, holes and accompanying objects in Properties |
+| Joins to | Choose an opening when the cut has several. The first match appears in Properties, with structures standing in the level listed first |
+| Show joins | Show or hide the matching openings table under the picture. The Place menu holds the grid step, ground and random turn options while browsing structures |
+| Select a matching opening | Inspect the other cut in the Library. Kind and size agree within 0.001 world units. The outline, floor and clearance still need checking, so snapping is unavailable |
+| Back to pieces | Leave the structure shelf and return to the other pieces without placing anything |
+| Place at view centre | Stand it at the camera target in one undo step. Position and Turn show where it will stand and become editable after placement |
 | Rest on one | Its triangles, level, size and kinds of opening |
 
 | Why it can't be dragged | What to do |

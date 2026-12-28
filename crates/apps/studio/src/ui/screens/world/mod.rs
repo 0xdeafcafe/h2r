@@ -132,6 +132,15 @@ pub(in crate::ui) struct Variant {
     pub status: fn(&App) -> Status,
 }
 
+/// A Library selection supplies a Properties title and, for cuts with
+/// openings, a table under the picture. Either pane can be put away.
+struct Inspection {
+    key: String,
+    title: String,
+    table: Option<Pane>,
+    draw: fn(&mut Cx<'_, '_>),
+}
+
 pub(super) struct World {
     /// Every tool, in the strip's order.
     hands: Vec<Box<dyn Hand>>,
@@ -155,6 +164,7 @@ pub(super) struct World {
     #[cfg(feature = "native")]
     take_controls: bool,
     properties: Properties,
+    inspection: Option<Inspection>,
     go: goto::Go,
     colours: colours::Together,
     /// What the browser's picture lacks of the level.
@@ -174,6 +184,7 @@ impl Default for World {
             held: WorldTool::Select,
             op: GizmoOp::Translate,
             bring: None,
+            inspection: None,
             asides: Default::default(),
             beside: Vec::new(),
             framing: None,
@@ -563,6 +574,9 @@ impl Screen for World {
         }
         #[cfg(feature = "native")]
         {
+            if structures::follow(cx, &mut self.inspection) {
+                self.bring = None;
+            }
             let ([x, y], [w, h]) = (area.corners().0, area.size());
             cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
             let shown = cx.studio.take_world_picture(cx.app);
@@ -635,6 +649,7 @@ impl Screen for World {
             ("Properties", Icon::Settings)
         };
         panes.push(Pane::new(PROPERTIES, title, icon, Place::Right).size(size::RIGHT.0));
+        panes.extend(self.inspection.as_ref().and_then(|cut| cut.table));
         if self.game.is_some() {
             panes.push(Pane::new("game", "Game", Icon::Play, Place::Right).size(size::RIGHT.0));
             panes.push(Pane::new("play-changes", "Changes during play", Icon::Undo, Place::Foot).size(size::LIST_SIDE_MIN));
@@ -649,17 +664,23 @@ impl Screen for World {
     }
 
     fn pane_title(&self, app: &App, id: &str) -> Option<String> {
+        if id == PROPERTIES && let Some(cut) = &self.inspection {
+            return Some(cut.title.clone());
+        }
         colours::pane_title(app, id)
     }
 
     fn note(&self, app: &App, id: &str) -> Option<String> {
         let count = parts::count(app);
-        (id == PROPERTIES && count > 1).then(|| count.to_string())
+        (id == PROPERTIES && self.inspection.is_none() && count > 1).then(|| count.to_string())
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         if let Some(variant) = Self::variant(cx.app) {
             return (variant.pane)(id, cx);
+        }
+        if let Some(cut) = &self.inspection && cut.table.is_some_and(|table| table.id == id) {
+            return (cut.draw)(cx);
         }
         match id {
             PROPERTIES => self.properties.draw(cx),
