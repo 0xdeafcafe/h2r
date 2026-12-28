@@ -40,7 +40,7 @@ fn one_correction_only_when_no_strict_hit_is_eligible() {
         assert_eq!(rows(&names, typo), [0, 1]);
     }
     assert!(rows(&names, "wartohg kxt").is_empty());
-    assert!(rows(&names, "wartxzg").is_empty());
+    assert!(rows(&names, "wartzzg").is_empty());
     assert_eq!(rows(&names, "bazoka"), [3]);
     assert_eq!(rows(&names, "rocket"), [3]);
     assert!(rows(&index(&["stone"]), "stne").is_empty());
