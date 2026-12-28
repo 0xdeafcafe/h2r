@@ -155,6 +155,7 @@ fn fitting(app: &App) -> (&'static str, &'static [&'static str]) {
     match app.front_page() {
         Page::World => ("level", &["h2-blockout", "h2-art-bible"]),
         Page::Cinematics => ("cinematic", CONTENT),
+        Page::Link(LinkPage::ShortFilm) => ("short-film", CONTENT),
         Page::Sky => ("sky", CONTENT),
         Page::Doc(Doc::Tag(id)) => tag(id),
         Page::Tag | Page::Doc(Doc::SourceAsset(_)) => ("tags", CONTENT),
@@ -999,7 +1000,7 @@ mod tests {
         for own in OWN {
             assert!(!own.name.is_empty() && !own.about.is_empty(), "{}", own.id);
         }
-        for page in ["level", "cinematic", "sky", "picture", "material", "model", "rig", "sound", "effect", "building", "tags", "voice", "game-types", "hud", "packages", "playing"] {
+        for page in ["level", "cinematic", "short-film", "sky", "picture", "material", "model", "rig", "sound", "effect", "building", "tags", "voice", "game-types", "hud", "packages", "playing"] {
             assert!(crate::app::guide::known(page).is_some(), "{page}");
         }
     }

@@ -61,6 +61,9 @@ pub(super) struct Start {
     at: f64,
     find: String,
     caret: bool,
+    /// The films that are kept, read as the page comes to the front.
+    kept: Vec<String>,
+    frame: usize,
 }
 
 fn draft(backdrop: Option<Backdrop>, who: Option<Vec<String>>, what: Option<Starter>) -> Act {
@@ -158,9 +161,42 @@ impl Start {
         });
         dock.top(2.5 * space::EDGE, |_| {});
         dock.top(size::BIG_BUTTON, |area| self.typed(cx, shared, area, draft));
-        if let Some(Err(why)) = &cx.app.film.said {
-            let why = why.clone();
-            dock.fill(|_| words_in(ui, &format!("{why}.")));
+        let why = match &cx.app.film.said {
+            Some(Err(why)) => Some(format!("{why}.")),
+            _ => None,
+        };
+        dock.top(2.5 * space::EDGE, |_| {
+            if let Some(why) = &why {
+                words_in(ui, why);
+            }
+        });
+        dock.fill(|area| self.kept(cx, area));
+    }
+
+    /// The films made before, to go on with.
+    fn kept(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
+        let (ui, now) = (cx.ui, cx.ui.frame_count());
+        if self.frame + 1 != now {
+            self.kept = cx.app.film_names();
+        }
+        self.frame = now;
+        if self.kept.is_empty() {
+            return;
+        }
+        let mut dock = Dock::new(ui, area);
+        dock.top(PART_H, |area| part(ui, area, "Or go on with one you made", None));
+        let mut open = None;
+        dock.fill(|area| {
+            scroll(ui, "##film-kept", area.size(), || {
+                for name in &self.kept {
+                    if Row::new(&format!("film-kept-{name}"), name).icon(Icon::Film).does("Opens it as it was saved").show(ui).clicked {
+                        open = Some(name.clone());
+                    }
+                }
+            });
+        });
+        if let Some(name) = open {
+            act(cx.app, &Act::Open { name });
         }
     }
 

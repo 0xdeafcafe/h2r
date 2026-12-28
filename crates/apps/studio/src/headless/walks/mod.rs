@@ -12,6 +12,7 @@ use crate::app::{App, package_doc};
 use crate::script::{Button, Step};
 
 mod assets;
+mod film;
 mod geometry;
 mod gameplay;
 mod landscape;

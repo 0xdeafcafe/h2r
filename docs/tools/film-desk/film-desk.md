@@ -17,6 +17,7 @@ film, seconds, size ─> moment::moment ─> film_stage::Moment ─> film-view
 | `Edit` | Every change there is. `do` is its name in a call (`Edit::NAMES`). Times are seconds from the start of the film, places world units, angles degrees |
 | `laid` | The shots one after another, each until the next |
 | `moment` | The stage at a time, for the page, the pictures of the shots and the video alike |
+| `fly` | A camera moved by hand: round what it looks at, nearer to it, along the floor, or in front of a face |
 
 ## Drags
 
