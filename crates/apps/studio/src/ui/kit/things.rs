@@ -1,11 +1,10 @@
 //! What a list of games is drawn with: a [`Dot`] that says how something
-//! stands, a [`Thing`]'s row, two lines tall with its columns, the
+//! stands, a [`Thing`]'s row, one line tall with its columns, the
 //! [`Banner`] over what a pane says of one, and the card of a [`Level`] with
 //! a dot under its name.
 //!
 //! The columns are as wide as the widest thing in them ([`Columns::of`]),
-//! so nothing is cut while there is room, and where there is none what is
-//! in them goes under the name.
+//! with priority for the name, state and next action when space is tight.
 
 use dear_imgui_rs::Ui;
 
@@ -70,9 +69,7 @@ impl Dot {
     }
 }
 
-/// A row of the list.
-pub(crate) const THING: f32 = 36.0;
-/// One of its two lines, and what is kept clear at its ends.
+/// One line on a level card, and what is kept clear at a row's ends.
 const LINE: f32 = 16.0;
 const INSET: f32 = 12.0;
 /// Between two columns.
@@ -110,8 +107,7 @@ pub(crate) struct ThingHit {
     pub act: bool,
 }
 
-/// How wide each column is; 0 for one there is no room for, whose words go
-/// under the name.
+/// How wide each column is. Omitted columns are still in the row's tip.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Columns {
     has: f32,
@@ -122,13 +118,9 @@ pub(crate) struct Columns {
 
 impl Columns {
     /// For `rows` side by side in `width`. The size goes first where there
-    /// is little room, then what is in them and the state together.
+    /// is little room, then the level count. The dot stays beside the state.
     pub(crate) fn of(ui: &Ui, rows: &[Thing<'_>], width: f32) -> Self {
-        let place = {
-            let _small = crate::ui::kit::words::push_caption(ui);
-            widest(ui, rows.iter().map(|r| r.place))
-        };
-        let name = widest(ui, rows.iter().map(|r| r.tip.name)).max(place) + size::ICON + space::WORD;
+        let name = widest(ui, rows.iter().map(|r| r.tip.name)) + size::ICON + space::WORD;
         let all = Self {
             has: widest(ui, rows.iter().map(|r| r.has).chain([HEADS[1]])),
             state: widest(ui, rows.iter().map(|r| r.state).chain([HEADS[2]])) + DOT_W,
@@ -142,13 +134,21 @@ impl Columns {
         let room = width - 2.0 * INSET - name.max(NAME);
         let need = |c: &Self| [c.has, c.state, c.size, c.act].into_iter().filter(|w| *w > 0.0).map(|w| w + GAP).sum::<f32>();
         let no_size = Self { size: 0.0, ..self };
-        let under = Self { has: 0.0, state: 0.0, size: 0.0, act: self.act };
-        [self, no_size].into_iter().find(|c| need(c) <= room).unwrap_or(under)
+        let short = Self { has: 0.0, ..no_size };
+        [self, no_size, short].into_iter().find(|c| need(c) <= room).unwrap_or_else(|| {
+            // Share the remaining line between the name and state. A long
+            // error must never squeeze out either the name or the action.
+            let left = width - 2.0 * INSET - GAP - if self.act > 0.0 { self.act + GAP } else { 0.0 };
+            Self { state: self.state.min((left * 0.5).max(DOT_W)), ..short }
+        })
     }
 
-    /// What is in it and its state stand under the name.
-    pub(crate) fn under(&self) -> bool {
-        self.state == 0.0
+    pub(crate) fn shows_size(&self) -> bool {
+        self.size > 0.0
+    }
+
+    pub(crate) fn shows_levels(&self) -> bool {
+        self.has > 0.0
     }
 
     /// Where each starts, from the row's left: in it, state, size, act.
@@ -213,56 +213,54 @@ impl Thing<'_> {
     pub(crate) fn show(&self, ui: &Ui, columns: &Columns, width: f32, selected: bool, focused: bool) -> ThingHit {
         let [x, y] = ui.cursor_screen_pos();
         let [has, state, size_at, act] = columns.places(width);
+        let height = size::row();
         let body = if self.act.is_some() { act - space::WORD } else { width };
         let note = [self.place, self.has, self.state, self.size].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(". ");
         let tip = self.tip.note(&note).key(Bound::Focused("Return"));
-        let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [body, THING], &tip));
+        let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [body, height], &tip));
         crate::ui::interact::copy_cursor_row(ui, &[self.tip.name, self.place, self.has, self.state, self.size], focused.then_some(selected));
         let dl = theme::paint();
         let (ink, dim, soft) = (t::TEXT, t::DIM, t::LABEL);
         if selected {
-            fill(&dl, [x, y], [x + width, y + THING], t::SELECTED_CARD);
-            fill(&dl, [x, y], [x + BAR, y + THING], if focused { t::LINK } else { t::LINE });
+            fill(&dl, [x, y], [x + width, y + height], t::SELECTED_CARD);
+            fill(&dl, [x, y], [x + BAR, y + height], if focused { t::LINK } else { t::LINE });
         } else {
-            fill(&dl, [x, y], [x + width, y + THING], on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS));
+            fill(&dl, [x, y], [x + width, y + height], on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS));
         }
-        icon::draw(ui, self.icon, [x + INSET, mid(y, THING, size::ICON)]);
+        icon::draw(ui, self.icon, [x + INSET, mid(y, height, size::ICON)]);
         let left = x + INSET + size::ICON + space::WORD;
-        let top = y + (THING - 2.0 * LINE) * 0.5;
-        let end = x + if columns.under() { body } else { has - GAP };
-        text(ui, &dl, left, top, LINE, end - left, ink, self.tip.name);
-        if columns.under() {
-            let words = if self.has.is_empty() { self.state.to_owned() } else { format!("{}. {}", self.state, self.has) };
-            self.dot.say(ui, &dl, [left, top + LINE], LINE, end - left, dim, &words);
-        } else {
-            {
-                let _small = crate::ui::kit::words::push_caption(ui);
-                text(ui, &dl, left, top + LINE, LINE - 1.0, end - left, dim, self.place);
-            }
-            text(ui, &dl, x + has, y, THING, columns.has + 1.0, soft, self.has);
-            self.dot.say(ui, &dl, [x + state, y], THING, columns.state + 1.0, ink, self.state);
-            if columns.size > 0.0 {
-                text(ui, &dl, x + size_at, y, THING, columns.size + 1.0, dim, self.size);
-            }
+        let end = x + if columns.shows_levels() { has } else { state } - GAP;
+        let name = text(ui, &dl, left, y, height, end - left, ink, self.tip.name);
+        let place = left + name + space::WORD;
+        if end - place >= size::ICON {
+            let _small = crate::ui::kit::words::push_caption(ui);
+            text(ui, &dl, place, y, height, end - place, dim, self.place);
         }
-        fill(&dl, [x, y + THING - 1.0], [x + width, y + THING], t::ROW_LINE);
+        if columns.shows_levels() {
+            text(ui, &dl, x + has, y, height, columns.has + 1.0, soft, self.has);
+        }
+        self.dot.say(ui, &dl, [x + state, y], height, columns.state + 1.0, ink, self.state);
+        if columns.shows_size() {
+            text(ui, &dl, x + size_at, y, height, columns.size + 1.0, dim, self.size);
+        }
+        fill(&dl, [x, y + height - 1.0], [x + width, y + height], t::ROW_LINE);
         on.ring(ui, &dl, false);
         let mut hit = ThingHit { on, act: false };
         if let Some((words, does)) = self.act {
             let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
             let w = ui.calc_text_size(words)[0].ceil();
             ui.set_cursor_screen_pos([x + width - INSET - w, y]);
-            let go = tight(ui, || touch(ui, &label(words, &format!("{}-act", self.id)), [w, THING], &Tip::new(words, does).note(self.tip.name)));
+            let go = tight(ui, || touch(ui, &label(words, &format!("{}-act", self.id)), [w, height], &Tip::new(words, does).note(self.tip.name)));
             let ink = go.ease(t::LINK, t::ACCENT_HOVER, t::ACCENT_PRESS);
-            text(ui, &dl, go.min[0], y, THING, w + 1.0, ink, words);
+            text(ui, &dl, go.min[0], y, height, w + 1.0, ink, words);
             if go.hovered {
-                let foot = y + THING * 0.5 + LINE * 0.5;
+                let foot = y + height * 0.5 + LINE * 0.5;
                 fill(&dl, [go.min[0], foot], [go.max[0], foot + 1.0], ink);
             }
             go.ring(ui, &dl, false);
             hit.act = go.clicked;
         }
-        end_at(ui, [x, y + THING]);
+        end_at(ui, [x, y + height]);
         hit
     }
 }
@@ -414,8 +412,15 @@ impl Grid {
         Self { across, width: one, lines: 1 }
     }
 
+    /// Space for two complete rows, including names that wrap. Reserve it
+    /// before the list is read so the split stays put when the game changes.
+    pub(crate) const fn two_rows() -> f32 {
+        let grid = Self { across: 1, width: LEAST, lines: 2 };
+        2.0 * grid.tall() + 3.0 * CARD_GAP
+    }
+
     /// How tall a card of it is.
-    fn tall(&self) -> f32 {
+    const fn tall(&self) -> f32 {
         PICTURE + space::ICON + (self.lines + 1) as f32 * LINE + space::ICON
     }
 
@@ -472,15 +477,18 @@ mod tests {
 
     const ALL: Columns = Columns { has: 170.0, state: 150.0, size: 50.0, act: 60.0 };
 
-    /// With no room for the columns the size goes, then what is in it and
-    /// its state go under the name. The word at the end always stands.
+    /// Hide optional columns before shortening the state or the name.
     #[test]
     fn the_columns_give_way_and_the_name_and_its_word_stay() {
         assert_eq!(ALL.fitted(200.0, 760.0), ALL);
         let no_size = ALL.fitted(200.0, 720.0);
         assert!(no_size.size == 0.0 && no_size.state == ALL.state, "{no_size:?}");
         let thin = ALL.fitted(200.0, 420.0);
-        assert!(thin.under() && thin.act == ALL.act, "{thin:?}");
+        assert!(!thin.shows_levels() && !thin.shows_size() && thin.act == ALL.act, "{thin:?}");
+        assert!(thin.state >= DOT_W && thin.places(420.0)[1] > NAME);
+        let small = ALL.fitted(200.0, 320.0);
+        assert!(small.state >= DOT_W && small.places(320.0)[1] > NAME * 0.5);
+        assert_eq!(small.act, ALL.act);
     }
 
     #[test]
@@ -498,6 +506,8 @@ mod tests {
     fn the_cards_fill_the_row_and_the_rows_stand_under_each_other() {
         let grid = Grid::across(1000.0);
         assert_eq!(grid.across, 8);
+        let wrapped = Grid { lines: 2, ..grid };
+        assert_eq!(wrapped.height(2 * grid.across), Grid::two_rows());
         let (last, _) = grid.place(grid.across - 1);
         assert!(last[0] + grid.width <= 1000.0 - CARD_GAP + 0.01);
         let (under, tall) = grid.place(grid.across);

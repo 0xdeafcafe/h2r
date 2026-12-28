@@ -90,6 +90,26 @@ fn the_page_has_its_list_its_levels_and_its_panes() {
 }
 
 #[test]
+fn one_line_per_game_and_two_complete_rows_of_levels() {
+    let names = [
+        "ascension", "lockout", "zanzibar", "beavercreek", "burial_mounds", "coagulation",
+        "colossus", "cyclotron", "foundation", "headlong", "midship", "waterworks",
+    ];
+    page("games-fit", vec![source(Kind::Halo2Xbox, "/discs/halo2.iso", &names)], |h, _, ids| {
+        let bounds = |id: &str| h.scene.find(id).unwrap().0;
+        let row = bounds(&format!("###games-row-{}", ids[0]));
+        let action = bounds(&format!("###games-row-{}-act", ids[0]));
+        assert_eq!(row[3] - row[1], size::row());
+        assert_eq!((action[1], action[3]), (row[1], row[3]));
+        assert!(!has(h, "###games-size"), "the list already has Size");
+        let levels = bounds("win:pane-games-levels");
+        let first = bounds("###games-level-0");
+        let last = bounds("###games-level-11");
+        assert!(last[1] >= first[3] && last[3] <= levels[3] - size::FOOT_TAB, "{first:?} {last:?} {levels:?}");
+    });
+}
+
+#[test]
 fn a_press_picks_a_game_and_the_arrows_go_on_to_its_levels() {
     page("games-pick", three(), |h, app, ids| {
         press(h, app, &format!("###games-row-{}", ids[1]), Button::Left);
@@ -369,6 +389,7 @@ fn with_no_game_the_page_asks_for_the_disc() {
     page("games-none", Vec::new(), |h, app, _| {
         assert!(has(h, "###games-add") && !has(h, "###games-row-evolved"), "one empty page, not a list of what is missing");
         assert!(on(app).is_none());
+        assert!(!has(h, "win:pane-games-levels") && !has(h, "win:pane-games-details"));
     });
 }
 
@@ -410,7 +431,7 @@ fn in_a_narrow_window_the_details_are_under_the_list() {
     app.set_content_for_shot(Found::for_test(t.0.join("disc"), Scan { sources, unknown: vec![] }, vec![]));
     app.open_page("games").unwrap();
     frames(&mut h, &mut app, 4);
-    assert!(has(&h, &format!("###games-row-{id}")) && has(&h, &format!("###games-row-{id}-act")), "two lines still say everything");
+    assert!(has(&h, &format!("###games-row-{id}")) && has(&h, &format!("###games-row-{id}-act")), "the action stays on the row");
     let at = |h: &Headless, part: &str| h.scene.find(part).unwrap().0;
     let list = at(&h, LIST);
     let foot = at(&h, "win:pane-games-narrow-levels");

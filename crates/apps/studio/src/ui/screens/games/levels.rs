@@ -244,7 +244,17 @@ impl Games {
         let count = |g: Option<Group>| row.levels.iter().filter(|l| g.is_none_or(|g| l.group == g)).count();
         let some: Vec<usize> = (0..GROUPS.len()).filter(|n| count(GROUPS[*n].0) > 0).collect();
         let making = matches!(row.state, State::Converting(_)) && row.open() > 0;
-        let note = if making && cx.room[0] > KEPT_ROOM { KEPT } else { "" };
+        let note = if cx.room[0] <= KEPT_ROOM {
+            ""
+        } else if making {
+            KEPT
+        } else if row.open() > 0 {
+            "Double-click a level to open it"
+        } else if row.by_level() {
+            "Drag a box around the levels to convert"
+        } else {
+            ""
+        };
         let convert = self.levels.picked_conversion(row, &cx.app.imports.query);
         let count_picks = match &convert {
             Some(Ask::Convert(_, what)) => what.levels.len(),

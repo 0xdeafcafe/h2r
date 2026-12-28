@@ -161,7 +161,7 @@ impl Games {
                 };
                 Told::new(Meant::Warning, format!("{} is not where it was", row.name), format!("It was at {}.{still}", row.path.display()))
                     .act(Button::new("games-find-it", "Find it\u{2026}", "Says where it is now").tone(Tone::Primary).off(no_window), Ask::Find(id()))
-                    .act(Button::new("games-leave-it", "Take it off the list\u{2026}", OFF), Ask::TakeOff(id()))
+                    .act(Button::new("games-leave-it", "Remove from list\u{2026}", OFF), Ask::TakeOff(id()))
             }
             State::Kept => Told::new(Meant::Info, "Its disc is not here", "Its levels were converted before, and they open. Add the disc to convert them again."),
             State::Unread(why) => Told::new(Meant::Warning, "Not a game ick reads", format!("{}.", why.trim_end_matches('.'))),
@@ -254,11 +254,10 @@ impl Games {
             if level.is_none() && row.store.is_some() && row.levels.iter().any(|l| l.left_out > 0) {
                 ask = self.few_left_out(cx, &row, None).or(ask.take());
             }
-            if row.state != State::Missing && band(ui, &mut self.shut, "games-off-band", "Take it off", "") {
-                words_in(ui, &format!("{OFF}. Add it again to have it back."));
+            if !matches!(row.state, State::Missing | State::Gone) {
                 // With a level picked the key deletes that.
                 let key = if row.deletes() && level.is_some() { Bound::None } else { Bound::Own("Backspace") };
-                let off = Button::new("games-take-off", "Take it off the list\u{2026}", OFF).key(key).off(cx.app.games_stays(&row));
+                let off = Button::new("games-take-off", "Remove from list\u{2026}", OFF).key(key).off(cx.app.games_stays(&row));
                 if buttons(ui, &[off]).is_some() {
                     ask = Some(Ask::TakeOff(row.id.clone()));
                 }
@@ -279,7 +278,7 @@ impl Games {
         if row.files > 0 {
             fact(ui, "games-files", "Files", "How many files of maps it holds, the menus and the shared ones among them", &row.files.to_string());
         }
-        if row.bytes > 0 {
+        if row.bytes > 0 && !self.size_in_list {
             fact(ui, "games-size", "Size", "The room it takes on the disk", &size_line(row.bytes));
         }
         let gone = (row.state == State::Gone).then_some("It is not there");
