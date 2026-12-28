@@ -21,11 +21,11 @@ use crate::ui::kit::button::Button;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Change, TextField};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock, Len, Pad};
 use crate::ui::kit::list::{BlockList, Entry, ListHit, Title};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick, column};
 use crate::ui::kit::touch::Touch;
 use crate::ui::tags::keys;
 
@@ -134,7 +134,7 @@ impl Cx<'_, '_> {
         // Choices such as a seat's role make better short facts than a
         // string of switches. This order needs only the definition.
         let mut columns = table::choosable(child);
-        columns.retain(|f| !f.reserved);
+        columns.retain(|f| !f.reserved && (r.field.name != "seats" || matches!(f.name.as_str(), "ai_seat_role" | "flags")));
         columns.sort_by_key(|f| match f.kind {
             Kind::Enum { .. } => 0,
             Kind::Flags { .. } => 1,
@@ -149,6 +149,13 @@ impl Cx<'_, '_> {
                 match (&f.kind, &value) {
                     (Kind::Enum { .. }, Value::String(word)) if word == "none" => Value::Null,
                     (Kind::Enum { .. }, Value::String(word)) => Value::String(row::words(word)),
+                    (Kind::Flags { .. }, Value::Array(bits)) if r.field.name == "seats" => {
+                        // A camera mode is not a seat's role. Keep both
+                        // columns legible even when no AI role was assigned.
+                        let role = [("driver", "Driver"), ("gunner", "Gunner"), ("boarding_seat", "Boarding")];
+                        role.iter().find(|(flag, _)| bits.iter().any(|bit| bit.as_str() == Some(*flag)))
+                            .map_or(Value::Null, |(_, label)| Value::String((*label).to_owned()))
+                    }
                     (Kind::Flags { .. }, Value::Array(bits)) => bits.first().and_then(Value::as_str)
                         .map_or(Value::Null, |bit| Value::String(row::words(bit))),
                     _ => value,
@@ -193,7 +200,7 @@ impl Cx<'_, '_> {
             Some(c) if c.layout != child.name || c.size != child.size => Some("The copied entries are another block's"),
             Some(_) => None,
         };
-        let header = Area::here(ui, [ui.content_region_avail()[0], size::BLOCK]);
+        let top = Area::here(ui, [ui.content_region_avail()[0], size::BLOCK]).corners().0[1];
         let by_keys = self.st.cursor.by_keys;
         let menu_key = key == Some("menu");
         // Take the mode once. A menu in either view can change it during
@@ -264,7 +271,7 @@ impl Cx<'_, '_> {
                 menu: Some(&more),
                 ..BlockList::new(&id, &r.label, n as usize, &entry)
             };
-            parts.title(ui, &mut picked, &mut open, title, || cell.borrow_mut().list_body(&bar, header, key, table))
+            parts.title(ui, &mut picked, &mut open, title, || cell.borrow_mut().list_body(&bar, top, key, table))
         };
         if let Some(hit) = hit {
             let all: Vec<u32> = picked.all.iter().map(|i| *i as u32).collect();
@@ -363,7 +370,7 @@ impl Cx<'_, '_> {
 
     /// The table has a row cursor of its own. Otherwise the title goes
     /// straight to the first field in the form's keyboard order.
-    fn list_body(&mut self, bar: &Bar<'_>, header: Area, key: Option<&'static str>, table: bool) {
+    fn list_body(&mut self, bar: &Bar<'_>, top: f32, key: Option<&'static str>, table: bool) {
         let Bar { r, list, child, shown, .. } = *bar;
         let (tag, pair, n) = (self.tag, r.address, list.count);
         if key == Some("list_tab") {
@@ -374,7 +381,7 @@ impl Cx<'_, '_> {
                 pick::pick_field(tag, &r.path, true);
                 pick::clear_rows();
                 pick::set_elements(tag, &r.path, vec![shown]);
-                self.jump_y = Some(header.corners().0[1]);
+                self.jump_y = Some(top);
             }
             if key == Some("edit") {
                 self.st.cursor.edit_by_keys();
@@ -385,13 +392,12 @@ impl Cx<'_, '_> {
             }
         }
         self.depth += 1;
-        // Beside its list of entries an entry has a form of its own, so the
-        // room the list takes is not taken from the names.
-        let edge = self.body_x;
-        let body = Area::here(self.ui, self.ui.content_region_avail());
-        let here = body.corners().0[0];
-        if here - edge >= size::LIST_SIDE_MIN {
-            self.body_x = here;
+        // BlockList indents the body by the actual width of the draggable
+        // list. Give that column its own label gutter, including nested rows.
+        let previous = self.entry_x;
+        let here = Area::here(self.ui, self.ui.content_region_avail()).corners().0[0];
+        if self.depth == 1 && here - self.body_x >= size::LIST_SIDE_MIN {
+            self.entry_x = Some(here);
         }
         let view = self.st.settings.form.table(tag, &r.path);
         if table && let Some(i) = self.element_table(bar) {
@@ -402,7 +408,7 @@ impl Cx<'_, '_> {
         if !comparing {
             self.open_element(r, list, child, shown);
         }
-        self.body_x = edge;
+        self.entry_x = previous;
         self.depth -= 1;
     }
 
@@ -630,28 +636,32 @@ impl Cx<'_, '_> {
         let does = format!("The number to move to, 0 to {last}");
         let words = if moving > 1 { format!("Move {moving} there") } else { "Move there".to_owned() };
         let button = Button::new("entry-move", &words, "Moves the picked entries, as one undo step").beside_field();
-        let row = Area::here(ui, [ui.content_region_avail()[0], size::form_row()]);
-        let move_to = row.draw(ui, |row| {
-            let body = row.pad(Pad { left: size::PANE_TOOLS, ..Pad::sides(0.0, size::form_field()) });
-            let mut controls = Dock::new(ui, body);
-            controls.gap(space::FIELD);
-            let (to, why, entered) = controls.left(Len::Is(size::VALUE_ROW_INLINE), |cell| {
-                let tip = Tip::new("Move to", &does).key(Bound::Own("Return"));
-                TextField::new("entry-move-to", tip, "Number", cell.width()).off(fixed).show(ui, &mut draft);
-                let entered = ui.is_item_deactivated() && ui.is_key_pressed(Key::Enter);
-                let to = form::move_index(&draft, n, moving);
-                let why = fixed.or(match &to {
-                    Err(_) => Some(does.as_str()),
-                    Ok(to) if form::moved_order(n, chunk, *to).into_iter().eq(0..n) => Some("It is there already"),
-                    Ok(_) => None,
+        let width = size::VALUE_ROW_INLINE + space::WORD + button.natural(ui);
+        let mut move_to = None;
+        column(ui, |menu| {
+            menu.inset(Pad { left: size::PANE_TOOLS, ..Pad::default() }, |inner| {
+                inner.band(size::MENU_ROW, |row| {
+                    let line = row.stick(Stick::Left, [width, size::field()]);
+                    let mut controls = Dock::new(ui, line);
+                    controls.gap(space::WORD);
+                    let entered = controls.left(Len::Is(size::VALUE_ROW_INLINE), |area| {
+                        let tip = Tip::new("Move to", &does).key(Bound::Own("Return"));
+                        TextField::new("entry-move-to", tip, "Number", area.width()).off(fixed).show(ui, &mut draft);
+                        ui.is_item_deactivated() && ui.is_key_pressed(Key::Enter)
+                    }).unwrap_or(false);
+                    let to = form::move_index(&draft, n, moving);
+                    let why = fixed.or(match &to {
+                        Err(_) => Some(does.as_str()),
+                        Ok(to) if form::moved_order(n, chunk, *to).into_iter().eq(0..n) => Some("It is there already"),
+                        Ok(_) => None,
+                    });
+                    let clicked = controls.fill(|area| button.width(area.width()).off(why).show(ui)).unwrap_or(false);
+                    if (clicked || entered) && why.is_none() {
+                        move_to = to.ok();
+                    }
                 });
-                (to.ok().filter(|_| why.is_none()), why, entered)
-            })?;
-            let clicked = controls.left(Len::Is(button.natural(ui)), |cell| {
-                button.width(cell.width()).off(why).show(ui)
-            }).unwrap_or(false);
-            to.filter(|_| entered || clicked)
-        }).flatten();
+            });
+        });
         if let Some(to) = move_to {
             self.move_chunk(r, list, child, chunk, shown, to);
             draft.clear();

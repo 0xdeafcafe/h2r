@@ -517,7 +517,8 @@ impl Pane {
             let tip = Tip::new("Shape", "How the line goes through this point");
             let mut shape = None;
             land::property(ui, "path-point-shape", tip, None, |_| {
-                shape = tabs::segmented(ui, &["Corner", "Curve"], "path-point-shape", now);
+                shape = tabs::segmented_tips(ui, &["Corner", "Curve"],
+                    &["Lets the handles turn independently", "Keeps both handles on one line"], "path-point-shape", now);
             });
             if let Some(k) = shape.filter(|&k| k != now) {
                 auto_handles(&mut recipe.points, i, closed, k == 1);

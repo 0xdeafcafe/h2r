@@ -438,9 +438,11 @@ search well.
  Barrels
   Error angle        2 entries            one row for a field that several
   Damage spread      primary     0.2°     entries hold
- 5,000 of 19,365 entries  Continue  Search all
- Search every tag
+ 5,000 of 19,365 entries
 ```
+
+Right-click the results or press Menu or Shift+F10 there for the search
+scope, **Continue**, **Search all** and **Search every tag**.
 
 | Part | Does |
 |---|---|
@@ -448,7 +450,7 @@ search well.
 | Values | The value walk (`fields::find::ValueWalk`): each entry's value text (a number, an angle in degrees, a choice, the switches on, the referenced tag's name). Words that start with `=` ask for values only (`=auto`, `=0.5`) |
 | References | The values of references |
 | Changed | The tag's change records (`fields::find::changed` over `App::tag_records`), not a walk: complete on a structure BSP |
-| Where it looks | The whole tag, or the entry the form shows with its lists. A search begun inside an entry starts there, and **Search the whole tag** under the list leaves it |
+| Where it looks | The whole tag, or the entry the form shows with its lists. A search begun inside an entry starts there, and **Search the whole tag** in the results menu leaves it |
 | How far | The values are walked 4 ms a frame and shown as found. After 5,000 entries the walk waits for **Continue** (5,000 more) or **Search all**; it never stops on its own short of the last entry |
 | A row | Under its section or its lists: the field, the entry it is in, dim, and its value at the right. The field's name is cut before the value is |
 | Picking one | A click takes the form there (a field several entries hold, to its first) and selects it; the words and the list stay. Where the list has the form's place, the form comes back in it |

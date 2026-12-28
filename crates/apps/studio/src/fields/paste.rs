@@ -17,10 +17,8 @@ use crate::app::interact::{ClipAction, PasteTo};
 use crate::app::{Action, TagDoc};
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::tips;
+use crate::ui::kit::{layout, tips, tokens::{self as t, space}};
 use crate::ui::kit::dialog::{Dialog, Foot};
-use crate::ui::kit::layout;
-use crate::ui::kit::tokens::space;
 
 /// The dialog's state while it is open.
 pub struct Review {
@@ -82,8 +80,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
     let mut shown = true;
     let lead = format!("Paste from *{source}* into *{}*.", field_clip::tag_path(doc, review.tag, &review.element));
     Dialog::new(&title).preview().lead(&lead).show(ui, &mut shown, |d| {
-        let count = d.body(|| review_body(ui, &review, source, &destination));
-        let k = count.unwrap_or_default();
+        let k = d.body(|| review_fields(ui, d.width(), &review, source, &destination));
         let words = format!("Paste {k} field{}", if k == 1 { "" } else { "s" });
         let paste = Button::new("review-apply", &words, "Writes the values listed here, as one undo step")
             .tone(Tone::Primary)
@@ -103,40 +100,38 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
     }
 }
 
-fn review_body(ui: &Ui, review: &Review, source: &str, destination: &str) -> Option<usize> {
-    layout::column(ui, |column| {
+fn review_fields(ui: &Ui, width: f32, review: &Review, source: &str, destination: &str) -> usize {
+    layout::column_wide(ui, width, |column| {
         column.gap(space::edge());
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        column.put(|_| words::muted(ui, review.clip.summary()));
-        let count = match &review.plan {
+        column.put(|width| words::paragraph(ui, &review.clip.summary(), t::DIM, width));
+        let plan = match &review.plan {
+            Ok(plan) => plan,
             Err(why) => {
-                column.put(|_| words::warning(ui, why));
-                None
-            }
-            Ok(plan) => {
-                if plan.changes.is_empty() {
-                    column.put(|_| words::muted(ui, plan.nothing()));
-                } else {
-                    column.put(|width| changes(ui, width, plan, source, destination));
-                }
-                if plan.unchanged > 0 {
-                    column.put(|_| words::muted(ui, format!("{} already hold the value", plan.unchanged)));
-                }
-                if !plan.skipped.is_empty() {
-                    column.put(|_| ui.separator());
-                    column.put(|_| words::muted(ui, "Skipped"));
-                    for s in &plan.skipped {
-                        column.put(|_| {
-                            ui.bullet();
-                            words::body(ui, format!("{}: {}", s.from, s.why));
-                        });
-                    }
-                }
-                Some(plan.changes.len())
+                column.put(|width| words::paragraph(ui, why, t::WARN, width));
+                return 0;
             }
         };
-        column.space(space::edge());
-        count
+        if plan.changes.is_empty() {
+            column.put(|width| words::paragraph(ui, &plan.nothing(), t::DIM, width));
+        } else {
+            column.put(|width| changes(ui, width, plan, source, destination));
+        }
+        if plan.unchanged > 0 {
+            let note = format!("{} already hold the value", plan.unchanged);
+            column.put(|width| words::paragraph(ui, &note, t::DIM, width));
+        }
+        if !plan.skipped.is_empty() {
+            column.put(|_| ui.separator());
+            column.put(|_| words::muted(ui, "Skipped"));
+            for s in &plan.skipped {
+                column.put(|_| {
+                    let _wrap = ui.push_text_wrap_pos(0.0);
+                    ui.bullet();
+                    words::body(ui, format!("{}: {}", s.from, s.why));
+                });
+            }
+        }
+        plan.changes.len()
     })
 }
 

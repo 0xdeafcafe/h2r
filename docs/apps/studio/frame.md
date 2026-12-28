@@ -83,7 +83,7 @@ Each kind of item has one place, and none is listed in two (a test in
 | Save, Save all | the document in front, or every one with unsaved work |
 | Undo, Redo | as the Edit menu, naming the edit |
 | Play | plays the open level, and is lit and says **Playing** while the game has the pointer and keys. Its arrow lists the ways to play, where Play goes, who you are in the running level, and **Rebuild the game**. The box after it says what you play as. With a package that changes the level its tooltip says `Play with <package>` and the list has **Without the package** ([With the package](editor-play.md#with-the-package)) |
-| Where Play goes | **Play on** in Play's menu: this computer, or a [device](design/devices.md#from-anywhere). Play's tooltip then says **Play on Living Room**, and Pause, Resume and Stop are that device's |
+| Where Play goes | **Play on** in Play's menu: this computer, or a [device](design/devices.md#from-anywhere). The menu opens even when Play is unavailable. Play's tooltip then says **Play on Living Room**, and Pause, Resume and Stop are that device's |
 | Building, Turn on game audio | at the right, before Saves to: the package on its way in and how long it has taken; and, once a sound was saved from the level, the way out of a silent game |
 | Pause, Stop, Restart | the running game |
 | Rebuild the game | in Play's menu: builds `h2` from your source and starts the game again on it (⌘B); lit while it builds, when a press stops the build. **Before and after** stands under it once a build has run ([engine-loop.md](engine-loop.md)). It is there while the last game's `h2` came from a cargo target directory |
@@ -803,9 +803,9 @@ page: showing it never changes the page in front.
 | Pages | It stands beside World, Scripts, Cinematics, Sky, a tag's tab, a document's editor and the tag tools (Strings, Fonts and Make; `LinkPage::library_beside`). Every other page has the whole width, and has the Library while it is asked for there (`frame.library.asked`): Cmd+L or **Tag > Library** brings it, and closing it or going to a page that starts with it ends that |
 | Width | 240 pt; a drag on the gap beside it sets it, a double-click gives the usual one back. The session keeps it with the page's layout (`app/panes.rs`) |
 | Sides | **Pieces** lists what the World places, [**Objects**](design/tags.md#objects) groups objects and their parts, and **Tags** lists the tags. The [art bible](visual-bible.md) offers cards and articles where installed |
-| Tags of | The menu beside the sides: **All levels**, **Changed** (the tags edited here or changed by a package of your own), **Favourites** and, with a level open, **This level**. A tag a package that ships with the game changes has that package's name on its row and does not count as changed |
+| Tags of | Beside Tags. A narrow pane puts Objects in the filter menu, then folds the sides to a single choice. **All levels**, **Changed** (the tags edited here or changed by a package of your own), **Favourites** and, with a level open, **This level**. A tag a package that ships with the game changes has that package's name on its row and does not count as changed |
 | Filter | Objects offers **In this level** or **All levels**. Tags offers **By folder** or **By class**, and during a search, **As a list** and **In folders**. A class, origin or level filter lights the tool. **Go to the open tag** reveals its row. **Read the tags again** refreshes the list |
-| New tag | Makes one beside the tag picked. Held, right-clicked, or Down on it, it lists every row of **File > New** |
+| New tag | In the Tags filter menu. Makes one beside the tag picked. Held, right-clicked, or Down on it, it lists every row of **File > New** |
 | Narrowed | A line over the list says how many tags match, with **Show all**. Nothing narrowing it, there is no line |
 | Drag | A tag's row goes onto a reference field, a list's header, the World, a Cinematic or a package |
 | Right-click | The [row's menu](design/tags.md#library): open, uses, copy, take out, favourite. **What uses it** opens the tag with its **Used by** pane in front |
@@ -817,9 +817,10 @@ and **Sniper rifle** to see **Weapon** and the rifle's parts. Hover to see
 the model, name and levels. **Shared with others** counts the owners of each
 tag and starts closed. Search opens matching branches until cleared.
 
-Every tag row takes one line (`kit::row::Row`, 18 points) with its class's icon
-(`ui/tags/class.rs`), the tag's file name with its class as the extension
-(`warthog.vehicle`), and its class code faint at the right. A folder has the
+Each tree row takes one line (`kit::row::Row`, 20 points) with its class's icon
+(`ui/tags/class.rs`), its name (`warthog`) and its kind (`vehicle`) at the
+right. Class folders already say the kind. Flat search results use the file
+name and show the folder at the right. A folder has the
 number of tags under it there. A changed tag has a `*` after its name, and a
 tag that cannot be written is dim.
 
@@ -912,7 +913,7 @@ The Window menu has **Close others** and **Reopen closed tab** with the same
 keys.
 
 A level's tab has the level's name, and its tooltip says its map file.
-Several tags open as several tabs. A tag's tab carries its class's icon, and
+Several tags open as several tabs. A tag's tab carries its class's icon and file name (`warthog.vehicle`), and
 its tooltip the scope of its edits (`App::tab_scope`) ([tag-editing.md](tag-editing.md#the-tag-sheet)). `shell.tabs`
 answers `preview` and `scope` per tag tab, and `shell.open {tag, preview}`
 opens a tag in the preview tab ([agent-api.md](agent-api/agent-api.md)).

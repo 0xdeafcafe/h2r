@@ -135,7 +135,8 @@ pub(super) fn packages(d: &Body<'_>, app: &App, picker: &mut Picker, from: Optio
     } else {
         ("##edit-target-list", "edit-target-new", "edit-target-name", "edit-target", "edit-target-find")
     };
-    let searched = d.search(search, "Find a package", &mut picker.find);
+    let search_first = !(picker.creating && picker.focus);
+    let searched = d.search_with_initial_focus(search, "Find a package", &mut picker.find, search_first);
     let query = picker.find.trim().to_lowercase();
     let all = app.package_summaries();
     let rows: Vec<_> = all.iter()

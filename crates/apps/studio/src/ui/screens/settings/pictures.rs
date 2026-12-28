@@ -297,7 +297,8 @@ impl Sample {
                         crate::ui::kit::icon::draw_at(ui, Icon::Picture, at, size::ICON, 1.0);
                     } else {
                         let label = words::fit(ui, name, (title.width() - button::button_width(ui, crate::theme::ELLIPSIS)).max(1.0));
-                        if button::picker(ui, label.trim_end_matches(crate::theme::ELLIPSIS), "settings-sample-pick") {
+                        if crate::ui::kit::tips::told(ui, button::picker(ui, label.trim_end_matches(crate::theme::ELLIPSIS), "settings-sample-pick"),
+                            "Chooses a texture for the size comparison") {
                             self.picker = true;
                             self.query.clear();
                         }

@@ -241,7 +241,7 @@ pub(crate) fn text_run(dl: &Paint, area: Rect, text: &str, ink: u32) {
         };
         let role = if text
             .chars()
-            .all(|c| c.is_whitespace() || ('\u{e000}'..='\u{f8ff}').contains(&c))
+            .all(|c| c.is_whitespace() || (0xe000..=0xf8ff).contains(&u32::from(c)))
         {
             "icon"
         } else {

@@ -113,8 +113,9 @@ fn a_value_that_is_typed_is_one_step_when_it_is_left() {
     page("track-type", invented(), |h, app, _| {
         press(h, app, &format!("{POINTS_PANE}###track-point-3"));
         assert_eq!(on(), Some(3));
-        step(h, app, Step::Click(format!("{POINT_PANE}##track-up-3"), Mouse::Double));
+        press(h, app, &format!("{POINT_PANE}##track-up-3"));
         step(h, app, Step::Type("2.5".into()));
+        assert_eq!(crate::ui::kit::number::number_typing().as_deref(), Some("2.5"));
         step(h, app, Step::Key(Key::Enter, 1));
         assert_eq!(points()[3].position[2], 2.5);
         assert!(!app.camera_track_in_gesture(), "it is over");

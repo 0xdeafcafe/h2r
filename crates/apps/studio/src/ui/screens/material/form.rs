@@ -19,6 +19,7 @@ use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::field::{self, Change, Combo, Number, Shown, TagField, TagHit, TextField, Vector, note};
 use crate::ui::kit::form::{self, Property, RowHit};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Column, Dock, Edge, Len};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
@@ -31,13 +32,6 @@ use crate::ui::tags::go_to_tag;
 const SECTIONS: usize = 7;
 /// The one of what is not known, which starts folded.
 const UNKNOWN: usize = SECTIONS - 1;
-/// A picture in its row, two fields tall.
-const THUMB: [f32; 2] = [96.0, 2.0 * size::FIELD + space::ICON];
-/// Under this a number with its name has a line of its own.
-const NUMBER_W: f32 = 104.0;
-const SMALL_FIELD_W: f32 = 140.0;
-/// The list of what moves a curve.
-const MOVER_W: f32 = 128.0;
 /// Rows of the objects that have it before the rest are a count.
 const USERS: usize = 12;
 /// The object function a curve starts from when it is given one.
@@ -46,6 +40,7 @@ const FUNCTION: &str = "shield_vitality";
 pub(super) struct Form {
     pick: Pick,
     open: [bool; SECTIONS],
+    side_open: bool,
     run: u64,
     typing: bool,
     /// The slots whose seldom changed numbers were asked for.
@@ -58,7 +53,7 @@ impl Default for Form {
     fn default() -> Self {
         let mut open = [true; SECTIONS];
         open[UNKNOWN] = false;
-        Self { pick: Pick::default(), open, run: 0, typing: false, more: BTreeSet::new(), thumbs: BTreeMap::new() }
+        Self { pick: Pick::default(), open, side_open: true, run: 0, typing: false, more: BTreeSet::new(), thumbs: BTreeMap::new() }
     }
 }
 
@@ -123,27 +118,56 @@ struct Line<'a> {
 
 impl Line<'_> {
     /// `lanes` of `v` in `w` points, side by side where there is room.
-    /// Whether one was changed.
-    fn draw(&self, ui: &Ui, lanes: &[Lane], v: &mut [f32; 4], w: f32) -> bool {
-        let [x, y] = ui.cursor_screen_pos();
-        let n = lanes.len().max(1) as f32;
-        let each = ((w - space::WORD * (n - 1.0)) / n).floor();
-        let beside = lanes.len() == 1 || each >= NUMBER_W;
-        let mut moved = false;
-        for (k, lane) in lanes.iter().enumerate() {
-            let k = k as f32;
-            let (left, top, w) = if beside { (x + k * (each + space::WORD), y, each) } else { (x, y + k * (size::FIELD + space::ICON), w) };
-            ui.set_cursor_screen_pos([left, top]);
+    /// Returns whether a number changed and whether More was pressed.
+    fn draw(&self, ui: &Ui, lanes: &[Lane], v: &mut [f32; 4], w: f32, more: Option<Tool<'_>>) -> (bool, bool) {
+        let (mut moved, mut opened) = (false, false);
+        let mut draw = |lane: &Lane, width: f32| {
             let id = format!("{}-{}", self.at, lane.at);
-            let mut field = |w: f32| {
-                let number = Number::new(&id, Tip::new(lane.name, self.does), w).change(self.change).off(self.off);
+            let field = |width| {
+                let number = Number::new(&id, Tip::new(lane.name, self.does), width).change(self.change).off(self.off);
                 let number = if self.amount { number.ends([0.0, 1.0]).step(0.01, 2) } else { number.step(0.01, 3) };
                 moved |= number.show(ui, &mut v[lane.at]);
             };
             // One alone has the row's own name.
-            if lanes.len() == 1 { field(w) } else { named_field(ui, lane.name, w, field) }
+            if lanes.len() == 1 { field(width) } else { named_field(ui, lane.name, width, field) }
+        };
+        let numbers = lanes.len();
+        let field = if numbers == 1 { Len::REST } else { Len::at_least(size::COMBO_MIN) };
+        let mut cells = vec![field; numbers];
+        let tool = Len::Is(size::field());
+        if more.is_some() {
+            cells.push(tool);
         }
-        moved
+        let fits = layout::solve(&cells, w, space::WORD).iter().take(numbers).all(|&(_, width)| width >= size::COMBO_MIN);
+        if numbers == 1 || fits {
+            layout::across(ui, [w, size::field()], &cells, space::WORD, |n, cell| {
+                if let Some(lane) = lanes.get(n) {
+                    draw(lane, cell.width());
+                } else if let Some(more) = &more {
+                    opened = more.side(cell.width()).show(ui);
+                }
+            });
+        } else {
+            layout::column_wide(ui, w, |column| {
+                column.gap(space::FIELD);
+                for (n, lane) in lanes.iter().enumerate() {
+                    column.put(|width| {
+                        if let Some(more) = more.as_ref().filter(|_| n == 0) {
+                            layout::across(ui, [width, size::field()], &[Len::REST, tool], space::FIELD, |part, cell| {
+                                if part == 0 {
+                                    draw(lane, cell.width());
+                                } else {
+                                    opened = more.side(cell.width()).show(ui);
+                                }
+                            });
+                        } else {
+                            draw(lane, width);
+                        }
+                    });
+                }
+            });
+        }
+        (moved, opened)
     }
 }
 
@@ -321,16 +345,32 @@ impl Form {
         let Some(Ok(open)) = &disc.doc else { return };
         let shader = &open.shader;
         let from = Source { shader, names: &disc.names, read: disc.read.as_ref().and_then(|r| r.as_ref().ok()) };
-        match disc.picked() {
-            Some(NodeId::Slot(slot)) => self.slot(cx, from, *slot, of),
-            Some(NodeId::Curve(index)) => self.curve(cx, shader, disc.moved(*index), *index, of),
-            Some(NodeId::Shader) => {
+        let Some((picked, name, description)) = disc.picked() else {
+            super::node::words_in(ui, "Pick a node to see its values");
+            return;
+        };
+        for (id, name, value) in [("material-disc-name", "Name", name), ("material-disc-about", "What it does", description)] {
+            let tip = Tip::new(name, "A description of the selected node");
+            Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+                Shown::new(id, tip, value, w).show(ui);
+            });
+        }
+        let has_values = matches!(picked, NodeId::Slot(_) | NodeId::Curve(_) | NodeId::Shader);
+        if has_values {
+            form::band(ui, "material-disc-values", "Values", "", &mut self.side_open);
+            if !self.side_open {
+                return;
+            }
+        }
+        match picked {
+            NodeId::Slot(slot) => self.slot(cx, from, *slot, of),
+            NodeId::Curve(index) => self.curve(cx, shader, disc.moved(*index), *index, of),
+            NodeId::Shader => {
                 for setting in shader.settings() {
                     self.setting(cx, &setting, of);
                 }
             }
-            Some(_) => super::node::words_in(ui, "It has nothing to set"),
-            None => super::node::words_in(ui, "Pick a node to see its values"),
+            _ => {}
         }
     }
 
@@ -388,20 +428,18 @@ impl Form {
                 moved = Vector { id: &at, tip, width: w, speed: 0.01, decimals: 3, unit: "", steers: false, change: stands.change, off: of.off }.show(ui, v).changed;
                 return;
             }
-            let [x, y] = ui.cursor_screen_pos();
             let asks = !rest.is_empty() && !shows;
-            let tool = if asks { size::FIELD + space::FIELD } else { 0.0 };
-            moved |= line.draw(ui, &main, v, w - tool);
-            let foot = ui.item_rect_max()[1];
-            if asks {
-                ui.set_cursor_screen_pos([x + w - size::FIELD, y]);
-                let names = rest.iter().map(|l| l.name.to_lowercase()).collect::<Vec<_>>().join(", ");
-                more = Tool::new(&format!("{at}-more"), Icon::More, "More", &format!("Shows {names}")).side(size::FIELD).show(ui);
-            }
-            if shows {
-                ui.set_cursor_screen_pos([x, foot + space::ICON]);
-                moved |= line.draw(ui, &rest, v, w);
-            }
+            let names = rest.iter().map(|l| l.name.to_lowercase()).collect::<Vec<_>>().join(", ");
+            let id = format!("{at}-more");
+            let does = format!("Shows {names}");
+            let tool = asks.then(|| Tool::new(&id, Icon::More, "More", &does));
+            layout::column_wide(ui, w, |column| {
+                column.gap(space::FIELD);
+                (moved, more) = column.put(|w| line.draw(ui, &main, v, w, tool));
+                if shows {
+                    moved |= column.put(|w| line.draw(ui, &rest, v, w, None).0);
+                }
+            });
         });
         if more {
             self.more.insert(slot);
@@ -437,7 +475,7 @@ impl Form {
         let line = Line { at, does: name, amount: false, change, off: of.off };
         let ui = cx.ui;
         let hit = row(ui, of.wide, &Property { id: at, tip, change, was: before, value: &said, off: of.off, ..Property::default() }, |w| {
-            line.draw(ui, &lanes, &mut v, w);
+            line.draw(ui, &lanes, &mut v, w, None);
         });
         for (n, (slot, lane, mut value, at)) in parts.iter().cloned().enumerate().take(4) {
             let edit = (v[n] != was[n]).then(|| {
@@ -468,50 +506,67 @@ impl Form {
         let (mut n, mut levels) = (image as f32, softness);
         let (mut other, mut softer) = (false, false);
         let hit = row(ui, of.wide, &Property { id: at, tip, change, was, value: now, off: of.off, ..Property::default() }, |w| {
-            let [x, y] = ui.cursor_screen_pos();
-            let mut side = if of.wide { THUMB } else { [w, THUMB[1]] };
-            let make = side[0] >= 2.0 * size::TOOL && !now.is_empty() && image >= 0;
-            if make {
-                side[0] -= size::TOOL + space::FIELD;
-            }
-            let pressed = thumbnail(ui, &format!("{at}-thumb"), &tip, small, preview::SMALL, side);
-            if make {
-                let target = picture_actions::bitmap_for(cx.app, now, image as usize);
-                ui.set_cursor_screen_pos([x + side[0] + space::FIELD, y]);
-                let focused = picture_actions::tool(ui, &format!("{at}-maker"), size::TOOL, &target, cx.actions);
-                picture_actions::remember(cx.app, target, focused);
-            }
-            // Beside it where there is room, else under it.
-            let (left, top) = if of.wide { (x + THUMB[0] + space::WORD, y) } else { (x, y + THUMB[1] + space::ICON) };
-            let w = x + w - left;
-            ui.set_cursor_screen_pos([left, top]);
-            let field = TagField { id: at, tip, icon: Icon::Picture, path: now, class: "bitm", missing: !now.is_empty() && !known, takes: &["bitm"], width: w, change: stands[0].change, off: of.off };
-            ui.group(|| asked = field.show(ui));
-            if asked == Some(TagHit::Pick) || pressed && of.off.is_none() {
-                self.pick.open(ui, &list);
-            }
-            picked = self.pick.show(ui, cx.app.shown_tags(), &list, &[words::BITM], now);
-            let line = top + size::FIELD + space::ICON;
-            let half = ((w - space::WORD) * 0.5).max(1.0);
-            let last = has - 1;
-            // One alone, or two with no room beside each other, take it all.
-            let (half, soft) = match (has > 1, half >= SMALL_FIELD_W) {
-                (true, true) => (half, [left + half + space::WORD, line]),
-                (true, false) => (w, [left, line + size::FIELD + space::ICON]),
-                (false, _) => (w, [left, line]),
+            let thumb_height = size::field() + space::FIELD + size::field();
+            let make = !now.is_empty() && image >= 0;
+            let picture = |area: Area| {
+                let mut dock = Dock::new(ui, area);
+                dock.gap(space::FIELD);
+                let maker = (make && area.width() >= size::TOOL + size::TOOL)
+                    .then(|| dock.cut(Edge::Right, Len::Is(size::TOOL)));
+                let pressed = dock.fill(|area| thumbnail(ui, &format!("{at}-thumb"), &tip, small, preview::SMALL, area.size())).unwrap_or(false);
+                if let Some(maker) = maker {
+                    maker.draw(ui, |_| {
+                        let target = picture_actions::bitmap_for(cx.app, now, image as usize);
+                        let focused = picture_actions::tool(ui, &format!("{at}-maker"), size::TOOL, &target, cx.actions);
+                        picture_actions::remember(cx.app, target, focused);
+                    });
+                }
+                pressed
             };
-            if has > 1 {
-                ui.set_cursor_screen_pos([left, line]);
-                named_field(ui, "Image", half, |w| {
+            let mut fields = |column: &mut Column<'_>, pressed, beside| {
+                column.gap(space::FIELD);
+                column.put(|w| {
+                    let field = TagField { id: at, tip, icon: Icon::Picture, path: now, class: "bitm", missing: !now.is_empty() && !known, takes: &["bitm"], width: w, change: stands[0].change, off: of.off };
+                    ui.group(|| asked = field.show(ui));
+                    if asked == Some(TagHit::Pick) || pressed && of.off.is_none() {
+                        self.pick.open(ui, &list);
+                    }
+                    picked = self.pick.show(ui, cx.app.shown_tags(), &list, &[words::BITM], now);
+                });
+                let last = has - 1;
+                let mut image = |width| named_field(ui, "Image", width, |w| {
                     let tip = Tip::new("Image", "Which of the picture's images it reads");
                     other = Number::new(image_at, tip, w).ends([0.0, f32::from(last)]).step(0.1, 0).unit(&format!("of {last}")).change(stands[1].change).off(of.off).show(ui, &mut n);
                 });
+                let mut softness = |width| named_field(ui, "Softness", width, |w| {
+                    let tip = Tip::new("Softness", "Above 0 it is softer far away, below 0 sharper");
+                    softer = Number::new(soft_at, tip, w).step(0.05, 2).unit("levels").change(stands[2].change).off(of.off).show(ui, &mut levels);
+                });
+                if has > 1 && beside {
+                    column.put(|w| layout::across(ui, [w, size::field()], &[Len::REST; 2], space::WORD, |n, cell| {
+                        if n == 0 { image(cell.width()) } else { softness(cell.width()) }
+                    }));
+                } else {
+                    if has > 1 {
+                        column.put(image);
+                    }
+                    column.put(softness);
+                }
+            };
+            let cells = [Len::Is(size::COMBO_MIN), Len::at_least(size::LIST_SIDE_MIN)];
+            let side_by_side = of.wide && layout::solve(&cells, w, space::WORD)[1].1 >= size::LIST_SIDE_MIN;
+            if side_by_side {
+                let mut dock = Dock::new(ui, Area::here(ui, [w, thumb_height]));
+                dock.gap(space::WORD);
+                let pressed = dock.left(cells[0], picture).unwrap_or(false);
+                dock.fill(|area| layout::column_wide(ui, area.width(), |column| fields(column, pressed, true)));
+            } else {
+                layout::column_wide(ui, w, |column| {
+                    column.gap(space::FIELD);
+                    let pressed = column.band(thumb_height, picture).unwrap_or(false);
+                    fields(column, pressed, false);
+                });
             }
-            ui.set_cursor_screen_pos(soft);
-            named_field(ui, "Softness", half, |w| {
-                let tip = Tip::new("Softness", "Above 0 it is softer far away, below 0 sharper");
-                softer = Number::new(soft_at, tip, w).step(0.05, 2).unit("levels").change(stands[2].change).off(of.off).show(ui, &mut levels);
-            });
         });
         let to = match asked {
             Some(TagHit::Open) => {
@@ -562,39 +617,44 @@ impl Form {
         row(ui, of.wide, &Property { id: &format!("{at}-by"), tip, off: of.off, ..Property::default() }, |w| {
             const WORDS: [&str; 2] = ["Time", "The object"];
             let on = usize::from(matches!(driver, Driver::Object { .. }));
-            let mover = MOVER_W.min(w * 0.45);
-            let field_width = (w - mover - size::field() - 2.0 * space::FIELD).max(1.0);
-            crate::ui::kit::bar::action_group_spaced(ui, space::FIELD, |row| {
-                row.item(mover, |ui| {
-                    if let Some(n) = Combo::new(&format!("{at}-mover"), tip, WORDS[on], mover).off(of.off).choose(ui, &WORDS, on)
+            let cells = [
+                Len::Part { share: 0.45, least: 0.0, most: size::FACT_LABEL[1] },
+                Len::REST,
+                Len::Is(size::field()),
+            ];
+            layout::across(ui, [w, size::field()], &cells, space::FIELD, |part, cell| match part {
+                0 => {
+                    let width = cell.width();
+                    if let Some(n) = Combo::new(&format!("{at}-mover"), tip, WORDS[on], width).off(of.off).choose(ui, &WORDS, on)
                         && n != on
                     {
                         to = Some((false, if n == 0 { Driver::Time { seconds: 1.0 } } else { Driver::Object { function: FUNCTION.to_owned(), range: None } }));
                     }
-                });
-                row.item(field_width, |ui| {
+                }
+                1 => {
+                    let width = cell.width();
                     match &driver {
                         Driver::Time { seconds } => {
                             let mut seconds = *seconds;
                             let tip = Tip::new("Every", "How long it takes from the curve's start to its end");
-                            if Number::new(&format!("{at}-every"), tip, field_width).step(0.05, 2).unit("s").off(of.off).show(ui, &mut seconds) {
+                            if Number::new(&format!("{at}-every"), tip, width).step(0.05, 2).unit("s").off(of.off).show(ui, &mut seconds) {
                                 to = Some((true, Driver::Time { seconds: seconds.max(0.0) }));
                             }
                         }
                         Driver::Object { function, range } => {
                             let mut function = function.clone();
                             let tip = Tip::new("Value", "The object's own value by its name").note("shield_vitality, body_vitality, primary_ammunition");
-                            if TextField::new(&format!("{at}-function"), tip, FUNCTION, field_width).off(of.off).show(ui, &mut function) && !function.trim().is_empty() {
+                            if TextField::new(&format!("{at}-function"), tip, FUNCTION, width).off(of.off).show(ui, &mut function) && !function.trim().is_empty() {
                                 to = Some((true, Driver::Object { function, range: range.clone() }));
                             }
                         }
                     }
-                });
-                row.item(size::field(), |ui| {
-                    if Tool::new(&format!("{at}-stop"), Icon::Close, "Stop it", "It no longer moves: its own value draws").side(size::field()).off(of.off).show(ui) {
+                }
+                _ => {
+                    if Tool::new(&format!("{at}-stop"), Icon::Close, "Stop it", "It no longer moves: its own value draws").side(cell.width()).off(of.off).show(ui) {
                         cx.actions.push(once(of.tag, Edit::Stop { curve: index }));
                     }
-                });
+                }
             });
         });
         match to {

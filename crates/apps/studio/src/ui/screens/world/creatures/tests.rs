@@ -6,7 +6,7 @@ use super::*;
 use crate::app::shell_tests::Temp;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button, Step};
-use crate::ui::screens::world::tests::window;
+use crate::ui::screens::world::tests::{press_tool, window};
 
 fn level(t: &Temp) -> App {
     let map = t.0.join("arena.map");
@@ -64,7 +64,7 @@ fn a_picked_flock_has_its_rows_and_its_graph() {
     assert!(app.creatures.life.flies(0), "the fixture has a flying body");
     click(&mut h, &mut app, "pane-world-behaviour>###creature-flight");
     assert!(app.creatures.show_flight);
-    click(&mut h, &mut app, "##creature-moving");
+    press_tool(&mut h, &mut app, "###creature-moving");
     assert!(!app.creatures.moving);
     click(&mut h, &mut app, "pane-world-behaviour>##creature-restart");
     assert!(app.creatures.show_flight);

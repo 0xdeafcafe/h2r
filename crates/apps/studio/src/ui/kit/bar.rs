@@ -237,7 +237,12 @@ fn pane_spacing(draw: impl FnOnce()) {
 
 /// Beside the last tool.
 pub(crate) fn next(ui: &Ui) {
-    ui.same_line_with_spacing(0.0, TOOL_GAP.get());
+    next_with(ui, TOOL_GAP.get());
+}
+
+/// Beside the last tool, with a specific gap for a caption or group.
+pub(crate) fn next_with(ui: &Ui, gap: f32) {
+    ui.same_line_with_spacing(0.0, gap);
 }
 
 /// A line between two groups of a bar, beside the last tool.

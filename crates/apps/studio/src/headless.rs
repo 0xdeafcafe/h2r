@@ -1160,10 +1160,12 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         let click = |label: &str| Step::Click(label.into(), Button::Left);
         h.step(&mut app, &click("##status-row>###link-pill")).unwrap();
-        h.step(&mut app, &click("###local-rescan")).unwrap();
+        h.step(&mut app, &Step::Hover("###menu-pair-lab".into())).unwrap();
         assert!(h.scene.find("###lab-pair").is_ok());
+        h.step(&mut app, &Step::Hover("###menu-pair-local".into())).unwrap();
+        h.step(&mut app, &click("###menu-local-rescan")).unwrap();
         assert!(h.studio.play.play.endpoint().is_none());
-        h.step(&mut app, &click(&format!("###local-connect-{}", second.path.display()))).unwrap();
+        h.step(&mut app, &click(&format!("###menu-local-connect-{}", second.path.display()))).unwrap();
         let play = &mut h.studio.play.play;
         fake::until(play, &mut app, "chosen game", |p, _| p.map() == Some("example"));
         assert_eq!(play.endpoint(), Some(&Endpoint::Unix(second.path.clone())));
@@ -1293,7 +1295,7 @@ mod tests {
             app.dispatch(action);
         }
         h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("pane-world-geometry>###pull")).unwrap();
+        h.step(&mut app, &click("tools-world>###pull")).unwrap();
         assert!(app.modeling.session.mesh(target).unwrap().vert_count() > original);
     }
 
@@ -1436,10 +1438,11 @@ mod tests {
             {
                 return;
             }
-            let code = crate::source_scan::shipped(&std::fs::read_to_string(file).unwrap());
+            let code = crate::source_scan::without_test_items(crate::source_scan::code(&std::fs::read_to_string(file).unwrap()));
             for value in code.split('[').filter_map(|s| s.split_once(']').map(|(v, _)| v)) {
                 let numbers: Vec<_> = value.split(',').map(str::trim).filter(|v| !v.is_empty()).collect();
-                let float = |n: &&str| n.contains('.') && n.trim_end_matches("_f32").parse::<f32>().is_ok();
+                let float = |n: &&str| n.contains('.') && n.trim_end_matches("_f32").parse::<f32>()
+                    .is_ok_and(|value| (0.0..=1.0).contains(&value));
                 if numbers.len() == 4 && numbers.iter().all(float) {
                     found.push(format!("{rel} has a colour literal [{value}]"));
                 }

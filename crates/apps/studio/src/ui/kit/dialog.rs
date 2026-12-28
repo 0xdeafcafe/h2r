@@ -459,7 +459,20 @@ impl Body<'_> {
     }
 
     pub(crate) fn search(&self, id: &str, hint: &str, value: &mut String) -> bool {
-        field::Search::new(id, hint, self.width()).show(self.ui, value, &mut false).0
+        self.search_with_initial_focus(id, hint, value, true)
+    }
+
+    /// Leave the initial keyboard focus to a field below this search
+    /// when the dialog opens directly on an editable row.
+    pub(crate) fn search_with_initial_focus(&self, id: &str, hint: &str, value: &mut String, initial: bool) -> bool {
+        let search = field::Search::new(id, hint, self.width());
+        if initial || FIRST.get() != Some(true) {
+            return search.show(self.ui, value, &mut false).0;
+        }
+        FIRST.set(Some(false));
+        let changed = search.show(self.ui, value, &mut false).0;
+        FIRST.set(Some(true));
+        changed
     }
 
     /// Keep a list's selection between frames, including a selection
@@ -561,12 +574,19 @@ impl Body<'_> {
         fill(&theme::paint(), [x, y], [x + w, y + h], t::DIALOG_PICK);
         icon::on_face(ui, icon, [x + space::edge(), mid(y, h, size::ICON)], size::ICON, 1.0, true);
         ui.set_cursor_screen_pos([x + left, mid(y, h, size::dialog_control())]);
-        if focus && FIRST.get() != Some(true) {
-            ui.set_keyboard_focus_here();
-        }
         let at = ui.cursor_screen_pos();
         let width = (w - left - space::edge()).max(1.0);
-        let changed = field::TextField::new(id, Tip::new("Name", hint), hint, width).select_all().show(ui, value);
+        let field = field::TextField::new(id, Tip::new("Name", hint), hint, width).select_all();
+        let changed = if focus && !self.under {
+            // Take the initial focus here, inside the list's child window.
+            if FIRST.get() == Some(true) {
+                FIRST.set(Some(false));
+            }
+            let input = format!("##{id}");
+            focus::activate_text(ui.get_id(&input).raw(), || field.show(ui, value))
+        } else {
+            field.show(ui, value)
+        };
         let left_or_submitted = ui.is_item_deactivated() || return_pressed(ui);
         if focus {
             ui.set_scroll_here_y(0.0);

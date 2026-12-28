@@ -15,7 +15,8 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, text};
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick};
+use crate::ui::kit::touch::text;
 
 /// The room the line under the list takes.
 
@@ -59,17 +60,15 @@ pub(super) fn waiting(ui: &Ui, app: &mut App) {
                 Stage::Reading { map, done, of } => (format!("Reading {map}, {done} of {of}"), Some(*done as f32 / (*of).max(1) as f32)),
                 _ => ("Looking for what is kept".to_owned(), None),
             };
-            let [x, y] = ui.cursor_screen_pos();
-            let width = (room[0] - 2.0 * space::icon()).max(1.0);
-            ui.set_cursor_screen_pos([x + space::icon(), y]);
-            feedback::message(ui, Level::Info, &words, width);
-            ui.set_cursor_screen_pos([x + space::icon(), y + size::ROW]);
-            feedback::progress(ui, width, done);
-            ui.set_cursor_screen_pos([x + space::icon(), y + size::ROW + space::WORD]);
-            if Button::new("library-every-stop", "Stop", "The levels that are read stay read").off(done.is_none().then_some("Nothing is being read yet")).show(ui) {
-                app.stop_every_map();
-            }
-            end_at(ui, [x, y + room[1]]);
+            let body = Area::here(ui, room).pad(Pad::sides(space::icon(), 0.0));
+            let mut dock = Dock::new(ui, body);
+            dock.top(size::ROW, |line| feedback::message(ui, Level::Info, &words, line.width()));
+            dock.top(space::WORD, |line| feedback::progress(ui, line.width(), done));
+            dock.fill(|_| {
+                if Button::new("library-every-stop", "Stop", "The levels that are read stay read").off(done.is_none().then_some("Nothing is being read yet")).show(ui) {
+                    app.stop_every_map();
+                }
+            });
             crate::perf::keep_drawing("every level's tags");
         }
     }
@@ -85,15 +84,20 @@ pub(super) fn away(app: &App, st: &LibraryUi) -> Option<Vec<String>> {
 /// The line under the list, for a tag of `levels`: which they are, and the way
 /// to it.
 pub(super) fn foot(ui: &Ui, app: &mut App, st: &LibraryUi, levels: &[String]) {
-    let [x, y] = ui.cursor_screen_pos();
-    let width = ui.content_region_avail()[0];
+    let foot = Area::here(ui, [ui.content_region_avail()[0], size::form_row()]);
     let words = format!("Open {}", levels[0]);
     let button = Button::new("library-every-open", &words, "Opens that level, then the tag").tone(Tone::Link).off(app.start.reading.is_some().then_some("Something is being read")).beside_field();
-    let link = button.natural(ui);
-    text(ui, &theme::paint(), x + space::edge(), y, size::form_row(), (width - link - 2.0 * space::edge()).max(0.0), t::DIM, &held_by(levels));
-    ui.set_cursor_screen_pos([x + width - link - space::icon(), y + 1.0]);
-    let pressed = button.show(ui);
-    end_at(ui, [x, y + size::form_row()]);
+    let pressed = foot.draw(ui, |area| {
+        let mut dock = Dock::new(ui, area.pad(Pad::sides(space::icon(), 0.0)));
+        let pressed = dock.gap(space::icon()).right(Len::Is(button.natural(ui)), |link| {
+            link.stick(Stick::Centre, [link.width(), size::field()]).draw(ui, |_| button.show(ui)).unwrap_or_default()
+        });
+        dock.fill(|area| {
+            let ([x, y], _) = area.corners();
+            text(ui, &theme::paint(), x, y, area.height(), area.width(), t::DIM, &held_by(levels));
+        });
+        pressed.unwrap_or_default()
+    }).unwrap_or_default();
     if let Some(address) = st.selected.as_ref().filter(|_| pressed) {
         open(app, address);
     }
