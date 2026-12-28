@@ -17,7 +17,7 @@ use crate::app::ui_screens::scene::{Step, clock};
 use crate::app::{Action, Pick};
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
-use crate::ui::kit::{bar, pane};
+use crate::ui::kit::layout::{self, Area, Pad, Stick};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Number;
@@ -28,7 +28,6 @@ use crate::ui::kit::menu;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::picture_actions;
 use crate::ui::screens::parts::{fact, leaf, open_tag, opens, says, words_in};
 use crate::ui::screens::ui_flow;
@@ -76,14 +75,14 @@ impl About {
         let ui = cx.ui;
         if let Some(front) = front.filter(|front| front.is_hud()) {
             let room = cx.room;
-            return scroll(ui, "##ui-hud-about", room, || self.hud(cx, front));
+            return Area::here(ui, room).scroll(ui, "##ui-hud-about", |column| column.put(|_| self.hud(cx, front)));
         }
         let Some(pick) = cx.app.ui_screens.pick.clone().filter(|_| front.is_some()) else {
             feedback::empty(ui, "ui-about-none", Icon::Picture, "Nothing is picked", "Pick a screen or a HUD to see it", None, cx.room);
             return;
         };
         let room = cx.room;
-        scroll(ui, "##ui-screen-about", room, || {
+        Area::here(ui, room).scroll(ui, "##ui-screen-about", |column| column.put(|_| {
             self.facts(cx, &pick);
             let off = open_off(cx.app, &pick);
             if design(cx, off) {
@@ -96,7 +95,7 @@ impl About {
             }
             self.draws(cx);
             if opens(ui, "ui-export", "Export", "", &mut self.bands.export) {
-                pane::inset(ui, ui.content_region_avail()[0], |width| export(cx, width));
+                layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |column| column.put(|width| export(cx, width))));
             }
             if let Some(front) = front {
                 ui_flow::goes_to(cx, front);
@@ -107,7 +106,7 @@ impl About {
             {
                 fact(ui, "ui-rows", "Rows", "How many rows its list has in this state", &spec.rows.len().to_string());
             }
-        });
+        }));
     }
 
     /// A HUD: whose it is, where it is read from, and the way into it.
@@ -413,17 +412,17 @@ fn state_labels(ui: &UiScreens, screen: &str, states: &[Option<String>]) -> Vec<
 /// The way into Design stays visible when the facts are folded.
 fn design(cx: &Cx<'_, '_>, off: Option<&str>) -> bool {
     let ui = cx.ui;
-    let room = ui.content_region_avail()[0];
     let button = Button::new("ui-about-open", "Open in Design", "Move and change the pieces of this screen")
         .icon(Icon::Open).key(Bound::Own("Return")).tone(Tone::Primary).off(off);
-    let width = button.natural(ui).min((room - space::FIELD).max(1.0));
-    let mut pressed = false;
-    bar::pane_tools(ui, room, width, |end| {
-        if end == bar::End::Right {
-            pressed = bar::centred(ui, size::button(), || button.width(width).show(ui));
-        }
-    });
-    pressed
+    layout::column(ui, |column| {
+        column.inset(Pad::sides(space::EDGE, space::GROUP), |column| {
+            column.band(size::button(), |row| {
+                let width = button.natural(ui).min(row.width());
+                row.stick(Stick::TopRight, [width, size::button()])
+                    .draw(ui, |area| button.width(area.width()).show(ui)).unwrap_or(false)
+            }).unwrap_or(false)
+        })
+    })
 }
 
 #[cfg(feature = "native")]

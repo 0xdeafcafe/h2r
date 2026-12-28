@@ -51,11 +51,10 @@ use crate::ui::kit::field::Combo;
 use crate::ui::kit::findings::{self, Finding, FindingHit};
 use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::Area;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
 use crate::ui::kit::bar;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -516,9 +515,9 @@ impl Hud {
             let words = if cx.app.menus.elsewhere.done() { "Nothing was found at this state" } else { "Nothing was found here. The other sizes and languages are being looked at" };
             return super::parts::words_in(ui, words);
         }
-        findings::head(ui, "hud-checks", None);
-        let room = [cx.room[0], (cx.room[1] - size::ROW).max(size::ROW)];
-        scroll(ui, "##hud-checks", room, || {
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
+        pane.top(size::BAND, |_| findings::head(ui, "hud-checks", None));
+        pane.rest().scroll(ui, "##hud-checks", |column| column.put(|_| {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             for (n, check) in f.checks.iter().enumerate() {
                 let at: Vec<&Piece> = check.pieces.iter().filter_map(|id| f.pieces.iter().find(|p| p.id == *id)).collect();
@@ -569,7 +568,7 @@ impl Hud {
                     }
                 }
             }
-        });
+        }));
     }
 
     fn unread(&mut self, cx: &mut Cx<'_, '_>, why: &str) {
