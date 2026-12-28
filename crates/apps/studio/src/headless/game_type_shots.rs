@@ -230,7 +230,7 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
                 h.mouse([-1.0e4, -1.0e4], false);
                 h.step(&mut used, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
                 // The selected mission's saved-set picker, open.
-                click(&mut h, &mut used, "###mission-skulls");
+                h.step(&mut used, &Step::Click("pane-campaigns-about>###mission-skulls".into(), crate::script::Button::Left)).unwrap();
                 assert!(h.scene.find("###menu-mission-set-0").is_ok());
                 written.push(shot(&mut h, &mut used, "campaigns-skulls", page, None));
                 h.step(&mut used, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
