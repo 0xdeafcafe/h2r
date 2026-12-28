@@ -117,12 +117,12 @@ pub(super) fn page(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_
     let job = app.light_bake.run_for(&map).map(|r| r.job);
     let area = Area::here(ui, ui.content_region_avail());
     let mut dock = Dock::new(ui, area);
-    let inspector = if area.width() < size::EMPTY_WIDTH + size::RIGHT.0 + size::PANE_GAP {
+    let inspector = if area.width() < size::DOC_MIN + size::RIGHT.0 + size::PANE_GAP {
         dock.cut(Edge::Bottom, Len::Part { share: 0.56, least: size::PANE_TITLE, most: area.height() })
     } else {
-        let ends = [size::RIGHT.0, (area.width() * 0.52).clamp(size::EMPTY_WIDTH, size::RIGHT.1[1])];
-        // The drawing gives the inspector five eighteenths of the page.
-        let usual = (area.width() * 5.0 / 18.0).round().clamp(ends[0], ends[1]);
+        let available = area.columns(&[Len::Is(size::DOC_MIN), Len::REST], size::PANE_GAP)[1].width();
+        let ends = [size::RIGHT.0, available.clamp(size::RIGHT.0, size::RIGHT.1[1])];
+        let usual = size::WORLD_SIDE.min(ends[1]);
         let side = if view.width == 0.0 { usual } else { view.width.clamp(ends[0], ends[1]) };
         let right = dock.cut(Edge::Right, Len::Is(side));
         dock.right(Len::Is(size::PANE_GAP), |rail| {
@@ -194,7 +194,8 @@ fn options(ui: &Ui, label: &str, id: &str, labels: &[&str], help: &[&str], selec
     let choices: Vec<_> = labels.iter().copied().zip(help.iter().copied()).collect();
     if tabs::switch_width(ui, &choices) <= width {
         let ids = [id, &format!("{id}-1"), &format!("{id}-2")];
-        return tabs::named(ui, id, &ids, &choices, selected).unwrap_or(selected);
+        let equal = (id == "lq-tier").then_some(width);
+        return tabs::named_choices(ui, id, &ids, &choices, &[], selected, equal).unwrap_or(selected);
     }
     let mut at = selected;
     let tip = tips::Tip::new(label, help[selected]);
@@ -512,7 +513,7 @@ fn queue_view(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, vi
     });
     kit::feedback::progress(ui,ui.content_region_avail()[0],Some(f32::from(q.percent())/100.0));
     let width = ui.content_region_avail()[0];
-    kit::pane::window::bounded(ui,"##lq-queue",width,kit::tile::LAYER,q.items.len(),6,|| {
+    kit::pane::window::bounded(ui,"##lq-queue",width,kit::tile::BAKE_QUEUE_ROW,q.items.len(),6,|| {
         touch::tight(ui,|| {
             for (i,item) in q.items.iter().enumerate() {
                 let (icon,note) = match &item.state {
@@ -535,7 +536,7 @@ fn queue_view(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, vi
                     id: &format!("lq-view-{i}"), tip: tips::Tip::new(&name, tip),
                     note: &detail, share: &note, picture, icon, selected: item.map == map,
                     focused: ui.is_window_focused(), shown: None,
-                }.show(ui);
+                }.bake_queue(ui);
                 if hit.clicked { view.inspect = Some(item.map.clone()); }
             }
         });
@@ -633,7 +634,7 @@ fn scene_tools(ui: &Ui, app: &mut App, studio: &mut Studio, view: &mut View, map
         if !map.is_empty() {
             let name = app.name_of_map(map);
             let tip = tips::Tip::new("Level", "Inspect a level in the queue");
-            Combo::new("lq-map", tip, &name, size::LIST_SIDE_MIN.min(room)).icon(Icon::Level).bar().list(ui, || {
+            Combo::new("lq-map", tip, &name, size::LEVEL_CHOOSER.min(room)).icon(Icon::Level).bar().list(ui, || {
                 for (i, item) in app.light_bake.queue.items.iter().enumerate() {
                     let name = app.name_of_map(&item.map);
                     if MenuRow::new(&format!("lq-map-{i}"), &name).radio(item.map == map).does("Shows this level").show(ui) {
@@ -649,13 +650,19 @@ fn scene_tools(ui: &Ui, app: &mut App, studio: &mut Studio, view: &mut View, map
             });
             bar::gap(ui);
         }
-        let choices = [("Rooms","Shows the level and the rooms it contains"),("Light only","Shows the latest ambient sheet for the area")];
-        if let Some(i) = tabs::segmented_tips(ui, &choices.map(|p| p.0), &choices.map(|p| p.1), "lq-mode", usize::from(view.light)) {
+        let choices = [
+            ("Rooms", "Shows the level and the rooms it contains"),
+            ("Light only", "Shows the latest ambient sheet for the area"),
+            ("In game", "Inspects the open level in the game"),
+        ];
+        let ids = ["lq-mode-0", "lq-mode-1", "lq-game"];
+        let off = [None, None, (!game).then_some("Connect the game to this level first")];
+        let picked = bar::centred(ui, size::field(), || {
+            tabs::named_choices(ui, "lq-mode", &ids, &choices, &off, usize::from(view.light), None)
+        });
+        if let Some(i @ 0..=1) = picked {
             view.light = i == 1;
-        }
-        bar::next(ui);
-        if Button::new("lq-game", "In game", "Inspects the open level in the game")
-            .off((!game).then_some("Connect the game to this level first")).show(ui) {
+        } else if picked == Some(2) {
             if let Some(r) = selected { frame(app,studio,r.target); }
             if let Err(why) = app.go(Dest::Level) { app.error(why); } else { studio.play.focus_level_game(app); }
         }
@@ -821,9 +828,12 @@ fn lightmap_settings_share_one_grid_in_both_themes() {
             assert_eq!(memory[0], skip[0], "Memory and Skip share the inspector column");
             for id in ["###lq-tier", "###lq-memory", "###lq-scope"] {
                 let bounds = bounds(id);
-                assert_eq!(bounds[3] - bounds[1], size::TOOL, "{id}");
+                assert_eq!(bounds[3] - bounds[1], size::field(), "{id}");
             }
-            assert!(bounds("###lq-tier-2")[0] > bounds("###lq-tier")[0]);
+            let first = bounds("###lq-tier");
+            let last = bounds("###lq-tier-2");
+            assert!(last[0] > first[0]);
+            assert!(((first[2] - first[0]) - (last[2] - last[0])).abs() <= 1.0);
             assert!(bounds("###lq-scope-2")[0] > bounds("###lq-scope")[0]);
             assert!(app.light_bake.dialog.note.is_none());
             let found: Vec<_> = layout_check::check(&h.scene.items, &h.scene.windows, size).into_iter()
