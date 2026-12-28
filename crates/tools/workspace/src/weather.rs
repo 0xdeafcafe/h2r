@@ -375,7 +375,7 @@ impl Assets for Held<'_> {
         Err(format!("{} is not looked at here", tag.key))
     }
 
-    fn take(&mut self, set: &mut TagSet, key: &TagKey, _: &str, _: Option<&TagKey>, _: &str, _: &mut Brought) -> Result<Added, Why> {
+    fn take(&mut self, set: &mut TagSet, key: &TagKey, _: &str, _: &str, _: &mut Brought) -> Result<Added, Why> {
         let added = add_closure(set, &mut self.0.source(), std::slice::from_ref(key), None);
         let added = added.map_err(|e| Why::Broke(format!("{key}: {e}")))?;
         Ok(Added { keys: added.keys, sounds: 0 })
