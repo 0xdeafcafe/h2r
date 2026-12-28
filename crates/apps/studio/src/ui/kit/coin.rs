@@ -25,7 +25,7 @@ const CAPTION_INSET: f32 = 6.0;
 const INACTIVE: f32 = 0.42;
 const COMPACT_COIN: f32 = 17.0;
 pub(super) const MISSION_COIN: f32 = 24.0;
-const SET_COIN: f32 = 28.0;
+pub(crate) const SET_COIN: f32 = 28.0;
 
 fn art_side([w, h]: [f32; 2]) -> f32 {
     GALLERY_ART.min(w).min(h - CAPTION_GAP - 2.0 * CAPTION_LINE).max(0.0)

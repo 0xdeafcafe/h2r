@@ -252,6 +252,7 @@ pub(crate) enum PicturedChoice {
     Package,
     CampaignSaved,
     CampaignSource,
+    SkullSetMember,
 }
 
 impl PicturedChoice {
@@ -263,6 +264,7 @@ impl PicturedChoice {
             Self::Package => (84.0, size::PACKAGE_THUMB, 4.0),
             Self::CampaignSaved => (52.0, [72.0, 40.0], 6.0),
             Self::CampaignSource => (56.0, [84.0, 44.0], 6.0),
+            Self::SkullSetMember => (48.0, [32.0; 2], 8.0),
         }
     }
 
