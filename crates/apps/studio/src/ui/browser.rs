@@ -233,8 +233,7 @@ impl Studio {
         }
         let scroll_key = serde_json::to_string(&(app.loaded_map(), app.page_key(page))).unwrap_or_default();
         restart_scroll::begin(scroll_key, std::mem::take(&mut self.restart_scroll));
-        screens::film::tick(ui, app, gpu);
-        app.mocap_tick(ui.io().delta_time());
+        app.pages_tick(ui.io().delta_time(), gpu.ctx);
         app.film_reads_level(self, gpu);
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);

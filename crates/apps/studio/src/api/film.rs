@@ -186,4 +186,19 @@ mod tests {
         assert_eq!(api.call(&mut app, m::FILM_RENDER, json!({"set": {"best": false}})).unwrap_err().code, code::REFUSED);
         assert_eq!(api.call(&mut app, m::FILM_STATE, json!({})).unwrap()["make"]["best"], false);
     }
+
+    #[test]
+    fn with_no_window_a_film_that_plays_goes_on() {
+        let temp = Temp::new("film-api-serve");
+        let mut app = crate::app::film::tests::started(&temp.0);
+        app.film_show();
+        app.film_act(&Act::Play { on: Some(true) }).unwrap();
+        let (_ask, asked) = std::sync::mpsc::channel();
+        let (mut api, mut play) = (Api::new(), crate::play::Play::new());
+        for _ in 0..3 {
+            assert!(api.serve_once(&mut app, &mut play, &asked, std::time::Duration::from_millis(5)));
+        }
+        let desk = app.film.desk.as_ref().unwrap();
+        assert!(desk.playing && desk.head > 0.0, "the playhead is at {}", desk.head);
+    }
 }

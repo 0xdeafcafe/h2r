@@ -36,7 +36,6 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::{bar, form, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
-use crate::viewport::Gpu;
 
 const IN_FILM: &str = "film-in";
 const PROPS: &str = "film-props";
@@ -174,14 +173,6 @@ impl Shared {
             edit(app, &change, None);
         }
     }
-}
-
-/// Once a frame, whatever page is in front: the video goes on behind it.
-pub(in crate::ui) fn tick(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
-    if app.film.gpu.is_none() {
-        app.film.gpu = gpu.ctx.cloned();
-    }
-    app.film_tick(f64::from(ui.io().delta_time()));
 }
 
 /// Whose keys the window's are, when they are this page's.

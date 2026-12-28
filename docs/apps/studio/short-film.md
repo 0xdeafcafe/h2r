@@ -59,6 +59,7 @@ The pages and what they do are the same files (`app/film.rs`, `ui/screens/film/`
 
 - A film is `studio/short-films/<name>.film` in the data folder, and its videos are in `studio/short-films/videos`. `files.rs` writes a whole file beside the old one and then swaps them.
 - `film.state`, `film.do` and `film.render` are the agent's way in ([agent API](agent-api/agent-api-methods-assets.md)).
+- A film that plays and a video that is made go on whichever page is in front, and in `h2studio --serve` between calls (`App::pages_tick`).
 
 ## Rules and limits
 
