@@ -21,6 +21,7 @@ fn blended(a: &Look, b: &Look, t: f32) -> Look {
             amount: mix(a.foam.amount, b.foam.amount, t),
             crests: mix(a.foam.crests, b.foam.crests, t),
         },
+        shore: if t < 0.5 { a.shore } else { b.shore },
         shine: mix(a.shine, b.shine, t),
         // A material is drawn in place of the numbers, so the numbers need it
         // gone. One cannot be blended.
