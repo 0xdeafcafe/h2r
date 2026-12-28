@@ -572,6 +572,14 @@ characters, so a switch never moves the click point; the dots' is
 
 ### The cursor
 
+[Studio cursor sets](../../apps/studio/design/controls.md) override the
+built-in pictures per character. The last enabled assignment wins.
+`game-core/src/pointer_cursor/package.rs` fits Rest and Pressed into the
+existing 128 px source, aligning the authored hot spot with (8, 8). The
+renderer caches the four variants on first use. Relaunch after changing
+art. A private game capture omits the desktop pointer, so check it in the
+game window. The [headset](vr-menu-panel.md) receives a centred pair.
+
 On desktop, while `menu_up` is true and the active pointer has a position, the display
 renderer draws one cursor quad over the frame's last view
 (`native_render::cursor`, appended after the frame's ops in
@@ -584,7 +592,7 @@ source (`render_glue::install_game`), so a private capture carries none.
 |---|---|
 | Size | 32 px on the 640x480 canvas, scaled by `min(w / 640, h / 480)` of the target |
 | Hot spot | (8, 8) of the 128 px source, on the pointer |
-| Art | `content/ui/art/cursor-{human,covenant}[-pressed].png`; pressed while the primary button is held |
+| Default art | `content/ui/art/cursor-{human,covenant}[-pressed].png`; pressed while the primary button is held |
 | Species | The model byte of controller 0's profile appearance block (`live_telemetry::layout::APPEARANCE_MODEL`, read by `pointer_cursor::note_species` at each pad read): Elite (1) takes covenant, anything else human |
 
 A missing or unreadable file is one `logging::gap!` and the cursor draws

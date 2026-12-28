@@ -458,6 +458,9 @@ and shows while Option is held. An empty state's button takes one through
 | Script text (`code::editor`) | Edits the source under the syntax overlay | Selects source | The editor handles completion and checking. Escape closes completion or leaves the editor |
 | Dialog frame (`dialog`) | The title's close button dismisses it when the caller provides one. The body scrolls within the workspace | | Escape dismisses a picker when its own menu is closed. A form supplies its own submit and cancel keys |
 | Mixed-content table (`row::Table`) | Rows can select across columns, and cells can hold other kit parts | The table can expose its column dividers for resizing | Reach the row or cell controls with Tab |
+| Cursor canvas (`control_canvas`) | Places the click target. Right-click offers picture actions | Moves the hot spot or accepts a picture | Arrows nudge, Return replaces |
+| Live menu (`control_preview`) | Chooses a menu item on screen or at the same hit in either eye | Aims the laser | Arrows move and adjust, Space presses, Escape closes choices |
+| Button pictures (`control_tiles`) | Selects a picture in the grid or comparison table | Accepts a replacement on the selected set | Arrows pick, Return replaces, P listens, Escape cancels |
 | Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is a tenth, ⌥ ten times | Up and Down step |
 | Vector | As a number | On one axis, or on the label for all | Tab goes x, y, z |
 | Colours by their height (`colour::Upright`): an upright bar in them, with a mark for each beside it | On a mark picks it, for the colour field under it. A double click on the bar asks for one there | A mark that moves goes up and down | Up and Down a degree, Delete takes it out |
