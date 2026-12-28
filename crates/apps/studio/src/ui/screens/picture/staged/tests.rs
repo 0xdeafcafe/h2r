@@ -5,6 +5,7 @@ fn the_two_views_use_the_staged_pixels_and_leave_them_intact() {
     let before = [70, 80, 90, 0, 100, 110, 120, 128, 130, 140, 150, 255];
     let source = Staged {
         file: "relay_paint.png".into(),
+        format: "PNG",
         width: 3,
         height: 1,
         rgba: Arc::from(before),

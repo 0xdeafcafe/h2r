@@ -4,6 +4,7 @@
 //! the command catalogue (`app::commands::catalogue`); requests from the
 //! socket are serviced on the window thread.
 use super::screens::playlists;
+use super::play::WalkPick;
 use super::{Studio, file_dialog, frame, interact, screens};
 use crate::app::asset_maker::MakeKind;
 use crate::app::commands::menu_bar::WindowItem;
@@ -88,6 +89,19 @@ impl Studio {
             ExportPlaylist => (!app.hoppers.is_open()).then_some("Open a playlist first"),
             AimSelect => (!crate::play::Play::can_aim_select(app)).then_some("Wait for a live view of the open level"),
             Play => Request::Play.refusal(&self.play.play.displayed_link(app)),
+            PlayHere => self.play.walk_off(app),
+            PlaySetup => app.session.map_name().is_none().then_some("Open a level first"),
+            PlayHeadset => {
+                if self.play.play.vr.busy() {
+                    return Some("Waiting for the game");
+                }
+                let view = self.play.play.displayed_link(app);
+                (!view.paired).then_some("Play the level first: its running game draws the two eyes")
+                    .or_else(|| self.headset_ask().refusal(&view))
+            }
+            TakePicture => crate::play::still::off(app),
+            Back => (!frame::can_step(app, false)).then_some("There is nothing to go back to"),
+            Forward => (!frame::can_step(app, true)).then_some("There is nothing to go forward to"),
             Stop => Request::Stop.refusal(&self.play.play.displayed_link(app)),
             Edit => Request::Edit(!self.play.play.live_edits).refusal(&self.play.play.displayed_link(app)),
             Pause | Resume => {
@@ -111,8 +125,14 @@ impl Studio {
             About => None,
             GameWarmsUp => (app.pairing.game_start() != GameStart::Auto).then_some("Only when the game starts when needed"),
             NewMap | NewAsset | DeviceBuilds | CommandBar | Local | SnapGrid
-            | SnapAngles | SlideGround | PauseEditing | GameAudio | GameWhenNeeded | GameInBackground | GameOnPlay | GameNever | Review | Assistant | CheatSheet | Back | Forward => None,
+            | SnapAngles | SlideGround | PauseEditing | GameAudio | GameWhenNeeded | GameInBackground | GameOnPlay | GameNever | Review | Assistant | CheatSheet => None,
         }
+    }
+
+    /// What the headset's row asks for: the two eyes, or an end to them.
+    fn headset_ask(&self) -> Request {
+        use crate::play::vr::VrOp;
+        Request::Vr(if self.play.play.vr.on() { VrOp::Disable } else { VrOp::Enable { lan: false } })
     }
 
     pub(super) fn item_checked(&self, item: WindowItem, app: &App) -> bool {
@@ -130,6 +150,7 @@ impl Studio {
             GameOnPlay => app.pairing.game_start() == GameStart::Play,
             GameNever => app.pairing.game_start() == GameStart::Never,
             AimSelect => app.pairing.selection.enabled,
+            PlayHeadset => self.play.play.vr.on(),
             Edit => self.play.play.live_edits,
             Review => app.front_page() == crate::app::shell::Page::Link(crate::app::shell::LinkPage::History)
                 && app.past.page.filter.reviews_only,
@@ -183,6 +204,18 @@ impl Studio {
             }
             Play | Stop | Pause | Resume if device_run(item, app) => {}
             Play => self.play.play_shortcut(app),
+            PlayHere => self.play.walk_pick(app, WalkPick::Plain, None),
+            PlaySetup => {
+                let _ = app.dialog_set("play-setup", true, &serde_json::Value::Null, true);
+            }
+            PlayHeadset => {
+                let ask = self.headset_ask();
+                self.play.play.request(ask);
+            }
+            TakePicture => match crate::play::still::take(app) {
+                Ok(file) => app.info(format!("Kept in Captures as {}", file.file_name().unwrap_or_default().to_string_lossy())),
+                Err(why) => app.error(format!("No picture was kept: {why}")),
+            },
             Stop => self.play.play.request(Request::Stop),
             PauseEditing => app.pairing.pause_while_editing = !app.pairing.pause_while_editing,
             GameAudio => self.play.play.set_game_audio(app, !app.pairing.game_audio),

@@ -191,8 +191,10 @@ pub(crate) fn line(ui: &Ui, id: &str, n: usize, pick: &mut Pick, time: &str, wor
         text(ui, &dl, left, y, LINE, (end - left).min(PROMPT), t::LINK, time);
         left + PROMPT
     } else {
-        let right = (x + TIME).min(end);
-        let time_w = ui.calc_text_size(time)[0].min(right - x);
+        // A time of the day is wider than one since a start.
+        let time_w = ui.calc_text_size(time)[0].ceil();
+        let right = (x + TIME.max(space::EDGE + time_w)).min(end);
+        let time_w = time_w.min(right - x);
         text(ui, &dl, right - time_w, y, LINE, time_w, t::DIM, time);
         right + space::WORD
     };

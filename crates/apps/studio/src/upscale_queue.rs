@@ -14,11 +14,23 @@ pub(crate) struct Summary {
     pub total: u64,
     pub bytes: u64,
     pub seconds: [u64; 2],
+    /// Seconds left of a build under way, once its pace is known.
+    pub left: Option<u64>,
     pub active: Option<usize>,
     pub next: Option<u32>,
     pub count: usize,
     pub seen: u64,
     pub refused: u64,
+}
+
+impl Summary {
+    /// How long a build under way still takes, in words.
+    pub fn left_words(&self) -> Option<String> {
+        Some(match self.left?.div_ceil(60) {
+            0 | 1 => "Less than a minute left".to_owned(),
+            minutes => format!("About {minutes} min left"),
+        })
+    }
 }
 
 #[derive(Clone)]

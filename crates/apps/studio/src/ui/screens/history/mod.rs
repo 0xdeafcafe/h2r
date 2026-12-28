@@ -389,7 +389,7 @@ impl Screen for History {
         let hint = if app.past.page.then.is_some() {
             "Everything shows as it was then. Escape goes back to now"
         } else {
-            "Use the arrows to select an edit. Drag the timeline to look back."
+            "Drag the line to compare. Drag along the dates to look back."
         };
         let mut cells = Vec::new();
         let waits = book.waiting;
@@ -400,7 +400,7 @@ impl Screen for History {
         if unsaved > 0 {
             cells.push(Cell { id: "unsaved", words: format!("{unsaved} not saved"), does: "Edits that are not saved. Press to save them all", acts: true });
         }
-        let kept = plural(book.saved, "entry", "entries");
+        let kept = plural(book.saved, "saved entry", "saved entries");
         let (words, does) = match book.more {
             true => (format!("{kept} so far"), "Older entries are still being read"),
             false => (kept, "How many saved entries there are"),
@@ -448,6 +448,6 @@ fn history_only_offers_timeline_navigation_with_entries() {
     assert!(history.status(&app).cells.is_empty());
     assert!(history.panes(&app).is_empty());
     app.past = sample::day("hill");
-    assert!(history.status(&app).hint.contains("timeline"));
+    assert!(history.status(&app).hint.contains("dates"));
     assert_eq!(history.panes(&app).len(), 1);
 }

@@ -3,9 +3,11 @@
 use dear_imgui_rs::{Key as K, MouseButton, Ui};
 
 use super::{Ask, Games, Keep, again, details::failed_level};
+use crate::app::App;
 use crate::app::films::size_line;
 use crate::app::games::{Next, Row, Said, Show, State, What};
 use crate::app::games_keep::Keeping;
+use crate::app::imports::stamp;
 use crate::ui::file_dialog::NO_WINDOW;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
@@ -25,7 +27,7 @@ use cmd_import::Game;
 
 const FIND: &str = "Search games and levels";
 const ADD: (&str, &str) = ("Add a game\u{2026}", "Picks a disc image, or one of the .map files of a folder. Dropping it on the window does the same");
-const LOOK: (&str, &str) = ("Look in a folder\u{2026}", "Picks a folder. What is in it is listed, and it is looked in again each time");
+const LOOK: (&str, &str) = ("Look in a folder\u{2026}", "Picks a folder and lists the discs and maps in it. Only those you tick are added");
 pub(super) use host_shell::words::show_in_manager;
 
 /// The name of a group of rows, and what is true of all of them.
@@ -123,15 +125,17 @@ impl Games {
         let shown: Vec<&Row> = self.shown.iter().map(|n| &rows[*n]).collect();
         let sizes: Vec<String> = shown.iter().map(|r| if r.bytes > 0 { size_line(r.bytes) } else { String::new() }).collect();
         let words: Vec<(String, String, String)> = shown.iter().map(|r| (format!("games-row-{}", r.id), r.holds(), r.says())).collect();
+        let when: Vec<String> = shown.iter().map(|r| converted_when(cx.app, r)).collect();
         let no_window = (!cx.studio.dialogs).then_some(NO_WINDOW);
         let things: Vec<Thing<'_>> = shown
             .iter()
             .zip(&words)
             .zip(&sizes)
-            .map(|((row, (id, has, state)), size)| Thing {
+            .zip(&when)
+            .map(|(((row, (id, has, state)), size), when)| Thing {
                 id,
                 icon: if row.disc { Icon::Disc } else { Icon::Folder },
-                tip: Tip::new(&row.name, "Shows its levels. Double-click opens the one you had open last"),
+                tip: Tip::new(&row.name, "Shows its levels. Double-click opens the one you had open last").note(when),
                 place: &row.place,
                 has,
                 dot: dot(&row.state),
@@ -278,9 +282,16 @@ impl Games {
             return feedback::empty(ui, "games-looking", Icon::Disc, "Looking for your games", "The folder ick was given, and every place you added", act, room)
                 .then_some(Ask::CancelScan);
         }
-        let act = cx.studio.dialogs.then_some(("Choose…", ADD.1));
-        let hint = "Drop it on this page, or choose it: a disc image, a folder, or loose .map files. It is read where it is.";
-        feedback::empty(ui, "games-first", Icon::Disc, "Add your Halo 2 disc", hint, act, room).then_some(Ask::Add)
+        let hint = "Drop it on this page, or choose it: a disc image, a folder, or loose .map files. It is read where it is and never copied or changed.";
+        let downloads = crate::app::games::downloads().is_none().then_some("There is no Downloads folder in your home folder");
+        let acts = [
+            Button::new("games-first", "Choose\u{2026}", ADD.1).tone(Tone::Primary).off((!cx.studio.dialogs).then_some(NO_WINDOW)),
+            Button::new("games-downloads", "Look in Downloads", "Lists the discs and maps in your Downloads folder. Only those you tick are added").off(downloads),
+        ];
+        Some(match feedback::empty_choices(ui, Icon::Disc, "Add your Halo 2 disc", hint, &acts, room)? {
+            0 => Ask::Add,
+            _ => Ask::Downloads,
+        })
     }
 }
 
@@ -304,6 +315,17 @@ fn icon(next: Next) -> Icon {
     }
 }
 
+/// When something of `row`'s game was converted last, and by which
+/// converter; nothing for one that is not converted.
+fn converted_when(app: &App, row: &Row) -> String {
+    let Some(game) = row.store.filter(|_| row.open() > 0) else { return String::new() };
+    match app.imports_header(game) {
+        (Some(by), Some(ms)) => format!("Converted {}, by converter {by}", stamp(ms)),
+        (None, Some(ms)) => format!("Converted {}", stamp(ms)),
+        _ => String::new(),
+    }
+}
+
 /// Bring the row at the cursor into the list's sight.
 fn in_sight(ui: &Ui, row: &Touch) {
     let at = row.min[1] - ui.window_pos()[1];
@@ -323,6 +345,12 @@ fn said(cx: &mut Cx<'_, '_>, width: f32) -> Option<Ask> {
         let acts = [Button::new("games-add-cancel", "Cancel", "Stops looking at this disc or folder")];
         return Banner { level: Meant::Info, words: "Looking at it", amount: "", bar: Some(None), about: &about, note: "", acts: &acts }
             .show(ui, width).map(|_| Ask::CancelScan);
+    }
+    if let Some(folder) = cx.app.games_looking() {
+        let words = format!("Looking in {}", super::details::leaf(folder));
+        let acts = [Button::new("games-look-stop", "Cancel", "Stops looking, and adds nothing")];
+        let about = "What is there is listed next, to tick what you want. Nothing is added before that.";
+        return Banner { level: Meant::Info, words: &words, amount: "", bar: Some(None), about, note: "", acts: &acts }.show(ui, width).map(|_| Ask::LookStop);
     }
     if let Some(files) = cx.app.games_copying() {
         let words = format!("Looking for {files}");

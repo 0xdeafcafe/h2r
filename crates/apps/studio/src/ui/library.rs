@@ -112,6 +112,8 @@ pub struct LibraryUi {
     /// and origin filters while the user is looking at Objects.
     other_text: String,
     objects_active: bool,
+    /// The Library showed Objects when it was last drawn.
+    pub(super) objects_shown: bool,
     other_filters: (usize, usize, Vec<String>),
     cutout_rev: Option<u64>,
     ty: usize,

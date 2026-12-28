@@ -101,6 +101,7 @@ mod subject;
 mod sim_pause;
 mod hud_hold;
 pub mod step;
+pub(crate) mod still;
 pub mod mode_switch;
 mod light_reload;
 mod terrain;

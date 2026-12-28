@@ -23,7 +23,7 @@
 //! A light's edit bakes the pages the light falls on ([`reach`]) and leaves
 //! the rest of its BSP marked ([`Auto::rest`]): the light that bounces off
 //! those pages is not on the others until the BSP bakes whole.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use level_light::bake_dirty::{self, Cause, Edit, Inputs, NoAreas, Piece, Reach};
 use level_light::bake_sched::{Config, Mode, RunState, Runner, Scheduler};
@@ -35,6 +35,7 @@ use super::light_bake::{BakeAsk, Bsps, DEFAULT_TIER};
 use kept::{Kept, Names};
 use reach::{LightAreas, Surfaces};
 
+mod changed;
 mod kept;
 mod reach;
 
@@ -116,6 +117,8 @@ pub struct Auto {
     pub rest: BTreeMap<u16, usize>,
     surfaces: Surfaces,
     kept: Kept,
+    /// The lights each BSP was last baked whole with.
+    baked: changed::Baked,
 }
 
 impl Default for Auto {
@@ -138,6 +141,7 @@ impl Default for Auto {
             rest: BTreeMap::new(),
             surfaces: Surfaces::default(),
             kept: Kept::default(),
+            baked: changed::Baked::default(),
         }
     }
 }
@@ -178,6 +182,7 @@ impl Auto {
             self.rest.clear();
             self.surfaces = Surfaces::default();
             self.kept = Kept::default();
+            self.baked = changed::Baked::default();
         } else if let (Some(sched), Some(last)) = (self.sched.as_mut(), self.last.as_ref()) {
             let areas = LightAreas { pages: &self.surfaces.pages, lights: [&last.lights, &scan.inputs.lights] };
             edits = bake_dirty::diff(Some(last), &scan.inputs, &areas);
@@ -208,6 +213,8 @@ impl Auto {
                 Some((*b, *held.get(b).filter(|_| current(b) || self.kept.holds(*b))?))
             })
             .collect();
+        let whole = bsps.iter().copied().filter(|b| current(b) && !scan.carried.contains_key(b));
+        self.baked.take(whole, &scan.inputs.lights);
         self.last = Some(scan.inputs);
     }
 
@@ -226,6 +233,25 @@ impl Auto {
     /// Dirty work waits.
     pub fn dirty(&self) -> bool {
         self.sched.as_ref().is_some_and(|s| !s.dirty().is_clean())
+    }
+
+    /// The BSPs whose light is out of date, each with how many of its
+    /// lights changed since it was last baked, where that is known.
+    pub fn out_of_date(&self) -> Vec<(u16, Option<usize>)> {
+        let Some(sched) = self.sched.as_ref() else { return Vec::new() };
+        let units = sched.dirty().units();
+        let dirty: BTreeSet<u16> = units.whole.into_iter().chain(units.areas.into_iter().map(|(b, _)| b)).collect();
+        let lights = |b: &u16| {
+            let now = self.last.as_ref().filter(|_| dirty.contains(b))?;
+            self.baked.changed(*b, &now.lights, &self.surfaces.pages).filter(|n| *n > 0)
+        };
+        let all: BTreeSet<u16> = dirty.iter().chain(self.rest.keys()).copied().collect();
+        all.iter().map(|b| (*b, lights(b))).collect()
+    }
+
+    /// How many BSPs the level being kept has.
+    pub fn bsps(&self) -> usize {
+        self.sched.as_ref().map_or(0, |s| s.dirty().bsps().len())
     }
 
     /// The foot line's words, if the level is being kept.

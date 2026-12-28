@@ -31,7 +31,7 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{Touch, label, touch};
 use crate::ui::kit::words;
 use crate::ui::kit::{field, keys, tabs};
-use crate::ui::shell::Cx;
+use crate::ui::shell::{Cx, level_drag};
 use crate::ui::tags::class;
 
 const ROUND: f32 = INSET;
@@ -418,6 +418,12 @@ impl Was {
             } else if on.clicked {
                 // A press on the one that is picked lets it go.
                 self.picked = (!picked).then(|| id.clone());
+            }
+            // A level let go on the tabs opens there, as a double press does.
+            if item.kind.of_level() {
+                level_drag::carry(ui, &on, &item.title, was.picture.map(|p| p.0), || Ok(Action::OpenWork { id: id.clone(), landed: false }));
+            } else {
+                level_drag::carry_work(ui, &on, &item.title, icon_of(item), was.picture.map(|p| p.0), Action::OpenWork { id: id.clone(), landed: false });
             }
             if (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) || on.key(ui, Key::Enter) {
                 asked = Some(Asked::Open(id.clone()));

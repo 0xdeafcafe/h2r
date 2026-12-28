@@ -168,7 +168,9 @@ fn pack(cx: &mut Cx<'_, '_>, info: &Summary, column: &mut Column<'_>) {
             let space = if info.phase == "done" { format!("{bytes} on disk") } else { format!("Allow {bytes} on disk") };
             column.put(|w| words::paragraph(ui, &space, t::DIM, w));
         }
-        if matches!(info.phase, "building" | "estimated") && info.seconds[1] > 0 {
+        if let Some(left) = info.left_words() {
+            column.put(|w| words::paragraph(ui, &left, t::DIM, w));
+        } else if matches!(info.phase, "building" | "estimated") && info.seconds[1] > 0 {
             let [low, high] = info.seconds.map(|s| s.div_ceil(60));
             column.put(|w| words::paragraph(ui, &format!("Whole build · about {low} to {high} min"), t::DIM, w));
         }

@@ -71,14 +71,17 @@ fn attempt(cx: &mut Cx<'_, '_>, topic: &Topic) {
     }
 }
 
-/// What a try of `topic` opens, in a line.
+/// What a try of `topic` opens and what it needs, in a line.
 fn tries(topic: &Topic) -> String {
     let what = match topic.level {
         "" => topic.opens.first().map_or(topic.name, |o| o.name),
         level => level,
     };
     if cfg!(feature = "native") {
-        format!("Opens the real editor on {what}. What you save goes to the package Practice")
+        let disc = if topic.level.is_empty() { "" } else { "Your Halo 2 disc" };
+        let needs: Vec<&str> = [disc, topic.needs].into_iter().filter(|n| !n.is_empty()).collect();
+        let needs = if needs.is_empty() { String::new() } else { format!(". Needs: {}", needs.join(". ")) };
+        format!("Opens the real editor on {what}. What you save goes to the package Practice{needs}")
     } else {
         "Opens the real editor on the level that is open".to_owned()
     }

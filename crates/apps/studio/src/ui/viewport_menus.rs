@@ -6,21 +6,26 @@
 //! there is no second path.
 
 use dear_imgui_rs::{Key, Ui};
-use scenario_edit::BlockKind;
+use scenario_edit::layout::{self, Role};
+use scenario_edit::session::FieldEdit;
+use scenario_edit::{BlockKind, Value};
 
 use super::toolbar;
-use crate::app::{Action, App};
+use crate::app::commands::menu_bar::WindowItem;
+use crate::app::interact::{ClipAction, Source};
+use crate::app::{Action, App, Doc};
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::WorldTool;
 use crate::theme;
 use crate::ui::kit::field::Search;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout;
+use crate::ui::kit::layout::column_wide;
 use crate::ui::kit::menu;
 use crate::ui::kit::menu::rich::{self, MenuItem, MenuRow};
 use crate::ui::kit::pane::window;
 use crate::ui::kit::popup_anchor::Rect;
 use crate::ui::kit::tips::Bound;
+use crate::ui::kit::touch;
 use crate::ui::kit::tokens::{density, rich_menu::MENU_ROW_H, size};
 use crate::ui::kit::words;
 use crate::ui::screens::world::{arrange, request_camera, request_show};
@@ -37,6 +42,8 @@ const TOOL: &str = "##viewport-keyed";
 const ADD_ROWS: usize = 9;
 /// The most existing object types one block lists.
 const TYPES_PER_BLOCK: usize = 60;
+/// Rows **Swap for** shows before it scrolls.
+const SWAP_ROWS: usize = 14;
 
 /// The groups the add menu lists, as the Outliner groups placements.
 const GROUPS: [(&str, &[BlockKind]); 8] = [
@@ -55,7 +62,7 @@ const GROUPS: [(&str, &[BlockKind]); 8] = [
 type Pick = (BlockKind, Option<usize>);
 
 /// Open what was asked for, then draw whichever is open.
-pub(super) fn draw(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>) {
+pub(super) fn draw(ui: &Ui, app: &mut App, viewport: &mut ViewportView, show_uses: &mut bool, actions: &mut Vec<Action>) {
     match viewport.menus.ask.take() {
         Some(Ask::Add) => {
             menu::open_here(ui, ADD);
@@ -77,7 +84,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions:
         None => {}
     }
     add_popup(ui, app, viewport, actions);
-    context_popup(ui, app, viewport, actions);
+    context_popup(ui, app, viewport, show_uses, actions);
     tool_popup(ui, app, viewport, actions);
 }
 
@@ -171,7 +178,7 @@ fn add_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
     let Some(_popup) = popup else { return };
     let rows = add_rows(app, &viewport.menus.query);
     let width = rich::rich_width(ui, &rows).max(size::RIGHT.0);
-    let pick = layout::column_wide(ui, width, |column| {
+    let pick = column_wide(ui, width, |column| {
         column.gap(density::space().item_spacing[1]);
         column.put(|width| rich::menu_group(ui, "Add at the cursor", width));
         column.put(|width| {
@@ -205,27 +212,79 @@ fn add_list(ui: &Ui, rows: &[MenuRow<Pick>], width: f32) -> Option<Pick> {
     pick
 }
 
-fn context_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>) {
+fn context_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, show_uses: &mut bool, actions: &mut Vec<Action>) {
     let Some(_popup) = menu::popup(ui, CONTEXT) else { return };
     if ui.is_key_pressed(Key::Escape) {
         return ui.close_current_popup();
     }
-    let empty = app.session.selection().is_empty();
+    let empty = app.session.selection().is_empty().then_some("Select an object first");
     let forge = app.forge_mode_on();
-    let row = |label, icon, tip, command| {
-        let forge_off = forge.then(|| match command {
+    let forge_off = |command| {
+        forge.then(|| match command {
             Command::AddMenu | Command::Duplicate => Some(crate::app::forge_mode::USE_PANEL),
             Command::Delete | Command::SnapToGround => Some(crate::app::forge_mode::PLACEMENTS),
             Command::Take(WorldTool::Scale) => Some("A map variant has no scale"),
             _ => None,
-        }).flatten();
+        }).flatten()
+    };
+    let row = |label, icon, tip, command| {
         menu::MenuRow::from_label(label)
             .icon(icon)
             .does(tip)
             .key(Bound::Shell(command))
-            .off(forge_off.or((empty && command != Command::AddMenu).then_some("Select an object first")))
+            .off(forge_off(command).or(empty.filter(|_| command != Command::AddMenu)))
             .show(ui)
     };
+    let placed = app.session.selected().and_then(|(kind, index)| {
+        let scenario = app.session.scenario()?;
+        let tag = scenario.object_tag(kind, index).filter(|tag| !tag.is_none())?;
+        Some((tag, scenario.tag_name(tag.id).unwrap_or_default().to_owned()))
+    });
+    let no_tag = empty.or(placed.is_none().then_some("What is selected has no tag of its own"));
+    let words = placed.as_ref().map_or_else(|| "Open its tag".to_owned(), |(tag, name)| {
+        format!("Open {}", crate::app::kinds::file_name(name, tag.group))
+    });
+    if menu::MenuRow::new("pie-open", &words).icon(Icon::Open).does("Opens the tag it is made from").off(no_tag).show(ui)
+        && let Some((tag, _)) = &placed
+    {
+        actions.push(Action::OpenDoc(Doc::Tag(tag.id)));
+    }
+    if row("Go to it###pie-frame", Icon::Target, "Brings the camera round to the selection", Command::Frame) {
+        actions.push(Action::FocusSelected);
+    }
+    let here = WindowItem::PlayHere;
+    let off = (!app.window_menus.enabled.contains(&here)).then(|| app.window_menus.reason(here).unwrap_or("Wait for the level"));
+    if menu::MenuRow::new("pie-play", here.label()).icon(Icon::Play).does(here.def().explain).key(Bound::Shell(Command::Row("play-from-here"))).off(off).show(ui) {
+        app.window_menus.queued.push(here);
+    }
+    menu::rule(ui);
+    if row("Copy###pie-copy", Icon::Copy, "Copies the selection, to paste here or in another level", Command::Copy) {
+        actions.push(Action::Clipboard(ClipAction::Copy(Source::Selection)));
+    }
+    if row("Duplicate###pie-duplicate", Icon::Duplicate, "Copies the selection in place", Command::Duplicate) {
+        actions.push(Action::Duplicate);
+    }
+    if row("Delete###pie-delete", Icon::Delete, "Takes the selection out of the level", Command::Delete) {
+        actions.push(Action::Delete);
+    }
+    menu::rule(ui);
+    if row("Drop to the ground###pie-ground", Icon::Drop, "Puts the selection on the surface below it", Command::SnapToGround) {
+        actions.push(super::snap_to_ground_action(app));
+    }
+    swap_rows(ui, app, forge, empty, actions);
+    menu::rule(ui);
+    if menu::MenuRow::new("pie-uses", "Find everything that uses it")
+        .icon(Icon::Search)
+        .does("Opens its tag with what uses it, and marks the others in the level")
+        .off(no_tag)
+        .show(ui)
+        && let Some((tag, _)) = &placed
+    {
+        *show_uses = true;
+        app.outline_uses(tag.id);
+        actions.push(Action::OpenDoc(Doc::Tag(tag.id)));
+    }
+    menu::rule(ui);
     for (tool, label, icon, tip) in [
         (WorldTool::Move, "Move###pie-move", Icon::Move, "Moves the selection with the pointer, until a click"),
         (WorldTool::Rotate, "Rotate###pie-rotate", Icon::Rotate, "Turns the selection with the pointer, until a click"),
@@ -235,22 +294,57 @@ fn context_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &
             arrange::start(ui, app, viewport, tool);
         }
     }
-    if row("Duplicate###pie-duplicate", Icon::Duplicate, "Copies the selection in place", Command::Duplicate) {
-        actions.push(Action::Duplicate);
-    }
-    if row("Delete###pie-delete", Icon::Delete, "Takes the selection out of the level", Command::Delete) {
-        actions.push(Action::Delete);
-    }
-    if row("To ground###pie-ground", Icon::Drop, "Puts the selection on the surface below it", Command::SnapToGround) {
-        actions.push(super::snap_to_ground_action(app));
-    }
-    if row("Frame###pie-frame", Icon::Target, "Brings the camera round to the selection", Command::Frame) {
-        actions.push(Action::FocusSelected);
-    }
     if row("Add###pie-add", Icon::Add, "Lists what can be added at the cursor", Command::AddMenu) {
         // Keep the hit from the original middle click for placement.
         viewport.menus.reopen(Ask::Add);
     }
+}
+
+/// What the selection can be instead: the other things of its kind the level
+/// has, by name. All of it changes, in one undo step.
+fn swaps(app: &App) -> Result<Vec<(usize, String, bool)>, &'static str> {
+    let selection = app.session.selection();
+    let Some(&(kind, index)) = selection.first() else { return Err("Select an object first") };
+    if selection.iter().any(|(other, _)| *other != kind) {
+        return Err("Select things of one kind");
+    }
+    let Some(s) = app.session.scenario() else { return Err("Open a level first") };
+    if layout::block(kind).role(Role::PaletteIndex).is_none() {
+        return Err("What it is can only be changed in Properties");
+    }
+    let now = s.object_tag(kind, index);
+    let mut rows: Vec<_> = s.block(kind).palette.iter().enumerate().filter(|(_, tag)| !tag.is_none())
+        .map(|(at, tag)| (at, s.tag_name(tag.id).unwrap_or("Unnamed").to_owned(), now == Some(*tag)))
+        .collect();
+    rows.sort_by(|a, b| a.1.cmp(&b.1));
+    if rows.iter().all(|row| row.2) {
+        return Err("The level has nothing else of its kind");
+    }
+    Ok(rows)
+}
+
+fn swap_rows(ui: &Ui, app: &App, forge: bool, empty: Option<&str>, actions: &mut Vec<Action>) {
+    let found = if forge { Err(crate::app::forge_mode::USE_PANEL) } else { swaps(app) };
+    let off = empty.or(found.as_ref().err().copied());
+    menu::sub_with_icon(ui, "pie-swap", "Swap for\u{2026}", "Puts another thing of its kind in its place", off, Some(Icon::Vehicle), || {
+        let rows = found.as_deref().unwrap_or_default();
+        let tall = rows.len().clamp(1, SWAP_ROWS) as f32 * size::MENU_ROW;
+        touch::scroll(ui, "##pie-swap-rows", [size::LEFT.0, tall], || {
+            for (at, name, now) in rows {
+                if menu::MenuRow::new(&format!("swap-{at}"), name).does("Stands where the other stood").radio(*now).show(ui) && !now {
+                    actions.extend(swap(*at, app));
+                }
+            }
+        });
+    });
+}
+
+/// Give the selection thing `at` of its kind's list, as a step of its own.
+fn swap(at: usize, app: &App) -> Vec<Action> {
+    let Some(&(kind, _)) = app.session.selection().first() else { return Vec::new() };
+    let Some(field) = layout::block(kind).role(Role::PaletteIndex) else { return Vec::new() };
+    let edit = FieldEdit::Set(Value::Int(at as i64));
+    vec![Action::SealEdit, Action::EditSelection { field: field.name.to_owned(), edit, merge: 0 }, Action::SealEdit]
 }
 
 fn tool_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>) {

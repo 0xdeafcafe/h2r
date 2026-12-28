@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::close::{Closed, Hole, Was};
 use crate::level::Level;
+use crate::pack::Stand;
 use crate::recipe::Recipe;
 use crate::rim::{Across, OpenEdge, Weld};
 use crate::volume::{Convex, Side};
@@ -27,6 +28,8 @@ const TOGETHER: f32 = 0.5;
 /// The widest and highest doorway, about 6 by 5 m, and end of a walkway.
 const DOORWAY: [f32; 2] = [2.0, 1.7];
 const BRIDGE: [f32; 2] = [5.0, 5.0];
+/// A turn that meets another joint is kept to this part of a degree.
+const FINE: f32 = 1000.0;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -77,6 +80,47 @@ impl Joint {
             && (0..2).all(|k| (self.size[k] - other.size[k]).abs() <= slack)
             && (self.kind != JointKind::Storey || self.out[2] * other.out[2] < 0.0)
     }
+
+    /// Where the structure this is a joint of stands to meet `other`, of a
+    /// structure that stands at `there`: face to face, foot on foot. A storey
+    /// is turned as the other structure is.
+    pub fn meet(&self, other: &Joint, there: &Stand) -> Stand {
+        let turn = if self.kind == JointKind::Storey {
+            there.turn
+        } else {
+            let out = there.vector(other.out);
+            let way = (-out[1]).atan2(-out[0]) - self.out[1].atan2(self.out[0]);
+            // Quarter turns are exact in a `Stand`, so nothing small is left
+            // over beside one.
+            (way.to_degrees() * FINE).round().rem_euclid(360.0 * FINE) / FINE
+        };
+        let turned = Stand { at: [0.0; 3], turn };
+        let (goal, own) = (there.point(other.at), turned.vector(self.at));
+        Stand { at: std::array::from_fn(|k| goal[k] - own[k]), turn }
+    }
+
+    /// Whether nothing is left open between this joint of a structure at
+    /// `here` and `other` of one at `there`: the ends of every open edge of
+    /// each lie on an open edge of the other, within `slack`.
+    pub fn shuts(&self, here: &Stand, other: &Joint, there: &Stand, slack: f32) -> bool {
+        let placed = |joint: &Joint, stand: &Stand| -> Vec<[Vec3; 2]> {
+            joint.edges.iter().map(|e| e.map(|p| stand.point(p))).collect()
+        };
+        let (mine, theirs) = (placed(self, here), placed(other, there));
+        let covers = |of: &[[Vec3; 2]], by: &[[Vec3; 2]]| {
+            of.iter().flatten().all(|p| by.iter().any(|e| off_edge(*p, *e) <= slack))
+        };
+        !mine.is_empty() && covers(&mine, &theirs) && covers(&theirs, &mine)
+    }
+}
+
+/// How far `p` is from the edge from `a` to `b`.
+fn off_edge(p: Vec3, [a, b]: [Vec3; 2]) -> f32 {
+    let [way, to] = [b, p].map(|q| add(q, scale(a, -1.0)));
+    let long = dot(way, way);
+    let along = if long > 0.0 { (dot(to, way) / long).clamp(0.0, 1.0) } else { 0.0 };
+    let left = add(to, scale(way, -along));
+    dot(left, left).sqrt()
 }
 
 /// The joint that a section's open edges make, without a name. `None` when
@@ -292,6 +336,41 @@ mod tests {
         );
         let below = of(&level, [0.0, 0.0, -1.0]).unwrap();
         assert!(storey.fits(&below, 0.0) && !storey.fits(&storey.clone(), 0.0));
+    }
+
+    #[test]
+    fn a_structure_stands_with_its_doorway_against_another() {
+        // The tower's doorway faces its front, the walkway's its left.
+        let tower = of(&round(4.0, 1.0, 2.0, 1.0, 1.2), [1.0, 0.0, 0.0]).unwrap();
+        let turned: Vec<[Vec3; 2]> =
+            round(3.0, 0.0, 0.5, 1.0, 1.2).iter().map(|e| e.map(|[x, y, z]| [y, x, z])).collect();
+        let walkway = of(&turned, [0.0, 1.0, 0.0]).unwrap();
+        for there in [
+            Stand { at: [0.0; 3], turn: 0.0 },
+            Stand { at: [10.0, -4.0, 1.5], turn: 90.0 },
+            Stand { at: [-3.0, 8.0, 0.0], turn: 37.5 },
+        ] {
+            let here = walkway.meet(&tower, &there);
+            let (met, goal) = (here.point(walkway.at), there.point(tower.at));
+            assert!((0..3).all(|k| (met[k] - goal[k]).abs() < 1e-3), "{met:?} and {goal:?}");
+            let faces = dot(here.vector(walkway.out), there.vector(tower.out));
+            assert!((faces + 1.0).abs() < 1e-3, "back to back, not {faces}");
+            assert!(walkway.shuts(&here, &tower, &there, 0.01));
+            let aside = Stand { at: [here.at[0], here.at[1], here.at[2] + 0.2], ..here };
+            assert!(!walkway.shuts(&aside, &tower, &there, 0.01));
+        }
+        assert_eq!(walkway.meet(&tower, &Stand { at: [0.0; 3], turn: 0.0 }).turn, 90.0);
+    }
+
+    #[test]
+    fn an_opening_of_the_same_size_and_another_outline_does_not_shut() {
+        let door = of(&round(0.0, 0.0, 0.0, 1.0, 1.0), [1.0, 0.0, 0.0]).unwrap();
+        let p = [[0.0, 0.5, 0.0], [0.0, 1.0, 0.5], [0.0, 0.5, 1.0], [0.0, 0.0, 0.5]];
+        let diamond: Vec<[Vec3; 2]> = (0..4).map(|i| [p[i], p[(i + 1) % 4]]).collect();
+        let diamond = of(&diamond, [-1.0, 0.0, 0.0]).unwrap();
+        assert!(door.fits(&diamond, 1e-4));
+        let there = Stand { at: [0.0; 3], turn: 0.0 };
+        assert!(!door.shuts(&door.meet(&diamond, &there), &diamond, &there, 0.05));
     }
 
     #[test]

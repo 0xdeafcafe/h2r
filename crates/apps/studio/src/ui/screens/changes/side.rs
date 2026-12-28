@@ -23,9 +23,16 @@ use crate::ui::shell::Cx;
 pub(super) struct Side {
     shut: BTreeSet<&'static str>,
     picture: selected::Picture,
+    /// The change shown last, and how many levels it is looked for on.
+    reach: Option<(RowKey, usize)>,
 }
 
 impl Side {
+    /// How many levels change `key` is looked for on, once that is known.
+    pub(super) fn reach(&self, key: &RowKey) -> Option<usize> {
+        self.reach.as_ref().filter(|(of, levels)| of == key && *levels > 0).map(|(_, levels)| *levels)
+    }
+
     /// What is picked in the package.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pack: &Pack) -> Option<Ask> {
         let (ui, room) = (cx.ui, cx.room);

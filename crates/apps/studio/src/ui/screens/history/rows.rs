@@ -4,16 +4,27 @@ use std::collections::HashSet;
 
 use crate::app::dates;
 use crate::app::past::rows::{self, Row};
-use crate::app::past::{Book, Filter, Stands};
+use crate::app::past::{Book, Entry, Filter, Stands};
 
-/// A local calendar date whose identity survives changes to the heading.
+/// What a heading stands over: what waits, what is not saved, or a local
+/// calendar date whose identity survives changes to the heading.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Day {
+    Waiting,
+    Unsaved,
     Date(i64, u32, u32),
     Unknown,
 }
 
 impl Day {
+    pub(super) fn of(entry: &Entry) -> Self {
+        match entry.stands {
+            Stands::Waiting => Self::Waiting,
+            Stands::Unsaved => Self::Unsaved,
+            _ => Self::at(entry.at),
+        }
+    }
+
     pub(super) fn at(ms: u64) -> Self {
         if ms == 0 {
             return Self::Unknown;
@@ -24,6 +35,8 @@ impl Day {
 
     pub(super) fn id(self) -> String {
         match self {
+            Self::Waiting => "history-day-waiting".into(),
+            Self::Unsaved => "history-day-unsaved".into(),
             Self::Date(year, month, day) => format!("history-day-{year:04}-{month:02}-{day:02}"),
             Self::Unknown => "history-day-unknown".into(),
         }
@@ -47,10 +60,7 @@ impl Rows {
             .rev()
             .map(|row| {
                 let day = match &row {
-                    Row::Head { .. } => next_entry.take().and_then(|n| {
-                        let entry = &book.entries()[n];
-                        (!matches!(entry.stands, Stands::Waiting | Stands::Unsaved)).then(|| Day::at(entry.at))
-                    }),
+                    Row::Head { .. } => next_entry.take().map(|n| Day::of(&book.entries()[n])),
                     Row::Entry(n) | Row::Point(n) => {
                         next_entry = Some(*n);
                         None

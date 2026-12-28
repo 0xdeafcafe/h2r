@@ -353,24 +353,26 @@ pub(super) fn set(app: &mut App, pose: Catalogue) {
             log = Some((
                 StoreGame::Halo1,
                 [
-                    ("Blood Gulch", "bloodgulch", true, false, "0:29"),
-                    ("Infinity", "infinity", true, false, "0:13"),
+                    ("Blood Gulch", "bloodgulch", true, false, "0:29", 0),
+                    ("Infinity", "infinity", true, false, "0:13", 29),
                     (
                         "Missing bitmaps.map (tour stand-in)",
                         "infinity",
                         false,
                         true,
                         "",
+                        42,
                     ),
-                    ("Five of six levels open", "infinity", false, false, ""),
+                    ("Five of six levels open", "infinity", false, false, "", 42),
                 ]
                 .into_iter()
-                .map(|(words, level, head, bad, time)| LogLine {
+                .map(|(words, level, head, bad, time, at)| LogLine {
                     words: words.into(),
                     level: Some(level.into()),
                     head,
                     bad,
                     time: time.into(),
+                    at: format!("14:02:{at:02}"),
                 })
                 .collect::<Vec<_>>(),
             ));

@@ -464,10 +464,17 @@ The list of the toolbar's Play has the ways into an open level
 
 | Action | What it does | Code |
 |---|---|---|
-| **Walk here** | With or without Superbounce. Either walk sets `Pairing::superbounce` for the next one. The Spartan stands at the camera's position, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **Shift+T** over the World walks at the point under the cursor (`PlayUi::walk_key`) | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
+| **Play from here** (walk here), Cmd+F5 or the Game menu | With or without Superbounce. Either walk sets `Pairing::superbounce` for the next one. The Spartan stands at the camera's position, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **Shift+T** over the World walks at the point under the cursor (`PlayUi::walk_key`) | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
 | **Launch** | The rows under the Walk here ones in the list of the toolbar's Play: **Launch the mission** on a campaign level, **Launch a round** on any other. A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level is played as the box beside Play says: a game type (found by its name in the list), or a variant saved in the `game-variants` folder (`App::variants_files_typed`), with **Bots** (None, 1 to 15) and **How well they play**. **Launch in Forge** names the open Forge document when it is a map variant of this map, and starts the level in Forge with it | `Request::Launch`, `Request::StartOwnForge`, `Play::start_own_variant`, `Modes::launch_mode`, `ui/shell/toolbar.rs` (`play_rows`, `setup_rows`) |
 | **Simulate** | Run the held level with the free camera. The full simulation runs, including machinery, riders, AI and mission scripts. **Pause** freezes it again and **Resume** goes on at that tick. | `Play::simulate_here` mounts the game and retains the editor camera without moving the player. |
 | **Superbounce** | **Walk here with Superbounce** (`Pairing::superbounce`, off by default). With it on, Walk here forces the game's Superbounce mode on, so the assist, the readout and the guide run at the spot you walk to, on any map and game type | `Play::apply_superbounce`, `superbounce.set` |
+
+While a game is paired the Game pane has two more groups (`ui/play.rs`):
+
+| Group | What it has | Code |
+|---|---|---|
+| **You** | Health, shield, the weapon held, position and the vehicle ridden, from the sample the picture has. The second weapon is not in the sample, so it is not shown | `play::live_object::yours` |
+| **Try things** | **Can't be hurt**, **Endless ammo** and **Speed**: the game's own `god`, `infinite_ammo` and `game_speed` cheats, for a game ick started. Each switch shows what the game last answered, and is off with the game's reason where it refuses | `play::inspect::Ask::Try`, `Ask::Speed` |
 
 Stop on a walk unmounts the simulation and keeps the game at rest; the
 editor camera flies out of his head to behind him

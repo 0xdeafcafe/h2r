@@ -64,34 +64,30 @@ pub(super) enum Entry {
 /// and on the system menu. Their readiness follows the displayed link.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PlayOption {
-    Walk(WalkPick),
+    Superbounce,
+    Simulate,
     Launch,
     Forge,
-    Setup,
     WithoutPackage,
 }
 
 impl PlayOption {
     fn words(self) -> (&'static str, &'static str, Icon) {
         match self {
-            Self::Walk(WalkPick::Plain) => ("walk-here", "Walk here", Icon::Camera),
-            Self::Walk(WalkPick::Superbounce) => ("walk-superbounce", "Walk here with Superbounce", Icon::Camera),
-            Self::Walk(WalkPick::Simulate) => ("simulate", "Simulate", Icon::Play),
+            Self::Superbounce => ("walk-superbounce", "Play from here with Superbounce", Icon::Camera),
+            Self::Simulate => ("simulate", "Simulate", Icon::Play),
             Self::Launch => ("launch", "Launch a round", Icon::Play),
             Self::Forge => ("launch-forge", "Launch in Forge", Icon::Rules),
-            Self::Setup => ("play-setup", "Play setup...", Icon::Settings),
             Self::WithoutPackage => ("without-package", "Without the package", Icon::Package),
         }
     }
 
     fn does(self, app: &App) -> String {
         match self {
-            Self::Walk(WalkPick::Plain) => "Puts a Spartan where the camera is",
-            Self::Walk(WalkPick::Superbounce) => "Walk with the assist, readout and guide on",
-            Self::Walk(WalkPick::Simulate) => "Runs the level and leaves you the free camera",
+            Self::Superbounce => "Walk with the assist, readout and guide on",
+            Self::Simulate => "Runs the level and leaves you the free camera",
             Self::Launch => "Starts the mission or the round chosen beside Play",
             Self::Forge => "Starts the level in Forge with the open map variant",
-            Self::Setup => "Choose the level's sandbox and starting loadout",
             Self::WithoutPackage => {
                 if let Some(package) = app.play_package_front() {
                     return format!("Starts the level without {} from the next start", package.name);
@@ -106,13 +102,11 @@ fn play_options() -> Vec<Row> {
     use PlayOption::*;
     let option = |pick| item(Entry::Play(pick));
     vec![
-        option(Walk(WalkPick::Plain)),
-        option(Walk(WalkPick::Superbounce)),
-        option(Walk(WalkPick::Simulate)),
+        option(Superbounce),
+        option(Simulate),
         Row::Separator,
         option(Launch),
         option(Forge),
-        option(Setup),
         option(WithoutPackage),
     ]
 }
@@ -693,11 +687,8 @@ impl Studio {
                 app.play_package_front().is_none().then_some("This level has no active package")
             }
             _ if app.session.map_name().is_none() => Some("Open a level first"),
-            PlayOption::Setup => None,
             _ if view.game_never => Some(crate::play::pair::GAME_NEVER),
-            PlayOption::Walk(_) => {
-                (!held && !view.play_waits).then_some("Wait until the live view of the level is ready")
-            }
+            PlayOption::Superbounce | PlayOption::Simulate => self.play.walk_off(app),
             PlayOption::Forge if self.play.campaign(app) => Some("Forge needs a multiplayer level"),
             PlayOption::Launch | PlayOption::Forge => {
                 if option == PlayOption::Forge {
@@ -713,12 +704,10 @@ impl Studio {
 
     fn pick_play_option(&mut self, app: &mut App, option: PlayOption) {
         match option {
-            PlayOption::Walk(pick) => self.play.walk_pick(app, pick, None),
+            PlayOption::Superbounce => self.play.walk_pick(app, WalkPick::Superbounce, None),
+            PlayOption::Simulate => self.play.walk_pick(app, WalkPick::Simulate, None),
             PlayOption::Launch => self.play.launch_chosen(app),
             PlayOption::Forge => self.play.launch_forge(app),
-            PlayOption::Setup => {
-                let _ = app.dialog_set("play-setup", true, &serde_json::Value::Null, true);
-            }
             PlayOption::WithoutPackage => {
                 let with = app.play_with().is_none();
                 if let Err(why) = app.set_play_with(with) {
@@ -840,6 +829,8 @@ impl Studio {
     }
 
     pub(super) fn play_rows(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        let first = ["play-from-here", "play-setup"].map(|id| item(Entry::Def(catalogue::get(id))));
+        self.draw_rows(ui, app, &first, actions);
         self.draw_rows(ui, app, &play_options(), actions);
     }
 
@@ -854,6 +845,10 @@ impl Studio {
                     });
                 }
                 Row::Item(item) => {
+                    if item.entry.id() == Some("play-headset") {
+                        self.play_on_row(ui, app);
+                        self.bots_row(ui, app);
+                    }
                     let state = self.native_state(app, item.entry);
                     let does = self.entry_line(ui, app, item.entry).unwrap_or_default();
                     let (id, key) = match item.entry {

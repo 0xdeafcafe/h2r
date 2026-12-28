@@ -1,7 +1,12 @@
 //! Navigation and repairs for level checks. A row is a snapshot. Re-read the
 //! placement before acting, since deletion can give its number to another one.
 use super::{App, Problem, Severity};
-use crate::app::{Action, playtest_static::Kind, shell::Dest};
+use crate::app::light_bake::{Bsps, TIERS};
+use crate::app::light_queue::{DEFAULT_MEMORY, Plan, Scope};
+use crate::app::playtest_static::{self, Kind};
+use crate::app::bsp_areas::AreaAction;
+use crate::app::frame::plural;
+use crate::app::{Action, shell::Dest};
 use scenario_edit::{BlockKind, Session};
 
 const START: BlockKind = BlockKind::StartingLocations;
@@ -12,7 +17,12 @@ pub(crate) const AREA: &str = "level.placements";
 pub(crate) enum Target {
     Start(usize),
     Pair(usize, usize),
+    /// A finding of the level check, by its place in the report.
     Gap(usize),
+    /// A way down with no way back up, by its place in the report's notes.
+    Trap(usize),
+    /// One BSP's baked light.
+    Area(u16),
     Lighting,
 }
 
@@ -23,11 +33,13 @@ impl Target {
         }
         let mut parts = p.code.split('.');
         let kind = parts.next()?;
-        let i = parts.next()?.parse().ok()?;
+        let i: usize = parts.next()?.parse().ok()?;
         match kind {
             "start" => Some(Self::Start(i)),
             "pair" => Some(Self::Pair(i, parts.next()?.parse().ok()?)),
             "gap" => Some(Self::Gap(i)),
+            "trap" => Some(Self::Trap(i)),
+            "area" => Some(Self::Area(u16::try_from(i).ok()?)),
             "light" => Some(Self::Lighting),
             _ => None,
         }
@@ -125,46 +137,87 @@ impl App {
     pub(super) fn placement_problems(&self) -> Vec<Problem> {
         let s = &self.session;
         let Some(scenario) = s.scenario() else { return Vec::new() };
+        let map = s.map_name().unwrap_or("Level");
+        // Which BSP a place is in, where the level has several.
+        let area = |at: [f32; 3]| {
+            let level = s.collision().filter(|c| c.bsps.len() > 1)?;
+            Some(self.areas.rendered.name_of(u16::try_from(level.locate(at, None)?.bsp).ok()?))
+        };
+        let within = |area: Option<String>| area.map_or_else(|| map.to_owned(), |area| format!("{map}, {area}"));
         let mut rows = Vec::new();
-        let mut add = |code, message, severity| rows.push(Problem {
-            source: "check", area: AREA.into(), code, message, severity,
-            target: s.map_name().unwrap_or("Level").into(),
+        let mut add = |code, message, severity, target| rows.push(Problem {
+            source: "check", area: AREA.into(), code, message, severity, target,
             asset: None, tool: None, field: None, at: None, path: None,
         });
         for i in 0..scenario.block(START).len() {
             if let Some(at) = position(s, i).filter(|p| blocked(s, *p)) {
                 add(format!("start.{i}.{:x}.{:x}.{:x}", at[0].to_bits(), at[1].to_bits(), at[2].to_bits()),
-                    format!("Player start {i} intersects the level"), Severity::Error);
+                    format!("Player start {i} is inside a wall"), Severity::Error, within(area(at)));
             }
         }
-        if self.lightmaps_stale().is_some() && self.light_bake_custom_map().is_some() {
-            add("light.0".into(), "The level lighting needs another bake".into(), Severity::Note);
+        if self.light_bake_custom_map().is_some() {
+            let (auto, several) = (&self.light_bake.auto, self.light_bake.auto.bsps() > 1);
+            let old = auto.out_of_date();
+            // The whole level, with nothing known of which lights: one row.
+            let each = old.iter().any(|(_, lights)| lights.is_some()) || !old.is_empty() && old.len() < auto.bsps();
+            for (bsp, lights) in old.into_iter().filter(|_| each) {
+                let place = within(several.then(|| self.areas.rendered.name_of(bsp)));
+                let (words, severity) = match lights {
+                    Some(n) => (format!("{} changed since the last bake", plural(n, "light", "lights")), Severity::Warning),
+                    None => ("The baked light here is out of date".to_owned(), Severity::Note),
+                };
+                add(format!("area.{bsp}"), words, severity, place);
+            }
+            if !each && self.lightmaps_stale().is_some() {
+                add("light.0".into(), "The level lighting needs another bake".into(), Severity::Note, map.to_owned());
+            }
         }
         let mut names = std::collections::HashMap::new();
         for i in 0..scenario.block(SCENERY).len() {
             if let Some(name) = scenario.script_name(SCENERY, i).filter(|s| !s.is_empty())
                 && let Some(j) = names.insert(name.to_lowercase(), i) {
-                add(format!("pair.{j}.{i}"), format!("Two scenery pieces use the name {name}"), Severity::Note);
+                add(format!("pair.{j}.{i}"), format!("Two scenery pieces use the name {name}"), Severity::Note, map.to_owned());
             }
         }
         if let Some(Ok(report)) = &self.readiness.report {
             for (i, p) in report.problems.iter().enumerate() {
-                if matches!(p.kind, Kind::Unreachable | Kind::Island | Kind::OneWay) && p.at.is_some() {
-                    add(format!("gap.{i}"), p.plain.clone(), Severity::Note);
+                if matches!(p.kind, Kind::Unreachable | Kind::Island) && let Some(at) = p.at {
+                    add(format!("gap.{i}"), p.plain.clone(), Severity::Note, within(area(at)));
                 }
+            }
+            // Many a level has these by design, so the check keeps them as notes.
+            for (i, p) in report.info.iter().enumerate().filter(|(_, p)| p.is_drop()) {
+                let Some(at) = p.at else { continue };
+                let words = area(at).map_or_else(|| "No way back up on foot".to_owned(), |area| format!("No way back up from {area} on foot"));
+                add(format!("trap.{i}"), words, Severity::Note, within(area(at)));
             }
         }
         rows
     }
 
+    /// The row's link where it puts something right: the start is moved, the
+    /// BSP's light is baked.
+    pub(in crate::app) fn repair_problem(&mut self, p: &Problem) {
+        if p.area == super::unpackaged::AREA {
+            return self.package_changed_tag(p);
+        }
+        self.show_placement_problem(p, true);
+    }
+
     pub(in crate::app) fn show_placement_problem(&mut self, p: &Problem, repair: bool) {
-        if !self.placement_problems().contains(p) {
+        let target = Target::of(p);
+        // A light more changed leaves it the same area to bake.
+        let same = |now: &Problem| now.code == p.code && (now.message == p.message || matches!(target, Some(Target::Area(_))));
+        if !self.placement_problems().iter().any(same) {
             return self.error("The level has changed. Check again before using this finding".to_owned());
+        }
+        if repair && let Some(Target::Area(bsp)) = target {
+            return self.bake_area(bsp);
         }
         if let Err(why) = self.go(Dest::Level) {
             return self.error(why);
         }
-        match Target::of(p) {
+        match target {
             Some(Target::Start(i)) => {
                 self.run(Action::Select(Some((START, i))));
                 if repair {
@@ -180,8 +233,22 @@ impl App {
             }
             Some(Target::Pair(a,b)) => self.run(Action::SelectMany(vec![(SCENERY,a),(SCENERY,b)])),
             Some(Target::Gap(i)) => return self.readiness_go(i),
+            Some(Target::Trap(i)) => {
+                let at = self.readiness.report.as_ref().and_then(|r| r.as_ref().ok()).and_then(|r| r.info.get(i)?.at);
+                if let Some(at) = at {
+                    let to = crate::camera::frame_sphere(self.session.camera(), at, playtest_static::FOCUS_RADIUS);
+                    *self.session.camera_mut() = to;
+                }
+                return;
+            }
+            Some(Target::Area(bsp)) => {
+                if self.light_bake.auto.bsps() > 1 {
+                    self.run(Action::Area(AreaAction::Render(bsp)));
+                }
+                return;
+            }
             Some(Target::Lighting) => {
-                self.light_bake.dialog.scope = crate::app::light_queue::Scope::Current;
+                self.light_bake.dialog.scope = Scope::Current;
                 self.light_bake.dialog.all_bsps = true;
                 self.light_bake.dialog.setup = true;
                 return self.open_tool_page(crate::app::shell::LinkPage::GenerateLightmaps);
@@ -189,6 +256,20 @@ impl App {
             None => return,
         }
         self.run(Action::FocusSelected);
+    }
+
+    /// Bakes one BSP's light, as **Bake this area** of the light page does.
+    fn bake_area(&mut self, bsp: u16) {
+        let Some(map) = self.light_bake_custom_map() else {
+            return self.error("The light of this level can't be baked".to_owned());
+        };
+        let tier = self.light_bake.pick_tier.min(TIERS.len() - 1);
+        let plan = Plan { maps: vec![map.clone()], bsps: Bsps::One(bsp), tier: TIERS[tier].into(), memory: DEFAULT_MEMORY.into(), skip_up_to_date: false };
+        let place = if self.light_bake.auto.bsps() > 1 { self.areas.rendered.name_of(bsp) } else { map };
+        match self.light_queue_start(plan) {
+            Ok(_) => self.info(format!("Baking the light of {place}. Output shows how far it is")),
+            Err(why) => self.error(why),
+        }
     }
 }
 

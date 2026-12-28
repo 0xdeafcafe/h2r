@@ -303,6 +303,24 @@ fn game_access_waits_for_allow_after_signing() {
 }
 
 #[test]
+fn developer_mode_of_a_headset_shows_how_and_waits_to_be_told() {
+    let board = || {
+        let mut setup = stand_in::set_up(Kind::Quest);
+        for (need, met) in &mut setup.needs {
+            *met = if *need == Need::DeveloperMode { Met::Unseen } else { Met::Yes("Done".into()) };
+        }
+        Board { set_up: Some(setup), ..stand_in::board() }
+    };
+    state("quest-developer", board, |h, app, asked| {
+        h.step(app, &click("###devices-add")).unwrap();
+        h.frames(app, 3).unwrap();
+        assert!(has(h, "It is done###device-need-said"), "the page about it does not do it");
+        press(h, app, "Show how…###device-need-act");
+        assert!(asked.borrow().iter().any(|op| matches!(op, Ask::Need { kind: Kind::Quest, need: Need::DeveloperMode, .. })));
+    });
+}
+
+#[test]
 fn a_set_up_that_is_done_plays_on_the_device() {
     let board = || {
         let mut now = stand_in::set_up(Kind::Phone);

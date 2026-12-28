@@ -71,7 +71,7 @@ pub(super) fn steps(app: &mut App, pictures: &Pictures) -> ([First; 4], [bool; 4
         First {
             name: "Add your disc",
             said: read,
-            act: if disc { ("Games".to_owned(), "Every disc and folder ick reads from") } else { ("Choose your disc".to_owned(), "Asks on Home where it is") },
+            act: if disc { ("Games".to_owned(), "Every disc and folder ick reads from. Done once it has found a Halo 2 level") } else { ("Choose your disc".to_owned(), "Asks on Home where it is. Done once ick has found a Halo 2 level") },
             off: None,
             icon: Icon::Disc,
             level: "",
@@ -79,7 +79,7 @@ pub(super) fn steps(app: &mut App, pictures: &Pictures) -> ([First; 4], [bool; 4
         First {
             name: "Open a level",
             said: "Press `Cmd+O`, then pick a level. The right button looks round, and `W` `A` `S` `D` flies.".to_owned(),
-            act: ("Open a level".to_owned(), "Lists every level of your disc"),
+            act: ("Open a level".to_owned(), "Lists every level of your disc. Done once one has been opened"),
             off: (!disc).then(|| "Add your disc first".to_owned()),
             icon: Icon::Level,
             level: "beavercreek",
@@ -87,7 +87,7 @@ pub(super) fn steps(app: &mut App, pictures: &Pictures) -> ([First; 4], [bool; 4
         First {
             name: "Change something",
             said: format!("{CHANGE}, and `Cmd+S` keeps it in your package."),
-            act: ("Show me".to_owned(), "Goes to the level, where anything can be picked and dragged"),
+            act: ("Show me".to_owned(), "Goes to the level, where anything can be picked and dragged. Done once something in it is changed"),
             off: no_level,
             icon: Icon::Move,
             level: "coagulation",
@@ -95,7 +95,7 @@ pub(super) fn steps(app: &mut App, pictures: &Pictures) -> ([First; 4], [bool; 4
         First {
             name: "Play it",
             said: "`F5` starts the game on this level. `Esc` gives the mouse back.".to_owned(),
-            act: (play, "Starts the game on this level"),
+            act: (play, "Starts the game on this level. Done once it has been played from here"),
             off: catalogue::off(app, catalogue::get("play")),
             icon: Icon::Play,
             level: "",

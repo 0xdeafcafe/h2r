@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use starter_map::placed::Pack;
+use structure_pack::{Joint, JointKind, Stand};
 
 use super::App;
 use super::map_cards;
@@ -24,6 +25,8 @@ pub(crate) struct StructureShelf {
     /// When the list was written, its size, and what it said.
     read: Option<((SystemTime, u64), Result<Arc<Pack>, String>)>,
     pub(crate) picked: Option<String>,
+    /// One let go by a matching opening stays where it was let go.
+    pub(crate) loose: bool,
     /// None means the marked file could not be read. Never retain its mesh here.
     pub(crate) ends: BTreeMap<String, Option<Vec<structure_pack::Joint>>>,
     /// By key. None for one that did not open.
@@ -47,12 +50,12 @@ impl App {
     pub(crate) fn structure_shelf(&mut self) -> Result<Option<Arc<Pack>>, String> {
         let data = self.data_root();
         let Some(stamp) = Pack::written(&data) else {
-            self.structure_shelf = StructureShelf::default();
+            self.structure_shelf = StructureShelf { loose: self.structure_shelf.loose, ..Default::default() };
             return Ok(None);
         };
         if !matches!(&self.structure_shelf.read, Some((was, _)) if *was == stamp) {
             let pack = Pack::open(&data).map(Arc::new).map_err(|e| e.to_string());
-            self.structure_shelf = StructureShelf { read: Some((stamp, pack)), ..Default::default() };
+            self.structure_shelf = StructureShelf { read: Some((stamp, pack)), loose: self.structure_shelf.loose, ..Default::default() };
         }
         match &self.structure_shelf.read {
             Some((_, pack)) => pack.clone().map(Some),
@@ -77,6 +80,69 @@ impl App {
     }
 }
 
+/// How far two openings of one size may differ each way, in world units.
+pub(crate) const SAME_SIZE: f32 = 0.001;
+/// Ends of open edges this close are one.
+const SEAM: f32 = 0.05;
+/// How far from an opening a structure may be let go and still join it, more
+/// than the opening's own size.
+const REACH: f32 = 1.0;
+
+/// The opening of a structure of the level that one let go joins.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Seam {
+    pub stand: Stand,
+    /// The structure it joins, and that one's opening.
+    pub to: u32,
+    pub opening: String,
+    /// The open edges of both lie on each other.
+    pub shut: bool,
+}
+
+/// `doorway-1` as a person reads it.
+pub(crate) fn opening_name(joint: &Joint) -> String {
+    let mut name = joint.name.replace('-', " ");
+    if let Some(initial) = name.get_mut(..1) {
+        initial.make_ascii_uppercase();
+    }
+    name
+}
+
+/// The free opening of `there` that a structure with the openings `own`,
+/// let go at `at`, joins. The nearest one is taken, and of the structure's
+/// own the one that turns it least from `turn`.
+pub(crate) fn seam(own: &[Joint], there: &[(u32, Stand, &[Joint])], at: [f32; 3], turn: f32) -> Option<Seam> {
+    let far = |a: [f32; 3], b: [f32; 3]| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt();
+    let taken = |id: u32, place: [f32; 3]| {
+        let others = there.iter().filter(|(other, ..)| *other != id);
+        others.flat_map(|(_, stand, ends)| ends.iter().map(|j| stand.point(j.at))).any(|p| far(p, place) <= SEAM)
+    };
+    let mut found: Option<(f32, f32, Seam)> = None;
+    for (id, stand, ends) in there {
+        for end in ends.iter() {
+            let place = stand.point(end.at);
+            // The pointer may be anywhere in the opening, not only at its foot.
+            let up = if end.kind == JointKind::Storey { 0.0 } else { end.size[1] };
+            let middle = [place[0], place[1], at[2].clamp(place[2], place[2] + up)];
+            let away = far(middle, at);
+            if away > end.size[0].max(end.size[1]) + REACH || taken(*id, place) {
+                continue;
+            }
+            for mine in own.iter().filter(|mine| mine.fits(end, SAME_SIZE)) {
+                let stand_here = mine.meet(end, stand);
+                let off = (stand_here.turn - turn).rem_euclid(360.0);
+                let off = off.min(360.0 - off);
+                if found.as_ref().is_none_or(|(a, t, _)| (away, off) < (*a, *t)) {
+                    let shut = mine.shuts(&stand_here, end, stand, SEAM);
+                    let seam = Seam { stand: stand_here, to: *id, opening: opening_name(end), shut };
+                    found = Some((away, off, seam));
+                }
+            }
+        }
+    }
+    found.map(|(.., seam)| seam)
+}
+
 /// The way from `at` to `eye`, in degrees from +x towards +y.
 pub(crate) fn facing(at: [f32; 3], eye: [f32; 3]) -> f32 {
     let turn = (eye[1] - at[1]).atan2(eye[0] - at[0]).to_degrees();
@@ -96,6 +162,31 @@ mod tests {
         assert_eq!(facing(at, [0.0, 5.2, 3.0]), 180.0);
         assert_eq!(facing(at, [10.4, -5.0, 3.0]), 270.0);
         assert_eq!(facing(at, at), 0.0);
+    }
+
+    /// An upright doorway one unit wide, its foot at `at`, facing `out`.
+    fn door(name: &str, at: [f32; 3], out: [f32; 3]) -> Joint {
+        let side = [-out[1] * 0.5, out[0] * 0.5];
+        let corner = |s: f32, up: f32| [at[0] + s * side[0], at[1] + s * side[1], at[2] + up];
+        let p = [corner(-1.0, 0.0), corner(1.0, 0.0), corner(1.0, 1.5), corner(-1.0, 1.5)];
+        let edges = (0..4).map(|i| [p[i], p[(i + 1) % 4]]).collect();
+        Joint { name: name.into(), kind: JointKind::Doorway, at, out, size: [1.0, 1.5], edges }
+    }
+
+    #[test]
+    fn a_structure_let_go_by_a_doorway_joins_it() {
+        let own = [door("doorway-1", [4.0, 0.0, 0.0], [1.0, 0.0, 0.0]), door("doorway-2", [-4.0, 0.0, 0.0], [-1.0, 0.0, 0.0])];
+        let tower = [door("doorway-1", [2.0, 0.0, 3.0], [1.0, 0.0, 0.0])];
+        let there = [(7, Stand { at: [10.0, 0.0, 0.0], turn: 0.0 }, &tower[..])];
+        let found = seam(&own, &there, [12.4, 0.3, 3.8], 0.0).unwrap();
+        assert_eq!((found.to, found.opening.as_str(), found.shut), (7, "Doorway 1", true));
+        assert_eq!(found.stand, Stand { at: [16.0, 0.0, 3.0], turn: 0.0 }, "of its two ends the one that needs no turn");
+        assert_eq!(seam(&own, &there, [12.4, 0.3, 3.8], 180.0).unwrap().stand.turn, 180.0);
+        assert_eq!(seam(&own, &there, [20.0, 0.0, 3.0], 0.0), None, "too far off");
+        let joined = [there[0], (8, found.stand, &own[..])];
+        assert_eq!(seam(&own, &joined, [12.4, 0.3, 3.8], 0.0), None, "that doorway has its walkway");
+        let wide = [Joint { size: [2.0, 1.5], ..own[0].clone() }];
+        assert_eq!(seam(&wide, &there, [12.4, 0.3, 3.8], 0.0), None);
     }
 
     #[test]

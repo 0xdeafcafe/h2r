@@ -418,9 +418,9 @@ pub fn parse_losses(text: &str) -> BTreeMap<String, Vec<String>> {
 }
 
 /// The lines of `import.log` under `== <stem> ==`, or the last `max` lines of
-/// the whole file when `stem` is `None`.
+/// the whole file when `stem` is `None`, without those that only say when.
 pub fn log_lines(text: &str, stem: Option<&str>, max: usize) -> Vec<String> {
-    let lines: Vec<&str> = text.lines().collect();
+    let lines: Vec<&str> = text.lines().filter(|l| came_at(l).is_none()).collect();
     let picked: Vec<&str> = match stem {
         None => lines,
         Some(stem) => {
@@ -447,8 +447,19 @@ pub struct LogLine {
     pub head: bool,
     /// It says what went wrong.
     pub bad: bool,
-    /// How long the level took, beside its heading: `5:12`.
+    /// How long the level took, on its heading: `5:12`.
     pub time: String,
+    /// When it came, by the clock here: `14:02:11`. Empty in a log of an
+    /// ick that did not note it.
+    pub at: String,
+}
+
+/// The time an `at 1796997780` line says the lines after it came, by the
+/// clock here (`h1_import::console::Lines`).
+fn came_at(line: &str) -> Option<String> {
+    let secs = line.strip_prefix("  at ")?.parse::<u64>().ok()?;
+    let (.., h, min) = super::films::local_time(secs.checked_mul(1000)?);
+    Some(format!("{h:02}:{min:02}:{:02}", secs % 60))
 }
 
 /// The seconds a `took 312.4 s` line says, as a clock would.
@@ -463,10 +474,20 @@ fn took(line: &str) -> Option<String> {
 pub fn log_all(text: &str, errors: &BTreeMap<String, Vec<String>>) -> Vec<LogLine> {
     let mut level: Option<String> = None;
     let mut wrong: Vec<(&str, &str)> = Vec::new();
-    let mut lines = text.lines().peekable();
-    std::iter::from_fn(|| lines.next().map(|line| (line, lines.peek().and_then(|next| took(next)))))
-        .filter(|(line, _)| took(line).is_none())
-        .map(|(line, time)| {
+    let mut now = String::new();
+    let mut lines = text
+        .lines()
+        .filter_map(|line| match came_at(line) {
+            Some(at) => {
+                now = at;
+                None
+            }
+            None => Some((line, now.clone())),
+        })
+        .peekable();
+    std::iter::from_fn(|| lines.next().map(|(line, at)| (line, at, lines.peek().and_then(|(next, _)| took(next)))))
+        .filter(|(line, ..)| took(line).is_none())
+        .map(|(line, at, time)| {
             let head = line.trim_end().strip_prefix("== ").and_then(|l| l.strip_suffix(" =="));
             if let Some(stem) = head {
                 level = Some(stem.to_owned());
@@ -476,7 +497,7 @@ pub fn log_all(text: &str, errors: &BTreeMap<String, Vec<String>>) -> Vec<LogLin
             let told = |(path, why): &(&str, &str)| line.contains(path) && line.contains(why);
             let bad = line.contains("NOT listed") || line.trim_start().starts_with("error ") || wrong.iter().any(told);
             let time = time.filter(|_| head.is_some()).unwrap_or_default();
-            LogLine { words: head.unwrap_or(line).to_owned(), level: level.clone(), head: head.is_some(), bad, time }
+            LogLine { words: head.unwrap_or(line).to_owned(), level: level.clone(), head: head.is_some(), bad, time, at }
         })
         .collect()
 }

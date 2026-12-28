@@ -20,6 +20,27 @@ pub const STEPS: [u64; 3] = [1, 5, 30];
 
 const PICK: &str = "render.pick";
 const CHEAT: &str = "cheat.set";
+const CHEATS: &str = "cheat.list";
+/// What the Game pane's **Try things** turns on, by the game's own names.
+const TRIES: [&str; 2] = ["god", "infinite_ammo"];
+
+/// One of [`TRIES`] as the game last said it stands.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tried {
+    pub on: bool,
+    /// Why this game refuses it.
+    pub refused: Option<String>,
+}
+
+/// [`TRIES`] out of the answer both calls give.
+fn tried(answer: &Value) -> Option<[Tried; 2]> {
+    let rows = answer["cheats"].as_array()?;
+    let one = |name: &str| {
+        let row = rows.iter().find(|row| row["name"] == name)?;
+        Some(Tried { on: row["value"].as_bool()?, refused: row["refused"].as_str().map(crate::plain::said) })
+    };
+    Some([one(TRIES[0])?, one(TRIES[1])?])
+}
 
 /// A call the UI or the API asks of the game.
 #[derive(Clone, Debug, PartialEq)]
@@ -28,6 +49,10 @@ pub enum Ask {
     Pick { at: [f32; 2], shift: bool },
     /// `game_speed`, an index of [`SPEEDS`].
     Speed(usize),
+    /// How [`Inspect::tries`] stand.
+    Tries,
+    /// Turn one of [`Inspect::tries`] on or off.
+    Try(usize, bool),
 }
 
 /// What Inspect holds of the game: the tool, the strip and the last pick.
@@ -58,6 +83,12 @@ pub struct Inspect {
     pub landed: Option<Address>,
     /// The game's refusal or why nothing was asked.
     pub note: Option<String>,
+    /// Can't be hurt and Endless ammo, once the game has said.
+    pub tries: Option<[Tried; 2]>,
+    /// The Game pane has asked this session how they stand.
+    pub tries_asked: bool,
+    /// Why they could not be read or turned.
+    pub tries_note: Option<String>,
     /// The points of the picks in flight, oldest first.
     pending: Vec<([f32; 2], bool)>,
 }
@@ -99,6 +130,9 @@ impl Play {
                 state.point = None;
             }
             state.pending.clear();
+            state.tries = None;
+            state.tries_asked = false;
+            state.tries_note = None;
             state.session = session;
         }
         state.paused = paused;
@@ -136,6 +170,22 @@ impl Play {
                     let params = json!({"name": "game_speed", "value": SPEEDS[i].1});
                     self.call(CHEAT, params, Purpose::Inspect);
                 }
+                Ask::Tries => {
+                    state.tries_asked = true;
+                    if self.has_method(CHEATS) {
+                        self.call(CHEATS, json!({}), Purpose::Inspect);
+                    } else {
+                        state.tries_note = Some("This game cannot turn these on".into());
+                    }
+                }
+                Ask::Try(i, on) => {
+                    if !self.own_game() {
+                        state.tries_note = Some("Only a game ick started can turn these on".into());
+                        continue;
+                    }
+                    let Some(name) = TRIES.get(i) else { continue };
+                    self.call(CHEAT, json!({"name": name, "value": on}), Purpose::Inspect);
+                }
             }
         }
     }
@@ -155,8 +205,40 @@ impl Play {
                 }
                 state.note = Some(format!("{PICK}: {}", why.message));
             }
-            (_, Ok(_)) => app.pairing.inspect.note = None,
-            (m, Err(why)) => app.pairing.inspect.note = Some(format!("{m}: {}", why.message)),
+            (_, Ok(answer)) => {
+                let state = &mut app.pairing.inspect;
+                state.note = None;
+                if let Some(tries) = tried(&answer) {
+                    state.tries = Some(tries);
+                    state.tries_note = None;
+                }
+            }
+            (m, Err(why)) => {
+                let state = &mut app.pairing.inspect;
+                state.tries_note = Some(crate::plain::said(&why.message));
+                if m != CHEATS {
+                    state.note = Some(format!("{m}: {}", why.message));
+                }
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_can_be_tried_is_read_from_the_games_own_list() {
+        let answer = json!({"cheats": [
+            {"name": "fly", "value": true, "refused": null},
+            {"name": "infinite_ammo", "value": true, "refused": null},
+            {"name": "god", "value": false, "refused": "cheats are off"},
+        ]});
+        let [hurt, ammo] = tried(&answer).unwrap();
+        assert!(!hurt.on && hurt.refused.is_some());
+        assert_eq!(ammo, Tried { on: true, refused: None });
+        assert_eq!(tried(&json!({"cheats": []})), None, "a game without them says nothing of them");
+        assert_eq!(tried(&json!({})), None);
     }
 }

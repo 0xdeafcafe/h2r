@@ -414,7 +414,7 @@ fn reference(
         }
         let (down, up) = d.arrows();
         let mut keys = SearchKeys {
-            changed: d.search("pick-search", "Search tags", &mut open.query),
+            changed: d.search("pick-search", "Find a tag", &mut open.query),
             up,
             down,
             enter: false,
@@ -501,7 +501,10 @@ fn reference(
                 words::muted(ui, "Choose a tag to preview it");
             }
         });
-        d.note(if open.clear { "Use it clears this reference".into() } else { format!("{} matching tags", words::thousands(list.len())) });
+        d.note(if open.clear { "Use it clears this reference".into() } else {
+            let found = words::thousands(list.len());
+            if open.query.is_empty() { format!("{found} tags") } else { format!("{found} matching tags") }
+        });
         list
     });
     // **Open**: the highlighted tag, else the one the field holds, in a

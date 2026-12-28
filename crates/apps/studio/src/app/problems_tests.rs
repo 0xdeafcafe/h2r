@@ -159,9 +159,9 @@ fn packages_report_item_findings_and_load_errors_and_open_in_the_browser() {
     assert_eq!(build.len(), 1);
     assert!(build[0].message.contains("broken"), "{}", build[0].message);
     assert_eq!(app.problems.of(Some("package")).count(), 1);
-    // A package row opens in the browser.
+    // A package item's row opens the package's page.
     app.dispatch(Action::OpenProblem(index_of(&app, "package")));
-    assert_eq!(app.problems.reveal.as_deref(), Some("item:bad:0"));
+    assert_eq!(app.package_document.id(), Some("bad"));
 }
 
 #[test]

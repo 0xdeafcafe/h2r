@@ -447,7 +447,8 @@ pack.
 | Click a cut or press Return | Focus the Library on structures and inspect the cut's source, dimensions, collision, holes and accompanying objects in Properties |
 | Joins to | Choose an opening when the cut has several. The first match appears in Properties, with structures standing in the level listed first |
 | Show joins | Show or hide the matching openings table under the picture. The Place menu holds the grid step, ground and random turn options while browsing structures |
-| Select a matching opening | Inspect the other cut in the Library. Kind and size agree within 0.001 world units. The outline, floor and clearance still need checking, so snapping is unavailable |
+| Select a matching opening | Inspect the other cut in the Library. Kind and size agree within 0.001 world units. Pressing it places nothing |
+| Snap matching doorways | On by default. A structure let go by a free opening of the same kind and size turns and stands against it. The message says which one it joined, and whether the open edges of both lie on each other. Look at the floor and the clearance yourself. Off leaves it where it is let go |
 | Back to pieces | Leave the structure shelf and return to the other pieces without placing anything |
 | Place at view centre | Stand it at the camera target in one undo step. Position and Turn show where it will stand and become editable after placement |
 | Rest on one | Its triangles, level, size and kinds of opening |

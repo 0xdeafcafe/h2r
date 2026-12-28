@@ -597,7 +597,8 @@ impl Screen for Running {
                 acts: true,
             });
         }
-        if live.hold && !passes {
+        // H holds the passes as much as the objects, so both say so.
+        if live.hold {
             cells.push(Cell {
                 id: "held",
                 words: "Held".into(),

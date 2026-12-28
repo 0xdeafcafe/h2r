@@ -40,6 +40,7 @@ impl Side {
             Ok(view) => (view.coverage(key), None),
             Err(error) => (None, Some(error.as_str())),
         };
+        self.reach = coverage.map(|c| (key.clone(), c.levels.len()));
         let saved = held.saved(key);
         let name = if let Some((part, saved)) = saved {
             self.tag(cx, pack, part, saved, key);

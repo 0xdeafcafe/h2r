@@ -38,7 +38,9 @@ conversation list, one conversation, or Connections.
 | **Stop** | `Cmd+.`. Pressed twice, it ends the program. |
 
 **Take back** reverses the step while it is still the newest of its document
-(`App::can_take_back`); otherwise it is off and says why. Only what is in view
+(`App::can_take_back`); otherwise it is off and says why. When
+Undo took the step back already, **Accept** and **Take back** are both off
+until Redo brings it again (`App::undo_took`). Only what is in view
 is laid out, so a long conversation costs no more than a short one
 (`screens/assistant/said.rs`).
 

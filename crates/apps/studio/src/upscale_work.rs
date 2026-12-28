@@ -144,6 +144,7 @@ impl Upscale {
             seen: job.progress.visited, refused: job.progress.refused,
             ..Default::default()
         };
+        out.left = job.time_left(complete);
         if let Some(r) = &job.report {
             out.total = r.all.images;
             out.bytes = if job.phase == "done" { r.all.stored_bytes } else { r.additional_bytes };

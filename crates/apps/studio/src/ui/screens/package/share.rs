@@ -84,6 +84,12 @@ fn repair_asset<'a>(check: &Check, read: &'a Value, index: usize) -> Option<&'a 
     item["asset"].as_str()
 }
 
+/// Whether the manifest item `index` of the package in the document is a sound.
+fn sound(app: &App, index: usize) -> bool {
+    let items = app.package_document.read.as_ref().and_then(|read| read["items"].as_array());
+    items.into_iter().flatten().any(|item| item_index(item) == Some(index) && item["kind"] == "sound")
+}
+
 fn mends(fix: Fix) -> (&'static str, &'static str) {
     match fix {
         Fix::SignIn => ("Sign in", "Opens the Live menu"),
@@ -167,7 +173,11 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, check: &Check, shut: &mut BTreeSet<&'sta
                 pane::inset(ui, w, |width| {
                     let original = said.words.contains("one of the game's own files");
                     if original || said.fix == Some(Fix::SignIn) {
-                        let title = if original { "Original game file" } else { "Signed out of Live" };
+                        let title = match said.fix {
+                            _ if !original => "Signed out of Live",
+                            Some(Fix::Item(index)) if sound(cx.app, index) => "Original sound file",
+                            _ => "Original game file",
+                        };
                         let _bold = words::push_bold(ui);
                         feedback::message(ui, level, title, width);
                     }

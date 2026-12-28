@@ -16,7 +16,7 @@ Switch: none.
                       +----------------------+----------------------+
                       Subject                      Move to   Take out
                       Changes in <package>
-                      All | Levels | Textures | Scripts       As a list
+                      All | Levels | Textures | Scripts       As pictures | As a list
                       [Picture] [Picture] [Picture] [Picture]
 ```
 
@@ -58,7 +58,8 @@ skip a value, and where coverage is unknown. Levels covers the whole package.
 | Left, Right in Before and after | Moves the line |
 | 1, 2, 3, 4, 5 | What it changes, its history, Levels, Files, Sharing |
 
-**As a list** has a row for each value in place of the cards: the game's, the
+**As pictures** and **As a list**, at the end of the bar, choose how the
+changes are shown. **As a list** has a row for each value in place of the cards: the game's, the
 package's, the levels it is for and how it stands. A press on a column's head
 sorts by it: down, up, then by tag again.
 

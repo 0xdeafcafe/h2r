@@ -3,8 +3,11 @@
 //! (`ui/problems.rs`) and `problems.list` (`api/problems.rs`).
 //!
 //! A problem has a **source**: `check` (`check.run`'s models and sounds, the
-//! open script, the netgame flags the game leaves out, `app::flag_rules`, and
-//! collision too deep for the game to walk, `app::level_tree`),
+//! open script, the netgame flags the game leaves out, `app::flag_rules`,
+//! collision too deep for the game to walk, `app::level_tree`, player starts
+//! in walls, baked light out of date and ways down with no way up,
+//! `problems::level`, and tags changed with no package holding it,
+//! `problems::unpackaged`),
 //! `ui` (`ui.check`), `hud` (`hud.check` and the HUD kit's), `package`
 //! (the manifest checks `h2 package check` runs over the packages under
 //! `<data>/packages/`, a file that holds bytes of the user's own store, and
@@ -22,6 +25,7 @@
 //! [`Action::OpenProblem`]: super::Action::OpenProblem
 
 pub(crate) mod level;
+pub(crate) mod unpackaged;
 
 use serde_json::{Value, json};
 
@@ -133,6 +137,8 @@ pub struct Problems {
     /// refresh keeps them: only a later diff of the level replaces them.
     pub levels: Vec<Conflict>,
     pub(crate) weapon_picture_gaps: Vec<workspace::sandbox_source::WeaponPictureGap>,
+    /// A check waits for the walkable floor to be read.
+    pub(crate) floor: bool,
 }
 
 impl Problems {
@@ -405,8 +411,16 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
         let rows = app.placement_problems();
         out.ran.push(json!({"source": "check", "check": level::AREA, "findings": rows.len()}));
         out.rows.extend(rows);
+        // What is walked to is read behind the pane (`App::poll_problem_floor`).
+        app.problems.floor = true;
+        app.recheck_readiness();
         let rows = app.deep_level_rows();
         out.ran.push(json!({"source": "check", "check": "level.collision", "findings": rows.len()}));
+        out.rows.extend(rows);
+    }
+    if wanted("check") && app.tags.is_open() {
+        let rows = app.unpackaged_rows();
+        out.ran.push(json!({"source": "check", "check": unpackaged::AREA, "findings": rows.len()}));
         out.rows.extend(rows);
     }
     if wanted("check") {
@@ -504,6 +518,20 @@ impl App {
             None => SOURCES.to_vec(),
         };
         self.problems.merge(fresh, &sources);
+    }
+
+    /// Each frame the pane shows, once a check asked: the walkable floor is
+    /// read on its own thread, and what it says joins the list.
+    pub(crate) fn poll_problem_floor(&mut self) {
+        if !self.problems.floor {
+            return;
+        }
+        self.poll_readiness();
+        if !self.readiness.pending() {
+            self.problems.floor = false;
+            let rows = self.placement_problems();
+            self.problems.replace_rows(level::AREA, rows);
+        }
     }
 
     /// Refresh the findings that can belong to this asset and return its rows.
@@ -657,6 +685,10 @@ impl App {
                     Some(field) => self.go(Dest::Field { asset: asset.clone(), field: field.clone() }),
                     None => self.go(Dest::Key(asset.clone())),
                 }
+            } else if let Some((package, _)) = asset.strip_prefix("item:").and_then(|r| r.rsplit_once(':')) {
+                // The package's page lists the item: one that does not build
+                // has no editor of its own to open.
+                self.go(Dest::Key(format!("package:{package}")))
             } else if asset.starts_with("package:") {
                 self.go(Dest::Key(asset.clone()))
             } else {

@@ -553,6 +553,8 @@ impl Shell {
             || self.has == Part::Out && drawer.is_some_and(|p| self.out == Some(p.pane().id));
         if let Some(hint) = window_panes::status_hint(cx, drawer, drawer_has_keys) {
             said.hint = hint.to_owned();
+        } else if self.library_has_keys(&items, &seen) && cx.studio.library.objects_shown {
+            said.hint = "Drag a weapon into the level to place it. Return opens it.".to_owned();
         }
         cx.studio.chrome.said = said;
         cx.studio.status_row(ui, cx.app, status);
@@ -587,6 +589,12 @@ impl Shell {
             self.answer(cx, id, &items, ask);
         }
         self.note_seen(cx, id, &layout, &items, &docked, &seen);
+    }
+
+    /// The Library is drawn, and the keys go to it.
+    fn library_has_keys(&self, items: &[Item], drawn: &[(usize, Area)]) -> bool {
+        let has = self.parts.iter().find(|(part, _)| *part == self.has).map(|(_, at)| at.corners());
+        has.is_some() && drawn.iter().any(|(i, at)| items[*i].pane.id == LIBRARY && Some(at.corners()) == has)
     }
 
     /// What `layout.get` and the captures say the page had.

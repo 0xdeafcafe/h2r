@@ -55,6 +55,18 @@ fn the_log_has_how_long_a_level_took_beside_its_heading() {
 }
 
 #[test]
+fn each_line_of_the_log_has_the_time_it_came() {
+    let text = "# log\n  at 1796997780\n== alpha ==\n  at 1796997792\n  took 12.0 s\nalpha: fine\n";
+    let lines = log_all(text, &BTreeMap::new());
+    let said: Vec<(&str, &str)> = lines.iter().map(|l| (l.words.as_str(), l.time.as_str())).collect();
+    assert_eq!(said, [("# log", ""), ("alpha", "0:12"), ("alpha: fine", "")], "a line that says when is no line of its own");
+    // The zone of the machine the test runs on: only the seconds are certain.
+    assert!(lines[0].at.is_empty() && lines[1].at.ends_with(":00") && lines[2].at.ends_with(":12"), "{lines:?}");
+    assert_eq!(lines[1].at.len(), 8);
+    assert_eq!(log_lines(text, Some("alpha"), 10), ["  took 12.0 s", "alpha: fine"]);
+}
+
+#[test]
 fn a_time_reads_in_the_local_zone_with_no_zone_suffix() {
     // The zone of the machine the test runs on: only the shape is certain.
     let at = stamp(1_796_997_780_000);

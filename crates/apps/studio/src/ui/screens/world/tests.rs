@@ -1381,6 +1381,9 @@ fn matching_doorways_follow_the_cut_without_placing_it() {
         assert!(h.scene.find("pane-world-matching-doorways>###match-0-base-0").is_err());
         press(h, app, "pane-world-matching-doorways>###match-0-tower-0");
         assert_eq!(app.structure_shelf.picked.as_deref(), Some("tower"));
+        assert!(!app.structure_shelf.loose, "a matching doorway snaps until it is turned off");
+        press(h, app, "pane-world-properties>###snap-source");
+        assert!(app.structure_shelf.loose);
         assert!(h.scene.find("pane-world-library>###structures-tower").is_ok());
         press(h, app, "pane-world-library>###structures-back");
         assert!(app.structure_shelf.picked.is_none());
