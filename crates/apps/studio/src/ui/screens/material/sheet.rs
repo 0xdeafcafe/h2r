@@ -329,7 +329,7 @@ impl Sheet {
                         let id = format!("graph-picture-{}", n.id.0);
                         let tip = Tip::new(n.title(), path).note(words::leaf(path));
                         let card = Card { id: &id, tip, note: "", icon: Icon::Picture, picture: pictures.get(&n.id).copied(), selected: self.view.picked.contains(&n.id.0), off: None };
-                        if card.swatch(ui, [width, photo]).clicked {
+                        if card.named_swatch(ui, [width, photo]).clicked {
                             self.go(n.id);
                         }
                     }));

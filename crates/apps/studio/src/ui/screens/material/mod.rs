@@ -229,7 +229,7 @@ impl Material {
                 }
             }
             bar::End::Right => {
-                if let Some(n) = tabs::switch(ui, "material-view", &VIEWS, usize::from(form)) {
+                if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "material-view", &VIEWS, usize::from(form))) {
                     self.graph_as_form = n == 1;
                 }
                 bar::gap(ui);
@@ -274,7 +274,7 @@ impl Material {
                     tag::reach::draw(ui, cx.app, &mut cx.studio.tags, id, size::MATERIAL_SCOPE, Bound::None, cx.actions);
                     bar::next(ui);
                 }
-                if let Some(n) = tabs::named(ui, "material-view", &IDS, &VIEWS, usize::from(!self.disc_as_nodes)) {
+                if let Some(n) = bar::centred(ui, size::field(), || tabs::named(ui, "material-view", &IDS, &VIEWS, usize::from(!self.disc_as_nodes))) {
                     self.disc_as_nodes = n == 0;
                 }
             }
