@@ -139,34 +139,40 @@ fn screens_draw_through_the_kit() {
     may_only_fall(COUNTS, "raw calls", "draw these with ui::kit instead", screen, raw);
 }
 
-/// The places a page works out by itself, and the sizes it keeps of its
-/// own. `ui::kit::layout` puts things down; `tokens` has the sizes.
+/// Cursor calls that measure or set an ImGui position. A text callback has
+/// a cursor in its buffer too. Only the UI's local cursor is a position.
 fn placed(text: &str) -> Vec<usize> {
-    let code = text.split("\n#[cfg(test)]\nmod ").next().unwrap_or("");
-    let mut out = Vec::new();
-    for (n, line) in code.lines().enumerate() {
-        let line = line.split("//").next().unwrap_or("");
-        let calls = [".set_cursor_screen_pos(", ".set_cursor_pos(", ".cursor_screen_pos(", ".cursor_pos("];
-        out.extend(calls.iter().flat_map(|c| line.matches(c)).map(|_| n + 1));
-        let own = line.split_once("const ").and_then(|(_, rest)| rest.split_once(": f32 = "));
-        if own.is_some_and(|(_, value)| value.starts_with(|c: char| c.is_ascii_digit())) {
-            out.push(n + 1);
-        }
-    }
-    out
+    let code = crate::source_scan::shipped(text);
+    code.lines().enumerate().flat_map(|(n, line)| {
+        line.match_indices('.').filter_map(move |(at, _)| {
+            let call = line[at + 1..].trim_start();
+            let method = call.split_once('(')?.0.trim_end();
+            match method {
+                "set_cursor_screen_pos" | "cursor_screen_pos" => Some(n + 1),
+                "set_cursor_pos" | "cursor_pos" => {
+                    let receiver = line[..at].trim_end().rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_').next();
+                    (receiver == Some("ui")).then_some(n + 1)
+                }
+                _ => None,
+            }
+        })
+    }).collect()
 }
 
 #[test]
 fn pages_are_laid_out_by_the_kits_containers() {
-    may_only_fall(PLACED_COUNTS, "places or sizes of its own", "use ui::kit::layout and tokens::{size, space}", screen, placed);
+    may_only_fall(PLACED_COUNTS, "direct cursor placements or measurements", "use ui::kit::layout", screen, placed);
 }
 
 #[test]
-fn a_place_and_a_size_of_a_pages_own_are_counted() {
-    let count = |text| placed(text).len();
-    assert_eq!(count("let [x, y] = ui.cursor_screen_pos();\nui.set_cursor_screen_pos([x + 4.0, y]);"), 2);
-    assert_eq!(count("const WIDE: f32 = 640.0;\npub(super) const LEFT: f32 = size::LEFT.0;"), 1);
+fn only_screen_positions_count_as_placements() {
+    let count = |text: &str| placed(text).len();
+    assert_eq!(count("let at = ui.cursor_screen_pos(); ui.set_cursor_screen_pos(at);"), 2);
+    assert_eq!(count("let at = cx.ui.cursor_pos(); cx.ui.set_cursor_pos(at);"), 2);
+    assert_eq!(count("let here = data.cursor_pos(); data.set_cursor_pos(here);"), 0);
+    assert_eq!(count("const LIMIT: f32 = 640.0; const SNAP: f32 = 0.05; const ANGLE: f32 = 15.0;"), 0);
     assert_eq!(count("dock.top(size::TOOLBAR, |area| bar(area)); // ui.cursor_pos()"), 0);
+    assert_eq!(count(r#"let words = "ui.set_cursor_pos(at)"; /* ui.set_cursor_screen_pos(at) */"#), 0);
 }
 
 #[test]
