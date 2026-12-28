@@ -90,17 +90,11 @@ pub fn said(
     };
     let mut doc = ScriptsDoc::default();
     let mut changed = Vec::new();
-    let all = definitions(now, catalog)?;
-    // One the map has at the same place, under a name that nothing has now.
-    let from = |d: &ItemSource| {
-        let was = own.iter().find(|o| o.item == d.item && o.name != d.name)?;
-        named(&all, kind(d.item), &was.name).is_none().then_some(was)
-    };
-    for d in &all {
+    // No edit moves a definition or takes one out, so one is the map's own
+    // that is at its place, whatever either is called.
+    for d in &definitions(now, catalog)? {
         let Some(at) = root(now, d.item) else { continue };
-        let kept_name = named(&own, kind(d.item), &d.name);
-        let renamed = kept_name.is_none().then(|| from(d)).flatten();
-        let before = kept_name.or(renamed);
+        let before = own.iter().find(|o| o.item == d.item);
         if let Some(b) = before
             && b.source == d.source
             && let Some(was_at) = root(was, b.item)
@@ -113,7 +107,7 @@ pub fn said(
             kind: kind(d.item).to_owned(),
             name: d.name.clone(),
             was: before.map(|b| source_hash(&b.source)),
-            from: renamed.map(|b| b.name.clone()),
+            from: before.filter(|b| b.name != d.name).map(|b| b.name.clone()),
             kept: kept_lines(&d.source, before.map(|b| b.source.as_str()), &sources),
             source: d.source.clone(),
         });
@@ -143,6 +137,8 @@ pub fn said(
 pub fn compile(was: &Scenario, doc: &ScriptsDoc, find: Find<'_>) -> Result<Scenario, String> {
     let mut catalog = shown(was)?;
     let own = definitions(was, &catalog)?;
+    // One the level calls something else leaves its name to another.
+    let lets_go = |what: &str, name: &str| doc.defines.iter().any(|d| d.kind == what && d.from.as_deref() == Some(name));
     for d in &doc.defines {
         let (what, name) = (&d.kind, &d.name);
         match (&d.was, named(&own, what, d.from.as_ref().unwrap_or(name))) {
@@ -150,7 +146,7 @@ pub fn compile(was: &Scenario, doc: &ScriptsDoc, find: Find<'_>) -> Result<Scena
                 return Err(format!("the map's {what} {name} is not the one the level was edited over"));
             }
             (Some(_), None) => return Err(format!("the map has no {what} {name}, which the level changes")),
-            (None, Some(_)) => return Err(format!("the map has a {what} {name} already, and the level adds one")),
+            (None, Some(_)) if !lets_go(what, name) => return Err(format!("the map has a {what} {name} already, and the level adds one")),
             _ => {}
         }
     }
@@ -171,18 +167,22 @@ pub fn compile(was: &Scenario, doc: &ScriptsDoc, find: Find<'_>) -> Result<Scena
 }
 
 /// The map's own tables with the names the level gave them. One takes a name
-/// another has only once that one has let it go.
+/// another has only once that one has let it go, and of some that wait for
+/// each other's one is first put aside under a name of nobody's.
 fn with_names(was: &Scenario, own: &[ItemSource], doc: &ScriptsDoc) -> Result<Scenario, String> {
     let mut out = was.clone();
+    let known = |d: &DefineDoc| {
+        let o = d.from.as_ref().and_then(|from| named(own, &d.kind, from));
+        o.ok_or_else(|| format!("the map has no {} for {}, which the level gives another name", d.kind, d.name))
+    };
     let mut left: Vec<&DefineDoc> = doc.defines.iter().filter(|d| d.from.is_some()).collect();
+    let mut aside = Vec::new();
     while !left.is_empty() {
         let before = left.len();
         let mut why = String::new();
         let mut refused = Vec::new();
         for d in left {
-            let Some(o) = d.from.as_ref().and_then(|from| named(own, &d.kind, from)) else {
-                return Err(format!("the map has no {} for {}, which the level gives another name", d.kind, d.name));
-            };
+            let o = known(d)?;
             match out.with_definition_named(o.item, &d.name) {
                 Ok((next, _)) => out = next,
                 Err(e) => {
@@ -192,7 +192,12 @@ fn with_names(was: &Scenario, own: &[ItemSource], doc: &ScriptsDoc) -> Result<Sc
             }
         }
         if refused.len() == before {
-            return Err(why);
+            let Some(d) = refused.iter().find(|d| !aside.contains(&(&d.kind, &d.name))) else { return Err(why) };
+            aside.push((&d.kind, &d.name));
+            let item = known(d)?.item;
+            let is_free = |name: &String| out.name_refusal(matches!(item, Item::Global(_)), name).is_none();
+            let spare = (0..).map(|n| format!("aside_{n}")).find(is_free).expect("the names have no end");
+            out = out.with_definition_named(item, &spare).map_err(|e| e.to_string())?.0;
         }
         left = refused;
     }

@@ -144,3 +144,23 @@ fn a_script_and_a_global_given_other_names_are_the_same_ones_when_made_again() {
     let waves = doc.defines.iter().find(|d| d.name == "waves").unwrap();
     assert_eq!((waves.from.as_deref(), waves.was.is_some()), (Some("count"), true));
 }
+
+/// Two that have each other's names, and a new one under a name the map's own
+/// let go.
+#[test]
+fn scripts_take_names_from_each_other() {
+    let was = map();
+    let at = |s: &Scenario, name: &str| s.scripts().iter().position(|d| d.name().unwrap() == name).unwrap();
+    let (opening, kept) = (Item::Script(at(&was, "opening")), Item::Script(at(&was, "kept")));
+    let named = |s: &Scenario, item, name: &str| s.with_definition_named(item, name).unwrap().0;
+    let swapped = named(&named(&named(&was, opening, "spare"), kept, "opening"), opening, "kept");
+    let let_go = with(&named(&was, opening, "first"), "(script static void opening (first))", &nothing);
+    for (now, count) in [(swapped, 2), (let_go, 3)] {
+        let catalog = functions(&now);
+        let (doc, made) = said(&was, &now, &catalog, &nothing).unwrap();
+        let sources = |s: &Scenario| definitions(s, &catalog).unwrap().into_iter().map(|d| (d.item, d.source)).collect::<Vec<_>>();
+        assert_eq!(sources(&made), sources(&now));
+        assert_eq!(sources(&compile(&was, &doc.unwrap(), &nothing).unwrap()), sources(&now));
+        assert_eq!(made.scripts().len(), count);
+    }
+}
