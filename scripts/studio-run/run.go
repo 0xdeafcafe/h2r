@@ -432,9 +432,6 @@ func (r *Run) call(kind, method, params string, limit time.Duration) (any, error
 		}
 	}
 	r.calls++
-	if (method == "doc.open" || method == "source.open") && strings.Contains(params, `"path"`) {
-		r.moved = true
-	}
 	if r.calls == r.o.crashAt {
 		p.cmd.Process.Kill()
 	}
