@@ -227,6 +227,7 @@ enum Goes {
     New { name: String, place: DraftPlacement },
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Another character has other clips.
     fn mocap_his(&mut self) -> Result<(TagId, &mut Put), String> {

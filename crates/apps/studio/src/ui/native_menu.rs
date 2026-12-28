@@ -699,6 +699,13 @@ impl Studio {
         self.hand_pick(app, io, true, Pick { tag, rules: false, by });
     }
 
+    /// Whether the menu bar has the item `id` now.
+    #[cfg(test)]
+    pub(crate) fn has_menu_item(&mut self, app: &App, id: &str) -> bool {
+        self.native_live = self.live(app);
+        flat(&menus(app, &self.native_live)).iter().any(|e| e.id() == Some(id))
+    }
+
     /// Whether an entry can run now, whether it shows a check (a toggle
     /// that is on, or the page in front), its words now, and why it is off.
     fn native_state(&mut self, app: &App, entry: Entry) -> State {

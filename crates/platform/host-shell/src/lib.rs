@@ -83,6 +83,22 @@ pub const fn host() -> Host {
     }
 }
 
+/// Whether what is outside the app is left alone ([`keep_apart`]).
+static APART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Leaves the rest of the machine alone from here on: no file or link is
+/// opened, nothing is shown in the file manager or as a notice, and the vault
+/// and the picture on the clipboard are neither read nor written. For a test
+/// that presses every control there is. [`can`] answers as before, so a
+/// control is on where it would be.
+pub fn keep_apart() {
+    APART.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn outside() -> Result<(), &'static str> {
+    if APART.load(std::sync::atomic::Ordering::Relaxed) { Err("Nothing outside the app is reached in this run") } else { Ok(()) }
+}
+
 /// Something a platform may offer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Offer {

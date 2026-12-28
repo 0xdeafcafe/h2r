@@ -572,6 +572,7 @@ pub enum Built {
 }
 
 /// What the panes and the socket call.
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The sky the open level has of its own.
     pub fn level_sky(&self) -> Option<&Sky> {

@@ -6890,6 +6890,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "heard"
+version = "0.1.0"
+dependencies = [
+ "heard-macro",
+]
+
+[[package]]
+name = "heard-macro"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13833,6 +13849,8 @@ dependencies = [
  "h2-web",
  "h3-map",
  "h3-tags",
+ "heard",
+ "heard-macro",
  "hopper-edit",
  "host-dirs",
  "host-shell",

@@ -1,0 +1,17 @@
+[package]
+name = "heard"
+description = "For ick's interface tests: what a press asked for, the actions, the calls of the agent API and of the editor's own methods, in order and with their values in words"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/ui-hits.md"]
+status = "in progress"
+
+[dev-dependencies]
+heard-macro = { path = "../heard-macro" }
+
+[lints]
+workspace = true

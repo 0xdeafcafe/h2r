@@ -588,6 +588,7 @@ fn beside(picture: &Picture) -> Option<Arc<[u8]>> {
     Some(out.into())
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn faces_in_front(&self) -> bool {
         let sound = self.frame.chain.current().is_some_and(|l| l.lens == "face" && matches!(&l.address, Address::Tag { key, .. } if key.group.0 == *b"snd!"));

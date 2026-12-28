@@ -28,6 +28,7 @@ pub(super) struct PoseChain {
     source_bones: HashMap<TagId, Vec<Option<String>>>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// A drag's step: every edit made with it is one Undo.
     pub fn pose_drag(&mut self) -> Result<Gesture, AnimError> {

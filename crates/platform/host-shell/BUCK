@@ -89,3 +89,35 @@ workspace_test(
         "DEFAULT": [],
     }),
 )
+
+workspace_test(
+    name = "apart",
+    crate = "apart",
+    crate_root = "crates/platform/host-shell/tests/apart.rs",
+    description = "What the host desktop or browser offers an app, behind one typed interface: notifications, progress, files, the clipboard, the keyboard's words, the machine (docs/platform/host-shell/host-shell.md)",
+    features = [
+        "dialogs",
+    ],
+    manifest = "crates/platform/host-shell",
+    package = "host-shell",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//build/third-party/rust:libc",
+        "//build/third-party/rust:rfd",
+        "//crates/runtime/mem-watch:mem-watch",
+        "//crates/runtime/timeline:timeline",
+        ":host-shell",
+    ] + select({
+        "config//os:macos": [
+            "//build/third-party/rust:block2",
+            "//build/third-party/rust:objc2",
+            "//build/third-party/rust:objc2-foundation",
+        ],
+        "config//os:windows": [
+            "//build/third-party/rust:windows",
+            "//build/third-party/rust:windows-sys",
+        ],
+        "DEFAULT": [],
+    }),
+)

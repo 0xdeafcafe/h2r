@@ -7,6 +7,7 @@ pub fn open_link(url: &str) -> Result<(), String> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return Err(format!("{url} is not a link to a web page"));
     }
+    crate::outside()?;
     crate::sys::open(url)
 }
 
@@ -17,12 +18,14 @@ pub fn open(path: &Path) -> Result<(), String> {
     if !path.exists() {
         return Err("The file is gone".into());
     }
+    crate::outside()?;
     crate::sys::open(&path.to_string_lossy())
 }
 
 /// Shows `path` in the file manager, picked where it can be.
 pub fn reveal(path: &Path) -> Result<(), String> {
     crate::can(crate::Offer::Reveal)?;
+    crate::outside()?;
     crate::sys::reveal(path)
 }
 

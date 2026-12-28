@@ -1200,6 +1200,7 @@ pub fn no_sheet(map: &str) -> String {
 /// How long one frame spends on a file being opened.
 const A_FRAME: Duration = Duration::from_millis(8);
 
+#[cfg_attr(test, heard_macro::heard)]
 impl DeskMut<'_> {
     fn terrain_target(&self) -> Result<(String, String), String> {
         if !self.session.is_open() {

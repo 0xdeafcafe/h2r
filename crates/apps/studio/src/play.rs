@@ -956,6 +956,11 @@ impl Play {
     }
 
     pub fn request(&mut self, r: Request) {
+        // A test that listens starts no game (docs/apps/studio/ui-hits.md).
+        #[cfg(all(test, feature = "native"))]
+        if heard::takes_request(&r) {
+            return;
+        }
         if matches!(r, Request::Edit(false) | Request::Unpair) {
             self.objects.cancel_unsent();
         }

@@ -283,6 +283,7 @@ const GAME_SKIPS_THE_DISCS: bool = cfg!(feature = "native");
 /// What Studio says of a placed mist while that is so.
 pub const NOT_ON_THE_DISCS: &str = "The game doesn't draw this on the disc's own maps yet. Maps made here do.";
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The game leaves out this level's volumes of mist, which Studio's own
     /// picture draws.
