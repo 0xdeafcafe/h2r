@@ -101,6 +101,8 @@ pub struct Ready {
     pub(super) wave_structure: Option<sim_bridge::level_water::Structure>,
     pub(super) inlets: Option<crate::native_water_authored::inlets::Inlets>,
     pub(super) freshwater: Option<crate::native_water_authored::interaction::Interactions>,
+    /// What the level's own water was laid for.
+    pub(super) own_water: crate::native_water_authored::Laid,
     /// The draw must use the adapter that installed the water lighting
     /// bindings, even on a dry map with only Studio placements.
     pub(super) uses_h3_water_pack: bool,
@@ -2173,6 +2175,7 @@ fn load_ready(
     let uses_h3_water_pack;
     let mut inlets = None;
     let mut freshwater = None;
+    let mut own_water = crate::native_water_authored::Laid::fixed();
     let gpu = {
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
@@ -2218,7 +2221,7 @@ fn load_ready(
             if built.dropped > 0 {
                 logging::info!(target: "native_world", "{} BSP {}: {} water triangles name vertices the world lacks and are left out", key.map, key.index, built.dropped);
             }
-            freshwater = crate::native_water_authored::lay_h2(&key.map, &mut built);
+            (freshwater, own_water) = crate::native_water_authored::lay_h2(&key.map, &mut built);
             if agent::hot::region::is_incursion(Some(&key.map)) {
                 inlets = Some(crate::native_water_authored::inlets::Inlets::bind(
                     &mut built.pack, &mut built.textures.textures,
@@ -2408,6 +2411,7 @@ fn load_ready(
         wave_structure: wave_structure.filter(|structure| structure.checksum == checksum),
         inlets,
         freshwater,
+        own_water,
         uses_h3_water_pack,
         h2_water_parts,
         bsp_tag: Some(bsp_tag),

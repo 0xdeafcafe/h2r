@@ -309,6 +309,7 @@ pub type LiveOptions = native_render::frame_owner::Options;
 pub fn render_options(settings: Option<&Arc<settings::Store>>) -> LiveOptions {
     let launch = native_render::RenderOptions::from_env();
     let Some(store) = settings else {
+        crate::native_water_authored::note_lighting(launch.lighting);
         return Box::new(move || launch.with_forced_knobs());
     };
     crate::graphics_options::install(store);
@@ -316,6 +317,9 @@ pub fn render_options(settings: Option<&Arc<settings::Store>>) -> LiveOptions {
     crate::auto_rebake::install_setting(store);
     install_vr_resolution(store);
     let rows = graphics_rows(store);
+    // Read once here, so the first world is loaded for the Lighting it is
+    // drawn under (`native_water_authored::note_lighting`).
+    rows(launch);
     Box::new(move || rows(launch).with_forced_knobs())
 }
 
@@ -380,6 +384,7 @@ pub fn graphics_rows(
                 logging::error_once!(target: "graphics", "render options: {e}; the row runs its default");
             }
         }
+        crate::native_water_authored::note_lighting(options.lighting);
         options
     }
 }
