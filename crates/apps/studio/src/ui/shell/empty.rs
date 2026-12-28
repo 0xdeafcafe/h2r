@@ -1,7 +1,7 @@
 //! The document area when there is nothing to edit. Home remains a page
 //! reached explicitly by its shortcut, menu or the link here.
 
-use super::{Cx, Page, Pane, Place, Rect, level_drag, row};
+use super::{Cx, Page, Pane, Place, level_drag, row};
 #[cfg(feature = "native")]
 use crate::app::level_catalog::StartState;
 #[cfg(feature = "native")]
@@ -36,9 +36,9 @@ pub(super) fn shows(_: &App, _: Page) -> bool {
     false
 }
 
-pub(super) fn tab_strip(ui: &dear_imgui_rs::Ui, app: &mut App, r: Rect, actions: &mut Vec<Action>) {
+pub(super) fn tab_strip(ui: &dear_imgui_rs::Ui, app: &mut App, r: Area, actions: &mut Vec<Action>) {
     row(ui, "##document-tabs", r, || {
-        let strip = Area::here(ui, r.size).paint(t::WINDOW);
+        let strip = Area::here(ui, r.size()).paint(t::WINDOW);
         Dock::new(ui, strip).bottom(size::TAB_LINE, |line| tabs::doc_line(ui, line.width(), false));
         let (start, end) = strip.corners();
         if let Some(open) = level_drag::land(ui, start, end) {

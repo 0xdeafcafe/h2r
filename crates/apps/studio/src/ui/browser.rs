@@ -55,6 +55,7 @@ mod modeling;
 mod new_map_dialog;
 mod destination;
 mod browser_open;
+mod open_parts;
 mod package_dialogs;
 #[path = "browser/part_tools.rs"]
 mod part_tools;
@@ -93,7 +94,7 @@ mod export_host;
 /// A part of the window.
 pub(crate) mod frame {
     pub(crate) mod rect;
-    pub(crate) use rect::{PANE, Rect, pinned};
+    pub(crate) use rect::{PANE, pinned};
 }
 
 /// The window's state that outlives a level.
@@ -165,7 +166,7 @@ impl Studio {
 
     /// One frame of the page in front, over `r`. The commands it asked for
     /// run after it.
-    pub(crate) fn frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: frame::Rect) {
+    pub(crate) fn frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: kit::layout::Area) {
         // The system's Reduce Motion snaps every transition.
         crate::theme::motion::set_reduced(host_shell::look().reduced_motion);
         kit::icon::upload(gpu, &mut self.map_list);

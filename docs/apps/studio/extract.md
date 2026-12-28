@@ -26,7 +26,7 @@ focuses the search. **Written** keeps the last run visible.
 |  v rifle     Weapon |                                    |   FLAC  [ ]  JSON [x]|
 |    crate    Scenery |                                    | v Models             |
 +---------------------+------------------------------------+----------------------+
-| E extracts the files. X clears the picks.                                       |
+| Space picks a tag. E writes the files. Choose formats in Properties.           |
 +---------------------------------------------------------------------------------+
 ```
 
@@ -73,8 +73,8 @@ pick ──► Options ──► App::extract_plan_item ──► files it would
    **Cancel** clears the remaining queue and discards an unfinished
    structure result. The files of tags already written stay in place.
    **Written** counts files and keeps the run's folder above the results.
-   The result appears at the right of the toolbar, or above the files in a narrow window.
-   Each tag opens to its relative folders, file names and roles, or a reason
+   The result counts tags and files at the right of the toolbar, or above the files in a narrow window.
+   Each tag's band opens to its relative folders, file names and roles, or a reason
    it failed. Point to a file for the full path and press to reveal it.
    Changing Destination leaves these results and their folder intact.
    `extract.run` with `show: true` opens Written with the same picks and options.

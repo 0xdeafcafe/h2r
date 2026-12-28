@@ -55,23 +55,11 @@ pub(super) fn switch(pack: &Pack) -> (&'static str, &'static str) {
 impl Packages {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, packs: &[Pack], shown: &str) -> Option<Ask> {
         let ui = cx.ui;
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         let mut ask = None;
-        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
-        dock.top(size::PANE_TOOLS, |area| ask = self.tools(cx, area.width(), packs, shown));
-        dock.top(size::SEARCH, |area| {
-            search(ui, "changes-pack-find", Tip::new(FIND, "Lists only the packages with these words in their name"), FIND, &mut self.find, area.width());
-        });
-        dock.fill(|area| {
-            ask = self.list(cx, area.size(), packs, shown).or(ask.take());
-        });
-        ask
-    }
-
-    fn tools(&self, cx: &Cx<'_, '_>, w: f32, packs: &[Pack], shown: &str) -> Option<Ask> {
-        let ui = cx.ui;
-        let mut ask = None;
-        bar::ground(ui, w, size::PANE_TOOLS);
-        bar::pane_tools(ui, w, 2.0 * size::TOOL, |end| match end {
+        pane.top(size::PANE_TOOLS, |area| {
+            area.paint(crate::ui::kit::tokens::WINDOW);
+            bar::pane_tools(ui, area.width(), 2.0 * size::TOOL, |end| match end {
             bar::End::Left => {
                 if Tool::new("changes-new", Icon::New, "New package\u{2026}", "Makes a package, and saves go to it from then on").show(ui) {
                     ask = Some(Ask::New);
@@ -98,18 +86,16 @@ impl Packages {
                     }
                 }
             }
+            });
         });
-        ask
-    }
-
-    fn list(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], packs: &[Pack], shown: &str) -> Option<Ask> {
-        let ui = cx.ui;
-        let mut ask = None;
-        crate::ui::kit::row::Rows::default().actions().scroll(ui, "##changes-packs", room, || {
+        pane.top(size::SEARCH, |area| {
+            search(ui, "changes-pack-find", Tip::new(FIND, "Lists only the packages with these words in their name"), FIND, &mut self.find, area.width());
+        });
+        pane.fill(|area| crate::ui::kit::row::Rows::default().actions().scroll(ui, "##changes-packs", area.size(), || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let needle = self.find.trim().to_lowercase();
             let fits = |p: &&Pack| p.name.to_lowercase().contains(&needle) || p.id.contains(&needle);
-            for (id, words, local) in [("changes-yours", "Yours, in the order they load", true), ("changes-games", "With the game", false)] {
+            for (id, words, local) in [("changes-yours", "Yours, in load order", true), ("changes-games", "With the game", false)] {
                 let some: Vec<&Pack> = packs.iter().filter(|p| p.local == local).filter(fits).collect();
                 if (some.is_empty() && !local) || !band(ui, &mut self.shut, id, words, &some.len().to_string()) {
                     continue;
@@ -124,7 +110,7 @@ impl Packages {
             if drag::carries(ROW_DRAG) {
                 drag::scroll_near_edge(ui);
             }
-        });
+        }));
         ask
     }
 
@@ -133,7 +119,7 @@ impl Packages {
         let id = format!("changes-pack-{}", pack.id);
         let of = if pack.working { "Saves go here" } else { "" };
         let note = match (pack.on, pack.local) {
-            (false, _) => "off".to_owned(),
+            (false, _) => "Off".to_owned(),
             (true, true) => pack.changes.to_string(),
             (true, false) => String::new(),
         };

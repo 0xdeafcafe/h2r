@@ -66,13 +66,15 @@ use crate::app::shell::Page;
 use crate::app::textures::BitmapAction;
 use crate::app::{App, Doc, frame, picture_files};
 use crate::ui::interact;
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Tool, fly_out};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
+use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
+use crate::ui::kit::touch::{label, scroll};
 use crate::ui::kit::{bar, keys, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -520,20 +522,22 @@ impl Picture {
     fn paint(&mut self, cx: &mut Cx<'_, '_>, at: Front) {
         let ui = cx.ui;
         let tag = at.tag();
-        let [x, y] = ui.cursor_screen_pos();
-        let mut room = cx.room;
-        let many = tag.filter(|tag| cx.app.textures.open.get(tag).is_some_and(|o| frames::all(o).len() > 1));
-        if let Some(to) = many.and_then(|tag| self.frames.row(cx, tag, self.at, room[0])) {
-            self.at = to;
+        let mut layout = Dock::new(ui, Area::here(ui, cx.room));
+        if let Some(tag) = tag.filter(|tag| cx.app.textures.open.get(tag).is_some_and(|o| frames::all(o).len() > 1)) {
+            layout.top(frames::ROW, |bar| {
+                if let Some(to) = self.frames.row(cx, tag, self.at, bar.width()) {
+                    self.at = to;
+                }
+            });
         }
-        let mut y = if many.is_some() { y + frames::ROW } else { y };
-        ui.set_cursor_screen_pos([x, y]);
-        if many.is_some() {
-            room[1] = (room[1] - frames::ROW).max(1.0);
-        }
+        let canvas = layout.rest();
+        if canvas.is_empty() { return; }
         if let Some((model, line)) = cx.app.upscale_showing() {
-            return self.upscale.draw(cx, room, model, line);
+            canvas.draw(ui, |area| self.upscale.draw(cx, area, model, line));
+            return;
         }
+        let [x, mut y] = canvas.corners().0;
+        let mut room = canvas.size();
         if self.dropped.is_some_and(|f| f < ui.frame_count()) {
             for path in std::mem::take(&mut cx.app.pixels.dropped) {
                 self.bring(cx.app, &path);
@@ -751,6 +755,48 @@ fn own_cells(app: &App, n: usize) -> Vec<Cell> {
     kept.into_iter().chain([game]).collect()
 }
 
+impl Picture {
+    fn upscale_tools(&mut self, cx: &mut Cx<'_, '_>, model: bool, line: f32) {
+        let ui = cx.ui;
+        let choices = upscale::Page::choices_width(cx, model);
+        let at_right = choices > 0.0 && cx.room[0] >= size::LEFT.0 + choices + size::TOOL;
+        let width = size::TOOL + if at_right { choices + bar::NEXT } else { 0.0 };
+        let mut to = None;
+        bar::tools(ui, "picture-more", cx.room[0], width, |end, _| match end {
+            bar::End::Left => {
+                self.upscale.tools(cx, model, line);
+                if !at_right && choices > 0.0 {
+                    bar::gap(ui);
+                    self.upscale.choices(cx, model);
+                }
+            }
+            bar::End::Right => {
+                if at_right {
+                    self.upscale.choices(cx, model);
+                    bar::next(ui);
+                }
+                let id = "picture-upscale-views";
+                let open = Tool::new(id, Icon::Down, "Picture view", "Show the other views of this picture").show(ui);
+                fly_out(ui, id, open, || {
+                    for (n, &(name, does)) in VIEWS.iter().enumerate() {
+                        let item = label(name, &format!("picture-view-{n}"));
+                        if MenuRow::from_label(&item).does(does).radio(n == VIEWS.len() - 1).show(ui) {
+                            to = Some(n);
+                        }
+                    }
+                });
+            }
+        });
+        if let Some(to) = to.filter(|&n| n < VIEWS.len() - 1) {
+            cx.app.upscale_view(None, 0.5);
+            match View::ALL.get(to) {
+                Some(&view) => self.go(cx, view),
+                None => tag::show(cx.app, "data"),
+            }
+        }
+    }
+}
+
 impl Screen for Picture {
     fn id(&self) -> &'static str {
         "picture"
@@ -767,7 +813,7 @@ impl Screen for Picture {
         }
         if let Some((model, _)) = app.upscale_showing() {
             if !app.upscale.desktop() { return Vec::new(); }
-            let mut panes = vec![Pane::new("upscale-queue", "Queue", Icon::Picture, Place::Right)];
+            let mut panes = vec![Pane::new("upscale-queue", "Queue", Icon::Picture, Place::Right).size(size::RIGHT.0 + size::ICON)];
             if model {
                 panes.push(Pane::new("preview", "Preview", Icon::Show, Place::Below).size(PREVIEW_H));
             }
@@ -874,18 +920,18 @@ impl Screen for Picture {
         let see_word = ui.calc_text_size("See")[0].ceil() + 2.0 * space::ICON;
         let see = tools::SEE_W + bar::NEXT + size::TOOL;
         let open = self.state == State::Open;
-        let comparing = cx.app.upscale_showing().filter(|_| open && at.tag().is_some());
-        let two = comparing.is_none() && open && self.view != View::Make;
+        if let Some((model, line)) = cx.app.upscale_showing().filter(|_| open && at.tag().is_some()) {
+            self.upscale_tools(cx, model, line);
+            return;
+        }
+        let two = open && self.view != View::Make;
         let sides = if two { tabs::switch_width(ui, &SIDES) + bar::GAP } else { 0.0 };
-        let right = tabs::switch_width(ui, views) + if comparing.is_none() { see + bar::GAP + sides } else { 0.0 };
+        let right = tabs::switch_width(ui, views) + see + bar::GAP + sides;
         // The brush's own choices come before a word its field's tooltip says too.
-        let worded = open && comparing.is_none() && cx.room[0] - right - see_word > STROKE_ROOM;
+        let worded = open && cx.room[0] - right - see_word > STROKE_ROOM;
         let right = right + if worded { see_word } else { 0.0 };
         bar::tools(ui, "picture-more", cx.room[0], right, |end, room| match end {
             bar::End::Left => {
-                if let Some((model, line)) = comparing {
-                    return self.upscale.tools(cx, model, line);
-                }
                 let from = ui.cursor_screen_pos()[0];
                 if two && let Some(made) = &self.made {
                     self.turn = tools::paint_on(ui, made).or(self.turn);
@@ -901,7 +947,7 @@ impl Screen for Picture {
                 }
             }
             bar::End::Right => {
-                if open && comparing.is_none() {
+                if open {
                     if worded {
                         bar::word(ui, "See");
                     }
@@ -920,15 +966,12 @@ impl Screen for Picture {
                     }
                     bar::gap(ui);
                 }
-                let selected = if comparing.is_some() { VIEWS.len() - 1 } else { self.view as usize };
-                if let Some(to) = tabs::switch(ui, "picture-view", views, selected) {
+                if let Some(to) = tabs::switch(ui, "picture-view", views, self.view as usize) {
                     if to == VIEWS.len() - 1 {
-                        if comparing.is_none() {
-                            self.wrap.leave(cx);
-                            self.sheet.leave(cx.app);
-                            self.bands.leave(&mut self.run);
-                            cx.app.upscale_view(Some(false), 1.0 / 3.0);
-                        }
+                        self.wrap.leave(cx);
+                        self.sheet.leave(cx.app);
+                        self.bands.leave(&mut self.run);
+                        cx.app.upscale_view(Some(false), 1.0 / 3.0);
                     } else {
                         cx.app.upscale_view(None, 0.5);
                         match View::ALL.get(to) {
@@ -986,7 +1029,7 @@ impl Screen for Picture {
         }
         if let Some((model, _)) = app.upscale_showing() {
             let hint = if model { "Choose and turn the model in Preview. Tab to a divider and use the arrow keys." }
-                else { "Drag either divider. Arrows move the loupe or the focused divider. Zoom with + and −, fit with 0." };
+                else { "Drag either line to compare sizes. Move the pointer to inspect the same detail in all three." };
             return Status { hint: hint.into(), cells };
         }
         if let Some(d) = &app.pixels.doc {

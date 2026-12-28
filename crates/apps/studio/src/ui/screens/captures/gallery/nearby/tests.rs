@@ -45,14 +45,14 @@ fn gallery(test: impl FnOnce(&mut Headless, &mut App, [Key; 4])) {
 }
 
 #[test]
-fn first_mount_groups_compact_rows_and_keeps_the_library_filters() {
+fn first_mount_groups_picture_rows_and_keeps_the_library_filters() {
     gallery(|h, app, [long, short, shot, clip]| {
         for (id, _) in HEADS {
             assert!(h.scene.find(&widget(id)).is_ok(), "{id} should be on the first mount");
         }
         let (long_rect, _) = h.scene.find(&row(&long)).unwrap();
         let (short_rect, _) = h.scene.find(&row(&short)).unwrap();
-        assert_eq!(short_rect[1] - long_rect[1], ROW_PITCH);
+        assert_eq!(short_rect[1] - long_rect[1], CHOICE);
         assert!(h.scene.find(&widget(REFRESH)).is_ok());
 
         app.films.kind = Kind::Shots;

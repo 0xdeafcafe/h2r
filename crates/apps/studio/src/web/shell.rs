@@ -1132,11 +1132,13 @@ impl WebStudio {
 
     #[cfg(not(any(feature = "native", test)))]
     fn command_strip(&mut self, ui: &Ui, pos: [f32; 2], size: [f32; 2]) -> ([f32; 2], [f32; 2]) {
-        use crate::ui::frame::Rect;
+        use crate::ui::kit::layout::{Area, Dock, Edge, Len};
         use crate::ui::kit::{bar, button::Tool, tokens};
-        let (strip, pages) = Rect::new(pos[0], pos[1], size[0], size[1]).cut_top(tokens::size::toolbar());
+        let mut dock = Dock::new(ui, Area::new(pos, size));
+        let strip = dock.cut(Edge::Top, Len::Is(tokens::size::toolbar()));
+        let pages = dock.rest();
         crate::ui::shell::row(ui, "##browser-command-strip", strip, || {
-            let width = strip.size[0];
+            let width = strip.width();
             bar::top(ui, bar::Top::Tools, width);
             bar::tools(ui, "browser-command-strip-more", width, 0.0, |end, _| {
                 if end != bar::End::Left {
@@ -1166,7 +1168,7 @@ impl WebStudio {
                 }
             });
         });
-        (pages.pos, pages.size)
+        (pages.corners().0, pages.size())
     }
 
     fn menu_bar(&mut self, ui: &Ui) {

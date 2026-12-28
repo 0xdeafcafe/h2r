@@ -35,6 +35,18 @@ fn every_fog_method_has_a_short_one_line_help() {
 }
 
 #[test]
+fn fog_view_selects_the_toolbar_way_and_refuses_an_unknown_way() {
+    let (_t, mut api, mut app) = open("fog-view-way");
+    let state = call(&mut api, &mut app, m::FOG_VIEW, json!({"way": "box"}));
+    assert_eq!(state["way"], "box");
+    let bad = api.call(&mut app, m::FOG_VIEW, json!({"view": "off", "way": "sweep"}));
+    assert_eq!(bad.unwrap_err().code, code::INVALID_PARAMS);
+    let after = call(&mut api, &mut app, m::FOG_STATE, json!({}));
+    assert_eq!(after["way"], state["way"]);
+    assert_eq!(after["view"], state["view"]);
+}
+
+#[test]
 fn a_preset_and_its_changes_are_each_a_step() {
     let (_t, mut api, mut app) = open("fog-calls");
     let came = call(&mut api, &mut app, m::FOG_STATE, json!({}));

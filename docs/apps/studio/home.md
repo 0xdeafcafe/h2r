@@ -26,10 +26,17 @@ work. How it looks is in [design/start.md](design/start.md).
 +----------------+--------------------------------------------+---------------+
 ```
 
+Desktop and browser Home share the [kit containers](component-kit.md#containers)
+in `ui/screens/home/parts.rs`. The left and right columns take 240 and 304
+points including their dividers. Below 1,000 points of inner width, the
+right column follows the cards in the middle scroll area. The cards fit
+five, two or one per row. In a short window the links and their foot scroll
+together so the disc and the checkbox stay within reach.
+
 | Part | Does |
 |---|---|
 | **New** | A row for each thing that can be made. Cmd+N opens the New dialog with Level selected. What needs a level or a model is off until there is a disc, and says so |
-| **Open: A level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`, Cmd+O). It imports sources and opens levels. Campaign Evolved IoStore levels open their read-only inventory (`campaign-evolved-view`). **Browse** takes a path or offers **Choose disc or map** and **Choose folder**. A typed path is checked before it opens (`chain_row::source_problem`: not found, or not a disc image or map); a path that does not open stays in the field with why under it, and the picker stays open (`App::take_source_outcome`) |
+| **Open: A level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`, Cmd+O). It imports sources and opens levels. Campaign Evolved IoStore levels open their read-only inventory (`campaign-evolved-view`). **Browse**, in **More** when sources are available, takes a path or offers **Choose disc or map** and **Choose folder**. A typed path is checked before it opens (`chain_row::source_problem`: not found, or not a disc image or map); a path that does not open stays in the field with why under it, and the picker stays open (`App::take_source_outcome`) |
 | **Open: Anything, by name** | Opens the command bar. The Home link waits for a disc. Cmd+K still runs commands |
 | **Open: A file from this computer** | A file for the package edits are saved to (`App::take_file`), as a file dropped on the window |
 | **Open: A console, phone or headset** | [Devices](design/devices.md) |

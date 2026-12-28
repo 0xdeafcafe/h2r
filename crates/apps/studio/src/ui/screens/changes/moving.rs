@@ -99,8 +99,8 @@ impl Move {
     pub(in crate::ui) fn ask(slot: &mut Option<Self>, ui: &Ui, app: &mut App) -> bool {
         let Some(open) = slot.as_mut() else { return false };
         let count = counted(open.count(), "change");
-        let verb = if open.count() == 1 { "leaves" } else { "leave" };
-        let lead = format!("*{count}* {verb} *{}* for the package you pick.", app.package_name(&open.from));
+        let (leave, go) = if open.count() == 1 { ("leaves", "goes") } else { ("leave", "go") };
+        let lead = format!("*{count}* {leave} *{}* and {go} to the package you pick.", app.package_name(&open.from));
         let mut want = true;
         let mut moved = false;
         Dialog::new(MOVE).lead(&lead).show(ui, &mut want, |d| {

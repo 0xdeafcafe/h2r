@@ -32,7 +32,7 @@ pub(super) use words::{editor_lens, open_editor, open_fields};
 #[cfg(feature = "native")]
 use super::kit::button;
 use super::kit::button::{Tool, ToolHit};
-use super::kit::layout::{Area, Dock};
+use super::kit::layout::{Area, Dock, Len, solve};
 use super::kit::popup_anchor::AnchoredPopup;
 use super::kit::icon::Icon;
 use super::kit::menu::{self, MenuRow};
@@ -40,7 +40,7 @@ use super::kit::row::{self, Row};
 use super::kit::tips::Tip;
 use super::kit::tokens::size;
 use super::kit::drag::{self, Cargo, Carried};
-use super::kit::touch::{Touch, scroll};
+use super::kit::touch::Touch;
 #[cfg(not(feature = "native"))]
 use super::kit::feedback::{self, Level};
 use super::kit::keys;
@@ -859,9 +859,12 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
     }
     let height = tag_explorer::list_height(ui);
     #[cfg(not(feature = "native"))]
-    let (away, height) = match every_map::away(app, st) {
-        Some(levels) if scope == LibraryScope::Everything => (Some(levels), (height - size::form_row()).max(size::ROW)),
-        _ => (None, height),
+    let (away, height) = {
+        let room = Area::here(ui, [ui.content_region_avail()[0], height]);
+        let mut dock = Dock::new(ui, room);
+        let away = every_map::away(app, st).filter(|_| scope == LibraryScope::Everything)
+            .map(|levels| (levels, dock.cut(super::kit::layout::Edge::Bottom, Len::Is(size::form_row()))));
+        (away, dock.rest().height())
     };
     let asked = match &st.read {
         None => return,
@@ -878,8 +881,8 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
         Some((_, Ok(View::Tree(..)))) => tree(ui, app, st, &home, height),
     };
     #[cfg(not(feature = "native"))]
-    if let Some(levels) = &away {
-        every_map::foot(ui, app, st, levels);
+    if let Some((levels, foot)) = away {
+        foot.draw(ui, |_| every_map::foot(ui, app, st, &levels));
     }
     let mut opened = asked.opened;
     if let Some((address, ask)) = asked.menu
@@ -1013,7 +1016,8 @@ fn by_level(ui: &Ui, find: &mut String, home: &mut TagsHome, levels: &[(String, 
         menu::group(ui, if levels.is_empty() { "The levels are not read yet" } else { "No level matches" });
         return;
     }
-    scroll(ui, "##tag-levels", [width, shown.len().min(ROWS) as f32 * size::dialog_row()], || {
+    let list = Area::here(ui, [width, shown.len().min(ROWS) as f32 * size::dialog_row()]);
+    list.scroll(ui, "##tag-levels", |column| column.put(|_| {
         for (name, level) in shown {
             let on = home.maps.contains(level);
             let does = format!("Lists the tags this level holds. Map file: {level}");
@@ -1025,7 +1029,7 @@ fn by_level(ui: &Ui, find: &mut String, home: &mut TagsHome, levels: &[(String, 
                 }
             }
         }
-    });
+    }));
 }
 
 /// The library cannot be listed: what is wrong and what to do about it.
@@ -1088,6 +1092,7 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
         if tags.is_empty() {
             row::group(ui, "No tags match");
         }
+        let folder_width = solve(&[Len::Part { share: 0.4, least: 0.0, most: f32::INFINITY }], ui.content_region_avail()[0], 0.0)[0].1;
         let mut clipper = ListClipper::new(tags.len()).items_height(size::ROW).begin(ui);
         if let (true, Some(at)) = (moved, cursor) {
             clipper.include_item_by_index(at);
@@ -1097,7 +1102,7 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
             let group = group_code(&tag.group);
             let (dim, mark) = edit_mark(app, st.level_tags.get(&tag.address).copied(), st.package_mark(&tag.address));
             let (folder, name) = tag.path.rsplit_once(['\\', '/']).unwrap_or(("", tag.path.as_str()));
-            let folder = end_of(ui, folder, ui.content_region_avail()[0] * 0.4);
+            let folder = end_of(ui, folder, folder_width);
             let on = cursor == Some(i);
             let (id, name) = (format!("library-result-{}", tag.address), kinds::file_name(name, group));
             let shipped = st.shipped_by(&tag.address).filter(|_| mark.is_none());

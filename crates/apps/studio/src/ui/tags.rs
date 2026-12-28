@@ -452,7 +452,9 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
         .and_then(|e| tag_api::element_steps(doc, id, e).ok())
         .unwrap_or_default();
     if !steps.is_empty() {
-        crumbs(ui, doc, id, &steps, actions);
+        column_wide(ui, ui.content_region_avail()[0], |column| {
+            column.band(crate::ui::kit::tokens::size::BUTTON, |area| crumbs(ui, doc, id, &steps, actions, area.width()));
+        });
     }
     let path: Vec<(u32, u32)> = steps.iter().map(|s| (s.field.offset, s.index)).collect();
     st.panel.open_alone = app.browsing().is_none();
@@ -494,10 +496,10 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
 
 /// The way back from an element shown alone: the tag, then each list it is
 /// under. A press returns there.
-fn crumbs(ui: &Ui, doc: &TagDoc, id: TagId, steps: &[tag_api::ElementStep], actions: &mut Vec<Action>) {
+fn crumbs(ui: &Ui, doc: &TagDoc, id: TagId, steps: &[tag_api::ElementStep], actions: &mut Vec<Action>, width: f32) {
     let mut all = fields::row::breadcrumbs(doc, id, steps);
     let words: Vec<_> = all.iter().map(|(words, _)| (words.as_str(), LINK)).collect();
-    let hit = kit_form::crumb_row(ui, "tag-element-path", &words, None, ui.content_region_avail()[0]);
+    let hit = kit_form::crumb_row(ui, "tag-element-path", &words, None, width);
     if let Some(hit) = hit
         && hit.step + 1 < all.len()
     {

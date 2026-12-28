@@ -23,7 +23,9 @@ use crate::app::model_view::framing;
 use crate::app::object_picture::{Floor, ObjectPicture, Shot, Stood};
 use crate::app::tag_api;
 use crate::theme;
-use crate::ui::kit::{card::picture, tile::media_image};
+use crate::ui::kit::layout::{self, Area};
+use crate::ui::kit::tokens::{density, size, space};
+use crate::ui::kit::{card::picture, popup_anchor, tile::media_image};
 use crate::viewport::Gpu;
 
 use super::super::map_list::MapListUi;
@@ -170,14 +172,14 @@ impl Visual {
             );
         }
         self.well = Some(height);
-        let edge = ui.content_region_avail()[0];
+        let well = Area::here(ui, [ui.content_region_avail()[0], height]);
         let scale = ui.io().display_framebuffer_scale();
         let wanted = [
-            (edge * scale[0]).round().max(1.0) as u32,
-            (height * scale[1]).round().max(1.0) as u32,
+            (well.width() * scale[0]).round().max(1.0) as u32,
+            (well.height() * scale[1]).round().max(1.0) as u32,
         ];
         self.wanted = Some(wanted);
-        self.draw(ui, app, key, gpu, pictures, slot, edge);
+        self.draw(ui, app, key, gpu, pictures, slot, well.width());
         self.well = None;
         self.wanted = None;
     }
@@ -306,48 +308,56 @@ impl Visual {
             }
         }
         self.light(app, key, gpu, thumbnail);
-        // What the picture draws and what it does not, under it in a well.
         let covers = coverage(key.group, draft_rev(app, key).is_some());
-        match self.current.as_ref().map(|(_, value)| value) {
-            Some(Ok(Media::Image(pic))) => {
-                if let Some(tex) = pictures.picture(gpu, slot, pic) {
-                    if let Some(height) = self.well {
-                        picture::in_well(ui, height, [pic.width as f32, pic.height as f32], tex);
-                        crate::ui::kit::words::note(ui, covers, None);
-                        return;
+        self.show_media(ui, gpu, pictures, slot, edge, covers);
+    }
+
+    fn show_media(&self, ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, edge: f32, covers: &str) {
+        let media = self.current.as_ref().map(|(_, value)| value);
+        let width = edge.min(ui.content_region_avail()[0]);
+        if let Some(height) = self.well {
+            let image = match media {
+                Some(Ok(Media::Image(pic))) => pictures.picture(gpu, slot, pic).map(|tex| (tex, [pic.width as f32, pic.height as f32])),
+                Some(Ok(Media::Model { id, size, .. })) => Some((self.lit.unwrap_or(id.texture_id()), size.map(|v| v as f32))),
+                _ => None,
+            };
+            if image.is_none() && matches!(media, Some(Ok(_))) {
+                return;
+            }
+            layout::column_wide(ui, width, |column| {
+                column.gap(density::space().item_spacing[1]);
+                column.band(height, |area| {
+                    match (media, image) {
+                        (_, Some((tex, pixels))) => picture::in_well(ui, area.height(), pixels, tex),
+                        (Some(Err(message)), _) => {
+                            let (title, hint) = no_preview(message);
+                            picture::unavailable(ui, area.height(), title, &hint);
+                        }
+                        (None, _) => picture::loading(ui, area.height()),
+                        _ => {}
                     }
-                    let scale = edge.min(ui.content_region_avail()[0])
-                        / pic.width.max(pic.height).max(1) as f32;
-                    let scale = scale.min(1.0);
-                    media_image(ui, tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
+                });
+                if image.is_some() {
+                    column.put(|_| crate::ui::kit::words::note(ui, covers, None));
                 }
+            });
+            return;
+        }
+        let (tex, shown) = match media {
+            Some(Ok(Media::Image(pic))) => {
+                let Some(tex) = pictures.picture(gpu, slot, pic) else { return };
+                let scale = (width / pic.width.max(pic.height).max(1) as f32).min(1.0);
+                (tex, [pic.width as f32 * scale, pic.height as f32 * scale])
             }
-            Some(Ok(Media::Model { id, size: picture, .. })) => {
-                let id = self.lit.unwrap_or(id.texture_id());
-                if let Some(height) = self.well {
-                    picture::in_well(ui, height, picture.map(|v| v as f32), id);
-                    crate::ui::kit::words::note(ui, covers, None);
-                    return;
-                }
-                let width = edge.min(ui.content_region_avail()[0]);
-                media_image(ui, id, [width, width * 0.75]);
-            }
-            // A preview that failed says why where the picture goes, never
-            // an empty box; the inspection under it stays.
+            Some(Ok(Media::Model { id, .. })) => (self.lit.unwrap_or(id.texture_id()), [width, width * 0.75]),
             Some(Err(message)) => {
                 let (title, hint) = no_preview(message);
-                match self.well {
-                    Some(height) => picture::unavailable(ui, height, title, &hint),
-                    None => crate::ui::kit::feedback::empty_state(ui, crate::theme::icon::PACKAGE, title, &hint),
-                }
+                crate::ui::kit::feedback::empty_state(ui, crate::theme::icon::PACKAGE, title, &hint);
+                return;
             }
-            // It is on its way from the disc.
-            None => {
-                if let Some(height) = self.well {
-                    picture::loading(ui, height);
-                }
-            }
-        }
+            None => return,
+        };
+        Area::here(ui, shown).draw(ui, |area| media_image(ui, tex, area.size()));
     }
 }
 
@@ -472,7 +482,7 @@ pub(crate) const PEEK_DELAY: f32 = 0.27;
 /// take ([`HOVER_SIZE`]); a bitmap is fitted and centred in it.
 const CARD_SLOT: [f32; 2] = [CARD_W, CARD_W * 0.75];
 /// The card's waveform band.
-const WAVE_H: f32 = 56.0;
+const WAVE_H: f32 = size::WAVE_TRACK + 2.0 * space::EDGE;
 /// The most tags walked, and hops, to find the bitmap an effect or decal uses.
 const TEXTURE_BUDGET: usize = 48;
 const TEXTURE_DEPTH: usize = 3;
@@ -580,16 +590,11 @@ impl Card {
         let pos = card_pos(
             offer.min,
             offer.max,
-            [CARD_W + 16.0, self.height],
+            [CARD_W + 2.0 * space::EDGE, self.height],
             viewport.work_pos(),
             viewport.work_size(),
         );
-        // SAFETY: a plain next-window request on the UI thread, read by the
-        // tooltip begun next (condition 1 is Always).
-        unsafe {
-            use dear_imgui_rs::sys;
-            sys::igSetNextWindowPos(sys::ImVec2 { x: pos[0], y: pos[1] }, 1, sys::ImVec2 { x: 0.0, y: 0.0 });
-        }
+        popup_anchor::next_at(pos);
         let Some(_tip) = ui.begin_tooltip() else { return };
         ui.dummy([CARD_W, 0.0]);
         words(ui, app, &offer);
@@ -672,8 +677,10 @@ impl Card {
             self.visual.light(app, &picture, gpu, true);
         }
         let visual = &self.visual;
-        crate::ui::kit::card::picture::preview_slot(ui, "##peek-picture", CARD_SLOT, theme::type_glyph::tag(picture.group), shown, |a, b, alpha| {
-            visual.paint_into(ui, gpu, pictures, "tag-peek-card", a, b, alpha);
+        Area::here(ui, CARD_SLOT).draw(ui, |area| {
+            picture::preview_slot(ui, "##peek-picture", area.size(), theme::type_glyph::tag(picture.group), shown, |a, b, alpha| {
+                visual.paint_into(ui, gpu, pictures, "tag-peek-card", a, b, alpha);
+            });
         });
     }
 

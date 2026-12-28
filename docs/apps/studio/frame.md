@@ -476,9 +476,15 @@ file picker. Each is centred and can't be dragged
 
 ### Docking
 
-Round the document of every page there are four places for panes
-(`ui/shell/docks.rs` draws them, `ui/shell/places.rs` has the rectangles,
-`app/panes.rs` keeps them). Nothing floats, and there are no layout presets.
+`ui/shell/chrome.rs` uses the [kit's Dock](component-kit.md#containers)
+to take the title, menus and toolbar from the top of the window. It passes
+the remaining `Area` to the frame. The status bar and the strip of panes
+put away take their space at the bottom.
+
+Round the document of every page there are four places for panes.
+`ui/shell/places.rs` divides the space using the sizes kept in `app/panes.rs`.
+`ui/shell/docks.rs` draws the panes and `ui/frame/rect.rs` pins each window
+to its `Area`. Nothing floats, and there are no layout presets.
 
 ```text
 +-------+------------------------------+-------+

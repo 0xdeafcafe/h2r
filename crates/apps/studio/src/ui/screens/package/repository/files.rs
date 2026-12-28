@@ -13,12 +13,13 @@ use super::{call, counted, edit};
 use crate::app::App;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Pad};
 use crate::ui::kit::lines::{self, Pick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::selection::{self, Drag, Sweep};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 
 pub(super) const STAGE: (Icon, &str, &str) = (Icon::Add, "Put in", "Puts the file in the next commit, as it is now");
@@ -202,7 +203,7 @@ impl Files {
         let on = picked(cx.app);
         let mut back = None;
         scroll(ui, "##versions-files", room, || {
-            let origin = ui.cursor_screen_pos();
+            let (origin, _) = Area::here(ui, room).corners();
             let view = selection::window(ui);
             let sweep = selection::sweep(ui, &mut self.sweep, origin, view);
             let square = match &sweep {
@@ -291,19 +292,20 @@ impl Files {
             self.of = of;
             self.pick.clear();
         }
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::edge(), y]);
+        let mut dock = Dock::new(ui, Area::here(ui, room));
         let words = format!("{}: {} in, {} out", d.path, counted(d.added as usize, "line"), d.removed);
-        feedback::message(ui, Level::Info, &words, room[0] - 2.0 * space::edge());
-        let left = [room[0], (room[1] - size::row()).max(1.0)];
-        end_at(ui, [x, y + size::row()]);
-        if d.binary || d.text.is_empty() {
-            let words = if d.binary { "It is not text, so its lines can't be shown" } else { "The two are the same" };
-            feedback::empty(ui, "versions-diff-none", Icon::Text, words, "", None, left);
-            return;
-        }
-        let all: Vec<&str> = d.text.lines().collect();
-        lines::diff(ui, "##versions-diff", "versions-diff-line", left, &all, &mut self.pick, ink);
+        dock.top(size::row(), |area| {
+            area.pad(Pad::sides(space::edge(), 0.0)).draw(ui, |area| feedback::message(ui, Level::Info, &words, area.width()));
+        });
+        dock.fill(|area| {
+            if d.binary || d.text.is_empty() {
+                let words = if d.binary { "It is not text, so its lines can't be shown" } else { "The two are the same" };
+                feedback::empty(ui, "versions-diff-none", Icon::Text, words, "", None, area.size());
+            } else {
+                let all: Vec<&str> = d.text.lines().collect();
+                lines::diff(ui, "##versions-diff", "versions-diff-line", area.size(), &all, &mut self.pick, ink);
+            }
+        });
     }
 }
 

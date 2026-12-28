@@ -126,7 +126,6 @@ impl Table {
     ) -> Hit {
         let ui = cx.ui;
         let mut hit = Hit::default();
-        let w = look.size[0];
         // Something asked for the lead: its group opens for it.
         if self.go
             && let Some(lead) = lead
@@ -135,12 +134,12 @@ impl Table {
         {
             self.turn(&group.key);
         }
-        let rows = row::Rows::default().table(w);
+        let rows = row::Rows::default().table(look.size[0]);
         let rows = if look.actions { rows.actions() } else { rows };
         let rows = if groups.iter().any(|g| !g.words.is_empty()) { rows.grouped() } else { rows };
-        let mut dock = Dock::new(ui, Area::here(ui, look.size));
-        hit.sort = dock.top(size::BAND, |_| rows.within(ui, || row::table_head(ui, look.id, look.columns, look.sorted))).flatten();
-        dock.fill(|area| rows.scroll(ui, &format!("##{}", look.id), area.size(), || {
+        let mut pane = Dock::new(ui, Area::here(ui, look.size));
+        hit.sort = pane.top(size::BAND, |_| rows.within(ui, || row::table_head(ui, look.id, look.columns, look.sorted))).flatten();
+        pane.fill(|area| rows.scroll(ui, &format!("##{}", look.id), area.size(), || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             hit.ask = first(cx);
             let sight = Sight::of(ui);

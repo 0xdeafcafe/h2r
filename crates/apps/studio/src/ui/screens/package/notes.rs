@@ -13,14 +13,14 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::field::area;
+use crate::ui::kit::layout::{Area, Pad};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::kit::words::paragraph;
 use crate::ui::shell::Cx;
 
 /// Lines of text a note has room for.
-const ROWS: f32 = 3.0;
+const ROWS: usize = 3;
 
 struct Typed {
     package: String,
@@ -44,22 +44,17 @@ impl Notes {
         let ui = cx.ui;
         let notes: Vec<Note> = cx.app.assistants.notes(package).to_vec();
         let mut gone = None;
-        scroll(ui, "##package-notes", cx.room, || {
-            let w = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(40.0);
-            let step = |down: f32| {
-                let [x, y] = ui.cursor_screen_pos();
-                ui.set_cursor_screen_pos([x, y + down]);
-            };
+        Area::here(ui, cx.room).scroll(ui, "##package-notes", |column| {
             let can_undo = self.undo.get(package).is_some_and(|stack| !stack.is_empty());
             let mut open = !self.folds.contains(&(package.to_owned(), 0));
             let mut undo = false;
-            form::band_with(ui, "package-notes-local", "On this computer", &notes.len().to_string(), &mut open, size::TOOL, || {
+            column.put(|_| form::band_with(ui, "package-notes-local", "On this computer", &notes.len().to_string(), &mut open, size::TOOL, || {
                 let key = ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS)
                     && !ui.is_any_item_active() && ui.is_key_pressed_with_repeat(Key::U, false);
                 undo = Tool::new("package-note-undo", Icon::Undo, "Undo note edit", "Restores the last note you edited or removed here")
                     .key(Bound::Panel("Undo an edit in AI notes"))
                     .off((!can_undo).then_some("No note edits to undo")).show(ui) || (can_undo && key);
-            });
+            }));
             if undo && let Some(stack) = self.undo.get_mut(package)
                 && let Some((before, after)) = stack.last() {
                 match cx.app.assistants.undo_notes(package, before, after) {
@@ -69,32 +64,30 @@ impl Notes {
             }
             self.fold(package, 0, open);
             if open {
-                ui.indent_by(space::EDGE);
-                step(space::ICON);
-                paragraph(ui, "Assistants read these notes when they start work. The notes stay off Live.", t::DIM, w);
-                if notes.len() < MOST {
-                    paragraph(ui, "New note", t::TEXT, w);
-                    let tip = Tip::new("New note", "Leave this field to keep the note. Escape cancels the edit");
-                    self.field(cx, package, None, "", tip, w);
-                }
-                ui.unindent_by(space::EDGE);
+                column.inset(Pad::sides(space::edge(), space::icon()), |column| {
+                    column.put(|width| paragraph(ui, "Assistants read these notes when they start work. The notes stay off Live.", t::DIM, width));
+                    if notes.len() < MOST {
+                        column.put(|width| paragraph(ui, "New note", t::TEXT, width));
+                        let tip = Tip::new("New note", "Leave this field to keep the note. Escape cancels the edit");
+                        column.put(|width| self.field(cx, package, None, "", tip, width));
+                    }
+                });
             }
             for note in &notes {
                 let mut open = !self.folds.contains(&(package.to_owned(), note.id));
                 let who = if note.by == By::Owner { "Your note" } else { "Assistant note" };
                 let limit = format!("{} / {LETTERS}", note.text.chars().count());
-                form::band_with(ui, &format!("note-heading-{}", note.id), who, &limit, &mut open, size::TOOL, || {
+                column.put(|_| form::band_with(ui, &format!("note-heading-{}", note.id), who, &limit, &mut open, size::TOOL, || {
                     if Tool::new(&format!("package-note-{}-out", note.id), Icon::Delete, "Remove note", "Takes this note out of the assistant’s instructions").show(ui) {
                         gone = Some(note.id);
                     }
-                });
+                }));
                 self.fold(package, note.id, open);
                 if open {
-                    ui.indent_by(space::EDGE);
-                    step(space::ICON);
                     let tip = Tip::new("Note", "Editing makes this your note. Only you can change it afterwards");
-                    self.field(cx, package, Some(note.id), &note.text, tip, w);
-                    ui.unindent_by(space::EDGE);
+                    column.inset(Pad::sides(space::edge(), space::icon()), |column| {
+                        column.put(|width| self.field(cx, package, Some(note.id), &note.text, tip, width));
+                    });
                 }
             }
         });
@@ -119,7 +112,7 @@ impl Notes {
             None => there.to_owned(),
         };
         let id = note.map_or("package-note-new".to_owned(), |id| format!("package-note-{id}"));
-        if area(cx.ui, &id, tip, &mut words, [w, ROWS * size::ROW]) {
+        if area(cx.ui, &id, tip, &mut words, [w, ROWS as f32 * size::ROW]) {
             words = words.chars().take(LETTERS).collect();
             let now = Typed { package: package.to_owned(), note, words, seen: true };
             self.left.extend(self.typed.replace(now).filter(|was| was.note != note || was.package != package));

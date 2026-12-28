@@ -11,14 +11,16 @@ use crate::app::dates::date_line;
 use crate::app::frame::plural;
 use crate::app::past::rows::Row;
 use crate::app::past::{Ask, Entry, Filter, Kind, Stands, Who};
+use crate::ui::kit::bar;
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Column, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::moment::{HEAD, MOMENT, Moment, POINT, SITTING, day_head, head, point, sitting};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, scroll};
+use crate::ui::kit::touch::Touch;
 use crate::ui::shell::Cx;
 
 /// What the list keeps between frames.
@@ -66,87 +68,82 @@ fn height(row: &Row) -> f32 {
 /// Who did it, when, and how much, in one line.
 fn about(entry: &Entry) -> String {
     let time = if entry.at == 0 { "Time unknown".into() } else { hour(entry.at) };
-    let edits = plural(entry.edits, "edit", "edits");
-    let state = if entry.stands == Stands::Undone { ", undone" } else { "" };
-    format!("{time} · {edits} · {}{state}", entry.who_words())
+    let mut words = format!("{}, {time}", entry.who_words());
+    if entry.edits > 1 {
+        words.push_str(&format!(" · {}", plural(entry.edits, "edit", "edits")));
+    }
+    if entry.stands == Stands::Undone {
+        words.push_str(", undone");
+    }
+    words
 }
 
 impl History {
     pub(super) fn listed(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let width = cx.room[0];
-        self.filters(cx, width);
-        let top = ui.cursor_screen_pos()[1];
-        ui.set_cursor_screen_pos([x, top]);
-        let room = [width, (y + cx.room[1] - top).max(1.0)];
-        if self.rows.visible().len() == 0 {
-            let find = cx.app.past.page.filter.find.clone();
-            let words = if find.is_empty() { "Nothing like that was done".to_owned() } else { format!("Nothing has \u{201c}{find}\u{201d} in it") };
-            let all = Some(("Show everything", "Empties the search and the filters"));
-            if feedback::empty(ui, "history-all", Icon::Search, &words, "Try a thing, a package or a name", all, room) {
-                cx.app.past.page.filter = Filter::default();
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.top(size::SEARCH, |area| self.search(cx, area.width()));
+        dock.top(size::PANE_TOOLS, |area| self.filters(cx, area));
+        dock.fill(|area| {
+            if self.rows.visible().len() == 0 {
+                let find = cx.app.past.page.filter.find.clone();
+                let words = if find.is_empty() { "Nothing like that was done".to_owned() } else { format!("Nothing has “{find}” in it") };
+                let all = Some(("Show everything", "Empties the search and the filters"));
+                if feedback::empty(ui, "history-all", Icon::Search, &words, "Try a thing, a package or a name", all, area.size()) {
+                    cx.app.past.page.filter = Filter::default();
+                }
+            } else {
+                area.scroll(ui, "history-rows", |column| self.draw_rows(cx, column));
             }
-            return;
-        }
-        scroll(ui, "history-rows", room, || self.draw_rows(cx));
+        });
     }
 
-    /// The search, and what is listed.
-    fn filters(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
+    fn search(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let inner = width - 2.0 * space::EDGE;
-        let filter = &mut cx.app.past.page.filter;
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
         if std::mem::take(&mut self.list.find) {
             ui.set_keyboard_focus_here();
         }
-        let tip = Tip::new("Find in History", "By what was done, a thing, a package or who did it").key(Bound::Panel(FIND_KEY));
-        search(ui, "history-find", tip, "Find in History", &mut filter.find, inner);
-
-        let each = ((inner - 2.0 * space::ICON) / 3.0).floor();
-        let y = y + space::EDGE + size::SEARCH + space::ICON;
-        let what: Vec<&str> = std::iter::once("Everything").chain(Kind::ALL.iter().map(|k| k.words())).collect();
-        let on = filter.what.and_then(|k| Kind::ALL.iter().position(|o| *o == k)).map_or(0, |n| n + 1);
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        if let Some(n) = Combo::new("history-what", Tip::new("What", "Lists only one sort of thing"), what[on], each).choose(ui, &what, on) {
-            filter.what = n.checked_sub(1).map(|n| Kind::ALL[n]);
-        }
-        let who: Vec<&str> = std::iter::once("Anyone").chain(Who::ALL.iter().map(|w| w.words())).collect();
-        let on = filter.who.and_then(|w| Who::ALL.iter().position(|o| *o == w)).map_or(0, |n| n + 1);
-        ui.set_cursor_screen_pos([x + space::EDGE + each + space::ICON, y]);
-        if let Some(n) = Combo::new("history-who", Tip::new("Who", "Lists only what one of them did"), who[on], each).choose(ui, &who, on) {
-            filter.who = n.checked_sub(1).map(|n| Who::ALL[n]);
-        }
-        let packages: Vec<&str> = std::iter::once("Every package").chain(self.book.packages().iter().map(String::as_str)).collect();
-        let on = filter.package.as_ref().and_then(|p| packages.iter().position(|o| o == p)).unwrap_or(0);
-        ui.set_cursor_screen_pos([x + space::EDGE + 2.0 * (each + space::ICON), y]);
-        let tip = Tip::new("Package", "Lists only what went into one package");
-        if let Some(n) = Combo::new("history-package", tip, packages[on], each).choose(ui, &packages, on) {
-            filter.package = (n > 0).then(|| packages[n].to_owned());
-        }
-        let under = y + size::FIELD + space::EDGE;
-        #[cfg(feature = "native")]
-        {
-            use crate::app::review::State;
-            ui.set_cursor_screen_pos([x + space::EDGE, under]);
-            let choices: Vec<&str> = ["Every entry", "All proposals"].into_iter().chain(State::ALL.iter().map(|s| s.label())).collect();
-            let on = filter.review.and_then(|state| State::ALL.iter().position(|&s| s == state)).map_or(usize::from(filter.reviews_only), |n| n + 2);
-            let tip = Tip::new("Review state", "Lists proposals with this verdict");
-            if let Some(n) = Combo::new("history-review-state", tip, choices[on], inner).choose(ui, &choices, on) {
-                filter.reviews_only = n > 0;
-                filter.review = n.checked_sub(2).map(|n| State::ALL[n]);
-            }
-        }
-        let extra = if cfg!(feature = "native") { size::FIELD + space::EDGE } else { 0.0 };
-        end_at(ui, [x, under + extra]);
+        let tip = Tip::new("Find in history", "By what was done, a thing, a package or who did it").key(Bound::Panel(FIND_KEY));
+        search(ui, "history-find", tip, "Find in history", &mut cx.app.past.page.filter.find, width);
     }
 
-    fn draw_rows(&mut self, cx: &mut Cx<'_, '_>) {
+    fn filters(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let width = ui.content_region_avail()[0];
+        let filter = &mut cx.app.past.page.filter;
+        bar::ground(ui, area.width(), area.height());
+        let choices = [
+            Len::Part { share: 0.31, least: 0.0, most: size::LABEL_W },
+            Len::Part { share: 0.27, least: 0.0, most: size::DIALOG_MIN_BUTTON },
+            Len::REST,
+        ];
+        for (n, cell) in area.pad(Pad::sides(space::icon(), 0.0)).columns(&choices, 0.0).into_iter().enumerate() {
+            cell.stick(Stick::Left, [cell.width(), size::field()]).draw(ui, |cell| match n {
+                0 => filter_kind(ui, filter, cell.width()),
+                1 => {
+                    let who: Vec<&str> = std::iter::once("Anyone").chain(Who::ALL.iter().map(|w| w.words())).collect();
+                    let on = filter.who.and_then(|w| Who::ALL.iter().position(|o| o == &w)).map_or(0, |n| n + 1);
+                    let tip = Tip::new("Who", "Lists only what one of them did");
+                    if let Some(n) = Combo::new("history-who", tip, who[on], cell.width()).choose(ui, &who, on) {
+                        filter.who = n.checked_sub(1).map(|n| Who::ALL[n]);
+                    }
+                }
+                _ => {
+                    let packages: Vec<&str> = std::iter::once("Every package").chain(self.book.packages().iter().map(String::as_str)).collect();
+                    let on = filter.package.as_ref().and_then(|p| packages.iter().position(|o| o == p)).unwrap_or(0);
+                    let tip = Tip::new("Package", "Lists only what went into one package");
+                    if let Some(n) = Combo::new("history-package", tip, packages[on], cell.width()).choose(ui, &packages, on) {
+                        filter.package = (n > 0).then(|| packages[n].to_owned());
+                    }
+                }
+            });
+        }
+    }
+
+    fn draw_rows(&mut self, cx: &mut Cx<'_, '_>, column: &mut Column<'_>) {
+        let ui = cx.ui;
+        let width = column.width();
+        let (origin, _) = Area::here(ui, ui.content_region_avail()).corners();
+        let y = origin[1];
         let sight = [ui.window_pos()[1], ui.window_pos()[1] + ui.window_size()[1]];
         let picked = cx.app.past.page.picked.as_deref().and_then(|key| self.book.place(key));
         let sought = cx.app.past.page.sought;
@@ -162,11 +159,12 @@ impl History {
         }
         let mut wants = Vec::new();
         let mut toggled = None;
-        for n in self.list.sight(sight.map(|at| at - y)) {
+        let visible = self.list.sight(sight.map(|at| at - y));
+        column.space(self.list.tops.get(visible.start).copied().unwrap_or_default());
+        for n in visible.clone() {
             let (row, day) = self.rows.get(n);
             let on = picked.is_some() && row.entry() == picked;
-            ui.set_cursor_screen_pos([x, y + self.list.tops[n]]);
-            match row {
+            column.band(height(row), |area| match row {
                 Row::Head { words, count } => match day {
                     Some(day) => {
                         if day_head(ui, &day.id(), words, *count, self.rows.is_open(*day), width) {
@@ -203,7 +201,7 @@ impl History {
                             _ => None,
                         },
                     };
-                    let hit = moment.show(ui, width);
+                    let hit = moment.show(ui, area.width());
                     answers(ui, entry, &hit, &mut self.asks);
                 }
                 Row::Point(e) => {
@@ -214,16 +212,41 @@ impl History {
                     let hit = point(ui, &format!("history-{}", entry.key), &tip, &hour(entry.at), on, cx.focused, width);
                     answers(ui, entry, &hit, &mut self.asks);
                 }
-            }
+            });
         }
         cx.app.past_small(&wants);
-        end_at(ui, [x, y + self.list.tops.last().copied().unwrap_or(0.0) + space::EDGE]);
+        let last = self.list.tops.last().copied().unwrap_or_default();
+        let drawn = self.list.tops.get(visible.end).copied().unwrap_or_default();
+        column.space(last - drawn + space::edge());
         if let Some(day) = toggled {
             // Only rows below the heading change their offsets. Leave the child
             // at its current scroll position, subject to its new extent.
             self.rows.toggle(day);
             self.list.stand(&self.rows);
         }
+    }
+}
+
+fn filter_kind(ui: &Ui, filter: &mut Filter, width: f32) {
+    let what: Vec<&str> = std::iter::once("Everything").chain(Kind::ALL.iter().map(|k| k.words())).collect();
+    let on = filter.what.and_then(|k| Kind::ALL.iter().position(|o| o == &k)).map_or(0, |n| n + 1);
+    let tip = Tip::new("What", "Lists only one sort of thing");
+    if let Some(n) = Combo::new("history-what", tip, what[on], width).choose_with_footer(ui, &what, on, |_room| {
+        #[cfg(feature = "native")]
+        {
+            use crate::app::review::State;
+            menu::rule(ui);
+            let choices: Vec<&str> = ["Every entry", "All proposals"].into_iter().chain(State::ALL.iter().map(|s| s.label())).collect();
+            let on = filter.review.and_then(|state| State::ALL.iter().position(|&s| s == state))
+                .map_or(usize::from(filter.reviews_only), |n| n + 2);
+            let tip = Tip::new("Review state", "Lists proposals with this verdict");
+            if let Some(n) = Combo::new("history-review-state", tip, choices[on], _room).choose(ui, &choices, on) {
+                filter.reviews_only = n > 0;
+                filter.review = n.checked_sub(2).map(|n| State::ALL[n]);
+            }
+        }
+    }) {
+        filter.what = n.checked_sub(1).map(|n| Kind::ALL[n]);
     }
 }
 

@@ -10,26 +10,21 @@ use super::{Go, Shell, level_drag, row, tab_menu, tab_words as words};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::split::Side;
 use crate::app::{Action, App, Doc};
-use crate::theme;
-use crate::ui::kit::popup_anchor;
-use crate::ui::frame::Rect;
 use crate::ui::kit::button::{self, Tool};
 use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::popup_anchor;
 use crate::ui::kit::rename::Draft;
-use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tabs::{self, DocTab, TabHit};
-use crate::ui::kit::tokens::{self as t, size};
-use crate::ui::kit::touch;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::tags::{class, preview};
 
 /// The one tab of the menus and the HUDs (`app::menus`).
 const MENUS: &str = "Menus and HUD";
-
-/// The widest a tab is drawn when they do not all fit.
-const TIGHT: f32 = 180.0;
 
 /// One page of the strip.
 struct Entry {
@@ -164,47 +159,60 @@ pub(super) fn carried(app: &App, key: &str) -> Option<Page> {
 /// Draw the strip over `r`, [`HEIGHT`] tall, for a document with the
 /// keyboard or without. What was done to a tab: [`answer`] does it, once
 /// the page the tab may change is drawn.
-pub(super) fn draw(ui: &Ui, shell: &mut Shell, app: &mut App, r: Rect, focused: bool, actions: &mut Vec<Action>) -> Option<Asked> {
+pub(super) fn draw(ui: &Ui, shell: &mut Shell, app: &mut App, r: Area, focused: bool, actions: &mut Vec<Action>) -> Option<Asked> {
     let mut done = None;
     row(ui, "##document-tabs", r, || {
-        let ([x, top], [w, h]) = (r.pos, r.size);
-        touch::fill(&theme::paint(), r.pos, [x + w, top + h], t::WINDOW);
-        let y = top;
-        let entries = entries(app);
-        let page = app.front_page();
-        let front = entries.iter().position(|e| e.page == page || (page == Page::Doc(Doc::Map) && e.page == Page::World));
-        let room = w - size::TOOL;
-        let mut widths: Vec<f32> = entries.iter().enumerate().map(|(i, e)| doc_tab(e, Some(i) == front, focused).width(ui)).collect();
-        if widths.iter().sum::<f32>() > room {
-            widths.iter_mut().for_each(|w| *w = w.min(TIGHT));
+        let area = r.paint(t::WINDOW);
+        let mut dock = Dock::new(ui, area);
+        done = dock.top(size::TAB, |strip| draw_strip(ui, shell, app, strip, focused, actions)).flatten();
+        dock.fill(|line| tabs::doc_line(ui, line.width(), focused));
+        let (min, max) = area.corners();
+        if let Some(open) = level_drag::land(ui, min, max) {
+            level_drag::open(app, actions, open);
         }
-        if let Some(f) = front {
-            widths[f] = widths[f].min(room.max(1.0));
+    });
+    done
+}
+
+fn draw_strip(ui: &Ui, shell: &mut Shell, app: &mut App, strip: Area, focused: bool, actions: &mut Vec<Action>) -> Option<Asked> {
+    let mut dock = Dock::new(ui, strip);
+    let overflow = dock.cut(Edge::Right, Len::Is(size::TOOL));
+    let room = dock.rest();
+    let entries = entries(app);
+    let page = app.front_page();
+    let front = entries.iter().position(|e| e.page == page || (page == Page::Doc(Doc::Map) && e.page == Page::World));
+    let mut widths: Vec<f32> = entries.iter().enumerate().map(|(i, e)| doc_tab(e, Some(i) == front, focused).width(ui)).collect();
+    if widths.iter().sum::<f32>() > room.width() {
+        widths.iter_mut().for_each(|w| *w = w.min(size::LEVEL_CARD + space::LEVEL_CARD_GAP));
+    }
+    if let Some(f) = front {
+        widths[f] = widths[f].min(room.width());
+    }
+    let mut asked = None;
+    if let Some(loose) = app.frame.loose_page.filter(|loose| *loose != page) {
+        app.frame.loose_page = None;
+        if let Some(i) = entries.iter().position(|e| e.page == loose) {
+            asked = Some((i, Did::Hit(TabHit::Close)));
         }
-        let mut asked: Option<(usize, Did)> = None;
-        if let Some(loose) = app.frame.loose_page.filter(|loose| *loose != page) {
-            app.frame.loose_page = None;
-            if let Some(i) = entries.iter().position(|e| e.page == loose) {
-                asked = Some((i, Did::Hit(TabHit::Close)));
-            }
-        }
-        let mut left = x;
-        let shown = visible(&widths, front, room);
-        shell.tab_name.take_if(|draft| !shown.iter().any(|&i| {
-            let page = entries[i].page;
-            page == draft.of.page && app.page_key(page) == draft.of.key
-        }));
-        let mut stops = vec![left];
-        for &i in &shown {
-            let e = &entries[i];
-            ui.set_cursor_screen_pos([left, y]);
+    }
+    let shown = visible(&widths, front, room.width());
+    shell.tab_name.take_if(|draft| !shown.iter().any(|&i| {
+        let page = entries[i].page;
+        page == draft.of.page && app.page_key(page) == draft.of.key
+    }));
+    let (min, max) = room.corners();
+    let mut stops = vec![min[0]];
+    let cells: Vec<_> = shown.iter().map(|&i| Len::Is(widths[i])).collect();
+    for (&i, cell) in shown.iter().zip(room.columns(&cells, 0.0)) {
+        let e = &entries[i];
+        let (min, max) = cell.corners();
+        stops.push(max[0]);
+        cell.draw(ui, |cell| {
             if shell.tab_name.as_ref().is_some_and(|draft| draft.of.page == e.page) {
-                name_field(ui, shell, app, e, widths[i]);
-                left += widths[i];
-                stops.push(left);
-                continue;
+                name_field(ui, shell, app, e, cell);
+                return;
             }
-            let hit = doc_tab(e, Some(i) == front, focused).show_in(ui, widths[i], i, entries.len());
+            let hit = doc_tab(e, Some(i) == front, focused).show_in(ui, cell.width(), i, entries.len());
             if hit == Some((i, TabHit::Rename)) {
                 if let Some((target, name)) = tab_name(app, e.page) {
                     shell.tab_name = Some(Draft::new(target, &name));
@@ -213,44 +221,44 @@ pub(super) fn draw(ui: &Ui, shell: &mut Shell, app: &mut App, r: Rect, focused: 
             } else {
                 asked = hit.map(|(to, hit)| (to, Did::Hit(hit))).or(asked);
             }
-            let area = popup_anchor::Rect { min: [left, y], max: [left + widths[i], y + size::TAB] };
             if let Some(Doc::Tag(id)) = document(e.page)
                 && let Some(tag) = app.tags.tag(id)
             {
                 // A tag's own card, which takes the plain tip's place, goes
                 // on the whole tab.
-                ui.set_cursor_screen_pos(area.min);
-                ui.dummy([widths[i], size::TAB]);
-                preview::offer(ui, &::tags::repo::TagKey::new(tag.group, &tag.name), &e.tip);
+                cell.draw(ui, |cell| {
+                    ui.dummy(cell.size());
+                    preview::offer(ui, &::tags::repo::TagKey::new(tag.group, &tag.name), &e.tip);
+                });
             }
             let list = format!("##{}-menu", e.id);
             if hit == Some((i, TabHit::Menu)) {
-                popup_anchor::open_popup_from(ui, &list, area);
+                popup_anchor::open_popup_from(ui, &list, popup_anchor::Rect { min, max });
             }
             if let Some(_menu) = menu::popup(ui, &list)
                 && let Some(did) = menu_rows(ui, shell, app, &entries, i, actions)
             {
                 asked = Some((i, did));
             }
-            left += widths[i];
-            stops.push(left);
-        }
-        // The gap after the nth tab in sight, among them all.
-        let gap = |n: usize| n.checked_sub(1).map_or(0, |n| shown[n] + 1);
-        let first = entries.iter().filter(|e| e.page.stays_first()).count();
-        let landed = drag::land_along(ui, [x, y], [x + w - size::TOOL, y + size::TAB], &stops, |c, n| {
-            matches!(&c.what, Cargo::Entry { of, .. } if of == tabs::TAB).then(|| {
-                if gap(n) < first { Err("Home and the level stay first".to_owned()) } else { Ok("Put it here".to_owned()) }
-            })
         });
-        if let Some((n, carried)) = landed
-            && let Cargo::Entry { key, .. } = carried.what
-            && let Some(i) = entries.iter().position(|e| e.id == key)
-        {
-            asked = Some((i, Did::Move(gap(n))));
-        }
-        ui.set_cursor_screen_pos([x + w - size::TAB, y]);
-        let open = Tool::new("document-overflow", Icon::Down, "Open documents", "Lists every tab").side(size::TAB).show(ui);
+    }
+    // The gap after the nth tab in sight, among them all.
+    let gap = |n: usize| n.checked_sub(1).map_or(0, |n| shown[n] + 1);
+    let first = entries.iter().filter(|e| e.page.stays_first()).count();
+    let landed = drag::land_along(ui, min, max, &stops, |c, n| {
+        matches!(&c.what, Cargo::Entry { of, .. } if of == tabs::TAB).then(|| {
+            if gap(n) < first { Err("Home and the level stay first".to_owned()) } else { Ok("Put it here".to_owned()) }
+        })
+    });
+    if let Some((n, carried)) = landed
+        && let Cargo::Entry { key, .. } = carried.what
+        && let Some(i) = entries.iter().position(|e| e.id == key)
+    {
+        asked = Some((i, Did::Move(gap(n))));
+    }
+    let side = size::TAB.min(overflow.width()).min(overflow.height());
+    overflow.stick(Stick::TopRight, [side; 2]).draw(ui, |_| {
+        let open = Tool::new("document-overflow", Icon::Down, "Open documents", "Lists every tab").side(side).show(ui);
         button::fly_out(ui, "document-list", open, || {
             for (i, e) in entries.iter().enumerate() {
                 let words = if e.dirty { format!("{}*", e.words) } else { e.words.clone() };
@@ -259,14 +267,8 @@ pub(super) fn draw(ui: &Ui, shell: &mut Shell, app: &mut App, r: Rect, focused: 
                 }
             }
         });
-        ui.set_cursor_screen_pos([x, y + size::TAB]);
-        tabs::doc_line(ui, w, focused);
-        if let Some(open) = level_drag::land(ui, r.pos, [x + w, top + h]) {
-            level_drag::open(app, actions, open);
-        }
-        done = asked.map(|(i, did)| Asked { page: entries[i].page, preview: entries[i].preview, did });
     });
-    done
+    asked.map(|(i, did)| Asked { page: entries[i].page, preview: entries[i].preview, did })
 }
 
 fn doc_tab(e: &Entry, on: bool, focused: bool) -> DocTab<'_> {
@@ -304,14 +306,14 @@ fn tab_name(app: &App, page: Page) -> Option<(NameTarget, String)> {
     Some((NameTarget { page, key: app.page_key(page) }, name))
 }
 
-fn name_field(ui: &Ui, shell: &mut Shell, app: &mut App, e: &Entry, width: f32) {
+fn name_field(ui: &Ui, shell: &mut Shell, app: &mut App, e: &Entry, area: Area) {
     let Some(draft) = shell.tab_name.as_mut() else { return };
-    let [x, y] = ui.cursor_screen_pos();
     let id = format!("{}-name", e.id);
     let tip = Tip::new("Document name", "Return keeps it. Escape puts it back").key(Bound::Own("Return"));
-    ui.set_cursor_screen_pos([x, touch::mid(y, size::TAB, size::FIELD)]);
-    let finished = draft.show_checked(ui, TextField::new(&id, tip, "A name", width), |name| rename_tab(app, e.page, name));
-    touch::end_at(ui, [x + width, y]);
+    let field = area.stick(Stick::Centre, [area.width(), size::field()]);
+    let finished = field.draw(ui, |field| {
+        draft.show_checked(ui, TextField::new(&id, tip, "A name", field.width()), |name| rename_tab(app, e.page, name))
+    }).flatten();
     if finished.is_some() {
         shell.tab_name = None;
     }

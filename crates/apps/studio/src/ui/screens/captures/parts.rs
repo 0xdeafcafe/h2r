@@ -7,10 +7,22 @@ use std::path::Path;
 use crate::app::App;
 use crate::app::films::{self, ClipRow, FilmRow, Key, ShotRow};
 use crate::ui::kit::card::Shown;
+use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Pad};
+use crate::ui::kit::tokens::space;
 use crate::ui::shell::Cx;
 
 pub(super) use crate::ui::screens::parts::facts::{band, counted, fact};
+
+/// A wrapped reason kept clear of the pane's edges.
+pub(super) fn explain(ui: &dear_imgui_rs::Ui, level: Level, words: &str) {
+    layout::column(ui, |column| {
+        column.inset(Pad::sides(space::EDGE, space::ICON), |column| {
+            column.put(|width| feedback::explain(ui, level, words, width));
+        });
+    });
+}
 
 /// The names the page's pictures have on the GPU.
 const PICTURES: &str = "captures-";

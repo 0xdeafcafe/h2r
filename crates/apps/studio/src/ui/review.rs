@@ -13,21 +13,16 @@ use crate::app::map_pack::Picture;
 use crate::app::review::{Item, Kind, ReviewAction, State, Target};
 use crate::device_build::android_key::KeyOp;
 use crate::app::{Action, App, Pick};
-use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field;
 use crate::ui::kit::icon::{self, Icon};
-use crate::ui::kit::pane;
+use crate::ui::kit::layout::{Area, Pad, column_wide, flow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::kit::words::paragraph;
 use crate::ui::shell::Cx;
 use crate::viewport::Gpu;
-
-/// The tallest a picture is drawn in the panel.
-const PICTURE_HEIGHT: f32 = 220.0;
 
 /// The panel's UI-only state.
 #[derive(Default)]
@@ -80,30 +75,46 @@ fn kind_label(k: Kind) -> &'static str {
 
 pub(in crate::ui) fn draw(cx: &mut Cx<'_, '_>, st: &mut ReviewUi, item: &Item, room: [f32; 2], verdicts_here: bool) {
     let ui = cx.ui;
-    scroll(ui, "##review-item", room, || {
-        pane::inset(ui, ui.content_region_avail()[0], |w| {
+    Area::here(ui, room).scroll(ui, "##review-item", |page| {
+        page.inset(Pad::all(space::edge()), |body| {
+            body.gap(space::icon());
             let ready = st.drafts_for.is_some_and(|(id, job)| id == item.id && job == item.image.as_ref().and_then(|c| c.job)) && st.ready;
             if verdicts_here && !item.state.closed() {
-                let [keeps, drops] = verdicts(item);
-                let off = (!ready).then_some("Its picture or its draft is not ready");
-                let io = ui.io();
-                let keep_key = cx.focused && ready && !io.want_text_input() && !ui.is_any_item_active()
-                    && !io.key_super() && !io.key_ctrl() && !io.key_alt() && !io.key_shift()
-                    && ui.is_key_pressed_with_repeat(Key::K, false);
-                bar::action_group_spaced(ui, space::icon(), |row| {
-                    let accept = Button::new("review-accept", "Accept", keeps).icon(Icon::Done).tone(Tone::Primary).off(off);
-                    if row.show(accept) || keep_key {
-                        cx.actions.push(resolve(item.id, State::Accepted, None));
-                    }
-                    let discard = Button::new("review-discard", "Discard", drops).tone(Tone::Danger);
-                    if row.show(discard) {
-                        cx.actions.push(resolve(item.id, State::Discarded, None));
-                    }
-                });
+                body.put(|width| draw_verdicts(cx, item, ready, width));
             }
-            detail(ui, cx.app, st, item, cx.actions, cx.gpu, w);
+            body.put(|width| detail(ui, cx.app, st, item, cx.actions, cx.gpu, width));
         });
     });
+}
+
+fn draw_verdicts(cx: &mut Cx<'_, '_>, item: &Item, ready: bool, width: f32) {
+    let ui = cx.ui;
+    let [keeps, drops] = verdicts(item);
+    let off = (!ready).then_some("Its picture or its draft is not ready");
+    let io = ui.io();
+    let keep_key = cx.focused && ready && !io.want_text_input() && !ui.is_any_item_active()
+        && !io.key_super() && !io.key_ctrl() && !io.key_alt() && !io.key_shift()
+        && ui.is_key_pressed_with_repeat(Key::K, false);
+    let buttons = [
+        Button::new("review-accept", "Accept", keeps).icon(Icon::Done).tone(Tone::Primary).off(off),
+        Button::new("review-discard", "Discard", drops).tone(Tone::Danger),
+    ];
+    let sizes = buttons.each_ref().map(|button| [button.natural(ui), size::button()]);
+    let mut accept = keep_key;
+    let mut discard = false;
+    flow(ui, width, [space::icon(); 2], &sizes, |n, cell| {
+        let clicked = buttons[n].clone().width(cell.width()).show(ui);
+        match n {
+            0 => accept |= clicked,
+            _ => discard |= clicked,
+        }
+    });
+    if accept {
+        cx.actions.push(resolve(item.id, State::Accepted, None));
+    }
+    if discard {
+        cx.actions.push(resolve(item.id, State::Discarded, None));
+    }
 }
 
 fn resolve(id: u64, verdict: State, comment: Option<String>) -> Action {
@@ -139,11 +150,14 @@ fn detail(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, actions: &mut 
         Some(target) => format!("{}: {}", kind_label(item.kind), target.label()),
         None => format!("{}: no slot (made to a size)", kind_label(item.kind)),
     };
-    let [x, y] = ui.cursor_screen_pos();
-    icon::draw(ui, mark(item.state), [x, y]);
-    ui.set_cursor_screen_pos([x + size::ICON + space::icon(), y]);
     let title = format!("{}: {}", item.title, item.state.label().to_lowercase());
-    paragraph(ui, &title, t::TEXT, w - size::ICON - space::icon());
+    column_wide(ui, w, |heading| {
+        let marker = Area::here(ui, [size::ICON; 2]);
+        icon::draw(ui, mark(item.state), marker.corners().0);
+        heading.inset(Pad { left: size::ICON + space::icon(), ..Pad::default() }, |label| {
+            label.put(|width| paragraph(ui, &title, t::TEXT, width));
+        });
+    });
     head(&about);
     if !item.note.is_empty() {
         head("The agent's note");
@@ -200,7 +214,7 @@ fn detail(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, actions: &mut 
         None => {
             let made = candidate(ui, app, st, item, gpu, w);
             if let Some((tex, size)) = made {
-                crate::ui::kit::tile::media_image(ui, tex, size);
+                draw_picture(ui, tex, size);
             }
             ready = made.is_some();
         }
@@ -209,7 +223,7 @@ fn detail(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, actions: &mut 
     if item.state.closed() {
         return;
     }
-    let area = [w.min(size::FORM_W), 48.0];
+    let area = [w.min(size::FORM_W), size::DIALOG_FOOT];
     head("Ask for changes");
     field::area(ui, "review-comment", Tip::new("What to change", "The agent reads it and sends its work again"), &mut st.comment, area);
     let none = st.comment.trim().is_empty().then_some("Write what to change first");
@@ -235,9 +249,15 @@ fn detail(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, actions: &mut 
 }
 
 /// A picture `scale`d to the panel's picture height.
-fn sized(pic: &Picture) -> [f32; 2] {
-    let scale = PICTURE_HEIGHT / pic.height.max(1) as f32;
-    [pic.width as f32 * scale, PICTURE_HEIGHT]
+fn sized(pic: &Picture, width: f32) -> [f32; 2] {
+    let pixels = [pic.width.max(1) as f32, pic.height.max(1) as f32];
+    let height = size::SCREEN_STRIP[1];
+    let scale = (width / pixels[0]).min(height / pixels[1]);
+    [(pixels[0] * scale).min(width), (pixels[1] * scale).min(height)]
+}
+
+fn draw_picture(ui: &Ui, tex: TextureId, size: [f32; 2]) {
+    Area::here(ui, size).draw(ui, |area| crate::ui::kit::tile::media_image(ui, tex, area.size()));
 }
 
 /// The candidate's picture on the GPU once its job has made it; else the
@@ -261,7 +281,7 @@ fn candidate(ui: &Ui, app: &App, st: &mut ReviewUi, item: &Item, gpu: &mut Gpu<'
         feedback::explain(ui, Level::Error, &format!("{} does not read", path.display()), w);
         return None;
     };
-    let size = sized(pic);
+    let size = sized(pic, w);
     st.pictures.picture(gpu, "review/candidate", pic).map(|tex| (tex, size))
 }
 
@@ -272,7 +292,7 @@ fn candidate(ui: &Ui, app: &App, st: &mut ReviewUi, item: &Item, gpu: &mut Gpu<'
 fn pictures(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, bitmap: &str, image: usize, gpu: &mut Gpu<'_>, w: f32) -> bool {
     let now = match current(app, st, item.id, bitmap, image) {
         Ok(pic) => {
-            let size = sized(&pic);
+            let size = sized(&pic, w);
             st.pictures.picture(gpu, "review/current", &pic).map(|tex| (tex, size))
         }
         Err(e) => {
@@ -282,20 +302,18 @@ fn pictures(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, bitmap: &str
     };
     if item.image.is_none() {
         if let Some((tex, size)) = now {
-            crate::ui::kit::tile::media_image(ui, tex, size);
+            draw_picture(ui, tex, size);
             paragraph(ui, "In the slot now: the work is this picture", t::DIM, w);
         }
         return true;
     }
     let made = candidate(ui, app, st, item, gpu, w);
-    if let Some((tex, size)) = now {
-        crate::ui::kit::tile::media_image(ui, tex, size);
-        if let Some((_, next)) = made.filter(|(_, next)| size[0] + space::word() + next[0] <= w) {
-            bar::same_line_with_room(ui, next[0]);
-        }
-    }
-    if let Some((tex, size)) = made {
-        crate::ui::kit::tile::media_image(ui, tex, size);
+    let pictures: Vec<_> = now.into_iter().chain(made).collect();
+    let sizes: Vec<_> = pictures.iter().map(|&(_, size)| size).collect();
+    flow(ui, w, [space::word(), space::icon()], &sizes, |n, area| {
+        crate::ui::kit::tile::media_image(ui, pictures[n].0, area.size());
+    });
+    if made.is_some() {
         let words = if item.state == State::Accepted { "The slot holds the new picture" } else { "What the slot holds, then the new picture fitted to it" };
         paragraph(ui, words, t::DIM, w);
     }
@@ -372,7 +390,7 @@ fn screen(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, pick: &Pick, a
     if let Some((_, pic)) = &st.screen
         && let Some(tex) = st.pictures.picture(gpu, "review/screen", pic)
     {
-        crate::ui::kit::tile::media_image(ui, tex, sized(pic));
+        draw_picture(ui, tex, sized(pic, w));
     }
     let words = format!("{findings} {} from its checks", if findings == 1 { "problem" } else { "problems" });
     paragraph(ui, &words, t::DIM, w);

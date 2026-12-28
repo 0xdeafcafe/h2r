@@ -11,10 +11,10 @@ use crate::app::App;
 use crate::app::changes_rows::RowKey;
 use crate::app::changes_view::Held;
 use crate::app::past::{Hold, Kind};
-use crate::ui::kit::card::{self, Shot};
+use crate::ui::kit::card::Shot;
 use crate::ui::kit::tabs;
 use crate::ui::kit::field::Combo;
-use crate::ui::kit::layout::{self, Area, Pad, Stick};
+use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::kit::menu;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
@@ -24,6 +24,8 @@ use crate::ui::screens::history::{icon, upload};
 use crate::ui::screens::package::kinds;
 use crate::ui::shell::Cx;
 
+/// A card, and the room between two of them.
+const CARD: f32 = crate::ui::kit::card::CARD[0];
 /// Before the key of an uploaded picture.
 const FACES: &str = "changes-face/";
 
@@ -147,7 +149,7 @@ impl Cards {
         } else {
             let tip = Tip::new("Kind", "Choose which changes appear below. G cycles through the kinds");
             let options: Vec<_> = labels.iter().map(String::as_str).collect();
-            Combo::new("changes-kind", tip, &labels[on], width.min(size::LIST_SIDE_MIN)).bar().choose(ui, &options, on)
+            Combo::new("changes-kind", tip, &labels[on], width.min(size::FORM_LABEL_W)).bar().choose(ui, &options, on)
         };
         if let Some(n) = hit {
             self.filter(n);
@@ -223,40 +225,42 @@ impl Cards {
         let held = cx.app.changes_held();
         let all = self.open();
         let mut ask = None;
-        Area::here(ui, room).scroll(ui, "##changes-cards", |column| {
-            ask = column.put(|_| rows::unsaved_band(ui, &unsaved, &mut self.unsaved_shut));
-            column.inset(Pad::all(space::edge()), |cards| {
-                ask = cards.put(|width| self.grid(cx, pictures, &held, &all, front, width)).or(ask.take());
-            });
-        });
+        Area::here(ui, room).scroll(ui, "##changes-cards", |column| column.put(|_| {
+            ask = rows::unsaved_band(ui, &unsaved, &mut self.unsaved_shut);
+            let sight = Sight::of(ui);
+            ask = self.grid(cx, pictures, &held, &all, front, sight).or(ask.take());
+        }));
         self.go = false;
         ask
     }
 
-    fn grid(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut MapListUi, held: &Held, all: &[usize], front: Option<usize>, width: f32) -> Option<Ask> {
+    fn grid(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut MapListUi, held: &Held, all: &[usize], front: Option<usize>, sight: Sight) -> Option<Ask> {
         let ui = cx.ui;
-        let sight = Sight::of(ui);
-        let card = card::CARD[0].min(width);
-        let tall = Shot::pick_height(card);
+        let gap = space::word();
         let mut ask = None;
-        let mut first = None;
-        self.across = 0;
-        layout::tiles(ui, width, [card, tall], space::word(), all.len(), |at, tile| {
-            let ([_, top], _) = tile.corners();
-            if *first.get_or_insert(top) == top {
-                self.across += 1;
-            }
-            let n = all[at];
-            if self.go && front == Some(n) {
-                sight.bring(ui, tall);
-            }
-            // The next ones each way are drawn too, for the keyboard.
-            if sight.sees(tile) {
-                tile.stick(Stick::TopLeft, [card, tall]).draw(ui, |area| {
-                    ask = self.card(cx, pictures, held, n, area.width()).or(ask.take());
+        self.across = 1;
+        let mut first_row = None;
+        layout::column(ui, |column| column.inset(Pad::all(gap), |column| {
+            column.put(|width| {
+                let card = CARD.min(width);
+                let tall = Shot::pick_height(card);
+                let sizes = vec![[card, tall]; all.len()];
+                layout::flow(ui, width, [gap; 2], &sizes, |at, tile| {
+                    let ([_, top], _) = tile.corners();
+                    if *first_row.get_or_insert(top) == top {
+                        self.across = at + 1;
+                    }
+                    let n = all[at];
+                    if self.go && front == Some(n) {
+                        sight.bring(ui, tile.height());
+                    }
+                    // The next ones each way are drawn too, for the keyboard.
+                    if sight.has(ui, tile.height()) {
+                        ask = self.card(cx, pictures, held, n, tile.width()).or(ask.take());
+                    }
                 });
-            }
-        });
+            });
+        }));
         ask
     }
 

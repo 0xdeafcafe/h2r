@@ -3,7 +3,9 @@ mod objects;
 mod session;
 
 use crate::app::{dock, shell::Page};
-use crate::ui::{kit::{bar, feedback, icon::Icon, touch}, screens::world::Variant, shell::{Cx, Status}};
+use crate::ui::{kit::{bar, feedback, icon::Icon}, screens::world::Variant, shell::{Cx, Status}};
+use crate::ui::kit::layout::{Area, Pad, Stick};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::words;
 use crate::app::shortcuts::Command;
 use crate::ui::kit::tips::{self, Bound};
@@ -217,55 +219,77 @@ fn document(cx: &mut Cx<'_, '_>) {
     let title = open.doc.title.clone();
     let from = format!("Variant of {}", open.map);
     picker_dialog(ui, cx.app, st, cx.actions);
-    let [x, y] = ui.cursor_screen_pos();
-    let [w, h] = ui.content_region_avail();
-    if !ready || !(cx.app.forge_mode_on() || cx.app.forge_game()) {
-        let hint = if ready { "Choose Forge variant to see the edits over this level." }
-            else { "Open the matching level to see the variant here." };
-        feedback::empty(ui, "forge-empty", Icon::Crate, "Map variant", hint, None, [w, h]);
+    let area = Area::here(ui, ui.content_region_avail());
+    area.draw(ui, |area| {
+        if !ready || !(cx.app.forge_mode_on() || cx.app.forge_game()) {
+            let hint = if ready { "Choose Forge variant to see the edits over this level." }
+                else { "Open the matching level to see the variant here." };
+            feedback::empty(ui, "forge-empty", Icon::Crate, "Map variant", hint, None, area.size());
+            return;
+        }
+        let ([x, y], _) = area.corners();
+        let [w, h] = area.size();
+        cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
+        cx.studio.play.prepare_world(cx.app);
+        let shown = cx.studio.take_world_picture(cx.app);
+        cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
+        variant_caption(ui, area, &title, &from);
+    });
+}
+
+fn variant_caption(ui: &Ui, area: Area, title: &str, from: &str) {
+    let inner = area.pad(Pad::all(space::edge()));
+    let caption = inner.stick(Stick::BottomLeft, [inner.width(), size::TOOL]);
+    if caption.is_empty() || caption.height() < size::TOOL {
         return;
     }
-    cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
-    cx.studio.play.prepare_world(cx.app);
-    let shown = cx.studio.take_world_picture(cx.app);
-    cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
-    let edge = crate::ui::kit::tokens::space::edge();
-    bar::facts(ui, [x + edge, y + h - edge], w - 2.0 * edge, &title, &from);
+    let ([x, _], [_, bottom]) = caption.corners();
+    bar::facts(ui, [x, bottom], caption.width(), title, from);
 }
 
 fn pane(id: &str, cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    touch::scroll(ui, "##forge-pane", cx.room, || match id {
-        "forge-palette" => {
-            if let Some(open) = &cx.app.forge_variants.open {
-                session::budget(ui, cx.app, open);
+    Area::here(ui, cx.room).scroll(ui, "##forge-pane", |column| {
+        column.gap(space::GROUP);
+        match id {
+            "forge-palette" => {
+                if let Some(open) = &cx.app.forge_variants.open {
+                    column.put(|_| session::budget(ui, cx.app, open));
+                }
+                column.put(|_| cx.studio.forge_palette.inline(ui, cx.app, cx.gpu, &mut cx.studio.map_list));
             }
-            cx.studio.forge_palette.inline(ui, cx.app, cx.gpu, &mut cx.studio.map_list);
-        }
-        "forge-variant" => {
-            if crate::ui::kit::disclosure::fold(ui, "Tools###forge-tools", true) {
-                session::tools(ui, cx.app, cx.actions);
-            }
-            objects::draw(ui, cx.app, &mut cx.studio.forge_variant, cx.actions);
-            if crate::ui::kit::disclosure::fold(ui, "Variant###forge-files", true)
-                && let Some(open) = &cx.app.forge_variants.open
-            {
-                let package = open.package().map(|p| p.to_string()).unwrap_or_else(|| "Saved in the game".into());
-                let detail = if open.doc.author.is_empty() { package } else { format!("{package} · by {}", open.doc.author) };
-                words::note(ui, &detail, None);
-                match forge_doc::play_form(&open.doc).check_variant() {
-                    Ok(()) => words::note(ui, "Ready to save or export", None),
-                    Err(e) => {
-                        words::muted(ui, "Fix the variant before saving or exporting");
-                        tips::says(ui, tips::tooltip(&e.to_string()));
+            "forge-variant" => {
+                column.put(|_| {
+                    if crate::ui::kit::disclosure::fold(ui, "Tools###forge-tools", true) {
+                        session::tools(ui, cx.app, cx.actions);
                     }
-                }
-                if files(ui, open, cx.actions) {
-                    cx.app.forge_variants.picker = true;
-                }
+                });
+                column.put(|_| objects::draw(ui, cx.app, &mut cx.studio.forge_variant, cx.actions));
+                column.put(|_| variant_files(cx));
+                column.put(|_| session::live(ui, cx.app, cx.actions));
             }
-            session::live(ui, cx.app, cx.actions);
+            _ => {}
         }
-        _ => {}
     });
+}
+
+fn variant_files(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    if crate::ui::kit::disclosure::fold(ui, "Variant###forge-files", true)
+        && let Some(open) = &cx.app.forge_variants.open
+    {
+        let package = open.package().map(|p| p.to_string()).unwrap_or_else(|| "Saved in the game".into());
+        let detail = if open.doc.author.is_empty() { package } else { format!("{package} · by {}", open.doc.author) };
+        words::note(ui, &detail, None);
+        match forge_doc::play_form(&open.doc).check_variant() {
+            Ok(()) => words::note(ui, "Ready to save or export", None),
+            Err(e) => {
+                words::muted(ui, "Fix the variant before saving or exporting");
+                tips::says(ui, tips::tooltip(&e.to_string()));
+            }
+        }
+        if files(ui, open, cx.actions) {
+            cx.app.forge_variants.picker = true;
+        }
+    }
 }

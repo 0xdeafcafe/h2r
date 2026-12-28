@@ -1247,7 +1247,8 @@ fn comparing_without_a_pack_leaves_the_picture_and_its_layers_alone() {
     app.upscale_view(Some(true), 0.25);
     frames(&mut h, &mut app, 2);
     assert_eq!(app.upscale_showing(), Some((true, 0.25)));
-    click(&mut h, &mut app, "tools-picture>###picture-view-0");
+    click(&mut h, &mut app, "tools-picture>##picture-upscale-views");
+    click(&mut h, &mut app, "###picture-view-0");
     assert_eq!(app.upscale_showing(), None);
     assert!(h.scene.find(SHEET).is_ok());
     assert_eq!(names(&app), layers);

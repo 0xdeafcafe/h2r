@@ -35,11 +35,31 @@ fn given(t: &Temp) -> level_packs::water_authored::Doc {
 fn every_level_water_method_has_a_short_one_line_help() {
     let brief = call(&mut Api::new(), &mut App::new(), m::METHODS, json!({"prefix": "level_water.", "brief": true}));
     let brief = brief.as_array().unwrap();
-    assert_eq!(brief.len(), 2, "{brief:?}");
+    assert_eq!(brief.len(), 3, "{brief:?}");
     for d in brief {
         let help = d["help"].as_str().unwrap();
         assert!(!help.is_empty() && !help.ends_with('\u{2026}') && help.chars().count() <= 100, "{d}");
     }
+}
+
+#[test]
+fn selects_a_named_body_and_can_clear_it() {
+    let t = Temp::new("level-water-select");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    call(&mut api, &mut app, m::LEVEL_WATER_DO, json!({"ops": [pool(1.5)]}));
+
+    let selected = call(&mut api, &mut app, "level_water.select", json!({"id": "pool"}));
+    assert_eq!(selected["selected"], json!("pool"));
+    assert_eq!(app.pool().map(|body| body.id.as_str()), Some("pool"));
+
+    let invalid = api.call(&mut app, "level_water.select", json!({"id": "missing"}));
+    assert_eq!(code_of(invalid), code::INVALID_PARAMS);
+    assert_eq!(app.pool().map(|body| body.id.as_str()), Some("pool"));
+
+    let cleared = call(&mut api, &mut app, "level_water.select", json!({}));
+    assert_eq!(cleared["selected"], Value::Null);
+    assert!(app.pool().is_none());
+    assert!(app.level_water().unwrap().body("pool").is_some());
 }
 
 #[test]
