@@ -78,7 +78,7 @@ impl Concept {
         }
         if asset.concept.sheet.is_some() {
             dock.top(size::PANE_TOOLS, |area| area.pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |_| {
-                if let Some(at) = crate::ui::kit::tabs::segmented(ui, &["Main picture", "Front, side, back and top"], "asset-concept-shows", usize::from(self.on_sheet)) {
+                if let Some(at) = crate::ui::kit::tabs::segmented_tips(ui, &["Main picture", "Front, side, back and top"], &["Shows the picture the asset is made from", "Shows the same thing from four sides, for the model"], "asset-concept-shows", usize::from(self.on_sheet)) {
                     self.on_sheet = at == 1;
                 }
             }));

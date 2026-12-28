@@ -32,7 +32,7 @@ fn a_vehicle_with_no_model_is_built_from_a_box() -> Result<()> {
             w.words(FIELDS, "Drives like the warthog");
             w.words(FIELDS, "Taken from the warthog, 4 seats");
             w.words(FIELDS, "Made from the shape in one go");
-            for off in ["##blank-name", "###blank-kind-field"] {
+            for off in ["###blank-name", "###blank-kind-field"] {
                 ensure!(w.h.scene.find(off).is_ok(), "{off} is not in Properties");
             }
             Ok(())

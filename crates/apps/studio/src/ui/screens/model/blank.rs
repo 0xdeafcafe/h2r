@@ -6,9 +6,8 @@
 use dear_imgui_rs::{Key, Ui};
 use map::{FourCC, TagId};
 
-use super::parts::{find, property, short, words_in};
+use super::parts::{find, short, words_in};
 use crate::app::edit_lines::tag_ref;
-use crate::ui::tags::class;
 use super::side::names_tag;
 use super::{Desk, bring, build, free};
 use crate::app::model_view::blank::{Need, What};
@@ -16,8 +15,8 @@ use crate::app::{Action, App, kinds};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::card::{CHOICE, Card};
-use crate::ui::kit::field::{Combo, TextField};
-use crate::ui::kit::form::band;
+use crate::ui::kit::field::Shown;
+use crate::ui::kit::form::{Property, band};
 use crate::ui::kit::grid::{Cell, Cells, Grid, Heading};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Column, Len, Pad, Stick};
@@ -37,8 +36,8 @@ pub(super) const CELL: &str = "Nothing to draw yet";
 /// What a model that is brought in or built here gets with its shape.
 const MADE: &str = "Made from the shape in one go";
 /// Why its name and its kind stay.
-const NAME_OFF: &str = "The level and the package know it by this name. New from this, on its tab, makes a copy with another";
-const KIND_OFF: &str = "What it is was chosen when it was made. To make another kind of thing, start from one of that kind";
+const NAME_SET: &str = "The level and the package know it by this name. New from this, on its tab, makes a copy with another";
+const KIND_SET: &str = "What it is was chosen when it was made. To make another kind of thing, start from one of that kind";
 
 #[derive(Default)]
 pub(super) struct Blank {
@@ -170,14 +169,14 @@ impl Blank {
     pub(super) fn side(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId) {
         let ui = cx.ui;
         let Some((name, group)) = cx.app.shown_tags().tag(tag).map(|t| (t.name.clone(), t.group)) else { return };
-        let tip = Tip::new("Name", &name);
-        property(ui, "blank-identity", tip, "", Some(NAME_OFF), |w| {
-            TextField::new("blank-name", tip, "", w).off(Some(NAME_OFF)).show(ui, &mut short(&name).to_owned());
+        let tip = Tip::new("Name", &name).note(NAME_SET);
+        Property { id: "blank-identity", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+            Shown::new("blank-name", tip, short(&name), w).show(ui);
         });
         let kind = kinds::group_label(group);
-        let tip = Tip::new("Kind", "The kind of thing that uses the model");
-        property(ui, "blank-kind", tip, "", Some(KIND_OFF), |w| {
-            Combo::new("blank-kind-field", tip, &kind, w).icon(class::icon(group)).off(Some(KIND_OFF)).choose(ui, &[], 0);
+        let tip = Tip::new("Kind", "The kind of thing that uses the model").note(KIND_SET);
+        Property { id: "blank-kind", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+            Shown::new("blank-kind-field", tip, &kind, w).show(ui);
         });
         if group.0 == *b"vehi" {
             self.drives(cx, desk, tag);
