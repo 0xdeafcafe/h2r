@@ -355,7 +355,7 @@ impl App {
 
     /// The item whose id a tab answers: the tab holding `doc` was opened
     /// from a package item (`app::assets::open_item`).
-    pub fn tab_item(&self, doc: Doc) -> Option<&str> {
+    pub fn document_item(&self, doc: Doc) -> Option<&str> {
         self.tabs.item(doc)
     }
 }
@@ -653,7 +653,7 @@ impl App {
                 .open
                 .as_ref()
                 .map_or_else(|| "forge".to_owned(), |open| open.asset()),
-            other => match self.tab_item(other) {
+            other => match self.document_item(other) {
                 Some(item) => item.to_owned(),
                 None => other.tool_id().expect("a tool document").to_owned(),
             },
