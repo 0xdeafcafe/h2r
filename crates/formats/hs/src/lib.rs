@@ -33,6 +33,7 @@ pub mod recording_curves;
 mod scenario;
 mod script_doc;
 mod source;
+pub mod swap;
 pub mod table_writes;
 pub mod vm;
 mod wire;
