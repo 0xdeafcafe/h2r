@@ -3,7 +3,7 @@
 //!
 //! | Part | Levels | Hashed |
 //! |---|---|---|
-//! | the converters | all | [`super::converter_version`] |
+//! | the asset, the object and the level converter | all | each one's version in [`super::converter_version`] |
 //! | its map | all | the kind of source and the file's SHA-256 |
 //! | its name and text in Halo 1's menu | all | the menu card |
 //! | Halo 2's tags | all | `extract.toml`, the mode's tag list, and the length and time of each file the list names |
@@ -28,6 +28,9 @@ use tags::repo::TagRepo;
 
 use super::DiscIndex;
 use crate::disc::DiscRef;
+
+/// The part for what the disc's tags say.
+pub(super) const DISC_TAGS: &str = "the Halo 1 disc's tags";
 
 type Hash = [u8; 32];
 /// A part read once: its hash, or why it did not read.
@@ -89,7 +92,7 @@ impl<'a> Ingredients<'a> {
         let mut map = s.kind.as_str().as_bytes().to_vec();
         map.extend_from_slice(sha);
         let mut recipe = Recipe::new()
-            .with("the converters", super::converter_version().as_bytes())
+            .with_converters(&super::converter_version())
             .with("its map", &map)
             .with("its name and text in Halo 1's menu", menu.as_bytes())
             .with("Halo 2's tags", &self.templates(s.level)?);
@@ -105,7 +108,7 @@ impl<'a> Ingredients<'a> {
             recipe = recipe
                 .with("the maps beside it", &self.beside()?)
                 .with("the Halo 1 disc's menu map", &self.menu_map()?)
-                .with("the Halo 1 disc's tags", &tags);
+                .with(DISC_TAGS, &tags);
         }
         Ok(recipe)
     }

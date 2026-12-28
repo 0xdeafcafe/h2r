@@ -11,7 +11,9 @@
 //! <store>/halo1/recipes   one line per level: stem  (=part  sha256)...  (+file)...
 //! ```
 //!
-//! A line that does not read is left out, so its level is converted.
+//! A line that does not read is left out, so its level is converted. An
+//! older one has one part for every converter ([`SHARED`]); it is read as
+//! that version of each.
 
 use std::collections::BTreeMap;
 
@@ -19,12 +21,16 @@ use hostfs::PathExt as _;
 use tags::repo::sha256;
 
 use super::Store;
-use crate::Result;
+use crate::versions::Converter;
+use crate::{Fingerprint, Result};
 
 pub(super) const FILE: &str = "recipes";
 
+/// The part an older recipe has for every converter: the whole version text.
+const SHARED: &str = "the converters";
+
 /// Everything a level is made from: a hash for each part, by the part's
-/// name in plain words ("the converters").
+/// name in plain words ("its map").
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Recipe(BTreeMap<String, String>);
 
@@ -38,6 +44,32 @@ impl Recipe {
     pub fn with(mut self, part: &str, bytes: &[u8]) -> Self {
         self.0.insert(part.replace(['\t', '\n'], " "), tags::repo::hex(&sha256(bytes)));
         self
+    }
+
+    /// The recipe with a part for each converter, its version in `text`.
+    pub fn with_converters(self, text: &str) -> Self {
+        Converter::ALL.into_iter().fold(self, |r, c| r.with(c.part(), c.of(text).as_bytes()))
+    }
+
+    /// What names the parts of it but those in `without`, for a step of the
+    /// level's import that does not read them. `None` for no parts.
+    pub fn step(&self, name: &str, without: &[&str]) -> Option<Fingerprint> {
+        let mut text = format!("{name}\n");
+        let mut parts = self.0.iter().filter(|(p, _)| !without.contains(&p.as_str())).peekable();
+        parts.peek()?;
+        for (part, hash) in parts {
+            text.push_str(&format!("{part}\t{hash}\n"));
+        }
+        Some(Fingerprint(sha256(text.as_bytes())))
+    }
+
+    /// An older recipe's one part for every converter as a part for each,
+    /// when `text`, the store's version, is what it was made of.
+    fn split(&mut self, text: &str) {
+        if self.0.get(SHARED) == Some(&tags::repo::hex(&sha256(text.as_bytes()))) {
+            self.0.remove(SHARED);
+            *self = std::mem::take(self).with_converters(text);
+        }
     }
 
     /// The parts that differ from `before`, one that only either has among
@@ -87,8 +119,13 @@ impl Held {
     }
 }
 
-pub(super) fn parse(text: &str) -> BTreeMap<String, Made> {
-    text.lines().filter_map(line).collect()
+/// `version` is the converters' the store was last imported under.
+pub(super) fn parse(text: &str, version: Option<&str>) -> BTreeMap<String, Made> {
+    let mut all: BTreeMap<String, Made> = text.lines().filter_map(line).collect();
+    if let Some(version) = version {
+        all.values_mut().for_each(|made| made.recipe.split(version));
+    }
+    all
 }
 
 fn line(l: &str) -> Option<(String, Made)> {

@@ -1,6 +1,7 @@
 use super::*;
+use super::memo::{Reader, memo_difference};
 use h1_map::testing::{Opts, build};
-use h1_store::{Inputs, LevelEntry};
+use h1_store::{Inputs, LevelEntry, MemoOut};
 use tags::repo::{Body, LooseTag, Node, Tree, Value};
 
 fn k(group: &[u8; 4], p: &str) -> TagKey {
@@ -599,6 +600,15 @@ fn built(fill: u8) -> h1_store::Built {
 
 type Put = std::result::Result<Vec<(TagKey, Outcome)>, String>;
 
+/// A conversion whose fingerprint is this, needing nothing else.
+struct Known(Option<std::result::Result<h1_store::Fingerprint, String>>);
+
+impl Reader for Known {
+    fn fingerprint(&mut self, _version: &str) -> Option<std::result::Result<h1_store::Fingerprint, String>> {
+        self.0.clone()
+    }
+}
+
 fn put_built(store: &mut Store, src: &Source, b: &h1_store::Built) -> Put {
     let out = store.put_built(src, 1, b).map_err(|e| e.to_string())?;
     Ok(vec![(b.tag.key.clone(), out)])
@@ -612,29 +622,29 @@ fn a_memo_hit_converts_nothing_and_verify_names_a_difference() {
     let d = tempfile::tempdir().unwrap();
     let mut store = Store::open(d.path()).unwrap();
     store.start_import("1.1.1", false);
-    let fp = || Some(Ok(h1_store::Fingerprint([1; 32])));
+    let fp = || Known(Some(Ok(h1_store::Fingerprint([1; 32]))));
     let (a, b) = (source("a", SourceKind::Disc), source("b", SourceKind::Disc));
     let mut memo = MemoCounts::default();
     let mut mismatches = Vec::new();
-    let first = memoised(&mut store, &a, fp(), false, &mut memo, &mut mismatches, "senv x", |s| {
+    let first = memoised(&mut store, &a, Converter::Assets, &mut fp(), false, &mut memo, &mut mismatches, "senv x", |s, _| {
         put_built(s, &a, &built(1))
     })
     .unwrap();
     assert_eq!(first, [(k(b"bitm", "x\\one"), Outcome::New)]);
-    let hit = memoised(&mut store, &b, fp(), false, &mut memo, &mut mismatches, "senv x", |_| -> Put {
+    let hit = memoised(&mut store, &b, Converter::Assets, &mut fp(), false, &mut memo, &mut mismatches, "senv x", |_, _| -> Put {
         panic!("a hit converts nothing")
     })
     .unwrap();
     assert_eq!(hit, [(k(b"bitm", "x\\one"), Outcome::Reused { variant: None })]);
     assert_eq!((memo.hit, memo.miss), (1, 1));
     // The same conversion again under --verify-memo: checked, no difference.
-    memoised(&mut store, &b, fp(), true, &mut memo, &mut mismatches, "senv x", |s| {
+    memoised(&mut store, &b, Converter::Assets, &mut fp(), true, &mut memo, &mut mismatches, "senv x", |s, _| {
         put_built(s, &b, &built(1))
     })
     .unwrap();
     assert_eq!((memo.checked, memo.mismatched), (1, 0));
     // A conversion that puts other bytes is named.
-    memoised(&mut store, &b, fp(), true, &mut memo, &mut mismatches, "senv x", |s| {
+    memoised(&mut store, &b, Converter::Assets, &mut fp(), true, &mut memo, &mut mismatches, "senv x", |s, _| {
         put_built(s, &b, &built(2))
     })
     .unwrap();
@@ -654,23 +664,23 @@ fn a_tag_with_no_fingerprint_or_a_failed_conversion_is_not_memoised() {
     let mut mismatches = Vec::new();
     let mut ran = 0;
     let no_data = Some(Err("bitm y: no data".to_string()));
-    memoised(&mut store, &a, no_data, false, &mut memo, &mut mismatches, "senv x", |s| {
+    memoised(&mut store, &a, Converter::Assets, &mut Known(no_data), false, &mut memo, &mut mismatches, "senv x", |s, _| {
         ran += 1;
         put_built(s, &a, &built(1))
     })
     .unwrap();
-    memoised(&mut store, &a, None, false, &mut memo, &mut mismatches, "bitm x", |s| {
+    memoised(&mut store, &a, Converter::Assets, &mut Known(None), false, &mut memo, &mut mismatches, "bitm x", |s, _| {
         ran += 1;
         put_built(s, &a, &built(1))
     })
     .unwrap();
     assert_eq!((ran, memo.off, memo.miss, memo.hit), (2, 1, 0, 0));
     let fp = h1_store::Fingerprint([2; 32]);
-    let failed = memoised(&mut store, &a, Some(Ok(fp)), false, &mut memo, &mut mismatches, "senv x", |_| -> Put {
+    let failed = memoised(&mut store, &a, Converter::Assets, &mut Known(Some(Ok(fp))), false, &mut memo, &mut mismatches, "senv x", |_, _| -> Put {
         Err("no template".into())
     });
     assert_eq!(failed, Err("no template".into()));
-    assert_eq!(store.memo(&fp), None);
+    assert_eq!(store.memo(Converter::Assets, &fp, &mut |_| None), None);
 }
 
 #[test]
@@ -854,4 +864,115 @@ fn a_known_map_is_hashed_and_not_opened() {
     assert!(matches!(read(Some(&sha)), Ok(Read::Same(h)) if h == sha));
     assert!(read(Some(&[0; 32])).is_err());
     assert!(read(None).is_err());
+}
+
+/// A map with `picture` for the one part of the globals a conversion reads.
+struct OnMap {
+    picture: u8,
+    reads: bool,
+}
+
+impl Reader for OnMap {
+    fn fingerprint(&mut self, version: &str) -> Option<std::result::Result<h1_store::Fingerprint, String>> {
+        assert_eq!(version, Converter::Assets.of(&converter_version()));
+        Some(Ok(h1_store::Fingerprint([1; 32])))
+    }
+
+    fn shared(&mut self, versions: &str) -> Option<h1_store::Fingerprint> {
+        assert_eq!(versions, converter_version());
+        Some(h1_store::Fingerprint([2; 32]))
+    }
+
+    fn holds(&mut self, what: &str) -> Option<[u8; 32]> {
+        assert!(["globals", "globals+picture"].contains(&what), "{what}");
+        Some([self.picture; 32])
+    }
+
+    fn end(&mut self) -> Option<Vec<h1_store::Need>> {
+        let need = || h1_store::Need { what: "globals+picture".into(), hash: [self.picture; 32] };
+        Some(self.reads.then(need).into_iter().collect())
+    }
+}
+
+/// How often a conversion on each map in turn ran.
+fn runs(store: &mut Store, maps: &[(u8, bool)]) -> usize {
+    let a = source("a", SourceKind::Disc);
+    let mut ran = 0;
+    for &(picture, reads) in maps {
+        let mut on = OnMap { picture, reads };
+        let (mut memo, mut mismatches) = (MemoCounts::default(), Vec::new());
+        memoised(store, &a, Converter::Assets, &mut on, false, &mut memo, &mut mismatches, "senv x", |s, _| {
+            ran += 1;
+            put_built(s, &a, &built(picture))
+        })
+        .unwrap();
+    }
+    ran
+}
+
+#[test]
+fn maps_with_other_globals_share_what_does_not_read_the_difference() {
+    let store = |d: &tempfile::TempDir| {
+        let mut s = Store::open(d.path()).unwrap();
+        s.start_import(&converter_version(), false);
+        s
+    };
+    let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    assert_eq!(runs(&mut store(&one), &[(1, false), (2, false), (3, false)]), 1);
+    assert_eq!(runs(&mut store(&two), &[(1, true), (2, true), (1, true), (2, true)]), 2);
+}
+
+/// A store from before the converters had versions of their own serves what
+/// it holds to a map with the same globals, and is not asked again.
+#[test]
+fn an_older_stores_result_is_kept_under_the_new_fingerprint() {
+    let d = tempfile::tempdir().unwrap();
+    {
+        let mut s = Store::open(d.path()).unwrap();
+        s.start_import(&converter_version(), false);
+        s.trace_begin();
+        put_built(&mut s, &source("a", SourceKind::Disc), &built(1)).unwrap();
+        let outs = s.trace_end();
+        s.memo_put(Converter::Assets, h1_store::Fingerprint([2; 32]), Vec::new(), outs);
+        s.commit().unwrap();
+    }
+    let file = d.path().join("halo1/memo");
+    let version = converter_version();
+    let stamp = format!("assets:{}\t1/0", Converter::Assets.of(&version));
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains(&stamp), "{text}");
+    std::fs::write(&file, text.replace(&stamp, &format!("{version}\t1"))).unwrap();
+    let mut s = Store::open(d.path()).unwrap();
+    s.start_import(&version, false);
+    assert_eq!(runs(&mut s, &[(1, true)]), 0);
+    let mut holds = |what: &str| (what == "globals").then_some([1; 32]);
+    assert!(s.memo(Converter::Assets, &h1_store::Fingerprint([1; 32]), &mut holds).is_some());
+}
+
+/// The whole asset step is another when the asset converter, the map or
+/// what is left to the disc is, and the same whatever else is raised.
+#[test]
+fn an_asset_step_is_the_same_whatever_the_other_converters_are() {
+    let made = |versions: &str, map: &[u8], tags: &[u8]| {
+        Recipe::new().with("its map", map).with(recipe::DISC_TAGS, tags).with_converters(versions)
+    };
+    let mut env = Env {
+        templates: StoreTemplates::default(),
+        sky: Default::default(),
+        native: Vec::new(),
+        model_markers: HashMap::new(),
+        model_rounds: HashMap::new(),
+    };
+    let none = BTreeSet::new();
+    let step = asset_step(&made("26.68.53", b"a", b"x"), &env, &none).unwrap();
+    for same in [made("26.69.53", b"a", b"x"), made("26.68.54", b"a", b"x"), made("26.68.53", b"a", b"y")] {
+        assert_eq!(asset_step(&same, &env, &none), Some(step));
+    }
+    for other in [made("27.68.53", b"a", b"x"), made("26.68.53", b"b", b"x")] {
+        assert_ne!(asset_step(&other, &env, &none), Some(step));
+    }
+    let left = BTreeSet::from([k(b"bitm", "x")]);
+    assert_ne!(asset_step(&made("26.68.53", b"a", b"x"), &env, &left), Some(step));
+    env.model_rounds.insert(h1_map::TagId(1), 60);
+    assert_ne!(asset_step(&made("26.68.53", b"a", b"x"), &env, &none), Some(step));
 }

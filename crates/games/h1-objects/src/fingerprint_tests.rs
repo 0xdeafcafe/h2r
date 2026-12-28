@@ -154,14 +154,14 @@ fn object_fp(m: &Make) -> Fingerprint {
     let h1 = make(m);
     let mut index = SourceIndex::new(&h1);
     index
-        .object(tag(&h1, b"weap", GUN), &[1; 32], CONVERTERS)
+        .fingerprint(tag(&h1, b"weap", GUN), Work::Object(&[1; 32]), CONVERTERS)
         .unwrap()
 }
 
 fn shader_fp(m: &Make) -> std::result::Result<Fingerprint, String> {
     let h1 = make(m);
     let mut index = SourceIndex::new(&h1);
-    index.asset(tag(&h1, b"senv", SHADER), &[0, 0], CONVERTERS)
+    index.fingerprint(tag(&h1, b"senv", SHADER), Work::Asset(&[0, 0]), CONVERTERS)
 }
 
 #[test]
@@ -200,21 +200,21 @@ fn the_route_the_converters_and_the_base_are_in_the_fingerprint() {
     let mut index = SourceIndex::new(&h1);
     let shader = tag(&h1, b"senv", SHADER);
     let gun = tag(&h1, b"weap", GUN);
-    let plain = index.asset(shader, &[0, 0], CONVERTERS).unwrap();
+    let plain = index.fingerprint(shader, Work::Asset(&[0, 0]), CONVERTERS).unwrap();
     assert_ne!(
         plain,
-        index.asset(shader, &[0, 1], CONVERTERS).unwrap(),
+        index.fingerprint(shader, Work::Asset(&[0, 1]), CONVERTERS).unwrap(),
         "a sky's shader"
     );
     assert_ne!(
         plain,
-        index.asset(shader, &[0, 0], "1.1.2").unwrap(),
+        index.fingerprint(shader, Work::Asset(&[0, 0]), "1.1.2").unwrap(),
         "other converters"
     );
-    let on = index.object(gun, &[1; 32], CONVERTERS).unwrap();
+    let on = index.fingerprint(gun, Work::Object(&[1; 32]), CONVERTERS).unwrap();
     assert_ne!(
         on,
-        index.object(gun, &[2; 32], CONVERTERS).unwrap(),
+        index.fingerprint(gun, Work::Object(&[2; 32]), CONVERTERS).unwrap(),
         "another base"
     );
 }
@@ -237,16 +237,17 @@ fn a_tag_at_an_objects_path_moves_its_fingerprint_and_not_a_shaders() {
 }
 
 #[test]
-fn the_globals_are_in_every_fingerprint() {
-    let other = Make {
-        globals: Some(4),
-        ..Make::default()
+fn the_globals_are_in_an_older_stores_fingerprint_alone() {
+    let other = Make { globals: Some(4), ..Make::default() };
+    assert_eq!(object_fp(&Make::default()), object_fp(&other));
+    assert_eq!(shader_fp(&Make::default()).unwrap(), shader_fp(&other).unwrap());
+    let shared = |m: &Make| {
+        let h1 = make(m);
+        let mut index = SourceIndex::new(&h1);
+        index.shared_fingerprint(tag(&h1, b"senv", SHADER), Work::Asset(&[0, 0]), "26.68.53").unwrap()
     };
-    assert_ne!(object_fp(&Make::default()), object_fp(&other));
-    assert_ne!(
-        shader_fp(&Make::default()).unwrap(),
-        shader_fp(&other).unwrap()
-    );
+    assert_eq!(shared(&Make::default()), shared(&Make::default()));
+    assert_ne!(shared(&Make::default()), shared(&other));
 }
 
 #[test]
@@ -278,7 +279,7 @@ fn a_reached_tag_that_does_not_read_leaves_no_fingerprint() {
     let mut index = SourceIndex::new(&h1);
     assert!(
         index
-            .object(tag(&h1, b"weap", GUN), &[1; 32], CONVERTERS)
+            .fingerprint(tag(&h1, b"weap", GUN), Work::Object(&[1; 32]), CONVERTERS)
             .is_err()
     );
 }
@@ -353,4 +354,96 @@ fn a_raw_word_that_falls_in_one_maps_tag_range_only_is_left_as_it_is_there() {
     assert!(word >= gb.data_address && word < gb.data_address + 0x40);
     assert!(word < ga.data_address || word >= ga.data_address + 0x40);
     assert_eq!(object_fp(&here), object_fp(&there));
+}
+
+/// The globals' one block, whose row names a picture and a voice.
+const PICTURES: GlobalsRefs = GlobalsRefs { block: 0x10, row: 0x20, at: 0, first: false };
+const VOICES: GlobalsRefs = GlobalsRefs { at: 0x10, ..PICTURES };
+
+/// A map with a shader, and globals naming a picture filled with `picture`
+/// and a voice filled with `voice`.
+fn with_globals(picture: u8, voice: u8) -> H1Map {
+    let built = build_with_extra_tags(
+        &Opts::default(),
+        vec![
+            spec(b"matg", "globals\\globals", vec![0; 0x60]),
+            spec(b"senv", SHADER, vec![7; 0x40]),
+            spec(b"scen", "picture", vec![picture; 0x20]),
+            spec(b"scen", "voice", vec![voice; 0x20]),
+            spec(b"scen", "scenery\\tail\\tail", vec![9; 0x30]),
+        ],
+    );
+    let mut file = built.file;
+    let first = H1Map::from_decompressed(file.clone()).unwrap();
+    let globals = first.find(Group::new(b"matg"), "globals\\globals").unwrap();
+    let at = globals.data.clone().unwrap().start;
+    put(&mut file, at + 0x10, 1);
+    put(&mut file, at + 0x14, globals.data_address + 0x40);
+    for (field, name) in [(0x40, "picture"), (0x50, "voice")] {
+        reference(&mut file, at + field, tag(&first, b"scen", name));
+    }
+    H1Map::from_decompressed(file).unwrap()
+}
+
+/// What a conversion of the shader that does `read` needs of `h1`.
+fn needs(h1: &H1Map, read: impl Fn(&H1Map)) -> Vec<Need> {
+    let shader = tag(h1, b"senv", SHADER);
+    let mut index = SourceIndex::new(h1);
+    h1.reads_begin();
+    h1.tag_data(shader).unwrap();
+    read(h1);
+    let reads = h1.reads_end();
+    index.needs(shader, Work::Asset(&[0, 0]), &reads).unwrap()
+}
+
+/// Whether `h1` holds all of `needs`.
+fn holds(h1: &H1Map, needs: &[Need]) -> bool {
+    let mut index = SourceIndex::new(h1);
+    needs.iter().all(|n| index.holds(&n.what) == Some(n.hash))
+}
+
+/// Two maps with other globals share a result that does not read what
+/// differs.
+#[test]
+fn a_conversion_needs_what_it_read_of_the_globals_and_no_more() {
+    let (night, voiced, day) = (with_globals(1, 1), with_globals(1, 2), with_globals(2, 1));
+    let none = needs(&night, |_| {});
+    assert!(none.is_empty(), "{none:?}");
+    let picture = needs(&night, |h1| {
+        let rows = h1.globals_refs(PICTURES).unwrap().unwrap();
+        let named = h1.tag(TagRef::read(rows.refs[0], 0).unwrap().id).unwrap();
+        h1.tag_data(named).unwrap();
+    });
+    assert_eq!(picture.len(), 1);
+    assert!(holds(&night, &picture));
+    assert!(holds(&voiced, &picture), "the voice was not read");
+    assert!(!holds(&day, &picture), "the picture is another");
+    let voice = needs(&night, |h1| drop(h1.globals_refs(VOICES).unwrap()));
+    assert!(!holds(&voiced, &voice) && holds(&day, &voice));
+}
+
+/// A conversion that reads in any way not accounted for needs the globals
+/// whole.
+#[test]
+fn a_read_nothing_led_to_needs_the_globals_whole() {
+    let (night, voiced) = (with_globals(1, 1), with_globals(1, 2));
+    let read: [&dyn Fn(&H1Map); 5] = [
+        &|h1| drop(h1.tag_data(tag(h1, b"matg", "globals\\globals")).map(<[u8]>::len)),
+        &|h1| drop(h1.tag_data(tag(h1, b"scen", "voice")).map(<[u8]>::len)),
+        &|h1| drop(h1.tags().iter().next().cloned()),
+        &|h1| drop(h1.find(Group::new(b"scen"), "none").cloned()),
+        // One part read right does not stand for the tag another names.
+        &|h1| {
+            h1.globals_refs(PICTURES).unwrap();
+            h1.tag_data(tag(h1, b"scen", "voice")).unwrap();
+        },
+    ];
+    for (n, read) in read.iter().enumerate() {
+        let needs = needs(&night, read);
+        assert_eq!(needs.iter().map(|n| n.what.as_str()).collect::<Vec<_>>(), [GLOBALS], "read {n}");
+        assert!(holds(&night, &needs) && !holds(&voiced, &needs), "read {n}");
+    }
+    let mut index = SourceIndex::new(&night);
+    assert_eq!(index.holds("sounds"), None, "not a need this reads");
+    assert_eq!(index.holds("globals+134"), None);
 }

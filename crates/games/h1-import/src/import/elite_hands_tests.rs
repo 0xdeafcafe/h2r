@@ -124,6 +124,7 @@ fn multiplayer_only_elite_has_a_complete_loose_body_and_fitted_arms() {
         store: &mut store,
         bases: &mut bases,
         source: &source,
+        recipe: None,
         opened: &opened,
         h1_src: None,
         disc: Some(&mut disc),

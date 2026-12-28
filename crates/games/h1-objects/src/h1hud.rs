@@ -28,7 +28,7 @@
 //!   pause menu, cinematics, Blind and death hide it as they hide Halo 2's.
 
 use tags::bytes::{f32_at, i16_at};
-use h1_map::{H1Map, TagId as H1TagId};
+use h1_map::{GlobalsRefs, H1Map, TagId as H1TagId};
 use map::TagId;
 use map::build::Block;
 
@@ -415,14 +415,14 @@ pub const GRENADE_STATES: [[u8; 20]; 2] = [
 /// Each Halo 1 grenade type's HUD (`grhi`), in the globals' order (the
 /// type index), `None` for a type with none.
 pub fn grenade_huds(map: &H1Map) -> Result<Vec<Option<H1TagId>>> {
-    let Some(t) = map.tags().iter().find(|t| t.group == h1_map::Group::new(b"matg")) else {
-        return Ok(Vec::new());
+    let want = GlobalsRefs {
+        block: grhi::GLOBALS_GRENADES as u16,
+        row: grhi::GLOBALS_GRENADE_SIZE as u16,
+        at: grhi::GLOBALS_GRENADE_HUD as u16,
+        first: false,
     };
-    let b = map.tag_data(t)?;
-    Ok(crate::h1::elements(map, b, grhi::GLOBALS_GRENADES, grhi::GLOBALS_GRENADE_SIZE)?
-        .into_iter()
-        .map(|e| crate::h1::reference(map, e, grhi::GLOBALS_GRENADE_HUD))
-        .collect())
+    let rows = map.globals_refs(want)?.map(|g| g.refs).unwrap_or_default();
+    Ok(rows.into_iter().map(|r| crate::h1::reference(map, r, 0)).collect())
 }
 
 /// Halo 1's offset as Halo 2's. Halo 1 measures it inward from the
@@ -1874,18 +1874,11 @@ pub fn grenade_number(b: &[u8]) -> Result<Option<Number>> {
 /// interface element (the block `+0x140`, E `0x000e1a65`, `0x000e1a77`),
 /// reference `+0xb0` (datum `+0xbc`, E `0x000e1a81`): its bytes.
 fn digits_tag(map: &H1Map) -> Result<&[u8]> {
-    let g = map
-        .tags()
-        .iter()
-        .find(|t| t.group == h1_map::Group::new(b"matg"))
-        .ok_or_else(|| Error::Invalid("no matg".into()))?;
-    let gb = map.tag_data(g)?;
     // Only the first element is read; its size is past `+0xc0`.
-    let first = crate::h1::elements(map, gb, 0x140, 0xc0)?
-        .into_iter()
-        .next()
-        .ok_or_else(|| Error::Invalid("matg has no interface element".into()))?;
-    let n = crate::h1::reference(map, first, 0xb0)
+    let want = GlobalsRefs { block: 0x140, row: 0xc0, at: 0xb0, first: true };
+    let g = map.globals_refs(want)?.ok_or_else(|| Error::Invalid("no matg".into()))?;
+    let first = g.refs.first().ok_or_else(|| Error::Invalid("matg has no interface element".into()))?;
+    let n = crate::h1::reference(map, first, 0)
         .ok_or_else(|| Error::Invalid("matg names no hud digits".into()))?;
     let t = map.tag(n)?;
     if t.group != h1_map::Group::new(b"hud#") {

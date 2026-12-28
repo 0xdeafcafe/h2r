@@ -231,7 +231,7 @@ when the level was converted (`Store::level_held`, `<store>/halo1/recipes`).
 
 | Part of a recipe | Levels | Hashed |
 |---|---|---|
-| the converters | all | the assets', objects' and level's version |
+| the asset converter, the object converter, the level converter | all | each one's own version (`h1_store::Converter`) |
 | its map | all | the kind of source and the file's SHA-256 (a disc's as compressed) |
 | its name and text in Halo 1's menu | all | the menu card |
 | Halo 2's tags | all | `extract.toml`, the mode's tag list, and the length and time of each file it names |
@@ -247,9 +247,22 @@ whole: it is listed, it has no error, and its scenario, each copy its entry
 names, each main file it gave the store and its clouds and world files are on
 the disk. The tags' raw files are not looked for. Anything else converts the
 level, a part that does not read among them, and the log says why under the
-level: `converted because: changed since it was last converted: the
-converters`. A level whose conversion ends with an error is recorded with no
-recipe. A new version of any one converter changes every recipe.
+level: `converted because: changed since it was last converted: the object
+converter`. A level whose conversion ends with an error is recorded with no
+recipe. A tag whose file is gone is converted and its file written again.
+
+The store has the converters' versions as one text, `26.68.53`: assets,
+objects, level. Raising one changes every level's recipe, and each level is
+converted again but for what the other converters made, which the memo gives:
+
+| Raised | Converted again | From the memo |
+|---|---|---|
+| assets | the assets, the level | the objects |
+| objects | the objects, the level | the assets, whole |
+| level | the level | the assets, whole; the objects |
+
+A recipe of an older store has one part, `the converters`, for all three; it
+is read as that version of each.
 
 An unchanged level's file is hashed and its map is not opened, unless there
 are no weapon pictures yet (`WeaponGlyphs::kept`). A run that converts
@@ -259,11 +272,14 @@ and `--verify-memo` convert every level.
 
 ## Conversion memo
 
-A shader or an object met in several maps is converted once. Before
-converting it the import hashes what the conversion reads, its source
-fingerprint (`h1_objects::fingerprint::SourceIndex`); the memo
-(`h1_store::memo`, `<store>/halo1/memo`) maps a fingerprint to each key the
-conversion put, with its inputs hash and the SHA-256 of its stored bytes.
+A shader or an object met in several maps is converted once, and a level's
+whole asset step is not run again while nothing it reads has changed. Before
+converting, the import hashes what the conversion reads, its source
+fingerprint (`h1_objects::fingerprint::SourceIndex`,
+`h1_import::import::memo::asset_step`); the memo (`h1_store::memo`,
+`<store>/halo1/memo`) maps a fingerprint to each key the conversion put, with
+its inputs hash and the SHA-256 of its stored bytes. Each result is kept with
+the version of the converter that made it.
 
 ```text
 tag ─► fingerprint ─► memo knows it, its keys held from those inputs? ─ yes ─► decide each key again (Reused / DiscWins), nothing converted
@@ -274,13 +290,29 @@ tag ─► fingerprint ─► memo knows it, its keys held from those inputs? �
 
 | Part of a fingerprint | Hashed |
 |---|---|
-| the converters | `h2 import halo1`'s version (assets, objects, level) and the fingerprint scheme (`fingerprint::SCHEME`) |
+| the converter | the version of the one that runs, the assets' or the objects', and the fingerprint scheme (`fingerprint::SCHEME`) |
 | the tag and its closure | every tag its references reach (`refs::scan`): group, path, bytes with addresses taken out (a reference by the target's path) |
 | a tag's own addresses | taken out: a word pointing at a 4-aligned place in its own data becomes its offset (an unaligned one is raw data and stays); a tag ID outside a reference field becomes the tag's path (not in an `antr`, whose raw data holds look-alikes); a Custom Edition `mod2` part's offsets into the map's model data are zeroed |
 | a `bitm` in the closure | the bytes of every image's pixels, in the map or `bitmaps.map` |
-| the map | cache version (Xbox or Custom Edition), the bump palette, the closure of the globals (`matg`: grenade HUDs, HUD digits, the rasterizer's default bitmap) |
+| the map | cache version (Xbox or Custom Edition), the bump palette |
 | a shader | its route: stored as it is (`h1_shaders::NATIVE_GROUPS`) or a sky's |
 | an object | SHA-256 of the exported Halo 2 gameplay template index, its metadata, material names and dialogue vocabulary (`h1_objects::base::Base::from_repo`), and every tag sharing a path with one in its closure, to a fixed point (its keys' inputs hashes read them) |
+| the asset step of a level | the level's recipe but for the object and the level converter and the disc's tags, the markers and rounds the objects add to models, and which keys are left to the disc |
+
+What a conversion reads of the globals (`matg`) is noted as it reads
+(`H1Map::reads_begin`, `reads_end`) and kept beside its result as its needs.
+A map is given a result only when it holds the same of each need, so maps with
+other globals share what does not read the difference:
+
+| Read | Need |
+|---|---|
+| only tags its references reach | none |
+| one reference of the globals, through `H1Map::globals_refs` (grenade HUDs, HUD digits, the rasterizer's default bitmap and glow) | how many rows there are, and the closure of what each names |
+| the globals' bytes, a tag no reference led to, or the map's list of tags | the closure of the globals whole |
+
+A character's or a vehicle's movement reads the globals' bytes, and a weapon
+with an animation graph goes through the map's graphs, so those need the
+globals whole.
 
 A hit goes through `Store::decide` for each key, so its outcomes (reused,
 the variant a level names, skipped for the disc's) are the ones a
@@ -288,6 +320,8 @@ conversion's `put` would give. An entry whose keys the store does not hold
 from those inputs is no hit, and the tag converts. A failed conversion
 records nothing. A tag a reached tag of which does not read (no data in the
 map, pixels out of range) has no fingerprint and converts, counted `off`.
+
+Within an asset step that runs, these have no fingerprint of their own:
 
 | Converted every time | Why |
 |---|---|
@@ -298,8 +332,11 @@ map, pixels out of range) has no fingerprint and converts, counted `off`.
 | the globals sheets, the level | per level |
 
 `--force` empties the memo, so a forced run converts each fingerprint's
-first tag; memo lines of other converters are dropped when an import
-starts. `--verify-memo` converts every hit anyway and compares the keys,
+first tag; the results of a converter whose version is another are dropped
+when an import starts, and the others' stay. A line of an older store names
+every converter's version (`26.68.53`): it is read as that version of each,
+looked up under the fingerprint such a store has, and kept under the new one,
+needing the globals whole. `--verify-memo` converts every hit anyway and compares the keys,
 inputs hashes and stored bytes with the memo's; each difference is named
 and the import exits non-zero. Each map's second output line gives each
 step's time, keys and memo use (`hit`, `miss`, `off`, and `checked`,

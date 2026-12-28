@@ -12,21 +12,57 @@
 //! | a `bitm` | also the bytes of every image's pixels, wherever they are (the map, `bitmaps.map`) |
 //! | a root | the closure of its references, each tag as above, sorted by group and path |
 //! | an object root | also every tag sharing a path with one in the closure, and theirs, to a fixed point (the inputs hash of each key it puts reads them) |
-//! | the map ([`SourceIndex::context`]) | the cache version, the bump palette, the closure of the globals (`matg`) |
+//! | the map | the cache version, the bump palette |
+//!
+//! What a conversion reads of the globals (`matg`) is not known before it
+//! runs. It is noted as it reads (`h1_map::Reads`) and kept beside the
+//! result as its needs ([`SourceIndex::needs`]); a map is given a result
+//! whose needs it holds ([`SourceIndex::holds`]):
+//!
+//! | Read | Need |
+//! |---|---|
+//! | nothing outside the closure | none |
+//! | a reference of the globals, asked for on its own | `globals+<where>`: how many rows, and the closure of what each names |
+//! | anything else: the globals' bytes, a tag no reference led to, the map's list of tags | `globals`: the closure of the globals whole |
 //!
 //! A tag whose bytes or pixels do not read has no hash: the root reaching
 //! it has no fingerprint and converts every time.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use h1_map::{Group, H1Map, Tag, TagId, Version};
-use h1_store::Fingerprint;
+use h1_map::{GlobalsRefs, Group, H1Map, Reads, Tag, TagId, TagRef, Version};
+use h1_store::{Fingerprint, Need};
 use sha2::{Digest, Sha256};
 
 use crate::Result;
 
 /// Raised when what a fingerprint covers changes.
-pub const SCHEME: u32 = 3;
+pub const SCHEME: u32 = 4;
+
+/// The scheme of an older store, whose converters shared one version: it
+/// had the closure of the globals in every fingerprint.
+const SHARED_SCHEME: u32 = 3;
+
+/// The need of the globals whole; one part of them is this, `+` and
+/// [`GlobalsRefs::word`].
+pub const GLOBALS: &str = "globals";
+
+/// A conversion a fingerprint is of.
+#[derive(Clone, Copy)]
+pub enum Work<'w> {
+    /// An asset, by its route: the bytes that pick the converter and its
+    /// options.
+    Asset(&'w [u8]),
+    /// An object, with the hash of the Halo 2 templates and tables.
+    Object(&'w [u8; 32]),
+}
+
+impl Work<'_> {
+    /// Whether it reads every tag sharing a path with one it reaches.
+    fn same_path(self) -> bool {
+        matches!(self, Self::Object(_))
+    }
+}
 
 /// One map's tags, their references and hashes, each found once.
 pub struct SourceIndex<'a> {
@@ -35,7 +71,7 @@ pub struct SourceIndex<'a> {
     scans: HashMap<u32, Vec<TagId>>,
     free: HashMap<u32, [u8; 32]>,
     content: HashMap<u32, std::result::Result<[u8; 32], String>>,
-    context: Option<std::result::Result<[u8; 32], String>>,
+    held: HashMap<String, Option<[u8; 32]>>,
 }
 
 impl<'a> SourceIndex<'a> {
@@ -51,7 +87,7 @@ impl<'a> SourceIndex<'a> {
             scans: HashMap::new(),
             free: HashMap::new(),
             content: HashMap::new(),
-            context: None,
+            held: HashMap::new(),
         }
     }
 
@@ -202,95 +238,172 @@ impl<'a> SourceIndex<'a> {
     }
 
     /// What every conversion of this map reads beside its own tags: the
-    /// cache version (Xbox or Custom Edition), the bump palette P8 bump
-    /// maps decode through, and the closure of the globals (`matg`), whose
-    /// grenade HUDs, digits and rasterizer defaults converters look up.
-    pub fn context(&mut self) -> std::result::Result<[u8; 32], String> {
-        if let Some(c) = &self.context {
-            return c.clone();
-        }
-        let c = (|| {
-            let mut h = Sha256::new();
-            h.update(b"h1 map context\0");
-            h.update(match self.h1.version() {
-                Version::Xbox => [1u8],
-                Version::CustomEdition => [2u8],
-            });
-            match self.h1.bump_palette() {
-                Some(p) => {
-                    h.update([1u8]);
-                    for w in p.0.iter() {
-                        h.update(w.to_le_bytes());
-                    }
+    /// cache version (Xbox or Custom Edition) and the bump palette P8 bump
+    /// maps decode through.
+    fn build(&self, h: &mut Sha256) {
+        h.update(b"h1 map context\0");
+        h.update(match self.h1.version() {
+            Version::Xbox => [1u8],
+            Version::CustomEdition => [2u8],
+        });
+        match self.h1.bump_palette() {
+            Some(p) => {
+                h.update([1u8]);
+                for w in p.0.iter() {
+                    h.update(w.to_le_bytes());
                 }
-                None => h.update([0u8]),
             }
-            let globals: Vec<&'a Tag> = self
-                .h1
-                .tags()
-                .iter()
-                .filter(|t| t.group == Group::new(b"matg"))
-                .collect();
-            h.update(self.reach_hash(&globals, false)?);
-            Ok(h.finalize().into())
-        })();
-        self.context = Some(c.clone());
-        c
+            None => h.update([0u8]),
+        }
     }
 
-    /// The fingerprint of converting the asset `tag` by the route `route`
-    /// (the bytes that pick the converter and its options), under the
-    /// converters' version `converter`: the map's context and the content
-    /// of everything `tag` references.
-    pub fn asset(
+    /// The fingerprint of `work` on `tag` by a converter at `version`: the
+    /// map's own context and the content of everything `tag` references.
+    /// What else it reads is its result's needs ([`SourceIndex::needs`]).
+    pub fn fingerprint(
         &mut self,
         tag: &'a Tag,
-        route: &[u8],
-        converter: &str,
+        work: Work<'_>,
+        version: &str,
     ) -> std::result::Result<Fingerprint, String> {
-        let context = self.context()?;
-        let reach = self.reach_hash(&[tag], false)?;
-        Ok(finish(b"asset", converter, route, tag, context, reach))
+        let mut h = Sha256::new();
+        self.build(&mut h);
+        self.finish(SCHEME, h, tag, work, version)
     }
 
-    /// The fingerprint of converting `tag` with Halo 2 template and table
-    /// hash `base` under the converters' version `converter`.
-    pub fn object(
+    /// The fingerprint an older store has for it, under the one text of its
+    /// converters' versions (`h1_store::Store::memo_shared`).
+    pub fn shared_fingerprint(
         &mut self,
         tag: &'a Tag,
-        base: &[u8; 32],
-        converter: &str,
+        work: Work<'_>,
+        versions: &str,
     ) -> std::result::Result<Fingerprint, String> {
-        let context = self.context()?;
-        let reach = self.reach_hash(&[tag], true)?;
-        Ok(finish(b"object", converter, base, tag, context, reach))
+        let globals = self.holds(GLOBALS).ok_or("the globals do not read")?;
+        let mut h = Sha256::new();
+        self.build(&mut h);
+        h.update(globals);
+        self.finish(SHARED_SCHEME, h, tag, work, versions)
+    }
+
+    fn finish(
+        &mut self,
+        scheme: u32,
+        context: Sha256,
+        tag: &'a Tag,
+        work: Work<'_>,
+        version: &str,
+    ) -> std::result::Result<Fingerprint, String> {
+        let reach = self.reach_hash(&[tag], work.same_path())?;
+        let (kind, route): (&[u8], &[u8]) = match work {
+            Work::Asset(route) => (b"asset", route),
+            Work::Object(base) => (b"object", base),
+        };
+        let mut h = Sha256::new();
+        h.update(b"h1 source fingerprint\0");
+        h.update(scheme.to_le_bytes());
+        frame(&mut h, kind);
+        frame(&mut h, version.as_bytes());
+        frame(&mut h, route);
+        frame(&mut h, tag.group.to_string().as_bytes());
+        frame(&mut h, tag.name.as_bytes());
+        h.update(context.finalize());
+        h.update(reach);
+        Ok(Fingerprint(h.finalize().into()))
+    }
+
+    /// What this map holds of the need `what`, hashed once. `None` for one
+    /// that does not read or is not known.
+    pub fn holds(&mut self, what: &str) -> Option<[u8; 32]> {
+        if let Some(hash) = self.held.get(what) {
+            return *hash;
+        }
+        let hash = match what.strip_prefix(GLOBALS) {
+            Some("") => {
+                let globals: Vec<&'a Tag> =
+                    self.h1.tags().iter().filter(|t| t.group == Group::new(b"matg")).collect();
+                self.reach_hash(&globals, false).ok()
+            }
+            Some(part) => part
+                .strip_prefix('+')
+                .and_then(GlobalsRefs::parse)
+                .and_then(|refs| self.globals_part(refs).ok()),
+            None => None,
+        };
+        self.held.insert(what.to_owned(), hash);
+        hash
+    }
+
+    /// The tags the references `refs` of the globals name, in order.
+    fn named(&self, refs: GlobalsRefs) -> std::result::Result<Vec<Option<&'a Tag>>, String> {
+        let rows = self.h1.globals_refs(refs).map_err(|e| e.to_string())?;
+        Ok(rows
+            .map_or_else(Vec::new, |g| g.refs)
+            .into_iter()
+            .map(|r| TagRef::read(r, 0).and_then(|r| self.h1.tag(r.id).ok()))
+            .collect())
+    }
+
+    fn globals_part(&mut self, refs: GlobalsRefs) -> std::result::Result<[u8; 32], String> {
+        let mut h = Sha256::new();
+        match self.h1.globals_refs(refs).map_err(|e| e.to_string())? {
+            Some(g) => {
+                h.update((g.tags as u64).to_le_bytes());
+                frame(&mut h, g.name.as_bytes());
+                h.update(g.count.to_le_bytes());
+                for r in &g.refs {
+                    // The group a reference is for, read even where it names none.
+                    h.update(&r[..4]);
+                }
+            }
+            None => h.update(b"none"),
+        }
+        for tag in self.named(refs)? {
+            match tag {
+                Some(t) => {
+                    frame(&mut h, t.group.to_string().as_bytes());
+                    frame(&mut h, t.name.as_bytes());
+                    h.update(self.reach_hash(&[t], false)?);
+                }
+                None => frame(&mut h, b""),
+            }
+        }
+        Ok(h.finalize().into())
+    }
+
+    /// What a conversion of `tag` that read `reads` needs of a map beside
+    /// its fingerprint. `None` when a need does not read here, so the
+    /// result cannot be remembered.
+    pub fn needs(&mut self, tag: &'a Tag, work: Work<'_>, reads: &Reads) -> Option<Vec<Need>> {
+        let words = match self.parts(tag, work, reads) {
+            Ok(Some(parts)) => parts,
+            _ => vec![GLOBALS.to_owned()],
+        };
+        words.into_iter().map(|what| self.holds(&what).map(|hash| Need { what, hash })).collect()
+    }
+
+    /// The parts of the globals `reads` is accounted for by, `None` when it
+    /// is not: something else led to a tag that was read.
+    fn parts(&mut self, tag: &'a Tag, work: Work<'_>, reads: &Reads) -> Result<Option<Vec<String>>> {
+        if reads.listed {
+            return Ok(None);
+        }
+        let mut known: BTreeSet<TagId> =
+            self.reach(&[tag], work.same_path())?.iter().map(|t| t.id).collect();
+        let mut parts = Vec::new();
+        for refs in &reads.globals {
+            let named: Vec<&'a Tag> =
+                self.named(*refs).map_err(crate::Error::Invalid)?.into_iter().flatten().collect();
+            known.extend(self.reach(&named, false)?.iter().map(|t| t.id));
+            parts.push(format!("{GLOBALS}+{}", refs.word()));
+        }
+        Ok(reads.tags.is_subset(&known).then_some(parts))
     }
 }
 
 fn frame(h: &mut Sha256, bytes: &[u8]) {
     h.update((bytes.len() as u64).to_le_bytes());
     h.update(bytes);
-}
-
-fn finish(
-    kind: &[u8],
-    converter: &str,
-    route: &[u8],
-    tag: &Tag,
-    context: [u8; 32],
-    reach: [u8; 32],
-) -> Fingerprint {
-    let mut h = Sha256::new();
-    h.update(b"h1 source fingerprint\0");
-    h.update(SCHEME.to_le_bytes());
-    frame(&mut h, kind);
-    frame(&mut h, converter.as_bytes());
-    frame(&mut h, route);
-    frame(&mut h, tag.group.to_string().as_bytes());
-    frame(&mut h, tag.name.as_bytes());
-    h.update(context);
-    h.update(reach);
-    Fingerprint(h.finalize().into())
 }
 
 /// See [`SourceIndex::address_free`].

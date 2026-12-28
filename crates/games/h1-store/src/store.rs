@@ -267,7 +267,7 @@ impl Store {
             self.memo = crate::memo::Memo::load(&text, &self.file_name(crate::memo::FILE));
         }
         if let Some(text) = read_opt(&self.dir().join(made::FILE))? {
-            self.made = made::parse(&text);
+            self.made = made::parse(&text, self.converter().as_deref());
         }
         if let Some(text) = read_opt(&self.dir().join("sources.txt"))? {
             for (n, line) in text.lines().enumerate() {
@@ -697,7 +697,9 @@ impl Store {
                 None => Action::DiscWins,
             });
         }
-        match entries.iter().find(|e| e.inputs == inputs) {
+        // One whose file is gone is made again.
+        let held = |e: &&IndexEntry| e.inputs == inputs && self.repo.path_of(key, e.variant.as_deref()).fs_is_file();
+        match entries.iter().find(held) {
             Some(e) => Ok(Action::Reuse {
                 variant: e.variant.clone(),
             }),
@@ -826,6 +828,8 @@ impl Store {
             variant,
         };
         let lines = self.index.entry(key.clone()).or_default();
+        // The line of a file that was gone ([`Store::decide`]) is this one's.
+        lines.retain(|l| l.inputs != line.inputs || l.variant != line.variant);
         if line.variant.is_none() {
             lines.insert(0, line);
         } else {

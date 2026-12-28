@@ -29,11 +29,10 @@ use h1_convert::shad::StoreTemplates;
 use h1_convert::store::{Env, h2_group};
 use h1_map::disc::Disc;
 use h1_map::{Group, H1Map, Tag, TextDonor};
-use h1_objects::fingerprint::SourceIndex;
+use h1_objects::fingerprint::{SourceIndex, Work};
 use h1_store::sources::{ce_sources, disc_sources, plan};
 use h1_store::{
-    Error as StoreError, Fingerprint, Held, LevelEntry, LevelKind, MemoOut, Outcome, Source, SourceKind,
-    Store, key,
+    Converter, Error as StoreError, Held, LevelEntry, LevelKind, Outcome, Recipe, Source, SourceKind, Store, key,
 };
 use map::FourCC;
 use sha2::{Digest, Sha256};
@@ -47,11 +46,14 @@ use crate::disc::{DiscError, DiscRef, Stream};
 mod brute_pistol;
 mod cast;
 mod elite_hands;
+mod memo;
 mod recipe;
 
+use memo::{StepReader, TagReader, asset_step, memoised};
+
 /// The converters' version, recorded in the store: the assets', the
-/// objects' and this step's. A source imported under another version is
-/// converted again.
+/// objects' and this step's ([`Converter`]). Under another a level is
+/// converted again, but for what the converters that did not change made.
 pub fn converter_version() -> String {
     format!(
         "{}.{}.{LEVEL_CONVERTER}",
@@ -236,6 +238,8 @@ pub struct MemoCounts {
     pub checked: usize,
     /// Of those, the ones whose conversion put something else.
     pub mismatched: usize,
+    /// The whole step was put from the memo.
+    pub step: bool,
 }
 
 /// One step of a source: its time, the keys it put and its memo use.
@@ -262,6 +266,10 @@ impl Stage {
         );
         if memo {
             let m = &self.memo;
+            if m.step {
+                s.push_str("; as before, nothing converted)");
+                return s;
+            }
             s.push_str(&format!("; memo hit {} miss {} off {}", m.hit, m.miss, m.off));
             if m.checked > 0 {
                 s.push_str(&format!(" checked {} mismatched {}", m.checked, m.mismatched));
@@ -1016,6 +1024,7 @@ pub fn import_discs_until(
             store: &mut store,
             bases: &mut bases,
             source: s,
+            recipe: recipe.as_ref().ok(),
             opened: &opened,
             h1_src: h1_src.as_ref(),
             disc: disc.as_mut(),
@@ -1208,6 +1217,8 @@ struct Cx<'a> {
     store: &'a mut Store,
     bases: &'a mut Bases,
     source: &'a Source,
+    /// What the level is made from, when that read.
+    recipe: Option<&'a Recipe>,
     opened: &'a Opened,
     h1_src: Option<&'a DiscRef>,
     disc: Option<&'a mut DiscSource>,
@@ -1274,8 +1285,10 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// Each tag of a group the asset converters handle. A shader goes
-    /// through the memo ([`memoised`]); the other groups convert every time
+    /// Each tag of a group the asset converters handle, the whole step and
+    /// each shader in it through the memo ([`memoised`]): a level whose
+    /// assets would come out as they did is given them without converting
+    /// one, and when they would not, the other groups convert every time
     /// (docs/games/h1/asset-store.md, "Conversion memo").
     fn assets(
         &mut self,
@@ -1318,7 +1331,10 @@ impl<'a> Cx<'a> {
             errors += 1;
             (self.say)(format!("  {e}"));
         }
-        let version = converter_version();
+        // The keys left to the disc, which a level whose step is known
+        // leaves to it as well.
+        let mut disc = BTreeSet::new();
+        let mut tags = Vec::new();
         for tag in h1.tags() {
             let Some(g) = h2_group(tag.group) else {
                 continue;
@@ -1328,53 +1344,43 @@ impl<'a> Cx<'a> {
                 && disc_holds(self.store, &k)
             {
                 stage.counts.disc_wins += 1;
-                self.asset_keys.insert(k);
+                self.asset_keys.insert(k.clone());
+                disc.insert(k);
                 continue;
             }
-            // A text tag no source has the text of (retail Halo PC's `ui.map`
-            // lacks `slayer_edit\\var_kill_penalty`, which only its `loc.map`
-            // holds) is said once and not converted. It is no error of the
-            // map: no level names it, and one that did would be named for
-            // reaching a tag nothing put.
-            if let Some(why) = h1.missing_text(tag) {
-                // Halo PC's shell menu text is in the log already (`resource_report`).
-                if h1.is_pc_menu_text(tag) {
-                    continue;
-                }
-                (self.say)(format!("  {} {}: no text in any source, not converted: {why}", tag.group, tag.name));
-                continue;
-            }
-            let fp = memo_route(tag, &env).map(|route| index.asset(tag, &route, &version));
-            let (source, verify) = (self.source, self.verify_memo);
-            let put = memoised(
-                self.store,
-                source,
-                fp,
-                verify,
-                &mut stage.memo,
-                self.mismatches,
-                &format!("{} {}", tag.group, tag.name),
-                |store| {
-                    let mut ctx = Ctx { store, source, map: h1 };
-                    h1_convert::store::to_store(&mut ctx, tag, &env)
-                        .map(|v| v.into_iter().map(|s| (s.key, s.outcome)).collect())
-                },
-            );
-            match put {
-                Ok(v) => {
-                    for (k, out) in v {
-                        stage.counts.add(&out);
-                        note_variant(variants, &k, &out);
-                        self.asset_keys.insert(k);
-                    }
-                }
-                Err(e) => {
-                    errors += 1;
-                    (self.say)(format!("  {e}"));
-                }
-            }
+            tags.push(tag);
         }
-        errors
+        let step = self.recipe.filter(|_| errors == 0).and_then(|r| asset_step(r, &env, &disc));
+        let (source, verify) = (self.source, self.verify_memo);
+        let mut whole = MemoCounts::default();
+        let mut differ = Vec::new();
+        let put = memoised(
+            &mut *self.store,
+            source,
+            Converter::Assets,
+            &mut StepReader(step),
+            verify,
+            &mut whole,
+            &mut differ,
+            "the assets",
+            |store, _| {
+                convert_assets(store, source, h1, &env, index, &tags, verify, &mut stage.memo, self.mismatches, self.say)
+            },
+        );
+        self.mismatches.extend(differ);
+        stage.memo.step = whole.hit > 0;
+        stage.memo.checked += whole.checked;
+        stage.memo.mismatched += whole.mismatched;
+        let (put, failed) = match put {
+            Ok(put) => (put, 0),
+            Err(Failed { put, errors }) => (put, errors),
+        };
+        for (k, out) in put {
+            stage.counts.add(&out);
+            note_variant(variants, &k, &out);
+            self.asset_keys.insert(k);
+        }
+        errors + failed
     }
 
     /// Each object tag, through the memo and the object converter.
@@ -1408,7 +1414,6 @@ impl<'a> Cx<'a> {
         };
         let base = &mode.base;
         let base_id = mode.fingerprint;
-        let version = converter_version();
         let mut templates = h1_objects::to_store::RepoTemplates(&mut mode.repo);
         let mut errors = 0;
         for (tag, o) in &objects {
@@ -1420,19 +1425,20 @@ impl<'a> Cx<'a> {
                 self.asset_keys.insert(k);
                 continue;
             }
-            let fp = Some(index.object(tag, &base_id, &version));
+            let mut reader = TagReader { index: &mut *index, tag: *tag, work: Some(Work::Object(&base_id)) };
             let (source, verify) = (self.source, self.verify_memo);
             let put = memoised(
-                self.store,
+                &mut *self.store,
                 source,
-                fp,
+                Converter::Objects,
+                &mut reader,
                 verify,
                 &mut stage.memo,
                 self.mismatches,
                 &format!("{} {}", tag.group, tag.name),
-                |store| {
+                |store, reader| {
                     h1_objects::to_store::to_store_in(
-                        index,
+                        reader.index,
                         base,
                         &mut templates,
                         store,
@@ -1765,9 +1771,9 @@ fn only_level_made(g: FourCC) -> bool {
     matches!(&g.0, b"hmt " | b"itmc" | b"vehc" | b"char")
 }
 
-/// The route bytes of an asset tag the memo serves: a shader's (its group
-/// stored as it is, or a sky's), `None` for the groups that convert every
-/// time ("Conversion memo": what they read outside their tags).
+/// The route bytes of an asset tag the memo serves on its own: a shader's
+/// (its group stored as it is, or a sky's), `None` for the other groups
+/// ("Conversion memo": what they read outside their tags).
 fn memo_route(tag: &Tag, env: &Env) -> Option<[u8; 2]> {
     let group = tag.group.to_string();
     if !h1_convert::shad::H1_GROUPS.contains(&group.as_str()) {
@@ -1777,78 +1783,67 @@ fn memo_route(tag: &Tag, env: &Env) -> Option<[u8; 2]> {
     Some([u8::from(native), u8::from(env.sky.shaders.contains(&tag.id))])
 }
 
-/// Puts one source tag's conversion through the memo
-/// (docs/games/h1/asset-store.md, "Conversion memo"):
-///
-/// | `fp` | Done |
-/// |---|---|
-/// | `None` (a group the memo does not serve) | `convert` |
-/// | `Some(Err)` (a tag it reaches does not read) | `convert`, counted `off` |
-/// | known, its keys held from its inputs | the memo's keys decided again, nothing converted (`hit`) |
-/// | unknown or stale | `convert`, what it put recorded (`miss`) |
-/// | known, with `verify` | `convert`; a difference from the memo is named in `mismatches` |
-///
-/// A failed conversion records nothing.
+/// What an asset step with errors put, and how many it had.
+struct Failed {
+    put: Vec<(TagKey, Outcome)>,
+    errors: usize,
+}
+
+/// Converts `tags`, each of a group the asset converters handle, a shader
+/// through the memo.
 #[allow(clippy::too_many_arguments)]
-fn memoised<E>(
+fn convert_assets<'a>(
     store: &mut Store,
     source: &Source,
-    fp: Option<std::result::Result<Fingerprint, String>>,
+    h1: &'a H1Map,
+    env: &Env,
+    index: &mut SourceIndex<'a>,
+    tags: &[&'a Tag],
     verify: bool,
     memo: &mut MemoCounts,
     mismatches: &mut Vec<String>,
-    what: &str,
-    convert: impl FnOnce(&mut Store) -> std::result::Result<Vec<(TagKey, Outcome)>, E>,
-) -> std::result::Result<Vec<(TagKey, Outcome)>, E> {
-    let fp = match fp {
-        None => return convert(store),
-        Some(Err(_)) => {
-            memo.off += 1;
-            return convert(store);
+    say: &mut dyn FnMut(String),
+) -> std::result::Result<Vec<(TagKey, Outcome)>, Failed> {
+    let mut done = Failed { put: Vec::new(), errors: 0 };
+    for &tag in tags {
+        // A text tag no source has the text of (retail Halo PC's `ui.map`
+        // lacks `slayer_edit\\var_kill_penalty`, which only its `loc.map`
+        // holds) is said once and not converted. It is no error of the
+        // map: no level names it, and one that did would be named for
+        // reaching a tag nothing put.
+        if let Some(why) = h1.missing_text(tag) {
+            // Halo PC's shell menu text is in the log already (`resource_report`).
+            if !h1.is_pc_menu_text(tag) {
+                say(format!("  {} {}: no text in any source, not converted: {why}", tag.group, tag.name));
+            }
+            continue;
         }
-        Some(Ok(fp)) => fp,
-    };
-    if !verify && let Ok(Some(done)) = store.memo_apply(&fp, source) {
-        memo.hit += 1;
-        return Ok(done);
-    }
-    let held: Option<Vec<MemoOut>> = store.memo(&fp).map(<[MemoOut]>::to_vec);
-    store.trace_begin();
-    let put = convert(store);
-    let trace = store.trace_end();
-    let put = put?;
-    match held.filter(|_| verify) {
-        Some(held) => {
-            memo.checked += 1;
-            if let Some(why) = memo_difference(&held, &trace) {
-                memo.mismatched += 1;
-                mismatches.push(format!("{}: {what}: {why}", source.stem));
+        let route = memo_route(tag, env);
+        let mut reader = TagReader { index: &mut *index, tag, work: route.as_ref().map(|r| Work::Asset(r)) };
+        let put = memoised(
+            store,
+            source,
+            Converter::Assets,
+            &mut reader,
+            verify,
+            memo,
+            mismatches,
+            &format!("{} {}", tag.group, tag.name),
+            |store, _| {
+                let mut ctx = h1_assets::store::Ctx { store, source, map: h1 };
+                h1_convert::store::to_store(&mut ctx, tag, env)
+                    .map(|v| v.into_iter().map(|s| (s.key, s.outcome)).collect())
+            },
+        );
+        match put {
+            Ok(put) => done.put.extend(put),
+            Err(e) => {
+                done.errors += 1;
+                say(format!("  {e}"));
             }
         }
-        None => memo.miss += 1,
     }
-    store.memo_put(fp, trace);
-    Ok(put)
-}
-
-/// The first difference between what the memo holds and what a
-/// conversion put, `None` when they are the same keys, inputs and bytes in
-/// the same order.
-fn memo_difference(held: &[MemoOut], put: &[MemoOut]) -> Option<String> {
-    for (i, (h, p)) in held.iter().zip(put).enumerate() {
-        if h.key != p.key {
-            return Some(format!("key {i} is {} in the memo, {} converted", h.key, p.key));
-        }
-        if h.content != p.content {
-            return Some(format!("{}: the stored bytes differ", h.key));
-        }
-        if h.inputs != p.inputs {
-            return Some(format!("{}: the inputs hash differs", h.key));
-        }
-    }
-    (held.len() != put.len()).then(|| {
-        format!("the memo holds {} key(s), the conversion put {}", held.len(), put.len())
-    })
+    if done.errors > 0 { Err(done) } else { Ok(done.put) }
 }
 
 fn note_variant(variants: &mut BTreeMap<TagKey, String>, k: &TagKey, out: &Outcome) {

@@ -35,11 +35,7 @@ pub fn is_reference(map: &H1Map, r: &TagRef) -> Option<Option<TagId>> {
     if r.id.is_none() {
         // A null reference: a group some tag in the map has (or derives
         // from), and no name.
-        let known = map
-            .tags()
-            .iter()
-            .any(|t| t.group == r.group || t.parent == r.group || t.grandparent == r.group);
-        return (known && r.name_len == 0).then_some(None);
+        return (map.has_group(r.group) && r.name_len == 0).then_some(None);
     }
     let t: &Tag = map.tag(r.id).ok()?;
     let fits = t.group == r.group || t.parent == r.group || t.grandparent == r.group;

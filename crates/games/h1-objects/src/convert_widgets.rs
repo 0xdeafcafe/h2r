@@ -287,24 +287,16 @@ impl Converter<'_> {
         if bitmap.is_none() {
             // The source draw takes the rasterizer globals' glow datum at
             // +0x6c for this case (H1 0x64495).
-            let mut globals = self
-                .h1
-                .tags()
-                .iter()
-                .filter(|t| t.group == h1_map::Group::new(b"matg"));
-            let tag = globals
-                .next()
-                .filter(|_| globals.next().is_none())
-                .ok_or_else(|| {
-                    Error::Invalid("light volume needs one rasterizer globals tag".into())
-                })?;
-            let rows = h1::elements(self.h1, self.h1.tag_data(tag)?, 0x134, 0x13c)?;
-            let [raster] = rows.as_slice() else {
+            let want = h1_map::GlobalsRefs { block: 0x134, row: 0x13c, at: 0x60, first: false };
+            let globals = self.h1.globals_refs(want)?.filter(|g| g.tags == 1).ok_or_else(|| {
+                Error::Invalid("light volume needs one rasterizer globals tag".into())
+            })?;
+            let [glow] = globals.refs.as_slice() else {
                 return Err(Error::Invalid(
                     "light volume needs one rasterizer globals record".into(),
                 ));
             };
-            bitmap = reference(raster, 0x60)?;
+            bitmap = reference(glow, 0)?;
             if bitmap.is_none() {
                 return Err(Error::Invalid("missing rasterizer glow bitmap".into()));
             }
