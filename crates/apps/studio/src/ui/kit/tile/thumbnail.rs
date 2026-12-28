@@ -9,7 +9,7 @@ use crate::ui::kit::feedback::badge;
 use crate::ui::kit::row::row_fill;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{cut_to, end_at, fill, label, mid, text, tight, touch};
+use crate::ui::kit::touch::{Touch, cut_to, end_at, fill, label, mid, text, tight, touch};
 
 /// A picture in the editor. Scope its corners to this item so tiled textures
 /// and the game view keep all their pixels.
@@ -52,6 +52,7 @@ pub(crate) struct ThumbHit {
 /// A thumb row's height.
 pub(crate) const THUMB_ROW_H: f32 = super::LAYER;
 pub(crate) const THUMB_PICTURE: f32 = super::LAYER_PICTURE;
+const UPSCALE_PICTURE: f32 = 36.0;
 
 /// A picture row across the width left at the cursor. The trailing tool
 /// has its own pointer and keyboard target.
@@ -74,8 +75,18 @@ pub(crate) fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
 pub(crate) fn thumb_row_with(
     ui: &Ui, id: &str, r: ThumbRow<'_>, tip: &Tip<'_>,
 ) -> (ThumbHit, crate::ui::kit::touch::Touch) {
+    picture_row(ui, id, r, tip, THUMB_PICTURE, "")
+}
+
+/// An Upscale queue row with its job status in a separate trailing cell.
+pub(crate) fn upscale_row(ui: &Ui, id: &str, r: ThumbRow<'_>, tip: &Tip<'_>, status: &str) -> (ThumbHit, Touch) {
+    picture_row(ui, id, r, tip, UPSCALE_PICTURE, status)
+}
+
+fn picture_row(ui: &Ui, id: &str, r: ThumbRow<'_>, tip: &Tip<'_>, picture: f32, status: &str) -> (ThumbHit, Touch) {
     let [x, y] = ui.cursor_screen_pos();
-    let width = ui.content_region_avail()[0].max(1.0);
+    let width = ui.content_region_avail()[0];
+    if width <= 0.0 { return (ThumbHit::default(), Touch::default()); }
     let edge = space::edge();
     let chip_pad = space::icon();
     let b = [x + width, y + THUMB_ROW_H];
@@ -94,36 +105,46 @@ pub(crate) fn thumb_row_with(
     fill(&dl, on.min, b, face);
     fill(&dl, [x, b[1] - 1.0], b, t::ROW_LINE);
 
-    let right = trailing.map_or(b[0], |_| trail_x) - edge;
+    let mut right = trailing.map_or(b[0], |_| trail_x) - edge;
     let mut left = x + edge;
-    if let Some(thumb) = r.thumb.filter(|_| left + THUMB_PICTURE <= right) {
-        let top = mid(y, THUMB_ROW_H, THUMB_PICTURE);
-        let (a, end) = ([left, top], [left + THUMB_PICTURE, top + THUMB_PICTURE]);
+    if let Some(thumb) = r.thumb.filter(|_| left + picture + edge <= right) {
+        let top = mid(y, THUMB_ROW_H, picture);
+        let (a, end) = ([left, top], [left + picture, top + picture]);
         fill(&dl, a, end, t::WELL);
         match thumb {
             RowThumb::Image(tex) => dl.image(tex, a, end, [0.0; 2], [1.0; 2], theme::IMAGE),
             RowThumb::Glyph(glyph, colour) => {
                 let _icon = crate::ui::kit::icon::font_size(ui, size::ICON);
-                let centre = mid(left, THUMB_PICTURE, ui.calc_text_size(glyph)[0]);
+                let centre = mid(left, picture, ui.calc_text_size(glyph)[0]);
                 dl.add_text(
-                    [centre, crate::ui::kit::words::text_top(ui, top, THUMB_PICTURE)],
+                    [centre, crate::ui::kit::words::text_top(ui, top, picture)],
                     theme::ink(colour),
                     glyph,
                 );
             }
         }
         thumb_edge(&dl, a, end, false);
-        left += THUMB_PICTURE + edge;
+        left += picture + edge;
+    }
+    let status_width = ui.calc_text_size(status)[0].ceil().min((right - left).max(0.0) * 0.5);
+    if status_width > 0.0 {
+        let shown = crate::ui::kit::words::fit(ui, status, status_width);
+        let x = right - ui.calc_text_size(&shown)[0].ceil();
+        text(ui, &dl, x, y, THUMB_ROW_H, right - x, t::DIM, &shown);
+        right = x - edge;
     }
 
     let room = (right - left).max(0.0);
     let top = mid(y, THUMB_ROW_H, NAME_LINE + CAPTION_LINE);
     let title = crate::ui::kit::words::fit_key(ui, r.title, room);
-    dl.add_text(
-        [left, crate::ui::kit::words::text_top(ui, top, NAME_LINE)],
-        theme::ink(t::TEXT),
-        &title,
-    );
+    let clip = dl.clip([left.min(right), y], [right, b[1]]);
+    if room > 0.0 {
+        dl.add_text(
+            [left, crate::ui::kit::words::text_top(ui, top, NAME_LINE)],
+            theme::ink(t::TEXT),
+            &title,
+        );
+    }
     cut_to(r.title, &title);
     {
         let _caption = crate::ui::kit::words::push_caption(ui);
@@ -150,6 +171,7 @@ pub(crate) fn thumb_row_with(
         }
     }
 
+    drop(clip);
     on.ring(ui, &dl, false);
     let mut hit = ThumbHit {
         row: on.clicked,
