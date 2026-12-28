@@ -86,6 +86,7 @@ pub mod live;
 pub mod live_account;
 pub mod image_gen;
 pub mod asset_maker;
+pub mod asset_model_ai;
 pub(crate) mod picture_actions;
 pub mod dialogs;
 pub mod new_asset;
@@ -1569,6 +1570,7 @@ pub struct App {
     pub codex: std::sync::Arc<crate::codex_link::CodexLink>,
     /// The New asset window and the asset it is making (`app::new_asset`).
     pub new_asset: new_asset::NewAsset,
+    pub asset_model_ai: Box<asset_model_ai::State>,
     /// The BSPs' atlas thumbnails in the Light tool (`app::lightmaps_view`).
     pub lightmaps_view: lightmaps_view::LightmapsView,
     /// The section of the Sky or the Light tool that is asked for
@@ -1718,6 +1720,7 @@ impl App {
             codex,
             imagegen,
             new_asset: Default::default(),
+            asset_model_ai: Default::default(),
             lightmaps_view: Default::default(),
             env_tab: Default::default(),
             sky_library: Default::default(),

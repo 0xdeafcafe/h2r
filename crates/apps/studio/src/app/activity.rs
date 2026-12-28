@@ -272,6 +272,10 @@ impl App {
                 task.job = Some(id);
                 if let Some(share) = self.jobs.tour_progress(id) {
                     task.amount = Amount::Share(share);
+                } else if let Some((step, amount, cancel)) = self.asset_model_ai.activity(id) {
+                    task.step = one_line(step);
+                    task.amount = amount;
+                    task.cancel = cancel;
                 } else if let Some(run) = self.light_bake.run(id) {
                     task.name = format!("{label}: {}", run.ask.map);
                     if let Ok(s) = self.light_bake_status(id) {

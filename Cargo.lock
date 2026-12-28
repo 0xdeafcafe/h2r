@@ -8749,6 +8749,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mesh-recipe"
+version = "0.1.0"
+dependencies = [
+ "asset-flow",
+ "image",
+ "mesh-edit",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+]
+
+[[package]]
 name = "meshopt"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13462,6 +13474,7 @@ dependencies = [
  "app",
  "app-icon",
  "ark-install",
+ "asset-flow",
  "assets",
  "audio",
  "base64 0.22.1",
@@ -13549,6 +13562,7 @@ dependencies = [
  "live-proto",
  "map",
  "mem-watch",
+ "mesh-recipe",
  "native-render",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",

@@ -85,7 +85,7 @@ pub const KINDS: &[AssetKind] = &[
 /// makes pictures, and a model needs a mesh.
 pub const NOT_MADE: &[(&str, &str)] = &[(
     "model",
-    "Codex makes pictures, not meshes: make the model's skin here as a texture, and build the mesh with ick's Modeling tool (import.model)",
+    "New picture makes textures. Use Build it with AI on the Model step (asset.model.build) or bring in a mesh with import.model",
 )];
 
 pub fn kind(id: &str) -> Option<&'static AssetKind> {

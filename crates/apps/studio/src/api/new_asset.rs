@@ -18,7 +18,21 @@ pub struct NewAssetApi;
 
 const ASSET_SHAPE: &str = r#"{"id":"integer (the picture's job)","state":"running|done|failed","kind":"string","name":"string","tag":"string (the bitm path it takes)","package":"string|null","prompt":"string","cite":"string|null","source":"string","kept":"{package,tag}|null","path?":"string (the picture, a PNG at the kind's size)","size?":"[w,h]","generator?":"string","error?":"missing|unauthenticated|quota|no_image|failed","why?":"string","fix?":"string|null","conflict?":"string|null (asset.new.result: why Keep would refuse it in its package)"}"#;
 
+const MODEL_STATE: &str = r#"{"state":"idle|running|stopping|stopped|done|failed","id?":"integer for job.log and job.stop","asset?":"string","package?":"string","source?":"codex|claude|recipe","step?":"progress or reason","attempt?":"integer","limit?":"integer","result?":"{file,recipe,colour,views:[{view,overlap,too_big,too_small,picture}],matched,attempt,triangles,parts,notes,last_fault,change} or null"}"#;
+
 const METHODS: &[MethodDef] = &[
+    def(
+        "asset.model.build",
+        "Build the saved asset from its picked concept and four-view sheet. The source defaults to the current picture provider. Use recipe to rebuild the hand-edited YAML locally. One job, stopped with job.stop. Refused for disc pictures or an unfinished concept",
+        r#"{"asset":"name","package?":"local package id, default edit target","source?":"codex|claude|recipe"}"#,
+        MODEL_STATE,
+        r#"{"asset":"block"}"#,
+    ),
+    def(
+        "asset.model.state",
+        "Progress and result of the most recent model job, including overlap and difference picture paths for each view. The result names files inside the package",
+        "{}", MODEL_STATE, "{}",
+    ),
     def(
         "asset.kinds",
         "What New picture makes: each kind's id, size, whether it has a clear background, the folder of its tag and a line on what it is for; the kinds it does not make (a model) and why; the image source in use and, for Codex, whether it can make a picture now (`codex`, with the fix)",
@@ -71,6 +85,8 @@ impl Provider for NewAssetApi {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         Some(match method {
+            "asset.model.build" => model_build(app, &p),
+            "asset.model.state" => Ok(app.asset_model_state()),
             "asset.kinds" => Ok(kinds(app)),
             "asset.new" => new(app, &p),
             "asset.new.result" => result(app, &p),
@@ -236,4 +252,18 @@ fn keep(app: &mut App, p: &P) -> Reply {
     app.new_asset_keep(id, &package, p.opt_str("tag")?)
         .map_err(super::import::copy_error)
         .map(|v| super::packages::named(v, &package))
+}
+
+fn model_build(app: &mut App, p: &P) -> Reply {
+    let asset = p.str("asset")?;
+    let package = p.opt_str("package")?;
+    let source = p.opt_str("source")?;
+    if package.is_none() && source.is_none() {
+        return app.asset_model_build(asset).map_err(|why| err(code::REFUSED, why));
+    }
+    let mut params = json!({"asset":asset});
+    if let Some(pkg) = package { params["package"] = json!(pkg); }
+    if let Some(source) = source { params["source"] = json!(source); }
+    app.start_job("asset-model", &params).map_err(|why| err(code::REFUSED, why))?;
+    Ok(app.asset_model_ai.json())
 }
