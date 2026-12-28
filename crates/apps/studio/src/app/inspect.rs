@@ -381,6 +381,14 @@ fn append(level: &mut LevelSoup, area: Area, s: Source) {
 }
 
 impl App {
+    pub(crate) fn inspect_findings(&self, face: &str) -> Option<usize> {
+        if self.inspect_cache.rev != Some(self.session.world_rev()) {
+            return None;
+        }
+        let explanation = self.inspect_cache.faces.get(&format!("game:{face}"))?.as_ref().ok()?;
+        Some(explanation.findings.len())
+    }
+
     /// Compare the two faces on this edge of the Open level's triangle.
     pub(crate) fn choose_inspect_edge(&mut self, face: &Explained, edge: usize) -> Result<(), String> {
         if !face.neighbours.iter().any(|(neighbour, _)| neighbour.edge as usize == edge) {

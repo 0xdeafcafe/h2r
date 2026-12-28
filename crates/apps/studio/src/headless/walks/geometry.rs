@@ -59,6 +59,9 @@ fn inspect_compares_the_shared_edge_clicked_in_the_picture() -> Result<()> {
             let inspect = &w.app.pairing.inspect;
             ensure!(inspect.edge == to, "the selected edge did not follow the click");
             ensure!(inspect.landed.as_ref() == Some(&address.address()) && inspect.asks.is_empty(), "the edge click picked another surface");
+            let count = reply["findings"].as_array().context("missing face findings")?.len();
+            let count = if count == 1 { "1 finding".into() } else { format!("{count} findings") };
+            w.words(STATUS, &count);
             Ok(())
         });
         Ok(())

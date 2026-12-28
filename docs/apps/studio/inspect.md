@@ -110,7 +110,7 @@ flowchart LR
 |---|---|---|---|
 | Pause, resume | the game menu's transport actions | `host.pause {on}` | has; Studio's `game.control` |
 | **Step** (1 tick; the strip sets 1, 5, 30) | the game menu; the strip | `host.step {ticks}` | has |
-| Speed `1x  1/2  1/4  1/10` | the strip, a segmented control | `cheat.set {name: "game_speed", value}` | has; Studio sends it only to its own game |
+| Speed `1×  1/2  1/4  1/10` | the strip, a segmented control | `cheat.set {name: "game_speed", value}` | Studio sends it only to its own game and highlights the speed confirmed in the reply |
 | Hold on a condition: **Pause when…** (a script wakes, a contact starts, a timer ends) | the strip, a picker | `host.pause.when {on: [{kind, id}], once?}` → `{armed}`; the hold answers as `host.pause` does, with `why` | new |
 | The ring: scrub the last N seconds | the strip | `time.ring`, `time.seek` (below) | new |
 
@@ -154,12 +154,14 @@ pixel, including dynamic light readings and transparent surfaces. Arrow
 keys over the focused picture move the crosshair one game pixel. **Why**
 shows the last pixel's frame, view and window size. The copy button
 keeps its full address. The brightest measured dynamic light and any
-probe notes appear above **Surface**. **Hits at this pixel** lists the
+probe notes appear above **Surface**. **Other hits** lists the other
 intersections nearest first, with their distance, test and source.
 Object hits use bounding spheres. Resuming a paused game clears the sample.
+Press **F6** to pause or resume the game.
 
 Face compares an edge and its neighbour in a local projection and in
-lightmap UV space. Click a shared edge in the picture or select its row
+lightmap UV space. A lightmap seam is labelled on the selected edge and
+the status bar counts findings on the selected face. Click a shared edge in the picture or select its row
 below to change edges. `inspect.face {address, show: true, edge}` selects
 the same edge by its zero-based number.
 
