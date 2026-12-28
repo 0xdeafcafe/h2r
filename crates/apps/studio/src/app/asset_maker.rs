@@ -1073,10 +1073,10 @@ mod tests {
         for k in [MakeKind::Sound, MakeKind::Model, MakeKind::Shader, MakeKind::Effect] {
             assert_eq!(state(k, MakeRoute::Ai), "none", "{k:?}");
         }
-        // An AI maker names its image source and promises words only.
+        // An AI maker names its image source and sends only pictures a person picked.
         let ai = table.iter().find(|c| c.kind == MakeKind::Bitmap && c.route == MakeRoute::Ai).unwrap();
         assert_eq!(ai.source, Some("codex"));
-        assert!(ai.input.contains("never a retail picture"));
+        assert!(ai.input.contains("picked pictures"));
         for k in MakeKind::ALL {
             assert_eq!(MakeKind::of(k.id()), Some(k));
         }
