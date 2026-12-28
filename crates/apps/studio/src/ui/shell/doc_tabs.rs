@@ -178,8 +178,12 @@ fn draw_strip(ui: &Ui, shell: &mut Shell, app: &mut App, strip: Area, focused: b
     let mut dock = Dock::new(ui, strip);
     let overflow = dock.cut(Edge::Right, Len::Is(size::TOOL));
     let room = dock.rest();
-    let entries = entries(app);
+    let mut entries = entries(app);
     let page = app.front_page();
+    let home = Page::Link(LinkPage::Home);
+    if page != home && !crate::paint_probe::pose::home_tab() {
+        entries.retain(|entry| entry.page != home);
+    }
     let front = entries.iter().position(|e| e.page == page || (page == Page::Doc(Doc::Map) && e.page == Page::World));
     let mut widths: Vec<f32> = entries.iter().enumerate().map(|(i, e)| doc_tab(e, Some(i) == front, focused).width(ui)).collect();
     if widths.iter().sum::<f32>() > room.width() {

@@ -109,6 +109,11 @@ impl Sections {
     fn list(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
         let query = self.find.trim().to_lowercase();
+        // A named scroll sets the same section highlight as the page's own jump.
+        let selected = ALL.into_iter().find(|part| {
+            let (id, _, _) = part.item();
+            crate::paint_probe::pose::scrolling_to("settings-", id)
+        }).unwrap_or(self.selected);
         let desktop = cx.app.upscale.desktop();
         let available = |part: Part| desktop || part.parent().is_none();
         let found = |part: Part| available(part) && (part.matches(&query) || part.parent().is_some_and(|p| p.matches(&query)));
@@ -132,7 +137,7 @@ impl Sections {
                 }
                 let (id, name, about) = part.item();
                 let fold = (query.is_empty() && children().next().is_some()).then(|| !self.folded.contains(&part));
-                let picked = self.selected == part || (fold == Some(false) && self.selected.parent() == Some(part));
+                let picked = selected == part || (fold == Some(false) && selected.parent() == Some(part));
                 let key = format!("settings-section-{id}");
                 let row = Row::new(&key, name)
                     .tree(usize::from(parent.is_some()), fold)

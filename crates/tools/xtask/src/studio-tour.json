@@ -1905,7 +1905,7 @@
       ["shell.open",{"page":"settings"}],
       ["tour.stand_in",{"game":"running","assistant":"settings","upscale":"building"}]
     ],
-    "capture": {"pose":{"lights":true,"scroll":{"target":"settings-assistant","align":"top"}}},
+    "capture": {"pose":{"lights":true,"home_tab":false,"scroll":{"target":"settings-assistant","window":"##settings","align":"top"}}},
     "page": "settings",
     "level": "coagulation",
     "reference": {"theme":"dark","gaps":[]},
@@ -1921,7 +1921,7 @@
       ["shell.open",{"page":"settings"}],
       ["tour.stand_in",{"game":"running","assistant":"settings","upscale":"building"}]
     ],
-    "capture": {"pose":{"lights":true,"scroll":{"target":"settings-appearance","align":"top"}}},
+    "capture": {"pose":{"lights":true,"home_tab":false,"scroll":{"target":"settings-appearance","window":"##settings","align":"top"}}},
     "page": "settings",
     "level": "coagulation",
     "reference": {"theme":"light","gaps":[]},

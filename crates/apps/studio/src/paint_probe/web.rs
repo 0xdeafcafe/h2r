@@ -39,6 +39,8 @@ pub(crate) mod pose {
     pub(crate) fn anchor(_: &str, _: &str, _: [f32; 2], _: Option<bool>) -> Option<bool> { None }
     pub(crate) fn tab(_: &str, _: &str, _: bool, _: bool) {}
     pub(crate) fn menu(_: &str) {}
+    pub(crate) fn home_tab() -> bool { true }
+    pub(crate) fn scrolling_to(_: &str, _: &str) -> bool { false }
     pub(crate) fn options() -> bool { false }
     pub(crate) fn options_drawn() {}
     pub(crate) fn pick<'a>(_: bool, _: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<usize> { None }
