@@ -17,6 +17,7 @@ mod film_and_text;
 mod sounds;
 mod effects;
 mod pictures;
+mod materials;
 
 const LEVEL: &str = "beavercreek";
 const PACKAGE: &str = "scratch";

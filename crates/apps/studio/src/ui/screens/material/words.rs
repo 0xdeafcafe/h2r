@@ -430,7 +430,7 @@ mod tests {
     #[test]
     fn a_missing_overlay_can_be_taken_out_without_losing_the_base() {
         let mut doc = Document::open(graph::Template::Metal.graph()).unwrap();
-        let node = |name| doc.graph().nodes.iter().find(|n| n.title() == name).unwrap().id;
+        let node = |name: &str| doc.graph().nodes.iter().find(|n| n.title() == name).unwrap().id;
         let (base, dirt, paint, mask) = (node("Base picture"), node("Dirt"), node("Paint"), node("Scratches"));
         doc.apply(&Op::Settings { node: dirt, kind: picture("metal_dirt") }).unwrap();
         let pictures = BTreeSet::from(["metal_dirty"]);

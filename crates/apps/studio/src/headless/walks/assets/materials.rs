@@ -1,0 +1,146 @@
+//! Follow a disc material into its editable graph. Keep the original tag intact.
+use super::*;
+use shader_edit::graph::{Document, End, Graph, Kind, NodeId, Op, Template, Value};
+
+fn graph(w: &Walk<'_>, id: u64) -> Result<Graph> {
+    Ok(w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph().clone())
+}
+
+fn node(graph: &Graph, title: &str) -> Result<NodeId> {
+    graph.nodes.iter().find(|n| n.title() == title).map(|n| n.id)
+        .with_context(|| format!("no {title} node"))
+}
+
+fn exactly(w: &mut Walk<'_>, id: u64, before: Graph, op: Op) -> Result<()> {
+    let mut expected = Document::open(before.clone()).map_err(|why| anyhow!("{why}"))?;
+    expected.apply(&op).map_err(|why| anyhow!("{why}"))?;
+    ensure!(&graph(w, id)? == expected.graph(), "expected only {op:?}");
+    w.shortcut(Key::Z, false)?;
+    ensure!(graph(w, id)? == before, "Undo did not put the graph back");
+    w.shortcut(Key::Z, true)?;
+    ensure!(&graph(w, id)? == expected.graph(), "Redo did not recover {op:?}");
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn material_graph_edits_a_copy_and_keeps_the_source() -> Result<()> {
+    walk("assets-material-graph", |run| {
+        let mut w = open_level(run)?;
+        let mut tag_id = TagId::NULL;
+        let mut id = 0;
+        w.step("open-copy", |w| {
+            tag_id = tag(w, *b"shad", MATERIAL)?;
+            for pane in [0, 1, 2] {
+                w.click(&format!("###material-below-{pane}"))?;
+            }
+            w.click("tools-material>###material-view-1")?;
+            w.input(Step::Wait(4))?;
+            let Some(Doc::Material(open)) = w.app.front_doc() else { return Err(anyhow!("Graph did not open")) };
+            id = open;
+            let source = w.app.shader_doc(tag_id).map_err(anyhow::Error::msg)?;
+            ensure!(graph(w, id)? == source.shader.as_graph().map_err(|e| anyhow!("{e}"))?.0, "Graph did not start from this tag");
+            Ok(())
+        });
+        w.step("metal", |w| {
+            let before = graph(w, id)?;
+            w.click("tools-material>###material-from")?;
+            w.click("###menu-material-from-1")?;
+            exactly(w, id, before, Op::Start { template: Some(Template::Metal) })?;
+            let metal = graph(w, id)?;
+            ensure!(metal.nodes.len() == 9, "Metal has the wrong number of nodes");
+            for n in &metal.nodes {
+                rect(w, &format!("###material-node-{}", n.id.0))?;
+            }
+            Ok(())
+        });
+        w.step("tint-amount", |w| {
+            let before = graph(w, id)?;
+            let paint = node(&before, "Paint")?;
+            let title = part(rect(w, &format!("###material-node-{}", paint.0))?, 0.5, 0.08);
+            w.click(&point(title))?;
+            number_type(w, &format!("##node-{}-amount-n", paint.0), "0.35")?;
+            exactly(w, id, before, Op::Value { node: paint, input: "amount".into(), value: Value::Number(0.35) })
+        });
+        w.step("join-colour", |w| {
+            let before = graph(w, id)?;
+            let dirt = node(&before, "Dirt")?;
+            let paint = node(&before, "Paint")?;
+            let a = center(rect(w, &format!("##material-out-{}-0", dirt.0))?);
+            let b = center(rect(w, &format!("##material-in-{}-0", paint.0))?);
+            drag(w, a, b)?;
+            exactly(w, id, before, Op::Connect { from: End::new(dirt, "colour"), to: End::new(paint, "colour") })?;
+            w.shortcut(Key::Z, false)
+        });
+        w.step("duplicate-group-delete", |w| {
+            let before = graph(w, id)?;
+            let paint = node(&before, "Paint")?;
+            let title = part(rect(w, &format!("###material-node-{}", paint.0))?, 0.5, 0.08);
+            w.click(&point(title))?;
+            w.click("tools-material>##material-duplicate")?;
+            let copy = graph(w, id)?;
+            ensure!(copy.nodes.len() == before.nodes.len() + 1 && copy.wires == before.wires, "Duplicate changed unrelated nodes");
+            w.click("tools-material>##material-group")?;
+            w.key(Key::Enter)?;
+            ensure!(graph(w, id)?.groups.iter().any(|g| g.nodes == [before.next_id()]), "Group missed the duplicate");
+            w.click("tools-material>##material-delete")?;
+            ensure!(graph(w, id)?.nodes == before.nodes, "Delete did not restore the original nodes");
+            w.click("tools-material>##material-sort")?;
+            ensure!(graph(w, id)?.wires == before.wires, "Put in order changed wires");
+            w.click("tools-material>##material-fit")
+        });
+        w.step("nodes-and-panes", |w| {
+            w.click("tools-material>##material-preview-place")?;
+            w.input(Step::Wait(4))?;
+            w.click("##graph-Pane menu")?;
+            w.key(Key::Escape)?;
+            w.click("##graph-Close")?;
+            w.click("tools-material>###material-view-0")?;
+            w.input(Step::Wait(3))?;
+            rect(w, "win:###pane-material-graph")?;
+            for kind in Kind::all() {
+                let label = kind.label();
+                edit_box(w, "##graph-inventory-find", label)?;
+                let key = format!("###graph-add-{label}");
+                let before = graph(w, id)?;
+                w.click(&key)?;
+                let after = graph(w, id)?;
+                let added = after.node(before.next_id()).context("no new node")?;
+                ensure!(added.kind.label() == label, "the wrong kind was added");
+                exactly(w, id, before, Op::Add { kind: added.kind.clone(), at: added.at })?;
+                w.shortcut(Key::Z, false)?;
+            }
+            w.click("###material-right-1")?;
+            rect(w, "###material-change-0")?;
+            w.click("###material-right-2")?;
+            w.click("###material-right-3")?;
+            let edited = graph(w, id)?;
+            w.click("###material-step-true-0")?;
+            ensure!(graph(w, id)? != edited, "history did not undo");
+            w.click("###material-step-false-0")?;
+            ensure!(graph(w, id)? == edited, "history did not redo");
+            w.click("###material-right-0")?;
+            w.click("###material-foot-1")?;
+            w.click("###material-problem-0")?;
+            rect(w, "win:###pane-material-graph")?;
+            Ok(())
+        });
+        let saved = graph(&w, id)?;
+        w.step("save-copy", |w| {
+            ensure!(!w.app.shown_tags().is_changed(tag_id), "the source tag was changed");
+            ensure!(saved.nodes.iter().any(|n| n.kind == Kind::Tint && n.value("amount") == Some(Value::Number(0.35))), "the tint was lost");
+            w.shortcut(Key::S, false)
+        });
+        let path = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.path.clone().context("the material was not saved")?;
+        drop(w);
+        let mut w = open_level(run)?;
+        w.step("reopen-copy", |w| {
+            let reply = w.h.api.call(&mut w.app, studio_proto::method::SHADER_GRAPH_OPEN, json!({"path": path}))
+                .map_err(|why| anyhow!("{}", why.message))?;
+            let opened = reply["graph"].as_u64().context("the file did not reopen")?;
+            ensure!(graph(w, opened)? == saved, "the graph changed on reopening");
+            Ok(())
+        });
+        Ok(())
+    })
+}

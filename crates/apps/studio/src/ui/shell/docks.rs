@@ -257,7 +257,20 @@ impl Shell {
         };
         let (mut docked, mut away) = (Vec::new(), Vec::new());
         for place in Place::ALL {
-            let here: Vec<usize> = (0..items.len()).filter(|&i| place_of(layout, &items[i]) == place && open(&items[i])).collect();
+            let mut here: Vec<usize> = (0..items.len()).filter(|&i| place_of(layout, &items[i]) == place && open(&items[i])).collect();
+            // The material's Problems and the window's Problems share a tab.
+            // An explicit window command takes it until the drawer is put away.
+            if place == Place::Foot {
+                here.retain(|&i| {
+                    let item = &items[i];
+                    match item.kind {
+                        Kind::Window(p) => window == Some(p) || !items.iter().any(|other| {
+                            !other.fixed() && other.pane.id == item.pane.id && place_of(layout, other) == place && open(other)
+                        }),
+                        _ => !window.is_some_and(|p| p.pane().id == item.pane.id),
+                    }
+                });
+            }
             if here.is_empty() {
                 continue;
             }
