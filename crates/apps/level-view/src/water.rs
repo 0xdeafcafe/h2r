@@ -16,7 +16,8 @@ use frame_types::{RenderCamera, Slot};
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 use level_frame::SceneLayer;
 use level_packs::water_authored::Doc;
-use level_water::{h2, surfaces};
+use level_water::h2;
+use level_water::surfaces::{self, Unchosen};
 use map::TagId;
 use native_render::Stage;
 use native_render::gpu::Image;
@@ -54,8 +55,9 @@ pub struct Water {
     device: wgpu::Device,
     queue: wgpu::Queue,
     bsps: Arc<Mutex<Vec<Bsp>>>,
-    /// The styles the water was last laid with, once it was.
-    styles: Option<BTreeMap<String, String>>,
+    /// The styles the water was last laid with, and for which lighting, once
+    /// it was.
+    laid: Option<(BTreeMap<String, String>, Unchosen)>,
     /// The scenario BSPs the next draws show; all of them when empty.
     shown: Vec<usize>,
     gaps: Vec<String>,
@@ -106,28 +108,29 @@ impl Water {
             device: ctx.device.clone(),
             queue: ctx.queue.clone(),
             bsps: Arc::new(Mutex::new(bsps)),
-            styles: None,
+            laid: None,
             shown: Vec::new(),
             gaps: imported.then(|| HALO3_GAP.to_owned()).into_iter().collect(),
             skipped: Vec::new(),
             started: Instant::now(),
             clock: None,
         };
-        water.lay(&BTreeMap::new());
+        // For the lighting a look begins with; another lays it again.
+        water.lay(&BTreeMap::new(), Unchosen::Usual);
         Ok(water)
     }
 
-    /// Draws each water in the style `styles` has for its ID, the one it was
-    /// made with where they have none.
-    pub fn lay(&mut self, styles: &BTreeMap<String, String>) {
-        if self.styles.as_ref() == Some(styles) {
+    /// Draws each water in the style `styles` has for its ID, and as
+    /// `unchosen` has it where they have none.
+    pub fn lay(&mut self, styles: &BTreeMap<String, String>, unchosen: Unchosen) {
+        if self.laid.as_ref().is_some_and(|(was, by)| was == styles && *by == unchosen) {
             return;
         }
         let doc = Doc { styles: styles.clone(), ..Doc::default() };
         self.skipped.clear();
         for bsp in lock(&self.bsps).iter_mut() {
             let mut pack = bsp.built.pack.clone();
-            let (done, _, extra) = surfaces::apply(&mut pack, &doc, &h2::plain_look);
+            let (done, _, extra) = surfaces::apply(&mut pack, &doc, &h2::plain_look, unchosen);
             self.skipped.extend(done.skipped);
             let mut textures = bsp.built.textures.clone();
             textures.textures.extend(extra);
@@ -135,7 +138,7 @@ impl Water {
             let pages = &bsp.pages;
             bsp.drawn = h2::new(&self.device, &self.queue, &styled, &|key| pages.get(&key).cloned());
         }
-        self.styles = Some(styles.clone());
+        self.laid = Some((styles.clone(), unchosen));
     }
 
     /// Limit the next draws to these scenario BSPs, or show all for an empty slice.
