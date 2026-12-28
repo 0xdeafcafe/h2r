@@ -1285,14 +1285,25 @@ impl App {
                 s.chain.as_ref().is_none_or(|(n, chain)| *n != docs || edited(chain) || reading(chain))
             });
         if stale {
-            let chain = self
-                .disc()
-                .read(("model graphs", u64::from(graph.0)), || Chain::read(self, graph).map_err(|e| e.to_string()));
+            let chain = self.model_chain_read(graph);
             if let Some(s) = self.model_view.source.as_mut() {
                 s.chain = Some((docs, chain));
             }
         }
         self.model_view.source.as_mut()?.chain.as_mut().map(|(_, c)| c)
+    }
+
+    /// The chain read of the map. The first look at a model has it read on a
+    /// thread; after an edit it is read here, so the clip that plays goes on.
+    fn model_chain_read(&mut self, graph: TagId) -> Result<Chain, String> {
+        #[cfg(feature = "native")]
+        {
+            let had = self.model_view.source.as_ref().is_some_and(|s| matches!(s.chain, Some((_, Ok(_)))));
+            if !had && self.reads_kept_aside() {
+                return self.model_chain_aside(graph);
+            }
+        }
+        self.disc().read(("model graphs", u64::from(graph.0)), || Chain::read(self, graph).map_err(|e| e.to_string()))
     }
 
     /// Runs `f` on the model's graph chain, taken out of the cache while it

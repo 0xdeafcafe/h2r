@@ -177,6 +177,7 @@ mod aside {
     use super::*;
     use crate::app::App;
     use crate::app::anim::GraphKey;
+    use crate::app::anim::player::Chain;
     use crate::app::art_reads::READING;
     use crate::app::kept_read::Kept;
 
@@ -197,6 +198,9 @@ mod aside {
         piece: Kept<Picture, Result<Made, String>>,
         parts: Kept<((u64, u64), Vec<Worn>), Result<Vec<Result<Arc<Piece>, String>>, String>>,
         hung: Kept<((u64, u64), TagId, String), Result<fitted::Hung, String>>,
+        /// The model's graphs: by the graph, the read of the model and the
+        /// edits. It is taken out by the one that asked.
+        chain: Kept<(GraphKey, u64, u64), Mutex<Option<Result<Chain, String>>>>,
     }
 
     /// What `slot` has of `at`, or that it is on its way. `job` makes the
@@ -254,6 +258,26 @@ mod aside {
             }
             (self.model_view.source, self.model_view.setup) = (None, None);
             Err(why)
+        }
+
+        /// The animations of the model that is read, `graph` the one it names.
+        pub(in crate::app::model_view) fn model_chain_aside(&mut self, graph: TagId) -> Result<Chain, String> {
+            let serial = self.model_view.source.as_ref().ok_or("no model read")?.serial;
+            let at = (self.anim_graph_key(graph), serial, self.edits_now());
+            let got = read(self, |aside| &mut aside.chain, &at, |app| {
+                let (shown, draft, key) = (app.shown_map(), app.shown_tags().draft_space(), at.0.clone());
+                move || {
+                    let read = || {
+                        let (map, _) = shown?.open()?;
+                        Chain::of_map(map, draft, key).map_err(|e| e.to_string())
+                    };
+                    Mutex::new(Some(read()))
+                }
+            })?;
+            let taken = got.lock().unwrap_or_else(PoisonError::into_inner).take();
+            // Whoever asks again after it was given has it read again.
+            self.model_view.aside.chain = Kept::default();
+            taken.unwrap_or_else(|| Err(READING.to_owned())).map(|chain| chain.placed(self))
         }
 
         /// The picture `build` makes, or that it is on its way.
