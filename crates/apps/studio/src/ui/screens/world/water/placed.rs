@@ -152,7 +152,7 @@ pub(super) fn own(cx: &mut Cx<'_, '_>, b: &BuiltIn, name: &str) {
             change: Change::None,
             off: Some("It is part of the level: its material is changed in the material's own tab"),
         };
-        open = field.show(ui) == Some(TagHit::Open);
+        open = field.show_named(ui, &look_words(&b.look)) == Some(TagHit::Open);
     });
     if open {
         parts::open_tag(cx, &b.look, Some(*b"shad"));
