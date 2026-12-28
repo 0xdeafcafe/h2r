@@ -1283,8 +1283,10 @@ mod tests {
 
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("viewport-mesh-tools");
+        // A level with a collision of its own: what is pulled out has it rebuilt,
+        // and one with none to rebuild refuses the pull.
         let path = source.0.join("invented.map");
-        std::fs::write(&path, fixture::fixture_with_textured_bsp()).unwrap();
+        std::fs::write(&path, fixture::fixture_with_textured_level()).unwrap();
         let mut app = App::new();
         app.set_data_root(source.0.join("data"));
         app.dispatch(Action::OpenSource(path));
@@ -1305,12 +1307,9 @@ mod tests {
         }
         h.frames(&mut app, 2).unwrap();
         h.step(&mut app, &click("tools-world>###pull")).unwrap();
-        // It is shown first, and the level has it once it is kept.
-        assert!(app.desk().whole_trying().is_some_and(|t| t.error.is_none()), "{:?}", app.desk().whole_trying().map(|t| &t.error));
-        h.frames(&mut app, 3).unwrap();
-        h.step(&mut app, &click("pane-world-geometry>###geometry-keep-it")).unwrap();
-        assert!(app.desk().whole_trying().is_none());
-        assert!(app.modeling.session.mesh(target).unwrap().vert_count() > original);
+        // One part is open, not the whole level: a press on Pull does it.
+        let now = app.modeling.session.mesh(target).unwrap().vert_count();
+        assert!(now > original, "{original} points, then {now}: {:?}", app.unseen_error());
     }
 
     /// An open level's World is the game's picture from the first frame
