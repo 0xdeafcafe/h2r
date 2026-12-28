@@ -70,13 +70,16 @@ pub fn data_dir(convention: Convention, env: impl Fn(&str) -> Option<OsString>) 
     Some(base.join(APP))
 }
 
-/// The cache directory: Apple `~/Library/Caches/h2recomp`, Windows
+/// The cache directory at `H2_CACHE_ROOT`, else Apple `~/Library/Caches/h2recomp`, Windows
 /// `%LOCALAPPDATA%\h2recomp\cache`, XDG `$XDG_CACHE_HOME/h2recomp`, else
 /// `~/.cache/h2recomp`.
 pub fn cache_dir(
     convention: Convention,
     env: impl Fn(&str) -> Option<OsString>,
 ) -> Option<PathBuf> {
+    if let Some(path) = absolute(&env, "H2_CACHE_ROOT") {
+        return Some(path);
+    }
     Some(match convention {
         Convention::Apple => absolute(&env, "HOME")?.join("Library/Caches").join(APP),
         Convention::Windows => absolute(&env, "LOCALAPPDATA")?.join(APP).join("cache"),
@@ -84,13 +87,16 @@ pub fn cache_dir(
     })
 }
 
-/// The config directory: Apple `~/Library/Application Support/h2recomp`
+/// The config directory at `H2_CONFIG_ROOT`, else Apple `~/Library/Application Support/h2recomp`
 /// and Windows `%LOCALAPPDATA%\h2recomp`, both the same as [`data_dir`];
 /// XDG `$XDG_CONFIG_HOME/h2recomp`, else `~/.config/h2recomp`.
 pub fn config_dir(
     convention: Convention,
     env: impl Fn(&str) -> Option<OsString>,
 ) -> Option<PathBuf> {
+    if let Some(path) = absolute(&env, "H2_CONFIG_ROOT") {
+        return Some(path);
+    }
     match convention {
         Convention::Apple | Convention::Windows => data_dir(convention, env),
         Convention::Xdg => Some(xdg(&env, "XDG_CONFIG_HOME", ".config")?.join(APP)),
@@ -176,6 +182,19 @@ mod tests {
     /// Only `HOME`.
     fn home() -> Env {
         vars(&[("HOME", &*abs("/h"))])
+    }
+
+    #[test]
+    fn private_roots_take_precedence_on_every_host() {
+        let env = vars(&[
+            ("H2_CACHE_ROOT", &abs("/private-cache")),
+            ("H2_CONFIG_ROOT", &abs("/private-config")),
+        ]);
+        for convention in [Apple, Windows, Xdg] {
+            assert_eq!(Cache.of(convention, &env), path("/private-cache", &[]));
+            assert_eq!(Config.of(convention, &env), path("/private-config", &[]));
+            assert_eq!(Data.of(convention, &env), None);
+        }
     }
 
     #[test]

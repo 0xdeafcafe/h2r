@@ -519,7 +519,7 @@ impl Screen for Sandbox {
         let play = &mut cx.app.sandbox_design.playback;
         if play.playing {
             play.advance(cx.ui.io().delta_time().min(0.1));
-            crate::perf::keep_drawing("HUD playback");
+            crate::perf::keep_animating("HUD playback");
         }
         match cx.app.sandbox_design.mode {
             Mode::Mixer => mixer::document(cx),

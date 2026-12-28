@@ -1,0 +1,1649 @@
+[
+  {"id":"home","area":"shell","page":"home","calls":[["shell.open",{"page":"home"}]]},
+  {"id":"guide","area":"shell","page":"guide","calls":[["shell.open",{"page":"guide"}]]},
+  {"id":"history","area":"shell","page":"history","calls":[["shell.open",{"page":"history"}]]},
+  {"id":"shortcuts","area":"shell","page":"shortcuts","calls":[["shell.open",{"page":"shortcuts"}]]},
+  {"id":"settings","area":"shell","page":"settings","calls":[["shell.open",{"page":"settings"}]]},
+  {"id":"kit","area":"shell","page":"kit","calls":[["shell.open",{"page":"kit"}]]},
+  {"id":"home-with-level","area":"shell","page":"home","calls":[["shell.open",{"map":"$level","discard":true}],["shell.open",{"page":"home"}]]},
+  {"id":"components-compact","area":"shell","capture":{"components":"compact"},"calls":[["shell.open",{"page":"home"}]]},
+  {"id":"components-comfortable","area":"shell","capture":{"components":"comfortable"},"calls":[["shell.open",{"page":"home"}]]},
+  {
+    "id":"panes-console","area":"shell",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["shell.panel",{"panel":"console"}]
+    ],
+    "after": [
+      ["chain.layout",{"drawer":""}]
+    ]
+  },
+  {
+    "id":"panes-problems","area":"shell",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["shell.panel",{"panel":"problems"}]
+    ],
+    "after": [
+      ["chain.layout",{"drawer":""}]
+    ]
+  },
+  {
+    "id":"panes-jobs","area":"shell",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["shell.panel",{"panel":"jobs"}]
+    ],
+    "after": [
+      ["chain.layout",{"drawer":""}]
+    ]
+  },
+  {
+    "id":"panes-checked-problems","area":"shell","drawing":"panes-problems",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["shell.menu",{"item":"check"}],
+      ["shell.panel",{"panel":"problems"}]
+    ],
+    "after": [
+      ["chain.layout",{"drawer":""}]
+    ]
+  },
+
+  {"id":"games","area":"library","page":"games","calls":[["shell.open",{"page":"games"}]]},
+  {"id":"imports","area":"library","page":"imports","calls":[["shell.open",{"page":"imports"}]]},
+  {"id":"extract","area":"library","page":"extract","calls":[["shell.open",{"page":"extract"}]]},
+  {"id":"games-small","area":"library","page":"games","width":1000,"height":700,"calls":[["shell.open",{"page":"games"}]]},
+  {"id":"games-wide","area":"library","page":"games","width":2000,"height":1125,"calls":[["shell.open",{"page":"games"}]]},
+  {
+    "id":"library-pieces","area":"library",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"place"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"library-objects","area":"library","page":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["shell.open",{"page":"tags"}],
+      ["chain.layout",{"library":{"open":true,"width":340,"scope":"scenario"},"tags":{"group_by":"objects"}}]
+    ],
+    "after": [
+      ["chain.layout",{"library":{"width":null,"scope":"scenario"},"tags":{"group_by":"folders"}}]
+    ]
+  },
+  {
+    "id":"library-tags","area":"library","page":"tags",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["shell.open",{"page":"tags"}],
+      ["chain.layout",{"library":{"open":true,"width":340,"scope":"scenario"},"tags":{"group_by":"folders"}}]
+    ],
+    "after": [
+      ["chain.layout",{"library":{"width":null,"scope":"scenario"},"tags":{"group_by":"folders"}}]
+    ]
+  },
+  {
+    "id":"library-tags-all","area":"library","page":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["shell.open",{"page":"tags"}],
+      ["chain.layout",{"library":{"open":true,"width":340,"scope":"all"},"tags":{"group_by":"type"}}]
+    ],
+    "after": [
+      ["chain.layout",{"library":{"width":null,"scope":"scenario"},"tags":{"group_by":"folders"}}]
+    ]
+  },
+  {
+    "id":"library-tags-changed","area":"library","page":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["shell.open",{"page":"tags"}],
+      ["chain.layout",{"library":{"open":true,"width":340,"scope":"changed"},"tags":{"group_by":"folders"}}]
+    ],
+    "after": [
+      ["chain.layout",{"library":{"width":null,"scope":"scenario"},"tags":{"group_by":"folders"}}]
+    ]
+  },
+  {
+    "id":"library-tags-favourites","area":"library","page":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["shell.open",{"page":"tags"}],
+      ["chain.layout",{"library":{"open":true,"width":340,"scope":"favourites"},"tags":{"group_by":"folders"}}]
+    ],
+    "after": [
+      ["chain.layout",{"library":{"width":null,"scope":"scenario"},"tags":{"group_by":"folders"}}]
+    ]
+  },
+
+  {"id":"vr","area":"game","page":"vr","calls":[["shell.open",{"page":"vr"}]]},
+  {"id":"session","area":"game","page":"session","calls":[["shell.open",{"page":"session"}]],"drawing":"running-game"},
+  {"id":"rendering","area":"game","page":"rendering","calls":[["shell.open",{"page":"rendering"}]]},
+  {"id":"objects","area":"game","page":"objects","calls":[["shell.open",{"page":"objects"}]]},
+  {"id":"profiler","area":"game","page":"profiler","calls":[["shell.open",{"page":"profiler"}]]},
+  {"id":"devices","area":"game","page":"devices","calls":[["shell.open",{"page":"devices"}]]},
+  {"id":"playlists","area":"game","page":"playlists","calls":[["shell.open",{"page":"playlists"}]]},
+  {"id":"rules","area":"game","page":"rules","calls":[["shell.open",{"page":"rules"}]]},
+  {"id":"skulls","area":"game","page":"skulls","calls":[["shell.open",{"page":"skulls"}]]},
+  {"id":"campaigns","area":"game","page":"campaigns","calls":[["shell.open",{"page":"campaigns"}]]},
+  {"id":"game-content","area":"game","page":"game-content","calls":[["shell.open",{"page":"game-content"}]]},
+  {"id":"game-content-built-in","area":"game","page":"game-content:built-in","calls":[["shell.open",{"page":"game-content:built-in"}]]},
+  {"id":"game-content-example","area":"game","page":"game-content:example","calls":[["shell.open",{"page":"game-content:example"}]]},
+  {"id":"game-content-package","area":"game","page":"game-content:package","calls":[["shell.open",{"page":"game-content:package"}]]},
+  {
+    "id":"game-type","area":"game","page":"game-type:Slayer (built in)",
+    "calls": [
+      ["shell.open",{"page":"game-type:Slayer (built in)"}],
+      ["game_type.lens",{"lens":"presets"}]
+    ]
+  },
+  {
+    "id":"game-type-script","area":"game","page":"game-type:Slayer (built in)",
+    "calls": [
+      ["shell.open",{"page":"game-type:Slayer (built in)"}],
+      ["game_type.lens",{"lens":"rules"}]
+    ]
+  },
+  {
+    "id":"game-type-map-setup","area":"game","page":"game-type:Firefight (built in)",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"game-type:Firefight (built in)"}],
+      ["game_type.lens",{"lens":"map-setup"}]
+    ]
+  },
+  {
+    "id":"playlists-default","area":"game","page":"playlists",
+    "calls": [
+      ["doc.open",{"playlists":"default","discard":true}],
+      ["shell.open",{"page":"playlists"}]
+    ],
+    "after": [
+      ["doc.close",{"doc":"playlists","discard":true}]
+    ]
+  },
+
+  {"id":"package","area":"content","page":"package","calls":[["shell.open",{"page":"packages"}],["shell.open",{"page":"package"}]]},
+  {"id":"packages","area":"content","page":"packages","calls":[["shell.open",{"page":"packages"}]]},
+  {"id":"changes","area":"content","page":"changes","calls":[["shell.open",{"page":"changes"}]]},
+  {"id":"patches","area":"content","page":"patches","calls":[["shell.open",{"page":"patches"}]]},
+  {"id":"review","area":"content","page":"review","calls":[["shell.open",{"page":"review"}]]},
+  {"id":"make","area":"content","page":"make","calls":[["shell.open",{"page":"make"}]]},
+  {"id":"new-asset","area":"content","page":"new-asset","calls":[["shell.open",{"page":"new-asset"}]]},
+  {"id":"generate-lightmaps","area":"content","page":"generate-lightmaps","calls":[["shell.open",{"page":"generate-lightmaps"}]]},
+  {"id":"training","area":"content","page":"training","calls":[["shell.open",{"page":"training"}]]},
+  {"id":"git","area":"content","page":"git","calls":[["shell.open",{"page":"git"}]]},
+
+  {"id":"pose","area":"audiovisual","page":"pose","calls":[["shell.open",{"page":"pose"}]]},
+  {"id":"films","area":"audiovisual","page":"films","calls":[["shell.open",{"page":"films"}]],"drawing":"captures"},
+  {"id":"strings","area":"audiovisual","page":"strings","calls":[["shell.open",{"page":"strings"}]]},
+  {"id":"fonts","area":"audiovisual","page":"fonts","calls":[["shell.open",{"page":"fonts"}]]},
+  {"id":"controls","area":"audiovisual","page":"controls","calls":[["shell.open",{"page":"controls"}]]},
+  {"id":"ui","area":"audiovisual","page":"ui","calls":[["shell.open",{"page":"ui"}]]},
+  {"id":"cursors","area":"audiovisual","page":"controls","calls":[["controls.open",{"view":"screen","set":"Covenant","pressed":false}]]},
+  {
+    "id":"cursors-small","area":"audiovisual","page":"controls","width":1000,"height":700,
+    "calls": [
+      ["controls.open",{"view":"screen","set":"Covenant","pressed":false}]
+    ]
+  },
+  {"id":"cursors-pressed","area":"audiovisual","page":"controls","calls":[["controls.open",{"view":"screen","set":"Covenant","pressed":true}]]},
+  {"id":"cursors-vr","area":"audiovisual","page":"controls","calls":[["controls.open",{"view":"headset","set":"Covenant","both":false}]]},
+  {
+    "id":"cursors-vr-small","area":"audiovisual","page":"controls","width":1000,"height":700,
+    "calls": [
+      ["controls.open",{"view":"headset","set":"Covenant","both":false}]
+    ]
+  },
+  {"id":"cursors-vr-both","area":"audiovisual","page":"controls","calls":[["controls.open",{"view":"headset","set":"Covenant","both":true}]]},
+  {
+    "id":"buttons","area":"audiovisual","page":"controls",
+    "calls": [
+      ["controls.open",{"view":"buttons","set":"PlayStation","unit":2,"compare":false}]
+    ]
+  },
+  {
+    "id":"buttons-small","area":"audiovisual","page":"controls","width":1000,"height":700,
+    "calls": [
+      ["controls.open",{"view":"buttons","set":"PlayStation","unit":2,"compare":false}]
+    ]
+  },
+  {
+    "id":"buttons-compare","area":"audiovisual","page":"controls",
+    "calls": [
+      ["controls.open",{"view":"buttons","set":"PlayStation","unit":2,"compare":true}]
+    ]
+  },
+  {
+    "id":"menus-flow","area":"audiovisual","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["menus.set",{"view":"flow","screen":"menu:ui\\screens\\game_shell\\settings_screen\\settings","button":"row.1","size":"480p","players":1,"language":"en","words":"text","all_sizes":false,"moment":"rest"}]
+    ]
+  },
+  {
+    "id":"menus-screens","area":"audiovisual","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["menus.set",{"view":"screens","screen":"ours:variant-quick","size":"480p","players":1,"safe":false,"all_sizes":false,"language":"en","words":"text","pane":"animation","moment":"open","at":0.2,"speed":0.5,"loop":true,"playing":false}]
+    ]
+  },
+  {
+    "id":"menus-design","area":"audiovisual","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["menus.set",{"view":"design","screen":"ours:variant-quick","size":"480p","players":1,"language":"en","words":"text","safe":true,"all_sizes":false,"measure":true,"layers_apart":false,"pieces_by_layer":false,"moment":"rest","pane":"checks"}]
+    ]
+  },
+  {
+    "id":"menus-kit","area":"audiovisual","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["menus.set",{"view":"design","screen":"ours:variant-quick","kit":"icons:crown","pane":"views","size":"480p","players":1,"safe":false,"all_sizes":false,"measure":false,"layers_apart":false,"moment":"rest","language":"en","words":"text"}]
+    ]
+  },
+  {
+    "id":"hud-design","area":"audiovisual","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["menus.set",{"view":"design","screen":"hud:ui\\hud\\masterchief","size":"720p","players":1,"centred":false,"safe":true,"all_sizes":false,"layers_apart":false,"measure":false,"moment":"rest","pane":"placement"}]
+    ]
+  },
+  {
+    "id":"hud-all-sizes","area":"audiovisual","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["menus.set",{"view":"design","screen":"hud:ui\\hud\\masterchief","size":"720p","players":1,"safe":true,"all_sizes":true,"moment":"rest"}]
+    ]
+  },
+  {
+    "id":"font-glyph","area":"audiovisual","page":"fonts",
+    "calls": [
+      ["font.read",{"font":"fixedsys-9","units":"A","show":"glyph","text":"ARMOUR 024 / 108","scale":3}]
+    ]
+  },
+  {
+    "id":"pose-character","area":"audiovisual","level":"03a_oldmombasa","page":"pose",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["pose.open",{"character":"bipd:objects\\characters\\marine\\marine"}],
+      ["pose.panel",{"bench":"pose","tool":"move","show":"properties","bones_hidden":false}],
+      ["pose.light",{"preset":"studio"}],
+      ["pose.background",{"kind":"studio"}],
+      ["pose.camera",{"view":"three_quarter","frame":"character"}]
+    ]
+  },
+
+  {"id":"world","area":"level","page":"world","calls":[["shell.open",{"map":"$level","discard":true}],["shell.open",{"page":"world"}]]},
+  {"id":"map","area":"level","page":"map","calls":[["shell.open",{"map":"$level","discard":true}],["shell.open",{"page":"map"}]]},
+  {"id":"scripts","area":"level","page":"scripts","calls":[["shell.open",{"map":"$level","discard":true}],["shell.open",{"page":"scripts"}]]},
+  {
+    "id":"cinematics","area":"level","page":"cinematics","level":"08b_deltacontrol",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"cinematics"}]
+    ]
+  },
+  {"id":"sky","area":"level","page":"sky","calls":[["shell.open",{"map":"$level","discard":true}],["shell.open",{"page":"sky"}]]},
+  {
+    "id":"forge","area":"level","page":"forge","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["forge.mode",{"on":true}],
+      ["shell.open",{"page":"forge"}]
+    ],
+    "after": [
+      ["forge.mode",{"on":false}]
+    ]
+  },
+  {
+    "id":"voice","area":"level","page":"voice","drawing":"voice-setup",
+    "calls": [
+      ["shell.open",{"page":"voice:cortana"}],
+      ["shell.open",{"page":"voice"}],
+      ["voice.view",{"voice":"cortana","pane":"setup"}]
+    ]
+  },
+  {"id":"hud","area":"level","page":"hud","calls":[["shell.open",{"map":"$level","discard":true}],["shell.open",{"page":"hud"}]]},
+  {
+    "id":"world-narrow","area":"level","page":"world","width":1000,"height":700,
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-wide","area":"level","page":"world","width":2000,"height":1125,
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"scripts-by-level","area":"level","page":"scripts:$level",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"scripts:$level"}]
+    ]
+  },
+  {
+    "id":"cinematics-by-level","area":"level","page":"cinematics:$level","level":"08b_deltacontrol",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"cinematics:$level"}]
+    ]
+  },
+  {
+    "id":"sky-by-level","area":"level","page":"sky:$level",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"sky:$level"}]
+    ]
+  },
+  {
+    "id":"forge-variant","area":"level","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["forge.mode",{"on":true}],
+      ["shell.open",{"page":"forge"}],
+      ["forge.variant.place",{"block":"vehicles","item":"vehi:objects\\vehicles\\warthog\\warthog","at":[0,0,1]}]
+    ],
+    "after": [
+      ["doc.undo",{}],
+      ["forge.mode",{"on":false}]
+    ]
+  },
+  {
+    "id":"voice-lines","area":"level","drawing":"voice",
+    "calls": [
+      ["shell.open",{"page":"voice:cortana"}],
+      ["voice.view",{"voice":"cortana","pane":"lines","shown":"real"}]
+    ]
+  },
+
+  {
+    "id":"tag-narrow","area":"tags","width":1000,"height":700,"level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}]
+    ]
+  },
+  {
+    "id":"tag-wide","area":"tags","width":2000,"height":1125,"level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}]
+    ]
+  },
+  {
+    "id":"weapon","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\sniper_rifle\\sniper_rifle"}],
+      ["tag.view",{"tag":"weap:objects\\weapons\\rifle\\sniper_rifle\\sniper_rifle","tab":"weapon"}]
+    ]
+  },
+  {
+    "id":"vehicle","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"vehicle"}]
+    ]
+  },
+  {
+    "id":"character","area":"tags","level":"03a_oldmombasa",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"bipd:objects\\characters\\marine\\marine"}],
+      ["tag.view",{"tag":"bipd:objects\\characters\\marine\\marine","tab":"biped"}]
+    ]
+  },
+  {
+    "id":"textures","area":"tags","level":"beavercreek",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"bitm:objects\\weapons\\grenade\\frag_grenade\\bitmaps\\frag_grenade"}]
+    ]
+  },
+  {
+    "id":"material","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}]
+    ]
+  },
+  {
+    "id":"effect","area":"tags","level":"lockout",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"effe:effects\\impacts\\plasma_small"}]
+    ]
+  },
+  {
+    "id":"effect-decal","area":"tags","level":"beavercreek",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"deca:effects\\decals\\bullet_holes\\metal"}]
+    ]
+  },
+  {
+    "id":"sound","area":"tags","level":"beavercreek",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"snd!:sound\\weapons\\plasma_pistol\\fire"}]
+    ]
+  },
+  {
+    "id":"animations","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"jmad:objects\\vehicles\\warthog\\warthog"}]
+    ]
+  },
+  {
+    "id":"model","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}]
+    ]
+  },
+  {
+    "id":"physics","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"phmo:objects\\vehicles\\warthog\\warthog"}]
+    ]
+  },
+  {
+    "id":"tag-hud","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"nhdt:ui\\hud\\masterchief"}]
+    ]
+  },
+  {
+    "id":"collision","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"coll:objects\\vehicles\\warthog\\warthog"}]
+    ]
+  },
+  {
+    "id":"tag","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data"}]
+    ],
+    "after": [
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","search":"","tab":"vehicle"}]
+    ]
+  },
+  {
+    "id":"tag-find","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data","search":"seat"}]
+    ],
+    "after": [
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","search":"","tab":"vehicle"}]
+    ]
+  },
+  {
+    "id":"tag-bytes","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"bytes"}]
+    ],
+    "after": [
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","search":"","tab":"vehicle"}]
+    ]
+  },
+  {
+    "id":"tag-live","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"live"}]
+    ],
+    "after": [
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","search":"","tab":"vehicle"}]
+    ]
+  },
+  {
+    "id":"tag-changes","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"changes"}]
+    ],
+    "after": [
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","search":"","tab":"vehicle"}]
+    ]
+  },
+  {
+    "id":"drive-grid","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data","preview":"drive"}]
+    ],
+    "after": [
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","search":"","tab":"vehicle"}]
+    ]
+  },
+  {
+    "id":"damage-grid","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data","preview":"damage"}]
+    ],
+    "after": [
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","search":"","tab":"vehicle"}]
+    ]
+  },
+  {
+    "id":"seats-side-by-side","area":"tags","level":"coagulation","width":2000,"height":1000,"drawing":"seats-A side by side",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data","field":"seats","aside_folded":true}],
+      ["tag.form",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","all":"closed","element":{"path":"seats","index":0}}]
+    ],
+    "after": [
+      ["tag.form",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","all":"closed"}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","aside_folded":false,"tab":"vehicle"}]
+    ]
+  },
+  {
+    "id":"seats-title-picker","area":"tags","level":"coagulation","width":1000,"height":900,"drawing":"seats-c",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data","field":"seats","aside_folded":true}],
+      ["tag.form",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","all":"closed","element":{"path":"seats","index":0,"search":""}}]
+    ],
+    "after": [
+      ["tag.form",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","all":"closed"}],
+      ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","aside_folded":false,"tab":"vehicle"}]
+    ]
+  },
+  {
+    "id":"seats-open","area":"tags","level":"coagulation","width":1200,
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"styl:ai\\all"}],
+      ["tag.view",{"tag":"styl:ai\\all","tab":"data","field":"behavior_list","aside_folded":true}],
+      ["tag.form",{"tag":"styl:ai\\all","all":"closed","element":{"path":"behavior_list","index":8,"search":""}}]
+    ],
+    "after": [
+      ["tag.form",{"tag":"styl:ai\\all","all":"closed"}],
+      ["tag.view",{"tag":"styl:ai\\all","aside_folded":false}]
+    ]
+  },
+  {
+    "id":"model-damage","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"damage"}]
+    ],
+    "after": [
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks"}]
+    ]
+  },
+  {
+    "id":"model-shape","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"shape"}]
+    ],
+    "after": [
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks"}]
+    ]
+  },
+  {
+    "id":"uv-model","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"wrap"}]
+    ],
+    "after": [
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks"}]
+    ]
+  },
+  {
+    "id":"model-bumps","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"bumps"}]
+    ],
+    "after": [
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks"}]
+    ]
+  },
+  {
+    "id":"character-ai","area":"tags","level":"03a_oldmombasa",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"char:objects\\characters\\marine\\ai\\marine"}]
+    ]
+  },
+  {
+    "id":"weapon-data","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\sniper_rifle\\sniper_rifle"}],
+      ["tag.view",{"tag":"weap:objects\\weapons\\rifle\\sniper_rifle\\sniper_rifle","tab":"data"}]
+    ]
+  },
+  {
+    "id":"weapons-fire-trial","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\sniper_rifle\\sniper_rifle"}],
+      ["tag.view",{"tag":"weap:objects\\weapons\\rifle\\sniper_rifle\\sniper_rifle","tab":"data","preview":"fire"}]
+    ]
+  },
+  {
+    "id":"weapon-vr-poses","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\sniper_rifle\\sniper_rifle"}],
+      ["tag.view",{"tag":"weap:objects\\weapons\\rifle\\sniper_rifle\\sniper_rifle","tab":"weapon","view":"vr_poses"}]
+    ]
+  },
+  {
+    "id":"uv-picture","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"wrap","wrap":"picture"}]
+    ],
+    "after": [
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks","wrap":"picture"}]
+    ]
+  },
+  {
+    "id":"uv-stretch","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog"}],
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"wrap","wrap":"stretch"}]
+    ],
+    "after": [
+      ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks","wrap":"picture"}]
+    ]
+  },
+  {
+    "id":"weapon-model","area":"tags","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\sniper_rifle\\sniper_rifle"}],
+      ["tag.view",{"tag":"weap:objects\\weapons\\rifle\\sniper_rifle\\sniper_rifle","tab":"weapon","view":"overview"}]
+    ]
+  },
+
+  {"id":"guide-start","area":"guide","page":"guide:start","calls":[["shell.open",{"page":"guide:start"}]]},
+  {"id":"guide-keys","area":"guide","page":"guide:keys","calls":[["shell.open",{"page":"guide:keys"}]]},
+  {"id":"guide-wrong","area":"guide","page":"guide:wrong","calls":[["shell.open",{"page":"guide:wrong"}]]},
+  {"id":"guide-level","area":"guide","page":"guide:level","calls":[["shell.open",{"page":"guide:level"}]]},
+  {"id":"guide-geometry","area":"guide","page":"guide:geometry","calls":[["shell.open",{"page":"guide:geometry"}]]},
+  {"id":"guide-ground","area":"guide","page":"guide:ground","calls":[["shell.open",{"page":"guide:ground"}]]},
+  {"id":"guide-building","area":"guide","page":"guide:building","calls":[["shell.open",{"page":"guide:building"}]]},
+  {"id":"guide-sky","area":"guide","page":"guide:sky","calls":[["shell.open",{"page":"guide:sky"}]]},
+  {"id":"guide-model","area":"guide","page":"guide:model","calls":[["shell.open",{"page":"guide:model"}]]},
+  {"id":"guide-rig","area":"guide","page":"guide:rig","calls":[["shell.open",{"page":"guide:rig"}]]},
+  {"id":"guide-material","area":"guide","page":"guide:material","calls":[["shell.open",{"page":"guide:material"}]]},
+  {"id":"guide-effect","area":"guide","page":"guide:effect","calls":[["shell.open",{"page":"guide:effect"}]]},
+  {"id":"guide-picture","area":"guide","page":"guide:picture","calls":[["shell.open",{"page":"guide:picture"}]]},
+  {"id":"guide-sound","area":"guide","page":"guide:sound","calls":[["shell.open",{"page":"guide:sound"}]]},
+  {"id":"guide-voice","area":"guide","page":"guide:voice","calls":[["shell.open",{"page":"guide:voice"}]]},
+  {"id":"guide-cinematic","area":"guide","page":"guide:cinematic","calls":[["shell.open",{"page":"guide:cinematic"}]]},
+  {"id":"guide-hud","area":"guide","page":"guide:hud","calls":[["shell.open",{"page":"guide:hud"}]]},
+  {"id":"guide-headset","area":"guide","page":"guide:headset","calls":[["shell.open",{"page":"guide:headset"}]]},
+  {"id":"guide-game-types","area":"guide","page":"guide:game-types","calls":[["shell.open",{"page":"guide:game-types"}]]},
+  {"id":"guide-tags","area":"guide","page":"guide:tags","calls":[["shell.open",{"page":"guide:tags"}]]},
+  {"id":"guide-packages","area":"guide","page":"guide:packages","calls":[["shell.open",{"page":"guide:packages"}]]},
+  {"id":"guide-games","area":"guide","page":"guide:games","calls":[["shell.open",{"page":"guide:games"}]]},
+  {"id":"guide-playing","area":"guide","page":"guide:playing","calls":[["shell.open",{"page":"guide:playing"}]]},
+  {"id":"guide-devices","area":"guide","page":"guide:devices","calls":[["shell.open",{"page":"guide:devices"}]]},
+  {"id":"guide-original-xbox","area":"guide","page":"guide:original-xbox","calls":[["shell.open",{"page":"guide:original-xbox"}]]},
+  {"id":"guide-assistant","area":"guide","page":"guide:assistant","calls":[["shell.open",{"page":"guide:assistant"}]]},
+  {"id":"guide-settings","area":"guide","page":"guide:settings","calls":[["shell.open",{"page":"guide:settings"}]]},
+  {"id":"guide-make-level","area":"guide","page":"guide:make-level","calls":[["shell.open",{"page":"guide:make-level"}]]},
+  {"id":"guide-make-building","area":"guide","page":"guide:make-building","calls":[["shell.open",{"page":"guide:make-building"}]]},
+  {"id":"guide-make-sky","area":"guide","page":"guide:make-sky","calls":[["shell.open",{"page":"guide:make-sky"}]]},
+  {"id":"guide-make-model","area":"guide","page":"guide:make-model","calls":[["shell.open",{"page":"guide:make-model"}]]},
+  {"id":"guide-make-colour","area":"guide","page":"guide:make-colour","calls":[["shell.open",{"page":"guide:make-colour"}]]},
+  {"id":"guide-make-sound","area":"guide","page":"guide:make-sound","calls":[["shell.open",{"page":"guide:make-sound"}]]},
+  {"id":"guide-make-voice","area":"guide","page":"guide:make-voice","calls":[["shell.open",{"page":"guide:make-voice"}]]},
+  {"id":"guide-make-cinematic","area":"guide","page":"guide:make-cinematic","calls":[["shell.open",{"page":"guide:make-cinematic"}]]},
+  {"id":"guide-make-hud","area":"guide","page":"guide:make-hud","calls":[["shell.open",{"page":"guide:make-hud"}]]},
+  {"id":"guide-make-game-type","area":"guide","page":"guide:make-game-type","calls":[["shell.open",{"page":"guide:make-game-type"}]]},
+
+  {
+    "id":"play-setup","area":"dialogs","dialog":"play-setup",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.dialog",{"id":"play-setup"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"play-setup","open":false}]
+    ]
+  },
+  {
+    "id":"command-bar","area":"dialogs","dialog":"command-bar",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"command-bar"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"command-bar","open":false}]
+    ]
+  },
+  {
+    "id":"command-bar-search","area":"dialogs","dialog":"command-bar",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"command-bar","fields":{"query":">world"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"command-bar","open":false}]
+    ]
+  },
+  {
+    "id":"command-bar-empty","area":"dialogs","dialog":"command-bar",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"command-bar","fields":{"query":"?unmatched-tour-query"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"command-bar","open":false}]
+    ]
+  },
+  {
+    "id":"new","area":"dialogs","dialog":"new-map","drawing":"new",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"new-map"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"new-map","open":false}]
+    ]
+  },
+  {
+    "id":"new-multiplayer","area":"dialogs","dialog":"new-map",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"new-map","fields":{"name":"Quarry","kind":"multiplayer","starter":"empty"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"new-map","open":false}]
+    ]
+  },
+  {
+    "id":"new-campaign","area":"dialogs","dialog":"new-map",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"new-map","fields":{"name":"Quarry","kind":"campaign","starter":"empty"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"new-map","open":false}]
+    ]
+  },
+  {
+    "id":"xbox-export-this-game","area":"dialogs","dialog":"export-level",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.dialog",{"id":"export-level","fields":{"target":"this"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"export-level","open":false}]
+    ]
+  },
+  {
+    "id":"xbox-export","area":"dialogs","dialog":"export-level",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.dialog",{"id":"export-level","fields":{"target":"xbox"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"export-level","open":false}]
+    ]
+  },
+  {
+    "id":"picture","area":"dialogs","dialog":"new-asset",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"new-asset"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"new-asset","open":false}]
+    ]
+  },
+  {
+    "id":"imports-dialog","area":"dialogs","dialog":"imports",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"imports"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"imports","open":false}]
+    ]
+  },
+  {
+    "id":"new-tag","area":"dialogs","dialog":"new-tag",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"new-tag"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"new-tag","open":false}]
+    ]
+  },
+  {
+    "id":"new-tag-with-level","area":"dialogs","dialog":"new-tag",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.dialog",{"id":"new-tag"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"new-tag","open":false}]
+    ]
+  },
+  {
+    "id":"bring-into","area":"dialogs","dialog":"bring",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.dialog",{"id":"bring","fields":{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle","text":"coagulation","count":true}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"bring","open":false}]
+    ]
+  },
+  {
+    "id":"bring-copy","area":"dialogs","dialog":"bring",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.dialog",{"id":"bring","fields":{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle","text":"battle_rifle_study","copy":true}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"bring","open":false}]
+    ]
+  },
+  {
+    "id":"make-dialog","area":"dialogs","dialog":"make",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"make"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"make","open":false}]
+    ]
+  },
+  {
+    "id":"shortcuts-dialog","area":"dialogs","dialog":"shortcuts",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"shortcuts"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"shortcuts","open":false}]
+    ]
+  },
+  {
+    "id":"training-dialog","area":"dialogs","dialog":"training",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"training"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"training","open":false}]
+    ]
+  },
+  {
+    "id":"settings-dialog","area":"dialogs","dialog":"settings",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"settings"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"settings","open":false}]
+    ]
+  },
+  {
+    "id":"kit-dialog","area":"dialogs","dialog":"kit",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"kit"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"kit","open":false}]
+    ]
+  },
+  {
+    "id":"lightmaps","area":"dialogs","dialog":"generate-lightmaps",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"generate-lightmaps"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"generate-lightmaps","open":false}]
+    ]
+  },
+  {
+    "id":"open","area":"dialogs","dialog":"scenarios",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"scenarios"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"scenarios","open":false}]
+    ]
+  },
+  {
+    "id":"open-level-search","area":"dialogs","dialog":"scenarios",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"scenarios","fields":{"query":"coagulation","tab":"levels"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"scenarios","open":false}]
+    ]
+  },
+  {
+    "id":"open-level-empty","area":"dialogs","dialog":"scenarios",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"scenarios","fields":{"query":"no-tour-level","tab":"levels"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"scenarios","open":false}]
+    ]
+  },
+  {
+    "id":"open-tags","area":"dialogs","dialog":"scenarios",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.dialog",{"id":"scenarios","fields":{"query":"warthog","tab":"tags"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"scenarios","open":false}]
+    ]
+  },
+  {
+    "id":"open-recent","area":"dialogs","dialog":"scenarios",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.dialog",{"id":"scenarios","fields":{"tab":"recent"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"scenarios","open":false}]
+    ]
+  },
+  {
+    "id":"open-browse","area":"dialogs","dialog":"scenarios",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"scenarios","fields":{"tab":"browse"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"scenarios","open":false}]
+    ]
+  },
+  {
+    "id":"open-package","area":"dialogs","dialog":"open-package",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"open-package"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"open-package","open":false}]
+    ]
+  },
+  {
+    "id":"open-package-empty","area":"dialogs","dialog":"open-package",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"open-package","fields":{"query":"no-tour-package"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"open-package","open":false}]
+    ]
+  },
+  {
+    "id":"about","area":"dialogs","dialog":"about",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"about"}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"about","open":false}]
+    ]
+  },
+  {
+    "id":"forge-variant-picker","area":"dialogs","level":"coagulation","drawing":"forge-variant",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["forge.mode",{"on":true}],
+      ["shell.open",{"page":"forge"}],
+      ["forge.variant.picker",{"open":true}]
+    ],
+    "after": [
+      ["forge.variant.picker",{"open":false}],
+      ["forge.mode",{"on":false}]
+    ]
+  },
+  {
+    "id":"open-tags-no-level","area":"dialogs","dialog":"scenarios",
+    "calls": [
+      ["doc.close",{"doc":"map","discard":true}],
+      ["shell.open",{"page":"home"}],
+      ["shell.dialog",{"id":"scenarios","fields":{"tab":"tags"}}]
+    ],
+    "after": [
+      ["shell.dialog",{"id":"scenarios","open":false}]
+    ]
+  },
+
+  {
+    "id":"menu-file","area":"menus","capture":{"menu":"file"},
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}]
+    ]
+  },
+  {
+    "id":"menu-edit","area":"menus","capture":{"menu":"edit"},
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}]
+    ]
+  },
+  {
+    "id":"menu-view","area":"menus","capture":{"menu":"view"},
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}]
+    ]
+  },
+  {
+    "id":"menu-level","area":"menus","capture":{"menu":"level"},
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}]
+    ]
+  },
+  {
+    "id":"menu-tag","area":"menus","capture":{"menu":"tag"},
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}]
+    ]
+  },
+  {
+    "id":"menu-game","area":"menus","capture":{"menu":"game"},
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}]
+    ]
+  },
+  {
+    "id":"menu-animate","area":"menus","capture":{"menu":"animate"},
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}]
+    ]
+  },
+  {
+    "id":"menu-tools","area":"menus","capture":{"menu":"tools"},
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}]
+    ]
+  },
+  {
+    "id":"menu-window","area":"menus","capture":{"menu":"window"},
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}]
+    ]
+  },
+  {
+    "id":"menu-help","area":"menus","capture":{"menu":"help"},
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}]
+    ]
+  },
+
+  {
+    "id":"world-select","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"select"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-move","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"move"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-rotate","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"rotate"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-scale","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"scale"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-place","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"place"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-path","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"path"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-volumes","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"volume"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-ground","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"ground"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-paint","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"paint"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-water","area":"world","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"water"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-sky","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"sky"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-fog","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"fog"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-light","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"light"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-geometry","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"geometry"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-building","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"building"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-squads","area":"world","level":"05a_deltaapproach",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"squad"}],
+      ["encounters.select",{"target":{"kind":"squad","index":0}}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-creatures","area":"world","level":"03a_oldmombasa",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"creature"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-events","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"event"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-sound","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"sound"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-decal","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"decal"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-camera","area":"world","level":"08b_deltacontrol",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"camera"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-measure","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"measure"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-inspect","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"tool":"inspect"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-mode-outliner","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["layout.set",{"world_mode":"outliner"}]
+    ],
+    "after": [
+      ["layout.set",{"world_mode":"outliner"}]
+    ]
+  },
+  {
+    "id":"world-mode-environment","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["layout.set",{"world_mode":"environment"}]
+    ],
+    "after": [
+      ["layout.set",{"world_mode":"outliner"}]
+    ]
+  },
+  {
+    "id":"world-mode-lighting","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["layout.set",{"world_mode":"lighting"}]
+    ],
+    "after": [
+      ["layout.set",{"world_mode":"outliner"}]
+    ]
+  },
+  {
+    "id":"world-mode-geometry","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["layout.set",{"world_mode":"geometry"}]
+    ],
+    "after": [
+      ["layout.set",{"world_mode":"outliner"}]
+    ]
+  },
+  {
+    "id":"world-mode-encounters","area":"world","level":"05a_deltaapproach",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["layout.set",{"world_mode":"encounters"}]
+    ],
+    "after": [
+      ["layout.set",{"world_mode":"outliner"}]
+    ]
+  },
+  {
+    "id":"world-mode-firefight","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["layout.set",{"world_mode":"firefight"}]
+    ],
+    "after": [
+      ["layout.set",{"world_mode":"outliner"}]
+    ]
+  },
+  {
+    "id":"world-mode-siege","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["layout.set",{"world_mode":"siege"}]
+    ],
+    "after": [
+      ["layout.set",{"world_mode":"outliner"}]
+    ]
+  },
+  {
+    "id":"world-mode-playtest","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["layout.set",{"world_mode":"playtest"}]
+    ],
+    "after": [
+      ["layout.set",{"world_mode":"outliner"}]
+    ]
+  },
+  {
+    "id":"world-menu-perspective","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"menu":"perspective"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-menu-show","area":"world",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["world.tool",{"menu":"show"}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-volume-selected","area":"world","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"volume"}],
+      ["volume.select",{"index":0,"focus":true,"face":0}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-textures-compare","area":"world","level":"beavercreek",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"textures":"both"}]
+    ]
+  },
+  {
+    "id":"inspect-face","area":"world","level":"coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"inspect"}],
+      ["inspect.face",{"address":"game:face/0/c0/0/0","show":true}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"bsp-follow","area":"world","level":"03a_oldmombasa",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["area.render",{"follow":true,"menu":false,"only":false}]
+    ],
+    "after": [
+      ["area.render",{"follow":true,"menu":false,"only":false}]
+    ]
+  },
+  {
+    "id":"bsp-picker","area":"world","level":"03a_oldmombasa","drawing":"BSP control",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["area.render",{"bsp":0,"menu":true,"only":false}]
+    ],
+    "after": [
+      ["area.render",{"follow":true,"menu":false,"only":false}]
+    ]
+  },
+  {
+    "id":"bsp-held","area":"world","level":"03a_oldmombasa",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["area.render",{"bsp":1,"menu":true,"only":false}]
+    ],
+    "after": [
+      ["area.render",{"follow":true,"menu":false,"only":false}]
+    ]
+  },
+  {
+    "id":"bsp-only","area":"world","level":"03a_oldmombasa",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"select"}],
+      ["area.render",{"bsp":1,"menu":false,"only":true}]
+    ],
+    "after": [
+      ["area.render",{"follow":true,"menu":false,"only":false}]
+    ]
+  },
+  {
+    "id":"world-path-edit","area":"world","level":"coagulation","drawing":"world-path",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"path"}],
+      ["path.tool",{"on":true,"select":"","through":[[0,0,1],[8,2,1],[16,1,1],[24,0,1]],"pieces":[{"block":"scenery","palette":0,"length":1}],"recipe":{"start_offset":1,"end_offset":0.5,"spacing":{"mode":"gap","gap":1}},"point":1}]
+    ],
+    "after": [
+      ["world.tool",{"tool":"select"}]
+    ]
+  },
+  {
+    "id":"world-camera-view","area":"world","level":"08b_deltacontrol","drawing":"world-camera",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["shell.open",{"page":"world"}],
+      ["world.tool",{"tool":"camera"}],
+      ["world.tool",{"camera":0,"through":true,"frame_picture":true}],
+      ["view.camera",{"fov":70}]
+    ],
+    "after": [
+      ["world.tool",{"through":false}],
+      ["world.tool",{"tool":"select"}]
+    ]
+  }
+]

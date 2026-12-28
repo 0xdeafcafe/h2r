@@ -387,12 +387,12 @@ impl Open {
         }
         let mists = land.air.mist.as_ref().filter(|_| fog).map(|m| self.mists.shown(m)).unwrap_or_default();
         if fog && land.air.moves() {
-            crate::perf::keep_drawing("mist that drifts");
+            crate::perf::keep_animating("mist that drifts");
         }
         // A view with no perspective has no sky.
         let clouds = land.clouds.as_ref().filter(|_| camera.ortho.is_none() && desk.layers.visible(LayerId::Sky));
         if clouds.is_some_and(|(layer, _)| self.clouds.moves(layer)) {
-            crate::perf::keep_drawing("clouds that drift");
+            crate::perf::keep_animating("clouds that drift");
         }
         // The light of the hour, and the sky's as the renderer has it.
         let light = land.day.map_or_else(Light::noted, |d| match (land.sky_lights_mist, Light::noted()) {

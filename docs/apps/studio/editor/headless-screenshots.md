@@ -105,3 +105,40 @@ way into `docs/images/editor/`. It names a shot whose target is no
 longer drawn, leaves that shot's old picture and exits 1. The
 `headless::tests::renders_the_studio_offscreen` test does the same over an
 invented scenario and skips when the machine has no wgpu adapter.
+
+## Studio tour
+
+| Stage | What runs |
+| --- | --- |
+| Open | Three headless Studios divide the steps. Each uses its own socket, temporary data, cache and settings. The tour opens the supplied disc through the agent API. |
+| Photograph | The worker applies the step's calls and asks `shell.capture` to draw until the page settles, then writes a 2× PNG and collects the layout findings. A timeout keeps the last frame and records the work still pending. |
+| Report | The tour reaps its child processes, writes contact sheets by area and theme, and saves `results.json` with timings, findings, errors and paths. A failed step leaves the rest of the queue available. |
+
+```sh
+cargo xtask studio-tour --studio target/debug/h2studio --disc disc/halo2.iso
+```
+
+Use a built Studio with the matching `level-view` next to it for World and BSP
+captures. The workers use Studio's isolated serve mode. The game stays off,
+and the Playlists editor uses the local fixture without a Live account.
+
+| Option | Effect |
+| --- | --- |
+| `--disc PATH` | Read the person's local disc image. Default is `H2_DISC`, then `disc/halo2.iso` in the checkout. |
+| `--jobs N` | Run up to N workers. Default is three. |
+| `--only PATTERN` | Match step IDs with `*` and `?`. Plain text matches any ID containing it. Quote patterns such as `'bsp-*'` in the shell. |
+| `--theme dark\|light\|both` | Default is both. Each theme starts with fresh Studio data and follows the same steps. |
+| `--level LEVEL` | Default is Coagulation. Steps that need a specific tag or BSP use the level in the manifest. |
+| `--out DIR` | Put a fresh `tour-*` run directory here. Default is `studio-tour` under `RUSH_KEEP`, then under the [host cache](../../../runtime/vfs/storage.md#host-directories). Git checkouts and symlinks into them are refused. |
+| `--drawings DIR` | Look for a PNG or JPEG named by the step's drawing stem, ID or page key. Search the area's subdirectory and DIR, trying a `-dark` or `-light` suffix first. Put the matched drawing to the right of the capture in the contact sheet and a separate comparison PNG. |
+
+`crates/tools/xtask/src/studio-tour.json` holds the step IDs, their areas,
+window sizes and the agent calls that open and clear each state. A
+`$level` token in a call uses the step's fixed level or the command's
+`--level`. Studio's coverage test checks registered pages and dialogs
+against the manifest.
+
+The report's `settle_ms` is the capture's wait for the UI. The step's
+`took_ms` includes opening and capturing the state. The command exits 1 if it records
+a failed step, a layout finding or a contact-sheet error. The run directory
+also contains each worker's Studio log.

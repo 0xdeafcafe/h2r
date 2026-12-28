@@ -179,7 +179,7 @@ impl Studio {
         level_docs::tick(app, now);
         crate::app::colours::serve(app);
         if app.creatures_go(now) {
-            crate::perf::keep_drawing("creatures");
+            crate::perf::keep_animating("creatures");
         }
         app.keep_time_of_day(ui.is_mouse_down(MouseButton::Left));
         let popup = ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);

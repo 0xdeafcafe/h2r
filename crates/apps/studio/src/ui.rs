@@ -272,6 +272,8 @@ pub struct Studio {
     /// What moved in the last frame, so the next is drawn at full rate
     /// (`crate::perf::Redraw`).
     busy: Option<&'static str>,
+    /// What still needs to load or draw after the last frame of the shell.
+    pub(crate) settling: Option<&'static str>,
 }
 
 impl Studio {
@@ -444,6 +446,7 @@ impl Studio {
             shell: shell::Shell::new(),
             chrome: Default::default(),
             busy: None,
+            settling: None,
         }
     }
 
@@ -456,9 +459,6 @@ impl Studio {
 
     /// [`Self::busy`] for the frame just built.
     fn moving(&self, app: &App, own_game: bool) -> Option<&'static str> {
-        if let Some(why) = crate::perf::take_keep_drawing() {
-            return Some(why);
-        }
         if own_game || self.play.play.is_paired() {
             // With the game's picture on show, a frame is drawn for each new
             // game frame (`Picture::pump` wakes the loop) and the window idles
@@ -479,9 +479,6 @@ impl Studio {
             && app.pairing.level_view.picture().is_none_or(|p| p.is_shown(std::time::Instant::now()))
         {
             return Some("level");
-        }
-        if app.audition.is_playing() {
-            return Some("sound");
         }
         if app.audition.is_reading() {
             return Some("sound-read");
@@ -772,8 +769,11 @@ impl Studio {
         self.open_find();
         drop(actions_span);
         self.lips_face.end_frame(gpu);
-        self.busy = self.moving(app, own);
         self.restart_scroll_end(app);
+        let drawing = crate::perf::take_drawing();
+        let loading = self.moving(app, own);
+        self.settling = drawing.settling.or(loading);
+        self.busy = drawing.redraw.or(loading).or_else(|| app.audition.is_playing().then_some("sound"));
     }
 
     /// Follow a shell.panel request to its document, pane or drawer.

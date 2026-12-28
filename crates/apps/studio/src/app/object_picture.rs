@@ -398,7 +398,7 @@ impl ObjectPicture {
         };
         self.swing = swing;
         if swing.is_some() && shot.seconds.is_none() && app.object_clock.runs() {
-            crate::perf::keep_drawing("a material moves");
+            crate::perf::keep_animating("a material moves");
         }
         // One in which nothing moves is the same at any time.
         let seconds = swing.map_or(0.0, |_| shot.seconds.unwrap_or_else(|| app.object_clock.now()));

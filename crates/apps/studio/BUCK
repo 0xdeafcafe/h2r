@@ -23,6 +23,7 @@ crate_tree(
         "//:docs",
         "//crates/formats/content:src",
         "//crates/formats/tag-defs-data:src",
+        "//crates/tools/xtask:src",
     ],
 )
 
@@ -35,6 +36,7 @@ crate_tree(
         "//:docs",
         "//crates/formats/content:src",
         "//crates/formats/tag-defs-data:src",
+        "//crates/tools/xtask:src",
     ],
 )
 
