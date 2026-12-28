@@ -5,14 +5,12 @@
 
 #[cfg(feature = "native")]
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use building_chunks::Form;
 use ground_edit::{Join, Op};
 use starter_map::placed::{self, Building, Placements, joins_of, meet};
 use structure_pack::Stand;
 
-use super::{InHand, Past, SUFFIX, Standing};
+use super::{Filed, Kept, Past, SUFFIX, Standing};
 use crate::app::App;
 use crate::app::structure::StructureError::{self, Failed, Invalid, Refused};
 
@@ -50,7 +48,7 @@ impl Stood {
 /// A building that a map is built with for the first time.
 struct New {
     disc: Disc,
-    hand: Arc<InHand>,
+    hand: Kept,
     key: String,
     name: String,
 }
@@ -124,7 +122,7 @@ impl App {
 
     /// Why the building in hand cannot be stood in the level, if it cannot.
     pub(crate) fn building_place_off(&self) -> Option<String> {
-        let Some(hand) = self.building.hand() else { return Some("Take a building in hand first".into()) };
+        let Some(hand) = self.building.held() else { return Some("Take a building in hand first".into()) };
         if let Some(why) = hand.wrong() {
             return Some(why);
         }
@@ -141,7 +139,8 @@ impl App {
     /// The map is built again with it, and opens as it is seen now.
     pub(crate) fn building_place(&mut self, at: [f32; 2], z: Option<f32>, turn: f32, over: Option<u32>) -> Result<Placed, StructureError> {
         self.building.free()?;
-        let hand = self.building.in_hand()?.clone();
+        let hand = self.building.held().cloned();
+        let hand = hand.ok_or_else(|| Refused("no building is in hand: open a card or a file".into()))?;
         if let Some(why) = hand.wrong() {
             return Err(Refused(why));
         }
@@ -160,7 +159,7 @@ impl App {
         let before = self.structures_placed(&map)?;
         let file = self.building_save(None, false)?;
         let name = self.building.name().to_owned();
-        let building = Building { key: key_of(&name, &hand.form())?, name: name.clone(), file: file.file_name().unwrap_or_default().to_string_lossy().into_owned() };
+        let building = Building { key: key_of(&name, &hand)?, name: name.clone(), file: file.file_name().unwrap_or_default().to_string_lossy().into_owned() };
         let mut after = before.clone();
         let id = after.add_building(&building, stand, over).map_err(Invalid)?;
         // The others have to be there; this one is about to be.
@@ -220,10 +219,11 @@ impl App {
 
     /// Makes the ground meet building `id` where it stands. When it cannot,
     /// it only lets go of where that stood before, and says why.
-    fn ground_meets(&mut self, id: u32, name: &str, stand: &Stand, hand: &Arc<InHand>) -> (Option<Ground>, Option<String>) {
+    fn ground_meets(&mut self, id: u32, name: &str, stand: &Stand, hand: &Kept) -> (Option<Ground>, Option<String>) {
         let (was, free) = (self.joins_with(id), self.let_go(id));
         let step = format!("Stand {name}");
-        let ops: Vec<Op> = free.iter().cloned().chain(meet(id, stand, &hand.rims, &hand.pads)).collect();
+        let [rims, pads] = hand.meets();
+        let ops: Vec<Op> = free.iter().cloned().chain(meet(id, stand, rims, pads)).collect();
         let Err(why) = self.desk_mut().terrain_do(&step, ops.clone()) else {
             return (Some(Ground { step, ops, was }), None);
         };
@@ -405,19 +405,27 @@ impl App {
     }
 
     /// Where the open map has the building of the file `name`, the first of
-    /// them. `form` is what the file says.
-    pub(super) fn building_standing(&self, name: &str, form: &Form) -> Option<Standing> {
+    /// them. `filed` is what the file says.
+    pub(super) fn building_standing(&self, name: &str, filed: &Filed) -> Option<Standing> {
         let placed = self.structures_placed(self.opened_package()?).ok()?;
         let file = format!("{name}{SUFFIX}");
         let is_of = |key: &str| placed.building(key).is_some_and(|b| b.file == file);
         let one = placed.placed.iter().find(|p| is_of(&p.key))?;
-        let as_is = key_of(name, form).is_ok_and(|key| key == one.key);
+        let key = match filed {
+            Filed::Whole(form) => level_read::cutter::building_key(name, form),
+            Filed::Pieces(own) => level_read::rooms::key(name, own),
+        };
+        let as_is = key.is_ok_and(|key| key == one.key);
         Some(Standing { id: one.id, at: one.stand(), as_is })
     }
 }
 
 /// What the geometry of a building is kept under: its name, and what its file
 /// says.
-fn key_of(name: &str, form: &Form) -> Result<String, StructureError> {
-    level_read::cutter::building_key(name, form).map_err(|e| Failed(e.to_string()))
+fn key_of(name: &str, hand: &Kept) -> Result<String, StructureError> {
+    let key = match hand {
+        Kept::Whole(hand) => level_read::cutter::building_key(name, &hand.form()),
+        Kept::Pieces(hand) => level_read::rooms::key(name, &hand.building),
+    };
+    key.map_err(|e| Failed(e.to_string()))
 }

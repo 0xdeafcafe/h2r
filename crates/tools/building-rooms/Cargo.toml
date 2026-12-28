@@ -1,0 +1,28 @@
+[package]
+name = "building-rooms"
+description = "A building put together from single pieces of a level round named rooms, file-free: its open edges, what fits one, filling them all, and whether it holds up (docs/apps/studio/building-tool.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["tools/building-rooms/building-rooms.md", "apps/studio/building-tool.md"]
+status = "in progress"
+
+# Builds for wasm32: no file access, threads or native libraries here. The
+# caller hands in a `building_kit::Library`.
+[dependencies]
+# A building as faces, its foot on the ground and where one can walk in it.
+building-chunks = { path = "../building-chunks" }
+# The pieces, their joins and what closes one.
+building-kit = { path = "../building-kit" }
+serde.workspace = true
+# A building's own file.
+serde_yaml_ng.workspace = true
+# What a level takes a building as.
+structure-pack = { path = "../structure-pack" }
+thiserror.workspace = true
+
+[lints]
+workspace = true

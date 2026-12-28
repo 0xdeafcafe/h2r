@@ -59,7 +59,7 @@ pub mod stairs;
 pub mod stand;
 pub mod step;
 pub mod stock;
-mod walk;
+pub mod walk;
 pub mod wing;
 
 #[cfg(test)]

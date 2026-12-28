@@ -1192,6 +1192,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "building-rooms"
+version = "0.1.0"
+dependencies = [
+ "building-chunks",
+ "building-kit",
+ "serde",
+ "serde_yaml_ng",
+ "structure-pack",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8059,6 +8071,7 @@ dependencies = [
  "assets",
  "building-chunks",
  "building-kit",
+ "building-rooms",
  "content",
  "content-hash",
  "editor-core",
@@ -13688,6 +13701,7 @@ dependencies = [
  "bots",
  "building-chunks",
  "building-kit",
+ "building-rooms",
  "campaign-evolved-import",
  "campaign-evolved-map",
  "campaign-evolved-tags",

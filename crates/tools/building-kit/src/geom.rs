@@ -65,7 +65,7 @@ impl Transform {
     }
 
     /// Whether two places are the same, within `far` units.
-    pub(crate) fn is_near(&self, other: &Transform, far: f32) -> bool {
+    pub fn is_near(&self, other: &Transform, far: f32) -> bool {
         let turned = self.turn[0] * other.turn[0] + self.turn[1] * other.turn[1];
         self.mirror == other.mirror
             && turned > 0.999
@@ -80,9 +80,9 @@ pub(crate) fn unturn(turn: [f32; 2], v: Vec3) -> Vec3 {
 }
 
 /// A box that holds nothing yet.
-pub(crate) const EMPTY: [Vec3; 2] = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3]];
+pub const EMPTY: [Vec3; 2] = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3]];
 
-pub(crate) fn grow(bounds: &mut [Vec3; 2], p: Vec3) {
+pub fn grow(bounds: &mut [Vec3; 2], p: Vec3) {
     for a in 0..3 {
         bounds[0][a] = bounds[0][a].min(p[a]);
         bounds[1][a] = bounds[1][a].max(p[a]);
@@ -90,7 +90,7 @@ pub(crate) fn grow(bounds: &mut [Vec3; 2], p: Vec3) {
 }
 
 /// A box's size; zero when it holds nothing.
-pub(crate) fn extent(bounds: &[Vec3; 2]) -> Vec3 {
+pub fn extent(bounds: &[Vec3; 2]) -> Vec3 {
     std::array::from_fn(|a| (bounds[1][a] - bounds[0][a]).max(0.0))
 }
 

@@ -7,7 +7,7 @@
 //! its [`cut_key`]: a level's structures are the same whichever style asks.
 use std::collections::BTreeMap;
 use std::io::{Read as _, Seek as _, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, bail};
 use building_chunks::grow::Miss;
@@ -22,7 +22,7 @@ use structure_pack::{Extent, Kind, Proposal, Recipes, Settings, choose, find, nu
 use timeline::host_clock::Instant;
 
 use crate::looks::{self, Looks};
-use crate::{side_by_side, structures};
+use crate::{ready, side_by_side, structures};
 
 /// The folder in the caller's cache folder that these are kept in.
 pub const FOLDER: &str = "buildings";
@@ -74,10 +74,16 @@ pub fn textures(
 }
 
 impl Ready {
-    /// A style's structures as they were kept in `cache`, or off the disc;
-    /// `fresh` for off the disc whatever was kept.
+    /// A style's structures as they were kept in `cache`, a level at a time
+    /// ([`crate::ready`]), and off the disc where a level was not; `fresh` for
+    /// off the disc whatever was kept.
     pub fn open(cache: &Path, source: &MapSource, style: &Style, fresh: bool) -> Result<Ready> {
-        let stock = stock(cache, source, style, fresh)?;
+        let dir = cache.join(FOLDER);
+        let mut stock = Stock::default();
+        for level in &style.levels {
+            let what = || format!("reading {level}");
+            stock.add(ready::whole(source, level, &dir, fresh).with_context(what)?);
+        }
         if stock.sources.is_empty() {
             bail!("{} has no whole structures to build from", style.name);
         }
@@ -272,7 +278,7 @@ pub fn styles_of(maps: &[String]) -> Result<Vec<Style>> {
     Ok(out)
 }
 
-fn recipes() -> Result<Recipes> {
+pub(crate) fn recipes() -> Result<Recipes> {
     Recipes::built_in().map_err(|e| anyhow!("the committed recipes: {e}"))
 }
 
@@ -283,11 +289,56 @@ pub type Heard<'a> = &'a (dyn Fn(&'static str, usize, usize) + Sync);
 /// The structures of the level `name` alone, cut out and closed. Those of a
 /// style's levels put together in its order ([`Stock::add`]) are the style's.
 pub fn cut(source: &MapSource, name: &str, heard: Heard) -> Result<Stock> {
-    level(source, name, &recipes()?, heard)
+    let pace = Pace::now(heard);
+    level(source, name, &recipes()?, &pace)?.context("the cut was stopped")
 }
 
-/// The structures of one level, cut out and closed.
-fn level(source: &MapSource, name: &str, recipes: &Recipes, heard: Heard) -> Result<Stock> {
+/// The same at `at_once` structures together, for as long as `stop` says no.
+/// `None` once it said yes.
+pub fn cut_while(
+    source: &MapSource,
+    name: &str,
+    at_once: usize,
+    stop: &(dyn Fn() -> bool + Sync),
+) -> Result<Option<Stock>> {
+    let heard = |_: &'static str, _: usize, _: usize| {};
+    let pace = Pace {
+        heard: &heard,
+        at_once,
+        stop,
+    };
+    level(source, name, &recipes()?, &pace)
+}
+
+/// How a level is cut: who hears of it, how much at once, and until when.
+struct Pace<'a> {
+    heard: Heard<'a>,
+    at_once: usize,
+    stop: &'a (dyn Fn() -> bool + Sync),
+}
+
+impl<'a> Pace<'a> {
+    /// On every core, to the end.
+    fn now(heard: Heard<'a>) -> Pace<'a> {
+        Pace {
+            heard,
+            at_once: usize::MAX,
+            stop: &|| false,
+        }
+    }
+
+    /// `job` for each of `0..count`, or `None` when it was stopped before the
+    /// last had begun.
+    fn each<T: Send>(&self, count: usize, job: impl Fn(usize) -> T + Sync) -> Option<Vec<T>> {
+        let one = |i| (!(self.stop)()).then(|| job(i));
+        side_by_side(self.at_once, count, one).into_iter().collect()
+    }
+}
+
+/// The structures of one level, cut out and closed. `None` when it was
+/// stopped.
+fn level(source: &MapSource, name: &str, recipes: &Recipes, pace: &Pace) -> Result<Option<Stock>> {
+    let heard = pace.heard;
     let row = recipes
         .level(name)
         .with_context(|| format!("the recipe file has no level {name}"))?;
@@ -296,10 +347,11 @@ fn level(source: &MapSource, name: &str, recipes: &Recipes, heard: Heard) -> Res
     heard("Reading the level", 0, 0);
     let read = structures::drawn(source, name)?;
     clock.tick("read");
-    let found = side_by_side(usize::MAX, read.levels.len(), |i| {
+    let found = pace.each(read.levels.len(), |i| {
         heard("Finding its structures", i, read.levels.len());
         find(&read.levels[i], row, &Settings::default()).proposals
     });
+    let Some(found) = found else { return Ok(None) };
     let mut proposals: Vec<Proposal> = found.into_iter().flatten().collect();
     let left = choose(&mut proposals, MOST);
     number(&mut proposals, row);
@@ -336,17 +388,19 @@ fn level(source: &MapSource, name: &str, recipes: &Recipes, heard: Heard) -> Res
             &building_kit::Settings::default(),
         )?;
         clock.tick("cut into pieces");
-        let settled = side_by_side(usize::MAX, here.len(), |i| {
+        let settled = pace.each(here.len(), |i| {
             heard("Closing its structures", closed + i, kept.len());
             let mut p = here[i].clone();
             p.settle_to(level, &words, &library, Extent::Drawn);
             p
         });
-        let made = side_by_side(usize::MAX, settled.len(), |i| {
+        let Some(settled) = settled else { return Ok(None) };
+        let made = pace.each(settled.len(), |i| {
             // What each has is numbered in one palette below.
             let mut own = Palette::default();
             (Source::both(level, &settled[i], &words, &mut own), own)
         });
+        let Some(made) = made else { return Ok(None) };
         for (both, own) in made {
             let ids: Vec<u16> = own.materials.iter().map(|m| palette.id(m)).collect();
             for mut s in both.into_iter().flatten() {
@@ -378,7 +432,7 @@ fn level(source: &MapSource, name: &str, recipes: &Recipes, heard: Heard) -> Res
         read.failed,
         clock.says()
     ));
-    Ok(out)
+    Ok(Some(out))
 }
 
 /// Whether two proposals are of the same geometry, placed twice or in two
@@ -453,66 +507,6 @@ pub fn cut_key(source: &MapSource, name: &str) -> Result<String> {
     Ok(format!("{name}.{}", &key[..16]))
 }
 
-/// Where a style's structures are kept once they are cut out: named by the
-/// maps as the disc has them, the recipes and the cutter.
-fn kept_at(dir: &Path, source: &MapSource, style: &Style, recipes: &Recipes) -> Result<PathBuf> {
-    let mut says = format!("{CUTTER}\n{}\n{recipes:?}\n", style.key).into_bytes();
-    for level in &style.levels {
-        says.extend(marks(source, level)?);
-    }
-    let key = Sha256::of(&says).to_string();
-    Ok(dir.join(format!("{}.{}.chunks", style.key, &key[..16])))
-}
-
-/// Keeps a style's structures, and lets go of what was kept for it before.
-fn keep(file: &Path, style: &Style, stock: &Stock) -> Result<()> {
-    let bytes = stock.to_bytes().context("the structures do not write")?;
-    let dir = file.parent().context("no folder")?;
-    std::fs::create_dir_all(dir)?;
-    // Whole or not at all, whoever else is writing it.
-    let part = file.with_extension(format!("part-{}", std::process::id()));
-    std::fs::write(&part, bytes)?;
-    std::fs::rename(&part, file)?;
-    let before = format!("{}.", style.key);
-    for entry in std::fs::read_dir(dir)?.flatten() {
-        let name = entry.file_name();
-        let is_old = name
-            .to_str()
-            .is_some_and(|n| n.starts_with(&before) && n.ends_with(".chunks"));
-        if is_old && entry.path() != file {
-            // One another run has open goes the next time.
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
-    Ok(())
-}
-
-/// A style's structures: as they were kept, or off the disc.
-fn stock(cache: &Path, source: &MapSource, style: &Style, fresh: bool) -> Result<Stock> {
-    let recipes = recipes()?;
-    let file = kept_at(&cache.join(FOLDER), source, style, &recipes)?;
-    if !fresh
-        && let Ok(bytes) = std::fs::read(&file)
-        && let Some(mut stock) = Stock::from_bytes(&bytes)
-    {
-        stock.notes.push(format!("as kept in {}", file.display()));
-        return Ok(stock);
-    }
-    let read = side_by_side(usize::MAX, style.levels.len(), |i| {
-        let name = &style.levels[i];
-        level(source, name, &recipes, &|_, _, _| {}).with_context(|| format!("reading {name}"))
-    });
-    let mut out = Stock::default();
-    for own in read {
-        out.add(own?);
-    }
-    if let Err(e) = keep(&file, style, &out) {
-        // The buildings are made all the same.
-        out.notes.push(format!("not kept for the next time: {e:#}"));
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -539,33 +533,4 @@ mod tests {
         assert_eq!(found[1].name, "Zanzibar");
     }
 
-    #[test]
-    fn a_disc_names_what_is_kept_of_it_and_the_old_goes() {
-        let dir = tempfile::tempdir().unwrap();
-        let maps = dir.path().join("maps");
-        std::fs::create_dir_all(&maps).unwrap();
-        let map = maps.join("invented.map");
-        std::fs::write(&map, [1u8; 5000]).unwrap();
-        let source = MapSource::Folder(maps);
-        let style = Style::of_level("invented");
-        let recipes = Recipes::built_in().unwrap();
-        let cache = dir.path().join("cache");
-        let at = || kept_at(&cache, &source, &style, &recipes).unwrap();
-        let first = at();
-        assert_eq!(first, at());
-        let cut = cut_key(&source, "invented").unwrap();
-        assert!(cut.starts_with("invented."), "{cut}");
-        assert_eq!(cut, cut_key(&source, "invented").unwrap());
-        let stock = Stock::default();
-        keep(&first, &style, &stock).unwrap();
-        // Another map of the same name.
-        std::fs::write(&map, [2u8; 5000]).unwrap();
-        let second = at();
-        assert_ne!(first, second);
-        assert_ne!(cut, cut_key(&source, "invented").unwrap());
-        keep(&second, &style, &stock).unwrap();
-        let bytes = std::fs::read(&second).unwrap();
-        assert_eq!(Stock::from_bytes(&bytes), Some(stock));
-        assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 1);
-    }
 }
