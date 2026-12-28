@@ -322,7 +322,20 @@ past 65,536 vertices still draws. An object with no such material is a
 test shape that the shader covers whole. `shader.preview` answers the
 `coverage` (`native_view::preview::Coverage`, the materials and the
 triangles painted of the total). `shader.preview`
-draws every shape unlit, so its pictures compare from level to level.
+draws every shape unlit, so its pictures compare from level to level;
+`lit: true` puts the Studio light on it
+(`app::shader::picture_light`), the same for every picture of a shape.
+
+The lit surface and the unlit one are different programs
+(`preview::surface_implementation`) that read different slots, and the
+passes the game draws again for each lamp (layers 10 to 14: a highlight
+seen head on is one) are not drawn. `not_shown` lists the slots whose value
+cannot change the picture, each with why, and the form says it in the
+slot's tooltip (`ShaderRead::unseen`).
+
+A model's tangent frame is made from how its base map lies on it
+(`preview::put_frame`): the renderer leaves out a part that lacks a stream
+the material's program reads.
 
 A particle's shader is its `prt3`: **Seen in** on the
 [Effect screen](design/effect.md) plays it in an effect that emits it.
@@ -1246,7 +1259,7 @@ already a namespace there (player models and looks), so poses use `anim.*`.
 | `function.sample` | `{tag, path, inputs: [x], range_input?}` | `{outputs}` from `Function::evaluate` |
 | `shader.read` | `{tag, time?}` | `{tag, template, lod, lods, bitmaps, colours, vectors, time, clock_length, animations, passes, used_by, names_known, names, read_only, refusals}`; each slot `{kind, index, path, label, value, used_by}`, each animation `{index, input, period, function_bytes, path, drives, kinds, refusal, value, no_value}` |
 | `shader.set` | `{tag, slot: {kind: bitmap\|colour\|vector, index}, value}` | the slot as `shader.read` lists it; the write, undo step and refusals are the `tag.set` it stands for |
-| `shader.preview` | `{tag, shape?: sphere\|quad\|object, object?, size?, time?, rig?: neutral, tile?, out?}` | `{png, width, height, covered, coverage: {materials, painted, total, test_shape} or null, rig, texels_per_wu, shape, time, animation: [{index, value, no_value, drives}], passes_drawn, refusals: [{layer, passes, why}], base, unresolved, notes}`; with no renderer `png` is null and the counts still answer |
+| `shader.preview` | `{tag, shape?: sphere\|quad\|object, object?, size?, time?, lit?, rig?: neutral, tile?, out?}` | `{png, width, height, covered, coverage: {materials, painted, total, test_shape} or null, rig, texels_per_wu, shape, time, animation: [{index, value, no_value, drives}], passes_drawn, refusals: [{layer, passes, why}], base, unresolved, lit, not_shown: [{path, why}], notes}`; with no renderer `png` is null and the counts still answer |
 | `shader.code` | `{tag, pass?, implementation?}` | `{tag, pass, passes, layer, pass_in_layer, pass_tag, implementation, implementations, vertex: {classification, listing, wgsl, warnings}, pixel: {listing, wgsl, warnings}}` |
 | `script.list` | `{filter?}` | `{scripts: [{name, kind, type, nodes}], globals, free_nodes, node_limit}` |
 | `script.source` | `{name?}` | `{name, item, kind, type, source, links: [{span, kind, name, target, why?}]}` |

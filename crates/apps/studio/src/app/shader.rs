@@ -18,7 +18,7 @@
 use std::collections::BTreeMap;
 
 use map::{FourCC, TagId};
-use scenario_edit::native_view::animate;
+use scenario_edit::native_view::{PLANNED_LAYERS, animate};
 use scenario_edit::native_view::code::{self, PassCode};
 use scenario_edit::native_view::preview::{self, MaterialDraws, MaterialPreview, Shape};
 use serde_json::{Value, json};
@@ -246,7 +246,41 @@ impl ShaderRead {
             SlotKind::Vector => &self.vectors,
         }
     }
+
+    /// Why a picture of the material alone, `lit` or not, is the same
+    /// whatever `slot` holds; nothing when it reads the slot.
+    pub fn unseen(slot: &Slot, lit: bool) -> Option<&'static str> {
+        let layer = |u: &UsedBy| u8::try_from(u.layer).unwrap_or(u8::MAX);
+        let surface = |u: &UsedBy| layer(u) == SURFACE;
+        let reads = |u: &UsedBy| match layer(u) {
+            SURFACE => u.implementation == preview::surface_implementation(lit),
+            other => PLANNED_LAYERS.contains(&other),
+        };
+        if slot.used_by.is_empty() || slot.used_by.iter().any(reads) {
+            return None;
+        }
+        Some(if slot.used_by.iter().any(surface) {
+            if lit { "Only a surface with no light on it reads this" } else { "Only a surface with light on it reads this" }
+        } else if slot.used_by.iter().all(|u| LAMP_LAYERS.contains(&layer(u))) {
+            "It shows where a lamp or a flashlight shines on it, and this picture has neither"
+        } else {
+            "Only passes this picture leaves out read it"
+        })
+    }
+
+    /// Every slot a picture of the material alone does not show, with why.
+    pub fn all_unseen(&self, lit: bool) -> Vec<(&Slot, &'static str)> {
+        let slots = self.bitmaps.iter().chain(&self.colours).chain(&self.vectors);
+        slots.filter_map(|s| Self::unseen(s, lit).map(|why| (s, why))).collect()
+    }
 }
+
+/// The layer that draws a material's own surface.
+const SURFACE: u8 = 3;
+/// The layers the game draws again for each lamp that shines on a surface:
+/// its shadow, its light and its highlight
+/// (docs/engine/native-render/lighting/dynamic-lighting.md).
+const LAMP_LAYERS: std::ops::RangeInclusive<u8> = 10..=14;
 
 /// What a texture binding's slot is read by in a pass implementation.
 fn stage_reads(spas: Option<&PassPostprocess>, imp: usize, slot: u8) -> String {
@@ -568,6 +602,18 @@ pub struct Picture {
     /// The base map's size in texels, when it decodes.
     pub base_texels: Option<[u32; 2]>,
     pub coverage: Option<preview::Coverage>,
+    /// It is drawn in the light that was asked for.
+    pub lit: bool,
+}
+
+/// The light a material's picture is lit by when it is asked for lit: the
+/// Studio light as it falls on `shape` seen from the picture's camera, the
+/// same for every picture of that shape.
+#[cfg(feature = "native")]
+pub fn picture_light(shape: Shape) -> preview::ShapeLight {
+    let (yaw, pitch) = shape.view();
+    let camera = scenario_edit::geometry::Camera { yaw, pitch, ..Default::default() };
+    super::object_light::shape_light(&super::object_light::studio_light(&camera))
 }
 
 impl App {
@@ -623,42 +669,33 @@ impl App {
         shape: Shape,
         time: f64,
     ) -> Result<MaterialPreview, String> {
-        let mut made = self.shader_preview_rigged(shader, shape, time, None)?;
+        let mut made = self.shader_preview_in(shader, preview::Setting { shape, time, ..Default::default() })?;
         if !self.lit() {
             made.lighting = scenario_edit::native_view::Lighting::Flat;
         }
         Ok(made)
     }
 
-    /// `shader.preview`'s, on its rig: its pictures compare with one another,
-    /// so what the 3D views show does not change them.
-    pub fn shader_preview_rigged(
-        &self,
-        shader: TagId,
-        shape: Shape,
-        time: f64,
-        rig: Option<preview::Rig>,
-    ) -> Result<MaterialPreview, String> {
+    /// `shader.preview`'s, in `setting`: its pictures compare with one
+    /// another, so what the 3D views show does not change them.
+    pub fn shader_preview_in(&self, shader: TagId, setting: preview::Setting) -> Result<MaterialPreview, String> {
         let mut map = self.open_shown_map_edited()?;
         let mut files = self.shown_raw_files()?;
-        preview::material_rigged_with_palette(
-            &mut map, &mut files, shader, shape, time, rig, self.session.scene_palette.as_ref(),
-        )
+        preview::material_in(&mut map, &mut files, shader, setting, self.session.scene_palette.as_ref())
     }
 
-    /// `shader` drawn on `shape` into a `size` picture on `device`: the
-    /// pixels, and the passes drawn and left out (read after the draw).
+    /// The shader `read` is of drawn in `setting` into a `size` picture on
+    /// `device`: the pixels, and the passes drawn and left out (read after
+    /// the draw).
     pub fn shader_picture(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         read: &ShaderRead,
-        shape: Shape,
+        setting: preview::Setting,
         size: [u32; 2],
-        time: f64,
-        rig: Option<preview::Rig>,
     ) -> Result<Picture, String> {
-        let p = self.shader_preview_rigged(read.tag, shape, time, rig)?;
+        let p = self.shader_preview_in(read.tag, setting)?;
         let texture = preview::render_material(device, queue, &p, size, BACKGROUND);
         let rgba = crate::headless::read_texture(device, queue, &texture)
             .map_err(|e| format!("{e:#}"))?;
@@ -668,6 +705,7 @@ impl App {
             height: texture.height(),
             passes: PreviewPasses::of(read, &preview::material_draws(&p)),
             base_texels: p.base_texels,
+            lit: p.lit,
             coverage: p.coverage,
         })
     }

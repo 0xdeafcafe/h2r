@@ -222,6 +222,9 @@ pub enum SlotValue {
 pub struct Setting {
     pub path: &'static str,
     pub label: &'static str,
+    /// What it changes, and what a person may look for it to change that it
+    /// does not.
+    pub does: &'static str,
     pub value: Plain,
 }
 
@@ -235,6 +238,20 @@ struct SettingRow {
 
 const fn row(label: &'static str, path: &'static str, copy: Option<&'static str>) -> SettingRow {
     SettingRow { label, path, copy }
+}
+
+/// What the setting at `path` changes.
+fn does(path: &str) -> &'static str {
+    match path {
+        "parameters[0].self_illum_color" => {
+            "The colour of the light it gives a level. The colour its glow is drawn in is under Colours or in its picture"
+        }
+        "parameters[0].specular_color" => {
+            "The highlight a level's light is worked out with. The highlight that is drawn is under Colours and Numbers"
+        }
+        p if p.starts_with("parameters[0].lightmap_") => "Read when a level's light is worked out, not when the material is drawn",
+        _ => "One of the material's own settings",
+    }
 }
 
 const SETTINGS: [SettingRow; 15] = [
@@ -473,6 +490,7 @@ impl ShaderTag {
                 Some(Setting {
                     path: row.path,
                     label: row.label,
+                    does: does(row.path),
                     value: plain(self.state.record.at(row.path)?)?,
                 })
             })
