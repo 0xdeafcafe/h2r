@@ -29,11 +29,20 @@ const DO: MethodDef = def(
     r#"{"ops":[{"op":"put","body":{"id":"pool","look":"sea","shape":{"rectangle":{"at":[0,0],"size":[12,8],"z":1.5}}}}]}"#,
 );
 
+const SELECT_METHOD: &str = "level_water.select";
+const SELECT: MethodDef = def(
+    SELECT_METHOD,
+    "Pick a named level-water body for the Water inspector. Omit id to clear the selection. INVALID_PARAMS leaves the selection alone if the id is unknown",
+    r#"{"id?":"body id"}"#,
+    r#"{"selected":"string|null"}"#,
+    r#"{}"#,
+);
+
 pub struct LevelWaterApi;
 
 impl Provider for LevelWaterApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![STATE, DO]
+        vec![STATE, DO, SELECT]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -41,6 +50,7 @@ impl Provider for LevelWaterApi {
         match method {
             m::LEVEL_WATER_STATE => Some(level(app).and_then(|()| state(app))),
             m::LEVEL_WATER_DO => Some(level(app).and_then(|()| change(app, &p))),
+            SELECT_METHOD => Some(level(app).and_then(|()| select(app, &p))),
             _ => None,
         }
     }
@@ -87,4 +97,15 @@ fn change(app: &mut App, p: &P) -> Reply {
     app.level_water_edit_all(&ops).map_err(refused)?;
     written(app);
     state(app)
+}
+
+fn select(app: &mut App, p: &P) -> Reply {
+    let id = p.opt_str("id")?;
+    if let Some(id) = id
+        && app.level_water().and_then(|water| water.body(id)).is_none()
+    {
+        return Err(err(code::INVALID_PARAMS, format!("no level-water body {id:?}")));
+    }
+    app.pool_pick(id.map(str::to_owned));
+    Ok(json!({"selected": id}))
 }
