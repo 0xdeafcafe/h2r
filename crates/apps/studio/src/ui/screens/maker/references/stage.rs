@@ -60,7 +60,7 @@ impl References {
         let ui = cx.ui;
         let mut dock = Dock::new(ui, Area::here(ui, room));
         let strip = self.done().then(|| dock.cut(Edge::Bottom, Len::Part {
-            share: 1.0, least: 0.0, most: size::SCREEN_THUMB[1],
+            share: 1.0, least: 0.0, most: size::AI_RESULTS,
         }));
         let front = super::super::has_keys(cx.app);
         let Some(d) = cx.app.maker.ui.picture.as_mut() else { return };
@@ -99,14 +99,14 @@ impl References {
                 let stop = Button::new("maker-picture-stop", "Stop", "Stop this job and keep the request")
                     .key(Bound::Panel(STOP));
                 let ([x, y], _) = area.corners();
-                if feedback::picture_job(ui, [x, y, area.width(), area.height()], "Making pictures", stop) {
+                if feedback::picture_job(ui, [x, y, area.width(), area.height()], "Making pictures…", stop) {
                     self.stop(cx.app);
                 }
             }
         });
         if let Some(strip) = strip {
             let tag = target.as_ref().filter(|_| !self.stage.unavailable).map(|p| p.0.as_str());
-            strip.paint(t::PANE).pad(Pad::all(space::EDGE)).draw(ui, |area| self.strip(cx, area, tag, original, before));
+            strip.paint(t::PANE).pad(Pad::all(space::LEVEL_CARD_INSET)).draw(ui, |area| self.strip(cx, area, tag, original, before));
         }
     }
 
@@ -185,16 +185,20 @@ impl References {
         let buttons = more.natural(ui);
         let show_more = count > 0 && !kept;
         let gap = space::LEVEL_CARD_GAP;
-        let request = buttons + (size::SCREEN_THUMB[1] + gap) * cells as f32;
+        // The original and the actions each stand one extra gap from the alternatives.
+        let mut columns = vec![Len::REST; cells];
+        if first != 0 { columns.insert(first, Len::Is(0.0)); }
+        let photo = crate::ui::kit::card::CARD[0];
+        let request = buttons + photo * cells as f32 + gap * (columns.len() + 1) as f32;
         let row = area.stick(Stick::Centre, [if show_more { request } else { buttons }, size::LEVEL_PICTURE]);
         let mut dock = Dock::new(ui, row);
-        dock.gap(gap);
+        dock.gap(2.0 * gap);
         let actions = dock.cut(Edge::Right, Len::Is(buttons));
         let mut pick = None;
         if show_more {
             dock.fill(|tiles| {
-                layout::across(ui, tiles.size(), &vec![Len::REST; cells], gap, |i, tile| {
-                    let index = i.checked_sub(first);
+                layout::across(ui, tiles.size(), &columns, gap, |i, tile| {
+                    let index = i.checked_sub(first * 2);
                     let (id, name, pic, on) = if let Some(n) = index {
                         let path = self.result["alternatives"][n]["path"].as_str().map(Path::new);
                         let pic = path.and_then(|path| read(&mut self.stage.images, path));

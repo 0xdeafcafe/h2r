@@ -119,73 +119,76 @@ impl Picker {
         self.images.retain(|path, _| draft.references.iter().any(|r| r.path == *path));
         let mut sizes = vec![[tile::TILE; 2]; count];
         if count < MAX_REFERENCES {
-            let width = words::caption_width(ui, ADD) + 2.0 * space::edge();
-            sizes.push([width, tile::TILE]);
+            let mut cells = vec![Len::Is(tile::TILE); count];
+            cells.push(Len::REST);
+            let remaining = layout::solve(&cells, w, space::word())[count].1;
+            let minimum = ui.calc_text_size(ADD)[0] + size::ICON + 3.0 * space::icon();
+            let width = if remaining >= minimum { remaining } else { w };
+            sizes.push([width, tile::ADD_TILE]);
         }
         let (min, max) = layout::column_wide(ui, w, |column| {
             column.gap(space::word());
             column.space(space::word());
             column.put(|width| {
-                ui.group(|| {
-                    layout::flow(ui, width, [space::word(); 2], &sizes, |i, cell| {
-                        if let Some(reference) = draft.references.get_mut(i) {
-                            let picture = read(&mut self.images, &reference.path);
-                            let thumb = picture.as_ref().and_then(|pic| cx.studio.map_list.picture(cx.gpu, &format!("maker-reference-{i}"), pic));
-                            let id = format!("maker-reference-thumb-{i}");
-                            let does = if !reference.send_pixels {
-                                "Make uses only words and measurements. Open for options."
-                            } else if !reference.picked {
-                                "Choose Use this picture before pressing Make to send it."
-                            } else {
-                                "Make sends this picture. Open for options."
-                            };
-                            let name = leaf(&reference.name);
-                            let path = if name == reference.name { "" } else { reference.name.as_str() };
-                            let tip = Tip::new(name, does).note(path).picture(thumb);
-                            let hit = Small { id: &id, tip, picture: thumb, size: dimensions(picture.as_deref()), on: false }.show_in(ui, cell.size());
-                            // The thumbnail can also receive Delete or the options menu.
-                            if hit.hovered {
-                                let area = cell.stick(Stick::TopRight, [size::FIELD; 2]);
-                                let (min, max) = area.corners();
-                                let over_close = ui.is_mouse_hovering_rect(min, max);
-                                let remove_id = format!("maker-reference-remove-{i}");
-                                let close = Tool::new(&remove_id, Icon::Close, "Remove", "Leave this picture out of the next Make").side(size::FIELD);
-                                if area.draw(ui, |_| close.show(ui)).unwrap_or_default() || (over_close && hit.clicked) {
-                                    remove = Some(i);
-                                }
-                            }
-                            if hit.key(ui, Key::Delete) {
+                let gaps = [space::word(); 2];
+                let bounds = Area::here(ui, [width, layout::flow_height(width, gaps, &sizes)]);
+                layout::flow(ui, width, gaps, &sizes, |i, cell| {
+                    if let Some(reference) = draft.references.get_mut(i) {
+                        let picture = read(&mut self.images, &reference.path);
+                        let thumb = picture.as_ref().and_then(|pic| cx.studio.map_list.picture(cx.gpu, &format!("maker-reference-{i}"), pic));
+                        let id = format!("maker-reference-thumb-{i}");
+                        let does = if !reference.send_pixels {
+                            "Make uses only words and measurements. Open for options."
+                        } else if !reference.picked {
+                            "Choose Use this picture before pressing Make to send it."
+                        } else {
+                            "Make sends this picture. Open for options."
+                        };
+                        let name = leaf(&reference.name);
+                        let path = if name == reference.name { "" } else { reference.name.as_str() };
+                        let tip = Tip::new(name, does).note(path).picture(thumb);
+                        let hit = Small { id: &id, tip, picture: thumb, size: dimensions(picture.as_deref()), on: false }.show_in(ui, cell.size());
+                        // The thumbnail can also receive Delete or the options menu.
+                        if hit.hovered {
+                            let area = cell.stick(Stick::TopRight, [size::FIELD; 2]);
+                            let (min, max) = area.corners();
+                            let over_close = ui.is_mouse_hovering_rect(min, max);
+                            let remove_id = format!("maker-reference-remove-{i}");
+                            let close = Tool::new(&remove_id, Icon::Close, "Remove", "Leave this picture out of the next Make").side(size::FIELD);
+                            let mut pressed = false;
+                            area.overlay(ui, |_| pressed = close.show(ui));
+                            if pressed || (over_close && hit.clicked) {
                                 remove = Some(i);
                             }
-                            let asked = hit.asks_menu(ui) || (hit.clicked && remove != Some(i));
-                            if let Some(_menu) = menu::context_at(ui, &id, hit.rect(), asked) {
-                                if reference_menu(ui, i, reference) {
-                                    remove = Some(i);
-                                }
-                                self.history.menu(ui);
-                            }
-                        } else {
-                            let add = Tile {
-                                id: "maker-reference-add",
-                                icon: Icon::Add,
-                                tip: Tip::new(ADD, "Choose a picture from the Library, a file or the clipboard"),
-                                on: false,
-                                off: None,
-                            };
-                            if std::mem::take(&mut self.focus) {
-                                ui.set_keyboard_focus_here();
-                            }
-                            if add.show(ui, cell.width()) {
-                                let (min, max) = cell.corners();
-                                pick = Some(Rect { min, max });
-                            }
                         }
-                    });
+                        if hit.key(ui, Key::Delete) {
+                            remove = Some(i);
+                        }
+                        let asked = hit.asks_menu(ui) || (hit.clicked && remove != Some(i));
+                        if let Some(_menu) = menu::context_at(ui, &id, hit.rect(), asked) {
+                            if reference_menu(ui, i, reference) {
+                                remove = Some(i);
+                            }
+                            self.history.menu(ui);
+                        }
+                    } else {
+                        let target = Tile {
+                            id: "maker-reference-add",
+                            icon: Icon::Add,
+                            tip: Tip::new(ADD, "Choose a picture from the Library, a file or the clipboard"),
+                            on: false,
+                            off: None,
+                        };
+                        if std::mem::take(&mut self.focus) {
+                            ui.set_keyboard_focus_here();
+                        }
+                        if target.add(ui, cell.size()) {
+                            let (min, max) = cell.corners();
+                            pick = Some(Rect { min, max });
+                        }
+                    }
                 });
-                let mut max = ui.item_rect_max();
-                let min = ui.item_rect_min();
-                max[0] = min[0] + width;
-                (min, max)
+                bounds.corners()
             })
         });
         if let Some(i) = remove {

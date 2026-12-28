@@ -24,7 +24,7 @@ use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Column, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::tabs;
+use crate::ui::kit::{bar, tabs};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::words;
@@ -229,7 +229,7 @@ impl References {
             ("On the model", "Turn the model or pick the part to change"),
             ("Flat picture", "Inspect the picture at its own size"),
         ];
-        if let Some(n) = tabs::switch(cx.ui, "maker-view-mode", &modes, usize::from(d.flat)) {
+        if let Some(n) = bar::centred(cx.ui, size::field(), || tabs::switch(cx.ui, "maker-view-mode", &modes, usize::from(d.flat))) {
             d.flat = n == 1;
         }
     }
@@ -244,7 +244,7 @@ impl References {
                 inset.put(|_| words::section(ui, title));
                 let Some(d) = cx.app.maker.ui.picture.as_mut() else { return };
                 let tip = Tip::new(title, "Describe the picture or the change you want").key(Bound::Panel(GO_KEY));
-                let height = size::SCREEN_THUMB[1];
+                let height = size::AI_PROMPT;
                 if inset.put(|width| {
                     if std::mem::take(&mut self.focus_prompt) {
                         ui.set_keyboard_focus_here();
@@ -253,8 +253,9 @@ impl References {
                 }) {
                     cx.app.maker.ui.said = None;
                 }
+                inset.space(space::LEVEL_CARD_GAP);
                 inset.put(|width| self.pick.draw(cx, width));
-                inset.space(space::edge());
+                inset.space(2.0 * space::edge());
                 let report = cx.app.make_picture_quote();
                 self.scope(cx, inset, &report);
                 if !self.running() {
