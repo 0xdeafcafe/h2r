@@ -843,6 +843,12 @@ fn level(ui: &Ui, studio: &mut Studio, app: &mut App, gpu: &mut Gpu<'_>, map: &s
             }
             rendered = app.pairing.level_view.shows(app.session.world_rev());
         }
+        if rendered {
+            let scale = ui.io().display_framebuffer_scale();
+            let px = std::array::from_fn(|i| (size[i] * scale[i]).round() as u32);
+            let camera = *app.session.camera();
+            app.pairing.level_view.draw_from(&camera, px, std::time::Instant::now());
+        }
         let source = if shown.engine {
             app.pairing.picture.as_ref().map(|p| (p,&mut studio.play.game_view,app.pairing.view.drawn()))
         } else if rendered && app.pairing.level_view.by_camera() {

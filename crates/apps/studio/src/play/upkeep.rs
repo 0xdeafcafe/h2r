@@ -4,12 +4,14 @@
 //! nothing has needed it for a while.
 //!
 //! ```text
-//!  renderer alone ──quiet, with room (play::room)──> warm: the renderer's
-//!    ^    │                                          picture stays
-//!    │    └──a need (play::need)──> the game's picture <──a need──┘
-//!    │                                   │ nothing needed it for minutes
-//!    └── the game ends <── the renderer's picture, once it is up to date
+//!  no game ──quiet, with room (play::room)──> warm ──a need──> needed
+//!    ^  │                                                       ^  │
+//!    │  └──a need (play::need)──────────────────────────────────┘  │
+//!    └── nothing needed it for minutes ────────────────────────────┘
 //! ```
+//!
+//! ick draws the World through all of it: the game's picture is there only
+//! while somebody plays (`Play::game_has_the_world`).
 
 use std::time::{Duration, Instant};
 
@@ -21,33 +23,16 @@ use crate::App;
 use crate::app::world::GameAt;
 use scenario_edit::BlockKind;
 
-/// The renderer's picture is on show this long before the game ends.
-const SHOWN: Duration = Duration::from_millis(250);
-/// How long the renderer may take to draw what the World looks at. A camera
-/// that never rests is tried again after another wait.
-const CATCH_UP: Duration = Duration::from_secs(60);
 /// How long after the running game was last read it counts as being read.
 const READ: Duration = Duration::from_secs(5);
 /// How long a vehicle of the level may take to be there to get into.
 const GET_IN: Duration = Duration::from_secs(20);
 
-/// Whose picture the World shows while a game of Studio's own is there.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-enum Behind {
-    /// The game's, once it is whole (`level_view::handover`).
-    #[default]
-    No,
-    /// The renderer's: the game was started unasked on the level that opened
-    /// at this `world_rev`.
-    Warm(u64),
-    /// The game is about to end. The renderer catches up out of sight since
-    /// then, and is on show since `shown`.
-    Going { since: Instant, shown: Option<Instant> },
-}
-
 #[derive(Debug, Default)]
 pub(super) struct Upkeep {
-    behind: Behind,
+    /// The `world_rev` of the level the game was started on unasked, until
+    /// something needs it.
+    warm: Option<u64>,
     /// The level a game was started for unasked: once a level.
     warmed: Option<u64>,
     /// Since when the renderer's whole picture of the level has been there.
@@ -60,19 +45,14 @@ pub(super) struct Upkeep {
 }
 
 impl Upkeep {
-    /// The renderer's picture stays in the World though there is a game.
-    pub(super) fn renderer_stays(&self) -> bool {
-        matches!(self.behind, Behind::Warm(_) | Behind::Going { shown: Some(_), .. })
-    }
-
     /// The game runs and nobody has needed it.
     pub(super) fn is_warm(&self) -> bool {
-        matches!(self.behind, Behind::Warm(_))
+        self.warm.is_some()
     }
 
     /// Something needs the game now.
     pub(super) fn needed(&mut self, now: Instant) {
-        self.behind = Behind::No;
+        self.warm = None;
         self.used = Some(now);
     }
 }
@@ -84,8 +64,8 @@ impl Play {
         self.drive_cost(app, now);
         let world = app.session.world_rev();
         let auto = app.pairing.game_start() == GameStart::Auto;
-        if !auto || matches!(self.upkeep.behind, Behind::Warm(on) if on != world) {
-            self.upkeep.behind = Behind::No;
+        if !auto || self.upkeep.warm.is_some_and(|on| on != world) {
+            self.upkeep.warm = None;
         }
         self.warm_failed(app);
         let whole = app.pairing.level_view.whole(world);
@@ -96,7 +76,7 @@ impl Play {
         if warm_off.is_none() {
             app.log_debug("the game is started behind the picture: the machine is quiet");
             self.upkeep.warmed = Some(world);
-            self.upkeep.behind = Behind::Warm(world);
+            self.upkeep.warm = Some(world);
             self.rest_tried = None;
             app.pairing.game_wanted = Some(world);
         }
@@ -104,52 +84,23 @@ impl Play {
         let kept = self.kept_by(app, now);
         if !auto || self.child.is_none() || kept.is_some() {
             self.upkeep.used = Some(now);
-            if matches!(self.upkeep.behind, Behind::Going { .. }) {
-                self.upkeep.behind = Behind::No;
-            }
         }
         let unused = now.saturating_duration_since(*self.upkeep.used.get_or_insert(now));
         if unused >= room::lets_go_after(&machine) {
-            self.go(app, now);
+            self.end_unused(app, now);
         }
         app.pairing.game_own = super::need::Told {
             warm_off,
             warmed: self.upkeep.is_warm(),
             unused: self.child.is_some().then_some(unused),
             kept: kept.filter(|_| self.child.is_some()),
-            going: matches!(self.upkeep.behind, Behind::Going { .. }),
         };
-    }
-
-    /// One more step of a game that is no longer needed: the renderer draws
-    /// what the World looks at, then the World shows it, then the game ends.
-    fn go(&mut self, app: &mut App, now: Instant) {
-        let world = app.session.world_rev();
-        let (since, shown) = match self.upkeep.behind {
-            // The renderer's picture is the one on show.
-            Behind::Warm(_) => return self.end_unused(app, now),
-            Behind::Going { since, shown } => (since, shown),
-            Behind::No => (now, None),
-        };
-        if now.saturating_duration_since(since) >= CATCH_UP {
-            self.upkeep.needed(now);
-            return;
-        }
-        if let Some(picture) = app.pairing.level_view.place(now) {
-            picture.poll(now);
-        }
-        let shown = if app.pairing.level_view.rests(world) { Some(shown.unwrap_or(now)) } else { None };
-        self.upkeep.behind = Behind::Going { since, shown };
-        if shown.is_some_and(|at| now.saturating_duration_since(at) >= SHOWN) {
-            self.end_unused(app, now);
-        }
     }
 
     fn end_unused(&mut self, app: &mut App, now: Instant) {
         app.log_debug("the game was ended: nothing has needed it for a while");
         self.let_go(app, WarmEvent::Release);
         app.pairing.game_wanted = None;
-        self.handover = Default::default();
         self.upkeep.needed(now);
     }
 
@@ -164,7 +115,7 @@ impl Play {
         self.let_go(app, WarmEvent::Release);
         app.pairing.exited = None;
         app.pairing.game_wanted = None;
-        self.upkeep.behind = Behind::No;
+        self.upkeep.warm = None;
     }
 
     /// Why the game does not warm up now.
@@ -228,7 +179,7 @@ impl Play {
         cost.renderer.clock.see(now, first, whole);
         cost.game.is(self.child.as_ref().map(|c| c.id()));
         cost.game.clock.from(self.child.as_ref().and(self.spawned_at));
-        cost.game.clock.see(now, up, up && self.handover.is_done());
+        cost.game.clock.see(now, up, up);
     }
 
     /// **Get in** a vehicle of the level where nobody plays yet: the player
@@ -309,8 +260,8 @@ mod tests {
         assert!(play.warm_off(&app, &quiet, now).is_some(), "no picture of the level is whole yet");
     }
 
-    /// Studio's own game at rest on the open level, with the renderer's
-    /// picture of it beside.
+    /// Studio's own game at rest on the open level, behind ick's picture of
+    /// it.
     fn at_rest(tag: &str) -> (Temp, Game, App, Play, Instant) {
         let (t, game, mut app, mut play) = paired(tag, "example", SessionKind::Local);
         play.child = Some(std::process::Command::new("sleep").arg("60").spawn().unwrap().into());
@@ -324,20 +275,17 @@ mod tests {
         (t, game, app, play, now)
     }
 
-    /// Nothing needed it for minutes: the renderer's picture is put on show,
-    /// and then the game ends.
+    /// Nothing needed it for minutes: it ends, and the World goes on showing
+    /// the picture it had.
     #[test]
-    fn a_game_nothing_needs_ends_behind_the_renderers_picture() {
+    fn a_game_nothing_needs_ends_behind_the_picture() {
         let (_t, _game, mut app, mut play, t0) = at_rest("upkeep-ends");
         let late = t0 + Duration::from_secs(301);
         assert_eq!(play.kept_by(&app, t0), None);
-        assert!(!play.upkeep.renderer_stays());
+        assert!(!play.game_has_the_world(&app), "a game at rest is behind ick's picture");
         play.drive_upkeep(&mut app, late);
-        assert!(play.upkeep.renderer_stays() && play.is_paired(), "the picture first");
-        assert!(app.pairing.game_own.going);
-        play.drive_upkeep(&mut app, late + SHOWN);
         assert!(!play.is_paired());
-        assert_eq!(play.upkeep.behind, Behind::No);
+        assert!(!play.game_has_the_world(&app));
         assert!(!app.pairing.wants_game(app.session.world_rev()), "and no other starts");
     }
 
@@ -359,21 +307,33 @@ mod tests {
         app.pairing.reads_game(late);
         assert_eq!(play.kept_by(&app, late), Some("Its values are being read"));
         play.drive_upkeep(&mut app, late);
-        assert!(play.is_paired() && !play.upkeep.renderer_stays());
+        assert!(play.is_paired());
         assert_eq!(play.kept_by(&app, late + READ), None, "read no longer");
         // A game paired by hand is not ick's to end.
         play.child_endpoint = None;
         assert!(play.kept_by(&app, late + READ).is_some());
     }
 
-    /// The game that warms up stays behind the renderer's picture until
-    /// something needs it.
+    /// The World is the game's while somebody plays, and ick's again in the
+    /// frame that Play ends.
     #[test]
-    fn a_warm_game_is_shown_once_it_is_needed() {
-        let now = Instant::now();
-        let mut upkeep = Upkeep { behind: Behind::Warm(1), ..Upkeep::default() };
-        assert!(upkeep.is_warm() && upkeep.renderer_stays());
-        upkeep.needed(now);
-        assert!(!upkeep.is_warm() && !upkeep.renderer_stays());
+    fn playing_and_stopping_swaps_the_picture_at_once() {
+        let (_t, _game, mut app, mut play, _) = at_rest("upkeep-swap");
+        assert!(!play.game_has_the_world(&app));
+        app.pairing.play_state = PlayState::Playing;
+        assert!(play.game_has_the_world(&app), "Play");
+        app.pairing.play_state = PlayState::Warm;
+        assert!(!play.game_has_the_world(&app), "Stop");
+        // Simulate runs a held game without a state of its own.
+        app.pairing.play_state = PlayState::Idle;
+        app.pairing.held = false;
+        assert!(play.game_has_the_world(&app), "Simulate");
+        app.pairing.held = true;
+        assert!(!play.game_has_the_world(&app));
+        app.pairing.level_view = Default::default();
+        assert!(play.game_has_the_world(&app), "it stands in where ick has no picture");
+        play.upkeep.warm = Some(1);
+        play.upkeep.needed(Instant::now());
+        assert!(!play.upkeep.is_warm());
     }
 }

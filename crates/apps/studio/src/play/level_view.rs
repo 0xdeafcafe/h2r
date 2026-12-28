@@ -10,7 +10,6 @@ pub(crate) mod compare;
 pub(crate) mod bsp_cache;
 mod edits;
 mod ground;
-pub(super) mod handover;
 mod own;
 mod pace;
 mod plants;
@@ -1434,7 +1433,7 @@ impl LevelView {
         self.tell(app, world, self.compare.view().map(|(_, size)| size).or(size), now);
         self.send_eyes(now);
         if self.is_here() {
-            self.draw_behind(app, world, now);
+            self.draw_behind(app, world, self.compare.view().map(|(_, size)| size).or(size), now);
             return;
         }
         if self.said.connected
@@ -1453,10 +1452,11 @@ impl LevelView {
     /// ick's own picture where no pane draws it in this frame: until there
     /// is one of the level to put there, for the calls with no window, and
     /// for a comparison. What was read of the level is taken in either way.
-    fn draw_behind(&mut self, app: &App, world: u64, now: Instant) {
+    fn draw_behind(&mut self, app: &App, world: u64, size: Option<[u32; 2]>, now: Instant) {
         let placed = self.placed_since(now.checked_sub(PLACED_FOR).unwrap_or(now));
         let draws = !self.shows(world) || self.unwatched || self.compare.view().is_some() || self.reading(world) && !placed;
         if draws {
+            self.sent.size = size.or(self.sent.size);
             self.look_from(app.session.camera(), now);
         }
         let Some(pose) = self.sent.pose else {
@@ -1547,12 +1547,9 @@ impl LevelView {
             self.sent.held = None;
             wanted.bodies = Some((world, bodies));
         }
-        if self.is_here() {
-            // Each frame has its own.
-            self.sizing = None;
-            self.sent.size = size.or(self.sent.size);
-        } else if size.is_some() && self.sent.size == size {
-            // A pane can snap back before SIZE_SETTLE. No resize is due.
+        if self.is_here() || size.is_some() && self.sent.size == size {
+            // Each of ick's own frames has the size it is shown at, and a
+            // pane can snap back before SIZE_SETTLE: no resize is due.
             self.sizing = None;
         } else if let Some(size) = size {
             let held = self.sizing.filter(|(s, _)| *s == size).unwrap_or((size, now));
@@ -1601,7 +1598,7 @@ impl Play {
         }
         view.step(app, self.world_size, now);
         // The running game has the creatures of its own copy.
-        let by_game = self.picture_shown(app) && !app.areas.rendered.needs_drawing() && !self.upkeep.renderer_stays() && !app.run_takes_the_world();
+        let by_game = self.picture_shown(app) && self.game_has_the_world(app);
         view.run_seen = !by_game;
         app.creatures.drawn = !by_game && view.shows(app.session.world_rev());
         // Where the game draws the World, the plants are as its last build
@@ -1614,7 +1611,6 @@ impl Play {
             app.bsp_cache = Default::default();
         }
         compare::drive(app, now);
-        self.drive_handover(app, now);
         self.drive_upkeep(app, now);
 
         let start = Start {
@@ -1627,6 +1623,35 @@ impl Play {
             warm: self.upkeep.is_warm(),
         };
         self.priority.keep(self.child.as_ref().map(|c| c.id()), start.quiet());
+    }
+
+    /// Whether the World shows the running game's picture, once it has one:
+    /// while somebody plays in it or watches it play (Play, Walk here, a
+    /// Spartan, Try it, a film, a scene, a game ick did not start). Every
+    /// edit is made over ick's own picture, whether a game runs or not. The
+    /// game's stands in only while ick has none of the level.
+    pub(crate) fn game_has_the_world(&self, app: &App) -> bool {
+        let p = &app.pairing;
+        if !p.level_view.shows(app.session.world_rev()) {
+            return true;
+        }
+        // A run of the simulation is ick's to draw: the game has none of it.
+        if app.run_takes_the_world() {
+            return false;
+        }
+        let runs = match p.play_state {
+            PlayState::Playing => true,
+            PlayState::Booting | PlayState::Warm => false,
+            PlayState::Idle => !p.held && self.is_paired(),
+        };
+        runs || p.input.captured()
+            || p.view.mode() != super::camera::Mode::Editor
+            || self.trying.is_on()
+            || self.film.is_some()
+            || self.package_preview.is_some()
+            || self.original.is_some()
+            || app.cinematics.possessed.is_some()
+            || app.cinematics.take.is_some()
     }
 
     /// Whether Play waits for the game at rest instead of refusing or

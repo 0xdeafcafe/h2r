@@ -631,6 +631,8 @@ impl Studio {
         // An outside editor's saves of the game type script, before the
         // game link sends the reload they queue.
         screens::game_type::poll(app);
+        // The level is drawn on the window's own device.
+        app.pairing.level_view.lend(gpu.ctx);
         self.play.update(app);
         crate::app::playtest_ask::serve(app, |app, method, params| api.call(app, method, params).map_err(|e| e.message));
         self.play.game_view.retain_feed(app.pairing.picture.as_ref(), gpu);
@@ -1547,7 +1549,10 @@ impl Studio {
     /// Game panel draws.
     pub(super) fn take_world_picture(&mut self, app: &mut App) -> WorldPicture {
         let map_visible = map_is_visible(app);
-        if let Some(picture) = app.pairing.picture.as_mut() {
+        // A game at rest behind ick's own picture is looked at only for its
+        // first frame, which says the level is up in it.
+        let looks = !self.play.play.picture_shown(app) || self.play.play.game_has_the_world(app);
+        if let Some(picture) = app.pairing.picture.as_mut().filter(|_| looks) {
             let now = std::time::Instant::now();
             if map_visible {
                 picture.show(now);
@@ -1559,10 +1564,9 @@ impl Studio {
     }
 
     /// The level's picture over the room left in the window, with the
-    /// World's tools on it: the running game's; until its first frame here,
-    /// and with no game, the renderer's own (docs/apps/studio/level-view.md,
-    /// "Who draws"); with neither, how the launch stands or why there is no
-    /// picture (`PlayUi::overlay`).
+    /// World's tools on it: ick's own, or the running game's while somebody
+    /// plays (docs/apps/studio/level-view.md, "Who draws"); with neither, how
+    /// the launch stands or why there is no picture (`PlayUi::overlay`).
     pub(super) fn draw_world_picture(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, shown: WorldPicture, actions: &mut Vec<Action>) {
         self.over_level = ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS);
         let play = &mut self.play;

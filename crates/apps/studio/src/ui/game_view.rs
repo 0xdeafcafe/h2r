@@ -1019,7 +1019,7 @@ mod tests;
 #[cfg(test)]
 #[test]
 fn player_layout_fits_the_whole_hud_in_tall_and_wide_panes() {
-    use crate::play::pane_size::{Drawn, WHOLE};
+    use crate::play::pane_size::{Drawn, WHOLE, letterbox};
 
     let frame = [1280, 720];
     for (room, expected) in [
@@ -1027,14 +1027,9 @@ fn player_layout_fits_the_whole_hud_in_tall_and_wide_panes() {
         ([1200.0, 360.0], [640.0, 360.0]),
         ([1280.0, 720.0], [1280.0, 720.0]),
     ] {
-        let (size, uv) = picture_layout(room, frame, 1.0, true);
-        assert_eq!((size, uv), (expected, WHOLE));
-        assert!(Drawn::cropped(room.map(|side| side as u32), frame, uv).fits());
+        assert_eq!(letterbox(room, frame), expected);
+        assert!(Drawn::cropped(room.map(|side| side as u32), frame, WHOLE).fits());
     }
-    let room = [640.0, 800.0];
-    let (size, uv) = picture_layout(room, frame, 1.0, false);
-    assert_eq!(size, room);
-    assert!(!Drawn::cropped([640, 800], frame, uv).fits());
 }
 
 #[cfg(test)]
@@ -1048,7 +1043,7 @@ fn the_game_frame_stays_centred_inside_its_pane() {
         ui.window("Game###fitted-picture-test").build(|| {
             for room in [[320.0, 400.0], [600.0, 180.0], [320.0, 180.0]] {
                 let pane = Area::here(ui, room);
-                let (size, _) = picture_layout(room, [1280, 720], 1.0, true);
+                let size = crate::play::pane_size::letterbox(room, [1280, 720]);
                 let view = fitted_area(pane, size);
                 let (outer_min, outer_max) = pane.corners();
                 let (min, max) = view.corners();
