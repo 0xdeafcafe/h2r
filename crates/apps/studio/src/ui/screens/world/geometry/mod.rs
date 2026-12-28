@@ -44,9 +44,9 @@ fn focused(app: &App) -> Option<Target> {
 
 /// What a click takes, in the order of the bar and of the keys 1 to 4.
 const PICKS: [(&str, &str); 4] = [
-    ("Vertex", "A click picks a corner"),
-    ("Edge", "A click picks an edge"),
-    ("Face", "A click picks a face"),
+    ("Points", "A click picks a point"),
+    ("Edges", "A click picks an edge"),
+    ("Faces", "A click picks a face"),
     ("Piece", "A click picks everything joined to the face under it"),
 ];
 const PIECE: usize = 3;
@@ -68,9 +68,6 @@ const HANDLES: [(GizmoOp, &str, Icon, &str, &str, &str); 3] = [
 /// The names of `Falloff::ALL`.
 const FALLOFFS: [&str; 4] = ["Round", "Cone", "Dome", "Straight sides"];
 
-const RADIUS_W: f32 = 104.0;
-const FALLOFF_W: f32 = 112.0;
-
 pub(super) fn whole(a: WholeAction) -> Action {
     Action::Bsp(BspAction::Whole(a))
 }
@@ -83,8 +80,8 @@ struct Now {
     health: Option<Arc<Health>>,
     /// The session's revision a frame ago.
     seen: Option<u64>,
-    /// The write permission can change without a mesh edit.
-    rev: Option<(u64, bool)>,
+    /// The open BSP, instance scope, mesh revision and write permission.
+    rev: Option<(map::TagId, bool, u64, bool)>,
     /// Why each operation cannot be done, in `BuildOp::ALL`'s order.
     off: [Option<String>; 12],
     /// The rooms that hold a selection.
@@ -109,11 +106,15 @@ pub(super) struct Geometry {
 
 impl Now {
     fn read(&mut self, app: &mut App) {
-        self.status = app.whole_status();
-        if self.status.is_none() {
+        let Some(status) = app.whole_status() else {
             *self = Self::default();
             return;
+        };
+        let scope = (status.tag, status.instances);
+        if self.status.as_ref().is_some_and(|s| (s.tag, s.instances) != scope) {
+            *self = Self::default();
         }
+        self.status = Some(status);
         let rev = app.modeling.session.rev();
         // While something is moved or tried the numbers beside it stand
         // still. Whether it opens the level is said when it stops for a
@@ -123,7 +124,7 @@ impl Now {
             self.health = app.whole_health();
         }
         self.seen = Some(rev);
-        let key = (rev, app.modeling.allow_unverified);
+        let key = (scope.0, scope.1, rev, app.modeling.allow_unverified);
         if self.rev == Some(key) || (moving && self.rev.is_some()) {
             return;
         }
@@ -159,7 +160,7 @@ fn count(n: usize, one: &str, many: &str) -> String {
 /// What is selected, in words.
 fn selected(s: &WholeStatus) -> String {
     let (one, many) = match s.mode {
-        Some(SelectMode::Vert) => ("corner", "corners"),
+        Some(SelectMode::Vert) => ("point", "points"),
         Some(SelectMode::Edge) => ("edge", "edges"),
         _ => ("face", "faces"),
     };
@@ -170,7 +171,7 @@ fn selected(s: &WholeStatus) -> String {
 const fn collision(state: CollisionState) -> &'static str {
     match state {
         CollisionState::File | CollisionState::InStep { .. } => "Collision in step",
-        CollisionState::Pending => "Collision follows when it is kept",
+        CollisionState::Pending => "Collision follows",
         CollisionState::Stale => "Collision is behind",
     }
 }
@@ -178,18 +179,18 @@ const fn collision(state: CollisionState) -> &'static str {
 /// Whether the level is closed all round.
 fn sealed(health: &Health) -> String {
     match health.seal.open.len() + health.seal.non_manifold.len() {
-        0 => "Sealed".to_owned(),
-        n => format!("Not sealed: {}", count(n, "open edge", "open edges")),
+        0 => "Closed".to_owned(),
+        n => count(n, "open edge", "open edges"),
     }
 }
 
 /// What the next press would do.
-fn hint(app: &App, now: &Now) -> String {
+fn hint(app: &App) -> String {
     if focused(app).is_some() {
         return "Pick a point, edge or face. G moves it, R turns it, S sizes it. Tab closes this part.".into();
     }
     if app.bsp.whole.is_none() {
-        return if app.reads.opening() { "Opening the level's geometry.".into() } else { "Open the level's geometry in the pane.".into() };
+        return String::new();
     }
     if let Some(trying) = app.desk().whole_trying() {
         if let Some(why) = &trying.error {
@@ -201,12 +202,6 @@ fn hint(app: &App, now: &Now) -> String {
     let tools = &app.bsp.whole_tools;
     if tools.paint {
         return "Drag on the level to paint its texture. P goes back to selecting.".into();
-    }
-    if now.status.as_ref().is_some_and(|s| s.selected > 0) {
-        if now.off(BuildOp::Pull).is_some() {
-            return "G moves it, R turns it, S sizes it. Pick a face to pull it out.".into();
-        }
-        return "G moves it, R turns it, S sizes it, E pulls it out. Esc lets it go.".into();
     }
     let click = if app.bsp.build.piece { "Click a piece of the level" } else { "Click the level" };
     match tools.select {
@@ -249,12 +244,12 @@ impl Geometry {
         bar::next(ui);
         let tip = Tip::new("Reach", "How far a soft edit reaches. During a move, use the wheel or Page Up and Page Down")
             .key(Bound::Focused("Up / Down"));
-        let reach = Number::new("geometry-reach", tip, RADIUS_W).ends([0.05, 500.0]).step(0.05, 1).unit("units");
+        let reach = Number::new("geometry-reach", tip, size::DIAL_ENTRY).ends([0.05, 500.0]).step(0.05, 1).unit("units");
         bar::centred(ui, size::FIELD, || reach.show(ui, &mut tools.radius));
         bar::next(ui);
         let on = Falloff::ALL.iter().position(|f| *f == tools.falloff).unwrap_or(0);
         let tip = Tip::new("Falloff", "How quickly a soft edit weakens with distance").key(Bound::Focused("Up / Down"));
-        if let Some(n) = Combo::new("geometry-falloff", tip, FALLOFFS[on], FALLOFF_W).bar().choose(ui, &FALLOFFS, on) {
+        if let Some(n) = Combo::new("geometry-falloff", tip, FALLOFFS[on], size::COMBO_MIN).bar().choose(ui, &FALLOFFS, on) {
             tools.falloff = Falloff::ALL[n];
         }
     }
@@ -286,6 +281,8 @@ impl Hand for Geometry {
         // Submit every group. bar::tools measures even the items it
         // leaves out, then offers them under the overflow arrow.
         self.picks(cx);
+        bar::gap(ui);
+        self.form.tools(cx, &self.now, part);
         let was = cx.app.bsp.whole_tools.clone();
         let mut tools = was.clone();
         bar::gap(ui);
@@ -322,9 +319,9 @@ impl Hand for Geometry {
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
         vec![
-            Pane::new(PANE, "Geometry", Icon::Mesh, Place::Right).size(size::RIGHT.0 + size::STRIP),
+            Pane::new(PANE, "Geometry", Icon::Mesh, Place::Right).size(size::RIGHT.0),
             Pane::new(STRUCTURE, "Level structure", Icon::Level, Place::Left),
-            Pane::new(WRAP, "Wrap", Icon::Picture, Place::Foot).size(420.0),
+            Pane::new(WRAP, "Wrap", Icon::Picture, Place::Foot).size(2.0 * size::SCREEN_STRIP[0]),
         ]
     }
 
@@ -358,7 +355,7 @@ impl Hand for Geometry {
         if s.lightmap_stale > 0 && app.light_bake_custom_map().is_some() {
             facts.push(format!("{} new light", count(s.lightmap_stale, "face needs", "faces need")));
         }
-        let name = if s.selected > 0 { selected(s) } else { count(s.faces, "face", "faces") };
+        let name = (s.selected > 0).then(|| selected(s)).unwrap_or_default();
         Some((name, facts.join("   ")))
     }
 
@@ -368,7 +365,7 @@ impl Hand for Geometry {
             let does = "Shows why the game would not take the level as it is";
             cells.push(Cell { id: "geometry-checks", words: "The game would refuse this".into(), does, acts: true });
         }
-        Status { hint: self.transform.clone().unwrap_or_else(|| hint(app, &self.now)), cells }
+        Status { hint: self.transform.clone().unwrap_or_else(|| hint(app)), cells }
     }
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
