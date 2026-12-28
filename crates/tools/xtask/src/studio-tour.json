@@ -28,10 +28,29 @@
       ["shell.open",{"page":"world"}],
       ["world.tool",{"tool":"select"}],
       ["shell.panel",{"panel":"assistant"}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","assistant":"conversation"}]
     ],
-    "capture": {"pose":{"lights":true,"folds":[{"target":"Scenery","open":true}]}},
-    "reference": {"theme":"dark","gaps":["The open Assistant lacks the pending review card and draft message, and the level API selects only one placement at a time."]},
+    "capture": {
+      "pose": {
+        "lights": true,
+        "folds": [
+          {
+            "target": "coagulation",
+            "open": true
+          },
+          {
+            "target": "Scenery",
+            "open": true
+          }
+        ]
+      }
+    },
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The stand-in conversation has the tool calls, question and change card. It needs the drawing’s selected boulders, associated drafts and before/after level views."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
@@ -84,10 +103,13 @@
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["shell.open",{"page":"films"}],
-      ["tour.stand_in",{"game":"none"}]
+      ["tour.stand_in",{"game":"none","captures":true}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The capture library needs an open recorded film, with a clip selected on the paused playhead."]},
+    "reference": {
+      "theme": "dark",
+      "gaps": []
+    },
     "width": 1440,
     "height": 900
   },
@@ -295,7 +317,12 @@
       ["tour.stand_in",{"devices":"debug"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The Performance view needs its connected-device Game log, Last picture and Memory panes with crash rows."]},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Work Mac row requires a lab endpoint on the Play link. The board supplies the paused Living room game, last picture, frame and memory history, log and crashes."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
@@ -311,8 +338,13 @@
       ["shell.open",{"page":"devices"}],
       ["tour.stand_in",{"devices":"setup"}]
     ],
-    "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The device set-up needs to show the Signing step with the Output and Setup checks panes."]},
+    "capture": {"pose":{"lights":true,"focus":"setup-log"}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Work Mac row requires a lab endpoint on the Play link. The setup page also needs its signing field and the setup history selected. The board opens My phone at the signing step."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
@@ -329,7 +361,30 @@
       ["tour.stand_in",{"devices":"list"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The device Game view needs the running session and live Contents pane."]},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Work Mac row requires a lab endpoint on the Play link. The local device board supplies Living room and its contents, last install, live readings and game log."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "dialogs",
+    "area": "dialogs",
+    "dialog": "new-map",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["tour.stand_in",{"catalogue":"states","jobs":true}],
+      ["shell.dialog",{"id":"new-map","fields":{"name":"Canyon night"}}]
+    ],
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The sheet places seven independent dialogs together. The recipe opens New level after installing the stand-in job and game records."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
@@ -341,11 +396,17 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["package.target",{"id":"canyon-night"}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
       ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data","preview":"drive"}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"drive"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["Drive mode needs its active trial and telemetry view, including the While driving pane."]},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The trial has an eight-sample speed trace ending at 54 km/h and body vitality. The range picture is a stand-in. The Drive page needs RPM, gear, steering, wheel contacts and a front-left view."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
@@ -416,10 +477,15 @@
       ["package.target",{"id":"canyon-relay"}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["shell.open",{"page":"extract"}],
-      ["tour.stand_in",{"game":"none"}]
+      ["tour.stand_in",{"extract":true}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The result pane needs a completed export with a result row selected."]},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The completed run has fourteen output paths and a five-tag selection. Extract has no replay field for selecting the warthog.glb output row."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
@@ -580,10 +646,50 @@
       ["tag.set",{"tag":"scnr","path":"netgame_flags[0].position","value":[7,7,7]}],
       ["shell.open",{"page":"games"}],
       ["imports.view",{"open":true,"game":"halo1","log":true}],
-      ["tour.stand_in",{"game":"none"}]
+      ["tour.stand_in",{"catalogue":"failed"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The conversion pane needs a failed job with the retry log selected."]},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The failed Infinity row, missing bitmaps.map and conversion log are supplied. The drawing has nine source rows and the exact recovery pane selection."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "games-small",
+    "area": "library",
+    "page": "games",
+    "calls": [
+      ["shell.open",{"page":"games"}],
+      ["tour.stand_in",{"catalogue":"converting"}]
+    ],
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The sheet places a compact native Games frame beside a browser frame. A single native capture has no matching state."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "games-states",
+    "area": "library",
+    "page": "games",
+    "calls": [
+      ["shell.open",{"page":"games"}],
+      ["tour.stand_in",{"catalogue":"states"}]
+    ],
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The sheet places independent import stages and errors together. The catalogue supplies individual missing, unreadable and no-room rows."
+      ],
+      "no_disc": true
+    },
     "width": 1440,
     "height": 900
   },
@@ -599,10 +705,15 @@
       ["tag.set",{"tag":"scnr","path":"netgame_flags[0].position","value":[7,7,7]}],
       ["shell.open",{"page":"games"}],
       ["imports.view",{"open":true,"game":"halo3"}],
-      ["tour.stand_in",{"game":"none"}]
+      ["tour.stand_in",{"catalogue":"converting"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The catalogue requires an active conversion and an expanded level-detail pane."]},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "Narrows is selected during the 37% Halo 3 conversion. The full nine-source catalogue and the Narrows Left out details are still needed."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
@@ -671,10 +782,16 @@
       ["package.target",{"id":"canyon-relay"}],
       ["shell.open",{"asset":"package:canyon-relay"}],
       ["shell.open",{"page":"history"}],
-      ["tour.stand_in",{"history":"entries"}]
+      ["tour.stand_in",{"history":"entries","dirty":"world","jobs":true}],
+      ["change.timeline",{"pick":"change:studio-tour-history/c-0005","comparison":"line"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The History pane needs a pending proposal and a selected change in the Line view."]},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The selected Evening light entry has four values and date groups. The before/after canyon imagery and a pending Review item are still needed."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
@@ -705,7 +822,31 @@
       ["shell.open",{"page":"home"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","no_disc":true,"gaps":[]},
+    "reference": {
+      "theme": "dark",
+      "no_disc": true,
+      "gaps": [
+        "First-run card names three discovered disc images and their level counts. The isolated no-disc session has no mounted or discovered-source fixture."
+      ]
+    },
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "home-states",
+    "area": "shell",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["tour.stand_in",{"jobs":true,"catalogue":"states"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {
+      "theme": "dark",
+      "no_disc": true,
+      "gaps": [
+        "The sheet combines separate Home states. The running and failed jobs can be shown together in one native frame."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
@@ -1376,12 +1517,15 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["package.target",{"id":"canyon-night"}],
       ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
-      ["make.picture.open",{"target":{"kind":"bitmap","bitmap":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog"},"update":true}],
-      ["make.picture.draft",{"view":"model","package":"canyon-night","notes":"Paint the casing safety orange with two white bands. Leave the sights, vents and grip dark. Wear the paint away at the edges."}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","picture":"running"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["Picture AI is in its generating mode with the in-progress strip and Stop action."]},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The stand-in supplies a running Picture AI job on a flat texture. The drawing needs a launcher model preview."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
@@ -1396,7 +1540,7 @@
       ["pixels.stroke",{"op":"layer.add","name":"Panel stripe"}],
       ["pixels.stroke",{"op":"layer.add","name":"Edge stripe"}],
       ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","picture":"paint"}]
     ],
     "capture": {"pose":{"lights":true}},
     "level": "coagulation",
@@ -1410,13 +1554,16 @@
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["tour.stand_in",{"dirty":"world"}],
-      ["make.picture.open",{"target":{"kind":"bitmap","bitmap":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog"},"update":true}],
-      ["make.picture.draft",{"notes":"Paint the casing safety orange with two white bands. Leave the sights, vents and grip dark. Wear the paint away at the edges."}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","picture":"results"}]
     ],
     "capture": {"pose":{"lights":true}},
     "level": "coagulation",
-    "reference": {"theme":"dark","gaps":["The Picture AI results mode needs finished alternatives and the Keep and Make again actions."]},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The stand-in supplies four finished alternatives and a selected result on a flat texture. The drawing needs a launcher model preview."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
@@ -1426,13 +1573,16 @@
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["tour.stand_in",{"dirty":"world"}],
-      ["make.picture.open",{}],
-      ["make.picture.draft",{"notes":"Paint the casing safety orange with two white bands. Leave the sights, vents and grip dark. Wear the paint away at the edges."}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","picture":"results"}]
     ],
     "capture": {"pose":{"lights":true}},
     "level": "coagulation",
-    "reference": {"theme":"dark","gaps":["The Picture AI results strip and Keep / Make again actions require a completed alternatives fixture. Opening a draft does not reach that state."]},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The stand-in supplies four finished alternatives and a selected result on a flat texture. The drawing needs a launcher model preview."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
@@ -1444,11 +1594,16 @@
       ["tour.stand_in",{"dirty":"world"}],
       ["shell.open",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog"}],
       ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","picture":"empty"}]
     ],
     "capture": {"pose":{"lights":true}},
     "level": "coagulation",
-    "reference": {"theme":"dark","gaps":["The empty Picture document has a creation form and an unpainted canvas. Opening an existing bitmap goes directly to Paint and omits the creation form."]},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The stand-in temple_moss draft is empty. The drawing also needs the Lake temple level tab and its authored material preview."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
@@ -1501,12 +1656,15 @@
       ["profiler.show",{"page":true,"view":"frames","by":"system","line_fps":60,"hold":true}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["shell.open",{"page":"profiler"}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","profiler":true}]
     ],
     "capture": {"pose":{"lights":true}},
     "page": "profiler",
     "level": "coagulation",
-    "reference": {"theme":"dark","gaps":["The held recording view needs a selected hitch with populated frame, call-stack, counter and comparison rows. The recording fixture belongs to the jobs lane."]},
+    "reference": {
+      "theme": "dark",
+      "gaps": []
+    },
     "width": 1440,
     "height": 900
   },
@@ -1558,15 +1716,20 @@
     "area": "game",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"session"}],
+      ["shell.open",{"page":"objects"}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["shell.open",{"page":"session"}],
+      ["shell.open",{"page":"objects"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
-    "page": "session",
+    "capture": {"pose":{"lights":true,"focus":"memory"}},
+    "page": "objects",
     "level": "coagulation",
-    "reference": {"theme":"dark","gaps":["The inspector needs selected live-object, Memory-array and Rendering-pass rows. The running badge alone does not populate those panes."]},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The Memory pane has no API state for selecting Data arrays. The running game fixture supplies the selected Warthog, object table, arrays and render passes."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
@@ -2236,10 +2399,14 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["shell.open",{"page":"training"}],
-      ["shell.focus",{"doc":"training","at":2}]
+      ["shell.focus",{"doc":"training","at":2}],
+      ["tour.stand_in",{"training":true}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["A completed training run and selected watched round must populate the run list, results and Test match panes."]},
+    "reference": {
+      "theme": "dark",
+      "gaps": []
+    },
     "width": 1440,
     "height": 900
   },
@@ -2366,11 +2533,15 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["shell.open",{"page":"vr"}],
-      ["shell.focus",{"doc":"vr","at":1}],
-      ["tour.stand_in",{"devices":"list"}]
+      ["tour.stand_in",{"devices":"list","vr":"hold"}]
     ],
-    "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The connected Headset and chosen weapon Hold editor must share the live VR view."]},
+    "capture": {"pose":{"lights":true,"focus":"hold"}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "A stand-in headset frame feed and a dirty Magnum grip are present. The live headset eye image and its grip model are still needed."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
@@ -2383,11 +2554,15 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["shell.open",{"page":"vr"}],
-      ["shell.focus",{"doc":"vr","at":1}],
-      ["tour.stand_in",{"devices":"list"}]
+      ["tour.stand_in",{"devices":"list","vr":"comfort"}]
     ],
-    "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The Comfort pane requires a selected late frame in a recorded headset measurement."]},
+    "capture": {"pose":{"lights":true,"focus":"comfort"}},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The held frame strip selects 12784. The live headset image is still needed."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
@@ -2678,10 +2853,15 @@
       ["rules.open",{"starter":"Slayer","discard":true}],
       ["shell.open",{"page":"world"}],
       ["layout.set",{"world_mode":"playtest"}],
-      ["tour.stand_in",{"game":"playing"}]
+      ["tour.stand_in",{"game":"playing","dirty":"world"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["Play mode needs a populated Changes during play pane and an active-round Game pane. The existing stand-in only switches play mode."]},
+    "reference": {
+      "theme": "dark",
+      "gaps": [
+        "The play fixture has players, a tick and two change receipts. The drawing needs the authored High Walk draft and the active bot roster in the Game pane."
+      ]
+    },
     "width": 1440,
     "height": 900
   },
