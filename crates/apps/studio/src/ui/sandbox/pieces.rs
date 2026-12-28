@@ -53,6 +53,7 @@ struct View {
     search: String,
     layers: bool,
     groups: [bool; GROUPS.len()],
+    with: bool,
     looks: bool,
     place: bool,
     behaviour: bool,
@@ -67,6 +68,7 @@ impl Default for View {
             search: String::new(),
             layers: false,
             groups: [true; GROUPS.len()],
+            with: true,
             looks: true,
             place: true,
             behaviour: true,
@@ -291,17 +293,13 @@ fn piece_rows(
         }
     }
     if search.is_empty() && !session.with.is_empty() {
-        crate::ui::kit::row::group(ui, "Drawn with it");
-        for (i, id) in session.with.iter().enumerate() {
-            if let Some(other) = session.entry(*id) {
-                let field = format!("beside-{i}");
-                Shown::new(
-                    &field,
-                    Tip::new("Drawn with it", "This HUD is drawn over the selected HUD").note(&other.name),
-                    &names::weapon(&other.name),
-                    ui.content_region_avail()[0],
-                )
-                .show(ui);
+        let with: Vec<_> = session.with.iter().filter_map(|id| session.entry(*id)).collect();
+        let title = "Drawn with it";
+        form::band(ui, title, title, &with.len().to_string(), &mut view.with);
+        if view.with {
+            for (i, other) in with.iter().enumerate() {
+                let does = format!("This HUD is drawn over the selected HUD. {}", other.name);
+                Row::new(&format!("beside-{i}"), &names::weapon(&other.name)).icon(Icon::Weapon).tree(1, None).does(&does).show(ui);
             }
         }
     }
