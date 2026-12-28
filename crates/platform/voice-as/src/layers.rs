@@ -134,6 +134,35 @@ impl<B: Backend> Conv<B> {
     pub fn apply(&self, x: Tensor<B, 3>) -> Tensor<B, 3> {
         module::conv1d(x, self.w.clone(), self.bias.clone(), self.how.clone())
     }
+    /// The same as [`Conv::apply`], for a layer in groups that is taught.
+    /// Burn finds the slope of such a kernel one group at a time, which for
+    /// the 596 groups of [`crate::act`]'s judge is most of a step. Here each
+    /// window of the sound is cut out by one plain convolution, and all
+    /// groups are one product.
+    pub fn by_groups(&self, x: Tensor<B, 3>) -> Tensor<B, 3> {
+        let groups = self.how.groups;
+        if groups == 1 {
+            return self.apply(x);
+        }
+        let ([b, c, t], [to, from, k]) = (x.dims(), self.w.dims());
+        let cut = Tensor::<B, 2>::eye(k, &x.device()).reshape([k, 1, k]);
+        let mut how = self.how.clone();
+        how.groups = 1;
+        let seen = module::conv1d(x.reshape([b * c, 1, t]), cut, None, how);
+        let n = seen.dims()[2];
+        let seen = seen.reshape([b, groups, from * k, n]);
+        let seen = seen
+            .permute([1, 0, 3, 2])
+            .reshape([groups, b * n, from * k]);
+        let w = self.w.clone().reshape([groups, to / groups, from * k]);
+        let y = seen.matmul(w.swap_dims(1, 2));
+        let y = y.reshape([groups, b, n, to / groups]);
+        let y = y.permute([1, 0, 3, 2]).reshape([b, to, n]);
+        match &self.bias {
+            Some(bias) => y + bias.clone().reshape([1, to, 1]),
+            None => y,
+        }
+    }
 }
 
 /// Over the last side.
@@ -162,4 +191,47 @@ impl<B: Backend> Norm<B> {
 /// A convolution that keeps the length: `k` wide, every `d`th.
 pub(crate) fn same(k: usize, d: usize) -> ConvOptions<1> {
     ConvOptions::new([1], [(k * d - d) / 2], [d], 1)
+}
+
+#[cfg(all(test, feature = "cpu"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn groups_at_once_are_the_same_as_one_by_one() {
+        type B = burn::backend::Autodiff<burn::backend::NdArray>;
+        let device = Default::default();
+        let some =
+            |n: usize, by: f32| -> Vec<f32> { (0..n).map(|i| (i as f32 * by).sin()).collect() };
+        // 6 values in to 9 out in 3 groups, 5 wide, every 4th.
+        let run = |at_once: bool| {
+            let up = |v: Vec<f32>, shape: [usize; 3]| {
+                Tensor::<B, 3>::from_data(TensorData::new(v, shape), &device).require_grad()
+            };
+            let (w, x) = (up(some(90, 0.7), [9, 2, 5]), up(some(276, 1.3), [2, 6, 23]));
+            let layer = Conv {
+                w: w.clone(),
+                bias: Some(Tensor::from_data(
+                    TensorData::new(some(9, 2.), [9]),
+                    &device,
+                )),
+                how: ConvOptions::new([4], [2], [1], 3),
+            };
+            let y = match at_once {
+                true => layer.by_groups(x.clone()),
+                false => layer.apply(x.clone()),
+            };
+            let slopes = (y.clone() * y.clone()).sum().backward();
+            let all = [
+                y.inner(),
+                w.grad(&slopes).unwrap(),
+                x.grad(&slopes).unwrap(),
+            ];
+            all.map(|t| t.into_data().to_vec::<f32>().unwrap())
+        };
+        for (a, b) in run(true).iter().zip(&run(false)) {
+            assert_eq!(a.len(), b.len());
+            assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3));
+        }
+    }
 }
