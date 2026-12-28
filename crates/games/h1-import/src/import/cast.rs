@@ -226,17 +226,26 @@ fn build(
     Ok((assets, biped))
 }
 
+/// What [`install`] did: the keys, and which of the two are new or changed,
+/// by the name a person reads.
+#[derive(Debug, Default)]
+pub(super) struct Installed {
+    pub(super) counts: Counts,
+    pub(super) added: Vec<&'static str>,
+    pub(super) updated: Vec<&'static str>,
+}
+
 pub(super) fn install(
     repo: &mut dyn TagSource,
     store: &mut Store,
     source: &Source,
     say: &mut dyn FnMut(String),
-) -> Result<Counts> {
-    let mut counts = Counts::default();
+) -> Result<Installed> {
+    let mut done = Installed::default();
     // A partial import without Elite assets uses matte plates.
     let cube = key::key(BITM, r"characters\elite\bitmaps\cubemap dark gray")?;
     let plate_cube = store.keys().any(|k| k == &cube).then_some(&cube);
-    for role in ["brute", "bugger"] {
+    for (role, name) in [("brute", "the Brute"), ("bugger", "the Drone")] {
         // A later level can supply the Elite cube without changing the
         // importer version. Promote the reflective shader to the main
         // file in that case, even if a matte copy is already installed.
@@ -249,6 +258,8 @@ pub(super) fn install(
             }
             Err(e) => return Err(e.context(format!("building CE {role}"))),
         };
+        let first = store.entries(&biped.key).is_empty();
+        let mut counts = Counts::default();
         // The sandbox selects these by key without a level's variants file.
         let mut record = |key: &TagKey, out: Outcome| -> Result<()> {
             ensure!(
@@ -268,8 +279,12 @@ pub(super) fn install(
             &biped.key,
             store.put_generated_halo2_biped(source, version, &biped)?,
         )?;
+        if counts.new > 0 {
+            if first { &mut done.added } else { &mut done.updated }.push(name);
+        }
+        done.counts.plus(&counts);
     }
-    Ok(counts)
+    Ok(done)
 }
 
 #[cfg(test)]

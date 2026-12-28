@@ -32,7 +32,7 @@ use h1_map::{Group, H1Map, Tag, TextDonor};
 use h1_objects::fingerprint::SourceIndex;
 use h1_store::sources::{ce_sources, disc_sources, plan};
 use h1_store::{
-    Error as StoreError, Fingerprint, LevelEntry, LevelKind, MemoOut, Outcome, Source, SourceKind,
+    Error as StoreError, Fingerprint, Held, LevelEntry, LevelKind, MemoOut, Outcome, Source, SourceKind,
     Store, key,
 };
 use map::FourCC;
@@ -41,12 +41,13 @@ use tags::repo::{TagKey, TagRepo};
 use timeline::host_clock::Instant;
 use xiso::Xiso;
 
-use crate::console::{Log, MAX_NOTES, Notes, Timings, map_line};
+use crate::console::{Ending, Log, MAX_NOTES, Notes, Timings, listed, map_line};
 use crate::disc::{DiscError, DiscRef, Stream};
 
 mod brute_pistol;
 mod cast;
 mod elite_hands;
+mod recipe;
 
 /// The converters' version, recorded in the store: the assets', the
 /// objects' and this step's. A source imported under another version is
@@ -64,6 +65,13 @@ pub const LEVEL_CONVERTER: u32 = 53;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
+
+/// Why a level is skipped that the store holds as this import would make it.
+const UNCHANGED: &str = "unchanged";
+
+/// The name the store records the end of an import under: the Brute, the
+/// Drone and the Brute Plasma Pistol, made after the levels. No map's stem.
+const AFTER: &str = "*after the levels";
 
 /// What an import is asked to do.
 pub struct Request<'a> {
@@ -129,7 +137,7 @@ pub enum LevelResult {
     Entered,
     /// Not entered, with the named errors.
     Refused(Vec<String>),
-    /// Not run (the source was imported already, or not asked for).
+    /// Not converted: the store holds it as this import would make it.
     Skipped(String),
 }
 
@@ -153,6 +161,19 @@ pub struct SourceReport {
 }
 
 impl SourceReport {
+    /// The report of a level left alone ([`Held::Unchanged`]).
+    fn unchanged(s: &Source) -> Self {
+        Self {
+            stem: s.stem.clone(),
+            kind: s.kind,
+            level: s.level,
+            counts: Counts::default(),
+            errors: 0,
+            result: LevelResult::Skipped(UNCHANGED.into()),
+            stages: Stages::default(),
+        }
+    }
+
     /// The second line the import prints: each step's time, its keys and
     /// how the memo served it.
     pub fn stages_line(&self) -> String {
@@ -290,6 +311,17 @@ impl Summary {
             .filter(|s| s.result == LevelResult::Entered)
             .count()
     }
+
+    /// How the import ended, `wanted` levels having been asked for.
+    fn ending(&self, wanted: usize) -> Ending {
+        let unchanged = self.sources.iter().filter(|s| matches!(s.result, LevelResult::Skipped(_))).count();
+        Ending {
+            converted: self.entered(),
+            unchanged,
+            failed: self.refused(),
+            left: wanted.saturating_sub(self.sources.len()),
+        }
+    }
 }
 
 /// Whether Halo 2 is extracted into the store at `root` (`extract.toml`).
@@ -375,11 +407,43 @@ impl From<&DiscSource> for DiscIndex {
     }
 }
 
+/// A source as a worker read it.
+enum Read {
+    /// Its file is the one its level was made from, by SHA-256, so its map
+    /// is not opened.
+    Same([u8; 32]),
+    Opened(Opened),
+}
+
+/// The file of `s` as it is stored: a disc's is compressed.
+fn source_bytes(disc: Option<&DiscIndex>, s: &Source) -> Result<Vec<u8>> {
+    if s.kind == SourceKind::Disc {
+        let d = disc.ok_or_else(|| anyhow!("{}: no Halo 1 disc", s.stem))?;
+        let e = d.disc.map(&s.stem).with_context(|| format!("no map {} on the disc", s.stem))?;
+        return Ok(d.src.open()?.read(e)?);
+    }
+    let file = s.file.as_ref().context("a Custom Edition map has a file")?;
+    hostfs::read(file).with_context(|| file.display().to_string())
+}
+
 fn open_source(
     disc: Option<&DiscIndex>,
     s: &Source,
     ce_dirs: &[PathBuf],
     donors: &Arc<Vec<TextDonor>>,
+) -> Result<Opened> {
+    let bytes = source_bytes(disc, s)?;
+    let sha = Sha256::digest(&bytes).into();
+    open_bytes(disc, s, ce_dirs, donors, &bytes, sha)
+}
+
+fn open_bytes(
+    disc: Option<&DiscIndex>,
+    s: &Source,
+    ce_dirs: &[PathBuf],
+    donors: &Arc<Vec<TextDonor>>,
+    bytes: &[u8],
+    sha: [u8; 32],
 ) -> Result<Opened> {
     match s.kind {
         SourceKind::Disc => {
@@ -388,28 +452,25 @@ fn open_source(
                 .disc
                 .map(&s.stem)
                 .with_context(|| format!("no map {} on the disc", s.stem))?;
-            let mut iso = d.src.open()?;
-            let bytes = iso.read(e)?;
             // P8 bump maps convert through the disc's own palette.
-            let h1 = H1Map::from_bytes(&bytes)
+            let h1 = H1Map::from_bytes(bytes)
                 .with_context(|| e.path.clone())?
                 .with_bump_palette(d.disc.bump_palette.clone().ok());
             Ok(Opened {
-                sha: Sha256::digest(&bytes).into(),
+                sha,
                 name: format!("{}.map", s.stem),
                 h1,
             })
         }
         SourceKind::Pc | SourceKind::CustomEdition => {
             let file = s.file.as_ref().context("a Custom Edition map has a file")?;
-            let bytes = hostfs::read(file).with_context(|| file.display().to_string())?;
             let bump = match s.kind {
                 SourceKind::Pc => pc_bump_palette(disc),
                 _ => Err(NO_BUMP_PALETTE_CE.into()),
             };
-            let h1 = open_pc_file(file, &bytes, ce_dirs, donors, bump)?;
+            let h1 = open_pc_file(file, bytes, ce_dirs, donors, bump)?;
             Ok(Opened {
-                sha: Sha256::digest(&bytes).into(),
+                sha,
                 name: format!("{}.map", s.stem),
                 h1,
             })
@@ -417,21 +478,61 @@ fn open_source(
     }
 }
 
-/// Keep the window small because each result owns an inflated map. Only
+/// Keep the window small because each result owns an inflated map. A map
+/// whose file hashes to what `known` has for its level is not opened. Only
 /// the caller performs conversion and decides whether a source is current.
 fn prefetch<'a>(
     sources: Vec<&'a Source>,
     disc: Option<&DiscIndex>,
     ce_dirs: &[PathBuf],
     donors: &Arc<Vec<TextDonor>>,
-    emit: impl FnMut((&'a Source, Result<Opened>)) -> Result<()>,
+    known: &BTreeMap<String, [u8; 32]>,
+    emit: impl FnMut((&'a Source, Result<Read>)) -> Result<()>,
 ) -> Result<()> {
     crate::workers::ordered(
         sources,
         2,
-        |s| (s, open_source(disc, s, ce_dirs, donors)),
+        |s| (s, read_source(disc, s, ce_dirs, donors, known.get(&s.stem))),
         emit,
     )
+}
+
+fn read_source(
+    disc: Option<&DiscIndex>,
+    s: &Source,
+    ce_dirs: &[PathBuf],
+    donors: &Arc<Vec<TextDonor>>,
+    known: Option<&[u8; 32]>,
+) -> Result<Read> {
+    let bytes = source_bytes(disc, s)?;
+    let sha = Sha256::digest(&bytes).into();
+    if known == Some(&sha) {
+        return Ok(Read::Same(sha));
+    }
+    open_bytes(disc, s, ce_dirs, donors, &bytes, sha).map(Read::Opened)
+}
+
+/// The SHA-256 each level's file had when it was converted, for the levels
+/// that are unchanged if the file still has it.
+fn known_levels(
+    store: &Store,
+    wanted: &[&Source],
+    ingredients: &mut recipe::Ingredients,
+    menu: &BTreeMap<String, h1_convert::ui::Card>,
+) -> BTreeMap<String, [u8; 32]> {
+    let files = store.sources();
+    let mut known = BTreeMap::new();
+    for s in wanted {
+        let file = files.iter().find(|f| f.kind == s.kind && f.levels.contains(&s.stem));
+        let Some(sha) = file.and_then(|f| h1_store::InputsHash::parse(&f.sha256)).map(|h| h.0) else {
+            continue;
+        };
+        let made = ingredients.recipe(s, &sha, menu.get(&s.stem), store);
+        if made.is_ok_and(|r| store.level_held(&s.stem, &r) == Held::Unchanged) {
+            known.insert(s.stem.clone(), sha);
+        }
+    }
+    known
 }
 
 /// A Halo PC or community map file (`bytes`, read from `file`) with its
@@ -798,7 +899,17 @@ pub fn import_discs_until(
     let total = wanted.len();
     let mut started = 0;
     let mut stopped = false;
-    let read = prefetch(wanted, index.as_ref(), &ce_dirs, &donors, |(s, opened)| {
+    // `--force` and `--verify-memo` convert every level. A run with no
+    // weapon pictures to add to opens every map to draw them.
+    let every = r.force || r.verify_memo;
+    let mut ingredients = recipe::Ingredients::new(&root, index.as_ref(), halo2, &ce_dirs);
+    let known = if every || !glyphs.kept() {
+        BTreeMap::new()
+    } else {
+        known_levels(&store, &wanted, &mut ingredients, &menu)
+    };
+    let mut converted = false;
+    let read = prefetch(wanted, index.as_ref(), &ce_dirs, &donors, &known, |(s, read)| {
         if cancelled() {
             stopped = true;
             bail!("conversion cancelled before {}", s.stem);
@@ -812,6 +923,25 @@ pub fn import_discs_until(
         let mut map_say = |l: String| {
             log.borrow_mut().push(l.clone());
             notes.add(&stem, &l);
+        };
+        let opened = match read {
+            Ok(Read::Opened(o)) => Ok(o),
+            Ok(Read::Same(sha)) => {
+                // A level this run converted can have moved what this one
+                // is made from.
+                let same = !converted
+                    || ingredients
+                        .recipe(s, &sha, menu.get(&s.stem), &store)
+                        .is_ok_and(|r| store.level_held(&s.stem, &r) == Held::Unchanged);
+                if same {
+                    let report = SourceReport::unchanged(s);
+                    say(report.console_line());
+                    sum.sources.push(report);
+                    return Ok(());
+                }
+                open_source(index.as_ref(), s, &ce_dirs, &donors)
+            }
+            Err(e) => Err(e),
         };
         let opened = match opened {
             Ok(o) => o,
@@ -860,26 +990,27 @@ pub fn import_discs_until(
         if let Some(p) = opened.h1.protection() {
             map_say(format!("{}: {}", s.stem, p.line()));
         }
-        // Imported already or not, the map's weapons are drawn if the set lacks them.
+        // Unchanged or not, the map's weapons are drawn if the set lacks them.
         glyphs.draw(&opened.h1, &s.stem, &mut map_say);
-        if !r.force
-            && !stale
-            && store.source_done(s.kind, &opened.sha, &version)
-            && !store.retry_level(&s.stem)
-        {
-            let line = SourceReport {
-                stem: s.stem.clone(),
-                kind: s.kind,
-                level: s.level,
-                counts: Counts::default(),
-                errors: 0,
-                result: LevelResult::Skipped("imported already".into()),
-                stages: Stages::default(),
-            };
-            say(line.console_line());
-            sum.sources.push(line);
-            return Ok(());
-        }
+        // What the level is made from, before converting it.
+        let recipe = ingredients.recipe(s, &opened.sha, menu.get(&s.stem), &store);
+        let why = match &recipe {
+            Ok(recipe) => {
+                let held = store.level_held(&s.stem, recipe);
+                if held == Held::Unchanged && !every {
+                    let report = SourceReport::unchanged(s);
+                    say(report.console_line());
+                    sum.sources.push(report);
+                    return Ok(());
+                }
+                held.why().unwrap_or_else(|| "asked for".into())
+            }
+            Err(e) => format!("what it is made from did not read: {e:#}"),
+        };
+        log.borrow_mut().push(format!("converted because: {why}"));
+        converted = true;
+        store.level_unmade(&s.stem);
+        store.level_unmade(AFTER);
         let h1_src = disc.as_ref().map(|d| d.src.clone());
         let mut cx = Cx {
             store: &mut store,
@@ -917,6 +1048,13 @@ pub fn import_discs_until(
         } {
             map_say(e.clone());
         }
+        ingredients.converted(s.kind);
+        if let Ok(recipe) = recipe
+            && report.errors == 0
+            && report.result == LevelResult::Entered
+        {
+            store.level_made(&s.stem, recipe);
+        }
         sum.sources.push(report);
         store
             .add_source(s, &opened.name, &opened.sha, std::slice::from_ref(&s.stem))
@@ -926,22 +1064,38 @@ pub fn import_discs_until(
         read?;
     }
     glyphs.finish(&mut say)?;
-    // The armour pass can bind the CE reflection cube once level assets exist.
-    // The CE roster also applies to other games' campaigns. Generate it
-    // once, including for a multiplayer-only import, from loose tags.
-    if halo2_extracted(&root) && !root.join("maps/single_player_shared.txt").fs_is_file() {
-        say("Brute and Drone not generated: campaign gameplay tags are not installed".into());
-    } else if halo2_extracted(&root) {
-        let mut repo = TagRepo::gameplay(&root, map::CacheType::Campaign)?;
-        let counts = cast::install(&mut repo, &mut store, first_source, &mut say)?;
-        say(format!("Brute and Drone: {} new, {} reused", counts.new, counts.reused));
+    log.borrow_mut().section("after the levels");
+    // A run that converted nothing leaves what was made after the levels as
+    // it is, once an earlier run finished it.
+    let after = every || converted || !store.step_done(AFTER);
+    if after {
+        // The armour pass can bind the CE reflection cube once level assets exist.
+        // The CE roster also applies to other games' campaigns. Generate it
+        // once, including for a multiplayer-only import, from loose tags.
+        if halo2_extracted(&root) && !root.join("maps/single_player_shared.txt").fs_is_file() {
+            say("Brute and Drone not generated: campaign gameplay tags are not installed".into());
+        } else if halo2_extracted(&root) {
+            let mut repo = TagRepo::gameplay(&root, map::CacheType::Campaign)?;
+            let cast = cast::install(&mut repo, &mut store, first_source, &mut say)?;
+            log.borrow_mut().push(format!("Brute and Drone: {} new, {} reused", cast.counts.new, cast.counts.reused));
+            for (verb, names) in [("Added", &cast.added), ("Updated", &cast.updated)] {
+                if !names.is_empty() {
+                    say(format!("{verb} {} for Halo 1's campaign levels", listed(names)));
+                }
+            }
+        }
+        // Resolve the imported pistol only after all the selected maps have
+        // supplied their first-person and world models.
+        let had = brute_pistol::installed(&store);
+        let pistol = brute_pistol::install(&mut store, first_source)?;
+        log.borrow_mut().push(format!("Brute Plasma Pistol: {} new, {} reused", pistol.new, pistol.reused));
+        if pistol.new > 0 {
+            say(format!("{} the Brute Plasma Pistol", if had { "Updated" } else { "Added" }));
+        }
+        store.step_finished(AFTER);
     }
-    // Resolve the imported pistol only after all the selected maps have
-    // supplied their first-person and world models.
-    let pistol = brute_pistol::install(&mut store, first_source)?;
-    if pistol.new + pistol.reused != 0 {
-        say(format!("Brute Plasma Pistol: {} new, {} reused", pistol.new, pistol.reused));
-    }
+    let ending = sum.ending(total);
+    log.borrow_mut().push(ending.words("Halo 1"));
     // The log is what the maps said; the notes and timings below are its summary.
     let full = log.take();
     // What the maps said, a line several said once with its count.
@@ -951,19 +1105,22 @@ pub fn import_discs_until(
     let committing = Instant::now();
     store.commit().map_err(|e| anyhow!("{e}"))?;
     timings.add("store commit", committing.elapsed());
-    // What this run superseded, now that the index no longer names it
-    // (docs/games/h1/asset-store.md, "Sweeping old variants").
-    match store.sweep(h1_store::SWEEP_GRACE) {
-        Ok(swept) if !swept.is_empty() => say(format!("store: {}", swept.line())),
-        Ok(_) => {}
-        Err(e) => say(format!("store: superseded versions not removed: {e}")),
-    }
-    // The raw files the swept tags and any rewritten texture pack were the
-    // last to name (docs/formats/tags/tag-repo.md, "Pruning raw resources").
-    match store.prune_raws(h1_store::RAW_GRACE) {
-        Ok(pruned) if !pruned.removed.is_empty() => say(format!("store: {}", pruned.line())),
-        Ok(_) => {}
-        Err(e) => say(format!("store: raw files nothing names not removed: {e}")),
+    // A run that made nothing superseded nothing.
+    if after {
+        // What this run superseded, now that the index no longer names it
+        // (docs/games/h1/asset-store.md, "Sweeping old variants").
+        match store.sweep(h1_store::SWEEP_GRACE) {
+            Ok(swept) if !swept.is_empty() => say(format!("store: {}", swept.line())),
+            Ok(_) => {}
+            Err(e) => say(format!("store: superseded versions not removed: {e}")),
+        }
+        // The raw files the swept tags and any rewritten texture pack were the
+        // last to name (docs/formats/tags/tag-repo.md, "Pruning raw resources").
+        match store.prune_raws(h1_store::RAW_GRACE) {
+            Ok(pruned) if !pruned.removed.is_empty() => say(format!("store: {}", pruned.line())),
+            Ok(_) => {}
+            Err(e) => say(format!("store: raw files nothing names not removed: {e}")),
+        }
     }
     let file = root.join(key::Game::Halo1.dir()).join("import.log");
     match full.write(&file) {
@@ -973,6 +1130,7 @@ pub fn import_discs_until(
     for line in timings.lines(started_all.elapsed()) {
         say(line);
     }
+    say(ending.words("Halo 1"));
     Ok(sum)
 }
 
@@ -1011,6 +1169,11 @@ impl WeaponGlyphs {
             before,
             said: BTreeSet::new(),
         }
+    }
+
+    /// Whether an earlier import drew the weapons.
+    fn kept(&self) -> bool {
+        self.before != Default::default()
     }
 
     fn draw(&mut self, map: &H1Map, stem: &str, say: &mut dyn FnMut(String)) {

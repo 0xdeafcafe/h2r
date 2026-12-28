@@ -112,7 +112,7 @@ A tag no converter handles is a named error and every level reaching it is left 
 | that conversion succeeds, or the disc holds the key | the key's error and refusal lines go from every level (`Store::clear_errors`) |
 | it fails | the error is recorded for this level |
 | `--force`, or converters other than the store's | errors recorded under another version, or none, are dropped, with the refusals left with no error (`Store::start_import`) |
-| a done source whose level is refused for no error of its own | imported again (`Store::retry_level`) |
+| a level had an error, or is not listed | the next import converts it again ("What makes a level unchanged") |
 
 The dedup table, the store file layout and the error rules: [reference](notes/2026-12-05-asset-store-reference.md#sources-and-dedup).
 
@@ -221,6 +221,41 @@ on Windows), so no path in the code or in the store's files changes.
 An import does not take the store's lock, so none may run while the store
 moves. A link to a folder that is not there makes every write to the store
 fail, so nothing is converted into the data root by mistake.
+
+## What makes a level unchanged
+
+An import leaves a level alone when the store holds it as the import would
+make it. Before converting, it hashes each thing the level is made from into
+a recipe (`h1_import::import::recipe`) and compares it with the one recorded
+when the level was converted (`Store::level_held`, `<store>/halo1/recipes`).
+
+| Part of a recipe | Levels | Hashed |
+|---|---|---|
+| the converters | all | the assets', objects' and level's version |
+| its map | all | the kind of source and the file's SHA-256 (a disc's as compressed) |
+| its name and text in Halo 1's menu | all | the menu card |
+| Halo 2's tags | all | `extract.toml`, the mode's tag list, and the length and time of each file it names |
+| the Halo 1 disc's program | disc, Halo PC | `default.xbe`: the bump palette and the script tables |
+| the Halo 2 disc's program | campaign | `default.xbe`: the script tables |
+| the Halo 1 disc's campaign maps | multiplayer | each one's SHA-256: the shared Elite comes from the first that has it |
+| the maps beside it | Halo PC, community | each folder's `bitmaps`, `sounds`, `loc` and `ui` maps: length and time |
+| the Halo 1 disc's menu map | Halo PC, community | its SHA-256: it stands in for missing text |
+| the Halo 1 disc's tags | Halo PC, community | the disc's index lines and the copies a level of this kind reads (`Store::disc_state`) |
+
+The level is unchanged when every part is the same and the store holds it
+whole: it is listed, it has no error, and its scenario, each copy its entry
+names, each main file it gave the store and its clouds and world files are on
+the disk. The tags' raw files are not looked for. Anything else converts the
+level, a part that does not read among them, and the log says why under the
+level: `converted because: changed since it was last converted: the
+converters`. A level whose conversion ends with an error is recorded with no
+recipe. A new version of any one converter changes every recipe.
+
+An unchanged level's file is hashed and its map is not opened, unless there
+are no weapon pictures yet (`WeaponGlyphs::kept`). A run that converts
+nothing makes nothing after the levels either, once an earlier run finished
+that (`Store::step_finished`), and removes no superseded files. `--force`
+and `--verify-memo` convert every level.
 
 ## Conversion memo
 
@@ -621,8 +656,8 @@ h2 tags build <store> <scenario> --sandbox <id> [--sandboxes DIR] --out <map>   
 | output, PC and CE maps | a `resource references:` line per map (the count resolved from each resource map and text donor, and how many did not resolve) in the log; each unresolved reference is named in the notes at the end |
 | needs | Halo 2 extracted to the store first (`extract.toml`); otherwise the import says so and stops. `--no-halo2-check` imports anyway and lists no level |
 | `--disc` | the Halo 2 disc used for campaign conversion and menu pictures. The default is `$H2_DISC`, then `halo2.iso` beside the Halo 1 disc, then `disc/halo2.iso`. Multiplayer conversion reads its Halo 2 dependencies from the extracted store |
-| rerun | a source whose SHA-256 is in `sources.txt` under the current converters' version (`halo1/converter`) is skipped. A run under a new version empties `sources.txt` and records the version as it starts (`Store::forget_sources`), and each source is recorded as it finishes (`Store::add_source`), so a run stopped part way keeps the sources it finished. A done source converts again when its level is unlisted and refused for no error of its own; `--force` converts all, drops errors of older converters ("Sources and dedup") and empties the memo ("Conversion memo") |
-| output | `crates/games/h1-import/src/console.rs`, in the shape of the Halo 3 import's console ([h3/import.md](../h3/import.md), "Console and log"). One short line per source while it runs: `<stem>: <n> s, new <n>, reused <n>, <n> error(s); level imported` (or `level NOT listed (<n> error(s))`, or `imported already`). After the sources: the notes (each line a source said, a line said by several printed once as `... (<n> maps)`, such as an unresolved `loc.map` text tag; the level's errors; at most 40 lines), then the timing block (seconds per step, store commit, total). `<data>/tags/halo1/import.log` has every line of the run under `== <stem> ==`, and for each source how long it took (`took 12.3 s`), the time its lines came (`at <seconds since 1970>`), the long line (keys new, reused, variant, skipped for the disc's) and a stages line: each step's (assets, objects, level) wall time, keys, and memo hits, misses and tags with no fingerprint. A run replaces the log |
+| rerun | an unchanged level is left alone ("What makes a level unchanged"). Each level is recorded as it finishes, so a run stopped part way keeps the ones it finished. A run under new converters empties `sources.txt` and records their version as it starts (`Store::forget_sources`). `--force` converts all, drops errors of older converters ("Sources and dedup") and empties the memo ("Conversion memo") |
+| output | `crates/games/h1-import/src/console.rs`, in the shape of the Halo 3 import's console ([h3/import.md](../h3/import.md), "Console and log"). One short line per source while it runs: `<stem>: <n> s, new <n>, reused <n>, <n> error(s); level imported` (or `level NOT listed (<n> error(s))`, or `<stem>: unchanged`). After the sources: the notes (each line a source said, a line said by several printed once as `... (<n> maps)`, such as an unresolved `loc.map` text tag; the level's errors; at most 40 lines), then the timing block (seconds per step, store commit, total), then how it ended in one plain line (`console::Ending`): `Halo 1: 3 levels converted, 26 unchanged`, or `Halo 1: nothing new, all 29 levels were already converted`. The Brute, the Drone and the Brute Plasma Pistol are named only when they were added or updated. `<data>/tags/halo1/import.log` has every line of the run under `== <stem> ==`, and for each source how long it took (`took 12.3 s`), the time its lines came (`at <seconds since 1970>`), the long line (keys new, reused, variant, skipped for the disc's) and a stages line: each step's (assets, objects, level) wall time, keys, and memo hits, misses and tags with no fingerprint. What comes after the last level is under `== after the levels ==`: the counts for the Brute, the Drone and the pistol, and the line the import ended with, which Studio's log shows last. A run replaces the log |
 | `--verify-memo` | each memo hit is converted too and compared; a difference is printed as `memo mismatch:` with the map, tag and first differing key, and the exit is non-zero ("Conversion memo") |
 | weapon glyphs | every source opened has its weapons drawn into `<data>/h1/weapon-glyphs.h1wg` when the set lacks them (`h1_assets::glyphs`; [button-icons.md](../../platform/input/button-icons.md), "Halo 1 weapon glyphs") |
 | cards | each listed level's menu picture is rendered after the import ([level-cards.md](level-cards.md)); no GPU adapter fails naming it. `--no-cards` skips it |

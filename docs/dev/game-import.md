@@ -248,7 +248,7 @@ compares outputs, as `--verify-memo` does today.
 
 | Change | Today | Design |
 |---|---|---|
-| nothing | each source opened and hashed, then skipped (`Store::source_done`) | the same |
+| nothing | Halo 1: each source hashed and compared with its level's recipe (`Store::level_held`), no map opened. Halo 3: each source opened and hashed, then skipped (`Store::source_done`) | the same |
 | one map file changed | that map converts every key and discards the reused ones (2.8 to 3.2 s, plus 4 s for its picture); the revision moves and every image of every level is stale | census of one map; its new uniques convert; its level exports; other levels' images stand |
 | one converter bumped | every source forgotten (`Store::forget_sources`) and the memo dropped (`memo_keep_only`): all maps convert, all pictures render, all images rebuild | that converter's uniques and its callers'; a level exports only where an output hash moved |
 | a sandbox file edited | every image id moves (`rows_hash` covers every sandbox of the set) | the images of levels that use the edited rows |

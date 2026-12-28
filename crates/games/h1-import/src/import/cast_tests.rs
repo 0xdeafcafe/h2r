@@ -16,7 +16,7 @@ fn gameplay_cast_partial_install_reports_missing_roles_and_writes_no_orphans() -
         file: None,
     };
     let mut reports = Vec::new();
-    let counts = install(&mut repo, &mut store, &source, &mut |s| reports.push(s))?;
+    let counts = install(&mut repo, &mut store, &source, &mut |s| reports.push(s))?.counts;
     assert_eq!(counts, Counts::default());
     assert_eq!(reports.len(), 2);
     for (report, role) in reports.iter().zip(["brute", "bugger"]) {
@@ -198,10 +198,10 @@ fn gameplay_cast_reuses_rigs_and_variants_at_ce_detail_without_levels() -> Resul
     let first = install(&mut repo, &mut store, &source, &mut |s| panic!("{s}"))?;
     // Two body chains, sixteen shaders and thirteen distinct atlases.
     let generated = 6 + 16 + 13;
-    assert_eq!(first.new + first.reused, generated);
+    assert_eq!(first.counts.new + first.counts.reused, generated);
     store.commit()?;
     let mut store = Store::open(&root)?;
-    assert_eq!(install(&mut repo, &mut store, &source, &mut |s| panic!("{s}"))?.reused, generated);
+    assert_eq!(install(&mut repo, &mut store, &source, &mut |s| panic!("{s}"))?.counts.reused, generated);
     assert!(store.keys().count() <= old.len() + generated);
     assert!(
         store

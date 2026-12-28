@@ -105,6 +105,58 @@ pub fn map_line(stem: &str, time: Duration, new: usize, reused: usize, errors: u
     format!("{stem}: {}, new {new}, reused {reused}, {errors} error(s); {result}", seconds(time))
 }
 
+/// How an import ended, for the line that closes it ([`Ending::words`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ending {
+    /// Levels converted.
+    pub converted: usize,
+    /// Levels left alone: the store holds each as it would be made.
+    pub unchanged: usize,
+    /// Levels that could not be converted.
+    pub failed: usize,
+    /// Levels a stopped import did not come to.
+    pub left: usize,
+}
+
+impl Ending {
+    /// The import of `game` in one plain line: "Halo 1: 3 levels converted,
+    /// 26 unchanged".
+    pub fn words(&self, game: &str) -> String {
+        let levels = |n: usize| if n == 1 { "1 level".to_owned() } else { format!("{n} levels") };
+        let mut parts = Vec::new();
+        match (self.converted, self.failed, self.left) {
+            (0, 0, 0) => {
+                return match self.unchanged {
+                    0 => format!("{game}: no levels to convert"),
+                    1 => format!("{game}: nothing new, the level was already converted"),
+                    n => format!("{game}: nothing new, all {n} levels were already converted"),
+                };
+            }
+            (0, ..) => {}
+            (n, ..) => parts.push(format!("{} converted", levels(n))),
+        }
+        if self.unchanged > 0 {
+            parts.push(if parts.is_empty() { format!("{} unchanged", levels(self.unchanged)) } else { format!("{} unchanged", self.unchanged) });
+        }
+        if self.failed > 0 {
+            parts.push(format!("{} could not be converted", levels(self.failed)));
+        }
+        if self.left > 0 {
+            parts.push(format!("stopped with {} to go", self.left));
+        }
+        format!("{game}: {}", parts.join(", "))
+    }
+}
+
+/// `names` as a person lists them: "the Brute and the Drone".
+pub fn listed(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [most @ .., last] => format!("{} and {last}", most.join(", ")),
+    }
+}
+
 /// The line of a level's part of the log that says how long it took, which
 /// Studio shows beside the level's heading.
 pub fn took(time: Duration) -> String {

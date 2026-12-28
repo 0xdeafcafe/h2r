@@ -63,3 +63,22 @@ fn a_second_is_said_once_before_the_lines_that_came_in_it() {
     lines.extend_at(at(7_100), ["== a30 ==".to_owned()]);
     assert_eq!(lines.text("# log"), "# log\n  at 5\n== a10 ==\n  took 5.9 s\n  row 1\n  at 7\n== a30 ==\n");
 }
+
+#[test]
+fn the_end_is_one_plain_line() {
+    let said = |converted, unchanged, failed, left| Ending { converted, unchanged, failed, left }.words("Halo 1");
+    assert_eq!(said(0, 29, 0, 0), "Halo 1: nothing new, all 29 levels were already converted");
+    assert_eq!(said(0, 1, 0, 0), "Halo 1: nothing new, the level was already converted");
+    assert_eq!(said(3, 26, 0, 0), "Halo 1: 3 levels converted, 26 unchanged");
+    assert_eq!(said(1, 0, 0, 0), "Halo 1: 1 level converted");
+    assert_eq!(said(0, 28, 1, 0), "Halo 1: 28 levels unchanged, 1 level could not be converted");
+    assert_eq!(said(8, 0, 0, 21), "Halo 1: 8 levels converted, stopped with 21 to go");
+    assert_eq!(said(0, 0, 0, 0), "Halo 1: no levels to convert");
+}
+
+#[test]
+fn names_are_listed_as_a_person_would() {
+    assert_eq!(listed(&["the Brute", "the Drone"]), "the Brute and the Drone");
+    assert_eq!(listed(&["the Drone"]), "the Drone");
+    assert_eq!(listed(&["a", "b", "c"]), "a, b and c");
+}

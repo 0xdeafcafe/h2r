@@ -269,8 +269,8 @@ mod store_import {
         drop(store);
         let again = import(&req, &mut |_| {}).unwrap();
         for s in &again.sources {
-            assert_eq!(s.counts, crate::h1_store_import::Counts::default(), "{}", s.stem);
-            assert!(matches!(s.result, LevelResult::Skipped(_)), "{}: {:?}", s.stem, s.result);
+            // A level with an error is tried again.
+            assert!(s.result != LevelResult::Entered, "{}: {:?}", s.stem, s.result);
         }
     }
 
@@ -317,9 +317,11 @@ mod store_import {
                     || !sum.skipped.iter().any(|k| k.stem == s.stem)),
             "a CE map the disc has is skipped, not imported"
         );
-        let again = import(&req, &mut |_| {}).unwrap();
+        // `verify_memo` converts everything again.
+        let again = Request { verify_memo: false, ..req };
+        let again = import(&again, &mut |_| {}).unwrap();
         for s in &again.sources {
-            assert!(matches!(s.result, LevelResult::Skipped(_)), "{}: {:?}", s.stem, s.result);
+            assert!(s.result != LevelResult::Entered, "{}: {:?}", s.stem, s.result);
         }
     }
 }
