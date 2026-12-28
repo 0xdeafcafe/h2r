@@ -84,6 +84,7 @@ pub(in crate::ui) struct Material {
     /// What was copied last, from any of them.
     clip: Option<Clip>,
     preview: Preview,
+    ball: Preview,
     side: node::Side,
     disc: Disc,
     form: form::Form,
@@ -106,6 +107,7 @@ impl Default for Material {
             sheets: BTreeMap::new(),
             clip: None,
             preview: Preview::new(),
+            ball: Preview::new(),
             side: node::Side::default(),
             disc: Disc::default(),
             form: form::Form::default(),
@@ -140,9 +142,20 @@ impl Material {
         match at {
             Front::Graph(id) => {
                 self.preview.settle_ours();
+                if cx.app.shader_graphs.compare.as_ref().is_some_and(|(graph, _, _)| *graph == id)
+                    && let Some((_, map, tag)) = cx.app.shader_graphs.compare.take()
+                    && map == cx.app.art_map()
+                {
+                    self.preview.stand_on(scenario_edit::native_view::preview::Shape::Object(tag));
+                }
+                if self.preview.playing { self.preview.seconds += cx.ui.io().delta_time(); }
                 let sheet = self.sheets.entry(id).or_insert_with(Sheet::new);
                 sheet.settle(cx.ui);
                 sheet.follow(cx.app, id, cx.ui.time());
+                if let Some(node) = sheet.reveal_limit.take() {
+                    sheet.go(node);
+                    cx.show_pane("problems");
+                }
                 let picked = sheet.picked();
                 let moving = picked.iter().any(|n| sheet.graph.node(*n).is_some_and(|n| words::moves(&n.kind)));
                 // It is seen to move as soon as it is picked.
@@ -338,7 +351,7 @@ impl Screen for Material {
         let mut panes = vec![Pane::new("preview", "Preview", Icon::Show, Place::Right).size(PREVIEW_H)];
         let properties = Pane::new("properties", "Properties", Icon::Settings, Place::Below);
         match at {
-            Front::Graph(_) => panes.extend([properties, Pane::new("problems", "Problems", Icon::Warning, Place::Foot)]),
+            Front::Graph(_) => panes.extend([Pane::new("nodes", "Nodes", Icon::Material, Place::Left), properties, Pane::new("problems", "Problems", Icon::Warning, Place::Foot)]),
             _ => {
                 if self.disc_as_nodes {
                     panes.push(properties);
@@ -363,14 +376,15 @@ impl Screen for Material {
             Some(Front::Graph(id)) => {
                 let Some(sheet) = self.sheets.get_mut(&id) else { return };
                 match pane {
+                    "nodes" => sheet.inventory(cx, &mut self.preview),
                     "preview" => {
                         let name = sheet.graph.name.clone();
                         let path = cx.app.shader_graphs.get(id).ok().and_then(|g| g.path.as_ref()).cloned();
                         if let Some(path) = path {
                             let identity = format!("graph:{}", path.display());
-                            self.preview.with_restart(cx, &identity, |preview, cx| preview.graph(cx, sheet, &name));
+                            self.preview.with_restart(cx, &identity, |preview, cx| preview.graph(cx, sheet, &name, &mut self.ball));
                         } else {
-                            self.preview.graph(cx, sheet, &name);
+                            self.preview.graph(cx, sheet, &name, &mut self.ball);
                         }
                     }
                     "problems" => problems::draw(cx, id, sheet),
@@ -503,9 +517,14 @@ mod tests {
         assert!(graph(&app).nodes.len() > 3);
         assert!(h.scene.find("screen-material>###material-start-0").is_err(), "the sheet is in their place");
 
+        let picked = graph(&app).nodes[0].id.0;
+        let inventory = format!("pane-material-nodes>###graph-node-{picked}");
+        click(&mut h, &mut app, &inventory);
+        assert!(h.scene.find(&inventory).is_ok());
+        assert_eq!(graph(&app).name, "Metal");
         // The bar, the panes and the form are there, and the form's rows
         // are the document's values.
-        for part in ["tools-material>##material-add", "pane-material-preview>###material-stage", "pane-material-properties>###material-name-name"] {
+        for part in ["tools-material>##material-add", "pane-material-preview>###material-stage", "pane-material-properties>###node-name-name"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
         click(&mut h, &mut app, "tools-material>###material-view-1");

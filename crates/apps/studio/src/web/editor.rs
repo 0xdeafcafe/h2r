@@ -626,6 +626,30 @@ impl Editor {
         true
     }
 
+    pub fn show_controls(&mut self) {
+        self.app.open_tool_page(LinkPage::Controls);
+    }
+
+    pub fn controls_in_front(&self) -> bool {
+        self.app.front_page() == Page::Link(LinkPage::Controls)
+    }
+
+    pub fn controls_dirty(&self) -> bool {
+        self.app.controls.dirty()
+    }
+
+    pub fn save_controls(&mut self) -> bool {
+        let front = self.controls_in_front();
+        if front && self.controls_dirty() {
+            self.app.dispatch(Action::SaveControls);
+        }
+        front
+    }
+
+    pub fn discard_controls(&mut self) {
+        self.app.controls_discard();
+    }
+
     /// The Fonts page, in front.
     pub fn show_fonts(&mut self) {
         self.app.open_tool_page(LinkPage::Fonts);

@@ -62,8 +62,7 @@ pub(super) fn picture(app: &App, map: u32) -> Option<(String, Arc<Picture>)> {
     Some((format!("playlist:{map}"), app.match_level_picture(map)?))
 }
 
-/// The Live pane.
+/// The Changes dock. A browser document never sends a Live request.
 pub(super) fn live(cx: &mut Cx<'_, '_>) {
-    words_in(cx.ui, "Not in the browser: h2studio signs in to Live as an admin, says what these would change for everyone and publishes them.");
-    words_in(cx.ui, "Save them here and export the package, or press Download, and open that in h2studio.");
+    words_in(cx.ui, "Download the playlists and open them in desktop Studio to compare with Live. Publishing needs a Live admin account.");
 }

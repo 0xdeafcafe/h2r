@@ -908,6 +908,12 @@ impl<'a> Number<'a> {
     }
 
     pub(crate) fn show(&self, ui: &Ui, value: &mut f32) -> bool {
+        self.show_meter(ui, value, self.ends)
+    }
+
+    /// Scale the fill independently of the allowed values. For example, a
+    /// magazine's capacity can change while its loaded count stays editable.
+    pub(crate) fn show_meter(&self, ui: &Ui, value: &mut f32, scale: Option<[f32; 2]>) -> bool {
         if left_out(ui, [self.width, size::field()]).is_some() {
             return false;
         }
@@ -917,7 +923,7 @@ impl<'a> Number<'a> {
         let dl = theme::paint();
         let well = Well::at(ui, [x, y], max);
         fill(&dl, [x, y], max, well.face());
-        if let Some([lo, hi]) = self.ends.filter(|_| !well.disabled && !self.differs) {
+        if let Some([lo, hi]) = scale.filter(|_| !well.disabled && !self.differs) {
             range_fill(&dl, [x, y], max, crate::ui::kit::number::bar_fraction(*value, lo, hi));
         }
         // A hair off the first one's own, so that typing that very number is

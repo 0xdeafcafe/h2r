@@ -1074,7 +1074,7 @@ impl WebStudio {
                 Command::Save => {
                     if !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound()
                         && !self.editor.save_picture() && !self.editor.save_screen() && !self.editor.save_setup()
-                        && !self.editor.save_playlists() && !self.editor.save_font() && !self.editor.save_pose()
+                        && !self.editor.save_playlists() && !self.editor.save_controls() && !self.editor.save_font() && !self.editor.save_pose()
                         && !self.editor.save_strings()
                     {
                         self.save_map();
@@ -1193,6 +1193,14 @@ impl WebStudio {
         if playlists && menu_item(ui, "Save the playlists", Some("Ctrl+S"), false, None) {
             self.editor.save_playlists();
         }
+        let controls = self.editor.controls_in_front();
+        let unchanged = (!self.editor.controls_dirty()).then_some("No cursor or button sets have changed");
+        if controls && menu_item(ui, "Save cursors and buttons", Some("Ctrl+S"), false, unchanged) {
+            self.editor.save_controls();
+        }
+        if controls && menu_item(ui, "Revert cursors and buttons", None, false, unchanged) {
+            self.editor.discard_controls();
+        }
         let font = self.editor.font_in_front();
         if font && menu_item(ui, "Download the font", Some("Ctrl+S"), false, None) {
             self.editor.save_font();
@@ -1206,7 +1214,7 @@ impl WebStudio {
         if strings && menu_item(ui, "Save the strings", Some("Ctrl+S"), false, strings_off) {
             self.editor.save_strings();
         }
-        let map_key = (!strings && !material && !script && !sound && !picture && !screen && !playlists && !font && !pose && setup.is_none()).then_some("Ctrl+S");
+        let map_key = (!strings && !material && !script && !sound && !picture && !screen && !playlists && !controls && !font && !pose && setup.is_none()).then_some("Ctrl+S");
         let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
         if MenuRow::new(&format!("{} Save into the package", icon::SAVE), "Save into the package").icon(Icon::Save).key(map_key.map_or(Bound::None, |_| Bound::Shell(Shortcut::Save))).off(no_edits).show(ui) {
             self.save_map();
@@ -1291,6 +1299,9 @@ impl WebStudio {
         }
         if MenuRow::new("Fonts", "Fonts").show(ui) {
             self.editor.show_fonts();
+        }
+        if MenuRow::new("Cursors and buttons", "Cursors and buttons").icon(Icon::Controller).show(ui) {
+            self.editor.show_controls();
         }
         if MenuRow::new("Skybox", "Skybox").show(ui) {
             self.editor.show_skybox();

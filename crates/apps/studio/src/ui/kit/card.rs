@@ -354,6 +354,31 @@ impl Card<'_> {
         on
     }
 
+    /// One list line with a small picture or icon. Keep the name ahead of
+    /// the short note and show the full description and picture on hover.
+    pub(crate) fn compact(&self, ui: &Ui, width: f32) -> Touch {
+        let hit = super::row::Row::new(self.id, self.tip.name)
+            .list()
+            .picture(self.picture)
+            .icon(self.icon)
+            .note(self.note)
+            .name_first()
+            .does(self.tip.does)
+            .selected(self.selected, ui.is_window_focused())
+            .off(self.off)
+            .show_width(ui, width);
+        super::focus::row(ui);
+        if self.off.is_none() {
+            let tip = Tip {
+                picture: self.tip.picture.or(self.picture),
+                key: if self.tip.key == Bound::None { Bound::Focused("Return") } else { self.tip.key },
+                ..self.tip
+            };
+            super::tips::last(ui, &tip);
+        }
+        hit.at
+    }
+
     /// A row across `width`, its words beside the picture.
     pub(crate) fn row(&self, ui: &Ui, width: f32) -> Touch {
         let off = crate::ui::kit::touch::disabled::off(ui, self.off);

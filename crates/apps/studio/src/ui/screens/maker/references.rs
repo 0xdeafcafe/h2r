@@ -108,7 +108,7 @@ impl References {
         if self.previewed.is_none() || self.previewed != self.preview(app) {
             return Some("Wait for the selected preview");
         }
-        if !d.update && d.tag.trim().is_empty() { return Some("Name the new picture under its destination") }
+        if d.control.is_none() && !d.update && d.tag.trim().is_empty() { return Some("Name the new picture under its destination") }
         None
     }
 
@@ -273,9 +273,10 @@ impl References {
         };
         let label = if let Some(n) = part { format!("Changes: part {} of {name}", n + 1) }
             else if d.update { format!("Changes: all of {name}") }
+            else if let Some(to) = &d.control { format!("Keeps in {}", to.label()) }
             else if matches!(&d.target, Some(Target::Material { .. })) { "Makes a new material".into() }
             else { "Makes a new picture".into() };
-        let new = !d.update;
+        let new = !d.update && d.control.is_none();
         let shown = words::fit_middle(ui, &label, (w - 44.0).max(1.0));
         let button = Button::new("maker-picture-scope", &shown, &label).tone(Tone::Ghost).icon(Icon::Down)
             .off((parts == 0 && !new && part.is_none()).then_some("This picture has no model parts to pick"));

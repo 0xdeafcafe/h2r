@@ -109,6 +109,7 @@ pub mod game_setup {
     pub mod campaign;
     pub mod firefight;
     pub mod game_content;
+    pub mod objects;
     pub mod game_type;
     mod map_mode;
     mod one_open;
@@ -118,6 +119,7 @@ pub mod game_setup {
     pub mod steps;
     pub mod variant_doc;
     pub use super::campaign_levels::LevelsFrom;
+    pub(crate) use super::campaign_levels::MatchView;
     pub use super::map_setup::Saved;
     pub use super::rules_edit::Resolve;
     pub use super::script_page::{GameSetup, SetupAction};
@@ -137,6 +139,7 @@ pub mod kinds;
 pub mod day_rows;
 mod fog_shore;
 pub mod font_edit;
+pub mod controls;
 pub mod level_fog;
 pub mod looks;
 pub mod mist_places;
@@ -267,6 +270,9 @@ pub mod rendered_bsp {
 }
 pub mod rules_edit;
 pub mod script_edit;
+pub(crate) mod script_live;
+#[path = "browser/script_sample.rs"]
+pub(crate) mod script_sample;
 pub mod scripts;
 pub mod shader;
 pub mod shader_edit;
@@ -560,6 +566,8 @@ pub enum Action {
     OpenFont(String),
     /// Give the visitor the open font as it is.
     SaveFont,
+    /// Save the cursors, headset pointer settings and button sets together.
+    SaveControls,
     /// The picker of a game type, for a playlist's entries.
     PickGameType,
     RefreshPickerVariants,
@@ -761,6 +769,7 @@ pub struct App {
     pub hopper_preset: Option<usize>,
     playlists: playlists::Held,
     pub font_edit: font_edit::FontEdit,
+    pub controls: controls::Desk,
     pub string_drafts: string_drafts::StringDrafts,
     #[cfg(feature = "web-screens")]
     pub ui_screens: ui_screens::UiScreens,
@@ -948,6 +957,7 @@ impl App {
             hopper_preset: None,
             playlists: Default::default(),
             font_edit: Default::default(),
+            controls: controls::Desk::default(),
             string_drafts: Default::default(),
             pairing: Default::default(),
             frame: Default::default(),
@@ -1084,6 +1094,9 @@ impl App {
         }
         if self.strings_in_front() {
             return (self.can_step_strings(true), self.can_step_strings(false));
+        }
+        if self.front_page() == shell::Page::Link(shell::LinkPage::Controls) {
+            return (self.controls.can_undo(false), self.controls.can_undo(true));
         }
         if self.fonts_in_front() {
             return self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo()));
@@ -1367,6 +1380,11 @@ impl App {
             Action::Undo | Action::Redo if self.playlists_in_front() => self.step_doc(Doc::Playlists, action == Action::Undo),
             Action::Undo | Action::Redo if self.strings_in_front() => self.step_strings(action == Action::Undo),
             Action::Undo | Action::Redo if self.fonts_in_front() => self.font_step(action == Action::Redo),
+            Action::Undo | Action::Redo if self.front_page() == shell::Page::Link(shell::LinkPage::Controls) => {
+                if let Err(why) = self.controls_undo(action == Action::Redo) {
+                    self.error(why);
+                }
+            }
             Action::Undo | Action::Redo if self.rig_in_front() => self.step_rig(action == Action::Undo),
             Action::Undo | Action::Redo if self.track_in_front().is_some() => {
                 if self.track_in_front() == self.camera_track_opened() {
@@ -1531,6 +1549,11 @@ impl App {
             Action::DownloadPlaylists => self.download_playlists(),
             Action::OpenFont(name) => self.font_open(&name),
             Action::SaveFont => self.font_save(),
+            Action::SaveControls => {
+                if let Err(why) = self.controls_save() {
+                    self.error(why);
+                }
+            }
             Action::PickGameType => self.pick_game_type(),
             Action::RefreshPickerVariants => self.playlist_choices_again(),
             Action::Script(action) => self.run_script(action),

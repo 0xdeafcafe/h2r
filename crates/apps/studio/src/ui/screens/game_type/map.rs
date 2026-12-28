@@ -18,19 +18,13 @@ fn shown(app: &mut App) -> Option<MapMode> {
     mode.filter(|_| app.map_mode_blocker().is_none())
 }
 
-/// What a game type with no map setup plays on.
-#[cfg(feature = "native")]
-const PLAYS_ON: &str = "It plays on the map's own spawns, which Forge sets";
-#[cfg(not(feature = "native"))]
-const PLAYS_ON: &str = "It plays on the map's own spawns";
-
 /// What the button of a game type with no map setup says and does, when it
 /// has one: Forge is h2studio's.
 fn way_out(open: bool) -> Option<(&'static str, &'static str)> {
     if !open {
         return Some(("Open a level", "Lists the levels there are"));
     }
-    cfg!(feature = "native").then_some(("Open Forge", "Sets the spawns of the level that is open"))
+    App::match_forge_action().map(|_| ("Open Forge", "Sets the spawns of the level that is open"))
 }
 
 pub(super) fn tools(cx: &mut Cx<'_, '_>) {
@@ -57,12 +51,22 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, setup: &mut Setup) {
     let open = cx.app.session.is_open();
     let key = if open { Bound::None } else { mode::levels_key() };
     let act = way_out(open).map(|(act, does)| (act, does, key));
-    if feedback::empty_keyed(ui, "rules-map-none", Icon::Level, &words, PLAYS_ON, act, room) {
+    let plays_on = if App::match_forge_action().is_some() {
+        "It plays on the map's own spawns, which Forge sets"
+    } else {
+        "It plays on the map's own spawns"
+    };
+    if feedback::empty_keyed(ui, "rules-map-none", Icon::Level, &words, plays_on, act, room) {
         if !open {
             return mode::to_levels(cx);
         }
-        #[cfg(feature = "native")]
-        cx.actions.push(Action::OpenForge);
+        open_forge(cx);
+    }
+}
+
+pub(super) fn open_forge(cx: &mut Cx<'_, '_>) {
+    if let Some(action) = App::match_forge_action() {
+        cx.actions.push(action);
     }
 }
 
@@ -74,6 +78,6 @@ mod tests {
     fn with_no_level_there_is_nothing_to_show_and_the_way_out_is_a_level() {
         assert_eq!(shown(&mut App::new()), None);
         assert_eq!(way_out(false).map(|(act, _)| act), Some("Open a level"));
-        assert_eq!(way_out(true).map(|(act, _)| act), cfg!(feature = "native").then_some("Open Forge"));
+        assert_eq!(way_out(true).map(|(act, _)| act), App::match_forge_action().map(|_| "Open Forge"));
     }
 }

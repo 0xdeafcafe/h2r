@@ -5,9 +5,9 @@ Code: `crates/apps/studio/src/ui/screens/script/mod.rs` (`Scripts`), `crates/app
 Switch: none.
 
 ```text
- New | Back | Check Revert | Insert Ask AI | Open in  Put it in the test             [Save to the level]
+ Add script | Back | Check Revert | Insert Ask AI | Open in  Put in test           [Compile into level]
 +-------------------+  +------------------------------------------+  +-------------------------------+
-| [ Search        ] |  |  1  (script startup void main            |  | Properties | Functions        |
+| [ Search        ] |  |  1  (script startup void main            |  | In the game | Properties      |
 | v Globals       1 |  |  2    (begin                             |  | [] main                       |
 |     count   short |  |  3      (helper)                         |  | Runs once, when the level     |
 | v Scripts       2 |  |  4      (sleep_until                     |  | starts                        |
@@ -19,7 +19,7 @@ Switch: none.
 |                   |  |                                          |  | v Used by                   0 |
 | 1 to save         |  |                                          |  |                               |
 +-------------------+  +------------------------------------------+  +-------------------------------+
-| Problems 1 | In the game | Recordings 3 | Working copy                                              |
+| Calls | Problems 1 | Expression | Recordings 3 | Working copy                                              |
 |  ! It goes nowhere: no object is named "door"                       | 12:9                          |
 +----------------------------------------------------------------------------------------------------+
  (sleep_until <boolean>)            Ln 4, Col 9   1 problem   Not in the level yet   204 nodes free
@@ -36,7 +36,8 @@ the data is and how it is read, compiled and linked is in
 | Part | Does |
 |---|---|
 | Search | Names first, then lines of the text, each hit with the line that has it. **Up**, **Down** and **Return** move through them |
-| Scripts, Globals | Each with its kind, or a global's type. A press shows its text |
+| Purpose | Groups name prefixes by mission, encounter, cinematic, objective, dialogue and music. Other scripts fall back to kind. Left folds a group and Right expands it. |
+| Kind | Groups by when each script runs. Globals have their own group. A press shows the definition. |
 | A mark on a row | It has changes that are not in the level |
 | Not in the level | Changes to something this version of the level does not have. A press copies the text, the bin lets it go |
 
@@ -60,15 +61,15 @@ over the text asks: **Keep mine** or **Take the level's**.
 
 | Tool | Does | Off when |
 |---|---|---|
-| New | Asks a name and what starts it, and compiles one with nothing in it into the level | The scripts do not read. **Create** also needs a name that is free, and **Edit > Allow growing full blocks** |
+| Add script | Asks a name and what starts it, and compiles one with nothing in it into the level | The scripts do not read. **Create** also needs a name that is free, and **Edit > Allow growing full blocks** |
 | Back | Shows the one before | It is the first |
 | Check | Asks the compiler, and changes nothing. The answer comes up in Problems | Nothing is shown |
 | Revert | Lets the changes go | There are none |
 | Insert | Finds a script, a global, a function or a name of the level and puts it in at the cursor, a call with its first argument selected | Nothing is shown |
 | Ask AI | Sends the script and what to change to the assistant ([assistant.md](../assistant.md#ask-ai)) | Nothing is shown |
 | Open in | Writes every script to a working copy and opens it in VS Code or Zed | The scripts do not read |
-| Put it in the test | Saves, and loads the level again in the running test | No test of this level runs |
-| Save to the level | Compiles it into the open level as one step of **Undo**, which on this page takes back what was compiled last. Saving the level writes the file | There are no changes |
+| Put in test | Saves, and loads the level again in the running test | No test of this level runs |
+| Compile into level | Compiles it into the open level as one step of **Undo**, which on this page takes back what was compiled last. Saving the level writes the file | There are no changes |
 
 ## The panes
 
@@ -77,9 +78,20 @@ over the text asks: **Keep mine** or **Take the level's**.
 | Properties | What it is and when it runs, the nodes it takes, what it **refers to** (a name that goes nowhere has a warning that says why) and what it is **used by**. A press follows either |
 | Functions | Every function of the game, by what it is for: what it takes and answers, and in its tooltip where its name comes from. A press puts it in at the cursor; **Up**, **Down** and **Return** do the same from the search. The last group, folded, is those with [no name](#the-names-of-the-functions) |
 | Problems | The compiler's words about the text as it was checked; else the language's as it is typed, with names that go nowhere. A press goes to the place. A check that finds nothing says what saving takes |
-| In the game | An expression for the running game, and its answer |
+| Calls | The selected definition between its callers and the scripts or globals it refers to. A name opens the definition. A line opens the expression in its caller. Use the arrows and Return, or drag the background to see more. Source links are disabled when a draft differs from the level. Back returns to the previous selection. |
+| In the game | Script threads and scalar globals from the paired game on this level. A press opens the matching local definition. Referenced values come first. The game picture and the disc's level picture have separate captions. |
+| Expression | An expression sent explicitly to the running game and its answer |
 | Recordings | The level's recorded movements: which scripts play it, its length and each event. **Play it** moves the first player in the running game. It is there when the level has any |
 | Working copy | What an outside editor changed, its problems, and **Save to the level**. It is there while a working copy of this level is open |
+
+**In the game** reads `hs.threads` and `hs.globals` at tick boundaries while
+the pane is visible. The second sample has its own tick if it differs.
+**Hold values** (H) freezes the readings while the game continues.
+Stale readings are marked. Changing the level or pairing clears them.
+The wake tick belongs to the thread. A missing slot says nothing about
+completion. The readings cannot locate a statement in a draft or tell
+whether a particular condition passed. See `app/script_sample.rs`,
+`ui/screens/script/running.rs` and `ui/screens/script/calls.rs`.
 
 ## The names of the functions
 
@@ -119,10 +131,10 @@ tables when it opens, and says it is reading until they are here
 
 | Part | In the browser |
 |---|---|
-| Save to the level | Compiles into the open level. File > Save into the package keeps the level with it, and until then closing the level warns |
+| Compile into level | Compiles into the open level. File > Save into the package keeps the level with it, and until then closing the level warns |
 | Open in | **Download them** gives every script and global as one `.hsc` file. **Bring a file back**, or a `.hsc` dropped on the window, compiles what the file changes or adds as one step of **Undo**. What it left out stays in the level, and a file of another level's scripts is refused |
 | Names from the other levels, in Functions | Read when the list first shows, part of a level a frame, with how far it is under **Names** (`app/browser/script_names.rs`). Another tab or page in front holds the read. The names stay until another disc is opened, and are read anew at the next visit |
 | A listing, in Functions | Picks a `.txt` listing, or takes one dropped on the window. It is there for this visit |
 | Ask AI | Not there: the assistant is a program on the computer |
-| Put it in the test, In the game, **Play it** in Recordings | Not there: the page has no game |
+| Put in test, In the game, Expression, **Play it** in Recordings | Live readings, playback and evaluation require desktop Studio. The browser keeps the level picture, references and call map. |
 | Working copy | Not there: a page cannot follow a file on the computer |

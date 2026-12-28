@@ -959,6 +959,14 @@ impl App {
         if draft.before || !same_mask(run, &draft) {
             return Err("Choose a finished picture before keeping it".into());
         }
+        if let Some(target) = draft.control {
+            let output = run.outputs.first().ok_or("No picture to keep")?;
+            let png = read_reference(&output.path).map_err(|_| "Could not read the finished picture")?;
+            target.keep(self, &png)?;
+            let kept = json!({"control": target.label()});
+            self.maker.pictures[index].kept = Some(kept.clone());
+            return Ok(kept);
+        }
         let mut outputs = run.outputs.clone();
         let mut provenance = run.provenance.clone();
         if !run.alternatives.is_empty() {

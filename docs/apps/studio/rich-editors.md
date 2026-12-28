@@ -28,8 +28,8 @@ as `registry::Field::view`). A view is one of two shapes:
 
 | Shape | Attached by | Shown as | Examples |
 |---|---|---|---|
-| Field view | a `view=<word>` attribute on the field's definition line (below) | the row's own widget; a button on the row opens a dialog for the full editor | colour, function curve, mouth curve |
-| Tag view | the tag's group | a tab beside **Tag data** in the tag's panel, and a window of its own from **Open alone** | Shader, Sound, Scripts, Recordings, Model ([model-tab.md](model-tab.md)) |
+| Field view | a `view=<word>` attribute on the field's definition line (below) | a control in the row, with the full editor in Colour or the Curve pane | colour, function curve |
+| Tag view | the tag's group | a view of the same document, selected in the bar | Material, Sound, Effect, Model ([model-tab.md](model-tab.md)) |
 
 `view=` joins the definition attributes of tag-editing.md's slice T4
 (`label`, `unit`, `axes`, `title`, `applies`). Its word list is closed and
@@ -43,17 +43,15 @@ refuses a word outside the list, and a word on a type it does not fit:
 `rgb` and `hdr_rgb` need `f32[3]`, `argb` `f32[4]`, the three packed forms
 a `u32`, `function` a `data` reference.
 
-A tag view is one line in `fields::rich::TAG_VIEWS` (`id`, `label`,
-`groups`, `draw`). A tag whose group has a view shows **Tag data** and the
-view's tab as a row of buttons over the panel (`rich::tab_bar`, in
-`ui/tags.rs`); the chosen tab is `fields::Settings::tab`, not saved, and a
-tab the selected tag's group lacks shows **Tag data**. A group with no view
-has no bar. The Model tab's row draws nothing: the Model screen does
-(`ui::screens::model`, [model.md](design/model.md)).
+The registry `fields::rich::TAG_VIEWS` lists the id, label and groups
+of each rich tag view. `app::frame::kind_tab` maps a group to its API
+tab and views. The [document bar](tag-editing.md#the-path-bar) switches
+views without opening another document.
 
-The `clds` group's **Clouds** tab draws nothing there either: `ui/tags.rs`
-calls `ui::clouds_tab::tab`, whose button opens the World with the clouds
-picked ([clouds-editor.md](clouds-editor.md)).
+Material, Effect and [Model](design/model.md) draw their own screens.
+The Tag screen draws the form and calls the sky and cloud views directly
+in `ui/tags.rs`. **Clouds** opens the World with the clouds selected
+([clouds-editor.md](clouds-editor.md)).
 
 A view reads and writes through three things only:
 
@@ -69,11 +67,9 @@ operations on the scenario session (`scenario_edit::edit::Op`), not
 through `TagDoc`; a data reference there changes length through
 `Session::resize_data` (below).
 
-A row that has a field view keeps its plain form: **Show as fields** on
-the dialog and `tag.data` always give the underlying values. A tag view
-that cannot model a tag (a layout it does not recognise, a refused
-decode) shows the reason and a **Show fields** button; it never draws a
-partial picture as if it were whole.
+**Form** and `tag.data` give the underlying values. If a rich view
+cannot recognise the layout or decode the tag, it explains why. The
+fields remain available in the document bar.
 
 ### Data that changes length
 
@@ -169,11 +165,11 @@ only with evidence of its form: the engine's reader (**E**), a disc check
 (**V**) or the retail reference of
 [notes/tag-field-names.md](../../tools/workspace/notes/tag-field-names.md).
 
-**Gradients.** In a direct-output curve the range words can store
-packed ARGB instead of scalar limits. For modes 1 through 4 the curve
-dialog shows a gradient and one colour field per stop. It samples
-`Function::output_colour` over 0 to 1, just like `function.colours`.
-Only a colour property uses that interpretation.
+**Gradients.** For a colour property in modes 1 through 4, a direct-output
+curve stores packed ARGB in the range words. The pane shows one gradient.
+Select a stop to edit it in Colour. Editing and pasting preserve the
+number and spacing of stops. The pointer readout samples the game's
+`Function::output_colour` over 0 to 1, as `function.colours` does.
 
 A two-stop gradient
 uses the first and last words of the header's colour area. Editing a
@@ -207,20 +203,21 @@ rest colour is a packed schema word at `hudg +0xa4`.
 (up to 96 pt wide), type and output range (`Transition · 0.00 to 1.00`).
 Click anywhere in the well to open the editor.
 
-The editor opens in the aside or, below 1100 pt, in the drawer
-(`fields::curve::panel`). Other pages use a dialog. Its title names
-the owning element and the field (`parts[1] › Falloff`).
+Tag and Material share a docked Curve pane (`fields::curve::panel`).
+Its title identifies the entry and field (`parts[1] › Falloff`). Close
+or Escape dismisses it. Sky uses the same editor through its forwarding
+function.
 
-The plot takes the
-panel's width less its measured tick labels, with the input named along
-the bottom, the output named at the side, a readout of the input and
-output under the pointer, both sets when the function is ranged and a
-slider for the range input that blends them. The type is a row that opens
-a picker (Constant, Transition, Periodic, Linear, Linear key, Spline,
-Spline 2, Exponent). Each type has its own handles: end values and the
-easing shape for a transition; wave, frequency, phase, minimum and
-maximum for a periodic; the four keys for a linear key. Shape and wave
-are picker rows.
+Hover or click the plot to read an input and output. Use the arrow keys
+to move the sample and Home or End to reach either limit. **Ranged**
+shows both sets faintly behind the result. Drag the range input to
+blend them. Each set folds separately.
+
+**Type**, **Shape** and **Wave** open menus beside their controls, keeping
+the plot in view. The types are Constant, Transition, Periodic, Linear,
+Linear key, Spline, Spline 2 and Exponent. Drag the end values and choose
+an easing shape for a transition. A periodic function has a wave,
+frequency, phase, minimum and maximum. Linear key has four keys.
 
 **The data.** `crates/formats/tags/src/effects/function.rs`:
 `Function::parse` and `Function::to_bytes` round-trip byte for byte, and
@@ -240,7 +237,7 @@ read-only with `The game evaluates this type as 0.` The per-type payload
 has typed accessors: `Function::set_values` reads a set's own words
 (`Set`, named as the editor's handles) and `Function::write_set` writes
 them, keeping every word the type does not name, so a typed edit
-round-trips through `to_bytes`. The row's small plot and the dialog are
+round-trips through `to_bytes`. The row's small plot and the pane are
 `fields/curve.rs`; the plot samples `Function::evaluate` over `[0, 1]`
 (the two sets' curves faint when ranged, a wave without its engine
 tables says so), and every write is a same-length byte write at the
@@ -272,6 +269,12 @@ it. Each row is one edit of the shader document
 ([shader-documents.md](../../tools/shader-edit/shader-documents.md)), and a
 row's tooltip says which layer, pass, stage, combiner constant or vertex
 constant reads the slot (`app::shader`).
+
+In **Material → Code → Override**, **Push** sends the WGSL to the
+paired game and **Revert** restores the pass's own code. **Discard edits…**
+asks about the draft for that pass. Only **Discard draft** removes it.
+Cancel keeps it. The game keeps any pushed override until Revert
+(`fields/shader.rs`).
 
 The screen and the API read the shown map with the document's edits laid
 over it (`App::open_shown_map_edited`, `edited_map::Patched`), so an edit
@@ -668,7 +671,9 @@ codec tables from a verified `default.xbe` (`wma::VerifiedImage`). Gaps:
   audio thread of its own, the game's own sink. The device opens on the
   first play; a machine without one gets the reason, not silence. The
   **Sound** document (`ui/screens/sound/disc.rs`, `ui/screens/sound/wave.rs`)
-  shares the reader in `ui/sound.rs` across the wave and its docks. A permutation whose compression is
+  lists the permutations, draws the waveform, plays, stops and plays from a
+  click on the waveform. Its docks share the reader in `ui/sound.rs`. A
+  permutation whose compression is
   neither Xbox ADPCM nor a codec stream is refused by name. The curve's
   drawing is slice A4 (below);
 - models posed from their animation graphs: slice M1 (built) samples a
@@ -1128,6 +1133,10 @@ and a light (`ligh`) open in the [Effect screen](design/effect.md). A sky
 (`sky `) has a view of its own beside its fields (`fields::fx::sky`). A
 card's picture of one of these is `FxUi::hover` (`fields::fx`).
 
+For a decal, **Form → Preview** draws its bitmap at the larger radius,
+with the midpoint tint and initial opacity. Drag to orbit, scroll to
+zoom and press F to fit. A loading or missing bitmap has its own message.
+
 The model of all six is `app::fx`: each group read from the document by
 offset with its edits (a flattened property struct repeats its leaf names, so
 the readers go by the definitions' offsets, `defs/effe.txt`, `prt3.txt`,
@@ -1284,7 +1293,7 @@ uses the built `render.dump`, `render.reload` and `render.overrides`.
   the scenario session, apart from what it is showing (the selected
   permutation, the preview clock, the scroll). Closing and reopening a
   view loses nothing.
-- Fields stay true. Any tag a rich view shows can be opened as Tag data,
+- Fields stay true. Any tag a rich view shows can be opened in Form,
   and `tag.data` never differs from what a view wrote.
 - A preview is the game's picture or nothing. Shader previews draw only
   through `native_render`, and an effect's or particle's
@@ -1297,8 +1306,8 @@ uses the built `render.dump`, `render.reload` and `render.overrides`.
 - Size changes go one way: `resize_data` or block growth, both behind
   **Allow growing full blocks**, both refused when the metadata does not
   end the file. Nothing rebuilds a map.
-- Choices open a picker dialog (function type, wave, preview shape,
-  preview model, unit to play on). No arrow rows and no combos.
+- Function type, shape and wave use anchored menus. Longer choices
+  such as a preview model or a unit to play on open a picker.
 - Every view follows "Panels on short windows" in
   [tag-editing.md](tag-editing.md): one scrolling body; the preview
   picture and the timeline are surfaces with a height from their own

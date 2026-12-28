@@ -22,12 +22,12 @@ pub(in crate::ui) mod reach;
 pub(in crate::ui) mod side;
 pub(in crate::ui) mod steer;
 #[cfg(feature = "native")]
-mod try_it;
+pub(super) mod try_it;
 #[cfg(feature = "native")]
 mod views;
 
 #[cfg(not(feature = "native"))]
-use browser::try_it;
+pub(super) use browser::try_it;
 pub(super) use form::missing;
 
 use map::TagId;
@@ -223,7 +223,15 @@ impl Screen for Tag {
         match entry(app) {
             _ if app.frame.aside_folded => Vec::new(),
             Some(_) if view_of(app) == Some(View::Bytes) => side::beside_bytes(self.curve),
-            Some(t) => side::panes(t.group, self.curve),
+            Some(t) => {
+                let mut panes = side::panes(t.group, self.curve);
+                if self.panes.preview.expanded(t.id) && view_of(app) == Some(View::Form) {
+                    if let Some(pane) = panes.iter_mut().find(|p| p.id == "preview") {
+                        pane.words = "Properties";
+                    }
+                }
+                panes
+            },
             None => Vec::new(),
         }
     }
@@ -235,6 +243,7 @@ impl Screen for Tag {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match self.ready(cx) {
             Some(t) if id == "bytes" => bytes::meaning::draw(cx, &mut self.bytes, &t),
+            Some(t) if id == "preview" && self.panes.enlarged => form::draw(cx, &t),
             Some(t) => self.panes.draw(id, cx, &t),
             None => {}
         }
@@ -250,7 +259,10 @@ impl Screen for Tag {
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let id = self.ready(cx).map(|t| t.id);
-        let view = view_of(cx.app).unwrap_or(View::Form);
+        // Structure shares the tag bar, but has no form to search.
+        let view = view_of(cx.app).unwrap_or_else(|| {
+            if front(cx.app).is_some_and(|(_, key)| key.group.0 == *b"sbsp") { View::Kind } else { View::Form }
+        });
         if let Some(link) = front(cx.app).map(|(link, _)| link.clone()) {
             bar::draw(cx, &link, id, view, &mut self.bytes);
         }
@@ -265,6 +277,7 @@ impl Screen for Tag {
             cx.show_pane("changes");
         }
         match view_of(cx.app).unwrap_or(View::Form) {
+            View::Form if self.panes.enlarged => preview::draw(cx, &mut self.panes.preview, &t),
             View::Form => {
                 form::draw(cx, &t);
                 // While the keys walk what the search found, that is the hint.
@@ -310,6 +323,7 @@ impl Screen for Tag {
 
     fn status(&self, app: &App) -> Status {
         let mut cells = entry(app).map(|t| cells(app, t.id)).unwrap_or_default();
+        cells.extend(crate::ui::tags::receipt::foot(app));
         if view_of(app) == Some(View::Bytes) {
             cells.extend(self.bytes.cells());
         }
@@ -319,7 +333,7 @@ impl Screen for Tag {
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             "live" => show(cx.app, "live"),
-            "bytes-changes" => {
+            "bytes-changes" | "tag-save-outcome" => {
                 cx.app.frame.aside_folded = false;
                 cx.show_pane("changes");
             }

@@ -105,6 +105,7 @@ impl App {
             EditOwner::Building => own(self.building.steps(undo), most),
             EditOwner::Environment => self.sky_steps(undo, most),
             EditOwner::Font => self.font_edit.open.as_ref().map_or_else(Vec::new, |font| own(font.steps(undo), most)),
+            EditOwner::Controls => own(self.controls.steps(!undo), most),
             EditOwner::Cinematic => own(self.cinematic_steps(undo), most),
             EditOwner::Model => self.map_steps(undo, true, most),
             EditOwner::Vr => own(self.vr_desk.steps(undo), most),

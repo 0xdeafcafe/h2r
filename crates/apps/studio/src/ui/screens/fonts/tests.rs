@@ -80,6 +80,7 @@ fn the_sheet_and_a_character_are_worked_by_keys_alone() {
         assert_eq!(app.font_edit.unit, Some(B));
         key(h, app, Key::Enter);
         assert!(h.scene.find(&format!("{PAGE}###font-glyph")).is_ok(), "Return shows it large");
+        assert!(h.scene.find(&format!("{PAGE}###fonts-inset-cells")).is_ok());
         key(h, app, Key::Comma);
         assert_eq!(app.font_edit.unit, Some(A));
         // The first press puts the mark in the middle. The letter is on its
@@ -90,10 +91,31 @@ fn the_sheet_and_a_character_are_worked_by_keys_alone() {
         assert!(!open(app).unsaved());
         key(h, app, Key::Delete);
         assert!(open(app).unsaved(), "Delete clears the pixel under the mark");
+        assert!(h.scene.find(&format!("{PAGE}###fonts-inset-cells")).is_ok());
+        assert!(h.scene.find(&format!("{YOURS}##fonts-text")).is_ok());
         app.font_step(false);
         assert!(!open(app).unsaved(), "it is one step");
         key(h, app, Key::Escape);
         assert!(h.scene.find(&format!("{PAGE}###fonts-cells")).is_ok());
+    });
+}
+
+#[test]
+fn closing_the_inset_preserves_the_picked_character_and_the_line() {
+    page(|h, app| {
+        app.font_edit.show_glyph = Some((B, Some("ABBA".into()), 3));
+        h.frames(app, 3).unwrap();
+        let cells = format!("{PAGE}###fonts-inset-cells");
+        assert!(h.scene.find(&cells).is_ok());
+        assert_eq!(app.font_edit.unit, Some(B));
+        press(h, app, &format!("{TOOLS}##fonts-pin"));
+        assert!(h.scene.find(&cells).is_err());
+        assert!(h.scene.find(&format!("{PAGE}###font-glyph")).is_ok());
+        press(h, app, &format!("{TOOLS}##fonts-pin"));
+        assert!(h.scene.find(&cells).is_ok());
+        assert_eq!(app.font_edit.unit, Some(B));
+        assert!(h.scene.find(&format!("{YOURS}##fonts-text")).is_ok());
+        assert!(!open(app).unsaved());
     });
 }
 

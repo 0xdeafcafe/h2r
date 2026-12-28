@@ -443,8 +443,13 @@ model as the other, since a map file can't name a copy: a change to it changes
 both, and ick says so. It starts with the look the other does, and it is one
 step of Undo.
 
+**From words or a picture** is disabled on desktop and in the browser.
+`make.kinds` reports no model generator. Opening the list starts no job
+and sends no picture. The right pane checks the actual model links,
+including shots, movement, clips and seats where the object needs them.
+
 **Bring in a model** asks for a `.glb`, `.gltf` or `.obj` and shows it where
-the three ways were (`ui/screens/model/bring.rs`). Nothing changes until
+the starting points were (`ui/screens/model/bring.rs`). Nothing changes until
 **Bring it in**, which is one step of Undo.
 
 | Row | Is |

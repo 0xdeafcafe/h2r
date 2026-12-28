@@ -572,6 +572,14 @@ characters, so a switch never moves the click point; the dots' is
 
 ### The cursor
 
+[Studio cursor sets](../../apps/studio/design/controls.md) override the
+built-in pictures per character. The last enabled assignment wins.
+`game-core/src/pointer_cursor/package.rs` fits Rest and Pressed into the
+existing 128 px source, aligning the authored hot spot with (8, 8). The
+renderer caches the four variants on first use. Relaunch after changing
+art. A private game capture omits the desktop pointer, so check it in the
+game window. The [headset](vr-menu-panel.md) receives a centred pair.
+
 On desktop, while `menu_up` is true and the active pointer has a position, the display
 renderer draws one cursor quad over the frame's last view
 (`native_render::cursor`, appended after the frame's ops in
@@ -584,7 +592,7 @@ source (`render_glue::install_game`), so a private capture carries none.
 |---|---|
 | Size | 32 px on the 640x480 canvas, scaled by `min(w / 640, h / 480)` of the target |
 | Hot spot | (8, 8) of the 128 px source, on the pointer |
-| Art | `content/ui/art/cursor-{human,covenant}[-pressed].png`; pressed while the primary button is held |
+| Default art | `content/ui/art/cursor-{human,covenant}[-pressed].png`; pressed while the primary button is held |
 | Species | The model byte of controller 0's profile appearance block (`live_telemetry::layout::APPEARANCE_MODEL`, read by `pointer_cursor::note_species` at each pad read): Elite (1) takes covenant, anything else human |
 
 A missing or unreadable file is one `logging::gap!` and the cursor draws
@@ -631,8 +639,17 @@ package drops cached images for missing files and keeps unsaved edits.
 
 ### Font ids
 
-A text block's font index (`+0xa`, read at `0x2537d7`; flag
-bit 3 forces 1) becomes the widget's font id. Every text measure and draw
+A text block's font index (`+0xa`, read at `0x2537d7`) becomes the
+widget's font id. For a pane caption with flag bit 3, `Disc::block_face`
+uses font 1, no shadow and the shared scale at `wigl +0x4c`
+([`0x253765`, `0x22d04c`](../../engine/native-render/ui/native-menus-overlay.md)).
+The widget carries that scale as `caption_scale`. Wrapping, the baseline
+test, drawing and overflow checks apply it to font metrics. The rectangle
+stays in UI units. The Settings sample in
+`content/ui/retail-samples/settings.yaml` draws its two row labels from
+the screen's string table and focuses the row for the active pane.
+
+Every text measure and draw
 maps an id through the 11-entry table at `0x4e28f4` (`0x1407d8`,
 `0x122540`) to a slot (`0x1224c0`, under 10, stride `0x1d0` from
 `0x4e2920`), and the font init (`0x121fc0`) fills those slots line by line

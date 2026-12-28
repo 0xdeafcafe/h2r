@@ -51,7 +51,7 @@ and its hour are the same ones: a layer added there is in the list here.
 |---|---|
 | Left pane | 260 |
 | Right pane | the window's usual |
-| Foot: the day, the pieces | 168 |
+| Foot: the day, the pieces | 260, 168 |
 | The other picture, in the corner | 248 by 180. Left out where the picture is less than 2.2 times as wide or 1.6 times as high |
 
 ## What a piece is
@@ -229,6 +229,19 @@ one that is not large is in the corner, and **Make it large** there changes
 them. What Studio's own picture leaves out is said at the top of it.
 
 ## The day
+
+The strip compares light on an unobstructed horizontal surface at midnight,
+06:00, noon and 18:00. It samples the sky document at one exposure, without
+moving the clock. The chips show colour and linear luminance. The selected
+hour shows linear RGB and the static build keeps the clock's starting hour.
+Level photographs need a separate render at each hour and stay disabled.
+
+Press a chip or use Return to go there. Right-click it or use Shift+F10 to
+pin the current time or restore the original hour. A ruler menu can replace
+any chip. Expand Ground light or Wind to change individual curves. In a wide
+pane the sun arc scrubs time. With playback held, drag the sun to set its
+angles or the wind arrow to set direction and speed. Arrows adjust the
+focused control. The controls use the same sky document as World.
 
 **The day** at the foot is the kit's [timeline](../component-kit.md#the-timeline)
 over 24 hours. Its first track is the horizon's colour, the next are what is in

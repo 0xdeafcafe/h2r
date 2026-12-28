@@ -611,6 +611,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         rows.iter().map(|i| i.label.rsplit("###here-").next().unwrap().to_owned()).collect()
     };
     h.step(&mut app, &Step::Click(opener.into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("###menu-maps".into(), Button::Left)).unwrap();
     h.step(&mut app, &Step::Wait(2)).unwrap();
     shot(&mut h, &mut app, &dir, "10-levels-picker");
     // The picker starts on the open level's game: Halo 2's tab, each group
@@ -673,7 +674,8 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         if !row_ids(&h).is_empty() {
             break;
         }
-        h.step(&mut app, &Step::Click(opener.into(), Button::Left)).unwrap();
+        let target = if h.scene.find("###menu-maps").is_ok() { "###menu-maps" } else { opener };
+        h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         h.step(&mut app, &Step::Wait(2)).unwrap();
     }
     assert_eq!(row_ids(&h), want, "the bar opens the same picker again");

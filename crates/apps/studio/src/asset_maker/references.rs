@@ -116,6 +116,7 @@ pub struct Reference {
 pub struct Draft {
     /// Window-local identity for undoing edits to one draft's references.
     pub serial: u64,
+    pub(crate) control: Option<crate::control_input::Destination>,
     pub target: Option<Target>,
     pub update: bool,
     pub references: Vec<Reference>,

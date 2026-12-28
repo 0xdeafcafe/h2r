@@ -416,7 +416,7 @@ impl On<'_> {
     /// A text cut off, and one its font cannot draw.
     fn fault(&self, f: &Fault) -> Vec<Found> {
         let Some(w) = self.widget(&f.piece) else { return Vec::new() };
-        let Kind::Text { text, font, justify, .. } = &w.kind else { return Vec::new() };
+        let Kind::Text { text, font, justify, caption_scale, .. } = &w.kind else { return Vec::new() };
         let found = |kind: &str, text: String| Found {
             check: "words",
             kind: kind.into(),
@@ -429,11 +429,12 @@ impl On<'_> {
         let [across, down] = f.past;
         if f.past != [0, 0] {
             let r = w.rect();
-            let lines = |wide: i32| spec::wrap(&text.replace('\n', " "), wide, &|t| self.src.width(*font, t));
+            let room = |n: i32| (n as f32 / caption_scale.unwrap_or(1.0)).ceil() as i32;
+            let lines = |wide: i32| spec::wrap(&text.replace('\n', " "), room(wide), &|t| self.src.width(*font, t));
             let whole = |r: Rect| {
                 let lines = lines(r.width());
-                lines.iter().all(|l| self.src.width(*font, l) <= r.width())
-                    && lines.len() as i32 * self.src.line_height(*font) <= r.height()
+                lines.iter().all(|l| self.src.width(*font, l) <= room(r.width()))
+                    && lines.len() as i32 * self.src.line_height(*font) <= room(r.height())
             };
             let mut mends = Vec::new();
             if across > 0 && whole(r) {
@@ -586,6 +587,7 @@ mod tests {
             kind: Kind::Text {
                 text: "Stray".into(),
                 font: 1,
+                caption_scale: None,
                 justify: Justify::Left,
                 colour: [255, 255, 255],
             },
@@ -600,7 +602,7 @@ mod tests {
     }
 
     fn text(id: &str, rect: [i16; 4], text: &str) -> Widget {
-        let kind = Kind::Text { text: text.into(), font: 1, justify: Justify::Left, colour: [255; 3] };
+        let kind = Kind::Text { text: text.into(), font: 1, caption_scale: None, justify: Justify::Left, colour: [255; 3] };
         Widget { id: id.into(), rect, layer: Layer::Content, alpha: 255, kind }
     }
 

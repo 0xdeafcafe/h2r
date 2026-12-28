@@ -225,7 +225,7 @@ impl Huds {
             for o in rows {
                 let does = "Shows its HUDs on this page. The level that is open stays as it is";
                 if Row::new(&format!("huds-{}", o.id), &o.words).icon(Icon::Level).tree(DEPTH + 1, None).selected(o.on, cx.focused).does(does).show(ui).clicked && !o.on {
-                    cx.actions.extend([o.open.clone(), Action::OpenPage("hud".into())]);
+                    cx.actions.extend([o.open.clone(), Action::Go(crate::app::shell::Dest::Key("hud".into()))]);
                 }
             }
         }

@@ -104,13 +104,15 @@ void stream_send_recenter(void);
 /// POST /pose {"mode":"immersive", ...} on its persistent connection.
 void stream_clear_pointers(void);
 void stream_send_immersive(const struct h2_immersive *s);
-/// The rumble the game last asked for (the 204 answer'"'"'s `x-h2-rumble`
+/// The rumble the game last asked for (the pose answer's `x-h2-rumble`
 /// header: left u16, right u16; an answer without it is 0, 0).
 void stream_rumble(uint16_t out[2]);
 /// The menu panel the game's newest answer placed (`x-h2-panel`: centre 3,
 /// orientation x y z w, width, height, laser thickness, dot diameter, laser
-/// hand 0 left 1 right); false when the answer named none.
-bool stream_panel(float out[12], struct cursor_settings *cursor);
+/// hand 0 left 1 right). A fresh panel also gives the caller any new
+/// cursor art to upload and free. False when the answer named none.
+bool stream_panel(float out[12], struct cursor_settings *cursor, struct cursor_art *art);
+void gl_update_cursor(const struct cursor_art *art);
 /// Whether the newest pose answer was accepted (the game has the head).
 bool stream_answered(void);
 /// Whether the eye wire connection is live right now.

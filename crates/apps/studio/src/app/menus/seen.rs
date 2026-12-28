@@ -11,7 +11,7 @@ use hud_edit::{HudState, Mode};
 use crate::app::App;
 use crate::app::map_pack::Picture;
 use crate::app::pieces::{Front, SIZE};
-use crate::app::shapes::{frame_of, modes_of, name_of};
+use crate::app::shapes::{frame_of, modes_of, name_of, whole_of};
 
 /// A picture to look at, and what is to be marked on it.
 #[derive(Clone, Debug)]
@@ -22,6 +22,8 @@ pub struct Seen {
     /// What every television shows of it, or where a HUD is held, by the name
     /// of its window.
     pub frames: Vec<(String, [f32; 4])>,
+    /// Full pictures in the same order as the safe frames.
+    pub cells: Vec<[f32; 4]>,
 }
 
 /// What a drawing is of.
@@ -47,8 +49,9 @@ pub struct Kept {
 
 fn seen(sheet: Sheet, pinned: bool, safe: Option<[f32; 4]>) -> Seen {
     let frames = sheet.cells.iter().map(|c| (name_of(&c.of, c.mode), frame_of(c, pinned, safe))).collect();
+    let cells = sheet.cells.iter().map(whole_of).collect();
     let c = sheet.canvas;
-    Seen { id: 0, picture: Arc::new(Picture { width: c.width, height: c.height, rgba: c.rgba }), frames }
+    Seen { id: 0, picture: Arc::new(Picture { width: c.width, height: c.height, rgba: c.rgba }), frames, cells }
 }
 
 impl App {
@@ -78,6 +81,9 @@ impl App {
     /// `front`, which is picked, at the moment the page is at. Nothing while
     /// the disc's bytes for it are on their way.
     pub fn menus_seen(&mut self, front: &Front) -> Option<Result<Seen, String>> {
+        if self.menus_needs_level(front) {
+            return Some(Err("Open a level to see this HUD".to_owned()));
+        }
         match front {
             Front::Menu(_) | Front::Ours(_) => self.menus_seen_menu(front),
             Front::Hud(name) => self.menus_seen_hud(front, name),
@@ -106,7 +112,12 @@ impl App {
         let rest = self.ui_screens.shot()?.rev;
         let drawn = if of.windows.iter().all(|w| w.size == SIZE.map(|v| v as u32)) {
             let picture = Picture { width: SIZE[0] as u32, height: SIZE[1] as u32, rgba };
-            Seen { id: 0, picture: Arc::new(picture), frames: vec![("Every television shows this much".to_owned(), safe)] }
+            Seen {
+                id: 0,
+                picture: Arc::new(picture),
+                frames: vec![("Every television shows this much".to_owned(), safe)],
+                cells: vec![[0.0, 0.0, SIZE[0], SIZE[1]]],
+            }
         } else {
             if self.menus.seen.wide.as_ref().is_none_or(|(at, _)| *at != rest) {
                 self.menus.seen.wide = Some((rest, self.ui_screens.background().map(|c| c.rgba)));

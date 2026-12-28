@@ -248,6 +248,7 @@ offers what the game reads and nothing more. For more, the engine needs:
 
 | Feature | Still to do | Size | Needs |
 |---|---|---|---|
+| [Cursors and buttons](apps/studio/design/controls.md) | check both window sizes, package art after relaunch, pad switching and remapping in play, and both eye views with the updated Quest viewer | M | window, browser, game, hardware |
 | [Halo 3 equipment](games/h3/equipment.md), [sound](games/h3/sound.md), [decals](games/h3/decals.md) | use, hear and see them in a game | S | game |
 | [Halo 3 vehicles](games/h3/vehicles.md) | drive them in a game | M | game |
 | [Halo 1 Race](games/h1/multiplayer/race.md) | race on a converted level, on foot and in a vehicle | S | game |

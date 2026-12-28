@@ -14,6 +14,7 @@ use crate::app::App;
 use crate::app::pieces::{Front, id_of};
 use crate::app::screen_kit::ui_kit::animation::{Phase, TICKS_PER_SECOND, Transition};
 use crate::app::screen_kit::ui_kit::preview::motion::{self, Going, Moves, Place, Round, WHOLE};
+use crate::app::ui_screens::ingame::SHARED_MAP;
 use crate::app::ui_screens::moments::Stand;
 
 /// Something that happens to a screen or a HUD.
@@ -140,6 +141,8 @@ struct Of {
     front: Front,
     moment: Moment,
     rev: u64,
+    /// Opening a map can unlock the same picture without redrawing it.
+    map: Option<String>,
 }
 
 impl Playing {
@@ -259,6 +262,8 @@ pub struct Motion {
     pub still: Option<String>,
     /// Why nothing of it can be changed, if nothing can.
     pub fixed: Option<String>,
+    /// Where this screen can be edited. Shared screens need a level of the user's choice.
+    pub(crate) open_map: Option<String>,
     moves: Vec<Moves>,
 }
 
@@ -377,7 +382,7 @@ fn of_hud(moment: Moment, reads: &[Read]) -> Motion {
         lines.extend(readers.into_iter().map(|(id, name, _)| Line { id: id.clone(), name: name.clone(), does: "It follows the value over it".to_owned(), under: true, from, to, ..Line::default() }));
     }
     let fixed = "The game's code moves a HUD, and no tag holds its times. This is an example of the values its pieces read".to_owned();
-    Motion { length, lines, still: None, fixed: Some(fixed), moves: Vec::new() }
+    Motion { length, lines, fixed: Some(fixed), ..Motion::default() }
 }
 
 /// A line of a track of the game's.
@@ -468,7 +473,7 @@ impl App {
             Front::Hud(name) => self.menus_hud_rev(name),
             _ => self.ui_screens.shot()?.rev,
         };
-        let of = Of { front: front.clone(), moment, rev };
+        let of = Of { front: front.clone(), moment, rev, map: self.loaded_map().map(str::to_owned) };
         if let Some((at, motion)) = &self.menus.play.kept
             && *at == of
         {
@@ -510,7 +515,7 @@ impl App {
             let lines = parts.into_iter().map(|(id, alphas)| of_ticks(id.clone(), name(&id), &alphas)).filter(|l| l.to > l.from).collect::<Vec<_>>();
             let still = lines.is_empty().then(|| "Its file turns the movement off".to_owned());
             let fixed = "The kit's code sets these times for every screen of ours. A screen's file has only the style of it".to_owned();
-            return Some(Motion { length: way.ticks() as f32 / TICKS_PER_SECOND as f32, lines, still, fixed: Some(fixed), moves: Vec::new() });
+            return Some(Motion { length: way.ticks() as f32 / TICKS_PER_SECOND as f32, lines, still, fixed: Some(fixed), ..Motion::default() });
         }
         let moves = match self.ui_screens.moves(moment.going()?)? {
             Ok(moves) => moves,
@@ -528,12 +533,33 @@ impl App {
             .to_owned()
         });
         let length = lines.iter().map(|l| l.to).fold(0.0, f32::max);
-        let fixed = if ours {
-            Some("Its rows move as the list skin of the game does. Change that on one of the game's screens".to_owned())
+        let mut motion = Motion { length: if length > 0.0 { length } else { 1.0 }, lines, still, moves, ..Motion::default() };
+        if let Front::Menu(tag) = front {
+            self.menus_track_access(tag, &mut motion);
         } else {
-            self.ui_tracks_off()
+            motion.fixed = Some("Its rows move as the list skin of the game does. Change that on one of the game's screens".to_owned());
+        }
+        Some(motion)
+    }
+
+    /// The disc supplies the preview even when its map isn't open for editing.
+    pub(crate) fn menus_track_access(&mut self, tag: &str, motion: &mut Motion) {
+        if self.ui_tracks_off().is_none() {
+            return;
+        }
+        let map = self.ui_screens.map_of(tag);
+        let why = if map == SHARED_MAP {
+            motion.open_map = Some(map);
+            "Each level has its own copy of this animation."
+        } else if self.loaded_map().is_none_or(|open| !open.eq_ignore_ascii_case(&map)) {
+            motion.open_map = Some(map);
+            "Open the map to edit this animation."
+        } else if !self.tags.is_open() {
+            "The map's tags couldn't be read. You can still preview the animation."
+        } else {
+            "This screen is missing from the open map. You can still preview the animation."
         };
-        Some(Motion { length: if length > 0.0 { length } else { 1.0 }, lines, still, fixed, moves })
+        motion.fixed = Some(why.to_owned());
     }
 
     /// The moment goes on by `dt` seconds, and the walk with it.

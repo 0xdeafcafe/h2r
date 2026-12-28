@@ -71,7 +71,7 @@ fn act(app: &mut App, ask: Ask) -> Result<(), String> {
         Ask::ReviewGo(i) => return app.review_go(i),
         Ask::Page(view) => {
             app.training.view = view;
-            app.dispatch(Action::OpenPage(LinkPage::Training.key().into()));
+            app.dispatch(Action::Go(crate::app::shell::Dest::Key(LinkPage::Training.key().into())));
         }
         Ask::Physics(open) => app.physics_lab.open = open,
     }

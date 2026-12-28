@@ -82,6 +82,8 @@ fn the_bar_changes_what_a_click_and_a_drag_take() {
     let mode = |app: &mut App| app.whole_status().unwrap().mode;
     click(&mut h, &mut app, "tools-world>###geometry-pick-3");
     assert!(app.bsp.build.piece);
+    assert!(h.scene.find("pane-world-geometry>###geometry-rest").is_ok(), "Piece opens the cutting tools");
+    assert!(h.scene.find("pane-world-geometry>###geometry-piece-own").is_ok());
     assert_eq!(mode(&mut app), Some(SelectMode::Face), "a piece is faces");
     click(&mut h, &mut app, "tools-world>###geometry-pick-1");
     assert!(!app.bsp.build.piece);

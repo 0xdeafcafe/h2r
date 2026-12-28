@@ -31,7 +31,9 @@ pub(super) const FEW: usize = 60;
 /// What the list keeps between frames (`Studio::pieces`).
 #[derive(Default)]
 pub(in crate::ui) struct Pieces {
-    open: BTreeSet<&'static str>,
+    pub(super) style: usize,
+    pub(super) saw_pack: bool,
+    pub(super) open: BTreeSet<&'static str>,
     pub(super) whole: BTreeSet<&'static str>,
     /// Why the disc was not read, until it is tried again.
     why: Option<String>,
@@ -128,7 +130,10 @@ pub(in crate::ui) fn draw(cx: &mut Cx<'_, '_>, find: &str) {
     for asked in did {
         match asked {
             Did::Take(piece) => match cx.app.take_world_tool(WorldTool::Place) {
-                Ok(()) => cx.app.world.piece = Some(piece),
+                Ok(()) => {
+                    cx.app.structure_shelf.picked = None;
+                    cx.app.world.piece = Some(piece);
+                }
                 Err(why) => cx.app.info(why),
             },
             Did::Star(id, on) => {

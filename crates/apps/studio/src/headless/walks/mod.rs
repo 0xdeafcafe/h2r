@@ -59,7 +59,7 @@ impl Run {
         w.step("disc", |w| {
             w.input(Step::Wait(5))?;
             crate::probe::want(vec!["##here-source-path".into()]);
-            let opened = w.click(OPEN);
+            let opened = w.click(OPEN).and_then(|_| w.click("###menu-maps"));
             crate::probe::want(Vec::new());
             opened?;
             w.click("##here-source-path")?;
@@ -184,6 +184,7 @@ impl Walk<'_> {
         self.step("level", |w| {
             ensure!(!w.app.maps().is_empty(), "disc catalogue unavailable");
             w.click(OPEN)?;
+            w.click("###menu-maps")?;
             w.input(Step::Type(name.into()))?;
             w.click(&format!("###here-h2-{name}"))?;
             w.until("level", |w| w.app.loading().is_none() && w.app.session.map_name() == Some(name))?;

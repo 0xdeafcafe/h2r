@@ -83,6 +83,9 @@ pub struct Shot {
     pub canvas: Canvas,
     /// The view (none for a retail screen: only its picture is drawn).
     pub view: Option<View>,
+    /// What a file-backed widget says before the preview substitutes a
+    /// string ID or stretches the words. Edits always start from this text.
+    pub(super) source_words: BTreeMap<String, String>,
     /// The checks' findings (`ui_kit::findings`).
     pub findings: Vec<Check>,
     /// A retail screen's widgets (with the map's moves), for the editing;
@@ -286,6 +289,15 @@ impl UiScreens {
         self.before = None;
         self.redraw();
         self.stale = None;
+    }
+
+    /// Try another page against the same disc and language without changing
+    /// the selection or the live page in the menu editor.
+    pub(crate) fn use_source_of(&mut self, other: &Self) {
+        if self.files != other.files {
+            self.set_files(other.files.clone());
+        }
+        self.set_say(other.say());
     }
 
     /// The words every screen is drawn with.
@@ -665,7 +677,7 @@ impl UiScreens {
             let pick = self.pick.clone()?;
             let shot = self.drawn(("a screen unchanged", 0), |s| match pick {
                 Pick::Native { state, .. } => edit::ours::with_docs(&files, || s.draw_native_with(&state)),
-                Pick::Retail { tag, sample } => s.draw_retail_with(&tag, sample.as_deref(), &preview::RetailEdits::default()),
+                Pick::Retail { tag, sample } => s.draw_retail_words(&tag, sample.as_deref(), &preview::RetailEdits::default(), &inspect::Typed::new()),
             });
             self.before = shot.and_then(Result::ok).map(|shot| (files, shot));
         }
@@ -726,7 +738,12 @@ impl UiScreens {
             None => preview::From::Synthetic,
         };
         let src = from.source();
-        let (view, report) = inspect::ours(&from, &spec, state, say)?;
+        let mut view = from.view(&spec, state)?;
+        let source_words = match say {
+            Say::Ids | Say::Stretched => view.widgets.iter().filter_map(|w| Some((w.id.clone(), w.text()?.to_owned()))).collect(),
+            _ => BTreeMap::new(),
+        };
+        let report = inspect::ours(&from, &spec, &mut view, say)?;
         let rules = Rules::for_spec(&spec);
         let findings = report.findings.iter().map(of_found).collect();
         let view = if phase == Phase::Rest {
@@ -741,6 +758,7 @@ impl UiScreens {
         Ok(Shot {
             canvas: preview::render_view(&view, src),
             view: Some(view),
+            source_words,
             retail_view: None,
             findings,
             skipped: report.skipped.iter().map(|s| s.to_string()).collect(),
@@ -759,23 +777,28 @@ impl UiScreens {
     }
 
     fn draw_retail_with(&mut self, tag: &str, sample: Option<&str>, edits: &preview::RetailEdits) -> Result<Shot> {
+        let typed = self.typed_in(tag);
+        self.draw_retail_words(tag, sample, edits, &typed)
+    }
+
+    fn draw_retail_words(&mut self, tag: &str, sample: Option<&str>, edits: &preview::RetailEdits, typed: &inspect::Typed) -> Result<Shot> {
         let (rev, say) = (self.rev, self.say);
         let scene = self.scene_pictures();
-        let typed = self.typed_in(tag);
         let d = self.disc_of(tag).context("retail screens need the disc")?;
         d.set_say(say);
         let r = edit::retail_pick(tag, sample);
-        let edits = &inspect::over_typed(d, &r, edits, &typed, say)?;
+        let edits = &inspect::over_typed(d, &r, edits, typed, say)?;
         let canvas = match &scene {
             Some(scene) => d.render_retail_scene(&r, edits, scene)?,
             None => d.render_retail_edited(&r, edits)?,
         };
         let retail_view = d.retail_view_edited(&r, edits)?;
         // The text of a piece on its way is where it is at rest.
-        let findings = if edits.poses.is_empty() { inspect::games(d, &retail_view) } else { Vec::new() };
+        let findings = if edits.poses.is_empty() { inspect::retail_checks(d, &r, edits, &retail_view)? } else { Vec::new() };
         Ok(Shot {
             canvas,
             view: None,
+            source_words: BTreeMap::new(),
             retail_view: Some(retail_view),
             findings,
             skipped: Vec::new(),
@@ -1105,6 +1128,33 @@ mod tests {
             let ui_kit::view::Kind::Art { art, .. } = w.kind else { panic!("{screen}") };
             assert_eq!(art, ui_kit::dialog::quick_icon(index as u16).art, "{screen}");
         }
+    }
+
+    #[test]
+    #[ignore = "needs the owner's disc image (H2_DISC)"]
+    fn disc_settings_checks_compare_draft_captions_to_untouched_words() {
+        let iso = std::env::var_os("H2_DISC")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"));
+        let mut s = UiScreens::default();
+        s.set_disc(Some(&iso));
+        let tag = r"ui\screens\game_shell\settings_screen\settings";
+        s.select(Pick::retail(tag.to_owned())).unwrap();
+        let caption = s.told().into_iter().find(|t| t.piece == "text.1").unwrap();
+        let original = s.shot().unwrap();
+        assert!(original.findings.is_empty(), "{:?}", original.findings);
+        let pixels = original.canvas.rgba.clone();
+        let mut words = caption.words;
+        words[Language::English as usize] = Some("Long caption ".repeat(100));
+        let map = s.map_of(tag);
+        s.set_typed(Typed::from([((map, caption.id), words)]));
+        let draft = s.shot().unwrap();
+        assert!(draft.canvas.rgba != pixels);
+        assert!(draft.findings.iter().any(|f| f.marked() && f.kind == "cut_off"));
+        assert!(s.before().unwrap().canvas.rgba == pixels);
+        assert!(s.checks_in(Say::default()).unwrap().iter().any(Check::marked));
+        s.set_typed(Typed::new());
+        assert!(s.shot().unwrap().findings.is_empty());
     }
 
     /// The disc supplies retail images and fonts. All focus states of

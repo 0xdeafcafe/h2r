@@ -80,6 +80,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Script | A level's scripts | Script, Events | Scripts tab |
 | Game type | A `.rules` file, a skull set, a campaign, Firefight, Siege | Rules, Presets, Map setup | Game type script, Presets, Game content, Game setup, Skulls, Campaigns |
 | Screen | A HUD, a menu, a font | Draw, Try | HUD, UI Screens, Fonts |
+| [Cursors and buttons](controls.md) | A package’s pointer pictures and controller sets | Screen, Headset, Buttons | Cursor sets, Button sets, Properties |
 | [Text](strings.md) | The words of a level, a string table | Strings, Map labels | Strings, map notes |
 | Package | A package | What it changes, Levels, What it is made of | Package |
 | [History](history.md) | Everything that was done | | |
@@ -189,6 +190,7 @@ and the file of the same name.
 | Game content | built: `screens/game_content/` |
 | Skulls, Campaigns | built: `screens/setup/` |
 | Screen | built: `screens/hud/`, `screens/fonts/` |
+| Cursors and buttons | built: `screens/controls/` |
 | Menus and HUD | built: `screens/menus/`, `screens/ui_flow/` |
 | Text | built: `screens/strings/` |
 | Package | `screens/package/`, including `screens/package/repository/` |

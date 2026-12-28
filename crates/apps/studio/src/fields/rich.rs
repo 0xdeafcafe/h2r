@@ -4,26 +4,18 @@
 //! A rich view is one of two shapes. A **field view** is a `view=<word>`
 //! on a field's definition line ([`tags::defs::FieldView`]); the row keeps
 //! its plain form and `tag.data` gives the word in its `view` key. A
-//! **tag view** is attached to a tag's group and shows as a tab beside
-//! **Tag data** ([`tabs`]); the table is [`TAG_VIEWS`], and each slice that
-//! adds a view adds one line to it.
+//! **tag view** belongs to a tag group. [`TAG_VIEWS`] supplies metadata
+//! for [`tabs`] and the API. Each screen owns its drawing. The fallback
+//! document draws Sky and Clouds in `ui::tags::kind_view`.
 //! Nothing here writes: a view reads and writes through `TagDoc` (or the
 //! Scenario session) like the panel does.
 
-#[cfg(feature = "native")]
-use dear_imgui_rs::Ui;
 use map::FourCC;
-#[cfg(feature = "native")]
-use map::TagId;
 use serde_json::{Value, json};
 use tags::registry::{Field, FieldView};
 
 #[cfg(feature = "native")]
 use super::PanelState;
-#[cfg(feature = "native")]
-use crate::App;
-#[cfg(feature = "native")]
-use crate::app::Action;
 #[cfg(feature = "native")]
 use crate::ui::map_list::MapListUi;
 #[cfg(feature = "native")]
@@ -46,13 +38,7 @@ pub struct ViewCx<'a, 'g> {
     pub fx: &'a mut super::fx::FxUi,
 }
 
-/// How a tag view draws itself below the tab bar: the tag it shows and
-/// the actions it pushes. A view that cannot model the tag says why and
-/// leaves **Show fields** to the bar; it never draws part of a picture.
-#[cfg(feature = "native")]
-pub type DrawFn = fn(&Ui, &App, TagId, &mut ViewCx<'_, '_>, &mut Vec<Action>);
-
-/// A tag view: a tab for every tag of its groups.
+/// A view available for the listed groups.
 pub struct TagView {
     /// The id `tag.view`'s `tab` takes (`sound`, `shader`).
     pub id: &'static str,
@@ -60,8 +46,6 @@ pub struct TagView {
     pub label: &'static str,
     /// The groups it applies to.
     pub groups: &'static [FourCC],
-    #[cfg(feature = "native")]
-    pub draw: DrawFn,
 }
 
 /// The tag views, in tab order. Each rich-editor slice adds its own.
@@ -71,7 +55,6 @@ pub const TAG_VIEWS: &[TagView] = &[
         id: "shader",
         label: "Shader",
         groups: &[crate::app::shader::SHAD],
-        draw: super::shader::placeholder,
     },
     // An effect and the kinds beside it (docs/apps/studio/design/effect.md):
     // ui/screens/effect draws them. The sky's view is `super::fx::sky`.
@@ -79,37 +62,31 @@ pub const TAG_VIEWS: &[TagView] = &[
         id: "effect",
         label: "Effect",
         groups: &[crate::app::fx::EFFE],
-        draw: super::fx::placeholder,
     },
     TagView {
         id: "particle",
         label: "Particle",
         groups: &[crate::app::fx::PRT3],
-        draw: super::fx::placeholder,
     },
     TagView {
         id: "decal",
         label: "Decal",
         groups: &[crate::app::fx::DECA],
-        draw: super::fx::placeholder,
     },
     TagView {
         id: "sky",
         label: "Sky",
         groups: &[crate::app::fx::SKY],
-        draw: super::fx::sky::draw_sky,
     },
     TagView {
         id: "flare",
         label: "Flare",
         groups: &[crate::app::fx::LENS],
-        draw: super::fx::placeholder,
     },
     TagView {
         id: "light",
         label: "Light",
         groups: &[crate::app::fx::LIGH],
-        draw: super::fx::placeholder,
     },
     // The way to the clouds' pane (docs/apps/studio/clouds-editor.md):
     // ui/tags.rs draws it with the app mutable, as it opens the World.
@@ -117,7 +94,6 @@ pub const TAG_VIEWS: &[TagView] = &[
         id: crate::ui::clouds_tab::TAB,
         label: "Clouds",
         groups: &[crate::app::clouds::GROUP],
-        draw: crate::ui::clouds_tab::placeholder,
     },
     // The Model tab (docs/apps/studio/design/model.md): ui/screens/model
     // draws it.
@@ -125,7 +101,6 @@ pub const TAG_VIEWS: &[TagView] = &[
         id: super::model_view::ID,
         label: "Model",
         groups: &crate::app::model_view::GROUPS,
-        draw: super::model_view::placeholder,
     },
 ];
 
@@ -210,8 +185,6 @@ pub fn stored_form(view: FieldView) -> &'static str {
 mod tests {
     use super::*;
 
-    fn nothing(_: &Ui, _: &App, _: TagId, _: &mut ViewCx<'_, '_>, _: &mut Vec<Action>) {}
-
     const SOUND: FourCC = FourCC(*b"snd!");
     const SHADER: FourCC = FourCC(*b"shad");
 
@@ -221,13 +194,11 @@ mod tests {
                 id: "sound",
                 label: "Sound",
                 groups: &[SOUND],
-                draw: nothing,
             },
             TagView {
                 id: "wave",
                 label: "Wave",
                 groups: &[SOUND, SHADER],
-                draw: nothing,
             },
         ]
     }

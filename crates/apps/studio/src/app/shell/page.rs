@@ -160,6 +160,8 @@ pub enum LinkPage {
     Strings,
     /// The font editor (`font:Fonts`).
     Fonts,
+    /// Cursor pictures, headset pointers and controller prompts (`tool:controls`).
+    Controls,
     /// Make's makers (`tool:make`; docs/apps/studio/asset-makers.md).
     Make,
     /// Everything that was done (`tool:history`).
@@ -202,6 +204,7 @@ impl LinkPage {
             ("extract", _) => LinkPage::Extract,
             ("text", _) => LinkPage::Strings,
             ("font", _) => LinkPage::Fonts,
+            ("tool", "controls") => LinkPage::Controls,
             ("tool", "make") => LinkPage::Make,
             ("tool", "history" | "git" | "review") => LinkPage::History,
             ("tool", "shortcuts") => LinkPage::Shortcuts,
@@ -233,6 +236,7 @@ impl LinkPage {
             LinkPage::Films => other(LIBRARY, LIBRARY_REST),
             LinkPage::Strings => other("text", "Text"),
             LinkPage::Fonts => other("font", "Fonts"),
+            LinkPage::Controls => other("tool", "controls"),
             LinkPage::Make => other("tool", "make"),
             LinkPage::History => other("tool", "history"),
             LinkPage::Shortcuts => other("tool", "shortcuts"),
@@ -244,7 +248,7 @@ impl LinkPage {
         }
     }
 
-    pub const ALL: [LinkPage; 22] = [
+    pub const ALL: [LinkPage; 23] = [
         LinkPage::Home,
         LinkPage::Guide,
         LinkPage::Vr,
@@ -259,6 +263,7 @@ impl LinkPage {
         LinkPage::Films,
         LinkPage::Strings,
         LinkPage::Fonts,
+        LinkPage::Controls,
         LinkPage::Make,
         LinkPage::History,
         LinkPage::Shortcuts,
@@ -299,6 +304,7 @@ impl LinkPage {
             LinkPage::Films => "films",
             LinkPage::Strings => "strings",
             LinkPage::Fonts => "fonts",
+            LinkPage::Controls => "controls",
             LinkPage::Make => "make",
             LinkPage::History => "history",
             LinkPage::Shortcuts => "shortcuts",
@@ -340,6 +346,7 @@ impl LinkPage {
             LinkPage::Films => "Captures",
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
+            LinkPage::Controls => "Cursors and buttons",
             LinkPage::Make => "Make",
             LinkPage::History => "History",
             LinkPage::Shortcuts => "Keyboard shortcuts",

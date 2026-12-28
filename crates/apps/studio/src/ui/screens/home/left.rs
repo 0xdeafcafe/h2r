@@ -120,7 +120,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, read: &Levels, new: &mut New, make: bool
     foot.put(ui, |w| start::fact(ui, Icon::Disc, &reads(cx.app, read), w - games_w - space::WORD));
     ui.set_cursor_screen_pos([foot.x + foot.w - games_w, mid(y, size::ROW, size::BUTTON)]);
     if tight(ui, || games.show(ui)) {
-        cx.app.dispatch(Action::OpenPage("games".into()));
+        cx.app.dispatch(Action::Go(crate::app::shell::Dest::Key("games".into())));
     }
     foot.gap(space::WORD);
     let mut shown = !cx.app.frame.start_hidden;
