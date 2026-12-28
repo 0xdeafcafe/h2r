@@ -20,12 +20,10 @@ use crate::ui::kit::touch::{end_at, mid, scroll};
 use crate::ui::kit::{bar, feedback, find, menu};
 use crate::ui::shell::Cx;
 
-const SEARCH_W: f32 = 180.0;
+const SEARCH_W: f32 = size::FACT_LABEL[1];
 
-/// `Gull, birds, up to 8`.
 fn note(flock: &Flock) -> String {
-    let does = flock.manner().map_or("their own way".to_owned(), |m| m.name.to_lowercase());
-    format!("{}, {does}, up to {}", called(&flock.creature), flock.count[1])
+    flock.count[1].to_string()
 }
 
 pub(super) fn show(cx: &mut Cx<'_, '_>, typed: &mut String, naming: &mut Option<Draft<(usize, String)>>) {
@@ -59,16 +57,19 @@ pub(super) fn show(cx: &mut Cx<'_, '_>, typed: &mut String, naming: &mut Option<
 
     let flocks = cx.app.session.flocks().to_vec();
     let search = typed.trim().to_owned();
-    let found: Vec<usize> =
-        (0..flocks.len()).filter(|f| search.is_empty() || find::fits(&format!("{} {}", title(&flocks[*f], *f), note(&flocks[*f])), &search).is_some()).collect();
+    let here = flocks.iter().enumerate().filter(|(_, flock)| super::visible(cx.app, flock));
+    let found: Vec<usize> = here.clone()
+        .filter(|(i, flock)| search.is_empty() || find::fits(&format!("{} {}", title(flock, *i), called(&flock.creature)), &search).is_some())
+        .map(|(i, _)| i)
+        .collect();
     let room = [w, (h - size::PANE_TOOLS).max(1.0)];
     if found.is_empty() {
-        let (words, hint) = if flocks.is_empty() {
-            ("The level has no flocks", "Drag over the ground to draw where one stays")
-        } else {
-            ("Nothing matches", "Try the name of a flock or of a creature")
-        };
-        feedback::empty(ui, "flocks-none", Icon::Creature, words, hint, None, room);
+        if here.count() > 0 && !search.is_empty() {
+            let action = Some(("Clear search", "Shows all flocks in view"));
+            if feedback::empty(ui, "flocks-none", Icon::Search, "Nothing matches", "Try a flock or creature name.", action, room) {
+                typed.clear();
+            }
+        }
     } else {
         scroll(ui, "##flocks", room, || {
             for f in found {

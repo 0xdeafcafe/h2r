@@ -18,7 +18,7 @@ use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{find, menu};
 use crate::ui::shell::Cx;
 
-const LIST: [f32; 2] = [340.0, 300.0];
+const LIST: [f32; 2] = [size::EMPTY_WIDTH, size::RIGHT.0];
 
 /// A creature that can be picked.
 #[derive(Clone, Debug, PartialEq)]

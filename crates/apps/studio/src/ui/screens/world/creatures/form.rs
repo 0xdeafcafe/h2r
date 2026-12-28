@@ -11,7 +11,6 @@ use crate::app::CreatureAction as Do;
 use crate::app::creatures::{Change, Pick, Put};
 use crate::app::{Action, App};
 use crate::ui::kit::button::{self, Button, Tool};
-use crate::ui::kit::card::{Card, SMALL};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, Number, TextField, Vector};
 use crate::ui::kit::form;
@@ -21,7 +20,8 @@ use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::{Row, Table};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::scroll;
+use crate::ui::kit::{bar, words};
 use crate::ui::screens::world::{land, parts};
 use crate::ui::shell::Cx;
 
@@ -62,21 +62,29 @@ impl Ask<'_> {
         let mut now = value;
         let mut changed = false;
         land::property(ui, self.id, self.tip, None, |w| {
-            let field = Number::new(self.id, self.tip, w).unit(self.unit);
-            let field = self.ends.map_or(field, |ends| field.ends(ends)).step(self.step.0, self.step.1);
-            changed = field.show(ui, &mut now);
+            changed = self.control(ui, w, &mut now);
         });
         (changed && now.is_finite()).then_some(now)
+    }
+
+    fn control(&self, ui: &Ui, width: f32, value: &mut f32) -> bool {
+        let field = Number::new(self.id, self.tip, width).unit(self.unit);
+        self.ends.map_or(field, |ends| field.ends(ends)).step(self.step.0, self.step.1).show(ui, value)
     }
 }
 
 /// Number `n` of `flock` as a row. What it was set to.
 fn number(ui: &Ui, flock: &Flock, n: N) -> Option<f32> {
     let is = n.is();
-    let unit = if is.unit == "degrees" { "\u{b0}" } else { is.unit };
+    let unit = match n {
+        N::Rate => "a second",
+        _ if is.unit == "degrees" => "\u{b0}",
+        _ => is.unit,
+    };
+    let label = if n == N::Rate { "Arrive" } else { is.name };
     let (speed, places) = if is.ends[1] <= 5.0 { (0.01, 2) } else if behaviour::is_angle(n) { (1.0, 0) } else { (0.05, 2) };
     let id = format!("flock-{}", is.id);
-    let ask = Ask { id: &id, tip: Tip::new(is.name, is.does), step: (speed, places), ends: Some(is.ends), unit };
+    let ask = Ask { id: &id, tip: Tip::new(label, is.does), step: (speed, places), ends: Some(is.ends), unit };
     ask.show(ui, behaviour::shown(n, flock.numbers[n])).map(|v| behaviour::kept(n, v.max(behaviour::floor(n))))
 }
 
@@ -100,46 +108,59 @@ impl Form {
     pub(super) fn next(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         scroll(ui, "##flock-next", cx.room, || {
+            let flocks = cx.app.session.flocks();
+            let title = if flocks.is_empty() {
+                "No flocks yet"
+            } else if !flocks.iter().any(|flock| super::visible(cx.app, flock)) {
+                "No flocks in this BSP"
+            } else {
+                "New flock"
+            };
+            words::note(ui, title, None);
             let held = cx.app.creature_held().unwrap_or_default();
             if let Some(id) = self.creature(cx, &held) {
                 act(cx, Do::Hold { creature: Some(id), manner: None });
             }
             let manner = cx.app.manner_held(&held);
             let on = MANNERS.iter().position(|m| m == manner).unwrap_or(0);
-            let tip = Tip::new("Goes about as", manner.does);
+            let tip = Tip::new("Like", manner.does);
             land::property(ui, "flock-manner", tip, None, |w| {
                 let chosen = Combo::new("flock-manner", tip, manner.name, w).choose(ui, &MANNERS.map(|m| m.name), on);
                 if let Some(manner) = chosen.and_then(|n| MANNERS.get(n)) {
                     act(cx, Do::Hold { creature: None, manner: Some(manner) });
                 }
             });
-            land::say(ui, Level::Info, manner.does);
-            let words = if held.is_empty() { "Pick a creature first" } else { "Drag over the ground to draw where they stay, or press for a small place" };
-            land::say(ui, Level::Info, words);
+            if cx.app.creatures.placing != Some(Put::Flock) {
+                land::acts(ui, |_| {
+                    let off = held.is_empty().then_some("Pick a creature first");
+                    if Button::new("flock-first", "New flock", "Draw where the flock stays").icon(Icon::Creature).off(off).show(ui) {
+                        act(cx, Do::Arm(Some(Put::Flock)));
+                    }
+                });
+            }
         });
     }
 
-    /// The creature's row, with its picture under it. The one picked.
+    /// The creature picker and a link to its model, in one row.
     fn creature(&mut self, cx: &mut Cx<'_, '_>, on: &str) -> Option<String> {
         let ui = cx.ui;
         let name = called(on);
         let tip = Tip::new("Creature", "What they are. One of another level is brought into this").note(on);
         let mut picked = None;
         land::property(ui, "flock-creature", tip, None, |w| {
-            let field = Combo::new("flock-creature", tip, &name, w).icon(Icon::Creature);
+            let has_model = !on.is_empty();
+            let field_w = if has_model { (w - size::FIELD - bar::NEXT).max(1.0) } else { w };
+            let field = Combo::new("flock-creature", tip, &name, field_w).icon(Icon::Creature);
             picked = self.picker.pick(cx, "flock-creature", &field, on);
-        });
-        if !on.is_empty() {
-            let picture = super::picture(cx, on);
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + size::LABEL_W + space::TAB, y + space::ICON]);
-            let tip = Tip::new(&name, "Opens the creature: its model, its parts and what they are made of. A change there is for every one of it");
-            let card = Card { id: "flock-look", tip, note: "Open its model", picture, icon: Icon::Creature, selected: false, off: None };
-            if card.small(ui, SMALL[0], "").clicked {
-                look(cx, on);
+            if has_model {
+                bar::next(ui);
+                if Tool::new("flock-look", Icon::Open, "Open model", "Opens the creature’s model and materials")
+                    .side(size::FIELD).show(ui)
+                {
+                    look(cx, on);
+                }
             }
-            end_at(ui, [x, y + SMALL[1] + 2.0 * space::ICON]);
-        }
+        });
         picked
     }
 
@@ -150,14 +171,11 @@ impl Form {
         let set = |change: Change| Do::Change { flock: f, change, drag: false };
         let drag = |change: Change| Do::Change { flock: f, change, drag: true };
         scroll(ui, "##flock-form", cx.room, || {
-            for fault in cx.app.flock_faults(f) {
-                land::say(ui, Level::Warning, fault);
-            }
             self.name(cx, f, &flock.name);
             if let Some(id) = self.creature(cx, &flock.creature) {
                 act(cx, set(Change::Creature(id)));
             }
-            if self.band(ui, "flock-many", "Population", "", || {}) {
+            if self.band(ui, "flock-many", "How many", "", || {}) {
                 many(cx, &flock, &drag);
             }
             let mut again = false;
@@ -175,11 +193,17 @@ impl Form {
             if std::mem::take(&mut sheet.reveal_controls) {
                 self.folded.retain(|id| *id != "flock-does");
             }
-            if self.band(ui, "flock-does", "What they do", flock.manner().map_or("their own way", |m| m.name), || {}) {
+            if self.band(ui, "flock-does", "Rules", "", || {}) {
                 rules(cx, &flock, sheet, &set, &drag);
             }
-            if self.band(ui, "flock-game", "In the game", "", || {}) {
+            let bsp = cx.app.bsp_now().or_else(|| u16::try_from(flock.bsp).ok());
+            let n = super::bsp_count(cx.app, bsp);
+            let limit = ::content::creatures_doc::MOST;
+            if self.band(ui, "flock-game", "In the game", &format!("{n} of {limit} flocks"), || {}) {
                 game(cx, &flock, &set);
+                for fault in cx.app.flock_faults(f) {
+                    land::say(ui, Level::Warning, fault);
+                }
             }
         });
     }
@@ -211,7 +235,7 @@ impl Form {
         }
         for (n, s) in flock.sources.iter().enumerate() {
             let mine = Pick::Source(f, n);
-            row(cx, mine, pick, &format!("Place {}", n + 1), s.at, "Where some of the flock come in");
+            row(cx, mine, pick, &format!("Entry {}", n + 1), s.radius, "Where some of the flock come in");
             if pick == mine
                 && let Some(now) = source(ui, *s, flock.sources.len() > 1)
             {
@@ -231,7 +255,7 @@ impl Form {
         }
         for (n, s) in flock.sinks.iter().enumerate() {
             let mine = Pick::Sink(f, n);
-            row(cx, mine, pick, &format!("End {}", n + 1), s.at, "Where they go, and are gone");
+            row(cx, mine, pick, &format!("Exit {}", n + 1), s.radius, "Where they go, and are gone");
             if pick == mine
                 && let Some(now) = sink(ui, *s)
             {
@@ -266,10 +290,10 @@ fn population(ui: &Ui, [least, most]: [i16; 2]) -> Option<[i16; 2]> {
         let ask = Ask { id, tip, step: (0.1, 0), ends: Some([0.0, f32::from(limit)]), unit: "" };
         ask.show(ui, f32::from(value)).map(|v| v.round() as i16)
     };
-    let cap = Tip::new("Maximum", "Sets how many creatures the flock can have at once");
-    let stored = Tip::new("Stored minimum", "This value is saved with the flock and has no confirmed effect in the game");
-    let cap = count("flock-most", cap, most, MOST_CREATURES).map(|v| [least.min(v), v]);
+    let cap = Tip::new("At most", "How many creatures the flock can have at once");
+    let stored = Tip::new("At least", "The minimum saved with the flock. Its effect in the game is unconfirmed");
     let stored = count("flock-least", stored, least, most.clamp(0, MOST_CREATURES)).map(|v| [v, most]);
+    let cap = count("flock-most", cap, most, MOST_CREATURES).map(|v| [least.min(v), v]);
     cap.or(stored)
 }
 
@@ -278,11 +302,25 @@ fn many(cx: &mut Cx<'_, '_>, flock: &Flock, drag: &dyn Fn(Change) -> Do) {
     if let Some(to) = population(ui, flock.count) {
         act(cx, drag(Change::Count(to)));
     }
-    for n in [N::Rate, N::SizeLow, N::SizeHigh] {
-        if let Some(v) = number(ui, flock, n) {
-            act(cx, drag(Change::Number(n, v)));
-        }
+    if let Some(v) = number(ui, flock, N::Rate) {
+        act(cx, drag(Change::Number(N::Rate, v)));
     }
+    let tip = Tip::new("Size", "The smallest and largest size they arrive at");
+    land::property(ui, "flock-size", tip, None, |width| {
+        let width = ((width - bar::NEXT) * 0.5).max(1.0);
+        for (i, n) in [N::SizeLow, N::SizeHigh].into_iter().enumerate() {
+            if i > 0 {
+                bar::next(ui);
+            }
+            let is = n.is();
+            let id = format!("flock-{}", is.id);
+            let ask = Ask { id: &id, tip: Tip::new(is.name, is.does), step: (0.01, 2), ends: Some(is.ends), unit: is.unit };
+            let mut value = flock.numbers[n];
+            if ask.control(ui, width, &mut value) && value.is_finite() {
+                act(cx, drag(Change::Number(n, value)));
+            }
+        }
+    });
 }
 
 fn place(cx: &mut Cx<'_, '_>, flock: &Flock, set: &dyn Fn(Change) -> Do, drag: &dyn Fn(Change) -> Do) {
@@ -300,7 +338,7 @@ fn place(cx: &mut Cx<'_, '_>, flock: &Flock, set: &dyn Fn(Change) -> Do, drag: &
     if let Some(v) = number(ui, flock, N::Margin) {
         act(cx, drag(Change::Number(N::Margin, v)));
     }
-    let tip = Tip::new("Never leave it", "They are held inside its walls. Else they turn back, and one that is frightened can get out");
+    let tip = Tip::new("Stay inside", "They are held inside its walls. Else they turn back, and one that is frightened can get out");
     if let Some(on) = check(ui, "flock-held", tip, flock.is(Flock::HELD)) {
         act(cx, set(Change::Flag(Flock::HELD, on)));
     }
@@ -328,7 +366,7 @@ fn check(ui: &Ui, id: &str, tip: Tip<'_>, mut on: bool) -> Option<bool> {
 }
 
 /// A place's row: a press picks it, and one picked gives the flock back.
-fn row(cx: &mut Cx<'_, '_>, mine: Pick, pick: Pick, words: &str, at: [f32; 3], does: &str) {
+fn row(cx: &mut Cx<'_, '_>, mine: Pick, pick: Pick, words: &str, radius: f32, does: &str) {
     let ui = cx.ui;
     let id = match mine {
         Pick::Flock(_) => return,
@@ -336,7 +374,7 @@ fn row(cx: &mut Cx<'_, '_>, mine: Pick, pick: Pick, words: &str, at: [f32; 3], d
         Pick::Sink(_, n) => format!("flock-sink-{n}"),
     };
     let icon = if matches!(mine, Pick::Sink(..)) { Icon::Target } else { Icon::Drop };
-    let note = format!("{:.1}, {:.1}, {:.1}", at[0], at[1], at[2]);
+    let note = format!("{radius:.1} units");
     let row = Row::new(&id, words).list().icon(icon).note(&note).does(does).selected(pick == mine, cx.focused);
     let hit = row.trail_on_hover(Icon::Delete, "Delete", "Takes it out").show(ui);
     if hit.trail || hit.at.key(ui, Key::Delete) || hit.at.key(ui, Key::Backspace) {
@@ -466,13 +504,10 @@ fn speed(ui: &Ui, flock: &Flock, open: &mut bool, mut edit: impl FnMut(Change)) 
 
 fn game(cx: &mut Cx<'_, '_>, flock: &Flock, set: &dyn Fn(Change) -> Do) {
     let ui = cx.ui;
-    let tip = Tip::new("Waits for a script", "None come until a script calls flock_start with its name");
+    let tip = Tip::new("Wait for a script", "None come until a script calls flock_start with its name");
     if let Some(on) = check(ui, "flock-waits", tip, flock.is(Flock::WAITS)) {
         act(cx, set(Change::Flag(Flock::WAITS, on)));
     }
-    let n = cx.app.session.flocks().iter().filter(|f| f.bsp == flock.bsp).count();
-    let most = ::content::creatures_doc::MOST;
-    land::say(ui, if n > most { Level::Error } else { Level::Info }, &format!("{n} of the {most} flocks the game runs in one structure"));
 }
 
 #[cfg(all(test, feature = "native"))]
