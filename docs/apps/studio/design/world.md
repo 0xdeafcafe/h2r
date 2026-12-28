@@ -376,10 +376,11 @@ Its parts: [the Light tool](../lighting-editor.md).
 
 ### Geometry
 
-Points, edges, faces or whole pieces, then an operation: pull out, inset,
+**Level structure** lists the parts on the left. The toolbar chooses
+points, edges, faces or whole pieces, then an operation such as pull out, inset,
 bevel, cut, divide, slice in half, bridge, fill, mirror, copy half,
 weld, delete. The pane has the operation's numbers, the surface, the room and
-the limits. The number follows the pointer or is typed; Return keeps it,
+the open BSP’s limits. **Wrap** sits below the picture. The number follows the pointer or is typed; Return keeps it,
 Escape puts it back. An edge that opens the level to the void is red, with
 **Not sealed** beside it, while the operation is still being tried. Its parts:
 [the Geometry tool](../bsp-editing.md#the-geometry-tool).
