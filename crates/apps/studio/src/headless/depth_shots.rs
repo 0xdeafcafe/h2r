@@ -42,11 +42,11 @@ impl Shots {
 
         let mut level = frame_sidebar_shots::opened_level(t);
         // Opening a level brings World forward on its first frame. Let
-        // the document strip settle before choosing Home on that strip.
+        // the document strip settle before bringing Home forward.
         if let Err(e) = h.frames(&mut level, 4) {
             self.problems.push(format!("{:?}: {e}", h.size));
         }
-        self.step(h, &mut level, Step::Click("##document-tabs>###page-home".into(), Button::Left));
+        level.dispatch(Action::ShowHome);
         self.save(h, &mut level, "home-level", &["win:screen-home", "###document-Map"]);
 
         let mut games = App::new();
