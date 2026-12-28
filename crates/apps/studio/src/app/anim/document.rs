@@ -180,6 +180,11 @@ impl App {
             .collect()
     }
 
+    /// The editor of its graph shows document `doc` when it draws next.
+    pub(crate) fn anim_review(&mut self, doc: u64) {
+        self.anim.review = Some(doc);
+    }
+
     /// The clip Review in the unsaved-edits list asked the editor of graph
     /// `tag` to show ([`super::Anim::review`]), taken once that graph's
     /// editor draws: the document, and the retail clip it replaces when it
