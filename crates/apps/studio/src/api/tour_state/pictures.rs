@@ -253,7 +253,6 @@ fn ai(app: &mut App, before: &mut Saved, choice: Picture) -> Result<(), String> 
         alpha: Alpha::Auto,
         generator: "Tour stand-in".into(),
         revised_prompt: None,
-        prompt: WORDS.into(),
         sent_prompt: String::new(),
         out: None,
     });

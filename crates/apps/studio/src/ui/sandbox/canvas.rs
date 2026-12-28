@@ -47,14 +47,13 @@ pub(super) fn vital_samples(cx: &mut Cx<'_, '_>, states: [HudState; 4]) -> [Opti
     let Some((key, session)) = desk.pick.zip(desk.sessions[desk.game].as_mut()) else {
         return [None; 4];
     };
-    let Some(widget) = session.hud().and_then(|hud| hud.widget(key)) else {
+    let Some(widget) = session.hud().and_then(|hud| hud.widget(key)).cloned() else {
         return [None; 4];
     };
     let source = session.source.clone();
     SAMPLES.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if cache.as_ref().is_none_or(|old| old.source != source || old.widget != *widget || old.states != states) {
-            let widget = widget.clone();
+        if cache.as_ref().is_none_or(|old| old.source != source || old.widget != widget || old.states != states) {
             let pictures = std::array::from_fn(|i| vital_sample(&mut *session, key, &states[i]));
             *cache = Some(Samples { source, widget, states, pictures });
         }

@@ -34,7 +34,7 @@ fn units(key: &str) -> f32 {
     }
 }
 
-fn row_spans(row: &[&'static str], width: f32) -> impl Iterator<Item = (f32, f32)> + '_ {
+fn row_spans<'a>(row: &'a [&'static str], width: f32) -> impl Iterator<Item = (f32, f32)> + 'a {
     let gaps = (row.len() - 1) as f32 * GAP;
     let borders = row.len() as f32 * 2.0 * BORDER;
     let unit = (width - 2.0 * SIDES - gaps - borders).max(0.0)

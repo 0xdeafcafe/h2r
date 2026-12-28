@@ -136,7 +136,7 @@ use crate::viewport::{Gpu, ViewportView};
 use screens::world::arrange;
 
 const UNSAVED: &str = "Unsaved changes###unsaved";
-const OPEN_DIALOG: &str = "Open###studio-open";
+const OPEN_DIALOG: &str = kit::dialog::OPEN;
 
 fn open_panel(app: &mut App, id: &str) {
     if let Some(panel) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == id) {

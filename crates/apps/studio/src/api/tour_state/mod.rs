@@ -215,7 +215,7 @@ impl StandIns {
             if let Some(devices) = request.devices {
                 devices::apply(app, devices);
             }
-            if let Some(assistant) = request.assistant {
+            if let Some(assistant) = &request.assistant {
                 match assistant {
                     Assistant::None => self.restore_assistant(app),
                     Assistant::Settings => {

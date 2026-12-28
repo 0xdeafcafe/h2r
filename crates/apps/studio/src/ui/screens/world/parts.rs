@@ -93,10 +93,10 @@ pub(super) fn placement_tools(cx: &mut Cx<'_, '_>, boxing: &mut bool) {
     let target = session.selected().zip(session.selected_transform()).filter(|(_, at)| single && at.rotation.is_some());
     let off = target.is_none().then_some("Select one placement with a direction");
     if Tool::new("world-mirror", Icon::Mirror, "Mirror", "Reflects its direction in the world X axis, keeping its position").off(off).show(ui)
-        && let Some(((block, index), at)) = target
+        && let Some((_, at)) = target
     {
         let [yaw, pitch, roll] = at.ypr();
-        cx.actions.push(Action::MovePlacement { block, index, position: at.position, ypr: Some([-yaw, pitch, -roll]) });
+        cx.actions.extend([Action::GestureSet { position: at.position, ypr: [-yaw, pitch, -roll] }, Action::EndGesture]);
     }
 }
 
