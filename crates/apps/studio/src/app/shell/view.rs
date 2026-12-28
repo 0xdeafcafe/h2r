@@ -64,6 +64,7 @@ impl LinkPage {
             | LinkPage::NewPicture
             | LinkPage::GenerateLightmaps
             | LinkPage::Training
+            | LinkPage::LevelChecks
             | LinkPage::Settings
             | LinkPage::Kit => Body::Page(self),
             LinkPage::Strings | LinkPage::Fonts | LinkPage::Controls => Body::Page(self),
@@ -109,6 +110,7 @@ impl Body {
             Body::Page(LinkPage::History) => "page:history",
             Body::Page(LinkPage::Shortcuts) => "page:shortcuts",
             Body::Page(LinkPage::Training) => "page:training",
+            Body::Page(LinkPage::LevelChecks) => "page:level-checks",
             Body::Page(LinkPage::Settings) => "page:settings",
             Body::Page(LinkPage::Kit) => "page:kit",
             Body::Page(LinkPage::Strings) => "page:strings",

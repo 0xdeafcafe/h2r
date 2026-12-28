@@ -19,6 +19,11 @@ pub struct Gated {
 /// Every part the web build leaves out. The order is the pane's.
 pub const GATED: &[Gated] = &[
     Gated {
+        name: "Level checks",
+        why: "the headless game runs on the computer",
+        instead: "open Level checks in ick",
+    },
+    Gated {
         name: "Motion capture",
         why: "the browser build has no body tracking: the Mac finds the person in the picture",
         instead: "open Animate > New motion capture in the desktop editor, and use its clips here",
@@ -259,6 +264,7 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::Make => "Picture AI and Make from code",
         LinkPage::GenerateLightmaps => "New baked light in a level",
         LinkPage::Training => "Bots and training",
+        LinkPage::LevelChecks => "Level checks",
         LinkPage::GettingReady => "Getting ready",
         LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Controls | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
     })

@@ -1,0 +1,452 @@
+use dear_imgui_rs::{Key, TableColumnWidth, Ui};
+use play_check::{ChangeStatus, CheckResult, Game, Group, Kind, LevelReport, Status};
+
+use crate::app::play_check::{Entry, Spec, View};
+use crate::ui::kit::{bar, field, feedback, icon::Icon, report, row, tabs, words};
+use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::shell::Cx;
+use crate::App;
+
+use super::{Ask, LevelChecks, first_fault, game_name};
+
+const MULTIPLAYER: [&str; 6] = ["Opens", "Spawns", "Walking", "Weapons", "Vehicles", "Game types"];
+const CAMPAIGN: [&str; 5] = ["Starts", "Encounters", "Doors", "Saves", "To the end"];
+const MP_GROUPS: [Group; 6] = [Group::Opens, Group::Spawns, Group::Walk, Group::Weapons, Group::Vehicles, Group::Matches];
+pub(super) const CAMPAIGN_CHECKS: [&str; 5] = [
+    "campaign.control", "campaign.encounters", "campaign.script_devices", "campaign.checkpoint", "campaign.end",
+];
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Filter {
+    #[default]
+    All,
+    Failed,
+    Changed,
+}
+
+struct Row<'a> {
+    entry: &'a Entry,
+    result: Option<&'a LevelReport>,
+    verdict: Status,
+    checking: bool,
+}
+
+impl Row<'_> {
+    fn changed(&self) -> bool { self.result.is_some_and(|result| !result.changes.is_empty()) }
+    fn failed(&self) -> bool { self.result.and_then(first_fault).is_some() }
+    fn detail(&self) -> Option<Ask> {
+        let result = self.result?;
+        let view = if self.entry.level.kind == Some(Kind::Campaign) { View::Campaign } else { View::Fault };
+        Some(Ask::Show(view, result.level.game, Some(result.level.name.clone()), None))
+    }
+}
+
+impl LevelChecks {
+    pub(super) fn levels(&mut self, cx: &mut Cx<'_, '_>, nav: Area, body: Area) -> Option<Ask> {
+        let ui = cx.ui;
+        let mut game = cx.app.play_check.page.game.unwrap_or(Game::Halo1);
+        let mut kind = cx.app.play_check.page.kind.unwrap_or(Kind::Multiplayer);
+        let mut ask = None;
+        let scope = side(ui, cx.app, nav, game, kind);
+        if let Some((new_game, Some(new_kind))) = scope {
+            if (game, kind) != (new_game, new_kind) {
+                self.picked.clear();
+                self.filter = Filter::All;
+                self.search.clear();
+            }
+            game = new_game;
+            kind = new_kind;
+            cx.app.play_check.page.game = Some(game);
+            cx.app.play_check.page.kind = Some(kind);
+        } else if let Some((game, None)) = scope {
+            return Some(Ask::Show(View::Physics, game, None, None));
+        }
+
+        let app = &*cx.app;
+        let view = &app.play_check;
+        let active = view.report().filter(|_| view.running() && !view.starting());
+        let rows: Vec<_> = view.entries().iter().filter(|r| r.level.game == game && r.level.kind == Some(kind))
+            .map(|entry| Row {
+                entry,
+                result: view.last_for(entry),
+                verdict: playable(view.last_for(entry), kind),
+                checking: active.and_then(|r| r.current_level.as_ref()).is_some_and(|level| level.load_name == entry.level.load_name),
+            }).collect();
+
+        let mut dock = Dock::new(ui, body);
+        let head = dock.cut(Edge::Top, Len::Is(report::HEAD));
+        let tools = dock.cut(Edge::Top, Len::Is(report::FILTER));
+        let foot = dock.cut(Edge::Bottom, Len::Is(size::STATUS));
+        let list = dock.rest();
+
+        let passed = rows.iter().filter(|r| r.verdict == Status::Passed && !r.checking).count();
+        let assessed = rows.iter().filter(|r| r.verdict != Status::NotRun && !r.checking).count();
+        let mut mended = 0;
+        let mut broke = 0;
+        for change in rows.iter().filter_map(|row| row.result).flat_map(|result| &result.changes) {
+            match change.status {
+                ChangeStatus::NewlyBroken => broke += 1,
+                ChangeStatus::NewlyMended => mended += 1,
+            }
+        }
+        let title = match kind {
+            Kind::Campaign => format!("{passed} of {} levels can be played to the end", rows.len()),
+            Kind::Multiplayer => format!("{passed} of {} levels are playable", rows.len()),
+        };
+        let details = if rows.is_empty() {
+            "No installed levels in this group".to_owned()
+        } else if assessed == 0 {
+            "Not checked yet".to_owned()
+        } else {
+            format!("{mended} mended and {broke} broke since last time")
+        };
+        let progress = active.map_or_else(|| if view.stopping() { "Stopping the play check…".into() } else { "Starting the play check…".into() }, |run| {
+            let finished = run.levels.len().saturating_sub(usize::from(run.current_level.is_some()));
+            run.current_level.as_ref().map_or_else(
+                || format!("{finished} of {}", run.total_levels),
+                |level| format!("Checking {} · {finished} of {}", app.play_check_level_title(level), run.total_levels),
+            )
+        });
+        let ratio = active.and_then(|run| (run.total_levels > 0).then(|| {
+            run.levels.len().saturating_sub(usize::from(run.current_level.is_some())) as f32 / run.total_levels as f32
+        }));
+
+        let button = if view.running() {
+            Button::new("checks-stop", "Stop", "Stops the run and keeps the reports it has written")
+                .icon(Icon::Stop).off(view.stopping().then_some("The play check is stopping"))
+        } else {
+            Button::new("checks-run-all", "Run all", "Checks every installed level in this group")
+                .tone(Tone::Primary).off(app.play_check_run_off().or(no_installed(&rows)))
+        };
+        if report::heading(ui, head, feedback::Level::Info, &title, &details, &[button], view.running().then_some((&progress, ratio))).is_some() {
+            ask = Some(if view.running() { Ask::Stop } else { run(&rows, |_| true) });
+        }
+
+        let failed = rows.iter().filter(|r| r.verdict == Status::Failed).count();
+        let changed = rows.iter().filter(|r| r.changed()).count();
+        let selected = rows.iter().filter(|r| self.picked.contains(&r.entry.level.load_name) && can_run(r)).count();
+        let failed_button = Button::new("checks-run-failed", "Run what failed", "Runs installed levels with a saved failure")
+            .icon(Icon::Repeat).off(app.play_check_run_off().or((!rows.iter().any(|r| r.failed() && can_run(r)))
+                .then_some("There are no installed levels with a saved failure")));
+        let selected_button = Button::new("checks-run-selected", "Run selected", "Runs the selected installed levels")
+            .off(app.play_check_run_off());
+        let tools_right = failed_button.natural(ui)
+            + if selected > 0 { bar::NEXT + selected_button.natural(ui) } else { 0.0 };
+        tools.pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |area| {
+            bar::pane_bar(ui, "checks-other-tools", area.width(), tools_right, |end, _| match end {
+                bar::End::Left => {
+                    let names = [format!("All {}", rows.len()), format!("Not playable {failed}"), format!("Changed {changed}")];
+                    let tabs = [
+                        (names[0].as_str(), "Shows all levels"),
+                        (names[1].as_str(), "Shows levels with a failed playability check"),
+                        (names[2].as_str(), "Shows levels that mended or broke since the last run"),
+                    ];
+                    bar::said(ui, "Show");
+                    bar::next(ui);
+                    if let Some(n) = tabs::switch(ui, "checks-filter", &tabs, self.filter as usize) {
+                        self.filter = [Filter::All, Filter::Failed, Filter::Changed][n];
+                    }
+                    bar::gap(ui);
+                    field::search(ui, "checks-search", Tip::new("Search levels", "Finds a level by name or file stem"),
+                        "Search levels", &mut self.search, report::SEARCH);
+                }
+                bar::End::Right => {
+                    if failed_button.show(ui) {
+                        ask = Some(run(&rows, Row::failed));
+                    }
+                    if selected > 0 {
+                        bar::next(ui);
+                        if selected_button.show(ui) {
+                            ask = Some(run(&rows, |r| self.picked.contains(&r.entry.level.load_name)));
+                        }
+                    }
+                }
+            });
+        });
+
+        let query = self.search.trim().to_lowercase();
+        let visible = rows.iter().filter(|r| {
+            let shown = match self.filter {
+                Filter::All => true,
+                Filter::Failed => r.verdict == Status::Failed,
+                Filter::Changed => r.changed(),
+            };
+            shown && (query.is_empty() || r.entry.title.to_lowercase().contains(&query) || r.entry.level.name.contains(&query))
+        });
+        let shape = if kind == Kind::Campaign { &report::TALL } else { &report::SHORT };
+        list.draw(ui, |area| {
+            let mut rows = visible.peekable();
+            if rows.peek().is_none() {
+                let (title, why) = if view.entries().is_empty() {
+                    ("No levels available", "Open a Halo 2 disc or import levels in Games.")
+                } else {
+                    ("No levels to show", "Choose another game, group or search.")
+                };
+                feedback::empty(ui, "checks-no-levels", Icon::Level, title, why, None, area.size());
+                return;
+            }
+            let columns = if kind == Kind::Campaign { CAMPAIGN.as_slice() } else { MULTIPLAYER.as_slice() };
+            let Some(table) = row::Table::data(ui, "##check-level-rows", columns.len() + 4, area.size()) else { return };
+            let fixed = |w| Some(TableColumnWidth::Fixed(w));
+            table.column("##Picture", fixed(shape.picture_col));
+            table.column("Level", fixed(shape.title_col));
+            table.column("Playable", fixed(shape.status_col));
+            for name in columns {
+                table.column(*name, fixed(shape.check_col));
+            }
+            table.column("What is wrong, and what changed", Some(TableColumnWidth::Stretch(1.0)));
+            table.freeze_head();
+            table.head(&[]);
+
+            let mut source = "";
+            for row in rows {
+                if kind == Kind::Multiplayer && source != row.entry.source {
+                    source = row.entry.source;
+                    table.row(report::GROUP);
+                    table.cell(1);
+                    words::muted(ui, source);
+                }
+                if let Some(press) = self.level_row(ui, app, cx.gpu, &table, shape, row, kind) {
+                    ask = Some(press);
+                }
+            }
+        });
+
+        let fault_count: usize = rows.iter().filter_map(|r| r.result).map(|r| {
+            r.checks.iter().filter(|c| c.status == Status::Failed).count()
+        }).sum();
+        let note = view.error().or_else(|| view.catalogue_error()).unwrap_or(if kind == Kind::Campaign {
+            "Return shows how far the level got, on its map."
+        } else {
+            "The faint marks are from the last run. Return shows what failed, on the level."
+        });
+        foot.paint(t::WINDOW).pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |area| {
+            let mut bar = Dock::new(ui, area);
+            let counts = format!("{assessed} checked     {fault_count} faults");
+            let right = bar.cut(Edge::Right, Len::Is(ui.calc_text_size(&counts)[0]));
+            report::line(ui, bar.rest(), t::LABEL, note);
+            report::line(ui, right, t::LABEL, &counts);
+        });
+        ask
+    }
+
+    fn level_row(
+        &mut self, ui: &Ui, app: &App, gpu: &mut crate::viewport::Gpu<'_>,
+        table: &row::Table<'_>, shape: &report::Ledger, row: &Row<'_>, kind: Kind,
+    ) -> Option<Ask> {
+        let key = &row.entry.level.load_name;
+        let title = &row.entry.title;
+        let id = format!("###checks-level-{key}");
+        let mut open = None;
+        table.row(shape.row);
+        table.cell(0);
+        let height = (shape.row - 2.0 * ui.clone_style().cell_padding()[1]).max(1.0);
+        let photo = Area::here(ui, [shape.picture_col - space::EDGE, height])
+            .stick(Stick::Left, shape.thumbnail);
+        let picked = self.picked.contains(key);
+        let tip = Tip::new(title, "Selects this level. Shift-click or Shift-Space adds it to the selection. Return shows the saved checks");
+        let click = table.pick(&id, &tip, picked, height);
+        let shown = ui.is_item_visible();
+        if click {
+            if ui.io().key_shift() {
+                if !self.picked.remove(key) { self.picked.insert(key.clone()); }
+            } else {
+                self.picked.clear();
+                self.picked.insert(key.clone());
+                if ui.is_key_pressed(Key::Enter) {
+                    open = row.detail();
+                }
+            }
+        }
+        if shown {
+            let picture = self.picture(app, gpu, row.entry);
+            report::image(ui, photo, picture, Icon::Level);
+        }
+
+        table.cell(1);
+        centre(ui, height, t::TEXT, title);
+        table.cell(2);
+        let (tone, verdict) = match (row.checking, row.verdict) {
+            (true, _) => (t::LINK, "Checking"),
+            (_, Status::Passed) => (t::OK, "Yes"),
+            (_, Status::Failed) => (t::ERROR, "Not yet"),
+            _ => (t::DIM, "Not checked yet"),
+        };
+        centre(ui, height, tone, verdict);
+        match kind {
+            Kind::Multiplayer => MP_GROUPS.into_iter().enumerate().for_each(|(n, group)| {
+                table.cell(n + 3);
+                let checks = checks_in(row.result, group);
+                mark(ui, height, checks, row.checking);
+            }),
+            Kind::Campaign => CAMPAIGN_CHECKS.into_iter().enumerate().for_each(|(n, id)| {
+                table.cell(n + 3);
+                mark(ui, height, check_named(row.result, id), row.checking);
+            }),
+        }
+
+        table.cell(if kind == Kind::Campaign { 8 } else { 9 });
+        let note = summary(row.result);
+        if self.picked.contains(key) {
+            let open_id = format!("checks-show-{key}");
+            let run_id = format!("checks-run-{key}");
+            let show = Button::new(&open_id, "Show me", "Shows the saved checks for this level")
+                .off(row.result.is_none().then_some("This level has no saved checks"));
+            let run_one = Tool::new(&run_id, Icon::Repeat, "Run this again", "Checks this level")
+                .off(app.play_check_run_off().or((!can_run(row)).then_some("The level's source is unavailable")));
+            let cell = Area::here(ui, [ui.content_region_avail()[0], height]);
+            let mut line = Dock::new(ui, cell);
+            line.gap(space::ICON);
+            line.cut(Edge::Right, Len::Is(size::TOOL))
+                .stick(Stick::Centre, [size::TOOL; 2]).draw(ui, |_| {
+                    if run_one.show(ui) { open = Some(run(std::slice::from_ref(row), |_| true)); }
+                });
+            line.cut(Edge::Right, Len::Is(show.natural(ui)))
+                .stick(Stick::Centre, [show.natural(ui), size::button()]).draw(ui, |_| {
+                    if show.show(ui) { open = row.detail(); }
+                });
+            report::line(ui, line.rest(), t::LABEL, &note);
+        } else {
+            centre(ui, height, t::LABEL, &note);
+        }
+        open
+    }
+}
+
+fn centre(ui: &Ui, height: f32, ink: [f32; 4], text: &str) {
+    let area = Area::here(ui, [ui.content_region_avail()[0], height]);
+    report::line(ui, area, ink, text);
+}
+
+fn side(ui: &Ui, app: &App, nav: Area, game: Game, kind: Kind) -> Option<(Game, Option<Kind>)> {
+    let mut dock = Dock::new(ui, nav);
+    dock.top(report::GROUP, |_| row::group_height(ui, "Level checks", report::GROUP));
+    let mut next = None;
+    dock.rest().scroll(ui, "##check-games", |column| {
+        for source in Game::ALL {
+            column.put(|_| row::group_height(ui, game_name(source), report::BAR));
+            for (name, id, group, icon) in [
+                ("Multiplayer", "multiplayer", Kind::Multiplayer, Icon::Players),
+                ("Campaign", "campaign", Kind::Campaign, Icon::Film),
+            ] {
+                let mut all = 0;
+                let mut passed = 0;
+                for entry in app.play_check.entries().iter().filter(|entry| entry.level.game == source && entry.level.kind == Some(group)) {
+                    all += 1;
+                    passed += usize::from(playable(app.play_check.last_for(entry), group) == Status::Passed);
+                }
+                let count = format!("{passed} of {all}");
+                let id = format!("checks-{}-{id}", source.name());
+                let selected = (game, kind) == (source, group);
+                column.put(|_| {
+                    let row = row::Row::new(&id, name).list().icon(icon).note(&count).selected(selected, true)
+                        .does("Shows the installed levels and their most recent results").show(ui);
+                    if row.clicked || row.opened {
+                        next = Some((source, Some(group)));
+                    }
+                });
+            }
+            if source == Game::Halo1 {
+                column.put(|_| {
+                    let row = row::Row::new("checks-physics", "Physics").list().icon(Icon::Measure)
+                        .does("Compares measurements from Halo 1 physics with the other movement choices").show(ui);
+                    if row.clicked || row.opened {
+                        next = Some((source, None));
+                    }
+                });
+            }
+        }
+        column.inset(Pad::all(space::EDGE), |col| col.put(|_| words::note(ui, if kind == Kind::Campaign {
+            "A level is playable when it can be played from its start to its end."
+        } else {
+            "A level is playable when it opens, everybody can spawn and walk, and nothing stops a match."
+        }, None)));
+    });
+    next
+}
+
+fn no_installed(rows: &[Row<'_>]) -> Option<&'static str> {
+    (!rows.iter().any(can_run)).then_some("There are no installed levels in this group")
+}
+
+fn can_run(row: &Row<'_>) -> bool {
+    row.entry.source != "Source unavailable"
+}
+
+fn run(rows: &[Row<'_>], choose: impl Fn(&Row<'_>) -> bool) -> Ask {
+    let levels: Vec<_> = rows.iter().filter(|r| can_run(r) && choose(r))
+        .map(|r| r.entry.level.load_name.clone()).collect();
+    debug_assert!(!levels.is_empty());
+    Ask::Run(Spec { levels, ..Spec::default() })
+}
+
+fn summary(report: Option<&LevelReport>) -> String {
+    let Some(report) = report else { return String::new() };
+    let failed = first_fault(report);
+    let change = report.changes.iter().find(|c| c.status == ChangeStatus::NewlyBroken)
+        .or_else(|| report.changes.first());
+    if let Some(change) = change {
+        let word = if change.status == ChangeStatus::NewlyBroken { "Broke" } else { "Mended" };
+        if let Some(check) = report.checks.iter().find(|check| check.id == change.id) {
+            return format!("{word}    {}", check.message);
+        }
+    }
+    failed.map_or_else(String::new, |c| format!("Still    {}", c.message))
+}
+
+fn mark<'a>(ui: &Ui, height: f32, checks: impl Iterator<Item = &'a CheckResult>, old: bool) {
+    let (passed, failed, unmeasured) = tally(checks);
+    let (value, ink) = if failed != 0 {
+        (format!("● {failed}"), t::ERROR)
+    } else if passed != 0 && unmeasured == 0 {
+        ("●".to_owned(), t::OK)
+    } else {
+        ("–".to_owned(), t::DIM)
+    };
+    centre(ui, height, if old { t::DIM } else { ink }, &value);
+}
+
+pub(super) fn tally<'a>(checks: impl Iterator<Item = &'a CheckResult>) -> (usize, usize, usize) {
+    checks.fold((0, 0, 0), |(passed, failed, unmeasured), c| match c.status {
+        Status::Passed => (passed + 1, failed, unmeasured),
+        Status::Failed => (passed, failed + 1, unmeasured),
+        Status::NotRun => (passed, failed, unmeasured + 1),
+    })
+}
+
+pub(super) fn checks_in(result: Option<&LevelReport>, group: Group) -> impl Iterator<Item = &CheckResult> {
+    result.into_iter().flat_map(|r| &r.checks).filter(move |r| r.group == group)
+}
+
+pub(super) fn check_named<'a>(result: Option<&'a LevelReport>, id: &'a str) -> impl Iterator<Item = &'a CheckResult> {
+    result.into_iter().flat_map(|r| &r.checks).filter(move |r| r.id == id)
+}
+
+fn playable(result: Option<&LevelReport>, kind: Kind) -> Status {
+    let Some(result) = result else { return Status::NotRun };
+    let native = |row: &&CheckResult| row.requested_physics.is_none_or(|game| game == result.level.game);
+    let (opened, failed, _) = tally(checks_in(Some(result), Group::Opens).filter(native));
+    if failed > 0 { return Status::Failed; }
+    match kind {
+        Kind::Campaign => {
+            if checks_in(Some(result), Group::Campaign).any(|r| r.status == Status::Failed) {
+                return Status::Failed;
+            }
+            check_named(Some(result), "campaign.end").next().map_or(Status::NotRun, |r| r.status)
+        }
+        Kind::Multiplayer => {
+            let coverage = [Group::Spawns, Group::Walk, Group::Matches]
+                .map(|group| tally(checks_in(Some(result), group).filter(native)));
+            if coverage.iter().any(|(_, failed, _)| *failed != 0) {
+                Status::Failed
+            } else if opened > 0 && coverage.iter().all(|(passed, _, unmeasured)| *passed > 0 && *unmeasured == 0) {
+                Status::Passed
+            } else {
+                Status::NotRun
+            }
+        }
+    }
+}

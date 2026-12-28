@@ -14,6 +14,11 @@ use super::{Action, App, Doc};
 use crate::play::launch;
 use crate::play::pair::{GameStart, Request};
 
+mod catalogue;
+mod page;
+pub(crate) use page::View;
+pub(crate) use catalogue::Entry;
+
 const REPORT: &str = "report.json";
 const LOG: &str = "studio.log";
 const READ_EVERY: Duration = Duration::from_millis(250);
@@ -49,6 +54,9 @@ impl Runner {
 
 #[derive(Default)]
 pub(crate) struct PlayCheck {
+    catalogue: catalogue::Catalogue,
+    pub(crate) page: page::PageState,
+    catalogue_read_error: Option<String>,
     out: PathBuf,
     mark: Option<(SystemTime, u64)>,
     next_read: Option<Instant>,
@@ -109,6 +117,8 @@ impl PlayCheck {
             self.out = out;
             self.mark = None;
             self.report = None;
+            self.catalogue = Default::default();
+            self.catalogue_read_error = None;
             self.error = None;
             self.next_read = None;
         }
@@ -208,6 +218,7 @@ impl PlayCheck {
         };
         json!({
             "state": state,
+            "page": self.page,
             "out": self.out,
             "report": self.report.as_ref().filter(|_| !self.starting()),
             "error": self.error(),
@@ -272,17 +283,16 @@ impl App {
         Ok(())
     }
 
-    pub(crate) fn play_check_current(&self) -> Option<Spec> {
-        let name = self.loaded_map()?;
-        let (game, level) = if let Some((game, stem)) = h1_store::key::split_map_name(name) {
-            (Game::parse(game.dir())?.name(), stem)
-        } else if self.maps().iter().any(|map| map.eq_ignore_ascii_case(name)) {
-            ("halo2", name)
+    pub(crate) fn play_check_run_off(&self) -> Option<&'static str> {
+        if self.play_check.running() {
+            Some("A play check is already running")
+        } else if self.play_disc().is_none() {
+            Some("Open the Halo 2 disc to run a play check")
         } else {
-            return None;
-        };
-        Some(Spec { game: Some(game.to_owned()), level: Some(level.to_owned()), ..Spec::default() })
+            None
+        }
     }
+
 
     pub(crate) fn poll_play_check_report(&mut self) -> bool {
         if self.play_check.out.as_os_str().is_empty() {
