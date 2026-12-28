@@ -350,12 +350,15 @@ pub(crate) mod size {
     pub(crate) const MENU_MOMENT: f32 = 116.0;
     pub(crate) const MENU_SPEED: f32 = 76.0;
     pub(crate) const MENU_VIEWS: f32 = 132.0;
+    pub(crate) const MENU_ICON_TRIAL: [f32; 2] = [68.0, 56.0];
     pub(crate) const MENU_DESTINATION: f32 = 256.0;
     pub(crate) const MENU_STATE: f32 = 232.0;
     pub(crate) const HUD_STATE: f32 = 364.0;
     pub(crate) const VIEWS_PANE: f32 = 196.0;
     pub(crate) const ANIMATION_PANE: f32 = 204.0;
     pub(crate) const MENU_SHELF: f32 = 228.0;
+    pub(crate) const MENU_SHELF_PICTURE: f32 = 120.0;
+    pub(crate) const MENU_SHELF_ROW: f32 = 104.0;
     pub(crate) const VITAL_SAMPLE: [f32; 2] = [196.0, 72.0];
     pub(crate) const VITAL_STATE: f32 = 348.0;
     pub(crate) const WEAPON_STATE: f32 = 496.0;
