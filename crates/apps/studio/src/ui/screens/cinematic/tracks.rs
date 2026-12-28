@@ -234,9 +234,9 @@ impl Tracks {
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        use crate::ui::kit::layout::{Area, Dock};
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         self.focused = cx.focused;
         if self.of != cx.app.cinematics.selected {
             self.of.clone_from(&cx.app.cinematics.selected);
@@ -245,20 +245,20 @@ impl Tracks {
             self.end = None;
             self.span.fit();
         }
-        bar::ground(ui, w, size::TOOLBAR);
-        self.bar(cx, w);
-        ui.set_cursor_screen_pos([x, y + size::TOOLBAR]);
-        let room = [w, (h - size::TOOLBAR).max(1.0)];
+        pane.top(size::TOOLBAR, |head| {
+            bar::ground(ui, head.width(), head.height());
+            self.bar(cx, head.width());
+        });
         let sheet = match self.sheet(cx.app) {
             Ok(sheet) => sheet,
             Err(why) => {
-                feedback::empty(ui, "cine-unread", Icon::Script, "Its script does not read", &why, None, room);
+                pane.fill(|body| feedback::empty(ui, "cine-unread", Icon::Script, "Its script does not read", &why, None, body.size()));
                 return;
             }
         };
         self.follow(cx, &sheet);
         self.hear(cx.app);
-        let hits = self.show(cx, &sheet, room);
+        let hits = pane.fill(|timeline| self.show(cx, &sheet, timeline.size())).unwrap_or_default();
         for hit in hits {
             self.hit(cx, &sheet, hit);
         }
