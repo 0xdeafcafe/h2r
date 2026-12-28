@@ -4,7 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use ::level_view::wire::{GROUND_AT_ONCE, GroundBlock, GroundParams};
+use std::path::Path;
+
+use ::level_view::wire::{GROUND_AT_ONCE, GroundBlock, GroundParams, GroundRock};
 use agent_proto::hot::encode_base64;
 use ground_edit::Patch;
 
@@ -15,6 +17,8 @@ use crate::app::terrain::TerrainTool;
 pub(super) struct Laid {
     blocks: BTreeMap<[i32; 2], Patch>,
     cells: Vec<[i32; 2]>,
+    /// The rock of the caves the map it read does not have, and its material.
+    rock: Option<(String, Vec<[f32; 8]>)>,
 }
 
 impl Laid {
@@ -37,11 +41,12 @@ impl Laid {
         }
         let ground = sheet.ground();
         let at = ground.at();
-        // It draws the rock of the caves in the map it read, and no other.
-        let blocks = ground.patches_with(ground.block_ids().filter(|id| !had || changed.contains(id)), &terrain.built_caves());
+        let blocks = ground.block_ids().filter(|id| !had || changed.contains(id)).filter_map(|id| ground.patch(id));
         Some(Self {
-            blocks: blocks.into_iter().map(|patch| (patch.at, patch)).collect(),
+            blocks: blocks.map(|patch| (patch.at, patch)).collect(),
             cells: ground.block_ids().map(|[i, j]| [at[0] + i as i32, at[1] + j as i32]).collect(),
+            // It draws the rock of the caves in the map it read by itself.
+            rock: ground.rock_beside(&terrain.built_caves()),
         })
     }
 
@@ -49,10 +54,21 @@ impl Laid {
     pub(super) fn merge(&mut self, mut newer: Self) {
         self.blocks.append(&mut newer.blocks);
         self.cells = newer.cells;
+        self.rock = newer.rock;
         self.blocks.retain(|at, _| self.cells.contains(at));
     }
 
-    /// The calls that bring it over. A sheet that is gone is one call with
+    /// The rock in a file of `dir`, which the process has read when it
+    /// answers.
+    pub(super) fn rock(&self, dir: &Path) -> Result<Option<GroundRock>, String> {
+        let Some((material, corners)) = &self.rock else { return Ok(None) };
+        let file = dir.join("ground-rock.f32");
+        let bytes: Vec<u8> = corners.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+        std::fs::write(&file, bytes).map_err(|e| format!("writing {}: {e}", file.display()))?;
+        Ok(Some(GroundRock { material: material.clone(), file }))
+    }
+
+    /// The calls that bring it over, each with [`Laid::rock`] still to name. A sheet that is gone is one call with
     /// no block.
     pub(super) fn calls(&self, serial: u64) -> Vec<GroundParams> {
         let blocks: Vec<&Patch> = self.blocks.values().collect();
@@ -61,6 +77,7 @@ impl Laid {
             materials: patches.first().map_or_else(Vec::new, |p| p.materials.clone()),
             blocks: patches.iter().map(|p| block(p)).collect(),
             cells: self.cells.clone(),
+            rock: None,
         };
         if blocks.is_empty() {
             return vec![call(&[])];
@@ -130,9 +147,10 @@ mod tests {
         assert_eq!(Laid::of(&mut terrain, &mut there).unwrap().cells.len(), 2);
     }
 
-    /// The map the process reads has no rock under a new cave's opening.
+    /// The map the process reads has no rock for a new cave, so it goes
+    /// there beside the ground, whose opening is open.
     #[test]
-    fn a_new_caves_opening_is_closed_until_the_map_has_its_rock() {
+    fn a_new_cave_is_sent_open_with_its_rock_until_the_map_has_it() {
         use ground_edit::{Op, Step};
         let field = Recipe { at: [0, 0], blocks: [1, 2], z: 0.0, steps: Vec::new(), pools: Vec::new() };
         let ways = crate::app::terrain::caves::CaveWays::default();
@@ -140,11 +158,12 @@ mod tests {
         let dug = Recipe { steps: vec![Step::new("Cave", vec![Op::Cave(cave)])], ..field };
         let mut terrain = TerrainTool::default();
         terrain.lay_for_test(dug);
-        let open = |terrain: &mut TerrainTool| {
-            let laid = Laid::of(terrain, &mut false).unwrap();
-            laid.blocks.values().any(|p| p.holes.iter().any(|row| *row != 0))
-        };
-        assert!(!open(&mut terrain));
+        let laid = Laid::of(&mut terrain, &mut false).unwrap();
+        assert!(laid.blocks.values().any(|p| p.holes.iter().any(|row| *row != 0)));
+        let dir = tempfile::tempdir().unwrap();
+        let rock = laid.rock(dir.path()).unwrap().unwrap();
+        let size = std::fs::metadata(&rock.file).unwrap().len() as usize;
+        assert!(size > 0 && size % (3 * ::level_view::wire::ROCK_BYTES) == 0, "{size}");
         terrain.build_for_test();
         assert!(Laid::of(&mut terrain, &mut false).is_none(), "it is in the map as it is");
         let caves = terrain.built_caves();

@@ -356,7 +356,7 @@ impl Op {
             Self::Pull if sel.mode() == SelectMode::Face => (faces == 0).then_some("Pick the faces to pull out first"),
             Self::Pull => (!open()).then_some("Pick faces, or edges with a face on one side only"),
             Self::Bevel | Self::Divide if edges == 0 => Some("Pick the edges first"),
-            Self::Bevel => mesh.can_bevel().is_err().then_some("Pick edges between two faces, and apart from each other"),
+            Self::Bevel => mesh.can_bevel().is_err().then_some("Pick edges between two faces"),
             Self::Divide => None,
             Self::Cut => match near.or_else(|| sel.edges().filter(|e| mesh.is_edge(*e)).min()) {
                 None => Some("Point at the edge to cut across, or pick it"),

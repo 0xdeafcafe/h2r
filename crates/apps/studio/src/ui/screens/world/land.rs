@@ -41,8 +41,9 @@ pub(in crate::ui::screens) fn number(ui: &Ui, id: &str, tip: Tip<'_>, usual: f32
     changed
 }
 
-/// A number that may be left unset. Unset it is a button that says so in
-/// `unset`, and a press on it starts at `start`; the mark takes it away again.
+/// A number that may be left unset. Unset its field says so in
+/// `unset`, and typing or dragging there sets it, from `start`; the mark takes
+/// it away again.
 pub(in crate::ui::screens) fn optional(
     ui: &Ui,
     id: &str,
@@ -76,9 +77,10 @@ pub(in crate::ui::screens) fn maybe(
     match value {
         Some(v) => look(Number::new(id, tip, width)).show(ui, v),
         None => {
-            let set = Button::new(id, unset, tip.does).width(width).beside_field().show(ui);
+            let mut from = start;
+            let set = look(Number::new(id, tip, width)).unset(unset).show(ui, &mut from);
             if set {
-                *value = Some(start);
+                *value = Some(from);
             }
             set
         }

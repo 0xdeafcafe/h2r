@@ -393,7 +393,9 @@ fn a_sound_too_loud_for_a_file_is_brought_down_from_the_status_bar() {
 #[test]
 fn a_distance_is_a_way_to_look_and_no_change() {
     page("sound-away", |h, app, id| {
-        press(h, app, "pane-sound-properties>Close up###sound-away");
+        press(h, app, "pane-sound-properties>##sound-away-press");
+        h.step(app, &Step::Type("10".into())).unwrap();
+        key(h, app, Key::Enter);
         let mix = app.mixes.get(id).unwrap();
         assert_eq!((mix.away, mix.is_changed()), (Some(10.0), false));
     });

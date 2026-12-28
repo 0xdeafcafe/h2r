@@ -328,13 +328,6 @@ fn bevel_interpolates_coordinates_on_the_cut() {
 
 #[test]
 fn bevel_refuses_what_it_cannot_cut() {
-    // Two edges at one vertex.
-    let mut m = fixtures::cube(2.0);
-    let (e0, e1) = (edge(&m, 0, 1), edge(&m, 0, 2));
-    select_edges(&mut m, &[e0, e1]);
-    assert_eq!(m.can_bevel(), Err(bad("bevelled edges share a vertex")));
-    refused(&mut m, MeshOp::Bevel { width: 0.25 }, bad("bevelled edges share a vertex"));
-
     // A boundary edge has one face.
     let mut m = fixtures::grid(1, 1, 1.0);
     let e = edge(&m, 0, 1);
@@ -359,6 +352,106 @@ fn two_far_apart_edges_bevel_together() {
     ok(&mut m, MeshOp::Bevel { width: 0.25 });
     assert_eq!(m.counts(), (12, 18, 8));
     assert_eq!(euler(&m), 2);
+}
+
+/// Every pair of these fixture verts joined by an edge, bevelled.
+fn bevelled(m: &mut Mesh, pairs: &[[u32; 2]], width: f32) -> Vec<FaceId> {
+    let edges: Vec<_> = pairs.iter().map(|&[a, b]| edge(m, a, b)).collect();
+    select_edges(m, &edges);
+    assert_eq!(m.can_bevel(), Ok(()));
+    ok(m, MeshOp::Bevel { width }).new_faces
+}
+
+/// A flat mesh facing up, whole: nothing turned over, nothing lost.
+fn flat_and_whole(m: &Mesh, area: f32) {
+    let mut sum = 0.0;
+    for f in m.face_ids() {
+        let up = math::newell(&m.face_positions(f))[2] / 2.0;
+        assert!(up > 0.0, "face {f:?} is {up} large");
+        sum += up;
+    }
+    assert!(close(sum, area), "{sum} is not {area}");
+    assert_eq!(euler(m), 1);
+}
+
+#[test]
+fn the_rim_of_a_top_is_chamfered_all_round() {
+    let mut m = fixtures::cube(2.0);
+    let new = bevelled(&mut m, &[[4, 5], [5, 7], [7, 6], [6, 4]], 0.25);
+    assert_eq!(new.len(), 4);
+    assert_eq!(m.counts(), (12, 20, 10));
+    assert!(m.face_ids().all(|f| m.face_len(f) == 4));
+    // The top is a quarter in on every side, and as high as it was.
+    for v in m.face_verts(FaceId(1)) {
+        let p = m.position(v);
+        assert!(close(p[0].abs(), 0.75) && close(p[1].abs(), 0.75) && close(p[2], 1.0), "{p:?}");
+    }
+    let slant = std::f32::consts::FRAC_1_SQRT_2;
+    assert!(new.iter().all(|&f| close(m.face_normal(f)[2], slant)), "the strips do not face up and out");
+}
+
+#[test]
+fn a_box_corner_gets_a_face_of_its_own() {
+    let mut m = fixtures::cube(2.0);
+    let new = bevelled(&mut m, &[[0, 1], [0, 2], [0, 4]], 0.25);
+    assert_eq!(m.counts(), (13, 21, 10));
+    assert_eq!(new.len(), 4);
+    let corner = new[3];
+    assert_eq!(m.face_len(corner), 3);
+    let out = math::normalize([-1.0; 3]);
+    assert!(close(math::dot(m.face_normal(corner), out), 1.0), "{:?}", m.face_normal(corner));
+
+    // Two of the three: the strips meet along an edge, with no face more.
+    let mut m = fixtures::cube(2.0);
+    assert_eq!(bevelled(&mut m, &[[0, 1], [0, 2]], 0.25).len(), 2);
+    assert_eq!(m.counts(), (11, 17, 8));
+}
+
+#[test]
+fn a_line_of_edges_over_triangles_is_bevelled_whole() {
+    let mut m = fixtures::grid(4, 2, 1.0);
+    all_faces(&mut m);
+    ok(&mut m, MeshOp::Triangulate);
+    let new = bevelled(&mut m, &[[5, 6], [6, 7], [7, 8], [8, 9]], 0.2);
+    assert!(new.len() >= 4);
+    flat_and_whole(&m, 8.0);
+    // A triangle on its own among others, every edge of it.
+    let mut m = fixtures::grid(4, 4, 1.0);
+    all_faces(&mut m);
+    ok(&mut m, MeshOp::Triangulate);
+    let inner = m.face_ids().find(|&f| m.face_verts(f).iter().all(|v| [6, 7, 8, 11, 12, 13, 16, 17, 18].contains(&v.0)));
+    let ring = m.face_verts(inner.unwrap());
+    bevelled(&mut m, &[[ring[0].0, ring[1].0], [ring[1].0, ring[2].0], [ring[2].0, ring[0].0]], 0.1);
+    flat_and_whole(&m, 16.0);
+}
+
+#[test]
+fn a_vertex_with_faces_left_on_both_sides_of_the_line_stays() {
+    // Eight triangles round a middle; the line runs straight through it.
+    let mut m = Mesh::new();
+    let middle = m.add_vert([0.0; 3], None);
+    let rim: Vec<_> = (0..8)
+        .map(|i| {
+            let (y, x) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+            m.add_vert([x, y, 0.0], None)
+        })
+        .collect();
+    for i in 0..8 {
+        m.add_face(&Poly::new(vec![middle, rim[i], rim[(i + 1) % 8]])).unwrap();
+    }
+    let area = 2.0 * std::f32::consts::SQRT_2;
+    flat_and_whole(&m, area);
+    // Two strips and a triangle each side of the middle.
+    assert_eq!(bevelled(&mut m, &[[0, 1], [0, 5]], 0.2).len(), 4);
+    assert!(m.is_vert(middle));
+    flat_and_whole(&m, area);
+}
+
+#[test]
+fn a_wide_bevel_stops_before_a_face_turns_over() {
+    let mut m = fixtures::cube(2.0);
+    bevelled(&mut m, &[[4, 5], [5, 7], [7, 6], [6, 4]], 50.0);
+    assert!(math::newell(&m.face_positions(FaceId(1)))[2] > 0.0);
 }
 
 #[test]

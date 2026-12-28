@@ -81,7 +81,34 @@ impl Ground {
         blocks.filter_map(|b| self.patch_where(b, &bare)).collect()
     }
 
-    fn patch_where(&self, block: BlockId, bare: &dyn Fn(usize, usize) -> bool) -> Option<Patch> {
+    /// The rock of the caves that are not in a map built with `there`, and
+    /// the ground at their mouths, which goes with it: three corners to a
+    /// triangle, each its place, its normal, and how far along and across the
+    /// rock it lies, in world units. With the material it is made of, and
+    /// `None` when every cave is there.
+    pub fn rock_beside(&self, there: &[Cave]) -> Option<(String, Vec<[f32; 8]>)> {
+        let new: Vec<_> = self.caves().iter().filter(|c| !there.contains(&c.cave)).collect();
+        if new.is_empty() {
+            return None;
+        }
+        let corner = |[x, y, z]: [f32; 3], [i, j, k]: [f32; 3], [u, v]: [f32; 2]| [x, y, z, i, j, k, u, v];
+        let mut out: Vec<[f32; 8]> = Vec::new();
+        for dug in &new {
+            out.extend(dug.lining.faces.iter().flatten().map(|(p, n, uv)| corner(*p, *n, *uv)));
+        }
+        // One that cannot be drawn is a gap in the picture, not in the ground.
+        for strip in self.strips().unwrap_or_default().iter().filter(|s| new.iter().any(|c| c.owns(&s.id))) {
+            for i in strip.triangles.iter().flatten().map(|i| usize::from(*i)) {
+                let p = strip.positions[i];
+                out.push(corner(p, strip.normals[i], [p[0], p[1]]));
+            }
+        }
+        let material = self.paint().materials.get(self.rock()).map_or_else(|| "dev".to_owned(), crate::Material::drawn);
+        Some((material, out))
+    }
+
+    fn patch_where(
+&self, block: BlockId, bare: &dyn Fn(usize, usize) -> bool) -> Option<Patch> {
         let [i, j] = block;
         if i >= self.blocks()[0] || j >= self.blocks()[1] {
             return None;

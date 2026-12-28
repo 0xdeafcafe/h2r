@@ -45,7 +45,7 @@ impl fmt::Display for MeshError {
             MeshError::DuplicateFace => write!(f, "there is a face with these corners already"),
             MeshError::NothingSelected => write!(f, "nothing is picked"),
             MeshError::NotBoundary => write!(f, "it needs open sides: ones with a face on one side only"),
-            MeshError::NotQuadRing => write!(f, "the cut runs through faces with four sides, and this side has none. Make quads of the triangles first"),
+            MeshError::NotQuadRing => write!(f, "no ring of four-sided faces runs through that side. Make quads of the triangles beside it first, or use Divide or Slice"),
             MeshError::LoopMismatch => write!(f, "the two do not join: they need as many sides each, all open, and no point in common"),
             MeshError::NoSharedFace => write!(f, "the two points are not across one face from each other"),
             MeshError::Stroke(why) => write!(f, "sculpt: {why}"),

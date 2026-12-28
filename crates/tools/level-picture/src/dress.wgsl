@@ -123,6 +123,11 @@ fn fs_water(in: Water) -> @location(0) vec4<f32> {
     // The bed is what the picture has behind the water. With nothing there
     // it is as deep as the document says.
     let scene = textureLoad(behind, vec2<i32>(in.at.xy), 0);
+    // The scene's depth is the view depth over the far plane, which the
+    // pipeline's own test, by clip z, cannot be held against.
+    if depth_at(in.far) > scene {
+        discard;
+    }
     let bed = view.eye.xyz + ray * (scene * view.eye.w / max(in.far, 0.001));
     let open = scene > 0.9999;
     let above = view.eye.z >= in.place.z;
