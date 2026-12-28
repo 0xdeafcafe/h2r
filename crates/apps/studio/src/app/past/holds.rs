@@ -18,6 +18,7 @@ use crate::App;
 use crate::app::changes_rows::{ItemRow, RowKey};
 use crate::app::changes_view::Held;
 use crate::app::frame::plural;
+use crate::app::kept_read::Kept;
 use crate::app::package_journal::dir_of;
 use crate::app::patch_store::{block_words, what_words};
 
@@ -40,6 +41,10 @@ pub struct Hold {
 pub struct Holds {
     package: String,
     of: Option<Arc<Held>>,
+    /// Counts the times the things were made of the package.
+    turned: u64,
+    /// The file that is read now, by that count and its thing.
+    read: Kept<(u64, String), Thing>,
     things: Vec<Arc<Hold>>,
     /// The small picture of each, by its id.
     faces: HashMap<String, Art>,
@@ -99,6 +104,7 @@ impl Holds {
         self.package = package.to_owned();
         self.of = Some(held);
         self.rev += 1;
+        self.turned += 1;
     }
 
     /// Changes thing `id` of `package`, where it is still the one shown.
@@ -308,33 +314,62 @@ impl App {
         if let Some(thing) = front.and_then(|id| of(self, id)) {
             let unread = thing.file.as_ref().is_some_and(|f| !f.read);
             if unread {
-                self.holds_read(&thing);
+                // The cards come after what is looked at.
+                if !self.holds_read(&thing) {
+                    return;
+                }
             } else if thing.drawing == Drawing::No && thing.sides == Sides::None {
                 self.holds_draw(&thing, true);
             }
         }
         let holds = &self.past.holds;
         let Some(id) = sight.iter().find(|id| Some(id.as_str()) != front && !holds.tried.contains(*id)).cloned() else { return };
-        self.past.holds.tried.insert(id.clone());
-        let Some(thing) = of(self, &id) else { return };
+        let Some(thing) = of(self, &id) else {
+            self.past.holds.tried.insert(id);
+            return;
+        };
         let level = thing.file.as_ref().is_some_and(|f| level::map_of(&f.name).is_some());
-        if is_picture(&thing) || level {
-            self.holds_read(&thing);
+        if (is_picture(&thing) || level) && !self.holds_read(&thing) {
+            return;
         }
+        self.past.holds.tried.insert(id.clone());
         // Where a level's things stand is known once its document is read.
         if let Some(thing) = of(self, &id).filter(|t| !is_picture(t)) {
             self.holds_draw(&thing, false);
         }
     }
 
-    fn holds_read(&mut self, thing: &Thing) {
-        let Some(file) = &thing.file else { return };
+    /// Reads the file `thing` is, beside the window where that is drawn.
+    /// Whether it is in.
+    fn holds_read(&mut self, thing: &Thing) -> bool {
+        let Some(file) = &thing.file else { return true };
         let dir = dir_of(&self.data_root(), &thing.package).ok().flatten();
-        let bytes = dir.and_then(|dir| fs::read(dir.join(&file.name)).ok());
-        self.past.holds.edit(&thing.package, &thing.id, |thing| read(thing, bytes));
-        if is_picture(thing) {
-            self.past.holds.drawn(&thing.id);
+        let path = dir.map(|dir| dir.join(&file.name));
+        let aside = self.reads_kept_aside();
+        let holds = &mut self.past.holds;
+        let of = (holds.turned, thing.id.clone());
+        let mut made = thing.clone();
+        let job = || {
+            move || {
+                crate::perf::reads_files("a file the package holds");
+                read(&mut made, path.and_then(|path| fs::read(path).ok()));
+                made
+            }
+        };
+        let made = holds.read.get(&of, aside, job).filter(|(at, _)| **at == of).map(|(_, made)| Arc::clone(made));
+        if made.is_none() && !holds.read.stopped(&of) {
+            return false;
         }
+        holds.edit(&thing.package, &thing.id, |thing| {
+            let Some(made) = made else { return read(thing, None) };
+            thing.sides = made.sides.clone();
+            (thing.places, thing.values, thing.note) = (made.places.clone(), made.values.clone(), made.note.clone());
+            thing.file.iter_mut().for_each(|file| file.read = true);
+        });
+        if is_picture(thing) {
+            holds.drawn(&thing.id);
+        }
+        true
     }
 
     fn holds_draw(&mut self, thing: &Thing, looked_at: bool) {

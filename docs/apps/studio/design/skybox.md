@@ -245,6 +245,8 @@ picture of the level, the sky is there by itself.
 stand, the paint on a ball round them and the level's size at the middle. The
 one that is not large is in the corner, and **Make it large** there changes
 them. What Studio's own picture leaves out is said at the top of it.
+Studio's own pictures are made on a thread: the last one stands, with its
+marks where they were, until the next is in.
 
 ## The day
 

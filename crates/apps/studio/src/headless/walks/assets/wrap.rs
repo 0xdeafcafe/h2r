@@ -40,7 +40,7 @@ fn a_picture_dropped_on_a_model_is_worn_instead() -> Result<()> {
             ensure!(w.h.scene.find("###model-lit-from-bar").is_ok(), "what it is lit by is not on the bar");
             Ok(())
         });
-        let piece = w.app.model_view_pose(id).map_err(anyhow::Error::msg)?.piece;
+        let piece = w.app.inline(|app| app.model_view_pose(id)).map_err(anyhow::Error::msg)?.piece;
         let before = worn(&w, &piece);
         w.step("drop", |w| {
             w.reveal(FIELDS, "###lay-picture-bumps")?;
@@ -88,7 +88,7 @@ fn a_piece_is_made_as_sharp_as_it_is_asked_to_be() -> Result<()> {
         w.step("say-a-face", |w| {
             let [x, y, right, bottom] = rect(w, "###model-picture")?;
             let size = [right - x, bottom - y];
-            let posed = w.app.model_view_pose(id).map_err(anyhow::Error::msg)?;
+            let posed = w.app.inline(|app| app.model_view_pose(id)).map_err(anyhow::Error::msg)?;
             let camera = camera_for(&posed, &w.app.model_view.state.orbit, size.map(|n| n.round() as u32));
             let model = Skinned::new(&posed.piece, &posed.nodes);
             let on: Vec<[f32; 2]> = (1..10).flat_map(|u| (1..10).map(move |v| [u as f32 / 10.0, v as f32 / 10.0]))

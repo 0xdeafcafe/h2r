@@ -63,6 +63,10 @@ impl App {
             Kind::Moon(orb) | Kind::Planet(orb) => Some([of(&orb.size); 2]),
             Kind::Far(far) => Some([far.wide, of(&far.high)]),
             Kind::Piece(_) => {
+                // One that is not cut yet has its level read first.
+                if self.reads_kept_aside() && !self.sky_seen().ok()?.scene.pieces.iter().any(|p| p.id == id) {
+                    return None;
+                }
                 let (sky, loaded) = self.sky_and_files().ok()?;
                 self.need_skies().ok()?.seen_size(&sky, &loaded.files, id, hour).ok()
             }

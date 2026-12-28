@@ -78,7 +78,7 @@ pub(crate) struct GraphKey {
 
 impl GraphKey {
     /// The graph whatever its edits: what its documents belong to.
-    pub(super) fn place(self) -> Self {
+    pub(in crate::app) fn place(self) -> Self {
         Self { draft: 0, ..self }
     }
 }

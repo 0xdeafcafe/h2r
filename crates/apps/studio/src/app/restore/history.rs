@@ -55,7 +55,7 @@ pub(super) fn restore(app: &mut App, record: &Value) -> Option<Result<Value, Str
                 .is_some_and(|entry| entry.looks_back()))
         .then(|| key.to_owned());
         if let Some(id) = record["thing"].as_str() {
-            app.past_detail(key);
+            app.inline(|app| app.past_detail(key));
             let at = app
                 .past
                 .front()

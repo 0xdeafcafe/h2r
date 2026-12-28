@@ -203,3 +203,31 @@ fn the_pages_picture_is_lit_by_the_sky_the_level_has() {
     let wall = scenario_edit::render::day_live(&day, [-day.to_light[0], -day.to_light[1], 0.0])[1];
     assert!(ground > 1.2 * wall && wall > 0.0, "{ground} {wall}");
 }
+
+#[cfg(feature = "native")]
+#[test]
+fn the_pictures_of_a_sky_are_drawn_beside_the_window() {
+    use crate::app::art_reads::is_reading;
+    let mut app = App::new();
+    app.pairing.environment.own = own(still_night(), None);
+    app.loads.background = true;
+    let size = [64, 48];
+    let first = app.sky_outside(size, false).unwrap_err();
+    assert!(is_reading(&first), "the page says it is on its way: {first}");
+    let mut drawn = None;
+    for _ in 0..5_000 {
+        drawn = app.sky_outside(size, false).ok();
+        if drawn.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let was = drawn.expect("a picture of it");
+    // It is turned: the picture there is stands, and says where it is from.
+    app.sky_screen.orbit[0] += 40.0;
+    let now = app.sky_outside(size, false).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&was, &now) || now.camera != was.camera);
+    // An agent that asks has the one it asked for.
+    let asked = app.inline(|app| app.sky_outside(size, false)).unwrap();
+    assert_ne!(asked.camera, was.camera);
+}

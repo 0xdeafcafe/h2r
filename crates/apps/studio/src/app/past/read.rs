@@ -4,7 +4,7 @@
 //! changed, and a journal only when that journal did.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ::workspace::journal::back::State;
@@ -26,6 +26,7 @@ use super::shots::Shots;
 use super::{Book, Detail, Entry, Kind, Stands, Who, detail, says};
 use crate::App;
 use crate::app::changes_history::{author, ms_of};
+use crate::app::kept_read::Kept as Aside;
 use crate::app::package_doc;
 use crate::app::package_journal::dir_of;
 use crate::app::patch_store::SCRATCH;
@@ -101,6 +102,17 @@ pub(super) struct Reading {
     pub shots: Shots,
     /// The entries whose small picture was made, or that have none.
     pub tried: std::collections::HashSet<String>,
+    /// The next of those, read beside the window.
+    pub picture: Aside<String, super::small::Made>,
+    /// The files that say what an entry did, by where its detail is kept and
+    /// the packages' revision.
+    files: Aside<(String, u64), Files>,
+    /// The detail that was made of those files as they were before.
+    older: Option<String>,
+    /// The detail that was in front when a package changed.
+    before: Option<(String, Arc<Detail>)>,
+    /// The sides of a file of a detail: its package, its thing and itself.
+    sides: Aside<(String, String, Option<super::KeptFile>), super::Thing>,
     /// Where the sound that plays began, a share of it, and its length in
     /// seconds.
     pub sounding: Option<(f32, f32)>,
@@ -274,6 +286,50 @@ fn point_entry(point: &SavePoint) -> Entry {
     }
 }
 
+/// `thing` with the two sides of its file.
+fn sides_read(dir: Option<&Path>, mut thing: super::Thing) -> super::Thing {
+    crate::perf::reads_files("a file of the history, before and after");
+    let Some(dir) = dir else { return thing };
+    // Of a level's document it is the level that is seen.
+    if !detail::read_level(dir, &mut thing)
+        && let Some(file) = &thing.file
+    {
+        thing.sides = detail::sides_of_file(dir, file);
+    }
+    thing
+}
+
+/// The files a detail is made of, to be read.
+enum FilesOf {
+    /// These of a package's folder.
+    Hashes(PathBuf, Vec<String>),
+    #[cfg(feature = "native")]
+    Commit(super::commits::Whole),
+}
+
+/// What those files say.
+#[derive(Debug, Default)]
+pub(super) struct Files {
+    /// The SHA-256 of what each holds, `None` for one that is not there.
+    hashes: HashMap<String, Option<String>>,
+    /// All of what a commit did.
+    commit: Option<Detail>,
+}
+
+impl FilesOf {
+    fn read(self) -> Files {
+        crate::perf::reads_files("the files an entry of the history changed");
+        match self {
+            FilesOf::Hashes(dir, names) => {
+                let sha = super::act::sha_in(&dir);
+                Files { hashes: names.into_iter().map(|name| (name.clone(), sha(&name))).collect(), commit: None }
+            }
+            #[cfg(feature = "native")]
+            FilesOf::Commit(commit) => Files { commit: Some(commit.detail()), ..Files::default() },
+        }
+    }
+}
+
 impl App {
     /// Reads the book again where something changed. The page and every
     /// place that shows an entry call it before they look.
@@ -303,7 +359,13 @@ impl App {
             return;
         }
         // What was looked at may stand in another way by now. What a commit
-        // did stays as it was.
+        // did stays as it was, and so does what the files of a journal hold.
+        if fresh
+            && let Some(shown) = self.past.page.picked.as_deref().map(|key| self.past.shown_key(key))
+            && let Some(was) = self.past.details.get(&shown)
+        {
+            self.past.reading.before = Some((shown, Arc::clone(was)));
+        }
         self.past.details.retain(|key, _| key.starts_with("commit:") || (!fresh && key.starts_with("change:")));
         // Until the newest of every journal is there, the list is as it was.
         if self.past_packages().iter().any(|(id, _)| !self.past.reading.journals.contains_key(id)) {
@@ -527,45 +589,109 @@ impl App {
         if self.past.fixed {
             return;
         }
-        if !self.past.details.contains_key(shown) {
+        let had = self.past.details.contains_key(shown);
+        if !had || self.past.reading.older.as_deref() == Some(shown) {
             let Some(source) = self.past.reading.source(key) else { return };
-            let detail = match &source {
-                _ if shown != key => self.past_since(&source, key),
-                Source::Changes { package, ids } => self.past_saved_detail(package, ids),
-                Source::Unsaved(edit) => self.past_unsaved_detail(edit),
-                Source::Review(id) => self.past_review_detail(*id),
-                Source::Commit { package, id } => self.past_commit_detail(package, id),
-                Source::Point(_) => Detail::default(),
-                Source::Map(n) => self.past_map_detail(*n),
-            };
-            // The pictures of those looked at before are let go.
-            if self.past.details.len() >= DETAILS {
-                self.past.details.clear();
+            // What the entry did is read of files: until they are in, the page
+            // says so, or goes by them as they were last.
+            let Some((files, now)) = self.past_files(&source, shown, key) else { return };
+            self.past.reading.older = (!now).then(|| shown.to_owned());
+            if !had || now {
+                self.past_put_detail(&source, key, shown, &files);
             }
-            self.past.details.insert(shown.to_owned(), Arc::new(detail));
         }
         self.past_sides(shown);
         self.past_draw(key, shown);
     }
 
-    /// Reads the sides of one file of detail `shown`: of the thing in front,
-    /// then of the others, for their cards.
+    fn past_put_detail(&mut self, source: &Source, key: &str, shown: &str, files: &Files) {
+        let mut detail = match source {
+            _ if shown != key => self.past_since(source, key),
+            Source::Changes { package, ids } => self.past_saved_detail(package, ids, files),
+            Source::Unsaved(edit) => self.past_unsaved_detail(edit),
+            Source::Review(id) => self.past_review_detail(*id),
+            Source::Commit { .. } => files.commit.clone().unwrap_or_default(),
+            Source::Point(_) => Detail::default(),
+            Source::Map(n) => self.past_map_detail(*n),
+        };
+        let was = self.past.details.remove(shown).or_else(|| self.past.reading.before.take().filter(|(of, _)| of == shown).map(|(_, was)| was));
+        if let Some(was) = was {
+            detail::read_before(&mut detail.things, &was.things);
+        }
+        // The pictures of those looked at before are let go.
+        if self.past.details.len() >= DETAILS {
+            self.past.details.clear();
+        }
+        self.past.details.insert(shown.to_owned(), Arc::new(detail));
+    }
+
+    /// What of files says what the entry of `source` did, read beside the
+    /// window where that is drawn, and whether it is of the files as they are
+    /// now. None while there is nothing to go by yet.
+    fn past_files(&mut self, source: &Source, shown: &str, key: &str) -> Option<(Arc<Files>, bool)> {
+        let ask = match source {
+            _ if shown != key => return Some((Arc::default(), true)),
+            Source::Changes { package, ids } => {
+                let mut names: Vec<String> = Vec::new();
+                for row in self.past_picked(package, ids).iter().flat_map(|c| &c.rows) {
+                    if let journal::Row::File(file) = row
+                        && !names.contains(&file.file)
+                    {
+                        names.push(file.file.clone());
+                    }
+                }
+                let dir = dir_of(&self.data_root(), package).ok().flatten();
+                match dir.filter(|_| !names.is_empty()) {
+                    Some(dir) => FilesOf::Hashes(dir, names),
+                    None => return Some((Arc::default(), true)),
+                }
+            }
+            #[cfg(feature = "native")]
+            Source::Commit { package, id } => FilesOf::Commit(super::commits::Whole::of(self, package, id)),
+            _ => return Some((Arc::default(), true)),
+        };
+        // A commit stays as it is.
+        let rev = if matches!(source, Source::Commit { .. }) { 0 } else { self.package_sets.rev() };
+        let of = (shown.to_owned(), rev);
+        let aside = self.reads_kept_aside();
+        let files = &mut self.past.reading.files;
+        let got = files.get(&of, aside, || move || ask.read()).filter(|((whose, _), _)| whose == shown).map(|(at, read)| (Arc::clone(read), *at == of));
+        // One that stopped is shown without them.
+        if files.stopped(&of) { Some((got.map(|(read, _)| read).unwrap_or_default(), true)) } else { got }
+    }
+
+    /// Whether what entry `key` did is still being read.
+    pub fn past_waits(&self, key: &str) -> bool {
+        let shown = self.past.shown_key(key);
+        !self.past.fixed && !self.past.details.contains_key(&shown) && self.past.reading.files.reads()
+    }
+
+    /// Reads the sides of one file of detail `shown`, beside the window where
+    /// that is drawn: of the thing in front, then of the others, for their
+    /// cards.
     fn past_sides(&mut self, shown: &str) {
         let front = self.past.page.thing;
         let Some(detail) = self.past.details.get(shown) else { return };
         let waits = |n: &usize| detail.things.get(*n).and_then(|t| t.file.as_ref()).is_some_and(|f| !f.read);
         let front = front.min(detail.things.len().saturating_sub(1));
         let Some(n) = std::iter::once(front).chain(0..detail.things.len().min(CARDS)).find(waits) else { return };
-        let (package, file) = (detail.things[n].package.clone(), detail.things[n].file.clone().unwrap_or_default());
-        let dir = dir_of(&self.data_root(), &package).ok().flatten();
+        let thing = detail.things[n].clone();
+        let dir = dir_of(&self.data_root(), &thing.package).ok().flatten();
+        // What a journal kept goes by what is in it.
+        let of = (thing.package.clone(), thing.id.clone(), thing.file.clone());
+        let aside = self.reads_kept_aside();
+        let slot = &mut self.past.reading.sides;
+        let read = slot.get(&of, aside, || move || sides_read(dir.as_deref(), thing)).filter(|(at, _)| **at == of).map(|(_, read)| Arc::clone(read));
+        if read.is_none() && !slot.stopped(&of) {
+            return;
+        }
         if let Some(detail) = self.past.details.get_mut(shown) {
             let thing = &mut Arc::make_mut(detail).things[n];
-            // Of a level's document it is the level that is seen.
-            let level = dir.as_ref().is_some_and(|dir| detail::read_level(dir, thing));
-            if !level {
-                thing.sides = dir.map_or_else(Default::default, |dir| detail::sides_of_file(&dir, &file));
+            if let Some(read) = read {
+                thing.sides = read.sides.clone();
+                (thing.places, thing.values, thing.note) = (read.places.clone(), read.values.clone(), read.note.clone());
             }
-            thing.file = Some(super::KeptFile { read: true, ..file });
+            thing.file.iter_mut().for_each(|file| file.read = true);
         }
     }
 
@@ -590,13 +716,18 @@ impl App {
         self.past_back_to(package, ids.first()).changes().filter(|c| ids.contains(&c.id)).cloned().collect()
     }
 
-    fn past_saved_detail(&mut self, package: &str, ids: &[String]) -> Detail {
+    fn past_saved_detail(&mut self, package: &str, ids: &[String], files: &Files) -> Detail {
         let changes = self.past_picked(package, ids);
         let dir = dir_of(&self.data_root(), package).ok().flatten();
         let state = self.past_state(package).ok();
-        let sha = |file: &str| dir.as_ref().and_then(|dir| fs::read(dir.join(file)).ok()).map(|b| content_hash::Sha256::of(&b).to_string());
+        // One that was not asked for before is read here.
+        let sha = |file: &str| match (files.hashes.get(file), &dir) {
+            (Some(hash), _) => hash.clone(),
+            (None, Some(dir)) => super::act::sha_in(dir)(file),
+            (None, None) => None,
+        };
         let going = self.past_going(package, ids);
-        let clashes = state.as_ref().map_or_else(Vec::new, |state| self.past_clashes(package, &going, state));
+        let clashes = state.as_ref().filter(|_| dir.is_some()).map_or_else(Vec::new, |state| self.past_clashes(package, &going, state, &sha));
         Detail { things: detail::things(package, &changes, state.as_ref(), &sha), clashes, ..Detail::default() }
     }
 
@@ -719,5 +850,24 @@ mod tests {
         one.by = "agent:codex".into();
         let entry = entries("br", "BR", [one].iter())[0].0.clone();
         assert_eq!((entry.words.as_str(), entry.named, entry.who_words()), ("Try the old damage", true, "codex"));
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn the_sides_of_a_file_are_read_off_the_windows_thread() {
+        let mut app = App::new();
+        app.loads.background = true;
+        let file = super::super::KeptFile { name: "notes.txt".into(), ..Default::default() };
+        let thing = super::super::Thing { id: "notes".into(), file: Some(file), ..Default::default() };
+        app.past.details.insert("one".into(), Arc::new(Detail { things: vec![thing], ..Detail::default() }));
+        for _ in 0..5_000 {
+            let frame = crate::perf::watched::watch(|| app.past_sides("one"));
+            assert_eq!(frame.reads, [""; 0]);
+            if app.past.details["one"].things[0].file.as_ref().unwrap().read {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        panic!("they were never read");
     }
 }

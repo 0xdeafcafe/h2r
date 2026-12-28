@@ -25,6 +25,20 @@ impl<K, T> Default for Kept<K, T> {
     }
 }
 
+/// A copy of a pane's state starts with nothing: what is on its way comes to
+/// the one that asked for it.
+impl<K, T> Clone for Kept<K, T> {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl<K, T> std::fmt::Debug for Kept<K, T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Kept").field("has", &self.have.is_some()).field("reads", &self.due.is_some()).finish()
+    }
+}
+
 impl<K: Clone + PartialEq, T: Send + 'static> Kept<K, T> {
     /// The answer for `key`, or the last one there was with what it was of,
     /// while `job` reads this one. `job` makes the read, which holds nothing
@@ -44,9 +58,20 @@ impl<K: Clone + PartialEq, T: Send + 'static> Kept<K, T> {
         self.have.as_ref().map(|(k, t)| (k, t))
     }
 
+    /// The last answer there was with what it is of, without a look at
+    /// whether the next one is in.
+    pub(crate) fn last(&self) -> Option<(&K, &Arc<T>)> {
+        self.have.as_ref().map(|(k, t)| (k, t))
+    }
+
     /// Whether there is an answer to go on with, of whatever it is.
     pub(crate) fn has(&self) -> bool {
         self.have.is_some()
+    }
+
+    /// Whether one is being read.
+    pub(crate) fn reads(&self) -> bool {
+        self.due.is_some()
     }
 
     /// Whether the read of `key` stopped without an answer.

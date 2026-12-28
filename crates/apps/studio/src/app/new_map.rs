@@ -42,6 +42,7 @@ pub(super) fn reader(source: &MapSource) -> Box<dyn Fn(&str) -> Result<Vec<u8>, 
         })
         .collect();
     Box::new(move |stem: &str| {
+        crate::perf::reads_files("a whole level");
         let (_, at) = places
             .iter()
             .find(|(n, _)| n.eq_ignore_ascii_case(stem))

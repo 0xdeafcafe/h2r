@@ -183,7 +183,6 @@ impl Shots {
         if self.posed.as_ref().map(|(k, _)| k) != Some(&key) {
             // The model may be read only now, which its revision is of.
             let posed = app.model_view_pose(tag).map(Arc::new);
-            #[cfg(not(feature = "native"))]
             if posed.as_ref().is_err_and(|why| is_reading(why)) {
                 crate::perf::keep_drawing("the model is reading");
                 return posed;

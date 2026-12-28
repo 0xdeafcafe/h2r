@@ -181,7 +181,7 @@ impl App {
     /// in one step of Undo: what is to be said of it. The pictures stay, as
     /// what was moved took its paint along on them.
     pub(crate) fn wrap_match(&mut self, tag: TagId) -> Result<Vec<String>, String> {
-        let target = self.model_setup(tag)?.target;
+        let target = self.inline(|app| app.model_setup(tag))?.target;
         let (mode, other) = (target.mode, target.other.ok_or(ONE)?);
         if let Some(why) = self.wrap_two(&target).and_then(|two| two.off) {
             return Err(why);

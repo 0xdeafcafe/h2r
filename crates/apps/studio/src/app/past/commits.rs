@@ -130,11 +130,26 @@ impl App {
         };
         self.past.reading.commits.of.iter().flat_map(of).collect()
     }
+}
 
-    /// The files commit `id` changed of `package`, before and after.
-    pub(super) fn past_commit_detail(&self, package: &str, id: &str) -> Detail {
-        let data = self.data_root();
-        let Some((repo, within)) = dir_of(&data, package).ok().flatten().and_then(|dir| repo_of(&dir, &data)) else { return Detail::default() };
+/// A commit of a package, to be read of its repository.
+pub(super) struct Whole {
+    /// The package's folder, and the data root.
+    dir: Option<PathBuf>,
+    data: PathBuf,
+    id: String,
+}
+
+impl Whole {
+    pub(super) fn of(app: &App, package: &str, id: &str) -> Whole {
+        let data = app.data_root();
+        Whole { dir: dir_of(&data, package).ok().flatten(), data, id: id.to_owned() }
+    }
+
+    /// The files the commit changed of the package, before and after.
+    pub(super) fn detail(&self) -> Detail {
+        let id = self.id.as_str();
+        let Some((repo, within)) = self.dir.as_ref().and_then(|dir| repo_of(dir, &self.data)) else { return Detail::default() };
         let files = repo.changed(id, &within).unwrap_or_default();
         let mut things: Vec<Thing> = files
             .iter()

@@ -233,7 +233,9 @@ impl History {
 
     fn empty(&mut self, cx: &mut Cx<'_, '_>, entry: &Entry, then: bool, room: [f32; 2]) {
         let ui = cx.ui;
-        if then {
+        if cx.app.past_waits(&entry.key) {
+            feedback::quiet(ui, "What it changed is being read", room);
+        } else if then {
             feedback::empty(ui, "history-same", Icon::Clock, "It is as it was then", "Nothing that is kept changed after this", None, room);
         } else if entry.is_point() {
             let hint = "Everything can go back to how it was here. What came after stays in the list";

@@ -15,8 +15,10 @@ use skybox::Camera;
 
 use super::library::Library;
 use super::{LOOKED, OWN, SHELF, act, arrange, told};
+use crate::app::art_reads::{READING, is_reading};
 use crate::app::clouds_hands::CloudGrip;
 use crate::app::environment as env;
+use crate::app::kept_read::Kept;
 use crate::app::sky_list::{Arrange, Item, Press, SkyAction};
 use crate::app::sky_outside::{from_the_eye, onto, opened};
 use crate::app::sky_scene::{Deed, Goes, New, Shown};
@@ -451,7 +453,7 @@ pub(super) struct Picture {
     /// What was not drawn, once somebody read it.
     read: Vec<String>,
     /// The picture of a sky that is only looked at.
-    worn: Option<(String, Camera, std::sync::Arc<crate::app::map_pack::Picture>)>,
+    worn: Kept<(String, Option<u8>, Camera, [usize; 2]), crate::app::map_pack::Picture>,
 }
 
 impl Picture {
@@ -551,7 +553,7 @@ impl Picture {
         } else {
             let screen = &cx.app.sky_screen;
             let camera = Camera { eye: [0.0; 3], azimuth: screen.look[0], up: screen.look[1], across: screen.across };
-            ("sky-level-small#", cx.app.sky_by_itself(&camera, pixels), "From the level, the sky alone", "What who stands in the level sees behind it. A drag looks round")
+            ("sky-level-small#", cx.app.sky_by_itself(&camera, pixels).map(|(_, made)| made), "From the level, the sky alone", "What who stands in the level sees behind it. A drag looks round")
         };
         let picture = made.ok().and_then(|made| cx.studio.map_list.picture(cx.gpu, key, &made));
         let inset = Inset { id: "skybox-inset", name, does, picture, words: "It is on its way", key: Bound::Panel("From the level, or from outside") };
@@ -597,6 +599,9 @@ impl Picture {
         let screen = &cx.app.sky_screen;
         let cam = Camera { eye: [0.0; 3], azimuth: screen.look[0], up: screen.look[1], across: screen.across };
         let made = cx.app.sky_by_itself(&cam, fine(room, 1.0));
+        // The marks go over the picture there is, which may be the one before.
+        let cam = made.as_ref().map_or(cam, |(from, _)| *from);
+        let made = made.map(|(_, picture)| picture);
         let image = made.as_ref().ok().map(|picture| [picture.width, picture.height]);
         let hovered = self.drawn(cx, "sky-level-large#", made, origin, room);
         (image.map(|size| View { cam, ball: None, stands: None, origin, room, image: Some(size) }), hovered)
@@ -621,11 +626,13 @@ impl Picture {
     fn wear(&mut self, cx: &mut Cx<'_, '_>, looked: &Looked, origin: [f32; 2], room: [f32; 2]) -> (Option<View>, bool) {
         let screen = &cx.app.sky_screen;
         let cam = Camera { eye: [0.0; 3], azimuth: screen.look[0], up: screen.look[1], across: screen.across };
-        if self.worn.as_ref().is_none_or(|(map, from, _)| *map != looked.map || *from != cam) {
-            let made = from_the_eye(&looked.paint, &looked.shown, &cam, fine(room, 1.0));
-            self.worn = Some((looked.map.clone(), cam, std::sync::Arc::new(made)));
-        }
-        let made = self.worn.as_ref().map(|w| std::sync::Arc::clone(&w.2)).ok_or_else(String::new);
+        let size = fine(room, 1.0);
+        let key = (looked.map.clone(), looked.hour, cam, size);
+        let (paint, shown) = (Arc::clone(&looked.paint), Arc::clone(&looked.shown));
+        let job = || move || from_the_eye(&paint, &shown, &cam, size);
+        let worn = self.worn.get(&key, cx.app.reads_kept_aside(), job).filter(|(of, _)| of.0 == looked.map);
+        // The marks go over the picture there is, which may be the one before.
+        let (cam, made) = worn.map_or_else(|| (cam, Err(READING.to_owned())), |(of, made)| (of.2, Ok(Arc::clone(made))));
         let image = made.as_ref().ok().map(|picture| [picture.width, picture.height]);
         let hovered = self.drawn(cx, "sky-worn#", made, origin, room);
         (image.map(|size| View { cam, ball: None, stands: None, origin, room, image: Some(size) }), hovered)
@@ -638,6 +645,10 @@ impl Picture {
         let end = [origin[0] + room[0], origin[1] + room[1]];
         let made = match made {
             Ok(made) => made,
+            Err(why) if is_reading(&why) => {
+                feedback::quiet(ui, "The sky is being drawn", room);
+                return false;
+            }
             Err(why) => {
                 feedback::empty(ui, "skybox-none", Icon::Sky, "The sky cannot be drawn", &why, None, room);
                 return false;
