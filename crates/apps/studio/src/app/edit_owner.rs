@@ -51,7 +51,9 @@ pub enum EditOwner {
     /// is in hand and it is the newest of all (`App::recolour_next`).
     #[cfg(feature = "native")]
     Recolour,
-    /// Ground's and Paint's, on the level's height sheet.
+    /// The map's timeline with the ground's steps in it, while Ground or Paint
+    /// is in hand: the level's height sheet, and what was placed, taken off or
+    /// changed in the level meanwhile (`app::map_undo`).
     Terrain,
     /// The Building tool's, while it is in hand: the steps of the building
     /// and what was stood in the level (`app::building`).
@@ -272,13 +274,12 @@ impl App {
     pub fn edit_can(&self, owner: EditOwner) -> (bool, bool) {
         match owner {
             EditOwner::Doc(doc) => self.doc_can(doc),
-            EditOwner::Water => self.map_can(),
+            EditOwner::Water | EditOwner::Terrain => self.map_can(),
             // It owns a step only while that is the next.
             #[cfg(feature = "native")]
             EditOwner::Recolour => (self.recolour_next(true), self.recolour_next(false)),
             EditOwner::Rocks => self.place_tools.rocks.can(self.session.step_serial()),
             EditOwner::Building => (self.building.can_undo(), self.building.can_redo()),
-            EditOwner::Terrain => (self.terrain.can_undo(), self.terrain.can_redo()),
             EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
             EditOwner::Font => self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo())),
             EditOwner::Controls => (self.controls.can_undo(false), self.controls.can_undo(true)),
@@ -495,7 +496,7 @@ impl App {
         }
         match owner {
             Some(EditOwner::Doc(doc)) => self.undo_redo_doc(doc, undo),
-            Some(EditOwner::Water) => {
+            Some(EditOwner::Water | EditOwner::Terrain) => {
                 if !self.map_step(undo) {
                     self.edit_nothing(undo);
                 }
@@ -510,7 +511,6 @@ impl App {
                     self.error(why.to_string());
                 }
             }
-            Some(EditOwner::Terrain) => self.desk_mut().terrain_undo_redo(undo),
             Some(EditOwner::Environment) => {
                 self.environment_step(undo);
             }

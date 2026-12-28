@@ -76,7 +76,7 @@ impl App {
     fn owner_steps(&self, owner: EditOwner, undo: bool, most: usize) -> Vec<String> {
         match owner {
             EditOwner::Doc(doc) => self.doc_steps(doc, undo, most),
-            EditOwner::Water => self.map_steps(undo, false, most),
+            EditOwner::Water | EditOwner::Terrain => self.map_steps(undo, false, most),
             // What comes after it is the tool's.
             #[cfg(feature = "native")]
             EditOwner::Recolour => self.map_steps(undo, false, most.min(1)),
@@ -87,7 +87,6 @@ impl App {
                 .take(most)
                 .map(|n| if n == 1 { "lay a rock".to_owned() } else { format!("lay {n} rocks") })
                 .collect(),
-            EditOwner::Terrain => self.terrain.sheet().map_or_else(Vec::new, |sheet| own(sheet.names(undo), most)),
             EditOwner::Building => own(self.building.steps(undo), most),
             EditOwner::Environment => self.sky_steps(undo, most),
             EditOwner::Font => self.font_edit.open.as_ref().map_or_else(Vec::new, |font| own(font.steps(undo), most)),
@@ -242,7 +241,7 @@ impl App {
     /// one of those repainted it (`meshes`), on a model's page.
     fn map_steps(&self, undo: bool, meshes: bool, most: usize) -> Vec<String> {
         let made = self.map_made();
-        let mut steps: Vec<Numbered<'_>> = self.session.steps(undo, made).map(|(serial, label)| (serial, spoken(label))).collect();
+        let mut steps: Vec<Numbered<'_>> = self.placements_steps(undo, made).map(|(serial, label)| (serial, spoken(label))).collect();
         if undo {
             steps.extend(self.tags.steps_in_turn(true, made).map(|(serial, label)| (serial, label.into())));
         } else {

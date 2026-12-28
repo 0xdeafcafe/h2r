@@ -194,8 +194,11 @@ without a `doc`, and the unsaved-changes prompt all ask `App::edit_owner`
 (`app/edit_owner.rs`), so they cannot disagree. The owner of a direction is
 the first with a step of: the document in front (a tag tab; a camera
 track's tab, whose step is its editor's; the bitmap on the Textures
-canvas), Water, the Sky tool, then the active tool's stack (the
-plan draft, block-out document, edit-mode target or the map's timeline). A
+canvas), Water, the ground, the Sky tool, then the active tool's stack (the
+plan draft, block-out document, edit-mode target or the map's timeline). With
+Ground or Paint in hand the ground's steps and the map's are one timeline, in the
+order they were made (`App::ground_in_turn`, **Test**
+`plants_laid_and_taken_off_after_a_hill_go_back_before_it`). A
 change of the level's own sky made with another tool in hand, as
 `skybox.arrange` does, goes before the ground's and the map's steps while it is
 newer than they are (`App::sky_next`, **Test**

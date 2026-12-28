@@ -754,6 +754,7 @@ enum Steps {
     Blockout,
     /// The map's timeline with the documents of the Water tool in it.
     Water,
+    /// The map's timeline with the ground's steps in it.
     Ground,
     /// The building in hand.
     Building,
@@ -1408,8 +1409,7 @@ impl App {
         chain.into_iter().find(|steps| match steps {
             Steps::Plan => self.plan_can_step(undo),
             Steps::Blockout => if undo { self.blockout.can_undo() } else { self.blockout.can_redo() },
-            Steps::Water => if undo { map_undo } else { map_redo },
-            Steps::Ground => if undo { self.terrain.can_undo() } else { self.terrain.can_redo() },
+            Steps::Water | Steps::Ground => if undo { map_undo } else { map_redo },
             Steps::Building => if undo { self.building.can_undo() } else { self.building.can_redo() },
             Steps::Rocks => {
                 let (can_undo, can_redo) = self.place_tools.rocks.can(self.session.step_serial());
@@ -1424,10 +1424,9 @@ impl App {
         match steps {
             Steps::Plan => self.plan_undo_redo(undo),
             Steps::Blockout => self.blockout_undo_redo(undo),
-            Steps::Water => {
+            Steps::Water | Steps::Ground => {
                 self.map_step(undo);
             }
-            Steps::Ground => self.desk_mut().terrain_undo_redo(undo),
             Steps::Building => {
                 if let Err(why) = self.building_undo_redo(undo) {
                     self.error(why.to_string());

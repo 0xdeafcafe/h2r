@@ -40,6 +40,7 @@ pub mod grips;
 mod halves;
 pub mod sheet;
 mod stand;
+mod turn;
 #[cfg(test)]
 mod tests;
 
@@ -52,6 +53,7 @@ pub(crate) use halves::Along;
 use halves::Copies;
 use sheet::{Opening, Recipe, Sheet, Step};
 use stand::Stood;
+use turn::Carries;
 
 /// What the pointer does to the sheet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -626,6 +628,9 @@ pub struct TerrainTool {
     /// The key of the level's step that moves what stands on the ground, so
     /// a row of them is one.
     carry: Option<u64>,
+    /// The level's steps that did, each with the step of the ground it goes
+    /// back with.
+    carries: Carries,
     /// What stood on one half of the map and went onto the other.
     copies: Copies,
     /// Where the things are that a standing structure brought into the level:
@@ -678,6 +683,7 @@ impl Default for TerrainTool {
             grown: None,
             stood: None,
             carry: None,
+            carries: Carries::default(),
             copies: Copies::default(),
             brought: Vec::new(),
             under: None,
@@ -1264,6 +1270,7 @@ impl DeskMut<'_> {
         g.layer = 0;
         g.picked = Default::default();
         g.copies = Copies::default();
+        g.carries = Carries::default();
     }
 
     /// Ground's or Paint's pointer on the sheet, or neither. What was under
@@ -1541,11 +1548,13 @@ impl DeskMut<'_> {
             return Ok(());
         }
         let Err(why) = self.terrain_write() else {
-            if self.terrain.stood.is_some() {
-                self.terrain_stand();
-            } else if let Some(back) = &back {
-                self.terrain_moved(back);
-            }
+            self.terrain_laid(kept, |desk| {
+                if desk.terrain.stood.is_some() {
+                    desk.terrain_stand();
+                } else if let Some(back) = &back {
+                    desk.terrain_moved(back, false);
+                }
+            });
             return Ok(());
         };
         self.terrain.stood = None;
@@ -2038,10 +2047,10 @@ impl DeskMut<'_> {
         // What went onto the other half goes before the rest goes back with
         // the ground, and comes again after it.
         if let Some(copied) = self.terrain_uncopy(undone) {
-            self.terrain.copies.undone.push(copied);
+            self.terrain.copies.undid(copied, &clock);
         }
         if edit.moves_ground() {
-            self.terrain_moved(&edit.inverse());
+            self.terrain_stepped(&edit.inverse(), undo);
         }
         if !undo {
             let again = self.terrain.sheet.as_ref().and_then(halves::last_half);
