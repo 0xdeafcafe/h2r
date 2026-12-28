@@ -280,10 +280,23 @@ walks with the disc options above, use
 
 `headless/walks/drawn/` presses the drawn controls no page's own walk
 presses, a file for each group of drawings: `menus`, `start`, `package`,
-`panes` and `devices`. They need the disc and start no game. Select them
-with `-E 'test(headless::walks::drawn::)'`.
+`panes`, `devices`, `toolbar`, `boxes` and `window`. They need the disc and
+start no game. Select them with `-E 'test(headless::walks::drawn::)'`.
+`Run::open_on` starts one in an app that is made ready first, with no disc
+opened: `boxes` puts packages of test data in it.
 
 | Walk | Presses |
 |---|---|
-| `drawn-game-menu` | Game: Take a picture with no game, Bots, Play set-up |
+| `drawn-game-menu` | Game: Take a picture with no game, Bots, Play on with no device and its Link a device, Play set-up |
+| `drawn-home-first` | Home with no disc: a file that is none, the disc, Stop while it is read |
+| `drawn-level-bar` | The level's bar: Snap, and the lists of Grid, Angle, Axes, Perspective, Show and Retail |
+| `drawn-saves-to` | Saves to: its list, a new package, back to Unsorted |
+| `drawn-option-letters` | The keys shown while Option is held, and Option+F |
+| `drawn-narrow-tabs` | A narrow tab by each end of its name, and its pin |
+| `drawn-foot-edge` | Output: its edge, its pin, and its menu to fill the window and put it away |
+| `drawn-assistant-place` | Chat at the foot, and the assistant docked at the left |
+| `drawn-command-empty` | The command pane with no words, on Home and on a level |
+| `drawn-move-boxes` | Move to a package, Move to a new one, a name that is taken |
+| `drawn-close-unsaved` | Closing a level with a change: Cancel, Don't save |
+| `drawn-package-share` | A package with things in it, Sharing while signed out, then sharing with a stand-in for Live |
 | `drawn-object-menu` | The menu on an object: Swap for with undo and redo, Copy, Open its tag |
