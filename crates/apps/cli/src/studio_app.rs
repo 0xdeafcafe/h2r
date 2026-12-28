@@ -96,6 +96,10 @@ pub(crate) fn info_plist() -> String {
     <true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>Record a sound for a map, or a voice, and talk in a game.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Use your camera to record movement for character animation.</string>
+    <key>NSCameraUseContinuityCameraDeviceType</key>
+    <true/>
 </dict>
 </plist>
 "#
@@ -448,6 +452,8 @@ mod tests {
             ("LSMinimumSystemVersion", "<string>13.0</string>"),
             ("LSApplicationCategoryType", "<string>public.app-category.developer-tools</string>"),
             ("NSHighResolutionCapable", "<true/>"),
+            ("NSCameraUsageDescription", "<string>Use your camera to record movement for character animation.</string>"),
+            ("NSCameraUseContinuityCameraDeviceType", "<true/>"),
         ] {
             let (_, rest) = p.split_once(&format!("<key>{k}</key>")).unwrap_or_else(|| panic!("{k}"));
             assert!(rest.trim_start().starts_with(v), "{k}");
