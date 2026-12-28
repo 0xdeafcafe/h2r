@@ -47,11 +47,12 @@ use crate::ui::kit::easel::{Corners, Easel, Mark, View};
 use crate::ui::kit::field::{Combo, Slider};
 use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::marks::Over;
-use crate::ui::kit::{keys, run, tabs};
+use crate::ui::kit::{keys, run, tabs, words};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, mid, still, text};
+use crate::ui::kit::touch::still;
 use crate::ui::kit::unwrap::{Unwrapped, Ways};
 use crate::ui::shell::Cx;
 
@@ -64,12 +65,8 @@ const OFFERED_SMALL: &str = "The pieces don't fit at their size. The pane has wh
 const GRABS: &str = "X or Y keeps it to a line. Type a number, then click or Return. Escape takes it back.";
 /// Why one point is not turned.
 const ONE_POINT: &str = "One point has no size. Pick two or more to turn or size them";
-/// More pictures than this are a list, not a switch.
 /// How far from the ends of the room the line between two pictures stays.
 const LINE_ENDS: [f32; 2] = [0.04, 0.9];
-/// How wide the slider for a brighter picture is.
-const BRIGHTER_W: f32 = 72.0;
-const MATERIAL_W: f32 = 108.0;
 /// A picture that can't be read is a square of this many pixels.
 const BLANK: [u32; 2] = [256; 2];
 /// What the model wears, by the names on the switch.
@@ -1242,11 +1239,11 @@ impl Lay {
                 }
                 bar::gap(ui);
             }
-        } else if (!weapon || read.made.len() > 1) && has_room(wear_width + label_width("Material") + MATERIAL_W + bar::GAP) {
+        } else if (!weapon || read.made.len() > 1) && has_room(wear_width + label_width("Material") + size::COMBO_MIN + bar::GAP) {
             let names: Vec<_> = read.made.iter().map(|m| if m.shader.is_empty() { "No material" } else { short(&m.shader) }).collect();
             let tip = Tip::new("Material", "The material whose texture is shown");
             bar::word(ui, "Material");
-            let to = Combo::new("model-lay-material-bar", tip, names[now], MATERIAL_W).icon(Icon::Material).bar().choose(ui, &names, now);
+            let to = Combo::new("model-lay-material-bar", tip, names[now], size::COMBO_MIN).icon(Icon::Material).bar().choose(ui, &names, now);
             material = to.map(|n| read.made[n].material);
             bar::gap(ui);
         }
@@ -1377,7 +1374,7 @@ impl Lay {
     }
 
     /// How wide [`Lay::ends`] is.
-    pub(super) const ENDS_W: f32 = 3.0 * size::TOOL + 2.0 * bar::NEXT + bar::GAP;
+    pub(super) const ENDS_W: f32 = size::TOOL * 3.0 + bar::NEXT * 2.0 + bar::GAP;
 
     /// The bar's own at its right: the lines, and the picture itself.
     pub(super) fn ends(&mut self, cx: &mut Cx<'_, '_>) {
@@ -1419,14 +1416,15 @@ impl Lay {
         }
     }
 
-    /// Draws the picture flat over `room`, from the cursor on.
-    fn flat(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
+    /// Draws the picture flat in its view.
+    fn flat(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
-        let corner = ui.cursor_screen_pos();
+        let (corner, _) = area.corners();
+        let room = area.size();
         self.refresh();
         let picture = self.texture(cx);
         let under = self.texture_under(cx);
-        let Some(shows) = &self.shows else { return end_at(ui, [corner[0], corner[1] + room[1]]) };
+        let Some(shows) = &self.shows else { return };
         let laid = &shows.laid;
         let checker = (self.ways.look == Look::Checker).then(|| cx.app.bitmap_preview.checker(laid.size));
         let checker = checker.and_then(|p| cx.studio.map_list.picture(cx.gpu, "model-lay-squares", &p));
@@ -1565,22 +1563,20 @@ impl Lay {
         } else if pressed {
             self.take(&there, keys.shift);
         }
-        self.chips(cx, corner, room, said);
+        self.chips(cx, area, &over, said);
         if let Some([u, v]) = texel {
             over.count(ui, &format!("{u}, {v}   {:.0}%", hit.lies.zoom * 100.0));
         }
         if let Some(op) = asked {
             self.change(cx, op);
         }
-        end_at(ui, [corner[0], corner[1] + room[1]]);
     }
 
     /// What the picture is, or what is `said` of a move under way, and how
     /// bright it is shown.
-    fn chips(&self, cx: &mut Cx<'_, '_>, corner: [f32; 2], room: [f32; 2], said: Option<(String, String)>) {
+    fn chips(&self, cx: &mut Cx<'_, '_>, area: Area, over: &Over, said: Option<(String, String)>) {
         let ui = cx.ui;
         let Some(shows) = &self.shows else { return };
-        let over = Over::new(corner, room);
         let [w, h] = shows.laid.size;
         let name = shows.flat.bitmap.and_then(|(id, _)| Some(short(&cx.app.shown_tags().tag(id)?.name).to_owned())).unwrap_or_else(|| "No picture".to_owned());
         let times = if shows.tile == Tile::default() { String::new() } else { format!(". {}", repeats(Some(shows.tile))) };
@@ -1595,23 +1591,44 @@ impl Lay {
         if !self.weapon || shows.flat.picture.is_err() {
             return;
         }
-        let words = ["Brighter", "on screen only"];
-        let [name_w, note_w] = words.map(|s| ui.calc_text_size(s)[0].ceil());
-        let parts = [size::ICON, name_w, BRIGHTER_W, note_w];
-        let wide = parts.iter().sum::<f32>() + 5.0 * space::WORD;
-        ui.set_cursor_screen_pos([corner[0] + space::WORD, corner[1] + room[1] - size::TOOL - space::WORD]);
-        still(ui, "##model-lay-brighter", [(room[0] - 2.0 * space::WORD).clamp(1.0, wide), size::TOOL], || {
-            let [x, y] = ui.cursor_screen_pos();
-            bar::glass(ui, [wide, size::TOOL]);
-            let mut at = x + space::WORD;
-            icon::draw(ui, Icon::Light, [at, mid(y, size::TOOL, size::ICON)]);
-            at += parts[0] + space::WORD;
-            text(ui, &theme::paint(), at, y, size::TOOL, name_w + 1.0, t::TEXT, words[0]);
-            at += parts[1] + space::WORD;
-            ui.set_cursor_screen_pos([at, mid(y, size::TOOL, size::FIELD)]);
-            self.brighter(cx, BRIGHTER_W);
-            at += parts[2] + space::WORD;
-            text(ui, &theme::paint(), at, y, size::TOOL, note_w + 1.0, t::DIM, words[1]);
+        self.bright_chip(cx, area);
+    }
+
+    /// The screen-only slider floats at the foot of the weapon sheet.
+    fn bright_chip(&self, cx: &mut Cx<'_, '_>, area: Area) {
+        let ui = cx.ui;
+        let (name, note) = ("Brighter", "on screen only");
+        let [name_w, note_w] = [name, note].map(|text| ui.calc_text_size(text)[0].ceil());
+        let gap = space::word();
+        let slider = size::VALUE_ROW_NUMBER;
+        let inner = area.pad(Pad::all(space::edge()));
+        let labelled = size::ICON + name_w + 4.0 * gap;
+        let full = labelled + slider + note_w + gap;
+        let has_note = inner.width() >= full;
+        let has_label = inner.width() >= labelled + size::VALUE_ROW_BAR;
+        let width = if has_note { full } else if has_label { labelled + slider } else { slider + 2.0 * gap };
+        inner.stick(Stick::BottomLeft, [width, size::CHIP]).draw(ui, |chip| {
+            still(ui, "##model-lay-brighter", chip.size(), || {
+                bar::glass(ui, chip.size());
+                let content = Area::here(ui, chip.size()).pad(Pad::sides(gap, 0.0));
+                let mut row = Dock::new(ui, content);
+                row.gap(gap);
+                if has_label {
+                    row.cut(Edge::Left, Len::Is(size::ICON))
+                        .stick(Stick::Left, [size::ICON, size::ICON])
+                        .draw(ui, |icon| icon::draw(ui, Icon::Light, icon.corners().0));
+                    row.cut(Edge::Left, Len::Is(name_w))
+                        .stick(Stick::Left, [name_w, ui.text_line_height()])
+                        .draw(ui, |_| words::coloured(ui, t::TEXT, name));
+                }
+                if has_note {
+                    row.cut(Edge::Right, Len::Is(note_w))
+                        .stick(Stick::Left, [note_w, ui.text_line_height()])
+                        .draw(ui, |_| words::coloured(ui, t::DIM, note));
+                }
+                row.rest().stick(Stick::Left, [slider, size::field()])
+                    .draw(ui, |field| self.brighter(cx, field.width()));
+            });
         });
     }
 

@@ -6,99 +6,120 @@ use super::super::picture;
 use super::super::{Bench, Facts, Model};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len};
 use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::end_at;
 use crate::ui::shell::Cx;
 
-const WEAPON_SHEET: f32 = 628.0;
-const PIECES_HEIGHT: f32 = 168.0;
-const LEAST_VIEW: f32 = 160.0;
+const PIECES_HEIGHT: f32 = size::LEVEL_CARD;
+const LEAST_VIEW: f32 = size::LIST_SIDE_MIN;
 
 pub(super) fn weapon(f: &Facts) -> bool {
     f.setup.target.group.0 == *b"weap"
 }
 
-/// The width of each view, or one over the other when room is tight.
-fn cut(room: f32, asked: Option<f32>, weapon: bool) -> Option<[f32; 2]> {
-    let all = room - size::PANE_GAP;
-    if all < 2.0 * LEAST_VIEW {
+/// The sheet width, its default and its drag limits, when two views fit.
+fn sheet_width(room: f32, saved: Option<f32>, weapon: bool) -> Option<(f32, f32, [f32; 2])> {
+    let room = room - size::PANE_GAP;
+    let ends = [LEAST_VIEW, room - LEAST_VIEW];
+    if ends[0] > ends[1] {
         return None;
     }
-    let usual = if weapon { WEAPON_SHEET.min(all - LEAST_VIEW) } else { all * 0.5 };
-    let flat = asked.unwrap_or(usual).clamp(LEAST_VIEW, all - LEAST_VIEW).round();
-    Some([all - flat, flat])
+    let usual = if weapon { size::DIALOG_CREATION } else { (room * 0.5).round() };
+    let usual = usual.clamp(ends[0], ends[1]);
+    let width = saved.unwrap_or(usual).clamp(ends[0], ends[1]).round();
+    Some((width, usual, ends))
 }
 
 impl Model {
     pub(in crate::ui::screens::model) fn wrap(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
         let ui = cx.ui;
         let room = cx.room;
-        let [x, y] = ui.cursor_screen_pos();
         let weapon = weapon(f);
         self.lay.weapon = weapon;
         self.lay.hands = f.setup.target.other.map(|_| f.setup.target.hands);
-        let gap = size::PANE_GAP;
-        let footer = !weapon && room[1] >= LEAST_VIEW + PIECES_HEIGHT + gap;
-        self.lay.footer = footer;
-        let height = room[1] - if footer { PIECES_HEIGHT + gap } else { 0.0 };
-        let sides = cut(room[0], self.lay.wide, weapon);
-        let models = sides.map_or(room[0], |s| s[0]);
-        let stacked = sides.is_none();
-        let diagnostic = !stacked && weapon && height >= 2.0 * LEAST_VIEW + gap;
-        let split = stacked || diagnostic;
-        let least = LEAST_VIEW.min(((height - gap) * 0.5).max(1.0));
-        let ends = [least, (height - gap - least).max(least)];
-        let usual = ((height - gap) * 0.5).round().clamp(ends[0], ends[1]);
-        let tall = if split { self.lay.tall.unwrap_or(usual).clamp(ends[0], ends[1]) } else { height };
-        cx.room = [models, tall];
+        self.lay.footer = !weapon && room[1] >= LEAST_VIEW + PIECES_HEIGHT + size::PANE_GAP;
+
+        let mut page = Dock::new(ui, Area::here(ui, room));
+        page.gap(size::PANE_GAP);
+        let pieces = self.lay.footer.then(|| page.cut(Edge::Bottom, Len::Is(PIECES_HEIGHT)));
+        page.fill(|views| self.wrap_views(cx, f, views, weapon));
+        cx.room = room;
+        if let Some(pieces) = pieces {
+            pieces.draw(ui, |area| self.lay.pieces_pane(cx, area));
+        }
+    }
+
+    fn wrap_views(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, area: Area, weapon: bool) {
+        let ui = cx.ui;
+        let Some((mut flat, usual, ends)) = sheet_width(area.width(), self.lay.wide, weapon) else {
+            self.wrap_stack(cx, f, area, false);
+            return;
+        };
+        let columns = area.columns(&[Len::REST, Len::Is(size::PANE_GAP), Len::Is(flat)], 0.0);
+        let [models, divider, sheet] = [columns[0], columns[1], columns[2]];
+        models.draw(ui, |models| {
+            if weapon && models.height() >= 2.0 * LEAST_VIEW + size::PANE_GAP {
+                self.wrap_stack(cx, f, models, true);
+            } else {
+                self.wrap_model(cx, f, models);
+            }
+        });
+        divider.draw(ui, |divider| {
+            let splitter = Splitter { id: "model-lay-wide", upright: true, length: divider.height(), after: true, usual: &[usual], ends };
+            if splitter.show(ui, &mut flat) {
+                self.lay.wide = Some(flat);
+            }
+        });
+        sheet.draw(ui, |sheet| self.wrap_sheet(cx, sheet));
+    }
+
+    /// The weapon's normal view above its comparison, or model above sheet
+    /// when the window runs out of width.
+    fn wrap_stack(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, area: Area, comparison: bool) {
+        let ui = cx.ui;
+        let room = (area.height() - size::PANE_GAP).max(0.0);
+        let least = LEAST_VIEW.min(room * 0.5);
+        let ends = [least, room - least];
+        let usual = (room * 0.5).round().clamp(ends[0], ends[1]);
+        let mut tall = self.lay.tall.unwrap_or(usual).clamp(ends[0], ends[1]);
+        let rows = area.rows(&[Len::Is(tall), Len::Is(size::PANE_GAP), Len::REST], 0.0);
+        let [model, divider, lower] = [rows[0], rows[1], rows[2]];
+        model.draw(ui, |model| self.wrap_model(cx, f, model));
+        divider.draw(ui, |divider| {
+            let splitter = Splitter { id: "model-lay-tall", upright: false, length: divider.width(), after: false, usual: &[usual], ends };
+            if splitter.show(ui, &mut tall) {
+                self.lay.tall = Some(tall);
+            }
+        });
+        lower.draw(ui, |lower| {
+            if comparison {
+                cx.room = lower.size();
+                self.view.comparison(cx, f, &mut self.desk, &mut self.lay, false);
+            } else {
+                self.wrap_sheet(cx, lower);
+            }
+        });
+    }
+
+    fn wrap_model(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, area: Area) {
+        cx.room = area.size();
         self.view.draw(cx, f, &mut self.desk, &mut self.lay, &mut self.shape, &mut self.bumps, Bench::Wrap);
         if let Some(piece) = self.view.piece() {
             self.lay.follow(cx, f, &self.desk, &piece);
         }
-        if split {
-            ui.set_cursor_screen_pos([x, y + tall]);
-            let mut to = tall;
-            if (Splitter { id: "model-lay-tall", upright: false, length: models, after: false, usual: &[usual], ends }).show(ui, &mut to) {
-                self.lay.tall = Some(to);
-            }
-            ui.set_cursor_screen_pos([x, y + tall + gap]);
-            cx.room = [models, (height - tall - gap).max(1.0)];
-            if diagnostic {
-                self.view.comparison(cx, f, &mut self.desk, &mut self.lay, false);
-            }
-        }
-        if let Some([_, flat]) = sides {
-            ui.set_cursor_screen_pos([x + models, y]);
-            let mut to = flat;
-            let usual = cut(room[0], None, weapon).map(|s| s[1]).unwrap_or(flat);
-            let ends = [LEAST_VIEW, room[0] - gap - LEAST_VIEW];
-            if (Splitter { id: "model-lay-wide", upright: true, length: height, after: true, usual: &[usual], ends }).show(ui, &mut to) {
-                self.lay.wide = Some(to);
-            }
-            ui.set_cursor_screen_pos([x + models + gap, y]);
-            self.flat(cx, [flat, height]);
-        } else {
-            let flat = cx.room;
-            self.flat(cx, flat);
-        }
-        cx.room = room;
-        end_at(ui, [x, y + height]);
-        if footer {
-            ui.set_cursor_screen_pos([x, y + height + gap]);
-            self.lay.pieces_pane(cx, [room[0], PIECES_HEIGHT]);
-        }
     }
 
-    fn flat(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
+    fn wrap_sheet(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
+        cx.room = area.size();
         if self.lay.shows.is_some() {
-            return self.lay.flat(cx, room);
+            return self.lay.flat(cx, area);
         }
         let (words, hint) = match self.view.piece() {
             Some(_) => ("Nothing it shows has a material", "Pick a version of a part that draws something"),
             None => (picture::NOT_YET, "Its picture shows here with it"),
         };
-        feedback::empty(cx.ui, "model-lay-none", Icon::Picture, words, hint, None, room);
+        feedback::empty(cx.ui, "model-lay-none", Icon::Picture, words, hint, None, area.size());
     }
 }
 
@@ -107,12 +128,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn models_split_evenly_and_weapons_give_the_sheet_628_points() {
+    fn models_split_evenly_and_weapons_start_with_a_wider_sheet() {
         let gap = size::PANE_GAP;
-        assert_eq!(cut(1200.0 + gap, None, false), Some([600.0, 600.0]));
-        assert_eq!(cut(1000.0 + gap, None, true), Some([372.0, 628.0]));
-        assert_eq!(cut(600.0 + gap, None, true), Some([160.0, 440.0]));
-        assert_eq!(cut(1200.0 + gap, Some(2000.0), false), Some([160.0, 1040.0]));
-        assert_eq!(cut(300.0, None, false), None);
+        let width = |room, saved, weapon| sheet_width(room, saved, weapon).map(|split| split.0);
+        assert_eq!(width(1200.0 + gap, None, false), Some(600.0));
+        assert_eq!(width(1000.0 + gap, None, true), Some(size::DIALOG_CREATION));
+        assert_eq!(width(600.0 + gap, None, true), Some(440.0));
+        assert_eq!(width(1200.0 + gap, Some(2000.0), false), Some(1040.0));
+        assert_eq!(width(300.0, None, false), None);
     }
 }

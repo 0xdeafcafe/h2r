@@ -15,24 +15,21 @@ use crate::app::model_view::laid::points::project::Seen;
 use crate::app::model_view::laid::{EVEN, Laid, Row as Piece, Survey};
 use crate::app::model_view::wrap_edit::{NO_EDGE, WrapOp, percent};
 use crate::app::model_view::wrap_paint::{MOST_ROOM, Paint};
-use crate::theme;
 use crate::ui::kit::{bar, feedback, menu, pane, words};
 use crate::ui::kit::button::{self, Button, Tone, Tool};
 use crate::ui::kit::easel::Corners;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::piece::{PIECE, PieceCard};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::text;
 use crate::ui::shell::Cx;
 
 const COMPACT_ROWS: usize = 2;
-const COMPACT_GAP: f32 = 6.0;
-const SORT_WIDTH: f32 = 88.0;
 const EVEN_OUT: &str = "Makes what is picked as sharp as usual here, or every piece when nothing is, and packs them all again. The new places show as outlines first";
 const JOIN: &str = "Lays the smaller piece along the larger where they are one edge of the model, with its paint. The edge it goes to is lit, dashed";
 const MIRROR: (&str, &str, &str, WrapOp) = ("lay-mirror", "Mirror", "Turns the whole piece over, left to right", WrapOp::Mirror);
@@ -172,11 +169,12 @@ fn check(survey: &Survey) -> Vec<Said> {
 
 fn actions<R>(ui: &Ui, body: impl FnOnce(&mut bar::ActionGroup<'_>) -> R) -> R {
     let indent = size::LABEL_W + space::tab();
-    if ui.content_region_avail()[0] >= 2.0 * indent {
-        ui.with_indent_by(indent, || bar::action_group_spaced(ui, space::FIELD, body))
-    } else {
-        bar::action_group_spaced(ui, space::FIELD, body)
-    }
+    layout::column(ui, |column| {
+        let left = if column.width() >= 2.0 * indent { indent } else { 0.0 };
+        column.inset(Pad { left, ..Pad::default() }, |inner| {
+            inner.put(|_| bar::action_group_spaced(ui, space::FIELD, body))
+        })
+    })
 }
 
 fn note(ui: &Ui, words: &str) {
@@ -186,9 +184,12 @@ fn note(ui: &Ui, words: &str) {
 /// A row that only says something.
 fn fact(ui: &Ui, id: &str, name: &str, does: &str, words: &str) {
     Property { id, tip: Tip::new(name, does), fixed: true, ..Property::default() }.show(ui, |w, _| {
-        let [x, y] = ui.cursor_screen_pos();
-        text(ui, &theme::paint(), x, y, size::FIELD, w, t::TEXT, words);
-        ui.dummy([w, size::FIELD]);
+        let field = Area::here(ui, [w, size::field()]);
+        field.draw(ui, |field| {
+            field.stick(Stick::Left, [w, ui.text_line_height()]).draw(ui, |line| {
+                words::coloured(ui, t::TEXT, words::fit(ui, words, line.width()));
+            });
+        });
     });
 }
 
@@ -647,7 +648,7 @@ impl Lay {
         let Some(shows) = &self.shows else { return };
         let count = shows.cards().len();
         if bands.band(ui, "lay-pieces", "Pieces", &thousands(count), true) {
-            let more = self.cards(cx, false);
+            let more = self.cards(cx, ui.content_region_avail()[0], false);
             bar::action_group_spaced(ui, space::word(), |row| {
                 let only = "Only what is wrong";
                 let check_width = size::CHECK + space::tab() + ui.calc_text_size(only)[0] + space::word();
@@ -659,42 +660,56 @@ impl Lay {
         }
     }
 
-    pub(super) fn pieces_pane(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
+    pub(super) fn pieces_pane(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
-        pane::window::fixed(ui, "lay-pieces-pane", room, || {
-            pane::ground(ui, room, false);
-            let title = pane::Title {
-                id: "lay-pieces", words: "Pieces of the wrap", focused: false,
-                pin: pane::Pin::None, menu: true, closes: false, moves: false, fills: false,
-                key: Bound::None,
-            };
-            let menu = title.show(ui, room[0]) == Some(pane::PaneHit::Menu);
-            button::fly_out(ui, "lay-pieces-pane", menu, || {
-                let (words, tip) = self.more_words();
-                if menu::MenuRow::from_label(&format!("{words}###lay-all")).does(tip).show(ui) {
-                    self.all ^= true;
+        pane::window::fixed(ui, "lay-pieces-pane", area.size(), || {
+            pane::ground(ui, area.size(), false);
+            let mut pane = Dock::new(ui, Area::here(ui, area.size()));
+            pane.top(size::PANE_TITLE, |title| self.pieces_title(ui, title.width()));
+            if let Some(shows) = &self.shows {
+                let count = plural(shows.cards().len(), "piece", "pieces");
+                pane.top(size::PANE_TOOLS, |bar| self.pieces_filters(ui, bar.width(), &count));
+                pane.rest().scroll(ui, "lay-piece-cards", |column| {
+                    column.inset(Pad::all(space::edge()), |cards| {
+                        cards.put(|width| self.cards(cx, width, true));
+                    });
+                });
+            }
+        });
+    }
+
+    fn pieces_title(&mut self, ui: &Ui, width: f32) {
+        let title = pane::Title {
+            id: "lay-pieces", words: "Pieces of the wrap", focused: false,
+            pin: pane::Pin::None, menu: true, closes: false, moves: false, fills: false,
+            key: Bound::None,
+        };
+        let menu = title.show(ui, width) == Some(pane::PaneHit::Menu);
+        button::fly_out(ui, "lay-pieces-pane", menu, || {
+            let (words, tip) = self.more_words();
+            if menu::MenuRow::from_label(&format!("{words}###lay-all")).does(tip).show(ui) {
+                self.all ^= true;
+            }
+        });
+    }
+
+    fn pieces_filters(&mut self, ui: &Ui, width: f32, count: &str) {
+        let sharpness = "1.0× is the usual sharpness";
+        bar::pane_bar(ui, "lay-piece-filters", width, ui.calc_text_size(sharpness)[0].ceil(), |end, _| match end {
+            bar::End::Left => {
+                bar::word(ui, count);
+                bar::gap(ui);
+                bar::word(ui, "Sorted by");
+                let order = self.card_order as usize;
+                let tip = Tip::new("Sorted by", "The order of the pieces in this pane");
+                if let Some(n) = Combo::new("lay-sort", tip, ORDER[order], size::DIALOG_MIN_BUTTON).bar().choose(ui, &ORDER, order) {
+                    self.card_order = if n == 0 { CardOrder::Size } else { CardOrder::Sharpness };
                 }
-            });
-            let Some(shows) = &self.shows else { return };
-            let count = plural(shows.cards().len(), "piece", "pieces");
-            let sharpness = "1.0× is the usual sharpness";
-            bar::pane_bar(ui, "lay-piece-filters", room[0], ui.calc_text_size(sharpness)[0].ceil(), |end, _| match end {
-                bar::End::Left => {
-                    bar::word(ui, &count);
-                    bar::gap(ui);
-                    bar::word(ui, "Sorted by");
-                    let order = self.card_order as usize;
-                    let tip = Tip::new("Sorted by", "The order of the pieces in this pane");
-                    if let Some(n) = Combo::new("lay-sort", tip, ORDER[order], SORT_WIDTH).bar().choose(ui, &ORDER, order) {
-                        self.card_order = if n == 0 { CardOrder::Size } else { CardOrder::Sharpness };
-                    }
-                    bar::next(ui);
-                    bar::gap(ui);
-                    self.wrong_filter(ui);
-                }
-                bar::End::Right => bar::said(ui, sharpness),
-            });
-            pane::window::inset(ui, "lay-piece-cards", [0.0, 0.0], || { self.cards(cx, true); });
+                bar::next(ui);
+                bar::gap(ui);
+                self.wrong_filter(ui);
+            }
+            bar::End::Right => bar::said(ui, sharpness),
         });
     }
 
@@ -717,16 +732,18 @@ impl Lay {
         }
     }
 
-    fn cards(&mut self, cx: &mut Cx<'_, '_>, footer: bool) -> bool {
+    fn cards(&mut self, cx: &mut Cx<'_, '_>, width: f32, footer: bool) -> bool {
         let ui = cx.ui;
         let picture = self.texture(cx);
         let Some(shows) = &self.shows else { return false };
-        let gap = if footer { space::edge() } else { COMPACT_GAP };
+        if width < PIECE[0] {
+            return false;
+        }
+        let gap = space::edge();
         let cols = if footer { 10 } else { 5 };
-        let room = ui.content_region_avail()[0];
-        let across = (((room + gap) / (PIECE[0] + gap)) as usize).clamp(1, cols);
+        // The number of cards in each clipped row is also the unit for reveal.
+        let across = (((width + gap) / (PIECE[0] + gap)) as usize).clamp(1, cols);
         let limit = across * if footer { 1 } else { COMPACT_ROWS };
-        let gap_x = if footer && across > 1 { (room - across as f32 * PIECE[0]) / (across - 1) as f32 } else { gap };
         let mut shown: Vec<_> = shows.cards().iter().enumerate().filter(|(_, c)| c.wrong || !self.wrong_only).collect();
         if footer && matches!(self.card_order, CardOrder::Sharpness) {
             shown.sort_by(|(_, a), (_, b)| b.sharpness.total_cmp(&a.sharpness));
@@ -746,35 +763,36 @@ impl Lay {
         let more = shown.len() > limit;
         let count = if self.all { shown.len() } else { shown.len().min(limit) };
         let mut taken = None;
-        let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([gap_x, gap]));
-        let mut clip = ListClipper::new(count.div_ceil(across)).items_height(PIECE[1] + gap).begin(ui);
+        let pitch = PIECE[1] + gap;
+        let cells = vec![Len::at_least(PIECE[0]); across];
+        let mut clip = ListClipper::new(count.div_ceil(across)).items_height(pitch).begin(ui);
         if let Some(i) = reveal {
             clip.include_item_by_index(i / across);
         }
         while clip.step() {
             for row in clip.display_range() {
                 let start = row * across;
-                for (col, (n, card)) in shown[start..(start + across).min(count)].iter().enumerate() {
-                    if col > 0 {
-                        ui.same_line();
-                    }
-                    let name = format!("Piece {}", n + 1);
-                    let faces = plural(card.face_count, "face", "faces");
-                    let shares = (card.there > 1).then(|| format!(" {} pieces wear its place.", card.there)).unwrap_or_default();
-                    let does = format!("{faces}, {}% of the picture, {} the usual sharpness.{shares} A press picks it, with Shift beside what is picked", tidy(100.0 * card.covers), card.words);
-                    let id = format!("lay-piece-{}", card.piece);
-                    let card_view = PieceCard { id: &id, tip: Tip::new(&name, &does), picture, size: shows.laid.size, faces: &card.faces, ends: card.ends, words: &card.words, ink: card.ink, times: card.there, on: on(card) };
-                    let hit = card_view.show(ui);
-                    if hit.hovered {
-                        self.next = Some(if card.there > 1 { What::Place(card.piece) } else { What::Piece(card.piece) });
-                    }
-                    if hit.clicked {
-                        taken = Some(What::Piece(card.piece));
-                    }
-                    if reveal == Some(start + col) {
-                        ui.set_scroll_here_y(0.4);
-                    }
-                }
+                layout::across(ui, [width, pitch], &cells, gap, |col, cell| {
+                    let Some((n, card)) = shown[..count].get(start + col) else { return };
+                    cell.stick(Stick::Top, PIECE).draw(ui, |_| {
+                        let name = format!("Piece {}", n + 1);
+                        let faces = plural(card.face_count, "face", "faces");
+                        let shares = (card.there > 1).then(|| format!(" {} pieces wear its place.", card.there)).unwrap_or_default();
+                        let does = format!("{faces}, {}% of the picture, {} the usual sharpness.{shares} A press picks it, with Shift beside what is picked", tidy(100.0 * card.covers), card.words);
+                        let id = format!("lay-piece-{}", card.piece);
+                        let card_view = PieceCard { id: &id, tip: Tip::new(&name, &does), picture, size: shows.laid.size, faces: &card.faces, ends: card.ends, words: &card.words, ink: card.ink, times: card.there, on: on(card) };
+                        let hit = card_view.show(ui);
+                        if hit.hovered {
+                            self.next = Some(if card.there > 1 { What::Place(card.piece) } else { What::Piece(card.piece) });
+                        }
+                        if hit.clicked {
+                            taken = Some(What::Piece(card.piece));
+                        }
+                        if reveal == Some(start + col) {
+                            ui.set_scroll_here_y(0.4);
+                        }
+                    });
+                });
             }
         }
         if taken.is_some() {
