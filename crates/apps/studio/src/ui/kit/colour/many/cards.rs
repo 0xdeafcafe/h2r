@@ -24,6 +24,7 @@ const SHEET_ASPECT: f32 = 1.8;
 const SHEET_COLUMNS: usize = 8;
 const SHEET_LEAST: f32 = 92.0;
 const SHEET_PICTURE: f32 = 56.0;
+const SHEET_CAPTION_PAD: f32 = 2.0;
 pub(super) const ROW_GAP: f32 = 4.0;
 /// A line of its words.
 const WORDS: f32 = 16.0;
@@ -99,7 +100,7 @@ impl PictureGrid {
     }
 
     pub(super) fn row_height() -> f32 {
-        SHEET_PICTURE + 2.0 * WORDS + space::ICON + ROW_GAP
+        SHEET_PICTURE + size::BODY_LINE + size::CAPTION_LINE + 2.0 * SHEET_CAPTION_PAD + ROW_GAP
     }
 
     /// Origin and width of the group heading, relative to the sheet.
@@ -171,7 +172,14 @@ impl Open {
         let face = faces(&item.key);
         let now = self.to_be(n, &self.last.0);
         let picked = self.picked == Some(n);
-        let foot = y + h + 2.0 * WORDS + space::icon();
+        let (lead, name_h, detail_h, pad) = if self.textures {
+            (SHEET_CAPTION_PAD, size::BODY_LINE, size::CAPTION_LINE, SHEET_CAPTION_PAD)
+        } else {
+            (0.0, WORDS, WORDS, space::icon())
+        };
+        let first = y + h + lead;
+        let second = first + name_h;
+        let foot = second + detail_h + pad;
         let dl = theme::paint();
         fill(&dl, [x, y], [x + w, foot], if picked { t::SELECTED_CARD } else { t::WINDOW });
         let end = [x + w, y + h];
@@ -183,7 +191,7 @@ impl Open {
                 icon::part(ui, card, [x, y], end, [left, top], [right, bottom]);
                 if self.moves(n, &self.last.0) && let Some(edge) = corner_line(item.size, crop) {
                     let [a, b] = edge.map(|[u, v]| [x + u * w, y + v * h]);
-                    dl.add_line(a, b, theme::ink(t::MARK)).build();
+                    dl.add_line(a, b, theme::ink(theme::faded(t::MARK, 0.7))).build();
                 }
             }
             None => fill_value(&dl, [x, y], end, now.ink()),
@@ -201,19 +209,18 @@ impl Open {
         if self.own[n] != Own::With {
             self.own_mark(ui, n, [end[0] - size::field(), end[1] - size::field()]);
         }
-        let mut words_w = w - 2.0 * space::icon();
-        let second = y + h + WORDS;
+        let mut words_w = w - 2.0 * pad;
         let quiet = if picked { t::ON_SELECTED_NOTE } else { t::DIM };
         if !face.elsewhere.is_empty() {
             let words = format!("+{}", face.elsewhere.len());
             let wide = ui.calc_text_size(&words)[0].ceil() + size::ICON + space::icon();
-            let left = x + w - space::icon() - wide;
+            let left = x + w - pad - wide;
             ui.set_cursor_screen_pos([left, second]);
             let names = named(&face.elsewhere);
             let tip = Tip::new("In other levels too", &names).note("They keep the picture they have");
-            let on = tight(ui, || touch(ui, &format!("##colour-many-also-{n}"), [wide, WORDS], &tip));
-            icon::draw(ui, Icon::Level, [left, mid(second, WORDS, size::ICON)]);
-            text(ui, &dl, left + size::ICON + space::icon(), second, WORDS, wide, quiet, &words);
+            let on = tight(ui, || touch(ui, &format!("##colour-many-also-{n}"), [wide, detail_h], &tip));
+            icon::draw(ui, Icon::Level, [left, mid(second, detail_h, size::ICON)]);
+            text(ui, &dl, left + size::ICON + space::icon(), second, detail_h, wide, quiet, &words);
             on.ring(ui, &dl, picked);
             words_w -= wide + space::icon();
         }
@@ -227,8 +234,8 @@ impl Open {
             (_, true) => t::DIM,
             _ => t::TEXT,
         };
-        text(ui, &dl, x + space::icon(), y + h, WORDS, w - 2.0 * space::icon(), ink, &item.name);
-        text(ui, &dl, x + space::icon(), second, WORDS, words_w, quiet, &sides(item.size));
+        text(ui, &dl, x + pad, first, name_h, w - 2.0 * pad, ink, &item.name);
+        text(ui, &dl, x + pad, second, detail_h, words_w, quiet, &sides(item.size));
         line(&dl, [x, y], [x + w, foot], if picked { t::LINK } else { on.ease(t::LINE, t::TEXT, t::ACCENT) });
         on.ring(ui, &dl, picked);
         if on.clicked {

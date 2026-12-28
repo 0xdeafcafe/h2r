@@ -21,7 +21,7 @@ use crate::ui::kit::find::fits;
 use crate::ui::kit::form::band_with;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::tabs::{switch, switch_width};
+use crate::ui::kit::tabs::{choice, switch, switch_width};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{Touch, end_at, fill, fill_value, label, line, mid, over, scroll, text, tight, touch};
@@ -33,6 +33,7 @@ const PAIR: [f32; 2] = [20.0, 24.0];
 const PAIR_H: f32 = 18.0;
 const SEARCH_W: f32 = 180.0;
 const TEXTURE_SEARCH_W: f32 = 160.0;
+const CATEGORY_MENU_W: f32 = 104.0;
 const CATEGORIES: [(Option<Stuff>, &str, &str); 6] = [
     (None, "All", "Shows all texture categories"),
     (Some(Stuff::Ground), "Ground", "Shows ground textures"),
@@ -110,15 +111,20 @@ impl Open {
 
     fn texture_finder(&mut self, ui: &Ui, w: f32) {
         let search_w = TEXTURE_SEARCH_W.min(w * 0.6).max(1.0);
-        bar::pane_bar(ui, "colour-many-texture-tools", w, search_w, |end, _| match end {
+        bar::pane_bar(ui, "colour-many-texture-tools", w, search_w, |end, room| match end {
             bar::End::Left => {
                 let words = CATEGORIES.map(|(_, name, does)| (name, does));
+                let names = CATEGORIES.map(|(_, name, _)| name);
+                let tips = CATEGORIES.map(|(_, _, does)| does);
                 let active = CATEGORIES.iter().position(|(stuff, ..)| *stuff == CATEGORY.get()).unwrap_or(0);
                 let [x, y] = ui.cursor_screen_pos();
-                if let Some(n) = switch(ui, "colour-many-category", &words, active) {
+                let segments = switch_width(ui, &words);
+                let category_room = (room - size::TOOL).max(size::TOOL);
+                let width = if segments <= category_room { segments } else { CATEGORY_MENU_W.min(category_room) };
+                if let Some(n) = choice(ui, "Category", &names, &tips, "colour-many-category", active, width) {
                     CATEGORY.set(CATEGORIES[n].0);
                 }
-                end_at(ui, [x + switch_width(ui, &words), y]);
+                end_at(ui, [x + width, y]);
                 bar::gap(ui);
                 for (id, name, on) in [("all", "Tick all", true), ("none", "None", false)] {
                     let does = if on { "Ticks every matching picture" } else { "Unticks every matching picture" };
@@ -227,7 +233,8 @@ impl Open {
             let open = !self.folded.contains(name);
             let ([left, top], width) = grid.place(here.len(), open);
             let at = [x + left, y + top];
-            self.texture_heading(ui, name, here, at, width, open);
+            let overhang = space::ICON.min(grid.inset);
+            self.texture_heading(ui, name, here, [at[0] - overhang, at[1]], width + 2.0 * overhang, open);
             if open {
                 for (cell, &n) in here.iter().enumerate() {
                     let [dx, dy] = grid.tile(cell);
