@@ -15,6 +15,8 @@ mod playlists;
 mod rules;
 mod setup;
 
+pub(super) use hud::tag_view;
+
 const PACKAGE: &str = "scratch";
 
 impl Walk<'_> {

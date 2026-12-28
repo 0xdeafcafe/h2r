@@ -17,7 +17,7 @@ const DESIGN: &str = "studio-huds.json";
 
 /// The imported tag data is a read source. Only the test's own tag root
 /// contains the writable personal design, separately for each walk.
-pub(super) fn tag_view(root: &Path) -> Result<()> {
+pub(in crate::headless::walks) fn tag_view(root: &Path) -> Result<()> {
     let source = std::env::var_os("H2_TAGS").map(std::path::PathBuf::from)
         .unwrap_or_else(|| "tags".into()).canonicalize()
         .context("Set H2_TAGS to the extracted store with Lockout and the imported Halo and Halo 3 sandboxes")?;
