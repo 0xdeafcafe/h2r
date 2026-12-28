@@ -166,11 +166,12 @@ Use the Studio containing the paint capture API and its matching
 
 A page recipe's ID is its file stem in the drawings directory. Pages
 use a 1440 × 900 point viewport. A contact sheet supplies individual
-recipes with a `drawing` stem and `reference.crop`. The crop names a
-CSS `selector`, a zero-based `index`, and an optional browser
-`viewport`. A `studio_window` selects the corresponding native window
-by exact name or unique substring. The cropped pictures keep their
-point scale on a common canvas. `reference` also gives the theme,
+recipes with a `drawing` stem and `reference.crop`. Write a rectangle
+as `[x,y,width,height]` in drawing points, or name a CSS `selector`,
+zero-based `index`, and optional browser `viewport`. Set
+`reference.studio_window` to crop the native frame to an exact window name
+or a unique substring. Selector crops also accept `studio_window` inside
+the crop object. The cropped pictures keep their point scale on a common canvas. `reference` also gives the theme,
 known structural gaps, and `no_disc` for an empty first-run state.
 
 The ordered calls open the pictured tools and documents and select
