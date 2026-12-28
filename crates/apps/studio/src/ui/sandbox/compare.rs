@@ -17,12 +17,12 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Len, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{Row, Table};
 use crate::ui::kit::stage::{Over, Stage};
 use crate::ui::kit::tips::{self, Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch;
+use crate::ui::kit::tokens::{self as t, size};
 use crate::ui::kit::{bar, keys, tabs, words, works::Works};
 use crate::ui::shell::Cx;
 
@@ -453,13 +453,8 @@ fn shared_background(app: &App) -> Option<Arc<Picture>> {
 
 pub(crate) fn document(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    let gap = space::icon();
-    let width = ((cx.room[0] - 2.0 * gap) / 3.0).floor().max(1.0);
     let state = &super::playback::state(cx.app);
     let frame = Shape::of(cx.app,state.mode).size();
-    let aspect = frame[0] / frame[1];
-    let height = (cx.room[1] - size::row()).min(width / aspect).max(1.0);
     let background = shared_background(cx.app);
     for game in 0..3 {
         let mut old=cx.app.sandbox_design.compare.previews[game].take();
@@ -470,135 +465,153 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>) {
         }
     }
 
-    for (game, title) in TITLES.into_iter().enumerate() {
-        let _id = ui.push_id(title);
-        let x = x + game as f32 * (width + gap);
-        ui.set_cursor_screen_pos([x, y]);
+    let columns = [Len::REST; TITLES.len()];
+    let width = layout::solve(&columns, cx.room[0], size::PANE_GAP)
+        .into_iter().map(|(_, width)| width).fold(f32::INFINITY, f32::min);
+    let height = (size::row() + width * frame[1] / frame[0]).min(cx.room[1]);
+    layout::across(ui, [cx.room[0], height], &columns, size::PANE_GAP, |game, area| {
+        preview_column(cx, game, frame, area);
+    });
+    if cx.focused {
+        keyboard(ui, cx.app, true);
+    }
+}
+
+fn preview_column(cx: &mut Cx<'_, '_>, game: usize, frame: [f32; 2], area: Area) {
+    let ui = cx.ui;
+    let title = TITLES[game];
+    let _id = ui.push_id(title);
+    let mut dock = Dock::new(ui, area);
+    dock.top(size::row(), |head| {
         let active = cx.app.sandbox_design.game == game;
         let row = Row::new("compare-hud", title)
             .selected(active, true)
             .does("Selects this HUD as the copy source")
             .off(hud(cx.app, game).is_none().then_some(HUD_MISSING))
-            .show_width(ui, width);
+            .show_width(ui, head.width());
         if row.clicked || row.opened {
             select(cx.app, game, None);
         }
+    });
+    let room = dock.rest();
+    let width = room.height() * frame[0] / frame[1];
+    room.stick(Stick::Top, [width, room.height()]).draw(ui, |picture| {
+        preview_picture(cx, game, frame, picture);
+    });
+}
 
-        let image_w = width.min(height * aspect);
-        ui.set_cursor_screen_pos([x + (width - image_w) * 0.5, y + size::row()]);
-        let selected = pick(cx.app).and_then(|source| corresponding(cx.app, source, game));
-        let preview = cx.app.sandbox_design.compare.previews[game].as_ref();
-        let texture = preview.and_then(|p| {
-            cx.studio
-                .map_list
-                .picture(cx.gpu, &format!("sandbox-compare-{game}"), &p.pixels)
-        });
-        let marked = preview.and_then(|p| {
-            p.pieces
-                .iter()
-                .find(|(key, _, _)| Some(*key) == selected)
-                .map(|&(_, rect, _)| ring(rect, frame))
-        });
-        let stage = Stage {
-            id: "compare-hud-picture",
-            tip: Tip::new(title, "Select a piece or drag it to another HUD").key(Bound::Focused("Return")),
-            picture: texture,
-            icon: Icon::Picture,
-            words: if texture.is_none() {
-                "HUD preview unavailable"
-            } else {
-                ""
-            },
-            busy: false,
-        }
-        .show_part(
-            ui,
-            [image_w, height],
-            marked.as_ref().map_or(&[], |lines| &lines[..]),
-            [[0.0; 2], [1.0; 2]],
-        );
-        let touch = stage.touch;
-        let under = preview.and_then(|p| {
-            let at = ui.io().mouse_pos();
-            let local = [
-                (at[0] - touch.min[0]) / image_w * frame[0],
-                (at[1] - touch.min[1]) / height * frame[1],
-            ];
-            p.pieces
-                .iter()
-                .rev()
-                .find(|(_, rect, drawn)| *drawn && rect.contains_point(local))
-                .map(|&(key, _, _)| key)
-        });
-        if stage.at.is_some() {
-            select(cx.app, game, under);
-        }
-        if touch.key(ui, Key::Enter) || touch.key(ui, Key::Space) {
-            select(cx.app, game, selected);
-        }
-        if touch.pressed {
-            cx.app.sandbox_design.compare.pressed = under.map(|key| Pick { game, key });
-        }
-        if let Some(start) = cx.app.sandbox_design.compare.pressed.filter(|start| start.game == game)
-            && let Some(piece) = hud(cx.app, game).and_then(|h| h.widget(start.key))
-        {
-            drag::carry(ui, &touch, || Carried {
-                what: Cargo::Entry {
-                    of: DRAG.into(),
-                    key: cargo_key(start),
-                },
-                name: widget_name(piece),
-                icon: Icon::Picture,
-                picture: None,
-                count: 1,
-            });
-        }
-        if touch.right_click(ui) {
-            select(cx.app, game, under.or(selected));
-        }
-        let whole = cx.app.sandbox_design.compare.whole;
-        if let Some(carried) = drag::land(ui, touch.min, touch.max, |carried| {
-            let source = carried_piece(&carried.what)?;
-            Some(
-                prepare(cx.app, source, game, whole)
-                    .map(|_| copy_label(whole).into())
-                    .map_err(|err| err.lines().next().unwrap_or(&err).to_owned()),
-            )
-        }) && let Some(source) = carried_piece(&carried.what)
-        {
-            let result = transfer(cx.app, source, game, whole);
-            cx.app.sandbox_design.compare.message = Some(result.map(|()| "Piece copied"));
-        }
-        if let Some(_menu) = menu::context(ui, "compare-hud-piece", &touch) {
-            let chosen = pick(cx.app)
-                .and_then(|source| corresponding(cx.app, source, game))
-                .map(|key| Pick { game, key });
-            if MenuRow::new("compare-copy-source", "Copy")
-                .does("Remembers this piece for pasting onto another HUD")
-                .key(Bound::Own("Cmd+C"))
-                .off(chosen.is_none().then_some(PICK_FIRST))
-                .show(ui)
-            {
-                cx.app.sandbox_design.compare.clipboard = chosen;
-            }
-            let clipboard = cx.app.sandbox_design.compare.clipboard;
-            let refusal = clipboard.map_or_else(
-                || Some("Copy a piece first".into()),
-                |source| prepare(cx.app, source, game, whole).err(),
-            );
-            if MenuRow::new("compare-paste", "Paste")
-                .does("Pastes the copied piece onto this HUD")
-                .key(Bound::Own("Cmd+V"))
-                .off(refusal.as_deref().and_then(|e| e.lines().next()))
-                .show(ui)
-            {
-                paste(cx.app, game);
-            }
-        }
+fn preview_picture(cx: &mut Cx<'_, '_>, game: usize, frame: [f32; 2], area: Area) {
+    let ui = cx.ui;
+    let [image_w, height] = area.size();
+    let title = TITLES[game];
+    let selected = pick(cx.app).and_then(|source| corresponding(cx.app, source, game));
+    let preview = cx.app.sandbox_design.compare.previews[game].as_ref();
+    let texture = preview.and_then(|p| {
+        cx.studio
+            .map_list
+            .picture(cx.gpu, &format!("sandbox-compare-{game}"), &p.pixels)
+    });
+    let marked = preview.and_then(|p| {
+        p.pieces
+            .iter()
+            .find(|(key, _, _)| Some(*key) == selected)
+            .map(|&(_, rect, _)| ring(rect, frame))
+    });
+    let stage = Stage {
+        id: "compare-hud-picture",
+        tip: Tip::new(title, "Select a piece or drag it to another HUD").key(Bound::Focused("Return")),
+        picture: texture,
+        icon: Icon::Picture,
+        words: if texture.is_none() {
+            "HUD preview unavailable"
+        } else {
+            ""
+        },
+        busy: false,
     }
-    touch::end_at(ui, [x, y + size::row() + height]);
-    if cx.focused {
-        keyboard(ui, cx.app, true);
+    .show_part(
+        ui,
+        [image_w, height],
+        marked.as_ref().map_or(&[], |lines| &lines[..]),
+        [[0.0; 2], [1.0; 2]],
+    );
+    let touch = stage.touch;
+    let under = preview.and_then(|p| {
+        let at = ui.io().mouse_pos();
+        let local = [
+            (at[0] - touch.min[0]) / image_w * frame[0],
+            (at[1] - touch.min[1]) / height * frame[1],
+        ];
+        p.pieces
+            .iter()
+            .rev()
+            .find(|(_, rect, drawn)| *drawn && rect.contains_point(local))
+            .map(|&(key, _, _)| key)
+    });
+    if stage.at.is_some() {
+        select(cx.app, game, under);
+    }
+    if touch.key(ui, Key::Enter) || touch.key(ui, Key::Space) {
+        select(cx.app, game, selected);
+    }
+    if touch.pressed {
+        cx.app.sandbox_design.compare.pressed = under.map(|key| Pick { game, key });
+    }
+    if let Some(start) = cx.app.sandbox_design.compare.pressed.filter(|start| start.game == game)
+        && let Some(piece) = hud(cx.app, game).and_then(|h| h.widget(start.key))
+    {
+        drag::carry(ui, &touch, || Carried {
+            what: Cargo::Entry {
+                of: DRAG.into(),
+                key: cargo_key(start),
+            },
+            name: widget_name(piece),
+            icon: Icon::Picture,
+            picture: None,
+            count: 1,
+        });
+    }
+    if touch.right_click(ui) {
+        select(cx.app, game, under.or(selected));
+    }
+    let whole = cx.app.sandbox_design.compare.whole;
+    if let Some(carried) = drag::land(ui, touch.min, touch.max, |carried| {
+        let source = carried_piece(&carried.what)?;
+        Some(
+            prepare(cx.app, source, game, whole)
+                .map(|_| copy_label(whole).into())
+                .map_err(|err| err.lines().next().unwrap_or(&err).to_owned()),
+        )
+    }) && let Some(source) = carried_piece(&carried.what)
+    {
+        let result = transfer(cx.app, source, game, whole);
+        cx.app.sandbox_design.compare.message = Some(result.map(|()| "Piece copied"));
+    }
+    if let Some(_menu) = menu::context(ui, "compare-hud-piece", &touch) {
+        let chosen = pick(cx.app)
+            .and_then(|source| corresponding(cx.app, source, game))
+            .map(|key| Pick { game, key });
+        if MenuRow::new("compare-copy-source", "Copy")
+            .does("Remembers this piece for pasting onto another HUD")
+            .key(Bound::Own("Cmd+C"))
+            .off(chosen.is_none().then_some(PICK_FIRST))
+            .show(ui)
+        {
+            cx.app.sandbox_design.compare.clipboard = chosen;
+        }
+        let clipboard = cx.app.sandbox_design.compare.clipboard;
+        let refusal = clipboard.map_or_else(
+            || Some("Copy a piece first".into()),
+            |source| prepare(cx.app, source, game, whole).err(),
+        );
+        if MenuRow::new("compare-paste", "Paste")
+            .does("Pastes the copied piece onto this HUD")
+            .key(Bound::Own("Cmd+V"))
+            .off(refusal.as_deref().and_then(|e| e.lines().next()))
+            .show(ui)
+        {
+            paste(cx.app, game);
+        }
     }
 }
 
@@ -749,12 +762,11 @@ fn copy_controls(ui: &Ui, app: &mut App) {
     .off(disabled.as_deref().and_then(|e| e.lines().next()));
     let room = ui.content_region_avail()[0];
     let width = button.natural(ui).min(room).max(1.0);
-    let mut apply = false;
-    bar::ends(ui, room, width, |end| {
-        if end == bar::End::Right {
-            apply = button.width(width).show(ui);
-        }
-    });
+    let actions = Area::here(ui, [room, size::button()]);
+    let apply = actions.draw(ui, |area| {
+        area.stick(Stick::TopRight, [width, area.height()])
+            .draw(ui, |button_room| button.width(button_room.width()).show(ui)).unwrap_or(false)
+    }).unwrap_or(false);
     if apply {
         let result = copy(app, from, to, whole);
         app.sandbox_design.compare.message = Some(result.map(|()| "Piece copied"));
