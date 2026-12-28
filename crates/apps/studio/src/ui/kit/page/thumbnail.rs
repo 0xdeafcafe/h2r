@@ -8,7 +8,7 @@ use crate::ui::kit::tile::{RowThumb, ThumbRow, thumb_row};
 use crate::ui::kit::tokens as t;
 
 pub(super) fn draw(ui: &Ui, state: State, picked: &mut bool) {
-    let _off = theme::off(ui, state.off());
+    let _off = crate::ui::kit::touch::disabled::off(ui, state.off());
     let live = state == State::Live;
     let hit = thumb_row(ui, "kit-thumbnail", ThumbRow {
         thumb: Some(RowThumb::Glyph(theme::icon::BOX, t::LINK)),

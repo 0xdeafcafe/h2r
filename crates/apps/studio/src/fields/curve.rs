@@ -30,6 +30,7 @@ use crate::theme;
 use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::field::Shown;
+use crate::ui::kit::form::Settings;
 use crate::ui::kit::plot::{Canvas, Stroke};
 use crate::ui::kit::row::Row as ChoiceRow;
 use crate::ui::kit::tips::{self, Bound, Tip};
@@ -364,7 +365,7 @@ pub fn panel(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec<Actio
     };
 
     let _id = ui.push_id("curve-panel");
-    theme::group_header(ui, &open.title);
+    crate::ui::kit::words::group_header(ui, &open.title);
     if editor(ui, doc, &mut open, actions, true) {
         return;
     }
@@ -476,25 +477,24 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
         ui.tooltip_text(readout(x, y));
     }
 
-    // The range input, when the two sets blend.
+    let rows = Settings::new(ui, &["Range input", "Type", "Output range"]);
     if f.is_ranged() {
-        words::muted(ui, "Range input");
-        ui.same_line();
-        let tip = Tip::new("Range input", "Where between the two sets the plot is drawn. Nothing is stored");
-        crate::ui::kit::field::Slider::typed(ui, "##blend", tip, &mut open.blend, size[0] * 0.5, [0.0, 1.0],
-            dear_imgui_rs::NumericFormat::new("%.2f").expect("a valid float format"), dear_imgui_rs::SliderFlags::empty());
+        rows.show(ui, "Range input", |width| {
+            let tip = Tip::new("Range input", "Where between the two sets the plot is drawn. Nothing is stored");
+            crate::ui::kit::field::Slider::typed(ui, "##blend", tip, &mut open.blend, width, [0.0, 1.0],
+                dear_imgui_rs::NumericFormat::new("%.2f").expect("a valid float format"), dear_imgui_rs::SliderFlags::empty());
+        });
     }
 
-    // The type row and the ranged switch.
-    words::muted(ui, "Type");
-    ui.same_line();
-    if Button::from_label(&format!("{}##type", type_name(f.kind)), crate::ui::kit::button::ButtonKind::Secondary).width(150.0).show(ui) {
-        open.pick = Some(Pick::Type);
-        open.problem = None;
-    }
-    tips::last(ui, &Tip::new("Type", "Lists the kinds of curve there are").note(type_does(f.kind)));
-    ui.same_line();
-    let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
+    rows.show(ui, "Type", |width| {
+        let label = format!("{}##type", type_name(f.kind));
+        if Button::from_label(&label, crate::ui::kit::button::ButtonKind::Secondary).width(width.min(150.0)).show(ui) {
+            open.pick = Some(Pick::Type);
+            open.problem = None;
+        }
+        tips::last(ui, &Tip::new("Type", "Lists the kinds of curve there are").note(type_does(f.kind)));
+    });
+    let off = crate::ui::kit::touch::disabled::off_if(ui, read_only, "Read only: see the note above the plot");
     let mut ranged = f.is_ranged();
     let tip = Tip::new("Ranged", "Has two sets of numbers, and a second input goes from one to the other");
     if button::check(ui, "curve-ranged", &tip, &mut ranged, false, None) {
@@ -510,14 +510,18 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
         // patterns). Never feed them to float drags.
         colour_controls(ui, open, actions, start, read_only, &f);
     } else {
-        words::muted(ui, "Output range");
-        for (index, value) in [lo, hi].into_iter().enumerate() {
-            ui.same_line();
-            let id = ["##lo", "##hi"][index];
-            header(ui, open, actions, start, read_only, &f, id, value, |f, v| {
-                f.range[index] = v;
+        rows.show(ui, "Output range", |width| {
+            let gap = crate::ui::kit::tokens::space::FIELD;
+            let each = ((width - gap) * 0.5).clamp(1.0, 96.0);
+            crate::ui::kit::bar::action_group_spaced(ui, gap, |row| {
+                for (index, value) in [lo, hi].into_iter().enumerate() {
+                    let id = ["##lo", "##hi"][index];
+                    row.item(each, |ui| header(ui, open, actions, start, read_only, &f, id, each, value, |f, v| {
+                        f.range[index] = v;
+                    }));
+                }
             });
-        }
+        });
     }
 
     handles(ui, open, actions, start, read_only, &f, 0);
@@ -617,12 +621,13 @@ fn handle(
     f: &Function,
     set: usize,
     id: &str,
+    width: f32,
     v: f32,
     put: &dyn Fn(&mut Set, f32),
 ) {
     let mut x = v;
-    let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
-    if crate::ui::kit::number::number_f32(ui, id, &mut x, 96.0, 0.01, 4)
+    let off = crate::ui::kit::touch::disabled::off_if(ui, read_only, "Read only: see the note above the plot");
+    if crate::ui::kit::number::number_f32(ui, id, &mut x, width, 0.01, 4)
     {
         let mut next = f.clone();
         if let Some(mut values) = next.set_values(set) {
@@ -649,12 +654,13 @@ fn header(
     read_only: bool,
     f: &Function,
     id: &str,
+    width: f32,
     v: f32,
     put: impl Fn(&mut Function, f32),
 ) {
     let mut x = v;
-    let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
-    if crate::ui::kit::number::number_f32(ui, id, &mut x, 96.0, 0.01, 3)
+    let off = crate::ui::kit::touch::disabled::off_if(ui, read_only, "Read only: see the note above the plot");
+    if crate::ui::kit::number::number_f32(ui, id, &mut x, width, 0.01, 3)
     {
         let mut next = f.clone();
         put(&mut next, x);
@@ -701,7 +707,7 @@ fn handles(
                id: &str,
                v: f32,
                set_word: &dyn Fn(&mut Set, f32)| {
-        handle(ui, open, actions, start, read_only, f, set, id, v, set_word)
+        handle(ui, open, actions, start, read_only, f, set, id, 96.0, v, set_word)
     };
     match values {
         Set::Identity => words::muted(ui, "The output is the input."),
@@ -812,14 +818,15 @@ fn handles(
             coefficients,
         } => {
             let names = ["t³", "t²", "t", "1"];
+            let rows = Settings::new(ui, &names);
             for (k, c) in coefficients.iter().enumerate() {
-                put(ui, open, actions, &format!("##c{k}"), *c, &|s, v| {
-                    if let Set::Spline { coefficients, .. } = s {
-                        coefficients[k] = v;
-                    }
+                rows.show(ui, names[k], |width| {
+                    handle(ui, open, actions, start, read_only, f, set, &format!("##c{k}"), width.min(96.0), *c, &|s, v| {
+                        if let Set::Spline { coefficients, .. } = s {
+                            coefficients[k] = v;
+                        }
+                    });
                 });
-                ui.same_line();
-                words::muted(ui, names[k]);
             }
             if f.kind == FunctionType::Spline2 {
                 for (k, p) in points.iter().enumerate() {
@@ -872,15 +879,17 @@ fn selector(
     label: &str,
     name: fn(u8) -> String,
 ) {
-    words::muted(ui, label);
-    ui.same_line();
-    let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
-    if Button::from_label(&format!("{}##{label}-{set}", name(f.sub_types[set])), crate::ui::kit::button::ButtonKind::Secondary).width(150.0).show(ui) {
-        open.pick = Some(Pick::Selector { set });
-        open.problem = None;
-    }
-    tips::last(ui, &Tip::new(label, "Lists the forms this kind of curve can take"));
-    drop(off);
+    let rows = Settings::new(ui, &[label]);
+    rows.show(ui, label, |width| {
+        let off = crate::ui::kit::touch::disabled::off_if(ui, read_only, "Read only: see the note above the plot");
+        let text = format!("{}##{label}-{set}", name(f.sub_types[set]));
+        if Button::from_label(&text, crate::ui::kit::button::ButtonKind::Secondary).width(width.min(150.0)).show(ui) {
+            open.pick = Some(Pick::Selector { set });
+            open.problem = None;
+        }
+        tips::last(ui, &Tip::new(label, "Lists the forms this kind of curve can take"));
+        drop(off);
+    });
 }
 
 /// A choice list the dialog opened: the type (a pick rebuilds the blob

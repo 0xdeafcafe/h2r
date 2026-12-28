@@ -1,5 +1,5 @@
 //! Menus and what floats: a menu's rows, the menu bar and its mnemonics,
-//! a right-click menu, a dialog's foot, and a popup's face.
+//! a right-click menu, a popup's actions and its face.
 
 use std::cell::Cell;
 
@@ -46,7 +46,7 @@ fn words_at(ui: &Ui, dl: &theme::Paint, [x, y]: [f32; 2], h: f32, ink: [f32; 4],
     let Some(letter) = words[at..].chars().next() else { return };
     let from = x + ui.calc_text_size(&words[..at])[0];
     let to = from + ui.calc_text_size(&words[at..at + letter.len_utf8()])[0];
-    let foot = theme::text_top(ui, y, h) + theme::FONT_SIZE + 1.0;
+    let foot = crate::ui::kit::words::text_top(ui, y, h) + theme::FONT_SIZE + 1.0;
     fill(dl, [from.round(), foot.round()], [to.round(), foot.round() + 1.0], ink);
 }
 
@@ -323,8 +323,8 @@ impl<'a> MenuRow<'a> {
         let more = if self.more { MORE_SIZE } else { 0.0 };
         let natural = LABEL_X + ui.calc_text_size(&words)[0] + TRAIL_GAP + chord_w + more + space::word();
         let w = natural.max(ui.content_region_avail()[0]).max(LEAST_W).ceil();
-        let off = theme::off(ui, self.off);
-        let disabled = theme::off_now().is_some();
+        let off = crate::ui::kit::touch::disabled::off(ui, self.off);
+        let disabled = crate::ui::kit::touch::disabled::off_now().is_some();
         let tip = Tip::new(&words, self.does).key(self.key);
         let item = self.label.map_or_else(|| std::borrow::Cow::Owned(label(&words, &format!("menu-{}", self.id))), std::borrow::Cow::Borrowed);
         let on = tight(ui, || touch(ui, &item, [w, size::MENU_ROW], &tip));
@@ -379,7 +379,7 @@ impl<'a> MenuRow<'a> {
         on.ring(ui, &dl, lit);
         let typed = letter.is_some_and(|(_, c)| ui.is_window_focused() && super::keys::letter(ui) == Some(c));
         let released = drag_over && ui.is_mouse_released(MouseButton::Left);
-        let picked = !disabled && theme::posed().is_none() && !PICKED.get() && (on.clicked || typed || released);
+        let picked = !disabled && crate::ui::kit::touch::posed().is_none() && !PICKED.get() && (on.clicked || typed || released);
         if picked {
             if typed {
                 super::keys::take();
@@ -409,10 +409,10 @@ pub(crate) fn sub_with_icon(ui: &Ui, id: &str, words: &str, does: &str, off: Opt
     let list = format!("##{id}-sub");
     let popup = ui.get_id(&list).raw();
     let open = ui.is_popup_open(&list);
-    let enabled = off.is_none() && theme::off_now().is_none();
+    let enabled = off.is_none() && crate::ui::kit::touch::disabled::off_now().is_none();
     let (on, hit) = MenuRow { lit: open, icon, ..MenuRow::new(id, words).does(does).off(off).more() }.show_row(ui);
     let row = Rect { min: on.min, max: on.max };
-    if theme::posed().is_some() {
+    if crate::ui::kit::touch::posed().is_some() {
         return;
     }
     if !enabled {
@@ -619,7 +619,7 @@ fn bar_with_labels(
     let accepts_keys = open.is_some() || !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
     let alt = io.key_alt() && !io.key_shift() && !io.key_ctrl() && !io.key_super();
     let match_key = |c| labels.iter().position(|(_, letter, _)| letter.is_some_and(|(_, l)| l == c));
-    if accepts_keys && theme::posed().is_none() {
+    if accepts_keys && crate::ui::kit::touch::posed().is_none() {
         if alt {
             chosen = chosen.or_else(|| super::keys::option_letter(ui).and_then(match_key));
         } else if plain {
@@ -641,7 +641,7 @@ fn bar_with_labels(
     // sibling's popup can see a press intended for one later in the bar.
     let mut active = open;
     let mut next = ask.filter(|n| *n < heads.len()).or(chosen);
-    if theme::posed().is_none() {
+    if crate::ui::kit::touch::posed().is_none() {
         if let Some(n) = hot.filter(|_| pressed || open.is_some()) {
             if pressed && open == Some(n) {
                 close_popup_here(ui);
@@ -753,7 +753,7 @@ pub(crate) fn popup_actions(ui: &Ui, id: &str, does: &str, danger: bool, off: Op
     let go = Button::new(&ok, does, does).tone(tone).key(Bound::Own("Return")).off(off);
     let leave = Button::new(&cancel, "Cancel", "Closes it and changes nothing").key(Bound::Own("Escape"));
     let (yes, no) = super::bar::action_group(ui, |row| (row.show(go), row.show(leave)));
-    let keys = theme::posed().is_none() && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID);
+    let keys = super::touch::posed().is_none() && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID);
     if no || (keys && ui.is_key_pressed(Key::Escape)) {
         Some(false)
     } else {

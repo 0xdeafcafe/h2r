@@ -1,4 +1,4 @@
-//! A `concept_set` item in the Review panel: the board
+//! A `concept_set` item in History: the board
 //! (docs/apps/studio/concepts.md, "Flow 2", "The board"). One row a view:
 //! its clay pass, then each candidate painting with its adherence and the
 //! owner's buttons. **Key** makes a painting the set's key (mood and
@@ -83,7 +83,7 @@ pub(super) fn draw(
         return false;
     };
     let e = &set.estimate;
-    theme::section(ui, "Concepts");
+    crate::ui::kit::words::section(ui, "Concepts");
     words::muted(ui, format!(
         "{} · {} · {} · {} views × {}",
         e.map,
@@ -213,7 +213,7 @@ pub(super) fn draw(
     // Holds nobody will settle that are not a cell above: another run's.
     let others: Vec<_> = pending.iter().filter(|r| !settled.contains(&r.id)).collect();
     if !others.is_empty() {
-        theme::section(ui, "Paid holds to settle");
+        crate::ui::kit::words::section(ui, "Paid holds to settle");
         for r in others {
             words::body(ui, format!("{} · {} · ${:.3} held", r.id, r.provider, r.usd));
             action_group(ui, |row| {

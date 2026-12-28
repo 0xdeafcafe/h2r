@@ -98,10 +98,10 @@ pub(crate) fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
                 ui, tex, [a, end], [[0.0; 2], [1.0; 2]], theme::ink(theme::IMAGE),
             ),
             RowThumb::Glyph(glyph, colour) => {
-                let _icon = theme::icon_size(ui, size::ICON);
+                let _icon = crate::ui::kit::icon::font_size(ui, size::ICON);
                 let centre = mid(left, THUMB_PICTURE, ui.calc_text_size(glyph)[0]);
                 dl.add_text(
-                    [centre, theme::text_top(ui, top, THUMB_PICTURE)],
+                    [centre, crate::ui::kit::words::text_top(ui, top, THUMB_PICTURE)],
                     theme::ink(colour),
                     glyph,
                 );
@@ -113,15 +113,15 @@ pub(crate) fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
 
     let room = (right - left).max(0.0);
     let top = mid(y, THUMB_ROW_H, NAME_LINE + CAPTION_LINE);
-    let title = theme::fit_key(ui, r.title, room);
+    let title = crate::ui::kit::words::fit_key(ui, r.title, room);
     dl.add_text(
-        [left, theme::text_top(ui, top, NAME_LINE)],
+        [left, crate::ui::kit::words::text_top(ui, top, NAME_LINE)],
         theme::ink(t::TEXT),
         &title,
     );
     cut_to(r.title, &title);
     {
-        let _caption = theme::push_caption(ui);
+        let _caption = crate::ui::kit::words::push_caption(ui);
         let cy = top + NAME_LINE;
         let meta_w = text(ui, &dl, left, cy, CAPTION_LINE, room, t::DIM, r.meta);
         let mut cx = left + meta_w + edge;

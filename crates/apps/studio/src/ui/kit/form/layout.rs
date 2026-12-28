@@ -14,11 +14,11 @@ use crate::theme;
 
 /// Between the label column and the value.
 fn gutter() -> f32 {
-    theme::space().frame_padding[0]
+    crate::ui::kit::tokens::density::space().frame_padding[0]
 }
 /// Between a label and its unit, at least.
 fn unit_gap() -> f32 {
-    theme::space().item_inner_spacing[0]
+    crate::ui::kit::tokens::density::space().item_inner_spacing[0]
 }
 /// The label column that holds every `(label, unit)` of a group of rows
 /// ("" for no unit). Measure it once and hand it to each [`field_row`].
@@ -140,7 +140,7 @@ pub fn fact_row(ui: &Ui, label: &str, unit: &str, value: &str, column: f32, colo
         let lines = wrap_value(value, width, |s| text_w(ui, s));
         let [x, y] = ui.cursor_screen_pos();
         let line = ui.text_line_height();
-        let pad = theme::space().frame_padding[1];
+        let pad = crate::ui::kit::tokens::density::space().frame_padding[1];
         let ink = theme::faded(colour.unwrap_or(t::TEXT), ui.clone_style().alpha());
         {
             let dl = theme::paint();

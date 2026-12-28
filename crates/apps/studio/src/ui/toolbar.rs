@@ -3,6 +3,7 @@
 
 use dear_imgui_rs::{SliderFlags, Ui};
 
+use crate::ui::kit::{bar, form::Settings};
 use crate::ui::kit::menu::rich::MenuItem;
 use crate::ui::kit::menu::rich::MenuRow;
 use super::layers;
@@ -235,7 +236,7 @@ fn view_width(ui: &Ui) -> f32 {
 /// BSP label. Below that threshold both pickers move into More together.
 pub(super) fn picker_budget(ui: &Ui, room: f32) -> Option<f32> {
     let spacing = ui.clone_style().item_spacing()[0];
-    let icons = (TRANSFORM.len() + PLACEMENT.len()) as f32 * (theme::control_h() + spacing);
+    let icons = (TRANSFORM.len() + PLACEMENT.len()) as f32 * (crate::ui::kit::tokens::density::control_h() + spacing);
     let pickers = crate::ui::kit::bar::strip_rule_width()
         + crate::ui::kit::button::button_width(ui, "Find placements…")
         + crate::ui::kit::menu::rich::menu_width(ui, "BSPs");
@@ -261,7 +262,7 @@ pub(super) fn draw(
     let spacing = ui.clone_style().item_spacing()[0];
     let more = crate::ui::kit::menu::rich::menu_width(ui, "More") - spacing;
     let left = ui.cursor_screen_pos()[0];
-    let pitch = theme::control_h() + spacing;
+    let pitch = crate::ui::kit::tokens::density::control_h() + spacing;
     let (mode, mode_width): (&'static [Tool], f32) = if app.forge_mode_on() {
         (FORGE, crate::ui::kit::button::button_width(ui, "Forge"))
     } else if app.blockout.on {
@@ -282,63 +283,76 @@ pub(super) fn draw(
     let right_width = more + menus.iter().map(|&tool| if tool == Tool::View { view_width(ui) } else { crate::ui::kit::menu::rich::menu_width(ui, tool.title()) }).sum::<f32>();
     let mut drawn = false;
     for group in [strip.transform, strip.placement, strip.mode] {
-        for (i, &tool) in group.iter().enumerate() {
-            if i > 0 {
-                ui.same_line();
-            } else if drawn {
-                crate::ui::kit::bar::strip_rule(ui);
-            }
-            draw_tool(ui, app, viewport, actions, hint, tool);
-            drawn = true;
+        if group.is_empty() {
+            continue;
         }
+        if drawn {
+            crate::ui::kit::bar::strip_rule(ui);
+        }
+        bar::action_group_spaced(ui, spacing, |row| {
+            for &tool in group {
+                let width = match tool {
+                    Tool::Forge => crate::ui::kit::button::button_width(ui, "Forge"),
+                    Tool::BlockoutBrush => crate::ui::kit::menu::rich::menu_width(ui, &capitalised(&app.blockout.tool)) - spacing,
+                    _ => crate::ui::kit::tokens::density::control_h(),
+                };
+                row.item(width, |ui| draw_tool(ui, app, viewport, actions, hint, tool));
+            }
+        });
+        drawn = true;
     }
-    // Anchor the menus even if none of the editing tools fit.
+    // The menus meet the viewport's measured right edge even if the editing
+    // tools overflow into More.
     let at = (right - right_width).max(left);
     if drawn {
         ui.same_line_with_pos(at - ui.window_pos()[0] + ui.scroll_x());
     } else {
         ui.set_cursor_screen_pos([at, ui.cursor_screen_pos()[1]]);
     }
-    if let Some(_popup) = crate::ui::kit::menu::rich::drop_menu(ui, "More", "toolbar-more", "The viewport's other tools, by what they do", Bound::None, || {
-        !menus.contains(&Tool::View) && layers::placement_drag_over(ui)
-    }) {
-        let hidden: Vec<Tool> = strip.hidden().collect();
-        let rows = more_rows(app, viewport, narrow, &hidden);
-        match crate::ui::kit::menu::rich::rich_rows(ui, &rows, false) {
-            Some(More::Find) => asked.find = true,
-            Some(More::Bsps) => asked.bsps = true,
-            Some(More::MapText) => viewport.arm_map_text(app),
-            Some(More::NewTag) => {
-                if let Some(map) = crate::app::places::here_map(app) {
-                    super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map));
+    bar::action_group_spaced(ui, spacing, |row| {
+        row.item(more, |ui| {
+            if let Some(_popup) = crate::ui::kit::menu::rich::drop_menu(ui, "More", "toolbar-more", "The viewport's other tools, by what they do", Bound::None, || {
+                !menus.contains(&Tool::View) && layers::placement_drag_over(ui)
+            }) {
+                let hidden: Vec<Tool> = strip.hidden().collect();
+                let rows = more_rows(app, viewport, narrow, &hidden);
+                match crate::ui::kit::menu::rich::rich_rows(ui, &rows, false) {
+                    Some(More::Find) => asked.find = true,
+                    Some(More::Bsps) => asked.bsps = true,
+                    Some(More::MapText) => viewport.arm_map_text(app),
+                    Some(More::NewTag) => {
+                        if let Some(map) = crate::app::places::here_map(app) {
+                            super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map));
+                        }
+                    }
+                    Some(More::Tool(tool)) => match sub_popup(tool) {
+                        Some(id) => {
+                            ui.open_popup(id);
+                        }
+                        None => run_tool(app, viewport, actions, tool),
+                    },
+                    None => {}
+                }
+                // The lists a row opens, over More.
+                for tool in hidden.iter().copied().filter(|t| sub_popup(*t).is_some()) {
+                    let Some(_sub) = begin_sub(ui, sub_popup(tool).unwrap_or_default()) else { continue };
+                    match tool {
+                        Tool::Snap => snap_body(ui, app, viewport, actions, hint),
+                        Tool::Options => super::tool_options::controls(ui, app, viewport),
+                        Tool::Place => place_body(ui, app, viewport),
+                        Tool::View => layers::controls(ui, app, actions),
+                        Tool::Camera => camera_body(ui, app, actions),
+                        Tool::BlockoutBrush => brush_body(ui, app),
+                        _ => {}
+                    }
                 }
             }
-            Some(More::Tool(tool)) => match sub_popup(tool) {
-                Some(id) => {
-                    ui.open_popup(id);
-                }
-                None => run_tool(app, viewport, actions, tool),
-            },
-            None => {}
+        });
+        for &tool in menus {
+            let width = if tool == Tool::View { view_width(ui) } else { crate::ui::kit::menu::rich::menu_width(ui, tool.title()) };
+            row.item(width - spacing, |ui| draw_tool(ui, app, viewport, actions, hint, tool));
         }
-        // The lists a row opens, over More.
-        for tool in hidden.iter().copied().filter(|t| sub_popup(*t).is_some()) {
-            let Some(_sub) = begin_sub(ui, sub_popup(tool).unwrap_or_default()) else { continue };
-            match tool {
-                Tool::Snap => snap_body(ui, app, viewport, actions, hint),
-                Tool::Options => super::tool_options::controls(ui, app, viewport),
-                Tool::Place => place_body(ui, app, viewport),
-                Tool::View => layers::controls(ui, app, actions),
-                Tool::Camera => camera_body(ui, app, actions),
-                Tool::BlockoutBrush => brush_body(ui, app),
-                _ => {}
-            }
-        }
-    }
-    for &tool in menus {
-        ui.same_line();
-        draw_tool(ui, app, viewport, actions, hint, tool);
-    }
+    });
     asked
 }
 
@@ -368,7 +382,7 @@ fn sub_popup(tool: Tool) -> Option<&'static str> {
 
 /// A list a row opened, in the popups' look.
 fn begin_sub<'ui>(ui: &'ui Ui, id: &str) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
-    let _style = theme::popup_style(ui);
+    let _style = crate::ui::kit::popup_anchor::style(ui);
     crate::ui::kit::popup_anchor::begin_popup_below(ui, id)
 }
 
@@ -456,7 +470,7 @@ fn tool_off(app: &App, tool: Tool) -> Option<&'static str> {
     })
 }
 
-/// The reason a tool is off, as the status hint (the tooltip is `theme::off`'s).
+/// The reason a tool is off, as the status hint (the tooltip is `crate::ui::kit::touch::disabled::off`'s).
 fn disabled_hint(ui: &Ui, hint: &mut Option<String>, why: Option<&str>) {
     let Some(why) = why else { return };
     if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
@@ -735,7 +749,7 @@ fn draw_tool(
     tool: Tool,
 ) {
     let why = tool_off(app, tool);
-    let guard = theme::off(ui, why);
+    let guard = crate::ui::kit::touch::disabled::off(ui, why);
     draw_tool_base(ui, app, viewport, actions, hint, tool);
     drop(guard);
     disabled_hint(ui, hint, why);
@@ -826,7 +840,7 @@ fn draw_tool_base(
             let refusal = app
                 .session
                 .volume_add_refusal(scenario_edit::volumes::VolumeKind::Trigger);
-            let off = theme::off(ui, refusal.as_deref());
+            let off = crate::ui::kit::touch::disabled::off(ui, refusal.as_deref());
             let name = "Draw trigger volume";
             if button(ui, hint, tool, icon::BOX, name, name, viewport.drawing_volume) {
                 if viewport.drawing_volume {
@@ -838,7 +852,7 @@ fn draw_tool_base(
             drop(off);
         }
         Tool::Path => {
-            let off = theme::off(ui, app.desk().path_off());
+            let off = crate::ui::kit::touch::disabled::off(ui, app.desk().path_off());
             let tip = "Path: repeats pieces along a curve";
             if button(ui, hint, tool, icon::BOXES, "#path-tool", tip, app.path_tool.on) {
                 run_tool(app, viewport, actions, tool);
@@ -848,7 +862,7 @@ fn draw_tool_base(
         Tool::Delete => {
             let any =
                 !app.session.selection().is_empty() || app.session.selected_volume().is_some() || app.session.selected_stood().is_some();
-            let off = theme::off_if(ui, !any, "Select an object or volume first");
+            let off = crate::ui::kit::touch::disabled::off_if(ui, !any, "Select an object or volume first");
             // "Delete (Del)" is its script target.
             if button(ui, hint, tool, icon::TRASH, "Delete (Del)", "Delete: takes the selection out of the level", false) {
                 actions.push(Action::Delete);
@@ -857,22 +871,30 @@ fn draw_tool_base(
         }
         Tool::Duplicate => {
             let none = app.session.selection().is_empty() && app.session.selected_stood().is_none();
-            let off = theme::off_if(ui, none, "Select an object first");
+            let off = crate::ui::kit::touch::disabled::off_if(ui, none, "Select an object first");
             if button(ui, hint, tool, icon::COPY, "Duplicate (Ctrl+D)", "Duplicate: copies the selection in place", false) {
                 actions.push(Action::Duplicate);
             }
             drop(off);
         }
         Tool::View => {
-            layers::show_menu(ui, app, actions);
-            if ui.is_item_hovered() {
-                *hint = Some("Choose whose markers stay drawn".into());
-            }
-            ui.same_line();
-            layers::view_menu(ui, app, actions);
-            if ui.is_item_hovered() {
-                *hint = Some("Choose what the viewport draws".into());
-            }
+            let spacing = ui.clone_style().item_spacing()[0];
+            bar::action_group_spaced(ui, spacing, |row| {
+                let width = crate::ui::kit::menu::rich::menu_width(ui, "Show") - spacing;
+                row.item(width, |ui| {
+                    layers::show_menu(ui, app, actions);
+                    if ui.is_item_hovered() {
+                        *hint = Some("Choose whose markers stay drawn".into());
+                    }
+                });
+                let width = crate::ui::kit::menu::rich::menu_width(ui, "View") - spacing;
+                row.item(width, |ui| {
+                    layers::view_menu(ui, app, actions);
+                    if ui.is_item_hovered() {
+                        *hint = Some("Choose what the viewport draws".into());
+                    }
+                });
+            });
         }
         Tool::Camera => {
             camera_menu(ui, app, actions);
@@ -948,15 +970,14 @@ fn snap_body(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
     if crate::ui::kit::menu::rich::rich_row(ui, &grid, width) {
         snap.grid = !snap.grid;
     }
-    step_row(ui, width);
-    if step(ui, hint, "Grid step", "how far a move jumps, in world units", "", &mut snap.grid_step, &GRID_STEPS) {
+    let settings = Settings::new(ui, &["Step"]);
+    if settings.show(ui, "Step", |w| step(ui, hint, "Grid step", "how far a move jumps, in world units", "", &mut snap.grid_step, &GRID_STEPS, w)) {
         snap.grid = true;
     }
     if crate::ui::kit::menu::rich::rich_row(ui, &angle, width) {
         snap.angle = !snap.angle;
     }
-    step_row(ui, width);
-    if step(ui, hint, "Angle step", "how far a turn jumps, in degrees", "\u{b0}", &mut snap.angle_step, &ANGLE_STEPS) {
+    if settings.show(ui, "Step", |w| step(ui, hint, "Angle step", "how far a turn jumps, in degrees", "\u{b0}", &mut snap.angle_step, &ANGLE_STEPS, w)) {
         snap.angle = true;
     }
     // The ground: one action and two switches, each with its key.
@@ -979,16 +1000,6 @@ fn snap_body(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
     if crate::ui::kit::menu::rich::rich_row(ui, &align, width) {
         app.tool_options.ground_align = !app.tool_options.ground_align;
     }
-}
-
-/// The "Step" caption a setting row's step list sits after, aligned with
-/// the rows' titles.
-fn step_row(ui: &Ui, width: f32) {
-    let x = ui.cursor_pos()[0];
-    ui.set_cursor_pos([x + crate::ui::kit::tokens::rich_menu::MENU_PAD_X + crate::ui::kit::tokens::rich_menu::MENU_ICON_COL, ui.cursor_pos()[1]]);
-    ui.align_text_to_frame_padding();
-    crate::ui::kit::words::coloured(ui, theme::DIM, "Step");
-    ui.same_line_with_pos(x + width - 72.0);
 }
 
 /// The Add placement button: its list arms placing a new entry of a block (a
@@ -1139,7 +1150,7 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let mode = app.pairing.view.mode();
         let options: Vec<&str> = Mode::PLAY.iter().map(|m| m.label()).collect();
         let at = Mode::PLAY.iter().position(|m| *m == mode).unwrap_or(1);
-        let off = theme::off_if(ui, app.pairing.input.captured(), "The game has the mouse and keys: release them first");
+        let off = crate::ui::kit::touch::disabled::off_if(ui, app.pairing.input.captured(), "The game has the mouse and keys: release them first");
         if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &options, &Mode::PLAY.map(Mode::does), "camera-play", at) {
             app.pairing.view.choose(Mode::PLAY[i], None);
         }
@@ -1212,8 +1223,9 @@ fn step(
     suffix: &str,
     value: &mut f32,
     steps: &[f32],
+    room: f32,
 ) -> bool {
-    let combo = crate::ui::kit::field::combo(ui, &format!("##{name}"), &format!("{value}{suffix}"), 72.0); // tip: describe gives it
+    let combo = crate::ui::kit::field::combo(ui, &format!("##{name}"), &format!("{value}{suffix}"), room.min(72.0)); // tip: describe gives it
     let mut changed = false;
     if let Some(_combo) = combo {
         for &s in steps {

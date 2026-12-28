@@ -1,6 +1,9 @@
 //! The level picker the toolbar's Open tool opens, and the peek card over a
 //! place the editor has been (docs/apps/studio/frame.md, "The chain").
 
+use crate::ui::kit::bar::{self, End};
+use crate::ui::kit::button::ButtonKind;
+use crate::ui::kit::form::layout;
 use crate::ui::kit::words;
 use dear_imgui_rs::{MouseButton, Ui, WindowFlags};
 
@@ -17,7 +20,7 @@ use crate::theme;
 fn picker_width() -> f32 {
     use crate::ui::kit::tokens::{size, space};
     4.0 * size::LEVEL_CARD + 3.0 * space::LEVEL_CARD_GAP
-        + 2.0 * theme::space().window_padding[0] + theme::look_number("theme.SCROLLBAR_W", theme::SCROLLBAR_W) + 4.0
+        + 2.0 * crate::ui::kit::tokens::density::space().window_padding[0] + theme::look_number("theme.SCROLLBAR_W", theme::SCROLLBAR_W) + 4.0
 }
 
 /// The list the toolbar's Open tool opens (`shell::toolbar`).
@@ -72,8 +75,7 @@ pub(super) fn maps_popup(
                 }
             } else if let Some(progress) = app.opening_source() {
                 crate::ui::kit::words::readout(ui, &format!("Opening {} · {}", progress.label, progress.stage), None);
-                let cancel = crate::ui::kit::button::ghost(ui, "Cancel", "here-source-cancel");
-                if tips::told(ui, cancel, crate::app::activity::CANCEL_SOURCE) {
+                if tips::told(ui, crate::ui::kit::button::ghost(ui, "Cancel", "here-source-cancel"), crate::app::activity::CANCEL_SOURCE) {
                     app.cancel_source_open();
                 }
                 return None;
@@ -150,7 +152,7 @@ fn popup_at(ui: &Ui, id: &str, at: [f32; 2], body: impl FnOnce() -> Option<Pick>
     let width = picker_width();
     crate::ui::kit::popup_anchor::next_popup_size([width, 0.0], [width, h.max(240.0)]);
     crate::ui::kit::popup_anchor::next_popup_at(at, ui);
-    let style = theme::popup_style(ui);
+    let style = crate::ui::kit::popup_anchor::style(ui);
     let popup = crate::ui::kit::popup_anchor::begin_placed(ui, id);
     drop(style);
     let _popup = popup?;
@@ -214,23 +216,29 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
         words::muted(ui, format!("Disc folder \u{b7} {}", folder.display()));
     }
     let mut pick = None;
-    let open_w = crate::ui::kit::button::button_width(ui, "Open");
-    let before = state.source.clone();
-    let enter = crate::ui::kit::field::TextField::new("here-source-path", crate::ui::kit::tips::Tip::new("Path", "A disc image, a map or a folder of maps on this Mac. Enter opens it"), "Path to a disc image, map or maps folder", (ui.content_region_avail()[0] - open_w - ui.clone_style().item_spacing()[0]).max(64.0)).on_return().show(ui, &mut state.source);
-    if state.source != before {
-        state.source_error = None;
-    }
-    ui.same_line();
-    let path = state.source.trim();
-    if (tips::told(ui, crate::ui::kit::button::action_off(ui, "Open", "here-source-open", path.is_empty().then_some("Enter a path")), "Opens the disc image, map or folder at this path") || enter)
-        && !path.is_empty()
-    {
-        let path = std::path::PathBuf::from(path);
-        match source_problem(&path) {
-            Some(why) => state.source_error = Some(why),
-            None => pick = Some(Pick::Source(path)),
+    let open_w = bar::action_width(ui, "Open", ButtonKind::Secondary);
+    let path_w = (ui.content_region_avail()[0] - open_w - ui.clone_style().item_spacing()[0]).max(64.0);
+    bar::action_group(ui, |row| {
+        let before = state.source.clone();
+        let enter = row.item(path_w, |ui| {
+            crate::ui::kit::field::TextField::new("here-source-path", crate::ui::kit::tips::Tip::new("Path", "A disc image, a map or a folder of maps on this Mac. Enter opens it"), "Path to a disc image, map or maps folder", path_w)
+                .on_return()
+                .show(ui, &mut state.source)
+        });
+        if state.source != before {
+            state.source_error = None;
         }
-    }
+        let path = state.source.trim();
+        let open = row.action_off("Open", "here-source-open", path.is_empty().then_some("Enter a path"));
+        tips::says(ui, "Opens the disc image, map or folder at this path");
+        if (open || enter) && !path.is_empty() {
+            let path = std::path::PathBuf::from(path);
+            match source_problem(&path) {
+                Some(why) => state.source_error = Some(why),
+                None => pick = Some(Pick::Source(path)),
+            }
+        }
+    });
     if let Some(why) = &state.source_error {
         crate::ui::kit::words::note(ui, why, Some(theme::ERROR));
     }
@@ -239,20 +247,23 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
     if ui.is_window_appearing() {
         ui.set_keyboard_focus_here();
     }
-    if tips::told_key(ui, crate::ui::kit::button::picker(ui, "Choose disc or map", "here-source-choose"), "Picks a disc image or a map file on this Mac and opens it", Bound::Shell(Command::OpenSource))
-        && let Some(p) = crate::ui::file_dialog::FileDialog::new()
-            .set_title("Open a disc image or map")
-            .add_filter("Disc image or map", &["iso", "xiso", "map"])
-            .pick_file()
-    {
-        pick = Some(Pick::Source(p));
-    }
-    ui.same_line();
-    if tips::told(ui, crate::ui::kit::button::picker(ui, "Choose maps folder", "here-source-folder"), "Picks a folder on this Mac and lists the maps in it")
-        && let Some(p) = crate::ui::file_dialog::FileDialog::new().set_title("Open a folder of maps").pick_folder()
-    {
-        pick = Some(Pick::Source(p));
-    }
+    bar::action_group(ui, |row| {
+        let disc = row.ghost("Choose disc or map\u{2026}", "here-source-choose");
+        if tips::told_key(ui, disc, "Picks a disc image or a map file on this Mac and opens it", Bound::Shell(Command::OpenSource))
+            && let Some(p) = crate::ui::file_dialog::FileDialog::new()
+                .set_title("Open a disc image or map")
+                .add_filter("Disc image or map", &["iso", "xiso", "map"])
+                .pick_file()
+        {
+            pick = Some(Pick::Source(p));
+        }
+        let folder = row.ghost("Choose maps folder\u{2026}", "here-source-folder");
+        if tips::told(ui, folder, "Picks a folder on this Mac and lists the maps in it")
+            && let Some(p) = crate::ui::file_dialog::FileDialog::new().set_title("Open a folder of maps").pick_folder()
+        {
+            pick = Some(Pick::Source(p));
+        }
+    });
     pick
 }
 
@@ -302,46 +313,60 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
     if ui.is_window_appearing() && (scene || !state.query.trim().is_empty() || !app.level_catalog("").tabs.is_empty()) {
         ui.set_keyboard_focus_here();
     }
-    crate::ui::kit::field::Search::new("here-search", "Search levels", 220.0).show(ui, &mut state.query, &mut false).0;
-    let entered = ui.is_item_deactivated() && ui.is_key_pressed(dear_imgui_rs::Key::Enter);
-    let query = state.query.trim().to_lowercase();
-    let mut catalog = app.level_catalog(&query);
-    if scene {
-        // The test runs the host game's levels.
-        catalog.tabs.retain(|t| t.key == level_sources::host::GAME);
-    }
-    // The open level's game is the tab to start on, else the first.
-    let current = catalog
-        .tabs
-        .iter()
-        .find(|t| t.groups.iter().flat_map(|g| &g.entries).any(|e| e.current))
-        .map(|t| t.key.clone())
-        // A map open that no card names (a hand-opened file) is the host game's.
-        .or_else(|| (here.is_some() && h1.is_none()).then(|| level_sources::host::GAME.to_owned()));
-    let chosen = state.tab.clone().filter(|k| catalog.tabs.iter().any(|t| t.key == *k)).or(current);
-    let at = chosen.and_then(|k| catalog.tabs.iter().position(|t| t.key == k)).unwrap_or(0);
-    if catalog.tabs.len() > 1 {
-        ui.same_line();
-        let labels: Vec<&str> = catalog.tabs.iter().map(|t| t.label.as_str()).collect();
-        if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &labels, &["Lists the levels from this game or folder only"], "here-tabs", at) {
-            state.tab = Some(catalog.tabs[i].key.clone());
-        }
-    }
-    if let Use::Scene { chosen } = usage {
-        let stage = "Content stage";
-        ui.same_line_with_pos(full - crate::ui::kit::button::button_width(ui, stage) + ui.clone_style().item_spacing()[0] + ui.clone_style().window_padding()[0]);
-        if crate::ui::kit::button::ghost(ui, stage, "vr-scene-stage") {
-            pick = Some(Pick::Content);
-        }
-        tips::says(ui, if chosen.is_none() { "In use: a flat stage with nothing but the content" } else { "A flat stage with nothing but the content" });
+    let right = if let Use::Scene { chosen } = usage {
+        let does = if chosen.is_none() { "In use: a flat stage with nothing but the content" } else { "A flat stage with nothing but the content" };
+        Some(("Content stage", "vr-scene-stage", does))
     } else if here.is_some() || h1.is_some() {
-        let close = "Close level";
-        ui.same_line_with_pos(full - crate::ui::kit::button::button_width(ui, close) + ui.clone_style().item_spacing()[0] + ui.clone_style().window_padding()[0]);
-        if crate::ui::kit::button::ghost(ui, close, "here-repository") {
-            pick = Some(Pick::Content);
+        Some(("Close level", "here-repository", "Close the level and work on tags and packages in Content"))
+    } else {
+        None
+    };
+    let mut list = None;
+    let mut header = |end| match end {
+        End::Left => bar::action_group(ui, |row| {
+            row.item(220.0, |ui| crate::ui::kit::field::Search::new("here-search", "Search levels", 220.0).show(ui, &mut state.query, &mut false));
+            let entered = ui.is_item_deactivated() && ui.is_key_pressed(dear_imgui_rs::Key::Enter);
+            let query = state.query.trim().to_lowercase();
+            let mut catalog = app.level_catalog(&query);
+            if scene {
+                // The test runs the host game's levels.
+                catalog.tabs.retain(|t| t.key == level_sources::host::GAME);
+            }
+            // The open level's game is the tab to start on, else the first.
+            let current = catalog.tabs.iter()
+                .find(|t| t.groups.iter().flat_map(|g| &g.entries).any(|e| e.current))
+                .map(|t| t.key.clone())
+                // A map open that no card names is the host game's.
+                .or_else(|| (here.is_some() && h1.is_none()).then(|| level_sources::host::GAME.to_owned()));
+            let chosen = state.tab.clone().filter(|k| catalog.tabs.iter().any(|t| t.key == *k)).or(current);
+            let at = chosen.and_then(|k| catalog.tabs.iter().position(|t| t.key == k)).unwrap_or(0);
+            if catalog.tabs.len() > 1 {
+                let names: Vec<_> = catalog.tabs.iter().map(|t| (t.label.as_str(), "Lists the levels from this game or folder only")).collect();
+                let width = crate::ui::kit::tabs::switch_width(ui, &names);
+                if let Some(i) = row.item(width, |ui| {
+                    let labels: Vec<_> = names.iter().map(|(name, _)| *name).collect();
+                    crate::ui::kit::tabs::segmented_tips(ui, &labels, &["Lists the levels from this game or folder only"], "here-tabs", at)
+                }) {
+                    state.tab = Some(catalog.tabs[i].key.clone());
+                }
+            }
+            list = Some((query, catalog, at, entered));
+        }),
+        End::Right => {
+            if let Some((label, id, does)) = right {
+                if tips::told(ui, crate::ui::kit::button::ghost(ui, label, id), does) {
+                    pick = Some(Pick::Content);
+                }
+            }
         }
-        tips::says(ui, "Close the level and work on tags and packages in Content");
+    };
+    if let Some((label, _, _)) = right {
+        let width = bar::action_width(ui, label, ButtonKind::Ghost);
+        bar::ends(ui, full, width, header);
+    } else {
+        header(End::Left);
     }
+    let (query, catalog, at, entered) = list?;
     let Some(tab) = catalog.tabs.get(at) else {
         ui.dummy([0.0, 8.0]);
         if query.is_empty() {
@@ -361,7 +386,6 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
         return pick;
     };
     let width = ui.content_region_avail()[0];
-    let columns = (((width + crate::ui::kit::tokens::space::LEVEL_CARD_GAP) / (crate::ui::kit::tokens::size::LEVEL_CARD + crate::ui::kit::tokens::space::LEVEL_CARD_GAP)).floor() as usize).max(1);
     let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([crate::ui::kit::tokens::space::LEVEL_CARD_GAP, crate::ui::kit::tokens::space::LEVEL_CARD_GAP]));
     let mut first = None;
     for group in &tab.groups {
@@ -376,23 +400,21 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
             continue;
         }
         crate::ui::kit::menu::rich::menu_group(ui, &group.label, width);
-        let mut column = 0;
-        for e in entries {
-            if column > 0 {
-                ui.same_line();
+        bar::action_group(ui, |row| {
+            for e in entries {
+                let current = match usage {
+                    Use::Open => e.current,
+                    Use::Scene { chosen } => chosen.is_some_and(|c| c.eq_ignore_ascii_case(&e.stem)),
+                };
+                let width = crate::ui::kit::tokens::size::LEVEL_CARD;
+                if let Some(p) = row.item(width, |ui| card(ui, &tab.key, e, current, scene, pictures, gpu)) {
+                    pick = Some(p);
+                }
+                if first.is_none() {
+                    first = entry_pick(e, scene);
+                }
             }
-            column = (column + 1) % columns;
-            let current = match usage {
-                Use::Open => e.current,
-                Use::Scene { chosen } => chosen.is_some_and(|c| c.eq_ignore_ascii_case(&e.stem)),
-            };
-            if let Some(p) = card(ui, &tab.key, e, current, scene, pictures, gpu) {
-                pick = Some(p);
-            }
-            if first.is_none() {
-                first = entry_pick(e, scene);
-            }
-        }
+        });
     }
     if entered && pick.is_none() {
         pick = first;
@@ -434,7 +456,7 @@ fn entry_pick(e: &Entry<'_>, scene: bool) -> Option<Pick> {
 
 /// One card of the grid, in tab `game` (its game key); what a click on it
 /// asks for. A level with no picture draws its poster, the placeholder
-/// every surface shares (`theme::welcome::poster_of`).
+/// every surface shares (`crate::ui::kit::card::poster::poster_of`).
 fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, scene: bool, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<Pick> {
     let picture = e.picture.and_then(|pic| {
         let texture = pictures.picture(gpu, &format!("level-picker-{}", e.id), pic)?;
@@ -446,12 +468,12 @@ fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, scene: bool, pictures
         What::Unsupported(why) => Some(*why),
         _ => None,
     };
-    let _off = theme::off(ui, why);
+    let _off = crate::ui::kit::touch::disabled::off(ui, why);
     // A source card (import it, or why not) keeps its glyph.
     let level = !matches!(e.what, What::Import { .. } | What::Unsupported(_));
     let look = crate::ui::kit::card::level::MapCardLook {
         picture: picture.map(|(t, (uv0, uv1))| (t, uv0, uv1)),
-        poster: level.then(|| theme::welcome::poster_of(game, e.mode)),
+        poster: level.then(|| crate::ui::kit::card::poster::poster_of(game, e.mode)),
         glyph: (glyph, tint),
         title: &e.title,
         line: &e.line,
@@ -521,20 +543,16 @@ pub(super) fn peek_card(ui: &Ui, app: &mut App) {
     };
     crate::ui::kit::anchored::anchored_window(ui, "##studio-peek", host, anchor, offset, flags)
         .build(|| {
-            let (glyph, tint) = theme::type_glyph::address(&address);
-            words::coloured(ui, tint, glyph);
-            ui.same_line();
+            crate::ui::kit::icon::lead(ui, theme::type_glyph::address(&address));
             words::body(ui, frame::peek_title(&peek));
             if let Some(path) = peek["path"].as_str() {
                 words::muted(ui, path);
             }
             let rows = frame::peek_rows(&peek);
-            let left = ui.cursor_pos()[0];
-            let column = rows.iter().map(|(label, _)| ui.calc_text_size(label)[0]).fold(0.0, f32::max) + 12.0;
+            let labels: Vec<_> = rows.iter().map(|(label, _)| (*label, "")).collect();
+            let column = layout::field_column(ui, &labels);
             for (label, value) in &rows {
-                words::muted(ui, label);
-                ui.same_line_with_pos(left + column);
-                words::body(ui, value);
+                layout::fact_row(ui, label, "", value, column, None);
             }
             ui.separator();
             words::muted(ui, "Space or Esc closes");

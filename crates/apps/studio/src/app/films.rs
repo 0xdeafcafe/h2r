@@ -151,6 +151,17 @@ impl ClipRow {
         format!("clip:{}-{}:{film}", self.clip.from_tick, self.clip.to_tick)
     }
 
+    /// Match the range and the film in this page key. The file may be
+    /// spelt with different path separators by the caller.
+    pub fn matches_id(&self, id: &str) -> bool {
+        let Some((range, film)) = id.strip_prefix("clip:").and_then(|key| key.split_once(':')) else { return false };
+        range == format!("{}-{}", self.clip.from_tick, self.clip.to_tick)
+            && self.film_path.as_deref().map_or_else(
+                || film == self.clip.film,
+                |path| path == Path::new(film) || path.to_str().is_none() && path.to_string_lossy() == film,
+            )
+    }
+
     /// The title Theater shows: the saved one, else the range.
     pub fn title(&self) -> String {
         if !self.clip.title.trim().is_empty() {

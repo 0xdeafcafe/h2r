@@ -2,7 +2,7 @@
 //! "Visual tools"). The bundled Lucide cut has no mesh, sky or weather
 //! shapes, so a tool whose meaning no font glyph carries draws its own
 //! here, in a 16 pt box about a centre, in the ink of the button's state
-//! (as `theme::chevron_on` does for the chevrons).
+//! (as `crate::ui::kit::icon::chevron_on` does for the chevrons).
 use super::{Paint, faded};
 
 /// A drawn glyph. Each is one meaning, used for it everywhere.

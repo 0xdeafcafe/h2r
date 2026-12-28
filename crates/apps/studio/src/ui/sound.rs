@@ -236,7 +236,7 @@ pub fn window(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
     let pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([edge, edge]));
     super::frame::pane(ui.window("Sound###sound"), dear_imgui_rs::WindowFlags::empty())
         .build(|| {
-            let _usual = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding(theme::space().window_padding));
+            let _usual = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding(crate::ui::kit::tokens::density::space().window_padding));
             let Some(id) = shown else {
                 held(ui, app, st, key);
                 return;
@@ -265,7 +265,7 @@ pub(in crate::ui) fn page(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
 /// The way to the Voice screen, with a line started beside sound `tag`.
 #[cfg(feature = "native")]
 fn new_line(ui: &Ui, app: &mut App, tag: &str) {
-    theme::section_gap(ui);
+    crate::ui::kit::words::section_gap(ui);
     let off = crate::app::links::voice_of(tag).is_none().then_some("No voice here says this sound: make one on the Voice screen, with this sound's folder");
     if tips::told(ui, crate::ui::kit::button::action_off(ui, "Make a new line", "sound-new-line", off), "Goes to the Voice screen to make speech in this character's voice")
         && let Err(why) = app.new_line_beside(tag)
@@ -278,9 +278,9 @@ fn new_line(ui: &Ui, app: &mut App, tag: &str) {
 /// empty waveform band) under a spinner line naming the map being read.
 fn reading(ui: &Ui, map: &str, ms: u64) {
     super::states::loading_step(ui, &format!("Reading the sound from {map} ({:.1} s)", ms as f64 / 1000.0));
-    theme::section_gap(ui);
+    crate::ui::kit::words::section_gap(ui);
     words::muted(ui, "[0.0]  …");
-    theme::section_gap(ui);
+    crate::ui::kit::words::section_gap(ui);
     let width = ui.content_region_avail()[0].max(64.0);
     Band::Editor.show(ui, &[], [width, WAVE_HEIGHT]);
 }
@@ -307,9 +307,9 @@ fn held(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
         HeldRead::Ready { sound, .. } => sound,
     };
     facts(ui, &sound.info, None);
-    theme::section_gap(ui);
+    crate::ui::kit::words::section_gap(ui);
     crate::ui::kit::words::note(ui, &format!("Read from {}, read only: open that map to edit this sound", sound.map), None);
-    theme::section_gap(ui);
+    crate::ui::kit::words::section_gap(ui);
     if sound.takes.is_empty() {
         words::muted(ui, "This sound has no permutations");
         return;
@@ -334,7 +334,7 @@ fn held(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
                 let playing = state.playing && st.held_playing == Some((text.clone(), i));
                 let (glyph, tip) = if playing { (icon::STOP, "Stop") } else { (icon::PLAY, "Play this permutation") };
                 action_group(ui, |row| {
-                    let side = theme::control_h();
+                    let side = crate::ui::kit::tokens::density::control_h();
                     if row.item(side, |ui| crate::ui::kit::button::icon_button_sized(ui, glyph, "held-play", tip, playing, side)) {
                         if playing {
                             app.sound_stop();
@@ -580,7 +580,7 @@ fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usiz
         .filter(|(_, (h, _))| !matches!(*h, "Index" | "Clipped" | "Mouth"))
         .map(|(i, _)| i)
         .collect();
-    let row_h = theme::row_h();
+    let row_h = crate::ui::kit::tokens::density::row_h();
     let width = ui.content_region_avail()[0].min(TAKES_MAX_W);
     let height = if rows.len() > VISIBLE_TAKES {
         (VISIBLE_TAKES + 1) as f32 * row_h
@@ -607,7 +607,7 @@ fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usiz
         let cell = |text: &str, tip: Option<&str>| {
             table.next_cell();
             ui.align_text_to_frame_padding();
-            theme::cell_right(ui, text);
+            crate::ui::kit::row::cell_right(ui, text);
             if let Some(t) = tip {
                 tips::says(ui, t);
             }
@@ -659,7 +659,7 @@ fn sides(ui: &Ui, app: &mut App, st: &SoundUi, id: TagId) {
         app.lips.show(if picked { st.pick } else { (first.range, first.permutation) });
         tag::show(app, "mouth");
     }
-    theme::section_gap(ui);
+    crate::ui::kit::words::section_gap(ui);
 }
 
 fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
@@ -709,7 +709,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
     };
     facts(ui, &info, (rows.len() == 1).then(|| &rows[0]));
     if rows.len() > 1 {
-        theme::section(ui, format!("Permutations  {}", rows.len()));
+        crate::ui::kit::words::section(ui, format!("Permutations  {}", rows.len()));
         let _tag = ui.push_id(id.0 as usize);
         if let Some(pick) = permutations(ui, &info, rows, st.pick)
             && pick != st.pick
@@ -717,7 +717,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
             st.select_take(pick);
         }
     }
-    theme::section_gap(ui);
+    crate::ui::kit::words::section_gap(ui);
     let (range, permutation) = st.pick;
     let ck = (key.clone(), st.pick);
     if st.clip.as_ref().map(|c| &c.0) != Some(&ck) {

@@ -47,7 +47,7 @@ pub(crate) fn row_inset() -> f32 {
 
 /// Reserve a row for a section label in a clipped list.
 pub(crate) fn list_heading_space(ui: &Ui) {
-    tight(ui, || ui.dummy([ui.content_region_avail()[0].max(1.0), theme::row_h()]));
+    tight(ui, || ui.dummy([ui.content_region_avail()[0].max(1.0), crate::ui::kit::tokens::density::row_h()]));
 }
 
 /// When disabled while focused, the old keyboard ring and its actions go too.
@@ -252,8 +252,8 @@ impl<'a> Row<'a> {
 
     fn show_sized(&self, ui: &Ui, width: f32, height: f32, selection: Option<SelectableFlags>) -> RowHit {
         let _alpha = self.off.map(|_| ui.push_style_var(StyleVar::DisabledAlpha(1.0)));
-        let _off = theme::off(ui, self.off);
-        let disabled = self.off.is_some() || theme::off_now().is_some() || (selection.is_none() && theme::read_only_now());
+        let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
+        let disabled = self.off.is_some() || crate::ui::kit::touch::disabled::off_now().is_some() || (selection.is_none() && crate::ui::kit::field::state::read_only_now());
         let [x, y] = ui.cursor_screen_pos();
         let w = width.min(ui.content_region_avail()[0]).max(1.0);
         let picking = selection.is_none() && height != size::row();
@@ -346,9 +346,9 @@ impl<'a> Row<'a> {
         // The name keeps at least half of the row, or all it needs.
         let note = if self.note_yields {
             let left = (end - at - ui.calc_text_size(&shown)[0] - icon_gap).floor();
-            if left < height { String::new() } else { theme::fit(ui, self.note, left) }
+            if left < height { String::new() } else { crate::ui::kit::words::fit(ui, self.note, left) }
         } else {
-            theme::fit(ui, self.note, ((end - at) * 0.5).max(0.0))
+            crate::ui::kit::words::fit(ui, self.note, ((end - at) * 0.5).max(0.0))
         };
         let note_w = if note.is_empty() { 0.0 } else { ui.calc_text_size(&note)[0] + icon_gap };
         // Its whole name is in its tip.
@@ -356,13 +356,13 @@ impl<'a> Row<'a> {
         let name_w = if selection.is_some() {
             // Callers that supply their own face still keep the exact row label.
             if !self.words.is_empty() && label_ink[3] > 0.0 && ui.is_item_visible() {
-                let name = theme::fit_key(ui, &shown, room);
-                dl.add_text([at, theme::text_top(ui, y, height)], theme::ink(label_ink), &name);
+                let name = crate::ui::kit::words::fit_key(ui, &shown, room);
+                dl.add_text([at, crate::ui::kit::words::text_top(ui, y, height)], theme::ink(label_ink), &name);
                 cut_to(self.words, &name);
             }
             0.0
         } else {
-            cut_to(self.words, &theme::fit(ui, &shown, room));
+            cut_to(self.words, &crate::ui::kit::words::fit(ui, &shown, room));
             text(ui, &dl, at, y, height, room, label_ink, &shown)
         };
         let of_at = at + name_w + icon_gap;
@@ -406,7 +406,7 @@ impl<'a> ListRow<'a> {
         let does = if selected { "It is picked" } else { "Picks it" };
         Self {
             row: row.does(does),
-            height: theme::row_h(),
+            height: crate::ui::kit::tokens::density::row_h(),
             flags: SelectableFlags::empty(),
         }
     }
@@ -448,7 +448,7 @@ impl<'a> ListRow<'a> {
             let top = mid(y, height, side);
             super::card::picture::part(ui, picture, [[x, top], [x + side, top + side]], [[0.0; 2], [1.0; 2]], theme::IMAGE);
         }
-        let left = x + side + theme::space().item_inner_spacing[0];
+        let left = x + side + crate::ui::kit::tokens::density::space().item_inner_spacing[0];
         let room = (ui.item_rect_max()[0] - left).max(0.0);
         let shown = super::overlay::fit_text(ui, words, room);
         theme::paint().add_text([left, mid(y, height, ui.text_line_height())], theme::look_colour(ink), &shown);
@@ -476,12 +476,12 @@ fn selectable(ui: &Ui, label: &str, selected: bool, size: [f32; 2], flags: Selec
     crate::probe::label_last_item(label);
     tips::drawn(label);
     tips::last(ui, tip);
-    let pose = theme::posed();
+    let pose = crate::ui::kit::touch::posed();
     Touch {
         clicked: clicked && pose.is_none(),
-        hovered: pose.map_or_else(|| ui.is_item_hovered(), |p| matches!(p, theme::Pose::Hovered | theme::Pose::Pressed)),
-        held: pose.map_or_else(|| ui.is_item_active(), |p| p == theme::Pose::Pressed),
-        focused: theme::keyboard_focus(ui),
+        hovered: pose.map_or_else(|| ui.is_item_hovered(), |p| matches!(p, crate::ui::kit::touch::Pose::Hovered | crate::ui::kit::touch::Pose::Pressed)),
+        held: pose.map_or_else(|| ui.is_item_active(), |p| p == crate::ui::kit::touch::Pose::Pressed),
+        focused: crate::ui::kit::focus::keyboard_focus(ui),
         min: ui.item_rect_min(),
         max: ui.item_rect_max(),
         // SAFETY: reads the last item in the UI thread's current frame.
@@ -523,7 +523,7 @@ impl<'ui> Table<'ui> {
 
     /// A table of data. A bounded height gives the rows their own scroll.
     pub(crate) fn data(ui: &'ui Ui, id: &str, columns: usize, room: [f32; 2]) -> Option<Self> {
-        let mut options = theme::table_flags();
+        let mut options = crate::ui::kit::row::table_flags();
         if room[1] > 0.0 {
             options.flags |= TableFlags::SCROLL_Y;
         }
@@ -547,7 +547,7 @@ impl<'ui> Table<'ui> {
 
     /// A heading made of the columns' names.
     pub(crate) fn head(&self, right: &[usize]) {
-        theme::table_head(self.ui, right);
+        names_head(self.ui, right);
     }
 
     /// Start a heading whose cells hold their own controls.
@@ -571,9 +571,9 @@ impl<'ui> Table<'ui> {
     /// their values and show their own tips.
     pub(crate) fn pick(&self, label: &str, tip: &Tip<'_>, selected: bool, height: f32) -> bool {
         let ui = self.ui;
-        let posed = theme::posed();
-        let pressed = posed == Some(theme::Pose::Pressed);
-        let hovered = posed == Some(theme::Pose::Hovered);
+        let posed = crate::ui::kit::touch::posed();
+        let pressed = posed == Some(crate::ui::kit::touch::Pose::Pressed);
+        let hovered = posed == Some(crate::ui::kit::touch::Pose::Hovered);
         let fill = if pressed { t::SELECTED } else if hovered { t::ROW_LIT } else { t::SELECTED_IDLE };
         let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
         let _header = ui.push_style_color(StyleColor::Header, theme::look_colour(fill));
@@ -618,7 +618,7 @@ pub(crate) fn found(ui: &Ui, id: &str, count: &str, asked: &str) -> bool {
     let at = x + space::edge();
     let count_w = text(ui, &dl, at, y, size::PANE_TOOLS, end - at, t::TEXT, count);
     {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         let at = at + count_w + space::FIELD;
         text(ui, &dl, at, y, size::PANE_TOOLS, (end - at).max(0.0), t::TEXT, asked);
     }
@@ -706,7 +706,7 @@ pub(crate) fn sort_by(sorted: &mut Option<(usize, bool)>, by: usize) {
 pub(super) fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) {
     let room = w - 2.0 * space::edge();
     let ink = if c.right && ink == t::TEXT { t::DIM } else { ink };
-    let shown = theme::fit(ui, words, room);
+    let shown = crate::ui::kit::words::fit(ui, words, room);
     let at = if c.right { x + w - space::edge() - ui.calc_text_size(&shown)[0] } else { x + space::edge() };
     text(ui, &theme::paint(), at.round(), y, h, room + 1.0, ink, &shown);
 }
@@ -733,7 +733,7 @@ pub(crate) fn table_row_with(
     off: Option<&str>,
 ) -> Touch {
     let _alpha = off.map(|_| ui.push_style_var(StyleVar::DisabledAlpha(1.0)));
-    let _off = theme::off(ui, off);
+    let _off = crate::ui::kit::touch::disabled::off(ui, off);
     let words = cells.first().copied().unwrap_or("");
     let tip = Tip::new(words, cells.get(1).copied().unwrap_or(""));
     let hit = drawn_row(ui, id, &tip, columns, selected, focused, |n, [x, y], w, ink| {
@@ -764,7 +764,7 @@ pub(crate) fn drawn_row(
     mut draw: impl FnMut(usize, [f32; 2], f32, [f32; 4]),
 ) -> Touch {
     let w = ui.content_region_avail()[0].max(1.0);
-    let disabled = theme::off_now().is_some() || theme::read_only_now();
+    let disabled = crate::ui::kit::touch::disabled::off_now().is_some() || crate::ui::kit::field::state::read_only_now();
     let on = row_touch(ui, &label(tip.name, id), w, &tip.key(Bound::Focused("Return")), disabled);
     super::focus::row(ui);
     let dl = theme::paint();
@@ -809,7 +809,7 @@ impl ChoiceRow<'_> {
         let places = columns_at(self.columns, w);
         let (from, wide) = places[self.at];
         let words = self.cells.first().copied().unwrap_or("");
-        let disabled = theme::off_now().is_some() || theme::read_only_now();
+        let disabled = crate::ui::kit::touch::disabled::off_now().is_some() || crate::ui::kit::field::state::read_only_now();
         let part = |id: &str, a: f32, b: f32| {
             ui.set_cursor_screen_pos([x + a, y]);
             let hit = row_touch(ui, &label(words, id), b - a, &Tip::new(words, "").key(Bound::Focused("Return")), disabled);
@@ -866,6 +866,63 @@ impl ChoiceRow<'_> {
     }
 }
 
+/// A table's options: row fills, inner rules across only, columns
+/// stretched by their weights, the outer cells padded. The header row
+/// takes the chrome surface from the style.
+pub fn table_flags() -> TableOptions {
+    TableOptions::new()
+        .flags(TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X)
+        .sizing_policy(dear_imgui_rs::TableSizingPolicy::StretchProp)
+}
+
+/// A table's header row: each column's name as a `t::DIM` caption on the
+/// chrome surface, one row tall, level with the first row's text. The
+/// columns in `right` (the numbers) align at the right edge, as their
+/// cells do ([`cell_right`]). The columns are set up by the caller.
+fn names_head(ui: &Ui, right: &[usize]) {
+    ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::HEADERS, size::BAND);
+    for column in 0..ui.table_get_column_count() {
+        ui.table_set_column_index(column);
+        let name = ui.table_get_column_name(column);
+        let name = name.split("##").next().unwrap_or(&name);
+        ui.align_text_to_frame_padding();
+        if right.contains(&column) {
+            cell_right_coloured(ui, name, t::DIM);
+        } else {
+            super::words::coloured(ui, t::DIM, name);
+        }
+    }
+}
+
+/// `text` against the right edge of the table cell it is in: a number.
+pub fn cell_right(ui: &Ui, text: &str) {
+    cell_right_coloured(ui, text, t::TEXT);
+}
+
+pub(crate) fn cell_right_coloured(ui: &Ui, text: &str, colour: [f32; 4]) {
+    let room = ui.content_region_avail()[0];
+    let width = ui.calc_text_size(text)[0];
+    if room > width {
+        ui.set_cursor_pos_x(ui.cursor_pos()[0] + room - width);
+    }
+    super::words::coloured(ui, colour, text);
+}
+
+/// The next item takes no text baseline. A table cell starts on the row's
+/// baseline, which a button in an earlier cell raised, and Dear ImGui
+/// lowers a selectable by it. Keep the hit box level with the wells so
+/// the row pitch stays at the control height plus both cell insets.
+pub(crate) fn level_with_cell(ui: &Ui) {
+    // SAFETY: the current window on the UI thread inside a frame (`ui`
+    // borrows it); null outside a window.
+    unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindow();
+        if !window.is_null() {
+            (*window).DC.CurrLineTextBaseOffset = 0.0;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -906,7 +963,7 @@ mod tests {
 mod list_tests {
     use super::*;
     use crate::headless::{Headless, ONE_CONTEXT};
-    use crate::theme::Density;
+    use crate::ui::kit::tokens::density::Density;
 
     #[test]
     fn panel_columns_and_bodies_inset_controls_even_in_a_flush_host() {
@@ -917,7 +974,7 @@ mod list_tests {
         let mut checked = 0;
         h.draw(|ui| {
             for (i, density) in [Density::Comfortable, Density::Compact].into_iter().enumerate() {
-                let _density = theme::density(ui, density);
+                let _density = crate::ui::kit::tokens::density::density(ui, density);
                 let _flush = ui.push_style_var(StyleVar::WindowPadding([0.0; 2]));
                 ui.window(format!("Host###insets-{i}"))
                     .position([10.0, 10.0 + 300.0 * i as f32], dear_imgui_rs::Condition::Always)
@@ -934,9 +991,9 @@ mod list_tests {
                             assert_eq!(ui.item_rect_max()[0], x + w - px);
                             checked += 1;
                         };
-                        theme::panel_pane(ui, "##column", 290.0, dear_imgui_rs::WindowFlags::empty(), &mut check);
+                        crate::ui::kit::pane::window::beside(ui, "##column", 290.0, dear_imgui_rs::WindowFlags::empty(), &mut check);
                         ui.same_line();
-                        theme::panel_body(ui, "##body", &mut check);
+                        crate::ui::kit::pane::window::body(ui, "##body", &mut check);
                     });
             }
         })
@@ -955,12 +1012,12 @@ mod list_tests {
                 .size([450.0, 520.0], dear_imgui_rs::Condition::Always)
                 .build(|| {
                     for density in [Density::Compact, Density::Comfortable] {
-                        let _density = theme::density(ui, density);
+                        let _density = crate::ui::kit::tokens::density::density(ui, density);
                         let start = ui.cursor_screen_pos();
                         let [px, py] = theme::WINDOW_PADDING;
                         let pitch = density.space().row_h;
                         let gap = ui.clone_style().item_spacing();
-                        theme::inset_pane(ui, &format!("rows-{density:?}"), [360., 180.], || {
+                        crate::ui::kit::pane::window::inset(ui, &format!("rows-{density:?}"), [360., 180.], || {
                             let [x, y] = ui.cursor_screen_pos();
                             assert_eq!([x, y], [start[0] + px, start[1] + py]);
                             list_heading_space(ui);

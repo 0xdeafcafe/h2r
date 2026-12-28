@@ -11,11 +11,7 @@ use super::icon::{self, Icon};
 use super::tips::{self, Tip};
 use super::tokens::{DIM, TEXT, size, space};
 use super::touch::{finish, row_press_box};
-use crate::theme::{
-    self, Around, CAPTION_SIZE, CONTROL_R, FAINT, FLAT_BUTTON, Face,
-    ROW_R, chevron_on, Chevron, eased_face, fit, hidden, ink, motion, on_select,
-    paint, push_bold, push_medium, row_h, text_top, thousands,
-};
+use crate::{theme::{self, Around, CAPTION_SIZE, CONTROL_R, FAINT, FLAT_BUTTON, Face, ROW_R, Chevron, eased_face, hidden, ink, motion, on_select, paint}, ui::kit::icon::chevron_on, ui::kit::words::fit, ui::kit::words::push_bold, ui::kit::words::push_medium, ui::kit::tokens::density::row_h, ui::kit::words::text_top, ui::kit::words::thousands};
 
 thread_local! {
     /// The screen x the next [`tree_node`] labels are cut at
@@ -131,7 +127,7 @@ pub(crate) fn tree_node_with_glyph<'ui>(
     let dl = paint();
     // The hover holds over the item spacing under the row too, so it does
     // not drop out as the pointer crosses to the next row.
-    let gap = theme::space().item_spacing[1];
+    let gap = crate::ui::kit::tokens::density::space().item_spacing[1];
     let hovered = ui.is_item_hovered() || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x0, y1], [x1, y1 + gap]));
     let (h, p) = motion::item_states(hovered, ui.is_item_active());
     if let (Some(fill), _) = eased_face(Face::Bare, flags.contains(TreeNodeFlags::SELECTED), h, p) {
@@ -158,7 +154,7 @@ pub(crate) fn tree_node_with_glyph<'ui>(
     dl.add_text([left, top], ink(on_select(sel, TREE_INK.with(Cell::get).unwrap_or(TEXT))), text);
     let folds = !flags.intersects(TreeNodeFlags::LEAF | TreeNodeFlags::BULLET);
     tips::last(ui, &Tip::new(label, if folds { "Folds and opens what is in it" } else { "Picks it" }));
-    finish(ui, &dl, [x0, y0], [x1, y1], theme::keyboard_focus(ui), sel);
+    finish(ui, &dl, [x0, y0], [x1, y1], crate::ui::kit::focus::keyboard_focus(ui), sel);
     node
 }
 
@@ -216,7 +212,7 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     let room = (right - left).max(0.0);
     // The label keeps its words: the note goes first, then the label is
     // cut at its end; what was cut or dropped is the row's tooltip.
-    let note_w = row.note.map_or(0.0, |n| theme::caption_width(ui, n) + space::FIELD);
+    let note_w = row.note.map_or(0.0, |n| crate::ui::kit::words::caption_width(ui, n) + space::FIELD);
     let (lw, cut) = {
         // A selected row's label is Medium.
         let _medium = row.selected.then(|| push_medium(ui)).flatten();
@@ -225,7 +221,7 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
         (ui.calc_text_size(&label)[0], label != row.label)
     };
     if let Some(note) = row.note.filter(|_| !cut && left + lw + note_w <= right) {
-        theme::caption_text(ui, &dl, [left + lw + space::FIELD, y + (row_h() - CAPTION_SIZE) * 0.5 + 1.0], ink(on_select(sel, FAINT)), note);
+        crate::ui::kit::words::caption_text(ui, &dl, [left + lw + space::FIELD, y + (row_h() - CAPTION_SIZE) * 0.5 + 1.0], ink(on_select(sel, FAINT)), note);
     }
     let does = if row.open.is_some() { "Folds and opens what is in it" } else { "Picks it" };
     let tip = tips::Tip::new(row.label, does).note(row.note.unwrap_or_default());
@@ -240,7 +236,7 @@ pub fn list_caption(ui: &Ui, text: &str) {
     let w = ui.content_region_avail()[0].max(1.0);
     ui.dummy([w, size::row()]);
     let dl = paint();
-    theme::caption_text(ui, &dl, [x + space::edge(), y + (size::row() - CAPTION_SIZE) * 0.5], ink(DIM), text);
+    crate::ui::kit::words::caption_text(ui, &dl, [x + space::edge(), y + (size::row() - CAPTION_SIZE) * 0.5], ink(DIM), text);
 }
 
 /// A collapsible section: a stroked chevron in a 16 pt gutter and bold
@@ -292,7 +288,7 @@ fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> 
         }
         chevron_on(&dl, [x + space::edge(), (y0 + y1) * 0.5], if open { Chevron::Down } else { Chevron::Right }, 6.0, DIM);
         dl.add_text([x + size::ARROW, ty], ink(TEXT), &text);
-        finish(ui, &dl, ui.item_rect_min(), ui.item_rect_max(), theme::keyboard_focus(ui), false);
+        finish(ui, &dl, ui.item_rect_min(), ui.item_rect_max(), crate::ui::kit::focus::keyboard_focus(ui), false);
     }
     drop(bold);
     if let Some(n) = count_text {

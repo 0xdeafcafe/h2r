@@ -6,6 +6,16 @@ use super::button::{Button, ButtonKind};
 use super::tokens as t;
 use crate::theme;
 
+mod measure;
+mod style;
+
+pub(crate) use measure::{fit, fit_key, fit_middle, text_top, thousands, wrap_lines};
+pub(crate) use style::{
+    bold_text, caption, caption_fit_middle, caption_label, caption_line, caption_text, caption_width,
+    fit_caption, gap_after_item, group_header, group_header_reserving, hero, push_bold, push_caption,
+    push_code, push_medium, push_title, push_title_at, section, section_gap, title,
+};
+
 /// What a line of words is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Words {
@@ -59,18 +69,18 @@ impl Words {
     pub(crate) fn show(self, ui: &Ui, fonts: &theme::Fonts, text: &str) {
         let line = || coloured(ui, self.colour(), text);
         match self {
-            Words::Hero => theme::hero(ui, fonts, text),
-            Words::Title => theme::title(ui, fonts, text),
+            Words::Hero => hero(ui, fonts, text),
+            Words::Title => title(ui, fonts, text),
             Words::Strong => {
-                let _bold = theme::push_bold(ui);
+                let _bold = push_bold(ui);
                 line();
             }
             Words::Caption => {
-                let _small = theme::push_caption(ui);
+                let _small = push_caption(ui);
                 line();
             }
             Words::Code => {
-                let _mono = theme::push_code(ui);
+                let _mono = push_code(ui);
                 line();
             }
             _ => line(),
@@ -122,7 +132,12 @@ pub(crate) fn warning(ui: &Ui, text: impl AsRef<str>) {
 /// `text` in the body style, wrapped to `width`.
 pub(crate) fn paragraph(ui: &Ui, text: &str, colour: [f32; 4], width: f32) {
     let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-    coloured(ui, colour, crate::plain::shown(text));
+    let shown = crate::plain::shown(text);
+    coloured(ui, colour, &shown);
+    #[cfg(all(test, feature = "native"))]
+    if ui.is_item_visible() {
+        crate::probe::painted(&shown);
+    }
 }
 
 /// A status read-out: text with no frame. `colour` None is the dim text.

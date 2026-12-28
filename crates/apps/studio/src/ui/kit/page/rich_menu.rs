@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 use dear_imgui_rs::Ui;
 
-use crate::theme::{self, Pose, icon};
+use crate::{theme::{self, icon}, ui::kit::touch::Pose};
 use crate::ui::kit::menu::{self, rich};
 use crate::ui::kit::tokens::rich_menu::MENU_MIN_ROW_W;
 use crate::ui::kit::touch::{busy, passed_by};
@@ -37,7 +37,7 @@ pub(super) fn draw(ui: &Ui) {
             (Pose::Rest, "Selected", true, None),
             (Pose::Rest, "Busy", false, Some("Reading the level")),
         ] {
-            let _pose = theme::pose(Some(pose));
+            let _pose = crate::ui::kit::touch::pose(Some(pose));
             let _busy = busy(ui, waiting);
             let item = rich::MenuItem::new((), format!("kit-rich-{name}"), icon::MAP, name, "Shows guides over the picture")
                 .current(on)

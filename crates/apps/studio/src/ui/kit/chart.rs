@@ -119,7 +119,7 @@ impl Chart<'_> {
         }
         let on = touch(ui, &format!("##{}", self.id), size, &tip);
         let mut hit = ChartHit { menu: on.asks_menu(ui), at: on, ..ChartHit::default() };
-        if self.picks && theme::posed().is_none() {
+        if self.picks && crate::ui::kit::touch::posed().is_none() {
             if on.held && ui.is_mouse_down(MouseButton::Left) {
                 hit.picked = under.map(|b| b.id).filter(|id| Some(*id) != picked);
             }

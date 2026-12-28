@@ -235,6 +235,7 @@ the workspace checks are in
 | `sky-clouds` | platform | A map's volumetric cloud layer, as its clds tag holds it (docs/engine/native-render/post/clouds.md) | [clouds.md](engine/native-render/post/clouds.md) |  |
 | `sky-light` | platform | A map's atmosphere and sky-light dials as data a content package's sky-light item sets (docs/engine/native-render/lighting/dynamic-live-gi.md) | [dynamic-live-gi.md](engine/native-render/lighting/dynamic-live-gi.md) |  |
 | `sound-clips` | platform | The one sound decoder: a snd! permutation to PCM, with a keyed clip cache and chunk streaming |  |  |
+| `texture-pack` | platform | Local, disc-marked display textures |  |  |
 | `voice` | platform | The communicator under the title's own voice engine: microphone and headphone media objects over host capture and playback (docs/platform/voice/live-voice.md) | [live-voice.md](platform/voice/live-voice.md) |  |
 | `voice-f5` (bin `voice-f5`) | platform | Local F5-TTS v1 Base speech synthesis and voice adaptation |  |  |
 | `vr-tuning` | platform | The VR session's tuning: the numbers that shape how VR feels and where its HUD stands, as data the content/vr package sets (docs/extensions/game/vr-head-look.md, "Tuning is content") | [vr-head-look.md](extensions/game/vr-head-look.md) |  |
@@ -349,6 +350,7 @@ the workspace checks are in
 | `starter-templates` | tools | Built-in map template sources and their multiplayer shader roles |  |  |
 | `structure-import` | tools | Structure import and export: reads a mesh file (glTF, OBJ) with its materials into a neutral scene, builds the scene into a brushed structure (render faces, materials, collision) for the content stage's fresh build, and writes a scene back out as a GLB (docs/apps/studio/structure-import.md) | [structure-import.md](apps/studio/structure-import.md) | in progress |
 | `structure-pack` | tools | Ready-made structures cut from a level, file-free: the recipe that names and bounds each, the finder that proposes them, and the cut that takes one out (docs/apps/studio/structure-pack.md) | [structure-pack.md](apps/studio/structure-pack.md) | in progress |
+| `texture-upscale` | tools | Local texture processing and disc pack builder |  |  |
 | `water-edit` | tools | Studio's water: a look for the map's water level, rectangles, outlines, lakes that fill the ground and rivers that run down it, each one invertible edit; the surfaces they make with depth, shore, flow and foam, and what is drowned or can be forded | [water-and-sky.md](apps/studio/water-and-sky.md) | in progress |
 | `weapon-glyph` | tools | Pickup glyphs drawn from a weapon's own model, for any game: orientation from its markers, one scale clamped to retail's range, line work, the glyph set file and its font patch (docs/platform/input/button-icons.md) | [button-icons.md](platform/input/button-icons.md) |  |
 | `workspace` | tools | The package build: the builder registry, Layered tag sources and the build of a package set onto a map's TagSet (docs/apps/studio/studio-redesign.md, "Packages") | [studio-redesign.md](apps/studio/studio-redesign.md), [tag-workspace.md](tools/workspace/tag-workspace.md) | in progress |

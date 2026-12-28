@@ -386,7 +386,7 @@ fn script_error(cx: &mut Cx<'_, '_>, message: &str, at: Option<(u32, u32)>) {
     let hint = "The presets can't be read until the script builds";
     let pressed = feedback::empty(ui, "presets-error", Icon::Error, &words, hint, Some((&go, "Shows it in Rules")), [cx.room[0], half]);
     if let Some((line, col)) = at {
-        let _mono = theme::push_code(ui);
+        let _mono = crate::ui::kit::words::push_code(ui);
         // A letter of the code font is as wide as any other.
         let letter = ui.calc_text_size("0")[0].max(1.0);
         let room = (cx.room[0] - 2.0 * space::EDGE).clamp(80.0, size::FORM_LABEL_W + size::FORM_W);

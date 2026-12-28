@@ -235,7 +235,6 @@ impl Profiler {
         if let Some(n) = tabs::switch(ui, "profiler-view", &VIEWS, on) {
             app.profiler.view = View::ALL[n];
         }
-        ui.same_line_with_spacing(0.0, 0.0);
         bar::gap(ui);
         let now = Instant::now();
         let running = app.profiler.recording(now);
@@ -256,7 +255,6 @@ impl Profiler {
         if let Some(t) = running {
             bar::next(ui);
             bar::said(ui, &format!("Recording, {} s", t.as_secs()));
-            ui.same_line_with_spacing(0.0, space::WORD);
         }
         bar::gap(ui);
         let live = app.profiler.shown == Shown::Live;

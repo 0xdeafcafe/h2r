@@ -231,7 +231,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
     let save = ToolItem::new(Mark::Font(icon::SAVE), "music-save", "Save the remix to the package");
     let alt = ToolItem::new(Mark::Font(icon::SKIP_FORWARD), "music-alt", "Ask for the alternate sequence").on(alternate);
     action_group_spaced(ui, space::word(), |row| {
-        let toolbar_width = 3.0 * theme::control_h() + 2.0 * crate::ui::kit::bar::strip_rule_width();
+        let toolbar_width = 3.0 * crate::ui::kit::tokens::density::control_h() + 2.0 * crate::ui::kit::bar::strip_rule_width();
         let picked = row.item(toolbar_width, |ui| {
             crate::ui::kit::tools::icon_toolbar(ui, &[[play].as_slice(), [save].as_slice(), [alt].as_slice()])
         });
@@ -284,7 +284,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
 
     // The timeline: the lanes' icons on the left, the ruler, bars and the
     // plan's markers on the canvas.
-    let h = theme::control_h();
+    let h = crate::ui::kit::tokens::density::control_h();
     let lane_h = h + 4.0;
     let lanes = s.looping.tracks.len().max(1);
     let gutter = 3.0 * h + 12.0;
@@ -306,9 +306,9 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
         {
             let dl = theme::paint();
             let text = i.to_string();
-            let tw = theme::caption_width(ui, &text);
+            let tw = crate::ui::kit::words::caption_width(ui, &text);
             let colour = if on || hovered { theme::TEXT } else { theme::DIM };
-            theme::caption_text(
+            crate::ui::kit::words::caption_text(
                 ui,
                 &dl,
                 [(at[0] + (h - tw) * 0.5).round(), (at[1] + (h - theme::CAPTION_SIZE) * 0.5).round()],
@@ -392,7 +392,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
         while t <= length {
             let x = x_at(cx, width, length, t);
             dl.add_line([x, lanes_y - 4.0], [x, lanes_y], theme::RULE_STRONG).build();
-            theme::caption_text(ui, &dl, [x + 3.0, y0 + 1.0], theme::DIM, &clock(t));
+            crate::ui::kit::words::caption_text(ui, &dl, [x + 3.0, y0 + 1.0], theme::DIM, &clock(t));
             t += step;
         }
         dl.add_line([cx, lanes_y], [b[0], lanes_y], theme::RULE).build();
@@ -436,7 +436,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
             dl.add_rect([at, y0], [at + 1.0, y0 + height], theme::WIDGET_FOCUS).filled(true).build();
         }
     }
-    theme::nav_ring(ui);
+    crate::ui::kit::focus::nav_ring(ui);
 
     if changed {
         app.lsnd_remix_mut(id).plan = plan;
@@ -543,7 +543,7 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
             let bar = ValueBar { label: "Crossfade", lo: 0.0, hi: 2000.0, decimals: 0, unit: "ms" };
             edit |= row.item(160.0, |ui| tips::told(ui, crate::ui::kit::number::value_bar(ui, &format!("music-fade-{i}-{p}"), &mut fade, 160.0, bar), "How long the end of the loop fades into its start"));
         }
-        edit |= row.item(theme::control_h(), |ui| crate::ui::kit::tools::icon_toggle(ui, Mark::Font(icon::CROSSHAIR), &format!("music-snap-{i}-{p}"), "Snap the ends to the beat", &mut snap));
+        edit |= row.item(crate::ui::kit::tokens::density::control_h(), |ui| crate::ui::kit::tools::icon_toggle(ui, Mark::Font(icon::CROSSHAIR), &format!("music-snap-{i}-{p}"), "Snap the ends to the beat", &mut snap));
         edit
     });
     if edit && end > start {

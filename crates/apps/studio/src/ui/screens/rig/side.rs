@@ -17,6 +17,7 @@ use crate::app::pose::{Character, Tool as Does, group_label};
 use crate::app::pose_brow::{Brow, Part};
 use crate::app::pose_clip::{FRAMES, MAX_FRAMES, action_for};
 use crate::app::pose_ik::{self, Limb};
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool, check};
 use crate::ui::kit::field::{Change, Number, Slider, TextField, Vector};
 use crate::ui::kit::form::{Property, band};
@@ -386,15 +387,16 @@ fn says(ui: &Ui, app: &mut App) {
     let shown = sound.as_ref().map_or("Nothing", |(_, name)| short_name(name));
     let tip = Tip::new("Says", "A sound his mouth follows");
     property(ui, "rig-says", tip, "", None, |w| {
-        let w = if sound.is_some() { w - size::FIELD - space::FIELD } else { w };
-        if press(ui, "rig-says-field", shown, "Picks a sound for his mouth to follow", w, Icon::Sound, None) {
-            app.pose.sounds.open = true;
-            app.pose.sounds.rows = Some(Ok(app.pose_sounds()));
-        }
-        if let Some((id, _)) = &sound {
-            ui.same_line_with_spacing(0.0, space::FIELD);
-            play(ui, app, *id);
-        }
+        let w = if sound.is_some() { w - size::field() - space::FIELD } else { w };
+        bar::action_group_spaced(ui, space::FIELD, |row| {
+            if row.item(w, |ui| press(ui, "rig-says-field", shown, "Picks a sound for his mouth to follow", w, Icon::Sound, None)) {
+                app.pose.sounds.open = true;
+                app.pose.sounds.rows = Some(Ok(app.pose_sounds()));
+            }
+            if let Some((id, _)) = &sound {
+                row.item(size::field(), |ui| play(ui, app, *id));
+            }
+        });
     });
     let length = app.pose.mouth.ticks.map(|t| t as f32 / tags::sound::MOUTH_HZ as f32);
     let (Some((id, _)), Some(length)) = (sound, length.filter(|l| *l > 0.0)) else {

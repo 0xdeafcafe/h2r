@@ -22,7 +22,7 @@ fn draw(ui: &Ui, id: Option<&str>, label: &str, value: &str) -> bool {
     let w = ui.content_region_avail()[0].max(1.0);
     let [min, max] = size::FACT_LABEL;
     let col = (w * 0.34).clamp(min, max).min(w * 0.5);
-    let lines = theme::wrap_lines(ui, value, (w - col).max(size::field()));
+    let lines = crate::ui::kit::words::wrap_lines(ui, value, (w - col).max(size::field()));
     let line = ui.text_line_height();
     let h = (lines.len().max(1) as f32 * line + 2.0 * space::FACT_ROW).max(crate::ui::kit::tokens::size::BADGE);
     let on = id.map(|id| {
@@ -43,7 +43,7 @@ fn draw(ui: &Ui, id: Option<&str>, label: &str, value: &str) -> bool {
         on.ring(ui, &dl, false);
     }
     let top = y + space::FACT_ROW;
-    dl.add_text([x, top], theme::ink(t::DIM), theme::fit(ui, label, col - space::word()));
+    dl.add_text([x, top], theme::ink(t::DIM), crate::ui::kit::words::fit(ui, label, col - space::word()));
     for (i, words) in lines.iter().enumerate() {
         dl.add_text([x + col, top + i as f32 * line], theme::ink(t::TEXT), words);
     }
@@ -53,7 +53,7 @@ fn draw(ui: &Ui, id: Option<&str>, label: &str, value: &str) -> bool {
 /// A group's eye: shown while the row is under the pointer or the group
 /// is hidden, struck through while hidden. Whether it was clicked.
 pub(crate) fn eye_button(ui: &Ui, key: &str, width: f32, on: bool, row_hovered: bool) -> bool {
-    let h = theme::control_h();
+    let h = crate::ui::kit::tokens::density::control_h();
     let [x, y] = ui.cursor_screen_pos();
     let tip = Tip::new("Visibility", if on { "Hide in the World" } else { "Show in the World" });
     let hit = super::super::touch::touch(ui, &format!("##eye-{key}"), [width, h], &tip);

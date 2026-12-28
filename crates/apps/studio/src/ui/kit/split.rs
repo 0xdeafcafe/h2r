@@ -50,7 +50,7 @@ pub(crate) fn split(ui: &Ui, id: &str, tip: &Tip<'_>, [x, y]: [f32; 2], [w, h]: 
         if on.hovered || on.held {
             ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
         }
-        if on.held && !on.pressed && theme::posed().is_none() {
+        if on.held && !on.pressed && crate::ui::kit::touch::posed().is_none() {
             *line += ui.io().mouse_delta()[0] / w;
         }
         if on.key(ui, Key::LeftArrow) {

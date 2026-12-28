@@ -28,20 +28,20 @@ fn kind_of(item: &Item) -> Kind {
     }
 }
 
-/// The item as an entry; `None` for one that was kept, which its own change
-/// says.
-pub(super) fn entry_of(item: &Item) -> Option<Entry> {
+/// Every review stays available, including ones whose work was kept.
+pub(super) fn entry_of(item: &Item) -> Entry {
     let stands = match item.state {
         State::Pending | State::ChangesAsked => Stands::Waiting,
         State::Discarded => Stands::Undone,
-        State::Accepted => return None,
+        State::Accepted => Stands::Kept,
     };
     let about = match (&item.state, &item.comment) {
         (State::ChangesAsked, Some(words)) => format!("You asked to change it: {words}"),
         (State::Discarded, _) => "You discarded it".to_owned(),
+        (State::Accepted, _) => "You kept it".to_owned(),
         _ => item.note.lines().next().unwrap_or_default().trim_end_matches('.').to_owned(),
     };
-    Some(Entry {
+    Entry {
         key: format!("review:{}", item.id),
         words: item.title.clone(),
         who: if item.kind == Made::ChangeSet { Who::Assistant } else { Who::Agent },
@@ -49,8 +49,9 @@ pub(super) fn entry_of(item: &Item) -> Option<Entry> {
         kind: kind_of(item),
         stands,
         about,
+        review: Some((item.kind, item.state)),
         ..Entry::default()
-    })
+    }
 }
 
 /// The edits of a set by the thing each is of, with the rows of the set.
@@ -154,16 +155,16 @@ impl App {
     pub(super) fn past_reviews(&mut self) -> Vec<(Entry, Source)> {
         let items: Vec<Item> = self.reviews.items().to_vec();
         let entry = |item: &Item| {
-            let mut entry = entry_of(item)?;
+            let mut entry = entry_of(item);
             if let Some(Target::ChangeSet(id)) = &item.target
                 && let Ok(set) = self.change_set(id)
             {
                 entry.edits = set.entries.len();
                 entry.package = self.package_name(&set.package);
             }
-            Some((entry, Source::Review(item.id)))
+            (entry, Source::Review(item.id))
         };
-        items.iter().filter_map(entry).collect()
+        items.iter().map(entry).collect()
     }
 
     /// The picture that waits as review `id`, where it is one.
@@ -174,6 +175,9 @@ impl App {
 
     pub(super) fn past_review_detail(&mut self, id: u64) -> Detail {
         let Some(item) = self.reviews.get(id).cloned() else { return Detail::default() };
+        if item.state == State::Accepted {
+            return Detail::default();
+        }
         match &item.target {
             Some(Target::ChangeSet(set)) => match self.change_set_fits(set) {
                 // Nothing is to be chosen of what does not wait.
@@ -246,7 +250,7 @@ impl App {
     }
 
     pub(super) fn past_open_review(&mut self, id: u64) -> Result<(), String> {
-        self.review_open(id)
+        self.review_target(id)
     }
 }
 
@@ -272,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn what_was_kept_is_its_own_change_and_what_was_dropped_stays_in_its_day() {
+    fn every_verdict_stays_in_history() {
         let mut item = Item {
             id: 4,
             kind: Made::ChangeSet,
@@ -286,11 +290,11 @@ mod tests {
             seq: 0,
             map: None,
         };
-        let entry = entry_of(&item).unwrap();
+        let entry = entry_of(&item);
         assert_eq!((entry.key.as_str(), entry.who, entry.stands, entry.at), ("review:4", Who::Assistant, Stands::Waiting, 10_000));
         item.state = State::Discarded;
-        assert_eq!(entry_of(&item).unwrap().stands, Stands::Undone);
+        assert_eq!(entry_of(&item).stands, Stands::Undone);
         item.state = State::Accepted;
-        assert_eq!(entry_of(&item), None);
+        assert_eq!(entry_of(&item).stands, Stands::Kept);
     }
 }

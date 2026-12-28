@@ -292,7 +292,7 @@ const EYE_W: f32 = 18.0;
 /// while it is the last item (its context menu, its drag).
 pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize>, selected: Option<&[(BlockKind, usize)]>, mut on_row: impl FnMut(&Line, &drawer::RowHit)) -> Out {
     let mut out = Out::default();
-    let row_h = theme::row_h();
+    let row_h = crate::ui::kit::tokens::density::row_h();
     let [x, start_y] = ui.cursor_screen_pos();
     let top = ui.cursor_pos()[1];
     let scroll = ui.scroll_y();
@@ -368,7 +368,7 @@ pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize
                 .indent(l.depth)
                 .selected(l.selected || cursor_here)
                 .meta(&l.meta, theme::FAINT)
-                .meta_fit(theme::fit_key)
+                .meta_fit(crate::ui::kit::words::fit_key)
                 .marks(&l.marks);
             if let Some((glyph, tone)) = l.glyph {
                 row = row.glyph(glyph, tone);
@@ -550,14 +550,14 @@ mod tests {
         let mut state = TreeState::default();
         for frame in 0..3 {
             h.draw(|ui| {
-                let _compact = theme::density(ui, theme::Density::Compact);
+                let _compact = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
                 ui.window("Outline").size([380.0, 240.0], dear_imgui_rs::Condition::Always).build(|| {
-                    theme::inset_pane(ui, "##tree", [0.0, 120.0], || {
+                    crate::ui::kit::pane::window::inset(ui, "##tree", [0.0, 120.0], || {
                         let top = ui.cursor_pos()[1];
                         draw(ui, &mut state, &lines, None, None, |_, _| {});
                         ui.dummy([1.0, 160.0]);
                         // Scroll 12 pt into a, then b, the group's last row.
-                        ui.set_scroll_y(top + (frame + 1) as f32 * theme::row_h() + 12.0);
+                        ui.set_scroll_y(top + (frame + 1) as f32 * crate::ui::kit::tokens::density::row_h() + 12.0);
                     });
                 });
             }).unwrap();

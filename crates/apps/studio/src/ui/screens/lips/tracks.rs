@@ -452,17 +452,19 @@ fn set_shape(app: &mut App, shape: Shape) {
 fn mouths(ui: &Ui, app: &mut App, s: &Showing) {
     let _tight = ui.push_style_var(StyleVar::ItemSpacing([space::ICON, space::ICON]));
     let now = picked_shape(app, s);
-    for (n, shape) in Shape::ALL.into_iter().enumerate() {
-        if n % ACROSS > 0 {
-            ui.same_line();
-        }
-        let (name, note, does) = named(shape);
-        let id = format!("lips-mouth-{n}");
-        let card = Card { id: &id, tip: Tip::new(name, does), note, picture: None, icon: Icon::Mouth, selected: now == Some(shape), off: s.why.as_deref() };
-        if card.small(ui, SMALL[0], "").clicked {
-            set_shape(app, shape);
-            ui.close_current_popup();
-        }
+    for (line, shapes) in Shape::ALL.chunks(ACROSS).enumerate() {
+        bar::action_group(ui, |row| {
+            for (column, &shape) in shapes.iter().enumerate() {
+                let n = line * ACROSS + column;
+                let (name, note, does) = named(shape);
+                let id = format!("lips-mouth-{n}");
+                let card = Card { id: &id, tip: Tip::new(name, does), note, picture: None, icon: Icon::Mouth, selected: now == Some(shape), off: s.why.as_deref() };
+                if row.item(SMALL[0], |ui| card.small(ui, SMALL[0], "")).clicked {
+                    set_shape(app, shape);
+                    ui.close_current_popup();
+                }
+            }
+        });
     }
 }
 

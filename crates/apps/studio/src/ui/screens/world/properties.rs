@@ -190,7 +190,7 @@ fn made_by(source: &str) -> &str {
 
 pub(super) fn shown(ui: &Ui, id: &str, tip: Tip<'_>, words: &str) {
     land::property(ui, id, tip, None, |w| {
-        let visible = theme::fit(ui, words, w - space::FIELD);
+        let visible = crate::ui::kit::words::fit(ui, words, w - space::FIELD);
         if visible == words {
             Shown::new(id, tip, words, w).show(ui);
         } else {
@@ -418,9 +418,9 @@ impl Properties {
             groups.iter().flat_map(|g| g.clusters.iter().chain(&g.instances)).any(|row| row.target == t && !row.local)
         });
         let two = area.is_some() || water.is_some();
-        land::acts(ui, |w| {
-            let half = if two { ((w - space::WORD) * 0.5).floor() } else { w };
-            if Button::new("piece-go", "Go to it", "Brings it to the middle of the picture").width(half).show(ui) {
+        land::action_row(ui, |w, buttons| {
+            let half = if two { ((w - space::word()) * 0.5).floor() } else { w };
+            if buttons.show(Button::new("piece-go", "Go to it", "Brings it to the middle of the picture").width(half)) {
                 match area {
                     Some(t) => {
                         cx.app.frame_area(t);
@@ -428,13 +428,10 @@ impl Properties {
                     None => parts::go_to(cx.app, r.point, 0.0),
                 }
             }
-            if two {
-                ui.same_line_with_spacing(0.0, space::WORD);
-            }
             if let Some(t) = area {
                 let off = shared.then_some("A shared map holds this part of the level, so it cannot be saved here");
                 let does = "Changes its corners and faces";
-                if Button::new("piece-geometry", "Edit its shape", does).tone(Tone::Primary).width(half).off(off).show(ui) {
+                if buttons.show(Button::new("piece-geometry", "Edit its shape", does).tone(Tone::Primary).width(half).off(off)) {
                     cx.actions.push(Action::Area(AreaAction::Edit(t)));
                 }
             } else if let Some(id) = &water

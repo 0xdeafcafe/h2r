@@ -162,10 +162,10 @@ pub fn section(ui: &Ui, last: &mut Option<MapGroup>, group: MapGroup) {
     }
     *last = Some(group);
     if group == MapGroup::SharedAndMenu {
-        theme::section(ui, format!("{}  {}", map_icon(group), group.label()));
+        crate::ui::kit::words::section(ui, format!("{}  {}", map_icon(group), group.label()));
         crate::ui::kit::words::muted(ui, "Shared resources and menu screens");
     } else {
-        theme::section(ui, group.label());
+        crate::ui::kit::words::section(ui, group.label());
     }
 }
 

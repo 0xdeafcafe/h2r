@@ -162,7 +162,7 @@ pub(super) fn part(cx: &mut Cx<'_, '_>, name: &str, r: Rect, has: bool, over: Op
     }
     window.build(|| {
         // What opens from the part has its own inset.
-        let _popups = theme::popup_padding(ui);
+        let _popups = crate::ui::kit::popup_anchor::padding(ui);
         cx.room = r.size;
         cx.focused = has;
         body(cx);

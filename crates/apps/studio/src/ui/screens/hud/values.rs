@@ -24,7 +24,9 @@ use crate::app::string_ids::{Ask, Field};
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::{Action, App, TagAction, TagDoc, tag_api};
 use crate::fields::string_id::find;
-use crate::ui::kit::button::{Button, Flag, flags};
+use crate::ui::kit::bar;
+use crate::ui::kit::button::Button;
+use crate::ui::kit::flags::{Flag, flags};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Change, Combo, Number, TagField, TagHit, TextField};
 use crate::ui::kit::form::{Property, RowHit};
@@ -170,14 +172,13 @@ pub(super) struct Look<'a> {
 pub(super) fn pair(ui: &Ui, id: &str, w: f32, v: &mut [f32; 2], look: Look<'_>) -> bool {
     let half = ((w - space::FIELD) * 0.5).max(1.0);
     let mut moved = false;
-    for i in 0..2 {
-        if i > 0 {
-            ui.same_line_with_spacing(0.0, space::FIELD);
+    bar::action_group_spaced(ui, space::FIELD, |row| {
+        for i in 0..2 {
+            let id = format!("{id}-{i}");
+            let tip = Tip::new(["Across", "Down"][i], look.does);
+            moved |= row.item(half, |ui| Number::new(&id, tip, half).step(look.step.0, look.step.1).unit(look.unit).change(look.change).off(look.off).show(ui, &mut v[i]));
         }
-        let id = format!("{id}-{i}");
-        let tip = Tip::new(["Across", "Down"][i], look.does);
-        moved |= Number::new(&id, tip, half).step(look.step.0, look.step.1).unit(look.unit).change(look.change).off(look.off).show(ui, &mut v[i]);
-    }
+    });
     moved
 }
 

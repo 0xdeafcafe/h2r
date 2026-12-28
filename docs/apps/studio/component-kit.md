@@ -1142,7 +1142,7 @@ Dialog::new("Rename###rename").lead("Rename *Cairn*.").show(ui, &mut open, |d| {
 | Frame | Centred, 480 pt wide or 760 with `.preview()`. The work area leaves 16 pt clear on each side. The square edge is 1 pt with a soft shadow. |
 | Head | 32 pt high, 13 pt semibold title, Close at the right. The title, lead, body and footer note share a 16 pt inset. Stars in the lead mark a name in semibold. |
 | Body | `body` scrolls between the fixed bands. Use `search`, `list` and `pick` together. The frame adds 4 pt to the rows, each 28 pt up to 252 pt of content. `editable_list` keeps the `new_row` name and any refusal together in the first row. `well` holds custom rows. |
-| Form | `form` right-aligns the labels in 112 pt, with 12 pt before the values. `input` puts a refusal under the field. `ask` adds a warning icon. `preview` places the selection and its detail side by side. `split_preview` adds a draggable divider for interactive previews. |
+| Form | `form` right-aligns the labels in 112 pt, with 12 pt before the values. `input` puts a refusal under the field. `ask` adds a warning icon. `preview` places the selection and its detail side by side. `split_preview` adds a draggable divider for interactive previews. `panel` gives Saved entries and Keep the package in Git room for their tools and scrolling views. |
 | Work | `working` estimates time left from completed steps and otherwise shows elapsed time. `progress` accepts a job’s own status line. `background` lets the user dismiss a job while it runs. Only **Stop** interrupts it. |
 | Foot | A rule above a 48 pt band. `note` at the left, then a group at the right with the main action first, other actions and **Cancel** last. `action`, `actions` and `buttons` use the same layout. A destructive button has a red outline. An unavailable button explains why in its tip. |
 
@@ -1187,10 +1187,16 @@ The other 2× fixtures use the same directory and keep the 1× files.
   and line of each raw Dear ImGui widget call outside `ui/kit`. It ignores
   comments, quoted samples and test code. Native and browser sources
   follow the same rule.
-- The draw-list and tooltip counts in `ui/kit/raw.rs` and `ui/kit/told.rs`
-  track drawing and tooltip call sites. Each retained drawing file has a
-  reason in `ui/kit/raw_counts.txt`. Give a caller-supplied tooltip
-  where the control is drawn, or name its source on that line with `// tip:`.
+- `ui/kit/raw.rs` counts raw strokes, words, progress bars, same-line
+  placement and next-item widths. Each line in `ui/kit/raw_counts.txt`
+  gives the file's remaining count and its reason. The count may only fall.
+- The kit owns headings and text styles (`words`), child panes and lists
+  (`pane::window`), and popup surfaces (`popup_anchor`). The legacy theme
+  count records modal callers that share those implementations through
+  re-exports. Screen settings use measured `form::Settings` or `Property`
+  rows. The bar's `ActionGroup` measures buttons and wraps them at the pane edge.
+- Give a caller-supplied tooltip where the control is drawn, or name its
+  source on that line with `// tip:`. `ui/kit/told.rs` tracks these call sites.
 - A box means that a value can be changed. `ui/kit/never.rs` checks for
   empty choices and fields that can never be edited. Draw these with
   `field::Shown`. A field that is temporarily unavailable keeps its box.

@@ -222,28 +222,28 @@ impl Day {
         } else {
             (Icon::Play, "Run the day", "The hours go by, in the picture and in a game that runs")
         };
-        if Tool::new("day-play", icon, name, does).key(Bound::Own("Space")).side(size::RULER).show(ui) {
-            done = env::set_playing(cx.app, !runs).map(drop);
-        }
-        ui.same_line_with_spacing(0.0, space::ICON);
-        let does = "Keeps what the picked row is at this hour. Go to another hour, change it there, and it goes from one to the other";
-        let off = runs.then_some("The day runs. Hold it first");
-        if Tool::new("day-key", Icon::Key, "A key at this hour", does).key(Bound::Own("K")).side(size::RULER).off(off).show(ui)
-            && let Some(row) = self.row(rows)
-        {
-            done = self.key(cx, &row.of, whose, hour);
-        }
-        ui.same_line_with_spacing(0.0, space::ICON);
-        let does = match whose {
-            Whose::Fog => "Rows for the sky, its light and its weather as well",
-            Whose::Sky => "Rows for the mist as well, and for what has no keys yet",
-        };
-        if Tool::new("day-all", Icon::Layers, "Every part", does).side(size::RULER).switch(self.view.all).show(ui) {
-            self.view.all = !self.view.all;
-            // The rows have other numbers.
-            self.span.picked.clear();
-            self.led = None;
-        }
+        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+    if row.item(size::RULER, |ui| Tool::new("day-play", icon, name, does).key(Bound::Own("Space")).side(size::RULER).show(ui)) {
+                done = env::set_playing(cx.app, !runs).map(drop);
+            }
+            let does = "Keeps what the picked row is at this hour. Go to another hour, change it there, and it goes from one to the other";
+            let off = runs.then_some("The day runs. Hold it first");
+            if row.item(size::RULER, |ui| Tool::new("day-key", Icon::Key, "A key at this hour", does).key(Bound::Own("K")).side(size::RULER).off(off).show(ui))
+                && let Some(row) = self.row(rows)
+            {
+                done = self.key(cx, &row.of, whose, hour);
+            }
+            let does = match whose {
+                Whose::Fog => "Rows for the sky, its light and its weather as well",
+                Whose::Sky => "Rows for the mist as well, and for what has no keys yet",
+            };
+            if row.item(size::RULER, |ui| Tool::new("day-all", Icon::Layers, "Every part", does).side(size::RULER).switch(self.view.all).show(ui)) {
+                self.view.all = !self.view.all;
+                // The rows have other numbers.
+                self.span.picked.clear();
+                self.led = None;
+            }
+        });
         done
     }
 

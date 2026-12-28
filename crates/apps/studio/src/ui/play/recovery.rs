@@ -280,12 +280,12 @@ fn card(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) -> Option<Act> {
     // Every line wraps at the card's edge.
     let _wrap = ui.push_text_wrap_pos(0.0);
     head(ui, s, compact, width);
-    theme::gap_after_item(ui, theme::GAP);
+    crate::ui::kit::words::gap_after_item(ui, theme::GAP);
     // The way out comes before the details, so it is in view in any pane.
     let act = actions(ui, s);
     let context = context_line(s.phase, s.map, s.run);
     if compact {
-        words::muted(ui, theme::fit(ui, &context, width));
+        words::muted(ui, crate::ui::kit::words::fit(ui, &context, width));
     } else {
         words::muted(ui, context);
     }
@@ -318,7 +318,7 @@ fn why(ui: &Ui, text: &str, compact: bool, width: f32) {
     let text = &*text;
     let (shown, _) = clip_reason(text);
     if compact {
-        words::body(ui, theme::fit(ui, &shown, width));
+        words::body(ui, crate::ui::kit::words::fit(ui, &shown, width));
         tips::says(ui, &shown);
     } else {
         words::body(ui, &shown);

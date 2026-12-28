@@ -23,7 +23,7 @@ pub(crate) fn dot(dl: &Paint, centre: [f32; 2], radius: f32, ink: [f32; 4], fill
 
 /// The width of a passive badge, including both side insets.
 pub(crate) fn width(ui: &Ui, text: &str) -> f32 {
-    theme::caption_width(ui, text) + 2.0 * space::BADGE
+    crate::ui::kit::words::caption_width(ui, text) + 2.0 * space::BADGE
 }
 
 /// A passive badge aligned with the text of the current row.
@@ -46,13 +46,13 @@ pub(crate) fn at(ui: &Ui, min: [f32; 2], colour: [f32; 4], text: &str) -> f32 {
     let dl = theme::paint();
     face(&dl, min, [x + w, y + size::BADGE], None, Some(theme::ink(theme::RULE_STRONG)));
     let ty = y + (size::BADGE - theme::CAPTION_SIZE) * 0.5;
-    theme::caption_text(ui, &dl, [x + space::BADGE, ty], theme::ink(colour), text);
+    crate::ui::kit::words::caption_text(ui, &dl, [x + space::BADGE, ty], theme::ink(colour), text);
     w
 }
 
 /// A badge at a picture's top right, over a filled square face.
 pub(crate) fn over(ui: &Ui, dl: &Paint, corner: [f32; 2], colour: [f32; 4], background: [f32; 4], text: &str) {
-    let _caption = theme::push_caption(ui);
+    let _caption = crate::ui::kit::words::push_caption(ui);
     let w = ui.calc_text_size(text)[0] + 2.0 * space::BADGE;
     let min = [(corner[0] - w).round(), corner[1]];
     face(dl, min, [corner[0], corner[1] + size::BADGE], Some(theme::ink(background)), None);
@@ -70,19 +70,19 @@ fn line_text_offset() -> f32 {
 
 /// Width of a key cap and its action's words, without any following gap.
 pub(crate) fn key_hint_width(ui: &Ui, key: &str, what: &str) -> f32 {
-    theme::caption_width(ui, key) + 2.0 * space::FIELD + space::icon() + ui.calc_text_size(what)[0]
+    crate::ui::kit::words::caption_width(ui, key) + 2.0 * space::FIELD + space::icon() + ui.calc_text_size(what)[0]
 }
 
 /// A passive key cap followed by the name of its action.
 pub(crate) fn key_hint(ui: &Ui, key: &str, what: &str) {
-    let kw = theme::caption_width(ui, key) + 2.0 * space::FIELD;
+    let kw = crate::ui::kit::words::caption_width(ui, key) + 2.0 * space::FIELD;
     let [x, y] = ui.cursor_screen_pos();
-    let h = theme::control_h();
+    let h = crate::ui::kit::tokens::density::control_h();
     ui.dummy([key_hint_width(ui, key, what), h]);
     let top = y + (h - size::BADGE) * 0.5;
     let dl = theme::paint();
     face(&dl, [x, top], [x + kw, top + size::BADGE], Some(theme::ink(theme::RAISED)), Some(theme::ink(theme::CONTROL_BORDER)));
     let ty = top + (size::BADGE - theme::CAPTION_SIZE) * 0.5;
-    theme::caption_text(ui, &dl, [x + space::FIELD, ty], theme::ink(theme::TEXT), key);
-    dl.add_text([x + kw + space::icon(), theme::text_top(ui, y, h)], theme::ink(theme::FAINT), what);
+    crate::ui::kit::words::caption_text(ui, &dl, [x + space::FIELD, ty], theme::ink(theme::TEXT), key);
+    dl.add_text([x + kw + space::icon(), crate::ui::kit::words::text_top(ui, y, h)], theme::ink(theme::FAINT), what);
 }

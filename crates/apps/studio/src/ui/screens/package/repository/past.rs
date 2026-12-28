@@ -95,7 +95,7 @@ impl Past {
         let commits = app.history.recent.iter().filter(|_| self.commits).map(|c| Pick::Commit(c.id.clone()));
         let all: Vec<Pick> = branches.chain(commits).collect();
         let now = self.pick.as_ref().and_then(|p| all.iter().position(|a| a == p));
-        let to = now.map_or(0, |at| at.saturating_add_signed(by).min(all.len() - 1));
+        let to = now.map_or(0, |at| at.saturating_add_signed(by).min(all.len().saturating_sub(1)));
         self.pick = all.get(to).cloned();
     }
 

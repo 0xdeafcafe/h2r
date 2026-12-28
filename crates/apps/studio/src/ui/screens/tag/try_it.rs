@@ -196,27 +196,27 @@ fn launch(
     let damage = if kind == Kind::Damage { 2.0 * size::TOOL + 2.0 * bar::NEXT } else { 0.0 };
     let spare = size::TOOL + bar::NEXT;
     let width = (right - ui.cursor_screen_pos()[0] - button.natural(ui) - bar::NEXT - damage - spare).clamp(size::FIELD, 116.0);
-    if let Some(n) = Combo::new("tag-try-place", tip, places[on], width).bar().choose(ui, &places, on) {
-        app.pairing.trial_options.place = [Place::Range, Place::Level][n];
-        *error = None;
-    }
-    if app.pairing.trial_options.place == Place::Range {
-        const OPTIONS: &str = "##tag-range-options";
-        ui.same_line_with_spacing(0.0, bar::NEXT);
-        if Tool::new("tag-try-options", Icon::More, "Range options", "Change the look of the range").show(ui) {
-            menu::open_below(ui, OPTIONS, false);
+    bar::action_group_spaced(ui, bar::NEXT, |row| {
+        if let Some(n) = row.item(width, |ui| Combo::new("tag-try-place", tip, places[on], width).bar().choose(ui, &places, on)) {
+            app.pairing.trial_options.place = [Place::Range, Place::Level][n];
+            *error = None;
         }
-        if let Some(_popup) = menu::popup(ui, OPTIONS) {
-            let tip = Tip::new("Ground and Chief effects", "Light the grid at contact and use simulator armour in the range");
-            if toggle(ui, "tag-range-effects", &tip, &mut app.pairing.trial_options.effects, false, None) {
-                *error = None;
+        if app.pairing.trial_options.place == Place::Range {
+            const OPTIONS: &str = "##tag-range-options";
+            if row.item(size::TOOL, |ui| Tool::new("tag-try-options", Icon::More, "Range options", "Change the look of the range").show(ui)) {
+                menu::open_below(ui, OPTIONS, false);
+            }
+            if let Some(_popup) = menu::popup(ui, OPTIONS) {
+                let tip = Tip::new("Ground and Chief effects", "Light the grid at contact and use simulator armour in the range");
+                if toggle(ui, "tag-range-effects", &tip, &mut app.pairing.trial_options.effects, false, None) {
+                    *error = None;
+                }
             }
         }
-    }
-    let off = try_it::off(app, kind, id);
-    ui.same_line_with_spacing(0.0, bar::NEXT);
-    let op = bar::centred(ui, size::BUTTON, || button.off(off.as_deref()).show(ui)).then_some(Op::Try { kind, tag: id, seat: None });
-    (op, off)
+        let off = try_it::off(app, kind, id);
+        let op = row.item(button.natural(ui), |ui| bar::centred(ui, size::button(), || button.off(off.as_deref()).show(ui))).then_some(Op::Try { kind, tag: id, seat: None });
+        (op, off)
+    })
 }
 
 /// Keep the stream and resize request going while the offline preview is up.
@@ -272,53 +272,51 @@ fn game(cx: &mut Cx<'_, '_>, room: [f32; 2], (texture, shape): (TextureId, [f32;
 fn tools(ui: &Ui, app: &App, kind: Kind, right: f32) -> Option<Op> {
     let view = &app.pairing.trying;
     let off = view.busy.map(|_| "Wait until it is ready");
-    let mut op = None;
-    let stop = Button::new("tag-try-stop", "Get out", "Ends the trial").key(Bound::Own("Esc"));
-    if bar::centred(ui, size::BUTTON, || stop.show(ui)) {
-        op = Some(Op::Stop);
-    }
-    ui.same_line_with_spacing(0.0, bar::NEXT);
-    if Tool::new("tag-try-again", Icon::Refresh, "Start over", "A new one, at the start").off(off).show(ui) {
-        op = Some(Op::Again);
-    }
-    ui.same_line_with_spacing(0.0, 0.0);
-    if kind == Kind::Drive {
-        if Tool::new("tag-try-upright", Icon::Rotate, "Upright", "Turns it back on its wheels").off(off).show(ui) {
-            op = Some(Op::Upright);
+    bar::action_group_spaced(ui, bar::NEXT, |row| {
+        let mut op = None;
+        let stop = Button::new("tag-try-stop", "Get out", "Ends the trial").key(Bound::Own("Esc"));
+        if row.item(stop.natural(ui), |ui| bar::centred(ui, size::button(), || stop.show(ui))) {
+            op = Some(Op::Stop);
         }
-        let flat = off.or((!view.stage).then_some("There was no room for the stage here"));
-        for (id, icon, name, does, part, off) in [
-            ("tag-try-ramp", Icon::Ramp, "Ramp", "Puts it before the ramp, 30 degrees and open at its end", Part::Ramp, flat),
-            ("tag-try-slope", Icon::Raise, "Slope", "Puts it on the slope, 15 degrees", Part::Slope, flat),
-            ("tag-try-drop", Icon::Drop, "Drop", "Puts it over a drop", Part::Drop, off),
-        ] {
-            ui.same_line_with_spacing(0.0, 0.0);
-            if Tool::new(id, icon, name, does).off(off).show(ui) {
-                op = Some(Op::Go(part));
+        if row.item(size::TOOL, |ui| Tool::new("tag-try-again", Icon::Refresh, "Start over", "A new one, at the start").off(off).show(ui)) {
+            op = Some(Op::Again);
+        }
+        if kind == Kind::Drive {
+            if row.item(size::TOOL, |ui| Tool::new("tag-try-upright", Icon::Rotate, "Upright", "Turns it back on its wheels").off(off).show(ui)) {
+                op = Some(Op::Upright);
+            }
+            let flat = off.or((!view.stage).then_some("There was no room for the stage here"));
+            for (id, icon, name, does, part, off) in [
+                ("tag-try-ramp", Icon::Ramp, "Ramp", "Puts it before the ramp, 30 degrees and open at its end", Part::Ramp, flat),
+                ("tag-try-slope", Icon::Raise, "Slope", "Puts it on the slope, 15 degrees", Part::Slope, flat),
+                ("tag-try-drop", Icon::Drop, "Drop", "Puts it over a drop", Part::Drop, off),
+            ] {
+                if row.item(size::TOOL, |ui| Tool::new(id, icon, name, does).off(off).show(ui)) {
+                    op = Some(Op::Go(part));
+                }
+            }
+            if view.seats.len() > 1 {
+                let names: Vec<&str> = view.seats.iter().map(String::as_str).collect();
+                let on = view.seat.as_deref().and_then(|s| names.iter().position(|n| *n == s)).unwrap_or(0);
+                let tip = Tip::new("Seat", "Where you sit in it");
+                let width = (right - ui.item_rect_max()[0] - bar::NEXT).max(size::TOOL);
+                if let Some(n) = row.item(width, |ui| Combo::new("tag-try-seat", tip, names[on], width).bar().off(off).choose(ui, &names, on)) {
+                    op = Some(Op::Seat(names[n].to_owned()));
+                }
+            }
+        } else {
+            let weapons: Vec<(TagId, &str)> = app.tags.tags().iter().filter(|t| &t.group.0 == b"weap").map(|t| (t.id, tag_tree::leaf(&t.name))).collect();
+            let names: Vec<&str> = weapons.iter().map(|(_, name)| *name).collect();
+            let on = view.holds.and_then(|id| weapons.iter().position(|(w, _)| *w == id));
+            let tip = Tip::new("Weapon", "What is in your hands");
+            let width = (right - ui.item_rect_max()[0] - bar::NEXT).max(size::TOOL);
+            let shown = on.map_or("Your own", |n| names[n]);
+            if let Some(n) = row.item(width, |ui| Combo::new("tag-try-weapon", tip, shown, width).bar().off(off).choose(ui, &names, on.unwrap_or(names.len()))) {
+                op = Some(Op::Hold(weapons[n].0));
             }
         }
-        if view.seats.len() > 1 {
-            ui.same_line_with_spacing(0.0, space::ICON);
-            let names: Vec<&str> = view.seats.iter().map(String::as_str).collect();
-            let on = view.seat.as_deref().and_then(|s| names.iter().position(|n| *n == s)).unwrap_or(0);
-            let tip = Tip::new("Seat", "Where you sit in it");
-            let width = (right - ui.cursor_screen_pos()[0]).max(size::TOOL);
-            if let Some(n) = Combo::new("tag-try-seat", tip, names[on], width).bar().off(off).choose(ui, &names, on) {
-                op = Some(Op::Seat(names[n].to_owned()));
-            }
-        }
-    } else {
-        let weapons: Vec<(TagId, &str)> = app.tags.tags().iter().filter(|t| &t.group.0 == b"weap").map(|t| (t.id, tag_tree::leaf(&t.name))).collect();
-        let names: Vec<&str> = weapons.iter().map(|(_, name)| *name).collect();
-        let on = view.holds.and_then(|id| weapons.iter().position(|(w, _)| *w == id));
-        let tip = Tip::new("Weapon", "What is in your hands");
-        let width = (right - ui.cursor_screen_pos()[0]).max(size::TOOL);
-        let shown = on.map_or("Your own", |n| names[n]);
-        if let Some(n) = Combo::new("tag-try-weapon", tip, shown, width).bar().off(off).choose(ui, &names, on.unwrap_or(names.len())) {
-            op = Some(Op::Hold(weapons[n].0));
-        }
-    }
-    op
+        op
+    })
 }
 
 /// The offline Damage preview, including its part list, stays put at launch.
@@ -329,13 +327,14 @@ fn hurting(cx: &mut Cx<'_, '_>, id: TagId, [x, y]: [f32; 2], [w, h]: [f32; 2]) -
     let known = hurt.as_ref().err().map(String::as_str);
     let mut blow = None;
     ui.set_cursor_screen_pos([x + w - space::ICON - 2.0 * size::TOOL - bar::NEXT, mid(y, size::PANE_TOOLS, size::TOOL)]);
-    if Tool::new("tag-try-destroy", Icon::Skull, "Destroy it", "Shows it with nothing left").off(known).show(ui) {
-        blow = Some(Blow::Left(0.0));
-    }
-    ui.same_line_with_spacing(0.0, bar::NEXT);
-    let whole = hurt.as_ref().is_ok_and(|(_, hurt)| hurt.is_new());
-    let mend_off = known.or(whole.then_some("It is as new"));
-    let mend = Tool::new("tag-try-mend", Icon::Undo, "Mend it", "Shows it as new").off(mend_off).show(ui);
+    let mend = bar::action_group_spaced(ui, bar::NEXT, |row| {
+        if row.item(size::TOOL, |ui| Tool::new("tag-try-destroy", Icon::Skull, "Destroy it", "Shows it with nothing left").off(known).show(ui)) {
+            blow = Some(Blow::Left(0.0));
+        }
+        let whole = hurt.as_ref().is_ok_and(|(_, hurt)| hurt.is_new());
+        let mend_off = known.or(whole.then_some("It is as new"));
+        row.item(size::TOOL, |ui| Tool::new("tag-try-mend", Icon::Undo, "Mend it", "Shows it as new").off(mend_off).show(ui))
+    });
     end_at(ui, [x, top]);
 
     let parts = hurt.as_ref().map_or(0, |(plan, _)| plan.parts.len());

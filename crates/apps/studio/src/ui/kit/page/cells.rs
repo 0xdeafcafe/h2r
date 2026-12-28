@@ -208,7 +208,7 @@ pub(super) fn draw(ui: &Ui, table: &mut Table) {
                 table.picked_row = i;
             }
             layout.next_cell();
-            crate::theme::cell_right(ui, &share(table.shares[i]));
+            crate::ui::kit::row::cell_right(ui, &share(table.shares[i]));
         }
     }
 }

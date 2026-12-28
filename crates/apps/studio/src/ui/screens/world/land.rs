@@ -123,16 +123,23 @@ pub(super) fn add(ui: &Ui, id: &str, tip: Tip<'_>, words: &str, of: &[String], n
 /// Buttons under the fields, in their column. `draw` has the column's width.
 pub(in crate::ui::screens) fn acts(ui: &Ui, draw: impl FnOnce(f32)) {
     let [x, y] = ui.cursor_screen_pos();
-    let left = size::LABEL_W + space::TAB;
+    let left = size::LABEL_W + space::tab();
     let w = ui.content_region_avail()[0] - left - size::MARKER - 2.0 * space::FIELD;
-    ui.set_cursor_screen_pos([x + left, y + space::ICON]);
-    draw(w.max(1.0));
-    end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+    let inset = space::icon();
+    ui.set_cursor_screen_pos([x + left, y + inset]);
+    ui.group(|| draw(w.max(1.0)));
+    let bottom = ui.item_rect_max()[1].max(y + inset + size::button());
+    end_at(ui, [x, bottom + inset]);
 }
 
-/// One of two buttons side by side in `w`, [`space::WORD`] between them.
+/// A kit action group aligned to the fields in this pane.
+pub(super) fn action_row(ui: &Ui, draw: impl FnOnce(f32, &mut bar::ActionGroup<'_>)) {
+    acts(ui, |w| bar::action_group_spaced(ui, space::word(), |row| draw(w, row)));
+}
+
+/// One of two buttons side by side in `w`, `space::word()` between them.
 pub(in crate::ui::screens) fn half(w: f32) -> f32 {
-    ((w - space::WORD) * 0.5).floor().max(1.0)
+    ((w - space::word()) * 0.5).floor().max(1.0)
 }
 
 /// Words across the pane, with its inset, on as many lines as they need.

@@ -42,7 +42,7 @@ fn head_row() -> f32 {
 /// canvas and give keyboard focus to the same window as before.
 pub(crate) fn side_panel(ui: &Ui, window: Window<'_>, body: impl FnOnce()) {
     window.build(|| {
-        let _face = theme::panel_face(ui);
+        let _face = crate::ui::kit::pane::window::face(ui);
         body();
     });
 }
@@ -446,14 +446,6 @@ pub(super) fn hop(app: &mut App, a: Address) {
     app.hop_to(a, "primary");
 }
 
-/// Open `a` fresh: the chain becomes that one link (a pick in a list, Cmd+K,
-/// Go to, a Problems row).
-pub(super) fn open(app: &mut App, a: Address) {
-    app.leave_home();
-    let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), None);
-    app.frame.chain.open(frame::Link { address: a, lens: "primary".into(), selection: None, scope });
-}
-
 impl Studio {
     /// The page in front and all that is round it, under the bar's rows
     /// (`ui::shell`).
@@ -478,7 +470,7 @@ impl Studio {
         // is closed, or a page that does comes in front.
         app.frame.library.asked &= !app.library_beside();
         if std::mem::take(&mut app.pairing.open_pending) {
-            app.frame.drawer = Some(frame::Drawer::Patches);
+            app.open_game_edits();
         }
         // The page in front and the body it draws: the one description the
         // strip lights and `shell.tabs` answers (docs/apps/studio/frame.md,
@@ -546,7 +538,7 @@ impl Studio {
         if cmd && !io.key_shift() && !io.key_alt() && ui.is_key_pressed_with_repeat(Key::L, false) && !app.pairing.input.captured() {
             app.library_key();
             if !app.frame.library.focus {
-                theme::leave_panel();
+                crate::ui::kit::pane::window::release_focus();
             }
             return;
         }
@@ -599,14 +591,14 @@ impl Studio {
         let (head, body) = r.cut_top(head_h);
         // Only the measured lens rows supply their own vertical inset.
         // Never let a header's padding leak into the body window below.
-        let mut padding = theme::space().window_padding;
+        let mut padding = crate::ui::kit::tokens::density::space().window_padding;
         padding[1] = if tight { 0.0 } else { theme::strip_inset_y() };
         let pad = theme::Around::default().pair(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, padding);
         let window = pinned(ui.window("##bench-head"), head, WindowFlags::NO_SCROLLBAR);
         window.build(|| {
             drop(pad);
             let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
-            let _popups = theme::popup_padding(ui);
+            let _popups = crate::ui::kit::popup_anchor::padding(ui);
             self.bench_head(ui, app, &bench, actions);
             bar::bottom_border([head.pos[0], head.pos[1] + head.size[1]], head.size[0]);
         });
@@ -687,7 +679,7 @@ impl Studio {
         let glyph = theme::type_glyph::tag(map::FourCC(*b"scnr"));
         let glyph_w = ui.calc_text_size(glyph.0)[0] + 4.0;
         ui.set_cursor_pos([x, y + text_y]);
-        theme::type_glyph::lead(ui, glyph);
+        crate::ui::kit::icon::lead(ui, glyph);
         let _title = ui.push_font(self.fonts.bold);
         let shown = crate::ui::kit::overlay::fit_text(ui, name, (width - glyph_w - 12.0).max(0.0));
         crate::ui::kit::words::readout(ui, &shown, Some(theme::TEXT));
@@ -795,7 +787,7 @@ impl Studio {
             (Address::Other { .. }, "changes") => {
                 let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
                 pinned(ui.window("Changes###bench-patches"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE).build(|| {
-                    let _popups = theme::popup_padding(ui);
+                    let _popups = crate::ui::kit::popup_anchor::padding(ui);
                     crate::ui::kit::pane::ground(ui, r.size, true);
                     self.play.waiting(ui, app, r.size, ui.is_window_focused());
                 });
@@ -886,7 +878,7 @@ impl Studio {
     /// World (`ui::screens::world`).
     fn place_window(&mut self, ui: &Ui, app: &mut App, r: Rect) {
         let key = self.keys.panels(self.scope).inspector.clone();
-        let _dense = theme::density(ui, theme::Density::Compact);
+        let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         side_panel(ui, window, || {
             super::interact::panel(ui, super::interact::Panel::TagData);
@@ -902,7 +894,7 @@ impl Studio {
 
     /// The Live lens: `bench.live`'s rows.
     fn live_window(&mut self, ui: &Ui, app: &mut App, a: &Address, r: Rect) {
-        let _dense = theme::density(ui, theme::Density::Compact);
+        let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
         let window = pinned(ui.window("Live###bench-live"), r, WindowFlags::empty());
         window.build(|| live_rows(ui, app, a));
     }

@@ -10,9 +10,16 @@
 //! narrower than the button. The menu of an item uses the same anchor. A site that
 //! places its popup itself begins it with [`begin_placed`]. Escape closes
 //! every popup ([`AnchoredPopup`]).
+mod paint;
+
+pub(crate) use paint::{accent_edge, fade, paint_edges};
+
 use std::cell::RefCell;
 
-use dear_imgui_rs::{Key, PopupToken, Ui, sys};
+use dear_imgui_rs::{Key, PopupToken, StyleColor, StyleStackToken, StyleVar, Ui, sys};
+
+use super::tokens::density::space;
+use crate::theme::{self, Around};
 
 /// The gap between a popup and the item it opens from.
 pub const POPUP_GAP: f32 = crate::theme::TIGHT;
@@ -175,6 +182,22 @@ pub fn keep_last_item<R>(layout: impl FnOnce() -> R) -> R {
         (*ctx).LastItemData = saved;
         out
     }
+}
+
+/// Style a popup around Begin. The window takes its inset and colours
+/// when it opens, then its controls draw in their usual style.
+pub(crate) fn style(_ui: &Ui) -> Around {
+    Around::default()
+        .colour(StyleColor::PopupBg, theme::POPUP)
+        .colour(StyleColor::Border, theme::RULE)
+        .pair(sys::ImGuiStyleVar_WindowPadding, space().window_padding)
+        .one(sys::ImGuiStyleVar_PopupRounding, theme::CONTAINER_R)
+}
+
+/// In a flush strip, restore the standard inset for any popup, menu or
+/// tooltip its contents open.
+pub(crate) fn padding(ui: &Ui) -> StyleStackToken<'_> {
+    ui.push_style_var(StyleVar::WindowPadding(space().window_padding))
 }
 
 /// Begin popup `id`, placed against the button that opened it through
@@ -348,18 +371,14 @@ pub fn context_menu<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
     let item = unsafe { (*sys::igGetCurrentContext()).LastItemData };
     let on = crate::ui::kit::touch::Touch {
         id: item.ID,
-        focused: crate::theme::keyboard_focus(ui),
+        focused: crate::ui::kit::focus::keyboard_focus(ui),
         ..crate::ui::kit::touch::Touch::default()
     };
     if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) || on.menu_key(ui) {
         open_popup_below(ui, &list);
     }
     place_next_popup(ui, &list);
-    let _style = crate::theme::Around::default()
-        .colour(dear_imgui_rs::StyleColor::PopupBg, crate::theme::POPUP)
-        .colour(dear_imgui_rs::StyleColor::Border, crate::theme::RULE)
-        .pair(sys::ImGuiStyleVar_WindowPadding, crate::theme::space().window_padding)
-        .one(sys::ImGuiStyleVar_PopupRounding, crate::theme::CONTAINER_R);
+    let _style = style(ui);
     begin_placed(ui, &list)
 }
 
@@ -400,7 +419,7 @@ pub(super) fn next_window_bounds(min: [f32; 2], max: [f32; 2]) {
 
 /// Enter (the main key or the keypad's), alone, while no text field has
 /// the keys: a dialog's default action, the button
-/// [`crate::theme::enter_ring`] marks. Escape stays Cancel.
+/// [`crate::ui::kit::focus::enter_ring`] marks. Escape stays Cancel.
 pub fn enter_pressed(ui: &Ui) -> bool {
     let io = ui.io();
     !io.want_text_input()

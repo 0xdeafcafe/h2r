@@ -54,7 +54,7 @@ impl Either<'_> {
         icon::draw(ui, self.icon, [x, mid(y, NAME, size::ICON)]);
         let mut at = x + size::ICON + space::WORD;
         {
-            let _bold = theme::push_bold(ui);
+            let _bold = crate::ui::kit::words::push_bold(ui);
             at += text(ui, &dl, at, y, NAME, x + width - at, t::TEXT, self.name) + space::WORD;
         }
         text(ui, &dl, at, y, NAME, x + width - at, t::DIM, self.about);
@@ -91,7 +91,7 @@ impl Either<'_> {
         let room = on.max[0] - x - space::WORD;
         let y = mid(on.min[1], tall, 2.0 * size::ROW - 2.0);
         {
-            let _bold = theme::push_bold(ui);
+            let _bold = crate::ui::kit::words::push_bold(ui);
             text(ui, &dl, x, y, size::ROW, room, t::TEXT, face.words);
         }
         text(ui, &dl, x, y + size::ROW - 2.0, size::ROW, room, t::DIM, face.note);

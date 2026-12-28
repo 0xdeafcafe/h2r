@@ -52,9 +52,7 @@ pub enum Context {
     Sound,
     /// The Package screen: what is in a package, and its words.
     Package,
-    /// The Changes screen: what a package changes, and its history.
-    Changes,
-    /// The Git screen: a project's folder in Git.
+    /// The package's repository dialog.
     Versions,
     /// The History screen: everything that was done.
     History,
@@ -94,7 +92,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 34] = [
+    pub const ALL: [Context; 33] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -111,7 +109,6 @@ impl Context {
         Context::Skybox,
         Context::Sound,
         Context::Package,
-        Context::Changes,
         Context::Versions,
         Context::History,
         Context::Maker,
@@ -137,8 +134,6 @@ impl Context {
             Context::Global => None,
             Context::Viewport | Context::Outliner | Context::MeshEdit => Some(Context::Scene),
             Context::Fog => Some(Context::Viewport),
-            // What a package changes is on its own page.
-            Context::Package => Some(Context::Changes),
             Context::Scene
             | Context::TagData
             | Context::Browser
@@ -148,7 +143,7 @@ impl Context {
             | Context::Cinematic
             | Context::Skybox
             | Context::Sound
-            | Context::Changes
+            | Context::Package
             | Context::Versions
             | Context::History
             | Context::Maker
@@ -208,7 +203,6 @@ impl Context {
             Context::Skybox => "skybox",
             Context::Sound => "sound",
             Context::Package => "package",
-            Context::Changes => "changes",
             Context::Versions => "versions",
             Context::History => "history",
             Context::Maker => "make",
@@ -248,8 +242,7 @@ impl Context {
             Context::Skybox => "Skybox",
             Context::Sound => "Sound",
             Context::Package => "Package",
-            Context::Changes => "Changes",
-            Context::Versions => "Git",
+            Context::Versions => "Keep in Git",
             Context::History => "History",
             Context::Maker => "Make",
             Context::Captures => "Captures",
@@ -847,27 +840,25 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Escape"), X::Games, "Back to the games, or show every one"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
-    over(panel(key("Delete"), X::Package, "Take the item out")),
     panel(key("4"), X::Package, "What the package is made of"),
-    // The Changes screen (`ui::screens::changes`).
-    panel(key("Up"), X::Changes, "The change above"),
-    panel(key("Down"), X::Changes, "The change below"),
-    panel(key("Left"), X::Changes, "The card before, or the line between before and after"),
-    panel(key("Right"), X::Changes, "The card after, or the line between before and after"),
-    panel(shift("Up"), X::Changes, "Pick up to the change above"),
-    panel(shift("Down"), X::Changes, "Pick down to the change below"),
-    panel(cmd("A"), X::Changes, "Pick every change shown"),
-    panel(key("Enter"), X::Changes, "Open the change where it is edited"),
-    panel(key("M"), X::Changes, "Move the changes picked to another package"),
-    panel(key("O"), X::Changes, "Turn the changes picked on or off"),
-    panel(key("Delete"), X::Changes, "Take the changes picked out"),
-    panel(key("Escape"), X::Changes, "Pick no change"),
-    panel(key("1"), X::Changes, "What the package changes"),
-    panel(key("2"), X::Changes, "The package's history"),
-    panel(key("3"), X::Changes, "The levels the package reaches"),
-    panel(alt("Up"), X::Changes, "Load the package earlier"),
-    panel(alt("Down"), X::Changes, "Load the package later"),
-    // The Versions screen (`ui::screens::versions`).
+    panel(key("Up"), X::Package, "The change above"),
+    panel(key("Down"), X::Package, "The change below"),
+    panel(key("Left"), X::Package, "The card before, or the line between before and after"),
+    panel(key("Right"), X::Package, "The card after, or the line between before and after"),
+    panel(shift("Up"), X::Package, "Pick up to the change above"),
+    panel(shift("Down"), X::Package, "Pick down to the change below"),
+    panel(cmd("A"), X::Package, "Pick every change shown"),
+    panel(key("Enter"), X::Package, "Open the change where it is edited"),
+    panel(key("M"), X::Package, "Move the changes picked to another package"),
+    panel(key("O"), X::Package, "Turn the changes picked on or off"),
+    over(panel(key("Delete"), X::Package, "Take the changes or the item picked out")),
+    panel(key("Escape"), X::Package, "Pick no change"),
+    panel(key("1"), X::Package, "What the package changes"),
+    panel(key("2"), X::Package, "The package's history"),
+    panel(key("3"), X::Package, "The levels the package reaches"),
+    panel(alt("Up"), X::Package, "Load the package earlier"),
+    panel(alt("Down"), X::Package, "Load the package later"),
+    // The package's repository dialog.
     panel(key("Up"), X::Versions, "The file above"),
     panel(key("Down"), X::Versions, "The file below"),
     panel(key("S"), X::Versions, "Put the file in the next commit, or take it out"),

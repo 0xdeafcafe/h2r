@@ -166,16 +166,31 @@ pub(super) fn thumb(
 
 /// A tag reference as words and **Open**: `label  name  [Open]`.
 pub(super) fn tag_row(ui: &Ui, doc: &TagDoc, label: &str, id: TagId, actions: &mut Vec<Action>) {
+    tag_row_with_thumb(ui, doc, label, id, actions, None);
+}
+
+/// The same reference row with its thumbnail, when one is available.
+pub(super) fn tag_row_with_thumb(
+    ui: &Ui, doc: &TagDoc, label: &str, id: TagId, actions: &mut Vec<Action>, thumb: Option<(dear_imgui_rs::TextureId, f32)>,
+) {
     let _id = ui.push_id(format!("fx-ref-{label}-{:x}", id.0).as_str());
-    words::muted(ui, label);
-    ui.same_line();
-    words::body(ui, doc.tag_label(id.0));
-    if id != TagId::NULL {
-        ui.same_line();
-        if Button::new("open", "Open", "Shows this tag").tone(Tone::Link).show(ui) {
+    let value = doc.tag_label(id.0);
+    crate::ui::kit::bar::action_group(ui, |row| {
+        if let Some((texture, side)) = thumb {
+            row.item(side, |ui| crate::ui::kit::tile::media_image(ui, texture, [side; 2]));
+        }
+        row.item(ui.calc_text_size(label)[0], |ui| {
+            ui.align_text_to_frame_padding();
+            words::muted(ui, label);
+        });
+        row.item(ui.calc_text_size(&value)[0], |ui| {
+            ui.align_text_to_frame_padding();
+            words::body(ui, &value);
+        });
+        if id != TagId::NULL && row.show(Button::new("open", "Open", "Shows this tag").tone(Tone::Link)) {
             open(actions, id);
         }
-    }
+    });
 }
 
 /// Show tag `id` (its own view).
@@ -247,16 +262,17 @@ pub(super) fn colour_row(
     let address = at + field.offset;
     let Some(bytes) = doc.read(tag, address, colour::width(form) as u32) else { return };
     let id = format!("fx-colour-{}", fx::path(element, offset));
-    let of = ColourField::new(&id, Tip::new(label, field.doc.as_deref().unwrap_or_default()), COLOUR, colour::kept(field)).off(doc.refusal(tag));
-    let (wrote, done) = colour::edit(ui, of, form, &bytes);
+    let row = crate::ui::kit::form::Settings::new(ui, &[label]);
+    let (wrote, done) = row.show(ui, label, |width| {
+        let of = ColourField::new(&id, Tip::new(label, field.doc.as_deref().unwrap_or_default()), width.min(COLOUR), colour::kept(field)).off(doc.refusal(tag));
+        colour::edit(ui, of, form, &bytes)
+    });
     if let Some(bytes) = wrote {
         actions.push(super::write_action(tag, address, bytes, &field.name));
     }
     if done {
         actions.push(Action::Tag(TagAction::Seal));
     }
-    ui.same_line();
-    words::muted(ui, label);
 }
 
 /// A screen rectangle: origin and size.

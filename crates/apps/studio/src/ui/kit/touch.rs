@@ -3,6 +3,8 @@
 //! focused by the keyboard, off and busy. Selected and changed are the
 //! part's own.
 
+pub(crate) mod disabled;
+
 use std::cell::{Cell, RefCell};
 
 use dear_imgui_rs::{ItemFlags, Key, MouseButton, MouseCursor, StyleStackToken, StyleVar, Ui, WindowFlags, WindowHoveredFlags, sys};
@@ -150,10 +152,10 @@ pub(crate) fn touch(ui: &Ui, label: &str, size: [f32; 2], tip: &Tip<'_>) -> Touc
     let id = unsafe { sys::igGetItemID() };
     let on = Touch {
         clicked,
-        pressed: theme::posed().is_none() && ui.is_item_activated() && ui.is_mouse_down(MouseButton::Left),
+        pressed: crate::ui::kit::touch::posed().is_none() && ui.is_item_activated() && ui.is_mouse_down(MouseButton::Left),
         hovered,
         held,
-        focused: theme::keyboard_focus(ui),
+        focused: crate::ui::kit::focus::keyboard_focus(ui),
         min: ui.item_rect_min(),
         max: ui.item_rect_max(),
         id,
@@ -173,7 +175,7 @@ impl Touch {
     /// as long as it has the ring, so the arrows that move inside it do
     /// not also move the ring on.
     pub(crate) fn key(&self, ui: &Ui, key: Key) -> bool {
-        if !self.focused || theme::posed().is_some() {
+        if !self.focused || crate::ui::kit::touch::posed().is_some() {
             return false;
         }
         // SAFETY: names the key's owner on the UI thread's context.
@@ -188,7 +190,7 @@ impl Touch {
     }
 
     pub(crate) fn right_click(&self, ui: &Ui) -> bool {
-        self.hovered && theme::posed().is_none() && ui.is_mouse_clicked(MouseButton::Right)
+        self.hovered && crate::ui::kit::touch::posed().is_none() && ui.is_mouse_clicked(MouseButton::Right)
     }
 
     pub(crate) fn rect(&self) -> crate::ui::kit::popup_anchor::Rect {
@@ -198,7 +200,7 @@ impl Touch {
     pub(crate) fn menu_key(&self, ui: &Ui) -> bool {
         let io = ui.io();
         let key = if io.key_shift() { Key::F10 } else { Key::Menu };
-        if theme::posed().is_some() || crate::ui::interact::text_active(ui)
+        if crate::ui::kit::touch::posed().is_some() || crate::ui::interact::text_active(ui)
             || io.key_ctrl() || io.key_super() || io.key_alt()
             || !ui.is_key_pressed_with_repeat(key, false) || !super::focus::owns(ui, self.id)
         {
@@ -243,12 +245,12 @@ pub(crate) fn busy<'ui>(ui: &'ui Ui, what: Option<&str>) -> Busy<'ui> {
     let alpha = what.map(|_| ui.push_style_var(StyleVar::DisabledAlpha(1.0)));
     let was = BUSY.get();
     BUSY.set(was || what.is_some());
-    Busy { _off: theme::off(ui, what), _alpha: alpha, was }
+    Busy { _off: crate::ui::kit::touch::disabled::off(ui, what), _alpha: alpha, was }
 }
 
 /// The scope of [`busy`]. The disabled block ends before its alpha pops.
 pub(crate) struct Busy<'ui> {
-    _off: theme::Off<'ui>,
+    _off: crate::ui::kit::touch::disabled::Off<'ui>,
     _alpha: Option<StyleStackToken<'ui>>,
     was: bool,
 }
@@ -307,8 +309,12 @@ pub(crate) fn text(ui: &Ui, dl: &Paint, x: f32, y: f32, h: f32, room: f32, colou
     if words.is_empty() || room <= 0.0 {
         return 0.0;
     }
-    let shown = theme::fit(ui, words, room);
-    dl.add_text([x, theme::text_top(ui, y, h)], theme::ink(colour), &shown);
+    let shown = crate::ui::kit::words::fit(ui, words, room);
+    dl.add_text([x, crate::ui::kit::words::text_top(ui, y, h)], theme::ink(colour), &shown);
+    #[cfg(all(test, feature = "native"))]
+    if ui.is_rect_visible_min_max([x, y], [x + ui.calc_text_size(&shown)[0], y + h]) {
+        crate::probe::painted(&shown);
+    }
     ui.calc_text_size(&shown)[0]
 }
 
@@ -373,8 +379,8 @@ pub(crate) fn tight<T>(ui: &Ui, body: impl FnOnce() -> T) -> T {
 /// Whether the pointer is over `a`..`b` in this window, or the kit's page
 /// holds the part as if it were.
 pub(crate) fn over(ui: &Ui, a: [f32; 2], b: [f32; 2]) -> bool {
-    match theme::posed() {
-        Some(pose) => pose == theme::Pose::Hovered,
+    match crate::ui::kit::touch::posed() {
+        Some(pose) => pose == crate::ui::kit::touch::Pose::Hovered,
         None => ui.is_window_hovered() && ui.is_mouse_hovering_rect(a, b),
     }
 }
@@ -463,6 +469,94 @@ pub(crate) fn cut_to(words: &str, shown: &str) {
 
 /// The parts drawn in one frame that the keyboard should reach, for the
 /// test that walks the kit's page.
+
+/// Ends the current window's layout on an item when the last cursor call
+/// was a `set_cursor_pos` / `set_cursor_screen_pos` with no item after it:
+/// a zero-size dummy there, as Dear ImGui asks ("Please submit an item
+/// e.g. Dummy() afterwards"), else its window end asserts. Nothing
+/// otherwise, so a window whose last call drew an item keeps its content
+/// size.
+pub(crate) fn settle_cursor(ui: &Ui) {
+    if cursor_set_last(ui) {
+        ui.dummy([0.0, 0.0]);
+    }
+}
+
+/// Whether the current window's cursor was set with no item since
+/// (`ImGuiWindowTempData::IsSetPos`).
+pub(crate) fn cursor_set_last(_ui: &Ui) -> bool {
+    // SAFETY: reads the current window on the UI thread, inside a frame
+    // (`_ui` borrows it); null outside a window.
+    unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindow();
+        !window.is_null() && (*window).DC.IsSetPos
+    }
+}
+
+/// A state a control is held in, whatever the pointer and the keys do: how
+/// the kit's page (`ui::kit::page`) shows every state at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pose {
+    Rest,
+    Hovered,
+    Pressed,
+    Focused,
+}
+
+thread_local! {
+    static POSE: std::cell::Cell<Option<Pose>> = const { std::cell::Cell::new(None) };
+}
+
+/// Hold what is drawn while the guard lives in `p`.
+pub(crate) fn pose(p: Option<Pose>) -> impl Drop {
+    struct Guard(Option<Pose>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            POSE.set(self.0);
+        }
+    }
+    Guard(POSE.replace(p))
+}
+
+/// The state what is drawn now is held in, if any.
+pub(crate) fn posed() -> Option<Pose> {
+    POSE.get()
+}
+
+/// crate::theme::Paint a control's surface over `a`..`b` on `dl`: its fill and border.
+/// The style alpha fades the face in a disabled block.
+/// The hover and press eases from rest to hovered to held (`crate::theme::motion`,
+/// keyed by the last item), so a fill and border slide between their
+/// states rather than flip.
+pub(crate) fn paint_face(dl: &crate::theme::Paint, a: [f32; 2], b: [f32; 2], face: crate::theme::Face, s: crate::theme::Press) {
+    paint_face_at_radius(dl, a, b, face, s, crate::theme::CONTROL_R);
+}
+
+pub(crate) fn paint_card_face(dl: &crate::theme::Paint, a: [f32; 2], b: [f32; 2], face: crate::theme::Face, s: crate::theme::Press) {
+    paint_face_at_radius(dl, a, b, face, s, crate::theme::CONTAINER_R);
+}
+
+fn paint_face_at_radius(dl: &crate::theme::Paint, a: [f32; 2], b: [f32; 2], face: crate::theme::Face, s: crate::theme::Press, radius: f32) {
+    let (h, p) = crate::theme::motion::item_states(s.hovered, s.held);
+    let (fill, border) = crate::theme::eased_face(face, s.selected, h, p);
+    if let Some(fill) = fill {
+        let ramp = match face {
+            crate::theme::Face::Raised => Some(crate::ui::kit::tokens::BUTTON_GRADIENT),
+            crate::theme::Face::Primary => Some(crate::ui::kit::tokens::PRIMARY_GRADIENT),
+            _ => None,
+        };
+        if let Some([top, foot]) = ramp {
+            let at = |colour| crate::theme::ink(crate::theme::motion::blend(colour, fill, h.max(p)));
+            dl.add_rect_down(a, b, at(top), at(foot));
+        } else {
+            dl.add_rect(a, b, crate::theme::ink(fill)).rounding(radius).filled(true).build();
+        }
+    }
+    if let Some(border) = border {
+        dl.outline(a, b, crate::theme::ink(border));
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod roll {
     use std::cell::RefCell;
@@ -486,7 +580,7 @@ pub(crate) mod roll {
     ///
     /// [`aside`]: super::aside
     pub(in crate::ui::kit) fn call(id: u32, name: &str) {
-        if super::ASIDE.get() || crate::theme::posed().is_some() || crate::theme::off_now().is_some() {
+        if super::ASIDE.get() || crate::ui::kit::touch::posed().is_some() || crate::ui::kit::touch::disabled::off_now().is_some() {
             return;
         }
         // The window's own bars are not on the page's way either: Tab goes
@@ -520,7 +614,7 @@ pub(crate) mod roll {
 const BASELINE_MAX_H: f32 = theme::CONTROL_H + 2.0;
 
 /// A painted control `h` high gives its line the text baseline a framed
-/// widget gives (its label's [`theme::text_top`]), so plain text after it on the
+/// widget gives (its label's [`crate::ui::kit::words::text_top`]), so plain text after it on the
 /// same line sits on the control's text line instead of at its top
 /// (design-standards.md, "Geometry", Baseline). An invisible button sets
 /// none of its own. Taller items (cards, tiles) leave the line as it is.
@@ -572,14 +666,14 @@ fn press_box_reaching(ui: &Ui, label: &str, size: [f32; 2], below: f32) -> (bool
     control_baseline(ui, size[1]);
     // Inside an `off` scope the reason is this control's tooltip.
     crate::ui::kit::tips::drawn(label);
-    theme::off_tip(ui);
+    crate::ui::kit::touch::disabled::off_tip(ui);
     let hovered = ui.is_item_hovered();
     // A disabled control is never hovered, so it keeps the arrow.
     if hovered {
         ui.set_mouse_cursor(Some(MouseCursor::Hand));
     }
-    match theme::posed() {
+    match crate::ui::kit::touch::posed() {
         None => (clicked, hovered, ui.is_item_active()),
-        Some(p) => (false, matches!(p, theme::Pose::Hovered | theme::Pose::Pressed), p == theme::Pose::Pressed),
+        Some(p) => (false, matches!(p, crate::ui::kit::touch::Pose::Hovered | crate::ui::kit::touch::Pose::Pressed), p == crate::ui::kit::touch::Pose::Pressed),
     }
 }

@@ -168,7 +168,7 @@ impl Offer {
         for n in 0..count {
             let card = &cx.app.building.offer().cards[n];
             let (id, shown, judged) = (card.id, card.picture.clone(), &card.made.judged);
-            let (name, note) = (size(judged.size), format!("{} triangles", crate::theme::thousands(judged.faces)));
+            let (name, note) = (size(judged.size), format!("{} triangles", crate::ui::kit::words::thousands(judged.faces)));
             let did: Vec<String> = card.made.steps.iter().map(|s| s.says()).collect();
             let does = if did.is_empty() { format!("{} as the game has it", card.base) } else { format!("Begun as {}. {}", card.base, did.join(". ")) };
             let picture = picture(cx, &format!("card-{n}"), shown.as_ref());

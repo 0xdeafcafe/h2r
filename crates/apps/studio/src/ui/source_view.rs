@@ -24,7 +24,7 @@ pub(super) fn draw(
             let asset = scan.asset_result(&container, &name).unwrap_or(metadata);
             super::campaign_evolved_scan::inspector(ui, app, &scan, &asset);
         } else {
-            theme::group_header(ui, &name);
+            crate::ui::kit::words::group_header(ui, &name);
             crate::ui::kit::words::wrapped(ui, "This source was replaced. Reopen its container to inspect the asset again.");
         }
         return;

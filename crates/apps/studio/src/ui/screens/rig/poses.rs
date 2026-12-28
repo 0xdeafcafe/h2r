@@ -175,12 +175,16 @@ impl Poses {
         if !std::mem::replace(has_keys, true) {
             ui.set_keyboard_focus_here();
         }
-        let w = (cx.room[0] - KEEP_W - 3.0 * space::ICON).max(size::ROW);
-        TextField::new("poses-name", Tip::new("Name", "What the pose is called in your list. The same name again replaces it"), "Name the pose", w).show(ui, name);
-        ui.same_line_with_spacing(0.0, space::ICON);
-        let none = name.trim().is_empty().then_some("Type a name first");
-        let press = Button::new("poses-keep", "Keep", "Puts the pose he is in into your list").width(KEEP_W).beside_field().off(none).show(ui);
-        let entered = cx.focused && none.is_none() && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
+        let w = (cx.room[0] - KEEP_W - 3.0 * space::icon()).max(size::row());
+        let (press, entered) = bar::action_group_spaced(ui, space::icon(), |row| {
+            row.item(w, |ui| {
+                TextField::new("poses-name", Tip::new("Name", "What the pose is called in your list. The same name again replaces it"), "Name the pose", w).show(ui, name);
+            });
+            let none = name.trim().is_empty().then_some("Type a name first");
+            let press = row.show(Button::new("poses-keep", "Keep", "Puts the pose he is in into your list").width(KEEP_W).beside_field().off(none));
+            let entered = cx.focused && none.is_none() && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
+            (press, entered)
+        });
         if press || entered {
             let done = cx.app.pose_preset_save(name).map(|p| (p.name.clone(), p.nodes.len()));
             if let Ok((name, _)) = &done {

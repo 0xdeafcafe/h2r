@@ -40,7 +40,7 @@ use super::anim::BACKGROUND;
 use super::art_reads::MapKey;
 use super::edited_map::AnyMap;
 use super::model_view::{Posed, Shading, UNSAVED};
-use super::object_light::LightKey;
+use super::object_light::{DEFAULT_BRIGHTNESS, LightKey};
 use super::picture_lacks::{self, Lack};
 use super::pose_background::Backdrop;
 use super::pose_level::{PoseLevel, preview_level};
@@ -353,14 +353,23 @@ impl ObjectPicture {
     /// them. None before they have drawn once, or when the object stage
     /// refuses them, which the next [`Self::follow`] says.
     pub(crate) fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
-        let light = app.preview_light_key(shot.backdrop.unwrap_or(app.model_view.backdrop), shot.flat);
+        let metered = self.metered(stood);
+        app.preview_auto_brightness = metered;
+        let light = app.preview_light_key(shot.backdrop.unwrap_or(app.model_view.backdrop), shot.flat, metered);
         self.draw_lit(app, gpu, shot, stood, light)
     }
 
     /// Small pictures always stand in Studio light on a plain background.
     pub(crate) fn draw_thumbnail(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
         let shot = Shot { backdrop: Some(Backdrop::Plain), flat: false, ..shot };
-        self.draw_lit(app, gpu, shot, stood, LightKey::default())
+        let light = LightKey::studio(self.metered(stood));
+        self.draw_lit(app, gpu, shot, stood, light)
+    }
+
+    fn metered(&self, stood: &[Stood]) -> f32 {
+        self.whole.as_ref().zip(stood.first()).map_or(DEFAULT_BRIGHTNESS, |((_, whole), root)| {
+            lock(whole).auto_brightness(root.object)
+        })
     }
 
     fn draw_lit(&mut self, app: &mut App, gpu: &mut Gpu<'_>, mut shot: Shot, stood: &[Stood], light: LightKey) -> Option<TextureId> {
@@ -666,7 +675,7 @@ mod tests {
         assert!(why.contains("the game's own tables did not read"), "{why}");
         let said = told(Some(&Err(why.clone())));
         let none = json!(null);
-        let want = [("light", none.clone()), ("plain", json!(why)), ("left_out", json!([])), ("seconds", none.clone()), ("swing", none.clone()), ("brightness", none)];
+        let want = [("light", none.clone()), ("plain", json!(why)), ("left_out", json!([])), ("seconds", none.clone()), ("swing", none.clone()), ("brightness", none.clone()), ("brightness_used", none)];
         assert_eq!(said, want);
         assert_eq!(told(None)[1].1, json!(null), "no picture is not a plain one");
     }

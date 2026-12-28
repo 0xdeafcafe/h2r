@@ -341,7 +341,7 @@ pub(crate) fn set_context(context: Context) {
 pub(crate) fn offer_keys(ui: &Ui, context: Context, answers: fn(Context, crate::app::shortcuts::Run) -> bool) {
     use crate::app::shortcuts;
     use crate::ui::kit::{keys, works::Works};
-    let glyphs = |(chord, does): (String, String)| (theme::key_glyphs(&chord), does);
+    let glyphs = |(chord, does): (String, String)| (host_shell::words::keys(&chord), does);
     keys::here(|| {
         shortcuts::here(context, typing(ui.io().want_text_input()), answers)
             .into_iter()

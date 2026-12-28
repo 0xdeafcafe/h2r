@@ -447,7 +447,6 @@ impl Cx<'_, '_> {
         let control_y = size::form_field() + if place.under { top + size::form_row() } else { top };
         ui.set_cursor_screen_pos([x + place.x, control_y]);
         self.row = Some(RowAt { x, wx, grid, place, control_y });
-        ui.set_next_item_width(place.w);
     }
 
     /// Another row's value, dropped on this one, as one undo step.

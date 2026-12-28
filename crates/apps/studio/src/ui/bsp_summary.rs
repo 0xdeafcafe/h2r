@@ -81,7 +81,7 @@ pub(super) fn rows(app: &mut App, key: &TagKey) -> Vec<(&'static str, &'static s
             hi[k] = hi[k].max(g.max[k]);
         }
     }
-    let plural = |n: usize, one: &str, many: &str| format!("{} {}", theme::thousands(n), if n == 1 { one } else { many });
+    let plural = |n: usize, one: &str, many: &str| format!("{} {}", crate::ui::kit::words::thousands(n), if n == 1 { one } else { many });
     vec![
         ("Clusters", "", plural(clusters, "cluster", "clusters")),
         ("Instanced geometry", "", plural(instances, "definition", "definitions")),

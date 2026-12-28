@@ -182,7 +182,7 @@ impl Sweep<'_> {
         let tip = Tip::new(self.name, self.does).note(&said).key(Bound::Focused("Left, Right, Up, Down"));
         let part = touch(ui, &format!("##{}", self.id), size, &tip);
         let mut hit = SweepHit { touch: part, ..SweepHit::default() };
-        if theme::posed().is_none() {
+        if crate::ui::kit::touch::posed().is_none() {
             self.pointer(ui, &mut hit, view, under, on, grip);
             let free = !keys::steering() && !ui.io().want_text_input() && !popup_open(ui);
             hit.keys = part.focused || (grip.keys && free);

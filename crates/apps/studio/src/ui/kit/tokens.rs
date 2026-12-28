@@ -5,6 +5,8 @@
 //! Sizes stand on 4 points; a form has 6 between two of its boxes
 //! (docs/apps/studio/component-kit.md, "Sizes").
 
+pub(crate) mod density;
+
 use crate::theme::rgb;
 
 pub(crate) use crate::theme::{
@@ -38,8 +40,9 @@ pub(crate) const TOOL_LINE: [f32; 4] = GRIP;
 pub(crate) const ON_ACCENT_HOVER: [f32; 4] = [0.32, 0.69, 0.94, 1.0];
 /// A selected card, under its picture.
 pub(crate) const SELECTED_CARD: [f32; 4] = [0.122, 0.231, 0.341, 1.0];
-/// A form's row under the pointer, darker than its boxes.
-pub(crate) const ROW_LIT: [f32; 4] = rgb(40, 40, 43);
+/// Over a form's row under the pointer: darker than the page or the pane
+/// it stands on, so its boxes stand out.
+pub(crate) const ROW_LIT: [f32; 4] = [0.0, 0.0, 0.0, 0.36];
 /// The ground of a list inside a form.
 pub(crate) const LIST: [f32; 4] = [0.169, 0.169, 0.184, 1.0];
 /// How far a number with known ends goes, behind its digits.
@@ -372,7 +375,7 @@ pub(crate) mod space {
     /// The inset of a dialog body.
     #[inline(always)]
     pub(crate) fn dialog_inset() -> [f32; 2] {
-        crate::theme::space().window_padding
+        crate::ui::kit::tokens::density::space().window_padding
     }
 
     draw_number!("space", word, WORD);
@@ -389,7 +392,7 @@ mod built_tests {
     const BUTTON_AND_INSET: f32 = size::BUTTON + space::WORD;
     const ROWS: [u8; size::ROW as usize] = [0; size::ROW as usize];
     const ACCENT: [f32; 4] = super::ACCENT;
-    const DENSITY: crate::theme::Space = crate::theme::Density::Comfortable.space();
+    const DENSITY: crate::ui::kit::tokens::density::Space = crate::ui::kit::tokens::density::Density::Comfortable.space();
 
     #[test]
     fn draw_values_match_the_compiled_tokens() {
@@ -403,6 +406,6 @@ mod built_tests {
         assert_eq!([space::edge(), space::icon(), space::tab()], [space::EDGE, space::ICON, space::TAB]);
         assert_eq!(ROWS.len(), size::ROW as usize);
         assert_eq!(crate::theme::look_colour(ACCENT), ACCENT);
-        assert_eq!(crate::theme::space(), DENSITY);
+        assert_eq!(crate::ui::kit::tokens::density::space(), DENSITY);
     }
 }

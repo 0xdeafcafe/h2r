@@ -369,11 +369,10 @@ impl Sky {
         if cx.app.pairing.environment.any_unsaved() {
             land::say(ui, Level::Info, "The day and the light of this level are not saved");
             let (mut save, mut back) = (false, false);
-            land::acts(ui, |w| {
+            land::action_row(ui, |w, buttons| {
                 let half = land::half(w);
-                save = Button::new("sky-save", "Save", "Keeps the day, the night, the clouds and the rest for this level").tone(Tone::Primary).width(half).show(ui);
-                ui.same_line_with_spacing(0.0, space::WORD);
-                back = Button::new("sky-revert", "Put back", "All of it as it was last saved").width(half).show(ui);
+                save = buttons.show(Button::new("sky-save", "Save", "Keeps the day, the night, the clouds and the rest for this level").tone(Tone::Primary).width(half));
+                back = buttons.show(Button::new("sky-revert", "Put back", "All of it as it was last saved").width(half));
             });
             if save {
                 let done = env::save_all(cx.app).map(|files| cx.app.info(format!("Saved {}", files.join(", "))));
@@ -465,17 +464,16 @@ impl Sky {
             self.told(done);
         }
         land::acts(ui, |w| {
-            let each = ((w - 3.0 * space::ICON) / 4.0).floor();
-            for (n, (name, hour)) in env::PRESETS.into_iter().enumerate() {
-                if n > 0 {
-                    ui.same_line_with_spacing(0.0, space::ICON);
+            crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |buttons| {
+                let each = ((w - 3.0 * space::icon()) / 4.0).floor();
+                for (name, hour) in env::PRESETS {
+                    let id = format!("sky-at-{}", name.to_ascii_lowercase());
+                    if buttons.show(Button::new(&id, name, &format!("The sky at {}", env::clock(hour))).width(each).off(off)) {
+                        let done = env::set_hour(cx.app, hour).map(drop);
+                        self.told(done);
+                    }
                 }
-                let id = format!("sky-at-{}", name.to_ascii_lowercase());
-                if Button::new(&id, name, &format!("The sky at {}", env::clock(hour))).width(each).off(off).show(ui) {
-                    let done = env::set_hour(cx.app, hour).map(drop);
-                    self.told(done);
-                }
-            }
+            });
         });
         let scripted = off.is_some();
         let words: &[&str] = if scripted { &["Stands still", "Runs", "Is a script's"] } else { &["Stands still", "Runs"] };

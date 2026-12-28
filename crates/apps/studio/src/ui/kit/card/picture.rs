@@ -93,5 +93,55 @@ pub(crate) fn unavailable_at(ui: &Ui, [a, b]: [[f32; 2]; 2], alpha: f32, title: 
     let left = a[0] + space::word();
     let room = b[0] - a[0] - 2.0 * space::word();
     draw.add_text([left, mid], theme::faded(theme::look_colour(theme::DIM), alpha), title);
-    draw.add_text([left, mid + line + HINT_GAP], theme::faded(theme::look_colour(theme::FAINT), alpha), theme::fit(ui, hint, room));
+    draw.add_text([left, mid + line + HINT_GAP], theme::faded(theme::look_colour(theme::FAINT), alpha), crate::ui::kit::words::fit(ui, hint, room));
+}
+
+/// A preview's skeleton over `a`..`b`: the input well with the kind's
+/// `glyph` in its middle, faint while `pending` (the picture is on its
+/// way), in its own colour when the glyph is all there is.
+pub(crate) fn preview_skeleton(ui: &Ui, dl: &theme::Paint, a: [f32; 2], b: [f32; 2], glyph: (&str, [f32; 4]), pending: bool) {
+    dl.add_rect(a, b, theme::ink(theme::INPUT)).rounding(theme::CONTAINER_R).filled(true).build();
+    let _icon = crate::ui::kit::icon::font_size(ui, 28.0);
+    let size = ui.calc_text_size(glyph.0);
+    let at = [((a[0] + b[0] - size[0]) * 0.5).round(), ((a[1] + b[1] - size[1]) * 0.5).round()];
+    let colour = if pending { theme::faded(glyph.1, 0.3) } else { glyph.1 };
+    dl.add_text(at, theme::ink(colour), glyph.0);
+}
+
+/// The alpha a preview's picture draws at on `key`: 0 until it is
+/// `ready`, then up to 1 over [`theme::ANIM_PREVIEW`]. A picture ready the first
+/// time its slot is drawn (a card scrolled back into view, a cached
+/// picture) shows at once.
+pub(crate) fn preview_alpha(ui: &Ui, key: u32, ready: bool) -> f32 {
+    if ready && !theme::motion::known(key) {
+        return theme::motion::fade_ui(ui, key, true, 0.0, 0.0);
+    }
+    theme::motion::fade_ui(ui, key, ready, theme::ANIM_PREVIEW, 0.0)
+}
+
+/// A preview's place, `size` at the cursor, laid out at its final size
+/// from the first frame so the card or row around it never changes shape
+/// (docs/apps/studio/design-standards.md, "Motion"): the skeleton
+/// ([`preview_skeleton`], the glyph faint) until `ready`, then `draw`
+/// paints the picture into the rectangle at the alpha it is given,
+/// fading in over [`theme::ANIM_PREVIEW`] with no change of size. `id` keys the
+/// fade in the current ID scope.
+pub(crate) fn preview_slot(
+    ui: &Ui,
+    id: &str,
+    size: [f32; 2],
+    glyph: (&str, [f32; 4]),
+    ready: bool,
+    draw: impl FnOnce([f32; 2], [f32; 2], f32),
+) {
+    let a = ui.cursor_screen_pos();
+    let b = [a[0] + size[0], a[1] + size[1]];
+    ui.dummy(size);
+    let alpha = preview_alpha(ui, ui.get_id(id).raw(), ready);
+    if alpha < 1.0 {
+        preview_skeleton(ui, &theme::paint(), a, b, glyph, true);
+    }
+    if ready {
+        draw(a, b, alpha);
+    }
 }

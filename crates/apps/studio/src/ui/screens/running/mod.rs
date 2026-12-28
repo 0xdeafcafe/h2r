@@ -37,6 +37,7 @@ const SESSION: &str = "session";
 const PROPERTIES: &str = "properties";
 const MEMORY: &str = "memory";
 const TIMING: &str = "timing";
+const EDITS: &str = "game-edits";
 const BELOW_H: f32 = 320.0;
 const FIND: &str = "Find objects";
 const FIND_W: f32 = 220.0;
@@ -415,6 +416,7 @@ impl Screen for Running {
             Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right),
         ];
         panes.extend(below);
+        panes.push(Pane::new(EDITS, "Edits for the game", Icon::Undo, Place::Below).size(BELOW_H));
         panes
     }
 
@@ -427,6 +429,10 @@ impl Screen for Running {
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if id == EDITS {
+            cx.studio.play.waiting(cx.ui, cx.app, cx.room, cx.focused);
+            return;
+        }
         self.keys(cx, false);
         let asked = match id {
             SESSION => self.side.session(cx),
@@ -438,6 +444,14 @@ impl Screen for Running {
         if let Some(does) = asked {
             self.run(cx, does);
         }
+    }
+
+    fn note(&self, app: &App, id: &str) -> Option<String> {
+        if id != EDITS {
+            return None;
+        }
+        let count = app.pairing.pending.sorted().count();
+        (count > 0).then(|| count.to_string())
     }
 
     fn bars(&self, _app: &App) -> Bars {

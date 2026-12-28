@@ -62,7 +62,7 @@ pub(crate) fn tip_with_key(name: &str, key: Option<&str>) -> String {
 fn paint_mark(ui: &Ui, dl: &Paint, mark: Mark, centre: [f32; 2], side: f32, colour: [f32; 4], off: bool) {
     match mark {
         Mark::Font(glyph) => {
-            let _icon = theme::icon_size(ui, side);
+            let _icon = crate::ui::kit::icon::font_size(ui, side);
             let [w, h] = ui.calc_text_size(glyph);
             dl.add_text([(centre[0] - w * 0.5).round(), (centre[1] - h * 0.5).round()], colour, glyph);
         }
@@ -79,7 +79,7 @@ fn paint_mark(ui: &Ui, dl: &Paint, mark: Mark, centre: [f32; 2], side: f32, colo
 /// One icon tool, `control_h` square: dim at rest, the hover and press
 /// fills, a selected fill when `on`; greyed with its reason when off.
 pub(crate) fn icon_tool(ui: &Ui, item: &ToolItem) -> bool {
-    let h = theme::control_h();
+    let h = crate::ui::kit::tokens::density::control_h();
     let label = format!("###{}", item.id);
     let name = if item.tip.is_empty() { item.id.as_str() } else { item.tip.as_str() };
     let tool = Tool::new(&item.id, Icon::Label, name, "")
@@ -99,7 +99,7 @@ pub(crate) fn icon_tool(ui: &Ui, item: &ToolItem) -> bool {
 /// Tools as icons in groups, a hairline between groups, wrapping to the
 /// width left. The (group, item) clicked.
 pub(crate) fn icon_toolbar(ui: &Ui, groups: &[&[ToolItem]]) -> Option<(usize, usize)> {
-    let h = theme::control_h();
+    let h = crate::ui::kit::tokens::density::control_h();
     let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
     let mut picked = None;
     let mut drawn = false;
@@ -147,7 +147,7 @@ pub(crate) fn icon_segmented(ui: &Ui, id: &str, items: &[(Mark, &str)], selected
 /// [`icon_segmented`] over modes with IDs of their own: the one that is
 /// `on` is the current mode. The index clicked, never the current one's.
 pub(crate) fn icon_modes(ui: &Ui, items: &[ToolItem]) -> Option<usize> {
-    let h = theme::control_h();
+    let h = crate::ui::kit::tokens::density::control_h();
     let min = ui.cursor_screen_pos();
     let w = items.len() as f32 * h;
     let max = [min[0] + w, min[1] + h];
@@ -168,7 +168,7 @@ pub(crate) fn icon_modes(ui: &Ui, items: &[ToolItem]) -> Option<usize> {
 /// A page's sections as icon tabs: each an icon, the current one with its
 /// name beside it and the accent underline. The index clicked.
 pub(crate) fn icon_tabs(ui: &Ui, id: &str, tabs: &[(Mark, &str)], selected: usize) -> Option<usize> {
-    let h = theme::control_h();
+    let h = crate::ui::kit::tokens::density::control_h();
     let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
     let mut picked = None;
     // Every tab is named when the row has room for the names; else only the
@@ -191,7 +191,7 @@ pub(crate) fn icon_tabs(ui: &Ui, id: &str, tabs: &[(Mark, &str)], selected: usiz
         let rest = if on { t::FIELD } else { theme::FLAT_BUTTON };
         fill(&dl, hit.min, hit.max, hit.ease(rest, t::FIELD_HOVER, t::ACCENT_PRESS));
         let colour = if on || hit.hovered || hit.held { t::TEXT } else { t::DIM };
-        paint_mark(ui, &dl, *mark, [x + h * 0.5, y + h * 0.5], size::ICON, theme::ink(colour), theme::off_now().is_some());
+        paint_mark(ui, &dl, *mark, [x + h * 0.5, y + h * 0.5], size::ICON, theme::ink(colour), crate::ui::kit::touch::disabled::off_now().is_some());
         if named {
             let ty = y + ((h - ui.text_line_height()) * 0.5).round();
             dl.add_text([x + h, ty], theme::ink(colour), name);
@@ -218,7 +218,7 @@ pub(crate) fn mark_badge(ui: &Ui, mark: Mark, text: &str, colour: [f32; 4]) {
     let dl = theme::paint();
     dl.add_rect([x, y + 1.0], [x + w, y + h - 1.0], theme::ink(colour)).filled(true).build();
     paint_mark(ui, &dl, mark, [x + crate::ui::kit::tokens::space::BADGE + size::ICON * 0.5, y + h * 0.5], size::ICON, theme::ink(theme::geo::BADGE_INK), false);
-    theme::caption_text(
+    crate::ui::kit::words::caption_text(
         ui,
         &dl,
         [x + crate::ui::kit::tokens::space::BADGE + 16.0 + theme::TIGHT, y + ((h - theme::CAPTION_SIZE) * 0.5).round() - 1.0],
@@ -230,7 +230,7 @@ pub(crate) fn mark_badge(ui: &Ui, mark: Mark, text: &str, colour: [f32; 4]) {
 
 /// The width a [`mark_badge`] of `text` takes.
 pub(crate) fn mark_badge_width(ui: &Ui, text: &str) -> f32 {
-    2.0 * crate::ui::kit::tokens::space::BADGE + 16.0 + theme::TIGHT + theme::caption_width(ui, text)
+    2.0 * crate::ui::kit::tokens::space::BADGE + 16.0 + theme::TIGHT + crate::ui::kit::words::caption_width(ui, text)
 }
 
 /// The head of a last-operation card or strip: the operation's mark and

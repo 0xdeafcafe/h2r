@@ -165,7 +165,7 @@ impl Stage<'_> {
         const SIDE: f32 = 24.0;
         let dl = theme::paint();
         let room = on.max[0] - on.min[0] - 2.0 * space::EDGE;
-        let words = theme::fit(ui, self.words, room);
+        let words = crate::ui::kit::words::fit(ui, self.words, room);
         let mid = [0, 1].map(|i| (on.min[i] + on.max[i]) * 0.5);
         icon::draw_at(ui, self.icon, [(mid[0] - SIDE * 0.5).floor(), (mid[1] - SIDE).floor()], SIDE, 0.6);
         let x = (mid[0] - ui.calc_text_size(&words)[0] * 0.5).floor();
@@ -174,7 +174,7 @@ impl Stage<'_> {
 
     fn answer(&self, ui: &Ui, on: Touch) -> StageHit {
         let mut hit = StageHit { nearer: 1.0, touch: on, ..StageHit::default() };
-        if theme::posed().is_some() {
+        if crate::ui::kit::touch::posed().is_some() {
             return hit;
         }
         if on.held && ui.is_mouse_dragging_with_threshold(MouseButton::Left, SLOP) {

@@ -33,7 +33,7 @@ const ROW_PAD: f32 = 6.0;
 
 /// Words over as many lines as they need, from `y` down. How tall they are.
 fn flow(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], width: f32, step: f32, ink: [f32; 4], words: &str) -> f32 {
-    let lines = theme::wrap_lines(ui, words, width);
+    let lines = crate::ui::kit::words::wrap_lines(ui, words, width);
     for (n, words) in lines.iter().enumerate() {
         text(ui, dl, x, y + n as f32 * step, step, width + 1.0, ink, words);
     }
@@ -42,7 +42,7 @@ fn flow(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], width: f32, step: f32, ink: [f32;
 
 /// How tall [`flow`] is.
 fn flow_h(ui: &Ui, width: f32, step: f32, words: &str) -> f32 {
-    if words.is_empty() { 0.0 } else { theme::wrap_lines(ui, words, width).len() as f32 * step }
+    if words.is_empty() { 0.0 } else { crate::ui::kit::words::wrap_lines(ui, words, width).len() as f32 * step }
 }
 
 /// The line under a row of a list, `width` wide.
@@ -60,7 +60,7 @@ pub(crate) fn section<T>(ui: &Ui, title: &str, width: f32, right: [f32; 2], draw
         wash(&dl, [x, y], [x + width, foot], t::BAND);
         fill(&dl, [x, y], [x + width, y + 1.0], t::BAND_EDGE);
         fill(&dl, [x, foot - 1.0], [x + width, foot], t::LINE);
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         text(ui, &dl, x + INSET, y, SECTION, width - 2.0 * INSET - right[0] - space::WORD, t::TEXT, title);
     }
     ui.set_cursor_screen_pos([x + width - INSET - right[0], mid(y, SECTION, right[1])]);
@@ -71,7 +71,7 @@ pub(crate) fn section<T>(ui: &Ui, title: &str, width: f32, right: [f32; 2], draw
 
 /// How wide a section's title is, for what has to fit beside it.
 pub(crate) fn title_width(ui: &Ui, title: &str) -> f32 {
-    let _bold = theme::push_bold(ui);
+    let _bold = crate::ui::kit::words::push_bold(ui);
     ui.calc_text_size(title)[0].ceil()
 }
 
@@ -113,7 +113,7 @@ impl<'a> Link<'a> {
 
     /// Draw it across `width`. Whether it was pressed.
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> bool {
-        let _off = theme::off(ui, self.off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [width, LINK], &self.tip));
         let dl = theme::paint();
         let y = on.min[1];
@@ -217,7 +217,7 @@ impl Was<'_> {
         let when_w = ui.calc_text_size(self.when)[0].min(c.when.1);
         text(ui, &dl, x + c.when.0 + c.when.1 - when_w, y, WAS, when_w + 1.0, dim, self.when);
         {
-            let _small = theme::push_caption(ui);
+            let _small = crate::ui::kit::words::push_caption(ui);
             text(ui, &dl, x + c.name.0, y + 21.0, SMALL_LINE, c.name.1, dim, self.kind);
         }
         on.ring(ui, &dl, lit);
@@ -274,7 +274,7 @@ impl Want<'_> {
         let wide = if beside { width - act_w - INSET - space::WORD } else { width };
         let left = INSET + size::ICON + space::WORD;
         let room = (wide - left - if beside { 0.0 } else { INSET }).max(40.0);
-        let words = theme::wrap_lines(ui, self.words, room);
+        let words = crate::ui::kit::words::wrap_lines(ui, self.words, room);
         let note_h = flow_h(ui, room, LINE, self.note);
         let tall = 2.0 * ROW_PAD + words.len() as f32 * LINE + note_h;
 
@@ -401,7 +401,7 @@ pub(super) fn mark(ui: &Ui, dl: &Paint, at: [f32; 2], n: usize, stage: Stage) {
     };
     let r = MARK * 0.5;
     dl.add_circle([at[0] + r, at[1] + r], r, theme::ink(face)).filled(true).build();
-    let _bold = theme::push_bold(ui);
+    let _bold = crate::ui::kit::words::push_bold(ui);
     let words = (n + 1).to_string();
     let w = ui.calc_text_size(&words)[0];
     text(ui, dl, at[0] + ((MARK - w) * 0.5).round(), at[1], MARK, MARK, ink, &words);
@@ -467,7 +467,7 @@ pub(crate) fn step_open(ui: &Ui, n: usize, stage: Stage, title: &str, about: &st
     mark(ui, &dl, [x + 20.0, y + PAD], n, stage);
     let room = width - STEP_WORDS - 20.0;
     {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         text(ui, &dl, x + STEP_WORDS, y + PAD, MARK, room, t::TEXT, title);
     }
     let foot = y + PAD + MARK + flow(ui, &dl, [x + STEP_WORDS, y + PAD + MARK], room, LINE, t::DIM, about) + PAD;
@@ -511,7 +511,7 @@ pub(crate) fn topics(ui: &Ui, cards: &[Topic<'_>], width: f32) -> Option<usize> 
     let room = w - left - space::ICON;
     let words = |card: &Topic<'_>| {
         let name = flow_h(ui, room, LINE, card.tip.name);
-        let _small = theme::push_caption(ui);
+        let _small = crate::ui::kit::words::push_caption(ui);
         (name, flow_h(ui, room, SMALL_LINE, card.about))
     };
     let sizes: Vec<(f32, f32)> = cards.iter().map(words).collect();
@@ -529,7 +529,7 @@ pub(crate) fn topics(ui: &Ui, cards: &[Topic<'_>], width: f32) -> Option<usize> 
         let top = mid(at[1], tall, name_h + about_h);
         flow(ui, &dl, [at[0] + left, top], room, LINE, t::TEXT, card.tip.name);
         {
-            let _small = theme::push_caption(ui);
+            let _small = crate::ui::kit::words::push_caption(ui);
             flow(ui, &dl, [at[0] + left, top + name_h], room, SMALL_LINE, t::DIM, card.about);
         }
         on.ring(ui, &dl, false);
@@ -625,7 +625,7 @@ pub(crate) fn outcome(ui: &Ui, icon: Icon, words: &str, about: &str, width: f32)
     let left = size::ICON + space::WORD;
     let mut foot = y;
     {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         foot += flow(ui, &dl, [x + left, foot], width - left, LINE + 2.0, t::TEXT, words);
     }
     if !about.is_empty() {

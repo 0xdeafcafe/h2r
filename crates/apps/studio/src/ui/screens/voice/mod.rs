@@ -503,7 +503,7 @@ impl Screen for Voice {
         end_at(ui, [at[0], at[1] + cx.room[1]]);
         self.lines.removal(cx, &voice);
         self.status = self.words(cx.app, &voice);
-        crate::theme::settle_cursor(ui);
+        crate::ui::kit::touch::settle_cursor(ui);
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {

@@ -1,30 +1,22 @@
-//! Versions (docs/apps/studio/project-history.md): a project's folder in
-//! Git. Its branches and commits are at the left ([`past`]), the files that
-//! changed since the last commit in the middle ([`files`]), what changed in
-//! the one picked at the foot, and the next commit at the right
-//! ([`commit`]). A package's own history is the Changes screen's.
-//!
-//! Every control is a `history.*` call (`api::history`) that passes the
-//! status's `state`, so an edit made from a view gone stale is refused. What
-//! ick holds and has not saved is no file yet, and is named apart.
+//! Repository controls opened from the package's About pane.
+//! Each edit goes through the guarded history API.
 
 mod asks;
 mod commit;
 mod files;
 mod past;
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::{Key, PopupQueryFlags, Ui};
 use serde_json::{Value, json};
 use studio_proto::method as m;
 use workspace::history::Status as Files;
 
 use self::asks::{Branching, PutBack};
 use self::files::Side;
-use super::model::free;
-use crate::app::shell::{LinkPage, Page};
+use crate::ui::interact;
+use crate::ui::kit::keys;
 use crate::app::{Action, App};
 use crate::ui::file_dialog::FileDialog;
-use crate::ui::interact;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
@@ -33,13 +25,8 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
-use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
-
-const PAST: &str = "past";
-const COMMIT: &str = "commit";
-const DIFF: &str = "diff";
-const LOG: &str = "log";
-const DIFF_H: f32 = 260.0;
+use crate::ui::kit::tabs;
+use crate::ui::shell::Cx;
 
 /// The keys, as `app::shortcuts` names them.
 const STAGE_KEY: &str = "Put the file in the next commit, or take it out";
@@ -49,11 +36,6 @@ const READ_KEY: &str = "Read the project's folder again";
 const BACK_KEY: &str = "Put the file back as it was";
 const COMMIT_KEY: &str = "Commit";
 const MESSAGE_KEY: &str = "Write the message";
-
-/// Whether the keyboard is the page's.
-pub(in crate::ui) fn has_keys(app: &App) -> bool {
-    app.front_page() == Page::Link(LinkPage::Git)
-}
 
 fn call(cx: &mut Cx<'_, '_>, method: &'static str, params: Value) {
     cx.actions.push(Action::HistoryCommand { method, params });
@@ -80,7 +62,10 @@ fn unstaged(status: &Files) -> usize {
 }
 
 #[derive(Default)]
-pub(in crate::ui) struct Versions {
+pub(super) struct Repository {
+    open: bool,
+    view: usize,
+    follow_diff: bool,
     /// The frame it was last drawn in: coming back reads the folder again.
     frame: Option<usize>,
     folder: String,
@@ -93,9 +78,97 @@ pub(in crate::ui) struct Versions {
     logged: Option<String>,
 }
 
-impl Versions {
-    /// Files change outside ick too, so the folder is read when the page
-    /// comes to the front.
+impl Repository {
+    /// Open on the package folder, or keep the same folder's controls.
+    pub(super) fn open(&mut self, app: &mut App, folder: &str) {
+        let path = std::path::Path::new(folder);
+        let same = self.folder == folder || app.history.root.as_deref().is_some_and(|root| {
+            hostfs::canonicalize(path).is_ok_and(|at| at == root)
+        });
+        if !same {
+            app.history.close();
+            *self = Self::default();
+        }
+        self.folder = folder.to_owned();
+        self.open = true;
+        self.frame = None;
+    }
+
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let mut open = self.open;
+        let title = "Keep the package in Git###package-repository";
+        crate::ui::kit::dialog::Dialog::new(title).preview()
+            .lead("Review files, branches and commits for this package.")
+            .show(ui, &mut open, |d| {
+                d.panel("##package-repository-body", |room| {
+                    let outer = (cx.room, cx.focused);
+                    cx.room = room;
+                    cx.focused = ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::ROOT_AND_CHILD_WINDOWS);
+                    self.draw_inside(cx);
+                    (cx.room, cx.focused) = outer;
+                });
+                let close = Button::new("package-repository-close", "Close", "Returns to the package");
+                d.buttons(&[(crate::ui::kit::dialog::Foot::Leaves, close)]).is_some()
+            });
+        self.open = open;
+    }
+
+    fn draw_inside(&mut self, cx: &mut Cx<'_, '_>) {
+        self.turn(cx);
+        let room = self.says(cx, cx.room);
+        if cx.app.history.status.is_none() {
+            self.closed(cx, room);
+            return;
+        }
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        bar::tools(ui, "repository-tools", room[0], 0.0, |end, _| {
+            if end == bar::End::Left {
+                self.tools(cx);
+            }
+        });
+        ui.set_cursor_screen_pos([x, y + size::toolbar()]);
+        let count = cx.app.unsaved_count();
+        if count > 0 && Button::new("repository-save", "Save all", "Saves open edits to the package that gets your saves").show(ui) {
+            cx.actions.push(Action::SaveAll);
+        }
+        let views = [
+            ("Files", "Files that have changed"),
+            ("Branches and commits", "Other lines of work and earlier versions"),
+            ("Next commit", "What you are about to record"),
+            ("What changed", "The lines of the file you picked"),
+            ("The file's commits", "Earlier versions of the file you picked"),
+        ];
+        let count = if cx.app.history.log.is_some() { views.len() } else { views.len() - 1 };
+        self.view = self.view.min(count - 1);
+        if let Some(view) = tabs::switch(ui, "repository-view", &views[..count], self.view) {
+            self.view = view;
+        }
+        self.keys(cx);
+        cx.room = ui.content_region_avail();
+        match self.view {
+            0 => {
+                let from = cx.actions.len();
+                if let Some(path) = self.files.draw(cx, cx.room) {
+                    self.put_back(cx, Some(path));
+                }
+                self.follow_diff = !self.files.several() && cx.actions[from..].iter().any(|a| matches!(a, Action::HistoryCommand { method: m::HISTORY_DIFF, .. }));
+            }
+            1 => {
+                if let Some(from) = self.past.draw(cx) {
+                    self.branching = Some(Branching::new(Some(from)));
+                }
+            }
+            2 => self.commit.draw(cx),
+            3 => self.files.diff(cx),
+            _ => past::log(cx),
+        }
+        Branching::ask(&mut self.branching, cx);
+        PutBack::ask(&mut self.putting_back, cx);
+    }
+
+    /// Read the folder again when the controls open.
     fn turn(&mut self, cx: &mut Cx<'_, '_>) {
         self.files.follow_project(cx.app);
         let now = cx.ui.frame_count();
@@ -104,18 +177,23 @@ impl Versions {
         }
         self.frame = Some(now);
         let log = cx.app.history.log.as_ref().map(|(path, _)| path);
+        if std::mem::take(&mut self.follow_diff) && cx.app.history.diff.is_some() {
+            self.view = 3;
+        }
         if log != self.logged.as_ref() {
             self.logged = log.cloned();
             if self.logged.is_some() {
-                cx.show_pane(LOG);
+                self.view = 4;
             }
         }
     }
 
     /// The page's own keys, in whichever part has the keyboard.
-    fn keys(&mut self, cx: &mut Cx<'_, '_>, pane: &str) {
+    fn keys(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        if !cx.focused || !free(ui) || ui.is_any_item_active() || cx.app.history.status.is_none() {
+        if !cx.focused || interact::text_active(ui) || ui.is_any_item_active() || keys::steering()
+            || ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID)
+        {
             return;
         }
         let io = ui.io();
@@ -130,21 +208,21 @@ impl Versions {
             return;
         }
         let by = isize::from(ui.is_key_pressed(Key::DownArrow)) - isize::from(ui.is_key_pressed(Key::UpArrow));
-        if by != 0 && pane == PAST {
+        if by != 0 && self.view == 1 {
             self.past.step(cx.app, by);
-        } else if by != 0 {
+        } else if by != 0 && self.view == 0 {
             self.files.step(cx, by);
         } else if pressed(Key::S) {
             self.files.turn_batch(cx);
-        } else if interact::edit_escape(ui) {
-            self.files.escape();
+        } else if self.view == 0 && pressed(Key::Escape) && self.files.escape() {
+            interact::consume_escape();
         } else if pressed(Key::A) {
             edit(cx, m::HISTORY_STAGE, json!({}));
         } else if pressed(Key::R) {
             call(cx, m::HISTORY_STATUS, json!({}));
         } else if pressed(Key::C) {
             self.commit.write = true;
-            cx.show_pane(COMMIT);
+            self.view = 2;
         } else if pressed(Key::B) {
             self.branch(cx);
         } else if pressed(Key::Delete) || pressed(Key::Backspace) {
@@ -186,9 +264,9 @@ impl Versions {
         let [x, y] = ui.cursor_screen_pos();
         for (level, words) in &said {
             let at = ui.cursor_screen_pos()[1];
-            ui.set_cursor_screen_pos([x + space::EDGE, at + space::ICON]);
-            feedback::explain(ui, *level, words, (room[0] - 2.0 * space::EDGE).max(1.0));
-            end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
+            ui.set_cursor_screen_pos([x + space::edge(), at + space::icon()]);
+            feedback::explain(ui, *level, words, (room[0] - 2.0 * space::edge()).max(1.0));
+            end_at(ui, [x, ui.item_rect_max()[1] + space::icon()]);
         }
         let high = ui.cursor_screen_pos()[1] - y;
         [room[0], (room[1] - high).max(1.0)]
@@ -201,91 +279,37 @@ impl Versions {
         let top = (room[1] * 0.4).min(240.0);
         let hint = "Every commit can be come back to. Git's own tools work in the folder too, and nothing is sent anywhere";
         feedback::empty(ui, "versions-none", Icon::Clock, "Keep a project's versions in a folder of its own", hint, None, [room[0], top]);
-        let w = size::FORM_W.min(room[0] - 2.0 * space::EDGE).max(1.0);
+        let w = size::FORM_W.min(room[0] - 2.0 * space::edge()).max(1.0);
         let left = (x + (room[0] - w) * 0.5).round();
         ui.set_cursor_screen_pos([left, y + top]);
         let off = (!cx.studio.dialogs).then_some("File pickers open in the window only");
         let choose = Button::new("versions-choose", "Choose\u{2026}", "Picks the folder").beside_field().off(off);
-        let field_w = w - choose.natural(ui) - space::WORD;
+        let field_w = w - choose.natural(ui) - space::word();
         let tip = Tip::new("Folder", "Where the project is kept, as a full path").note("Not ick's own data folder");
-        TextField::new("versions-folder", tip, "/path/to/project", field_w).show(ui, &mut self.folder);
-        ui.same_line_with_spacing(0.0, space::WORD);
-        if choose.show(ui)
-            && let Some(at) = FileDialog::new().set_title("Choose the project's folder").pick_folder()
-        {
-            self.folder = at.display().to_string();
-        }
+        bar::action_group_spaced(ui, space::word(), |row| {
+            row.item(field_w, |ui| {
+                TextField::new("versions-folder", tip, "/path/to/project", field_w).show(ui, &mut self.folder);
+                interact::cancelled_edit(ui);
+            });
+            if row.show(choose)
+                && let Some(at) = FileDialog::new().set_title("Choose the project's folder").pick_folder()
+            {
+                self.folder = at.display().to_string();
+            }
+        });
         let folder = self.folder.trim().to_owned();
         let off = folder.is_empty().then_some("Say which folder first");
-        ui.set_cursor_screen_pos([left, y + top + size::FIELD + space::EDGE]);
-        let start = Button::new("versions-start", "Start here", "Makes a Git history in this folder, with the rules that leave built maps out and keep pictures and sounds in LFS");
-        if start.tone(Tone::Primary).off(off).show(ui) {
-            call(cx, m::HISTORY_START, json!({"root": folder}));
-        }
-        ui.same_line_with_spacing(0.0, space::WORD);
-        if Button::new("versions-open", "Open it", "Uses the Git history this folder has already").off(off).show(ui) {
-            call(cx, m::HISTORY_OPEN, json!({"root": folder}));
-        }
-        end_at(ui, [x, y + room[1]]);
-    }
-}
-
-impl Screen for Versions {
-    fn id(&self) -> &'static str {
-        "versions"
-    }
-
-    fn shows(&self, _app: &App, page: Page) -> bool {
-        page == Page::Link(LinkPage::Git)
-    }
-
-    fn document(&mut self, cx: &mut Cx<'_, '_>) {
-        interact::panel(cx.ui, interact::Panel::Page);
-        self.turn(cx);
-        self.keys(cx, "");
-        let room = self.says(cx, cx.room);
-        if cx.app.history.status.is_none() {
-            return self.closed(cx, room);
-        }
-        if let Some(path) = self.files.draw(cx, room) {
-            self.put_back(cx, Some(path));
-        }
-        Branching::ask(&mut self.branching, cx);
-        PutBack::ask(&mut self.putting_back, cx);
-    }
-
-    fn panes(&self, app: &App) -> Vec<Pane> {
-        if app.history.status.is_none() {
-            return Vec::new();
-        }
-        let mut panes = vec![
-            Pane::new(PAST, "Branches and commits", Icon::Clock, Place::Left),
-            Pane::new(COMMIT, "Next commit", Icon::Save, Place::Right),
-            Pane::new(DIFF, "What changed", Icon::Text, Place::Foot).size(DIFF_H),
-        ];
-        if app.history.log.is_some() {
-            panes.push(Pane::new(LOG, "The file's commits", Icon::List, Place::Foot).size(DIFF_H));
-        }
-        panes
-    }
-
-    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        self.keys(cx, id);
-        match id {
-            PAST => {
-                if let Some(from) = self.past.draw(cx) {
-                    self.branching = Some(Branching::new(Some(from)));
-                }
+        ui.set_cursor_screen_pos([left, y + top + size::field() + space::edge()]);
+        bar::action_group_spaced(ui, space::word(), |row| {
+            let start = Button::new("versions-start", "Start here", "Makes a Git history in this folder, with the rules that leave built maps out and keep pictures and sounds in LFS");
+            if row.show(start.tone(Tone::Primary).off(off)) {
+                call(cx, m::HISTORY_START, json!({"root": folder}));
             }
-            COMMIT => self.commit.draw(cx),
-            DIFF => self.files.diff(cx),
-            LOG => past::log(cx),
-            _ => {}
-        }
-    }
-
-    fn bars(&self, app: &App) -> Bars {
-        Bars { tools: app.history.status.is_some(), strip: false }
+            if row.show(Button::new("versions-open", "Open it", "Uses the Git history this folder has already").off(off)) {
+                call(cx, m::HISTORY_OPEN, json!({"root": folder}));
+            }
+        });
+        end_at(ui, [x, y + room[1]]);
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
@@ -347,40 +371,16 @@ impl Screen for Versions {
         if Tool::new("versions-other", Icon::FolderOpen, "Another project", "Closes this one here, and asks for another's folder").show(ui) {
             self.folder.clear();
             cx.app.history.close();
+            self.past = past::Past::default();
+            self.commit = commit::Next::default();
+            self.view = 0;
         }
     }
 
-    fn status(&self, app: &App) -> Status {
-        let Some(status) = &app.history.status else {
-            return Status { hint: "Say which folder to keep the project in".into(), cells: Vec::new() };
-        };
-        let branch = status.branch.clone().map_or_else(|| "On no branch".to_owned(), |b| format!("On {b}"));
-        let mut cells = vec![
-            Cell { id: "staged", words: format!("{} in the next commit", staged(status)), does: "Goes to the next commit", acts: true },
-            Cell { id: "branch", words: branch, does: "The branch the folder's files are of", acts: false },
-        ];
-        let unsaved = app.unsaved_count();
-        if unsaved > 0 {
-            cells.insert(0, Cell { id: "unsaved", words: format!("{unsaved} not saved"), does: "Edits that are not files yet. Press to save them all", acts: true });
-        }
-        let hint = if files::picked(app).is_some() { "S puts it in the next commit or takes it out, Delete puts it back" } else { "Press a file to see what changed in it" };
-        Status { hint: hint.into(), cells }
-    }
-
-    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        match id {
-            "unsaved" => cx.actions.push(Action::SaveAll),
-            "staged" => cx.show_pane(COMMIT),
-            _ => {}
-        }
-    }
 }
 
 /// Room before the next thing in a pane.
 fn below(ui: &Ui) {
     let [x, y] = ui.cursor_screen_pos();
-    end_at(ui, [x, y + space::EDGE]);
+    end_at(ui, [x, y + space::edge()]);
 }
-
-#[cfg(test)]
-mod tests;

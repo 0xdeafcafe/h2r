@@ -91,7 +91,7 @@ pub fn draw_sky(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actions
     colour_row(ui, doc, tag, &[], 0xa0, "Clear", actions);
     colour_row(ui, doc, tag, &[], 0x34, "Fallback (objects)", actions);
     colour_row(ui, doc, tag, &[], 0x24, "Indoor ambient", actions);
-    let _off = theme::off_if(ui, locked, "Read only: see the note above");
+    let _off = crate::ui::kit::touch::disabled::off_if(ui, locked, "Read only: see the note above");
     for f in &s.fogs {
         let name = if f.field == 0x48 { "Fog" } else { "Second fog" };
         let element = [(f.field, 0)];
@@ -120,11 +120,8 @@ pub fn draw_sky(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actions
     ui.separator();
     tag_row(ui, doc, "Dome model", s.model, actions);
     for b in &s.bitmaps {
-        if let Some(tex) = thumb(app, cx.gpu, cx.pictures, cx.fx, *b) {
-            crate::ui::kit::tile::media_image(ui, tex, [THUMB, THUMB]);
-            ui.same_line();
-        }
-        tag_row(ui, doc, "Layer bitmap", *b, actions);
+        let picture = thumb(app, cx.gpu, cx.pictures, cx.fx, *b).map(|texture| (texture, THUMB));
+        super::tag_row_with_thumb(ui, doc, "Layer bitmap", *b, actions, picture);
     }
     curve::draw(ui, doc, cx.panel, actions);
 }

@@ -164,16 +164,22 @@ impl Sound {
             (false, true) => (crate::theme::icon::PLAY, "Play the loop sample"),
             (false, false) => (crate::theme::icon::PLAY, "Play the preview"),
         };
-        if crate::ui::kit::button::icon_button_sized(ui, glyph, "sound-toggle", tip, playing, crate::theme::control_h()) {
-            if playing {
-                app.sound_stop();
-            } else if let Err(error) = app.sound_play(audio.id, audio.range, 0, 0) {
-                app.error(error.to_string());
+        let length = seconds(audio.duration);
+        crate::ui::kit::bar::action_group(ui, |row| {
+            let edge = crate::ui::kit::tokens::density::control_h();
+            let pressed = row.item(edge, |ui| crate::ui::kit::button::icon_button_sized(ui, glyph, "sound-toggle", tip, playing, edge));
+            if pressed {
+                if playing {
+                    app.sound_stop();
+                } else if let Err(error) = app.sound_play(audio.id, audio.range, 0, 0) {
+                    app.error(error.to_string());
+                }
             }
-        }
-        ui.same_line();
-        ui.align_text_to_frame_padding();
-        words::muted(ui, seconds(audio.duration));
+            row.item(ui.calc_text_size(&length)[0], |ui| {
+                ui.align_text_to_frame_padding();
+                words::muted(ui, &length);
+            });
+        });
         Band::Preview.show(ui, &audio.waveform, [ui.content_region_avail()[0].clamp(1.0, 480.0), 96.0]);
     }
 
@@ -184,7 +190,7 @@ impl Sound {
     pub(super) fn still(&self, ui: &Ui, id: TagId, app: &App, width: f32, playing: bool, glyph: (&str, [f32; 4])) {
         let read = !self.is_cold(app, id);
         let current = self.current.as_ref().map(|(_, value)| value).filter(|_| read);
-        theme::preview_slot(ui, "##peek-wave", [width, WAVE_H], glyph, current.is_some(), |a, b, alpha| match current {
+        crate::ui::kit::card::picture::preview_slot(ui, "##peek-wave", [width, WAVE_H], glyph, current.is_some(), |a, b, alpha| match current {
             Some(Ok(audio)) => Band::Preview.paint(ui, &audio.waveform, a, [b[0] - a[0], b[1] - a[1]], alpha),
             Some(Err(message)) => Band::unavailable(ui, a, b, alpha, message),
             None => {}

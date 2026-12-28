@@ -252,19 +252,18 @@ impl Fog {
                 _ => self.numbers(cx, &ramps, off),
             }
         }
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = land::half(w);
             if ramps == Ramps::default() {
-                if Button::new("fog-add", "Add fog", "Thin fog over the whole level, for you to change").width(half).off(off).show(ui) {
+                if buttons.show(Button::new("fog-add", "Add fog", "Thin fog over the whole level, for you to change").width(half).off(off)) {
                     let to = cx.app.usual_air();
                     self.set_air(cx, to);
                 }
-            } else if Button::new("fog-clear", "Clear the air", "Takes this fog out of the level").width(half).off(off).show(ui) {
+            } else if buttons.show(Button::new("fog-clear", "Clear the air", "Takes this fog out of the level").width(half).off(off)) {
                 self.set_air(cx, Ramps::default());
             }
             if air.whose == Whose::Document {
-                ui.same_line_with_spacing(0.0, space::WORD);
-                if Button::new("fog-drop", "As it came", "The level has the air it came with again").width(half).off(off).show(ui) {
+                if buttons.show(Button::new("fog-drop", "As it came", "The level has the air it came with again").width(half).off(off)) {
                     let done = cx.app.drop_level_air();
                     self.told(done);
                 }
@@ -534,12 +533,13 @@ fn body(ui: &Ui, bands: &mut Bands, was: &Body, body: &mut Body) -> bool {
         let tip = Tip::new("Takes the light", "How much of the light that falls on it it gives back. 1 is as mist does");
         let usual = (body.takes != was.takes).then(|| was.takes.to_string());
         let reset = land::property(ui, "fog-takes-light", tip, usual.as_deref(), |w| {
-            let w = w - size::FIELD - space::ICON;
-            Number::new("fog-takes-light", tip, w).ends([0.0, 8.0]).step(0.01, 2).show(ui, &mut body.takes);
-            ui.same_line_with_spacing(0.0, space::ICON);
-            let does = "Hold it down: the picture has this mist without the light in it, until you let go";
-            Tool::new("fog-light-off", Icon::Light, "Without its light", does).key(Bound::None).side(size::FIELD).show(ui);
-            dark = ui.is_item_active();
+            crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+                let w = w - size::field() - space::icon();
+                row.item(w, |ui| Number::new("fog-takes-light", tip, w).ends([0.0, 8.0]).step(0.01, 2).show(ui, &mut body.takes));
+                let does = "Hold it down: the picture has this mist without the light in it, until you let go";
+                row.item(size::field(), |ui| Tool::new("fog-light-off", Icon::Light, "Without its light", does).key(Bound::None).side(size::field()).show(ui));
+                dark = ui.is_item_active();
+            });
         });
         if reset {
             body.takes = was.takes;

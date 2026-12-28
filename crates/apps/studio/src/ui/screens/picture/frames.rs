@@ -303,16 +303,17 @@ impl Frames {
         Property { id: &id, tip, off, ..Property::default() }.show(ui, |w, _| {
             let each = ((w - space::FIELD) * 0.5).floor();
             let ends = [("From", [1.0, images as f32]), ("How many", [1.0, images as f32])];
-            for (k, (name, ends)) in ends.into_iter().enumerate() {
-                if k > 0 {
-                    ui.same_line_with_spacing(0.0, space::FIELD);
+            bar::action_group_spaced(ui, space::FIELD, |row| {
+                for (k, (name, ends)) in ends.into_iter().enumerate() {
+                    row.item(each, |ui| {
+                        let number = Number::new(["first", "count"][k], Tip::new(name, tip.does), each).ends(ends).step(0.1, 0).off(off);
+                        let _id = ui.push_id(n as i32);
+                        if number.show(ui, &mut range[k]) {
+                            self.draft = Some(Draft::Range(n, range.map(f32::round)));
+                        }
+                    });
                 }
-                let number = Number::new(["first", "count"][k], Tip::new(name, tip.does), each).ends(ends).step(0.1, 0).off(off);
-                let _id = ui.push_id(n as i32);
-                if number.show(ui, &mut range[k]) {
-                    self.draft = Some(Draft::Range(n, range.map(f32::round)));
-                }
-            }
+            });
         });
         let mut to = None;
         for k in 0..run.sprites {
@@ -371,12 +372,11 @@ impl Frames {
             let tip = Tip::new(name, does);
             Property { id, tip, off, ..Property::default() }.show(ui, |w, _| {
                 let each = ((w - space::FIELD) * 0.5).floor();
-                for k in 0..2 {
-                    if k > 0 {
-                        ui.same_line_with_spacing(0.0, space::FIELD);
+                bar::action_group_spaced(ui, space::FIELD, |row| {
+                    for (k, (name, value)) in names.into_iter().zip(v.iter_mut()).enumerate() {
+                        row.item(each, |ui| Number::new(&format!("{id}-{k}"), Tip::new(name, does), each).step(if decimals == 0 { 1.0 } else { 0.01 }, decimals).off(off).show(ui, value));
                     }
-                    Number::new(&format!("{id}-{k}"), Tip::new(names[k], does), each).step(if decimals == 0 { 1.0 } else { 0.01 }, decimals).off(off).show(ui, &mut v[k]);
-                }
+                });
             });
         };
         let [mut a, mut b] = in_pixels(now.bounds, size);

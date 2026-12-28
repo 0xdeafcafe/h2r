@@ -217,8 +217,8 @@ impl Flags<'_> {
         let right = x + width;
         let search_id = format!("{}-search", self.id);
         let fold_id = format!("{}-{fold}", self.id);
-        let owning_input = state.is_open() && theme::editing_input(ui, &theme::hidden(&search_id));
-        let can_use_keys = theme::posed().is_none() && ui.is_window_focused() && !super::grid::popup_open(ui);
+        let owning_input = state.is_open() && crate::ui::kit::field::state::editing_input(ui, &theme::hidden(&search_id));
+        let can_use_keys = crate::ui::kit::touch::posed().is_none() && ui.is_window_focused() && !super::grid::popup_open(ui);
         let native = keys.is_none();
         let keys = keys.unwrap_or_default();
         let native_focus = native && can_use_keys && self.owns_nav(ui, &search_id, &fold_id);
@@ -344,7 +344,7 @@ impl Flags<'_> {
             let tip = Tip::new(name, does).note(&bit).key(Bound::Focused("Space"));
             let target = Target::Bit(flag.bit);
             ui.set_cursor_screen_pos([left, row]);
-            let _off = theme::off(ui, self.off);
+            let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
             if native && searching && first == Some(target) {
                 ui.set_keyboard_focus_here();
             }
@@ -452,7 +452,7 @@ thread_local! {
 
 /// A press going down a flag list gives each row it passes the same value.
 fn painted(ui: &Ui, id: u32, at: &Touch, on: bool, native: bool) -> bool {
-    if theme::posed().is_some() {
+    if crate::ui::kit::touch::posed().is_some() {
         return false;
     }
     if at.pressed {

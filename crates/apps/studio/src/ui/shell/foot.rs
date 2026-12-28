@@ -120,14 +120,14 @@ impl Studio {
         let mut cells = work_cells(&tasks);
         cells.extend(error_cells(app.unseen_error()));
         for cell in &mut cells {
-            cell.words = theme::fit(ui, &cell.words, WORDS_MAX);
+            cell.words = crate::ui::kit::words::fit(ui, &cell.words, WORDS_MAX);
         }
         let said = std::mem::take(&mut self.chrome.said);
         cells.extend(said.cells.iter().enumerate().map(|(n, c)| Cell { acts: c.acts, ..Cell::new(Does::Screen(n), c.id, plain::shown(&c.words).into_owned(), c.does) }));
         let edited = edited_device(app);
         if let Some((_, name)) = &edited {
             let words = format!("Editing the game on {name}");
-            cells.push(Cell { icon: Some(Icon::Device), ..Cell::new(Does::Device, "status-device", theme::fit(ui, &words, WORDS_MAX), "What you change shows in the game that runs there. A press opens the Devices page") });
+            cells.push(Cell { icon: Some(Icon::Device), ..Cell::new(Does::Device, "status-device", crate::ui::kit::words::fit(ui, &words, WORDS_MAX), "What you change shows in the game that runs there. A press opens the Devices page") });
         }
         let nothing = app.front_tab_name().is_none();
         if nothing {
@@ -145,7 +145,7 @@ impl Studio {
                 LinkTone::Error => Some(Icon::Error),
                 _ => None,
             },
-            ..Cell::new(Does::Game, "link-pill", theme::fit(ui, &one_line(&state), WORDS_MAX), view.why.as_deref().map_or_else(|| does.to_owned(), |why| plain::shown(why).into_owned()))
+            ..Cell::new(Does::Game, "link-pill", crate::ui::kit::words::fit(ui, &one_line(&state), WORDS_MAX), view.why.as_deref().map_or_else(|| does.to_owned(), |why| plain::shown(why).into_owned()))
         });
         let info = match app.status_bar() {
             Some(editor_core::Status::Info(words)) if !words.is_empty() => Some(one_line(&plain::said(words))),

@@ -3,35 +3,46 @@
 
 use super::*;
 use crate::app::pose_background::Background;
+use crate::ui::kit::bar::{action_group_spaced, action_width};
 use crate::ui::kit::tips;
+use crate::ui::kit::tokens::space;
 
 /// The Sky kind's rows: the map and **Change...**, and how the sky is turned.
 pub(super) fn sky_rows(ui: &Ui, app: &mut App, st: &PoseUi, b: &mut Background) {
     let map = app.pose_sky_map().map(|m| app.pose_sky_title(&m));
     let column = crate::ui::kit::form::layout::field_column(ui, &[("Sky", ""), ("Turn", "")]);
     crate::ui::kit::form::layout::field_row(ui, "Sky", "", column, |_| {
-        crate::ui::kit::words::readout(ui, map.as_deref().unwrap_or("No map"), Some(theme::TEXT));
-        ui.same_line_with_spacing(0.0, 10.0);
-        if crate::ui::kit::button::ghost(ui, "Change\u{2026}", "pose-background-sky-change") {
-            app.pose.skies.open = true;
-        }
-        tips::says(ui, "Pick the map whose sky stands around the character");
+        let title = map.as_deref().unwrap_or("No map");
+        action_group_spaced(ui, space::word(), |row| {
+            row.item(ui.calc_text_size(title)[0], |ui| crate::ui::kit::words::readout(ui, title, Some(theme::TEXT)));
+            if row.ghost("Change\u{2026}", "pose-background-sky-change") {
+                app.pose.skies.open = true;
+            }
+            tips::says(ui, "Pick the map whose sky stands around the character");
+        });
     });
     // The turn as drawn: the sky's own best way until one is set.
     let auto = st.game.sky_auto_turn();
     crate::ui::kit::form::layout::field_row(ui, "Turn", "", column, |w| {
-        let reset = 64.0;
+        let gap = space::word();
+        let reset = action_width(ui, "Auto", ButtonKind::Ghost);
+        let field = (w - reset - gap).max(1.0);
         let mut turn = b.sky_turn.or(auto).unwrap_or(0.0);
         let bar = ValueBar { label: "Turn", lo: -180.0, hi: 180.0, decimals: 0, unit: "\u{b0}" };
-        if crate::ui::kit::number::value_bar(ui, "pose-background-sky-turn", &mut turn, (w - reset - 8.0).max(80.0), bar) {
-            b.sky_turn = Some(turn);
-        }
-        tips::says(ui, "Turns the sky about the character, the camera staying where it is");
-        ui.same_line_with_spacing(0.0, 8.0);
-        let _off = theme::off_if(ui, b.sky_turn.is_none(), "The turn is the sky's own: the way that sees most of it");
-        if tips::told(ui, crate::ui::kit::button::ghost(ui, "Auto", "pose-background-sky-turn-auto"), "Turns the sky back to the way that shows most of it") {
-            b.sky_turn = None;
-        }
+        crate::ui::kit::bar::action_group_spaced(ui, gap, |row| {
+            row.item(field, |ui| {
+                if crate::ui::kit::number::value_bar(ui, "pose-background-sky-turn", &mut turn, field, bar) {
+                    b.sky_turn = Some(turn);
+                }
+                tips::says(ui, "Turns the sky about the character, the camera staying where it is");
+            });
+            row.item(reset, |ui| {
+                let _off = crate::ui::kit::touch::disabled::off_if(ui, b.sky_turn.is_none(), "The turn is the sky's own: the way that sees most of it");
+                if tips::told(ui, crate::ui::kit::button::ghost(ui, "Auto", "pose-background-sky-turn-auto"), "Turns the sky back to the way that shows most of it") {
+                    b.sky_turn = None;
+                }
+            });
+        });
     });
     if let Some(line) = &st.sky_line {
         crate::ui::kit::words::note(ui, line, None);
@@ -104,12 +115,14 @@ pub(super) fn level_rows(ui: &Ui, app: &mut App, st: &PoseUi, b: &mut Background
     let title = map.as_deref().map(|m| app.pose_sky_title(m));
     let column = crate::ui::kit::form::layout::field_column(ui, &[("Level", ""), ("Spot", ""), ("Facing", ""), ("Light", ""), ("Save", "")]);
     crate::ui::kit::form::layout::field_row(ui, "Level", "", column, |_| {
-        crate::ui::kit::words::readout(ui, title.as_deref().unwrap_or("No map"), Some(theme::TEXT));
-        ui.same_line_with_spacing(0.0, 10.0);
-        if crate::ui::kit::button::ghost(ui, "Change\u{2026}", "pose-background-level-change") {
-            app.pose.levels.open = true;
-        }
-        tips::says(ui, "Pick the map whose level the character stands in");
+        let title = title.as_deref().unwrap_or("No map");
+        action_group_spaced(ui, space::word(), |row| {
+            row.item(ui.calc_text_size(title)[0], |ui| crate::ui::kit::words::readout(ui, title, Some(theme::TEXT)));
+            if row.ghost("Change\u{2026}", "pose-background-level-change") {
+                app.pose.levels.open = true;
+            }
+            tips::says(ui, "Pick the map whose level the character stands in");
+        });
     });
     if let Some(line) = &st.level_line {
         crate::ui::kit::words::note(ui, line, None);
@@ -126,7 +139,7 @@ pub(super) fn level_rows(ui: &Ui, app: &mut App, st: &PoseUi, b: &mut Background
             ("Saved", saved.iter().collect()),
         ];
         let rows: usize = 1 + groups.iter().filter(|g| !g.1.is_empty()).map(|g| g.1.len() + 1).sum::<usize>();
-        theme::bounded_list(ui, "##pose-spot-list", w, 38.0, rows, 6, || {
+        crate::ui::kit::pane::window::bounded(ui, "##pose-spot-list", w, 38.0, rows, 6, || {
             let inner = ui.content_region_avail()[0];
             let world = crate::ui::kit::menu::rich::MenuItem::new((), "pose-spot-world".to_owned(), icon::MAP, "From the World view", "The World view's target")
                 .current(on.as_ref().is_some_and(|s| s.kind == SpotKind::World));
@@ -158,41 +171,55 @@ pub(super) fn level_rows(ui: &Ui, app: &mut App, st: &PoseUi, b: &mut Background
         None => {}
     }
     crate::ui::kit::form::layout::field_row(ui, "Facing", "", column, |w| {
-        let reset = 64.0;
+        let gap = space::word();
+        let reset = action_width(ui, "Spot's", ButtonKind::Ghost);
+        let field = (w - reset - gap).max(1.0);
         let mut facing = b.level_facing.or(on.as_ref().map(|s| s.facing)).unwrap_or(0.0);
         let bar = ValueBar { label: "Facing", lo: -180.0, hi: 180.0, decimals: 0, unit: "\u{b0}" };
-        if crate::ui::kit::number::value_bar(ui, "pose-background-level-facing", &mut facing, (w - reset - 8.0).max(80.0), bar) {
-            b.level_facing = Some(facing);
-        }
-        tips::says(ui, "The way the character faces in the level, the camera turning with it");
-        ui.same_line_with_spacing(0.0, 8.0);
-        let _off = theme::off_if(ui, b.level_facing.is_none(), "The facing is the spot's own");
-        if tips::told(ui, crate::ui::kit::button::ghost(ui, "Spot's", "pose-background-level-facing-auto"), "Turns the character back to the way this spot faces") {
-            b.level_facing = None;
-        }
+        crate::ui::kit::bar::action_group_spaced(ui, gap, |row| {
+            row.item(field, |ui| {
+                if crate::ui::kit::number::value_bar(ui, "pose-background-level-facing", &mut facing, field, bar) {
+                    b.level_facing = Some(facing);
+                }
+                tips::says(ui, "The way the character faces in the level, the camera turning with it");
+            });
+            row.item(reset, |ui| {
+                let _off = crate::ui::kit::touch::disabled::off_if(ui, b.level_facing.is_none(), "The facing is the spot's own");
+                if tips::told(ui, crate::ui::kit::button::ghost(ui, "Spot's", "pose-background-level-facing-auto"), "Turns the character back to the way this spot faces") {
+                    b.level_facing = None;
+                }
+            });
+        });
     });
     crate::ui::kit::form::layout::field_row(ui, "Light", "", column, |_| {
         crate::ui::kit::button::flip_setting(ui, "Lit by the level", "pose-background-level-light", &mut b.level_light);
         tips::says(ui, "On, the level's light under the spot lights the character; off, the Lighting card's rig");
     });
     crate::ui::kit::form::layout::field_row(ui, "Save", "", column, |w| {
-        let button = 120.0;
-        crate::ui::kit::field::TextField::new("pose-spot-name", crate::ui::kit::tips::Tip::new("Spot name", "What this place in the level is called in the list"), "Name this spot", (w - button - 8.0).max(80.0)).show(ui, &mut app.pose.spot_name);
-        ui.same_line_with_spacing(0.0, 8.0);
-        let _off = theme::off_if(ui, on.is_none() || app.pose.spot_name.trim().is_empty(), "Name the spot first");
-        if crate::ui::kit::button::ghost(ui, "Save this spot", "pose-background-spot-save") {
-            if let Some(spot) = &on {
-                let spot = Spot { facing: b.level_facing.unwrap_or(spot.facing), ..spot.clone() };
-                let name = std::mem::take(&mut app.pose.spot_name);
-                match app.pose_spot_save(&map, &spot, &name) {
-                    Ok(_) => {
-                        b.level_facing = None;
-                        app.pose.said = Some(Ok(format!("Saved the spot {name}")));
+        let gap = space::word();
+        let button = action_width(ui, "Save this spot", ButtonKind::Ghost);
+        let field = (w - button - gap).max(1.0);
+        crate::ui::kit::bar::action_group_spaced(ui, gap, |row| {
+            row.item(field, |ui| {
+                crate::ui::kit::field::TextField::new("pose-spot-name", crate::ui::kit::tips::Tip::new("Spot name", "What this place in the level is called in the list"), "Name this spot", field).show(ui, &mut app.pose.spot_name);
+            });
+            row.item(button, |ui| {
+                let _off = crate::ui::kit::touch::disabled::off_if(ui, on.is_none() || app.pose.spot_name.trim().is_empty(), "Name the spot first");
+                if crate::ui::kit::button::ghost(ui, "Save this spot", "pose-background-spot-save") {
+                    if let Some(spot) = &on {
+                        let spot = Spot { facing: b.level_facing.unwrap_or(spot.facing), ..spot.clone() };
+                        let name = std::mem::take(&mut app.pose.spot_name);
+                        match app.pose_spot_save(&map, &spot, &name) {
+                            Ok(_) => {
+                                b.level_facing = None;
+                                app.pose.said = Some(Ok(format!("Saved the spot {name}")));
+                            }
+                            Err(why) => app.pose.said = Some(Err(why)),
+                        }
                     }
-                    Err(why) => app.pose.said = Some(Err(why)),
                 }
-            }
-        }
-        tips::says(ui, "Keep this spot and facing for this map (pose-spots.json)");
+                tips::says(ui, "Keep this spot and facing for this map (pose-spots.json)");
+            });
+        });
     });
 }

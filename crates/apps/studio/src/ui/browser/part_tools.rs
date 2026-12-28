@@ -18,9 +18,9 @@ impl Studio {
     pub(in crate::ui) fn part_tools(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, part: Target, actions: &mut Vec<Action>) {
         let (share, least, most) = CELLS;
         let height = (ui.content_region_avail()[1] * share).clamp(least, most);
-        theme::fixed_pane(ui, "level-bsp-areas", [0.0, height], || areas::picker(ui, app, "level-dock", actions));
+        crate::ui::kit::pane::window::fixed(ui, "level-bsp-areas", [0.0, height], || areas::picker(ui, app, "level-dock", actions));
         let name = app.area_chip(part);
-        theme::group_header(ui, &name);
+        crate::ui::kit::words::group_header(ui, &name);
         modeling::edit_body(ui, app, &mut self.modeling, part, gpu, &mut self.map_list, actions);
     }
 }

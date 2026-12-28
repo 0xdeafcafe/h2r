@@ -90,14 +90,14 @@ fn fit_package_scope(ui: &Ui, package: &str, reach: &str, room: f32) -> String {
     let whole = format!("{prefix}{package}{separator}{reach}");
     // The whole words are measured as they will be drawn. Measured piece by
     // piece they round to a point more, and a name that fit was cut.
-    if theme::caption_width(ui, &whole) <= room {
+    if crate::ui::kit::words::caption_width(ui, &whole) <= room {
         return whole;
     }
-    let package_room = room - theme::caption_width(ui, &format!("{prefix}{separator}{reach}"));
-    if package_room < theme::caption_width(ui, theme::ELLIPSIS) && theme::caption_width(ui, package) > package_room {
-        return theme::caption_fit_middle(ui, reach, room);
+    let package_room = room - crate::ui::kit::words::caption_width(ui, &format!("{prefix}{separator}{reach}"));
+    if package_room < crate::ui::kit::words::caption_width(ui, theme::ELLIPSIS) && crate::ui::kit::words::caption_width(ui, package) > package_room {
+        return crate::ui::kit::words::caption_fit_middle(ui, reach, room);
     }
-    let package = theme::caption_fit_middle(ui, package, package_room);
+    let package = crate::ui::kit::words::caption_fit_middle(ui, package, package_room);
     format!("{prefix}{package}{separator}{reach}")
 }
 
@@ -486,7 +486,7 @@ impl Studio {
             (head.forward, "Forward: the tag you went back from", true, theme::Chevron::Right),
         ] {
             ui.set_cursor_screen_pos([sx + span.x, top]);
-            let off = theme::off_if(ui, !can_step(app, forward), if forward { "Nothing to go forward to" } else { "Nothing to go back to" });
+            let off = crate::ui::kit::touch::disabled::off_if(ui, !can_step(app, forward), if forward { "Nothing to go forward to" } else { "Nothing to go back to" });
             if crate::ui::kit::button::inline::chevron_button(ui, if forward { "bench-forward" } else { "bench-back" }, "", dir) {
                 step(app, forward);
             }
@@ -513,7 +513,7 @@ impl Studio {
         } else {
             None
         };
-        let off = theme::off(ui, why);
+        let off = crate::ui::kit::touch::disabled::off(ui, why);
         let kind = if none { crate::ui::kit::button::ButtonKind::Secondary } else { crate::ui::kit::button::ButtonKind::Primary };
         let save = format!("{SAVE}###tag-save");
         let pressed = crate::ui::kit::button::Button::from_label(&save, kind).width(SAVE_W).show(ui);

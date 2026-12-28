@@ -310,7 +310,7 @@ impl Strings {
                     let (x, w) = (x + space::EDGE, (w - 2.0 * space::EDGE).max(0.0));
                     let marked = if state.is_empty() || ink != t::TEXT { ink } else { t::GOLD };
                     match n {
-                        0 => _ = text(ui, &theme::paint(), x, y, size::ROW, w + 1.0, ink, &theme::fit_key(ui, &line.name, w)),
+                        0 => _ = text(ui, &theme::paint(), x, y, size::ROW, w + 1.0, ink, &crate::ui::kit::words::fit_key(ui, &line.name, w)),
                         1 => {
                             let said = draft.unwrap_or(&line.text).lines().next().unwrap_or_default();
                             glyphs::words(ui, sheet, [x, y], size::ROW, w, marked, said);

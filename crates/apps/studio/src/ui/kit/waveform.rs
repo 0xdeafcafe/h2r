@@ -62,7 +62,7 @@ impl Band {
             .build();
         let y = ((a[1] + b[1] - ui.text_line_height()) * 0.5).round();
         let pad = space::edge();
-        let words = theme::fit(ui, why, b[0] - a[0] - 2.0 * pad);
+        let words = crate::ui::kit::words::fit(ui, why, b[0] - a[0] - 2.0 * pad);
         dl.add_text([a[0] + pad, y], theme::faded(theme::look_colour(theme::DIM), alpha), words);
     }
 }

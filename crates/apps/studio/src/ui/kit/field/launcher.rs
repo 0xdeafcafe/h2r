@@ -2,7 +2,7 @@
 
 use dear_imgui_rs::Ui;
 
-use crate::theme::{self, Density, Face, Press};
+use crate::{theme::{self, Face, Press}, ui::kit::tokens::density::Density};
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -19,7 +19,7 @@ pub enum Trail {
 /// A press on a value opens its picker. Only the value remains visible
 /// when the surrounding tag data is read-only.
 pub fn field_button(ui: &Ui, id: &str, words: &str, trail: Trail, width: f32) -> bool {
-    let h = theme::control_h();
+    let h = crate::ui::kit::tokens::density::control_h();
     let w = if width > 0.0 { width } else { ui.content_region_avail()[0] }.max(h);
     let label = format!("{words}###{}", id.trim_start_matches('#'));
     let name = if words.is_empty() { "Value" } else { words };
@@ -32,23 +32,23 @@ pub fn field_button(ui: &Ui, id: &str, words: &str, trail: Trail, width: f32) ->
     let [x, y] = on.min;
     let pad = space::WORD;
     let room = if trail == Trail::None { 2.0 * pad } else { space::FIELD_LAUNCHER_TRAIL };
-    let shown = theme::fit(ui, words, (w - room).max(0.0));
-    let locked = theme::read_only_now();
-    let form = theme::current_density() == Density::Form;
+    let shown = crate::ui::kit::words::fit(ui, words, (w - room).max(0.0));
+    let locked = crate::ui::kit::field::state::read_only_now();
+    let form = crate::ui::kit::tokens::density::current_density() == Density::Form;
     let press = Press { selected: false, hovered: on.hovered, held: on.held };
     if form {
-        let (fill, _) = theme::form_well(on.hovered || on.held);
+        let (fill, _) = crate::ui::kit::field::state::form_well(on.hovered || on.held);
         dl.add_rect(on.min, on.max, theme::ink(fill)).filled(true).build();
         #[cfg(feature = "native")]
         if shown != words {
             crate::probe::shown_last_item(&shown);
         }
     } else if !locked {
-        theme::paint_face(&dl, on.min, on.max, Face::Field, press);
+        crate::ui::kit::touch::paint_face(&dl, on.min, on.max, Face::Field, press);
     }
 
-    let ty = theme::text_top(ui, y, h);
-    let ink = if locked && !form { theme::unset_ink() } else { t::TEXT };
+    let ty = crate::ui::kit::words::text_top(ui, y, h);
+    let ink = if locked && !form { crate::ui::kit::field::state::unset_ink() } else { t::TEXT };
     dl.add_text([x + pad, ty], theme::ink(ink), &shown);
     match if locked { Trail::None } else { trail } {
         Trail::None => {}

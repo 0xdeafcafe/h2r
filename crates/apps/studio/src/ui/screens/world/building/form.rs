@@ -52,12 +52,14 @@ impl Default for Form {
 }
 
 /// Two buttons side by side across the pane. `draw` has the width of one.
-fn pair(ui: &Ui, draw: impl FnOnce(f32)) {
+fn pair(ui: &Ui, draw: impl FnOnce(f32, &mut crate::ui::kit::bar::ActionGroup<'_>)) {
     let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    draw(((w - space::WORD) * 0.5).floor().max(1.0));
-    end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+    let inset = space::icon();
+    let w = ui.content_region_avail()[0] - 2.0 * space::edge();
+    ui.set_cursor_screen_pos([x + space::edge(), y + inset]);
+    ui.group(|| crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| draw(land::half(w), row)));
+    let bottom = ui.item_rect_max()[1].max(y + inset + size::button());
+    end_at(ui, [x, bottom + inset]);
 }
 
 impl Form {
@@ -309,26 +311,25 @@ fn acts(cx: &mut Cx<'_, '_>) {
     };
     let save_off = if busy { Some(WAIT.to_owned()) } else { bad_name };
     let busy = busy.then_some(WAIT);
-    pair(ui, |w| {
+    pair(ui, |w, buttons| {
         let (words, does) = if stands {
             ("Update", "Builds the map again with the building as it is now")
         } else {
             ("Place", "Builds the map again with the building in it, and joins the ground to it")
         };
-        if Button::new("building-place", words, does).tone(Tone::Primary).width(w).off(place_off.as_deref()).show(ui) {
+        if buttons.show(Button::new("building-place", words, does).tone(Tone::Primary).width(w).off(place_off.as_deref())) {
             let done = cx.app.building_stand();
             if let Some(why) = told(cx.app, done).and_then(|placed| placed.apart) {
                 cx.app.info(format!("The ground does not meet the building: {why}"));
             }
         }
-        ui.same_line_with_spacing(0.0, space::WORD);
         let off = busy.or((!stands).then_some("It is not in the level yet"));
-        if Button::new("building-another", "Place another", "Leaves this one where it is, and gives you one more to put down").width(w).off(off).show(ui) {
+        if buttons.show(Button::new("building-another", "Place another", "Leaves this one where it is, and gives you one more to put down").width(w).off(off)) {
             cx.app.building.stand_another();
         }
     });
-    pair(ui, |w| {
-        if Button::new("building-like", "More like this", "Makes other buildings that go on from this one").width(w).off(busy).show(ui) {
+    pair(ui, |w, buttons| {
+        if buttons.show(Button::new("building-like", "More like this", "Makes other buildings that go on from this one").width(w).off(busy)) {
             let seed = cx.app.building.offer().seed.wrapping_add(1);
             let ask = Ask { seed, count: COUNT, like: Some(Like::Hand), ..Ask::default() };
             let done = cx.app.building_offer(None, ask);
@@ -336,13 +337,12 @@ fn acts(cx: &mut Cx<'_, '_>) {
                 cx.show_pane(OFFER);
             }
         }
-        ui.same_line_with_spacing(0.0, space::WORD);
         let does = if cfg!(feature = "native") {
             "Writes the building's file into the map's package"
         } else {
             "Keeps the building's file in this browser, with the map's own"
         };
-        if Button::new("building-save", "Save", does).width(w).off(save_off.as_deref()).show(ui) {
+        if buttons.show(Button::new("building-save", "Save", does).width(w).off(save_off.as_deref())) {
             let done = cx.app.building_save(None, false);
             if let Some(at) = told(cx.app, done) {
                 cx.app.info(format!("Saved {}", at.display()));
@@ -350,16 +350,15 @@ fn acts(cx: &mut Cx<'_, '_>) {
         }
     });
     #[cfg(not(feature = "native"))]
-    pair(ui, |w| {
+    pair(ui, |w, buttons| {
         let does = "Gives you the building's file. h2studio lists it once it is in a map's sources folder";
-        if Button::new("building-download", "Download", does).width(w).off(save_off.as_deref()).show(ui) {
+        if buttons.show(Button::new("building-download", "Download", does).width(w).off(save_off.as_deref())) {
             let done = cx.app.building_download();
             told(cx.app, done);
         }
-        ui.same_line_with_spacing(0.0, space::WORD);
         let off = busy.or((!stands).then_some("It is not in the level yet")).or_else(|| cx.app.replace_structure_off());
         let does = "Builds the map again without the building. It stays in hand, and Undo puts it back";
-        if Button::new("building-out", "Take it out", does).width(w).off(off).show(ui) {
+        if buttons.show(Button::new("building-out", "Take it out", does).width(w).off(off)) {
             let done = cx.app.building_take_out();
             told(cx.app, done);
         }
@@ -395,18 +394,15 @@ fn add(ui: &Ui, app: &mut App) {
     } else {
         None
     };
-    pair(ui, |w| {
+    pair(ui, |w, buttons| {
         for (puts, id, words, does) in [
             (Puts::Opening, "building-add-opening", "Add an opening", "Then press a wall: shows the doorways and windows that go in there"),
             (Puts::Stairs, "building-add-stairs", "Add stairs", "Then press a wall: shows the stairs and ramps that lead up there"),
         ] {
             let on = tool.adding() == Some(puts);
             let (words, tone) = if on { ("Press on a wall", Tone::Primary) } else { (words, Tone::Plain) };
-            if Button::new(id, words, does).tone(tone).width(w).off(off).show(ui) {
+            if buttons.show(Button::new(id, words, does).tone(tone).width(w).off(off)) {
                 tool.add_next((!on).then_some(puts));
-            }
-            if puts == Puts::Opening {
-                ui.same_line_with_spacing(0.0, space::WORD);
             }
         }
     });

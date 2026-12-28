@@ -51,7 +51,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
         title_changed = crate::ui::kit::field::TextField::new("cinematic-draft-title", tip, "", ui.content_region_avail()[0] - 1.0)
             .show(ui, &mut draft.title);
     }
-    theme::section(ui, "Timeline");
+    crate::ui::kit::words::section(ui, "Timeline");
     let source = app.cinematic_drafts.active.as_ref().map(|d| d.source.clone()).unwrap_or_default();
     let mut pick = None;
     match hs::cinematic::timeline(&source, &format!("shot_{id}"), &|_| false) {

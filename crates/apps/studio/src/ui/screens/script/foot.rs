@@ -17,6 +17,7 @@ use crate::app::{Action, App, ScriptAction};
 #[cfg(feature = "native")]
 use crate::play::need::{self, Need};
 #[cfg(feature = "native")]
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 #[cfg(feature = "native")]
@@ -153,12 +154,16 @@ impl Game {
         let run = Button::new("script-eval-run", "Ask the game", does).beside_field().off(off);
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
-        let w = (room[0] - 2.0 * space::EDGE - space::WORD - run.natural(ui)).max(80.0);
-        // Return leaves the field in the frame it is pressed.
-        TextField::new("script-eval", Tip::new("Expression", "What to work out, as a script has it"), "An expression, such as (+ 1 2)", w).show(ui, &mut self.expression);
-        let entered = ui.is_item_deactivated() && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
-        ui.same_line_with_spacing(0.0, space::WORD);
-        if (run.show(ui) || entered) && off.is_none() {
+        let w = (room[0] - 2.0 * space::edge() - space::word() - run.natural(ui)).max(80.0);
+        let ask = bar::action_group_spaced(ui, space::word(), |row| {
+            let entered = row.item(w, |ui| {
+                TextField::new("script-eval", Tip::new("Expression", "What to work out, as a script has it"), "An expression, such as (+ 1 2)", w).show(ui, &mut self.expression);
+                // Return leaves the field in the frame it is pressed.
+                ui.is_item_deactivated() && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter))
+            });
+            row.show(run) || entered
+        });
+        if ask && off.is_none() {
             let expression = self.expression.trim().to_owned();
             if !starts {
                 cx.app.pairing.reads_game(now);
@@ -171,7 +176,7 @@ impl Game {
             }
         }
         let starting = self.due.is_some().then(|| waiting.unwrap_or(Need::Script).reason());
-        let top = y + space::EDGE + size::FIELD + space::ICON;
+        let top = ui.item_rect_max()[1] + space::icon();
         end_at(ui, [x, top]);
         scroll(ui, "##script-eval-said", [room[0], (y + room[1] - top).max(1.0)], || match &cx.app.scripts.evaluated {
             _ if starting.is_some() => words_in(ui, starting.unwrap_or_default()),
@@ -213,16 +218,17 @@ pub(super) fn working(cx: &mut Cx<'_, '_>) {
         }
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        if Button::new("script-copy-save", "Save to the level", "Compiles what changed in it into the level, as one step to undo").tone(Tone::Primary).off(none).show(ui)
-        {
-            act = Some(ScriptAction::CompileWorking);
-        }
-        ui.same_line_with_spacing(0.0, space::WORD);
-        let off = none.or(app.can_apply_script_to_test().err());
-        if Button::new("script-copy-test", "Put it in the test", "Saves it to the level and loads the level again in the running test").off(off).show(ui) {
-            act = Some(ScriptAction::ApplyWorkingToTest);
-        }
-        end_at(ui, [x, y + space::ICON + size::BUTTON + space::ICON]);
+        bar::action_group_spaced(ui, space::word(), |row| {
+            if row.show(Button::new("script-copy-save", "Save to the level", "Compiles what changed in it into the level, as one step to undo").tone(Tone::Primary).off(none))
+            {
+                act = Some(ScriptAction::CompileWorking);
+            }
+            let off = none.or(app.can_apply_script_to_test().err());
+            if row.show(Button::new("script-copy-test", "Put it in the test", "Saves it to the level and loads the level again in the running test").off(off)) {
+                act = Some(ScriptAction::ApplyWorkingToTest);
+            }
+        });
+        end_at(ui, [x, ui.item_rect_max()[1] + space::icon()]);
         for (n, p) in w.problems.iter().enumerate() {
             let at = &p.range.start;
             let level = if p.severity == hs::ide::severity::ERROR { Level::Error } else { Level::Warning };

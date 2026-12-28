@@ -561,7 +561,6 @@ impl Vr {
         if let Some(n) = tabs::switch(ui, "vr-view", &VIEWS, cx.app.vr_desk.view as usize) {
             asked = Some(Does::View(View::ALL[n]));
         }
-        ui.same_line_with_spacing(0.0, 0.0);
         bar::gap(ui);
         let link = cx.studio.play.play.displayed_link(cx.app);
         if link.can_stop {
@@ -615,7 +614,6 @@ fn picture_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     if let Some(n) = tabs::switch(ui, "vr-see", &SEES, cx.app.vr_desk.see as usize) {
         cx.app.vr_desk.see = See::ALL[n];
     }
-    ui.same_line_with_spacing(0.0, 0.0);
     bar::gap(ui);
     if cx.app.vr_desk.see == See::Here {
         return look::tools(cx);
@@ -649,13 +647,11 @@ fn hold_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     if let Some(n) = tabs::switch(ui, "vr-ways", &hold::WAYS, way.map_or(usize::MAX, |w| w as usize)) {
         asked = Some(Does::Way(Way::ALL[n]));
     }
-    ui.same_line_with_spacing(0.0, 0.0);
     bar::gap(ui);
     let hold = &mut cx.app.vr_desk.hold;
     if let Some(n) = tabs::switch(ui, "vr-from", &FROMS, hold.from as usize) {
         hold.from = LookFrom::ALL[n];
     }
-    ui.same_line_with_spacing(0.0, 0.0);
     bar::gap(ui);
     if let Some(n) = tabs::switch(ui, "vr-moves", &MOVES, hold.moves as usize) {
         hold.play(Moves::ALL[n], Instant::now());

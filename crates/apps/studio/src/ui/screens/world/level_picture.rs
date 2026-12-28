@@ -134,37 +134,35 @@ impl LevelPicture {
         let ui = cx.ui;
         let fixed = facts.fixed.as_deref();
         let up = cx.app.map_picture.framing();
-        row(ui, |w| {
+        row(ui, |w, buttons| {
             if up {
                 let off = fixed.or_else(|| cx.app.picture_wait());
                 let does = "What is in the frame becomes the level's picture. Undo puts the old one back";
-                if Button::new("picture-use", "Use this view", does).tone(Tone::Primary).key(Bound::Own("Enter")).width(w).off(off).show(ui) {
+                if buttons.show(Button::new("picture-use", "Use this view", does).tone(Tone::Primary).key(Bound::Own("Enter")).width(w).off(off)) {
                     let done = cx.app.picture_from_view();
                     say(cx, done);
                 }
-            } else if Button::new("picture-frame", "Frame the view", "Puts a frame of the picture's shape over the level").width(w).off(fixed).show(ui) {
+            } else if buttons.show(Button::new("picture-frame", "Frame the view", "Puts a frame of the picture's shape over the level").width(w).off(fixed)) {
                 let done = cx.app.frame_picture(true);
                 say(cx, done);
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
             let off = fixed.or((!cx.studio.dialogs).then_some("File pickers open in the window only"));
-            if Button::new("picture-file", "From a file…", "The middle of a PNG or JPEG becomes the level's picture").width(w).off(off).show(ui) {
+            if buttons.show(Button::new("picture-file", "From a file…", "The middle of a PNG or JPEG becomes the level's picture").width(w).off(off)) {
                 Self::from_file(cx);
             }
         });
-        row(ui, |w| {
+        row(ui, |w, buttons| {
             let off = (!facts.older).then_some("It has the picture it was opened with");
-            if Button::new("picture-back", "Put it back", "The picture the level had before you changed it here").width(w).off(off).show(ui) {
+            if buttons.show(Button::new("picture-back", "Put it back", "The picture the level had before you changed it here").width(w).off(off)) {
                 let done = cx.app.picture_put_back();
                 say(cx, done);
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
             let (word, does, none) = if facts.disc {
                 ("The disc's own", "Drops your picture, and the game shows the disc's", "It is the disc's own")
             } else {
                 ("No picture", "Takes the picture off", "It has no picture")
             };
-            if Button::new("picture-none", word, does).width(w).off((!facts.own).then_some(none)).show(ui) {
+            if buttons.show(Button::new("picture-none", word, does).width(w).off((!facts.own).then_some(none))) {
                 let done = cx.app.picture_clear();
                 say(cx, done);
             }
@@ -240,7 +238,7 @@ impl LevelPicture {
         ui.set_cursor_screen_pos([x + space::EDGE, y]);
         let tip = Tip::new(name, does).picture(texture);
         thumbnail(ui, id, &tip, texture, [picture.width, picture.height], [w, h]);
-        end_at(ui, [x, y + h + space::WORD]);
+        end_at(ui, [x, y + h + space::word()]);
     }
 
     /// The name and the description.
@@ -344,12 +342,14 @@ pub(super) fn typing(
 }
 
 /// Two buttons side by side across the pane.
-fn row(ui: &Ui, draw: impl FnOnce(f32)) {
+fn row(ui: &Ui, draw: impl FnOnce(f32, &mut crate::ui::kit::bar::ActionGroup<'_>)) {
     let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    draw(land::half(w));
-    end_at(ui, [x, y + size::BUTTON + space::ICON + space::WORD]);
+    let inset = space::icon();
+    let w = ui.content_region_avail()[0] - 2.0 * space::edge();
+    ui.set_cursor_screen_pos([x + space::edge(), y + inset]);
+    ui.group(|| crate::ui::kit::bar::action_group_spaced(ui, space::word(), |buttons| draw(land::half(w), buttons)));
+    let bottom = ui.item_rect_max()[1].max(y + inset + size::button());
+    end_at(ui, [x, bottom + space::word()]);
 }
 
 /// What the picture is, and where a change of it goes.

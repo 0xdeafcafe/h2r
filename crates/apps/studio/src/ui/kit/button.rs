@@ -81,7 +81,7 @@ impl<'a> Button<'a> {
             ButtonKind::Ghost => Tone::Ghost,
             ButtonKind::Danger => Tone::Danger,
         };
-        Self { item_label: Some(item_label), words, tone, kind: Some(kind), height: Some(theme::control_h()), ..Self::default() }
+        Self { item_label: Some(item_label), words, tone, kind: Some(kind), height: Some(crate::ui::kit::tokens::density::control_h()), ..Self::default() }
     }
 
     /// Explain what the command does when constructed from an exact label.
@@ -153,7 +153,7 @@ impl<'a> Button<'a> {
             return size::dialog_pad();
         }
         if let Some(kind) = self.kind {
-            let space = theme::space();
+            let space = crate::ui::kit::tokens::density::space();
             return if kind == ButtonKind::Secondary { space.raised_button_pad } else { space.bar_control_pad };
         }
         match self.tone {
@@ -190,7 +190,7 @@ impl<'a> Button<'a> {
     }
 
     fn font<'ui>(&self, ui: &'ui Ui) -> Option<dear_imgui_rs::FontStackToken<'ui>> {
-        if self.kind == Some(ButtonKind::Primary) { theme::push_medium(ui) } else { None }
+        if self.kind == Some(ButtonKind::Primary) { crate::ui::kit::words::push_medium(ui) } else { None }
     }
 
     /// Draw it at the cursor. Whether it was pressed.
@@ -205,7 +205,7 @@ impl<'a> Button<'a> {
         let name = if self.words.is_empty() { item_label.trim_start_matches('#') } else { self.words };
         let name = if name.is_empty() { "Button" } else { name };
         let (on, off) = {
-            let _off = theme::off(ui, self.off);
+            let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
             let off = self.off.is_some() || ui.clone_style().alpha() < 1.0;
             let on = touch(ui, &item_label, [w, h], &Tip::new(name, self.does).key(self.key));
             (on, off)
@@ -235,13 +235,13 @@ impl<'a> Button<'a> {
             x += BUTTON_ICON + space::icon();
         }
         if let Some((glyph, colour)) = self.glyph {
-            dl.add_text([x, theme::text_top(ui, on.min[1], h)], theme::ink(if off { t::DISABLED } else { colour }), glyph);
+            dl.add_text([x, crate::ui::kit::words::text_top(ui, on.min[1], h)], theme::ink(if off { t::DISABLED } else { colour }), glyph);
             x += glyph_width;
         }
         let room = on.max[0] - x - pad;
         text(ui, &dl, x, on.min[1], h, room, ink, self.words);
         if self.tone == Tone::Link && on.hovered && !on.held && !off {
-            let foot = theme::text_top(ui, on.min[1], h) + ui.text_line_height();
+            let foot = crate::ui::kit::words::text_top(ui, on.min[1], h) + ui.text_line_height();
             fill(&dl, [x, foot], [x + words.min(room), foot + 1.0], ink);
         }
         finish_button(ui, &dl, &on, off, matches!(self.tone, Tone::Primary | Tone::Danger));
@@ -476,7 +476,7 @@ impl<'a> Tool<'a> {
     ) -> Option<ToolHit> {
         let tip = Tip::new(self.name, self.does).key(self.key);
         let (on, off) = {
-            let _off = theme::off(ui, self.off);
+            let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
             let off = self.off.is_some() || ui.clone_style().alpha() < 1.0;
             (touch(ui, item_label, [self.side; 2], &tip), off)
         };
@@ -532,7 +532,7 @@ impl<'a> Tool<'a> {
 /// The font glyph is part of the stable item label.
 pub(crate) fn tool(ui: &Ui, glyph: &str, id: &str, on: bool, opens: bool) -> bool {
     let item_label = format!("{glyph}##{id}");
-    let button = Tool::new(id, Icon::Label, id, "").side(theme::control_h()).switch(on);
+    let button = Tool::new(id, Icon::Label, id, "").side(crate::ui::kit::tokens::density::control_h()).switch(on);
     let hit = glyph_tool(ui, &item_label, glyph, &button, opens);
     if opens {
         audit::record_shown(Kind::Menu, &item_label, &format!("{glyph} {}", audit::CHEVRON));
@@ -555,12 +555,12 @@ pub(crate) fn icon_button_sized(ui: &Ui, glyph: &str, id: &str, tip: &str, on: b
 
 fn glyph_tool(ui: &Ui, item_label: &str, glyph: &str, button: &Tool<'_>, marked: bool) -> Option<ToolHit> {
     button.answer_with(ui, item_label, |dl, at, size, off| {
-        let _font = theme::icon_size(ui, size);
+        let _font = crate::ui::kit::icon::font_size(ui, size);
         let [w, _] = ui.calc_text_size(glyph);
         let hot = button.lit || ui.is_item_hovered() || ui.is_item_active();
         let ink = if off { t::DISABLED } else if hot { t::TEXT } else { t::DIM };
         let y = at[1] - (button.side - size) * 0.5;
-        dl.add_text([at[0] + (size - w) * 0.5, theme::text_top(ui, y, button.side)], theme::ink(ink), glyph);
+        dl.add_text([at[0] + (size - w) * 0.5, crate::ui::kit::words::text_top(ui, y, button.side)], theme::ink(ink), glyph);
         if marked {
             corner(dl, ui.item_rect_max());
         }
@@ -617,7 +617,7 @@ pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, lit: bool, off
     let pad = space::FIELD;
     let w = size::ICON + space::icon() + ui.calc_text_size(words)[0] + pad + space::icon();
     let (main, more) = {
-        let _off = theme::off(ui, off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, off);
         let main = touch(ui, &label(words, id), [w.ceil(), h], tip);
         ui.same_line_with_spacing(0.0, 0.0);
         let more = touch(ui, &format!("##{id}-more"), [BUTTON_ICON + pad, h], &Tip::new("More", "Shows the other ways to do it"));
@@ -676,11 +676,11 @@ pub(super) fn box_face(dl: &Paint, a: [f32; 2], mark: Mark, on: bool, changed: b
         }
         Mark::Tick => {
             use super::field::{Tick, tick_face};
-            tick_face(dl, a, if on { Tick::On } else { Tick::Off }, edge != t::DIM, theme::off_now().is_some());
+            tick_face(dl, a, if on { Tick::On } else { Tick::Off }, edge != t::DIM, crate::ui::kit::touch::disabled::off_now().is_some());
         }
         Mark::Switch => {
             let b = [a[0] + 2.0 * side, a[1] + side];
-            let off = theme::off_now().is_some();
+            let off = crate::ui::kit::touch::disabled::off_now().is_some();
             fill(dl, a, b, if on && !off { t::ACCENT } else { t::DOCUMENT });
             line(dl, a, b, if on && !off { t::LINK } else { edge });
             let x = if on { b[0] - side } else { a[0] };
@@ -701,7 +701,7 @@ fn boxed(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, changed: bool, off: Option<
     } else {
         (size::CHECK, (size::CHECK + space::tab() + ui.calc_text_size(tip.name)[0]).ceil())
     };
-    let _off = theme::off(ui, off);
+    let _off = crate::ui::kit::touch::disabled::off(ui, off);
     let label = label(tip.name, id);
     let tip = if tip.name.is_empty() { Tip { name: id, ..*tip } } else { *tip };
     let height = size::button();
@@ -711,7 +711,7 @@ fn boxed(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, changed: bool, off: Option<
     }
     let dl = theme::paint();
     let a = [at.min[0], mid(at.min[1], height, size::CHECK)];
-    let disabled = theme::off_now().is_some();
+    let disabled = crate::ui::kit::touch::disabled::off_now().is_some();
     let edge = if disabled { t::DISABLED } else { at.ease(t::DIM, t::TEXT, t::ACCENT) };
     box_face(&dl, a, mark, on, changed, edge);
     let words = label.split("##").next().unwrap_or(&label);
@@ -730,7 +730,7 @@ pub(crate) fn check(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, changed: bo
 /// A checkbox alone, whose words stand elsewhere: they are its tooltip's.
 /// Whether it was flipped.
 pub(crate) fn tick(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, off: Option<&str>) -> bool {
-    let _off = theme::off(ui, off);
+    let _off = crate::ui::kit::touch::disabled::off(ui, off);
     let height = size::button();
     let at = touch(ui, &label(tip.name, id), [size::CHECK, height], tip);
     let dl = theme::paint();

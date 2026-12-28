@@ -353,7 +353,8 @@ fn number_dialog(d: &Body<'_>, open: &mut Open, n: usize, now: &[u8], actions: &
     }
     d.body(|| {
         let tip = tips::Tip::new("Number", "The value itself, for one that no name stands for");
-        d.input("Number", "pick-number-text", tip, "", &mut open.number, open.problem.as_deref());
+        let field = crate::ui::kit::field::TextField::new("pick-number-text", tip, "", d.width()).select_all();
+        d.input_field("Number", field, &mut open.number, open.problem.as_deref());
     });
     let parsed = number(&open.number, n);
     open.problem = parsed.as_ref().err().cloned();
@@ -398,10 +399,9 @@ fn reference(
         // What the field holds now, on one line over the search.
         let current_name = doc.tag(TagId(current))
             .map(reference_name).unwrap_or_else(|| doc.tag_label(current));
-        ui.align_text_to_frame_padding();
-        theme::caption_label(ui, "Now");
-        ui.same_line();
-        words::body(ui, crate::ui::kit::overlay::fit_text(ui, &current_name, (width - ui.cursor_pos()[0]).max(40.0)));
+        d.form("Now", |room| {
+            words::body(ui, crate::ui::kit::overlay::fit_text(ui, &current_name, room));
+        });
         // The kinds the field takes, in place: tabs while they fit, else a
         // menu; never a second dialog.
         let all = kinds(doc, groups);
@@ -432,7 +432,7 @@ fn reference(
             crate::ui::kit::bar::action_group(ui, |row| {
                 row.item(ui.calc_text_size("Recent")[0], |ui| {
                     ui.align_text_to_frame_padding();
-                    theme::caption_label(ui, "Recent");
+                    words::caption_label(ui, "Recent");
                 });
                 for (i, t) in recents.iter().enumerate() {
                     let leaf = t.name.rsplit(['\\', '/']).next().unwrap_or(&t.name);

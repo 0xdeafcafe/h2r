@@ -13,6 +13,7 @@ use crate::app::device_hub::told;
 use crate::device_build::{self, Action, Options, Target};
 use crate::devices::{Ask, Device, Kind, Sends};
 use crate::ui::file_dialog::FileDialog;
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::TextField;
@@ -219,16 +220,17 @@ impl Devices {
             let tip = Tip::new("Screen", "The screen of the game's UI that Reload sends: a .yaml of content/ui/screens");
             prop("device-screen", tip).form(ui, |w, _| {
                 let browse = Button::new("device-screen-browse", "Choose…", "Picks the file").beside_field();
-                let browse_w = if cx.studio.dialogs { browse.natural(ui) + space::ICON } else { 0.0 };
-                TextField::new("device-screen", tip, "content/ui/screens/skulls.yaml", w - browse_w).show(ui, &mut details.screen);
-                if browse_w > 0.0 {
-                    ui.same_line_with_spacing(0.0, space::ICON);
-                    if browse.show(ui)
-                        && let Some(path) = FileDialog::new().add_filter("UI screen", &["yaml"]).set_title("Choose a screen").pick_file()
-                    {
-                        details.screen = path.display().to_string();
+                let browse_w = if cx.studio.dialogs { browse.natural(ui) + space::icon() } else { 0.0 };
+                bar::action_group_spaced(ui, space::icon(), |row| {
+                    row.item(w - browse_w, |ui| TextField::new("device-screen", tip, "content/ui/screens/skulls.yaml", w - browse_w).show(ui, &mut details.screen));
+                    if browse_w > 0.0 {
+                        if row.show(browse)
+                            && let Some(path) = FileDialog::new().add_filter("UI screen", &["yaml"]).set_title("Choose a screen").pick_file()
+                        {
+                            details.screen = path.display().to_string();
+                        }
                     }
-                }
+                });
             });
         }
         let mut start = None;
@@ -240,21 +242,24 @@ impl Devices {
             let id = format!("device-by-hand-{}", action.name());
             let signed = matches!(action, Action::Build | Action::Install).then(|| details.signing.summary(target, action)).unwrap_or_default();
             prop(&id, Tip::new(words(action), does(target, action)).note(&signed)).form(ui, |w, _| {
-                let run = Button::new(&id, "Run", does(target, action)).beside_field();
-                if run.off(off.as_deref()).show(ui) {
-                    start = Some((options, action));
-                }
-                let Ok(command) = &command else { return };
-                ui.same_line_with_spacing(0.0, space::ICON);
-                let copy_id = format!("{id}-copy");
-                if Tool::new(&copy_id, Icon::Copy, "Copy the command", "It runs in the checkout").side(size::FIELD).show(ui) {
-                    copied(ui, command);
-                }
-                ui.same_line_with_spacing(0.0, space::ICON);
-                let [x, y] = ui.cursor_screen_pos();
-                let used = run.natural(ui) + size::FIELD + 2.0 * space::ICON;
-                text(ui, &crate::theme::paint(), x, y, size::FIELD, (w - used).max(1.0), t::DIM, command);
-                ui.dummy([1.0, size::FIELD]);
+                bar::action_group_spaced(ui, space::icon(), |row| {
+                    let run = Button::new(&id, "Run", does(target, action)).beside_field();
+                    let run_w = run.natural(ui);
+                    if row.show(run.off(off.as_deref())) {
+                        start = Some((options, action));
+                    }
+                    let Ok(command) = &command else { return };
+                    let copy_id = format!("{id}-copy");
+                    if row.item(size::field(), |ui| Tool::new(&copy_id, Icon::Copy, "Copy the command", "It runs in the checkout").side(size::field()).show(ui)) {
+                        copied(ui, command);
+                    }
+                    let width = (w - run_w - size::field() - 2.0 * space::icon()).max(1.0);
+                    row.item(width, |ui| {
+                        let [x, y] = ui.cursor_screen_pos();
+                        text(ui, &crate::theme::paint(), x, y, size::field(), width, t::DIM, command);
+                        ui.dummy([width, size::field()]);
+                    });
+                });
             });
         }
         if let Some((options, action)) = start {

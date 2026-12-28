@@ -163,7 +163,7 @@ pub(in crate::ui) fn kind_badge(ui: &Ui, kind: GeometryKind) {
 
 fn mode_with_kind(ui: &Ui, mesh: &Mesh, prefix: &str, kind: GeometryKind) -> Option<ToolKey> {
     action_group(ui, |row| {
-        let picked = row.item(MODES.len() as f32 * theme::control_h(), |ui| mode_switch(ui, mesh, prefix));
+        let picked = row.item(MODES.len() as f32 * crate::ui::kit::tokens::density::control_h(), |ui| mode_switch(ui, mesh, prefix));
         row.item(crate::ui::kit::tools::mark_badge_width(ui, kind.label()), |ui| kind_badge(ui, kind));
         picked
     })
@@ -270,7 +270,7 @@ pub(super) fn panel(
 
     // The overlays: what is drawn over the mesh.
     action_group_spaced(ui, theme::SEGMENT_GAP, |row| {
-        let side = theme::control_h();
+        let side = crate::ui::kit::tokens::density::control_h();
         row.item(side, |ui| crate::ui::kit::tools::icon_toggle(ui, Mark::Drawn(ToolGlyph::Wire), "mesh-overlay-wire", "Wire and points over the mesh", &mut tool.overlays.wire));
         row.item(side, |ui| crate::ui::kit::tools::icon_toggle(ui, Mark::Drawn(ToolGlyph::Normals), "mesh-overlay-normals", "Face normals", &mut tool.overlays.normals));
         if tool.overlays.normals {
@@ -284,7 +284,7 @@ pub(super) fn panel(
         tool.draft = None;
     }
     if let Some(last) = last {
-        theme::section_gap(ui);
+        crate::ui::kit::words::section_gap(ui);
         let (mark, title) = op_look(last.ops.last());
         crate::ui::kit::tools::last_op_head(ui, mark, title, kind.also_touches());
         last_op_body(ui, &last, &mut tool.draft, extent(mesh), actions);
@@ -443,7 +443,7 @@ fn op_controls(ui: &Ui, op: &mut MeshOp, extent: f32) -> Edit {
             action_group(ui, |row| {
                 let changed = row.item(BAR, |ui| tips::told(ui, crate::ui::kit::number::value_bar(ui, "mesh-last-depth", depth, BAR, bar), "How far the new faces move out. Below 0 they sink in"));
                 edit.after(ui, changed);
-                let changed = row.item(theme::control_h(), |ui| crate::ui::kit::tools::icon_toggle(ui, Mark::Drawn(ToolGlyph::Each), "mesh-last-individual", "Each face alone", individual));
+                let changed = row.item(crate::ui::kit::tokens::density::control_h(), |ui| crate::ui::kit::tools::icon_toggle(ui, Mark::Drawn(ToolGlyph::Each), "mesh-last-individual", "Each face alone", individual));
                 edit.chose(changed);
             });
         }

@@ -207,9 +207,8 @@ fn a_pointer_moving_along_a_row_keeps_it_steady() {
     assert!(found.is_empty(), "{found:#?}");
 }
 
-/// The idle rule: a hover eases in over a few frames, asking for each
-/// next one ("motion"); once it has settled, a frame with nothing moving
-/// asks for none, so the window idles.
+/// The idle rule: a frame with nothing moving asks for no next one, so the
+/// window idles, with the pointer at rest over a tool too.
 #[test]
 fn a_settled_window_asks_for_no_redraw() {
     let Some((turn, mut h)) = animated([1280.0, 800.0]) else {
@@ -243,7 +242,7 @@ fn card(ui: &dear_imgui_rs::Ui, ready: bool) {
         .build(|| {
             ui.text("battle_rifle");
             ui.text_disabled("Bitmap · Halo 2");
-            theme::preview_slot(ui, "##slot", [320.0, 240.0], (theme::icon::IMAGE, theme::DIM), ready, |a, b, alpha| {
+            crate::ui::kit::card::picture::preview_slot(ui, "##slot", [320.0, 240.0], (theme::icon::IMAGE, theme::DIM), ready, |a, b, alpha| {
                 ui.get_window_draw_list().add_rect(a, b, theme::faded(theme::ACCENT, alpha)).filled(true).build();
             });
             ui.text_disabled("Shows the first image at its top mip.");
@@ -252,7 +251,7 @@ fn card(ui: &dear_imgui_rs::Ui, ready: bool) {
 
 /// The card's rectangle on the frames before its picture is read (the
 /// skeleton) equals its rectangle once the picture has arrived and faded
-/// in: a preview never makes its card jump (`theme::preview_slot`, which
+/// in: a preview never makes its card jump (`crate::ui::kit::card::picture::preview_slot`, which
 /// the tag hover card's pictures and waveforms are drawn through).
 #[test]
 fn a_preview_card_keeps_its_rect_when_the_picture_arrives() {

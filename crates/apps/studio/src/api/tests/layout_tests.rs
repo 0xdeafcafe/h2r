@@ -75,7 +75,7 @@ fn each_pane_at_the_foot_opens_by_its_id_and_is_put_away() {
     let mut app = app(&t);
     let mut api = Api::new();
     app.show_home();
-    for id in ["console", "problems", "jobs", "patches", "review"] {
+    for id in ["console", "problems", "jobs"] {
         let g = set(&mut api, &mut app, json!({"drawer": id, "drawer_height": 240}));
         assert_eq!(g["drawer"], id);
         assert_eq!(panel(&g, id)["open"], true);

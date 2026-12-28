@@ -342,7 +342,7 @@ impl Flat<'_> {
 
     fn draw(&self, ui: &Ui, room: [f32; 2], view: &mut View, hits: &mut Vec<Hit>) {
         let corner = ui.window_pos();
-        let live = theme::posed().is_none() && theme::off_now().is_none();
+        let live = crate::ui::kit::touch::posed().is_none() && crate::ui::kit::touch::disabled::off_now().is_none();
         let mouse = ui.io().mouse_pos();
         let from_corner = [mouse[0] - corner[0], mouse[1] - corner[1]];
         if live && ui.is_window_hovered() {
@@ -428,7 +428,7 @@ impl Flat<'_> {
         let mid = [0, 1].map(|i| corner[i] + room[i] * 0.5);
         icon::draw_at(ui, Icon::Picture, [(mid[0] - SIDE * 0.5).floor(), (mid[1] - SIDE).floor()], SIDE, 0.6);
         let wide = room[0] - 2.0 * space::EDGE;
-        let words = theme::fit(ui, self.words, wide);
+        let words = crate::ui::kit::words::fit(ui, self.words, wide);
         let x = (mid[0] - ui.calc_text_size(&words)[0] * 0.5).floor();
         text(ui, dl, x, mid[1] + space::ICON, size::ROW, wide, t::DIM, &words);
     }

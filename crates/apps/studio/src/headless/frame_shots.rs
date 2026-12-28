@@ -379,19 +379,17 @@ fn the_frame_screens_render_with_one_shape() {
         .map(|i| crate::ui::kit::audit::visible(&i.label).to_owned())
         .collect();
     assert!(
-        foot.len() == 5 && foot.iter().all(|label| ["Console", "Problems", "Output", "Changes", "Review"].iter().any(|tab| label.starts_with(tab))),
+        foot.len() == 3 && foot.iter().all(|label| ["Console", "Problems", "Output"].iter().any(|tab| label.starts_with(tab))),
         "the window's own panes are put away along its edge: {foot:?}"
     );
     app.frame.chain.restore(kept);
 
-    // The Changes screen.
-    app.frame.drawer = Some(Drawer::Patches);
-    app.frame.chain.restore(None);
-    hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
+    // The package page.
+    app.open_page("package:kit-test").unwrap();
     shot(&mut h, &mut app, &dir, "7-packages");
-    assert!(rect(&h, "screen-changes").is_some());
-    assert!(h.scene.find("pane-changes-packages>##changes-import").is_ok());
-    assert!(h.scene.find("pane-changes-packages>##changes-new").is_ok());
+    assert!(rect(&h, "screen-package").is_some());
+    assert!(h.scene.find("pane-package-packages>##changes-import").is_ok());
+    assert!(h.scene.find("pane-package-packages>##changes-new").is_ok());
 
     // Game types are global: the Game menu opens their workspace
     // over whatever level is open (the menu also shows the floating
@@ -420,11 +418,9 @@ fn the_frame_screens_render_with_one_shape() {
     // The running game has a screen of its own, not the bench.
     assert!(rect(&h, "screen-running").is_some() && rect(&h, "pane-running-session").is_some());
 
-    // The Changes pane, at Here on the level.
-    app.frame.chain.restore(None);
-    app.frame.drawer = Some(Drawer::Patches);
-    shot(&mut h, &mut app, &dir, "9-jobs-drawer");
-    assert!(rect(&h, "pane-window-patches").is_some());
+    app.open_game_edits();
+    shot(&mut h, &mut app, &dir, "9-edits-for-the-game");
+    assert!(rect(&h, "pane-running-game-edits").is_some());
 
     // The Face lens (inspect.md, "A face"): a pick's face explained from an
     // invented level, its seam finding, the other hit as a rail row, and the
@@ -951,7 +947,7 @@ fn the_world_draws_through_a_load_in_flight() {
     drop(turn);
 }
 
-/// [`crate::theme::settle_cursor`] ends a window whose last call set the
+/// [`crate::ui::kit::touch::settle_cursor`] ends a window whose last call set the
 /// cursor past its content on a zero-size item, and adds nothing after an
 /// item.
 #[test]
@@ -971,11 +967,11 @@ fn a_cursor_set_last_in_a_window_is_settled_on_an_item() {
                 .build(|| {
                     ui.button("Strip");
                     ui.set_cursor_pos([0.0, 120.0]);
-                    let set = crate::theme::cursor_set_last(ui);
-                    crate::theme::settle_cursor(ui);
-                    seen.push((set, crate::theme::cursor_set_last(ui)));
+                    let set = crate::ui::kit::touch::cursor_set_last(ui);
+                    crate::ui::kit::touch::settle_cursor(ui);
+                    seen.push((set, crate::ui::kit::touch::cursor_set_last(ui)));
                     let before = ui.cursor_pos();
-                    crate::theme::settle_cursor(ui);
+                    crate::ui::kit::touch::settle_cursor(ui);
                     assert_eq!(ui.cursor_pos(), before, "after an item it adds nothing");
                 });
         })

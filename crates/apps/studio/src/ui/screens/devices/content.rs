@@ -11,6 +11,7 @@ use crate::device_build;
 use crate::device_discovery::{Slot, size_words};
 use crate::devices::{Kind, Sends};
 use crate::ui::file_dialog::FileDialog;
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::TextField;
@@ -114,29 +115,29 @@ fn file_row(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut String, aft
         let browse = Button::new(&browse_id, "Choose…", "Picks the file").beside_field();
         let mut room = w;
         if dialog.is_some() {
-            room -= browse.natural(ui) + space::ICON;
+            room -= browse.natural(ui) + space::icon();
         }
         if !value.is_empty() {
-            room -= size::FIELD + space::ICON;
+            room -= size::field() + space::icon();
         }
         let full = !value.is_empty();
-        changed = TextField::new(id, tip, hint, room).show(ui, value);
-        if let Some(dialog) = dialog {
-            ui.same_line_with_spacing(0.0, space::ICON);
-            if browse.show(ui)
-                && let Some(path) = dialog.set_title(format!("Choose {}", tip.name)).pick_file()
-            {
-                *value = path.display().to_string();
-                changed = true;
+        bar::action_group_spaced(ui, space::icon(), |row| {
+            changed = row.item(room, |ui| TextField::new(id, tip, hint, room).show(ui, value));
+            if let Some(dialog) = dialog {
+                if row.show(browse)
+                    && let Some(path) = dialog.set_title(format!("Choose {}", tip.name)).pick_file()
+                {
+                    *value = path.display().to_string();
+                    changed = true;
+                }
             }
-        }
-        if full {
-            ui.same_line_with_spacing(0.0, space::ICON);
-            if Tool::new(&clear_id, Icon::Close, "Clear", "Empties the field, which goes back to what it usually takes").side(size::FIELD).show(ui) {
-                value.clear();
-                changed = true;
+            if full {
+                if row.item(size::field(), |ui| Tool::new(&clear_id, Icon::Close, "Clear", "Empties the field, which goes back to what it usually takes").side(size::field()).show(ui)) {
+                    value.clear();
+                    changed = true;
+                }
             }
-        }
+        });
     });
     changed
 }

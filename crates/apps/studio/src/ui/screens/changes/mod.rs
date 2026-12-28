@@ -1,21 +1,9 @@
-//! What a package changes in the game. A package's own page
-//! (docs/apps/studio/design/package.md, "What it changes") has all of it,
-//! and so does the Changes page (docs/apps/studio/design/changes.md), which
-//! goes from package to package.
-//!
-//! The packages are at the left, in the order they load. The one shown has
-//! its changes as cards ([`cards`]) or as rows ([`rows`]), with before and
-//! after of the one picked under them ([`compare`]), and the levels it
-//! reaches ([`levels`]). On the Changes page it has its saves too
-//! ([`history`]). At the right is what is picked ([`side`]).
-//!
-//! What is shown and picked is `app::changes_view`'s, which the agent API's
-//! `change.page` reads and sets too.
+//! The package's changes, before and after, and levels.
 
 mod cards;
-mod command;
+pub(in crate::ui::screens) mod command;
 mod compare;
-mod history;
+pub(in crate::ui::screens) mod saves;
 mod levels;
 pub(in crate::ui) mod moving;
 mod packages;
@@ -26,63 +14,38 @@ mod table;
 
 use dear_imgui_rs::{Key as K, Ui};
 
-use self::command::{Ask, MOVE, OUT, Picked, TAKE_OUT, TURN, UNDO, UNDOES};
+use self::command::{Ask, MOVE, OUT, Picked, TAKE_OUT, TURN};
 use self::moving::Move;
 use self::parts::{Pack, beside, counted};
 use super::model::free;
 use crate::app::changes_rows::RowKey;
-use crate::app::changes_view::{By, View};
+use crate::app::changes_view::View;
 use crate::app::patch_store::UNSORTED_OFF;
-use crate::app::pending_edits::SAVE_ALL;
-use crate::app::shell::{LinkPage, Page};
-use crate::app::shortcuts::Context;
 use crate::app::{Action, App};
-use crate::ui::interact;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tabs;
-use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
 use crate::ui::map_list::MapListUi;
-use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
 
 const PACKAGES: &str = "packages";
-const PROPERTIES: &str = "properties";
-/// What the entry of the history that is open did.
-const DID: &str = "did";
-const DID_H: f32 = 220.0;
 /// The row of the shortcuts that shows a package's history.
 const PAST: &str = "The package's history";
 /// Before and after of what is picked.
 const COMPARE: &str = "compare";
 const COMPARE_H: f32 = 300.0;
-const FIND: &str = "Find a change";
-const FIND_W: f32 = 180.0;
-const BY_W: f32 = 96.0;
 const LEVELS: (&str, &str) = ("Levels", "The levels it reaches, what each gets and what it skips");
-/// The views of the Changes page.
-const PAGE: [(View, (&str, &str)); 3] = [
-    (View::Changes, ("Changes", "What the package changes, thing by thing, beside the game's own")),
-    (View::History, ("History", "Every save of the package, what it did, and how to undo it")),
-    (View::Levels, LEVELS),
-];
 /// The views of a package's own page. Its history is History's.
 const OWN: [(View, (&str, &str)); 3] = [
     (View::Changes, ("What it changes", "Everything in the game that is another with it, beside the game's own")),
     (View::Levels, LEVELS),
     (View::Files, ("What it is made of", "Each item of the package, by its kind")),
 ];
-const BYS: [&str; 3] = ["Anyone", "You", "Agents"];
-
-/// Whose keys the keyboard's are while the page is in front.
-pub(in crate::ui) fn context(app: &App) -> Option<Context> {
-    (app.front_page() == Page::Link(LinkPage::Packages)).then_some(Context::Changes)
-}
-
 /// A key as it goes down, once.
 fn pressed(ui: &Ui, key: K) -> bool {
     ui.is_key_pressed_with_repeat(key, false)
@@ -90,8 +53,6 @@ fn pressed(ui: &Ui, key: K) -> bool {
 
 #[derive(Default)]
 pub(in crate::ui) struct Changes {
-    /// It is in a package's own page, and not the Changes page.
-    own: bool,
     /// The frame the rest was read in.
     frame: Option<usize>,
     packs: Vec<Pack>,
@@ -103,26 +64,20 @@ pub(in crate::ui) struct Changes {
     compare: compare::Compare,
     pictures: MapListUi,
     rows: rows::Rows,
-    history: history::History,
     levels: levels::Levels,
     side: side::Side,
     /// The question of where changes go.
     moving: Option<Move>,
 }
 
-/// The view in front, on a package's `own` page or on the Changes page: each
-/// has one that the other has not.
-fn view_of(app: &App, own: bool) -> View {
-    let view = app.changes_page.view;
-    let views = if own { OWN } else { PAGE };
-    if views.iter().any(|(v, _)| *v == view) { view } else { View::Changes }
+fn view_of(app: &App) -> View {
+    match app.changes_page.view {
+        View::History => View::Changes,
+        view => view,
+    }
 }
 
 impl Changes {
-    fn view(&self, app: &App) -> View {
-        view_of(app, self.own)
-    }
-
     /// What is in front, read once a frame by whichever part draws first.
     fn ready(&mut self, cx: &mut Cx<'_, '_>) {
         let now = cx.ui.frame_count();
@@ -130,27 +85,23 @@ impl Changes {
             return;
         }
         self.frame = Some(now);
-        if self.own {
-            if let Some(id) = cx.app.package_document.id().map(str::to_owned) {
-                cx.app.changes_host(&id);
-            }
-        } else {
-            cx.app.changes_follow();
+        if let Some(id) = cx.app.package_document.id().map(str::to_owned) {
+            cx.app.changes_host(&id);
         }
         self.packs = Pack::all(cx.app);
         self.shown = cx.app.changes_package();
-        match self.view(cx.app) {
+        match view_of(cx.app) {
             View::Changes => {
                 self.cards.read(cx);
                 self.rows.read(cx);
             }
-            View::History => self.history.read(cx),
+            View::History => {}
             View::Levels => self.levels.read(cx),
             View::Files => {}
         }
         let sought = cx.app.changes_page.sought;
         if std::mem::replace(&mut self.sought, sought) != sought {
-            self.go(self.view(cx.app));
+            self.go(view_of(cx.app));
         }
     }
 
@@ -160,7 +111,7 @@ impl Changes {
                 self.cards.go();
                 self.rows.go();
             }
-            View::History => self.history.go(),
+            View::History => {}
             View::Levels => self.levels.go(),
             View::Files => {}
         }
@@ -173,7 +124,7 @@ impl Changes {
 
     /// The changes that the view in front lists.
     fn listed(&self, app: &App) -> Vec<RowKey> {
-        match self.view(app) {
+        match view_of(app) {
             View::Changes if app.changes_page.list => self.rows.keys(),
             View::Changes => self.cards.keys(app),
             View::Levels => self.levels.keys(),
@@ -200,7 +151,7 @@ impl Changes {
         if io.key_alt() {
             return (by != 0).then(|| packages::order(cx.app, &self.packs, &self.shown, by).ok()).flatten();
         }
-        let view = self.view(cx.app);
+        let view = view_of(cx.app);
         if io.key_super() || io.key_ctrl() {
             if pressed(ui, K::A) {
                 let all = self.listed(cx.app);
@@ -208,12 +159,11 @@ impl Changes {
             }
             return None;
         }
-        let own = self.own;
         for (key, to) in [(K::Key1, View::Changes), (K::Key2, View::History), (K::Key3, View::Levels), (K::Key4, View::Files)] {
-            if !pressed(ui, key) || (to == View::Files && !own) {
+            if !pressed(ui, key) {
                 continue;
             }
-            if to == View::History && own {
+            if to == View::History {
                 cx.app.changes_past(&self.shown);
             } else {
                 cx.app.changes_page.view = to;
@@ -223,15 +173,6 @@ impl Changes {
             return if by == 0 { None } else { self.packages.step(&self.packs, &self.shown, by) };
         }
         if view == View::Files {
-            return None;
-        }
-        if view == View::History {
-            if by != 0 && pane != DID {
-                let all = self.history.keys();
-                let to = beside(&all, cx.app.changes_page.entry.as_ref(), by).cloned();
-                cx.app.changes_page.entry = to.or(cx.app.changes_page.entry.take());
-                self.history.go();
-            }
             return None;
         }
         let cards = view == View::Changes && !cx.app.changes_page.list;
@@ -273,7 +214,7 @@ impl Changes {
         if !pack.on {
             out.push((Level::Warning, pack.why.clone().unwrap_or_else(|| "It is off: the game has none of this".into())));
         }
-        match self.view(cx.app) {
+        match view_of(cx.app) {
             View::Changes => {
                 out.extend(cx.app.changes_held().error.clone().map(|why| (Level::Error, why)));
                 if pack.unsorted() && pack.changes > 0 {
@@ -289,8 +230,8 @@ impl Changes {
     /// The views of the page in front, and how its changes stand.
     fn views(&self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let views = if self.own { OWN } else { PAGE };
-        let now = self.view(cx.app);
+        let views = OWN;
+        let now = view_of(cx.app);
         let on = views.iter().position(|(v, _)| *v == now).unwrap_or(0);
         if let Some(n) = tabs::switch(ui, "changes-view", &views.map(|(_, words)| words), on) {
             cx.app.changes_page.view = views[n].0;
@@ -310,16 +251,15 @@ impl Changes {
     /// with what is `wrong` with the package over that. The page itself draws
     /// what it is made of: the room for it, when that is the view.
     pub(in crate::ui::screens) fn own(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], wrong: Option<String>) -> Option<[f32; 2]> {
-        self.own = true;
         self.ready(cx);
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
-        bar::ground(ui, room[0], size::TOOLBAR);
+        bar::ground(ui, room[0], size::toolbar());
         let mut ask = None;
         bar::tools(ui, "changes-own", room[0], size::TOOL, |end, _| match end {
             bar::End::Left => {
                 self.views(cx);
-                if self.view(cx.app) != View::Files {
+                if view_of(cx.app) != View::Files {
                     bar::gap(ui);
                     ask = self.verbs(cx).or(ask.take());
                 }
@@ -330,15 +270,15 @@ impl Changes {
                 }
             }
         });
-        let under = [x, y + size::TOOLBAR];
+        let under = [x, y + size::toolbar()];
         end_at(ui, under);
         ui.set_cursor_screen_pos(under);
         if let Some(ask) = ask {
             self.answer(cx, ask);
         }
-        let room = [room[0], (room[1] - size::TOOLBAR).max(1.0)];
+        let room = [room[0], (room[1] - size::toolbar()).max(1.0)];
         self.keys(cx, "");
-        if self.view(cx.app) == View::Files {
+        if view_of(cx.app) == View::Files {
             return Some(room);
         }
         self.body(cx, room, wrong);
@@ -351,10 +291,10 @@ impl Changes {
         let mut said = self.says(cx, &pack);
         said.extend(wrong.map(|why| (Level::Warning, why)));
         let room = messages(cx.ui, &said, room);
-        let ask = match self.view(cx.app) {
+        let ask = match view_of(cx.app) {
             View::Changes if cx.app.changes_page.list => self.rows.draw(cx, &pack, room),
             View::Changes => self.cards.draw(cx, &mut self.pictures, &pack, room),
-            View::History => self.history.draw(cx, &pack, room),
+            View::History => None,
             View::Levels => self.levels.draw(cx, &pack, room),
             View::Files => None,
         };
@@ -367,7 +307,7 @@ impl Changes {
     /// The panes of what a package changes: the packages, and before and
     /// after of what is picked.
     pub(in crate::ui::screens) fn own_panes(&self, app: &App) -> Vec<Pane> {
-        self.panes_of(view_of(app, true))
+        self.panes_of(view_of(app))
     }
 
     fn panes_of(&self, view: View) -> Vec<Pane> {
@@ -381,19 +321,17 @@ impl Changes {
     /// Draw pane `id` of a package's own page. False where it is not one of
     /// these. The one at the right has what is picked, while something is.
     pub(in crate::ui::screens) fn own_pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) -> bool {
-        self.own = true;
         if !matches!(id, PACKAGES | COMPARE | "about") {
             return false;
         }
         self.ready(cx);
-        let picked = id == "about" && self.view(cx.app) != View::Files;
+        let picked = id == "about" && view_of(cx.app) != View::Files;
         if id == "about" && (!picked || cx.app.changes_page.lead().is_none()) {
             return false;
         }
         self.keys(cx, id);
         let ask = if picked {
-            let pack = self.pack();
-            self.side.draw(cx, &pack, false)
+            self.side.draw(cx)
         } else {
             self.shared(id, cx)
         };
@@ -421,14 +359,6 @@ impl Changes {
         let ui = cx.ui;
         let mut ask = None;
         let picked = Picked::of(cx);
-        // A package's own page has Save over it.
-        if !self.own {
-            let saved = (cx.app.unsaved_count() == 0).then_some("Everything is saved");
-            if Tool::new("changes-save-all", Icon::SaveAll, "Save all", SAVE_ALL).off(saved).show(ui) {
-                cx.actions.push(Action::SaveAll);
-            }
-            bar::gap(ui);
-        }
         let to = Tool::new("changes-move-to", Icon::Package, "Move to\u{2026}", "Puts what is picked in another package");
         if to.key(Bound::Panel(MOVE)).off(picked.off()).show(ui) {
             ask = Some(Ask::Move(picked.keys.clone()));
@@ -445,21 +375,6 @@ impl Changes {
         ask
     }
 
-    /// The tools of the history.
-    fn past(&self, cx: &mut Cx<'_, '_>) -> Option<Ask> {
-        let ui = cx.ui;
-        bar::word(ui, "Made by");
-        let on = By::ALL.iter().position(|b| *b == cx.app.changes_page.by).unwrap_or(0);
-        let tip = Tip::new("Made by", "Whose changes are listed");
-        if let Some(n) = Combo::new("changes-by", tip, BYS[on], BY_W).bar().choose(ui, &BYS, on) {
-            cx.app.changes_page.by = By::ALL[n];
-        }
-        bar::gap(ui);
-        let entry = cx.app.changes_page.entry.clone();
-        let off = self.pack().why_fixed().or(entry.is_none().then_some("Pick a change first"));
-        let undo = Tool::new("changes-undo-it", Icon::Undo, UNDO, UNDOES).off(off).show(ui);
-        entry.filter(|_| undo).map(Ask::Undo)
-    }
 }
 
 /// Rows of messages at the top of `room`. The room left under them.
@@ -469,114 +384,33 @@ fn messages(ui: &Ui, said: &[(Level, String)], room: [f32; 2]) -> [f32; 2] {
     }
     let [x, y] = ui.cursor_screen_pos();
     for (n, (level, words)) in said.iter().enumerate() {
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON + n as f32 * size::ROW]);
-        feedback::message(ui, *level, words, (room[0] - 2.0 * space::EDGE).max(1.0));
+        ui.set_cursor_screen_pos([x + space::edge(), y + space::icon() + n as f32 * size::row()]);
+        feedback::message(ui, *level, words, (room[0] - 2.0 * space::edge()).max(1.0));
     }
-    let high = 2.0 * space::ICON + said.len() as f32 * size::ROW;
+    let high = 2.0 * space::icon() + said.len() as f32 * size::row();
     ui.set_cursor_screen_pos([x, y + high]);
     [room[0], (room[1] - high).max(1.0)]
 }
 
-impl Screen for Changes {
-    fn id(&self) -> &'static str {
-        "changes"
-    }
-
-    fn shows(&self, _app: &App, page: Page) -> bool {
-        page == Page::Link(LinkPage::Packages)
-    }
-
-    fn document(&mut self, cx: &mut Cx<'_, '_>) {
-        interact::panel(cx.ui, interact::Panel::Page);
-        self.ready(cx);
-        self.keys(cx, "");
-        let pack = self.pack();
-        let room = cx.room;
-        if pack.local {
-            return self.body(cx, room, None);
-        }
-        let act = Some(("Open its page", "Shows what is in it"));
-        let hint = "Its files are not here, so what it changes can't be listed";
-        if feedback::empty(cx.ui, "changes-built-in", Icon::Package, "It comes with the game", hint, act, room) {
-            self.answer(cx, Ask::Page(pack.id));
-        }
-    }
-
-    fn panes(&self, app: &App) -> Vec<Pane> {
-        let mut panes = self.panes_of(self.view(app));
-        // With nothing listed there is nothing it did.
-        if self.view(app) == View::History && self.history.count() > 0 {
-            panes.push(Pane::new(DID, "What it did", Icon::List, Place::Foot).size(DID_H));
-        }
-        panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
-        panes
-    }
-
-    fn starts_on(&self, place: Place) -> Option<&'static str> {
+impl Changes {
+    pub(in crate::ui::screens) fn starts_on(&self, place: Place) -> Option<&'static str> {
         match place {
             Place::Left => Some(PACKAGES),
-            Place::Right => Some(PROPERTIES),
             Place::Foot => Some(COMPARE),
             _ => None,
         }
     }
 
-    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        self.ready(cx);
-        self.keys(cx, id);
-        let ask = match id {
-            PROPERTIES => {
-                let pack = self.pack();
-                let entries = self.view(cx.app) == View::History;
-                self.side.draw(cx, &pack, entries)
-            }
-            DID => {
-                self.history.did(cx);
-                None
-            }
-            _ => self.shared(id, cx),
-        };
-        if let Some(ask) = ask {
-            self.answer(cx, ask);
-        }
-    }
-
-    fn bars(&self, _app: &App) -> Bars {
-        Bars { tools: true, strip: false }
-    }
-
-    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
-        self.ready(cx);
-        let ui = cx.ui;
-        let mut ask = None;
-        bar::tools(ui, "changes-more", cx.room[0], FIND_W, |end, _| match end {
-            bar::End::Left => {
-                self.views(cx);
-                bar::gap(ui);
-                let hit = if self.view(cx.app) == View::History { self.past(cx) } else { self.verbs(cx) };
-                ask = hit.or(ask.take());
-            }
-            bar::End::Right => bar::centred(ui, size::SEARCH, || {
-                let tip = Tip::new(FIND, "By tag, field, value, level, name or who made it");
-                search(ui, "changes-find", tip, FIND, &mut cx.app.changes_page.find, FIND_W);
-            }),
-        });
-        if let Some(ask) = ask {
-            self.answer(cx, ask);
-        }
-    }
-
-    fn status(&self, app: &App) -> Status {
+    pub(in crate::ui::screens) fn status(&self, app: &App) -> Status {
         let page = &app.changes_page;
-        let shown = self.view(app);
+        let shown = view_of(app);
         let (hint, count) = match shown {
             View::Changes if !page.list => ("Return opens it where it is edited. Shift and Command pick more", counted(self.cards.count(), "thing")),
-            View::Changes | View::Files => ("Return opens it where it is edited. Shift and Command pick more", counted(self.rows.keys().len(), "change")),
-            View::History => ("The arrows go from save to save", counted(self.history.count(), "save")),
+            View::Changes | View::Files | View::History => ("Return opens it where it is edited. Shift and Command pick more", counted(self.rows.keys().len(), "change")),
             View::Levels => ("Return opens it where it is edited", counted(self.levels.count(), "level")),
         };
         let mut cells = vec![Cell { id: "shown", words: count, does: "How many the page lists", acts: false }];
-        if shown != View::History && page.picked().len() > 1 {
+        if page.picked().len() > 1 {
             let words = format!("{} picked", counted(page.picked().len(), "change"));
             cells.insert(0, Cell { id: "picked", words, does: "What is picked. Shift and Command pick more", acts: false });
         }
@@ -587,12 +421,9 @@ impl Screen for Changes {
         Status { hint: hint.to_owned(), cells }
     }
 
-    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+    pub(in crate::ui::screens) fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         if id == "unsaved" {
             cx.actions.push(Action::SaveAll);
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

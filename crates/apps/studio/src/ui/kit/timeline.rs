@@ -493,8 +493,8 @@ impl Timeline<'_> {
     /// The timeline, `room` in points: its ruler, then its tracks.
     pub(crate) fn show(&self, ui: &Ui, room: [f32; 2], span: &mut Span) -> Vec<Hit> {
         let mut hits = Vec::new();
-        let _off = theme::off(ui, self.off);
-        let live = theme::posed().is_none() && self.off.is_none() && theme::off_now().is_none();
+        let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
+        let live = crate::ui::kit::touch::posed().is_none() && self.off.is_none() && crate::ui::kit::touch::disabled::off_now().is_none();
         let corner = ui.cursor_screen_pos();
         let names = span.names.min(room[0] * 0.6);
         let lane = [corner[0] + names, corner[0] + room[0]];
@@ -553,7 +553,7 @@ impl Timeline<'_> {
         ui.set_cursor_screen_pos([x + names, y]);
         let tip = Tip::new("Ruler", "Click to go there, drag to play under the pointer. Shift and a drag sets the part that repeats").key(Bound::Own("Space"));
         let on = touch(ui, &format!("##{}-ruler", self.id), [(wide - names).max(1.0), size::RULER], &tip);
-        let _caption = theme::push_caption(ui);
+        let _caption = crate::ui::kit::words::push_caption(ui);
         let (step, parts) = steps(self.clock, across.per);
         let clip = dl.clip(on.min, on.max);
         if let Some([a, b]) = self.range {
@@ -1498,7 +1498,7 @@ impl Timeline<'_> {
         if c.to > c.from {
             let left = a[0].max(across.x) + 1.0 + space::FIELD;
             let right = b[0] - 1.0 - space::FIELD;
-            let _caption = theme::push_caption(ui);
+            let _caption = crate::ui::kit::words::push_caption(ui);
             let strip = sweep::strip(c, b[1] - a[1]);
             text(ui, dl, left, a[1], strip, right - left, theme::faded(t::TEXT, faint), c.name);
         }

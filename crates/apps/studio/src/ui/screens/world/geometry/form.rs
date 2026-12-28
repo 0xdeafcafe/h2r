@@ -28,7 +28,7 @@ use crate::app::modeling::InGame;
 #[cfg(feature = "native")]
 use crate::app::textures::BitmapAction;
 use crate::app::{Action, App};
-use crate::theme::thousands;
+use crate::ui::kit::words::thousands;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::card::{self, Card};
 use crate::ui::kit::feedback::{self, Level};
@@ -610,14 +610,13 @@ fn operation(cx: &mut Cx<'_, '_>, now: &Now, op: BuildOp) {
         if let Some(why) = &error {
             long(ui, Level::Error, why);
         }
-        land::acts(ui, |room| {
-            let half = ((room - space::WORD) * 0.5).floor();
+        land::action_row(ui, |room, buttons| {
+            let half = ((room - space::word()) * 0.5).floor();
             let keep = Button::new("geometry-keep-it", "Keep it", "Leaves the level as it is shown, as one step of Undo");
-            if keep.tone(Tone::Primary).key(Bound::Own("Return")).width(half).off(error.as_deref()).show(ui) {
+            if buttons.show(keep.tone(Tone::Primary).key(Bound::Own("Return")).width(half).off(error.as_deref())) {
                 cx.actions.push(whole(WholeAction::DragEnd { cancel: false }));
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
-            if Button::new("geometry-put-back", "Put it back", "Leaves the level as it was").key(Bound::Own("Esc")).width(half).show(ui) {
+            if buttons.show(Button::new("geometry-put-back", "Put it back", "Leaves the level as it was").key(Bound::Own("Esc")).width(half)) {
                 cx.actions.push(whole(WholeAction::DragEnd { cancel: true }));
             }
         });
@@ -653,13 +652,10 @@ fn selection(cx: &mut Cx<'_, '_>, some: bool) {
         ],
     ];
     for row in rows {
-        land::acts(ui, |room| {
-            let each = ((room - 2.0 * space::WORD) / 3.0).floor();
-            for (n, (id, words, does, key, off, select)) in row.into_iter().enumerate() {
-                if n > 0 {
-                    ui.same_line_with_spacing(0.0, space::WORD);
-                }
-                if Button::new(id, words, does).key(Bound::Own(key)).width(each).off(off).show(ui) {
+        land::action_row(ui, |room, buttons| {
+            let each = ((room - 2.0 * space::word()) / 3.0).floor();
+            for (id, words, does, key, off, select) in row {
+                if buttons.show(Button::new(id, words, does).key(Bound::Own(key)).width(each).off(off)) {
                     cx.actions.push(whole(WholeAction::Select(select)));
                 }
             }
@@ -691,13 +687,10 @@ fn shape(cx: &mut Cx<'_, '_>, some: bool) {
         ("geometry-smooth", "Smooth", "Evens out what is bumpy", WholeShape::Smooth { iterations: 3, factor: 0.5, radius: 0.0, falloff }),
         ("geometry-round", "Round off", "Turns the selection's edge into a dome", WholeShape::Smooth { iterations: 8, factor: 0.5, radius: tools.radius, falloff }),
     ];
-    land::acts(ui, |room| {
-        let each = ((room - 2.0 * space::WORD) / 3.0).floor();
-        for (n, (id, words, does, shape)) in acts.into_iter().enumerate() {
-            if n > 0 {
-                ui.same_line_with_spacing(0.0, space::WORD);
-            }
-            if Button::new(id, words, does).width(each).off(off).show(ui) {
+    land::action_row(ui, |room, buttons| {
+        let each = ((room - 2.0 * space::word()) / 3.0).floor();
+        for (id, words, does, shape) in acts {
+            if buttons.show(Button::new(id, words, does).width(each).off(off)) {
                 cx.actions.push(whole(WholeAction::Shape(shape)));
             }
         }
@@ -880,19 +873,14 @@ fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool) {
     land::number(ui, "geometry-piece-turn", tip, 0.0, &mut cx.app.surgery.rotate, |n| n.ends([-180.0, 180.0]).step(0.5, 0).unit("\u{b0}"));
     let matrix = move_matrix(cx.app.surgery.translate, cx.app.surgery.rotate);
     let off = off.filter(|_| picked.is_none());
-    land::acts(ui, |room| {
-        let half = ((room - space::WORD) * 0.5).floor();
-        for (n, (id, words, does, copy)) in [
+    land::action_row(ui, |room, buttons| {
+        let half = ((room - space::word()) * 0.5).floor();
+        for (id, words, does, copy) in [
             ("geometry-piece-move", "Move the piece", "Cuts it out, closes the hole and puts it there", false),
             ("geometry-piece-copy", "Copy the piece", "Leaves it where it is and puts another there", true),
         ]
-        .into_iter()
-        .enumerate()
         {
-            if n > 0 {
-                ui.same_line_with_spacing(0.0, space::WORD);
-            }
-            if Button::new(id, words, does).width(half).off(off).show(ui) {
+            if buttons.show(Button::new(id, words, does).width(half).off(off)) {
                 cx.actions.push(act(match picked {
                     Some((definition, placement)) => SurgeryAction::Place { definition, placement, matrix, copy },
                     None => SurgeryAction::Snip { to: SnipKind::Structure { copy }, matrix, role: None, landmark: false },
@@ -953,8 +941,10 @@ fn checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus) {
             long(ui, Level::Error, &format!("{what} {}: {why}", target.index));
         }
     }
-    if s.collision == CollisionState::Stale {
-        land::say(ui, Level::Warning, collision(s.collision));
+    match s.collision {
+        CollisionState::InStep { .. } => land::say(ui, Level::Done, collision(s.collision)),
+        CollisionState::Pending | CollisionState::Stale => land::say(ui, Level::Warning, collision(s.collision)),
+        CollisionState::File => {}
     }
     // Only a level of the user's own is baked again: a disc map keeps the
     // light it shipped with.

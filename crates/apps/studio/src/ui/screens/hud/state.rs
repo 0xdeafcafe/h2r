@@ -18,7 +18,9 @@ use crate::app::screen_kit::ui_kit::input::Input;
 #[cfg(feature = "native")]
 use crate::app::App;
 use crate::app::{Action, Pick};
-use crate::ui::kit::button::{self, Button, Flag, flags};
+use crate::ui::kit::bar;
+use crate::ui::kit::button::{self, Button};
+use crate::ui::kit::flags::{Flag, flags};
 use crate::ui::kit::field::{Change, Combo, Number};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::tips::Tip;
@@ -234,18 +236,19 @@ impl State {
         };
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        if Button::new("state-take", "From the game", "Takes the shield and the health of the player in the game").off(none).show(ui)
-            && let Some(to) = player
-        {
-            cx.actions.push(Action::HudState(Box::new(to)));
-        }
-        ui.same_line_with_spacing(0.0, space::ICON);
-        let words = if self.held.is_some() { "Let go" } else { "Hold it in the game" };
-        let does = if self.held.is_some() { "The game's HUD shows the player's own values again" } else { "The game's HUD shows this state. The player is not changed" };
-        if Button::new("state-hold", words, does).off(hold.as_deref()).show(ui) {
-            self.held = if self.held.is_some() { None } else { Some(cx.app.hud.state.clone()) };
-            cx.studio.play.play.hold_hud(self.held.as_ref().map(inputs));
-        }
+        bar::action_group_spaced(ui, space::icon(), |row| {
+            if row.show(Button::new("state-take", "From the game", "Takes the shield and the health of the player in the game").off(none))
+                && let Some(to) = player
+            {
+                cx.actions.push(Action::HudState(Box::new(to)));
+            }
+            let words = if self.held.is_some() { "Let go" } else { "Hold it in the game" };
+            let does = if self.held.is_some() { "The game's HUD shows the player's own values again" } else { "The game's HUD shows this state. The player is not changed" };
+            if row.show(Button::new("state-hold", words, does).off(hold.as_deref())) {
+                self.held = if self.held.is_some() { None } else { Some(cx.app.hud.state.clone()) };
+                cx.studio.play.play.hold_hud(self.held.as_ref().map(inputs));
+            }
+        });
         end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
         tick(ui, "state-follow", "Follow", "The shield and the health go with the player's as they change", &mut self.follows, none);
     }

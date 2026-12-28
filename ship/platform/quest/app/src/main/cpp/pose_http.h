@@ -1,6 +1,8 @@
 #ifndef H2QUEST_POSE_HTTP_H
 #define H2QUEST_POSE_HTTP_H
 
+#include "pose.h"
+#include <math.h>
 #include <stdbool.h>
 #include <errno.h>
 #include <stddef.h>
@@ -22,6 +24,7 @@ struct pose_http_response {
     /// valid when the header named all twelve numbers.
     bool panel_valid;
     float panel[12];
+    struct cursor_settings cursor;
     char error[256];
 };
 
@@ -62,6 +65,19 @@ static inline bool pose_http_read_response(pose_http_line_fn read_line,
             if (sscanf(line + 12, " %u , %u", &left, &right) == 2) {
                 out->rumble[0] = left > 65535 ? 65535 : (uint16_t)left;
                 out->rumble[1] = right > 65535 ? 65535 : (uint16_t)right;
+            }
+        } else if (strncasecmp(line, "x-h2-cursor:", 12) == 0) {
+            struct cursor_settings c = {0};
+            unsigned species;
+            if (sscanf(line + 12, " %u,%u,%f,%f,%f,%f,%f,%f,%f,%f",
+                       &c.generation, &species, &c.size_deg, &c.smooth_ms, &c.fast_dps,
+                       &c.hold_ms, &c.press, &c.release, &c.resume_deg, &c.stick) == 10 &&
+                species <= 1 && c.size_deg > 0 && c.size_deg < 180 &&
+                c.smooth_ms >= 0 && c.smooth_ms <= 1000 && c.fast_dps > 0 && isfinite(c.fast_dps) &&
+                c.hold_ms >= 0 && c.hold_ms <= 1000 && c.release > 0 && c.release < c.press &&
+                c.press <= 1 && c.resume_deg > 0 && c.resume_deg < 90 && c.stick > 0 && c.stick <= 1) {
+                c.covenant = species != 0;
+                out->cursor = c;
             }
         } else if (strncasecmp(line, "x-h2-panel:", 11) == 0) {
             float v[12];

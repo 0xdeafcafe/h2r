@@ -125,13 +125,14 @@ fn recovered(ui: &Ui, app: &mut App, b: &mut Bands) {
     band(ui, || {
         words::warning(ui, "This map has a draft that was not saved.");
         let words = format!("Restore {} unsaved", changes(n));
-        if Button::new("tag-draft-restore", &words, "Puts the draft back on the map's tags, one undo step a line").show(ui) {
-            answer = Some(true);
-        }
-        ui.same_line();
-        if Button::new("tag-draft-discard", "Discard", "Throws the draft away. The packages stay as they are").show(ui) {
-            answer = Some(false);
-        }
+        crate::ui::kit::bar::action_group(ui, |row| {
+            if row.show(Button::new("tag-draft-restore", &words, "Puts the draft back on the map's tags, one undo step a line")) {
+                answer = Some(true);
+            }
+            if row.show(Button::new("tag-draft-discard", "Discard", "Throws the draft away. The packages stay as they are")) {
+                answer = Some(false);
+            }
+        });
     });
     match answer {
         Some(true) => match app.restore_draft() {
@@ -207,8 +208,8 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
             }
             let said = match a {
                 Act::None => None,
-                Act::Show if r.change.is_some() => Some(("Show skipped", "Shows in Changes what was left out")),
-                Act::Show => Some(("Show in Changes", "Shows what was saved on the Changes page")),
+                Act::Show if r.change.is_some() => Some(("Show skipped", "Shows what the save skipped in this tag's Changes")),
+                Act::Show => Some(("Show in History", "Shows what was saved in History")),
                 Act::ExportMap => Some(EXPORT),
                 Act::SaveAgain => Some(("Save again", "Tries what failed once more")),
             };
@@ -230,7 +231,7 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
             if r.change.is_some() {
                 rename = press("tag-receipt-rename", "Rename", "Gives this change another name");
                 moving = press("tag-receipt-move", "Move…", "Puts this change in another package");
-                show = press("tag-receipt-history", "Show in Changes", "Shows this change on the Changes page");
+                show = press("tag-receipt-history", "Show in History", "Shows this change in History");
             }
             close = press("tag-receipt-close", "Close", "Puts this message away");
         });

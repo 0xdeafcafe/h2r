@@ -9,10 +9,7 @@ use super::super::popup_anchor::{self, AnchoredPopup, Rect};
 use super::super::tips::{Bound, Tip};
 use super::super::tokens::{self as t, rich_menu::*, space};
 use super::super::touch::{Touch, tight, touch};
-use crate::theme::{
-    self, Chevron, Face, Press, caption_text, caption_width, chevron_on, eased_ink, fit,
-    fit_caption, ink, key_glyphs, motion, on_select, paint, paint_face, text_top,
-};
+use crate::{theme::{self, Chevron, Face, Press, eased_ink, ink, motion, on_select, paint}, ui::kit::words::caption_text, ui::kit::words::caption_width, ui::kit::icon::chevron_on, ui::kit::words::fit, ui::kit::words::fit_caption, ui::kit::touch::paint_face, ui::kit::words::text_top};
 
 /// A menu button and its named list. `text` is the visible label.
 pub(crate) fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<AnchoredPopup<'ui>> {
@@ -36,11 +33,11 @@ pub(crate) fn drop_menu<'ui>(
     let on = menu_button(ui, &label, &tip, open);
     let shown = if text.is_empty() { CHEVRON.to_owned() } else { format!("{text} {CHEVRON}") };
     audit::record_shown(Kind::Menu, &label, &shown);
-    if !open && theme::off_now().is_none() && (on.clicked || on.key(ui, Key::DownArrow) || drag_over()) {
+    if !open && crate::ui::kit::touch::disabled::off_now().is_none() && (on.clicked || on.key(ui, Key::DownArrow) || drag_over()) {
         ui.open_popup(&list);
     }
     popup_anchor::place_next_popup_against(ui, &list, Rect { min: on.min, max: on.max });
-    super::begin_popup_inset(ui, &list, theme::space().window_padding)
+    super::begin_popup_inset(ui, &list, crate::ui::kit::tokens::density::space().window_padding)
 }
 
 /// The width of a menu button, including the spacing that follows it.
@@ -51,21 +48,21 @@ pub(crate) fn menu_width(ui: &Ui, text: &str) -> f32 {
 /// Menu geometry shared by drawing, alignment and overflow.
 pub(crate) fn menu_button_width(ui: &Ui, text: &str, has_dot: bool) -> f32 {
     if text.is_empty() {
-        return theme::control_h();
+        return crate::ui::kit::tokens::density::control_h();
     }
     let dot = if has_dot { MENU_MARK } else { 0.0 };
-    ui.calc_text_size(text)[0] + 2.0 * theme::space().bar_control_pad + dot + MENU_ARROW_ROOM
+    ui.calc_text_size(text)[0] + 2.0 * crate::ui::kit::tokens::density::space().bar_control_pad + dot + MENU_ARROW_ROOM
 }
 
 fn menu_button(ui: &Ui, label: &str, tip: &Tip<'_>, open: bool) -> Touch {
     let text = label.split("##").next().unwrap_or(label).trim_end();
     let w = menu_button_width(ui, text, false);
-    let h = theme::control_h().max(ui.calc_text_size(text)[1]);
+    let h = crate::ui::kit::tokens::density::control_h().max(ui.calc_text_size(text)[1]);
     let on = touch(ui, label, [w, h], tip);
     let dl = theme::paint();
     let held = on.held || open;
-    theme::paint_face(&dl, on.min, on.max, Face::Bare, Press { selected: false, hovered: on.hovered, held });
-    let pad = theme::space().bar_control_pad;
+    crate::ui::kit::touch::paint_face(&dl, on.min, on.max, Face::Bare, Press { selected: false, hovered: on.hovered, held });
+    let pad = crate::ui::kit::tokens::density::space().bar_control_pad;
     let [x, y] = on.min;
     let colour = theme::eased_ink(t::DIM, t::TEXT, on.hovered, held);
     let ty = y + ((h - ui.calc_text_size(text)[1]) * 0.5).round();
@@ -258,7 +255,7 @@ pub fn rich_width<K>(ui: &Ui, rows: &[MenuRow<K>]) -> f32 {
             .max(caption_width(ui, item.line()));
     }
     let natural = text + MENU_ICON_COL + 2.0 * MENU_PAD_X;
-    let cap = MENU_MAX_W - 2.0 * theme::space().window_padding[0];
+    let cap = MENU_MAX_W - 2.0 * crate::ui::kit::tokens::density::space().window_padding[0];
     natural.max(MENU_MIN_ROW_W).min(cap).ceil()
 }
 
@@ -309,8 +306,8 @@ pub fn rich_row<K>(ui: &Ui, item: &MenuItem<K>, width: f32) -> bool {
         danger: false,
         submenu: item.submenu,
     };
-    let _off = theme::off(ui, item.off.as_deref());
-    let keys = key_glyphs(&item.shortcut);
+    let _off = crate::ui::kit::touch::disabled::off(ui, item.off.as_deref());
+    let keys = host_shell::words::keys(&item.shortcut);
     let tip = row_tip(&item.title, &item.explain, &keys);
     draw_row(ui, &item.label(), width, &look, &tip).0
 }
@@ -327,7 +324,7 @@ pub fn rich_tiles<K: Clone>(ui: &Ui, items: &[MenuItem<K>], columns: usize) -> O
             ui.same_line();
         }
         let colour = item.colour.unwrap_or(t::DIM);
-        let _off = theme::off(ui, item.off.as_deref());
+        let _off = crate::ui::kit::touch::disabled::off(ui, item.off.as_deref());
         let tip = row_tip(&item.title, &item.explain, "");
         let (clicked, _) = draw_tile(ui, &item.label(), (item.icon, colour), &item.title, item.mark == MenuMark::Current, &tip);
         if clicked && picked.is_none() {
@@ -440,7 +437,7 @@ impl<'a> MenuEntry<'a> {
         };
         let id = format!("{}###menu-{}", title, self.label);
         let picked = {
-            let _off = theme::off(ui, self.why);
+            let _off = crate::ui::kit::touch::disabled::off(ui, self.why);
             menu_row(ui, &id, width, &look).0
         };
         if picked {
@@ -488,7 +485,7 @@ pub(crate) struct MenuRowLook<'a> {
 fn menu_row_trail(ui: &Ui, shortcut: &str, checked: bool, switch: bool) -> f32 {
     let mut w = 0.0;
     if !shortcut.is_empty() {
-        w += ui.calc_text_size(key_glyphs(shortcut))[0];
+        w += ui.calc_text_size(host_shell::words::keys(shortcut))[0];
     }
     if switch {
         w += MENU_SWITCH_W + if shortcut.is_empty() { 0.0 } else { space::WORD };
@@ -505,7 +502,7 @@ fn menu_row_trail(ui: &Ui, shortcut: &str, checked: bool, switch: bool) -> f32 {
 /// disabled block fades all of it. Whether it was clicked, and whether
 /// the title or explainer was cut to fit.
 pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) -> (bool, bool) {
-    let keys = key_glyphs(row.shortcut);
+    let keys = host_shell::words::keys(row.shortcut);
     let tip = row_tip(row.title, row.explain, &keys);
     draw_row(ui, label, width, row, &tip)
 }
@@ -515,7 +512,7 @@ fn row_tip<'a>(title: &'a str, does: &'a str, keys: &'a str) -> Tip<'a> {
 }
 
 fn caption_line(ui: &Ui) -> f32 {
-    let _font = theme::push_caption(ui);
+    let _font = crate::ui::kit::words::push_caption(ui);
     ui.text_line_height()
 }
 
@@ -524,11 +521,11 @@ fn draw_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>, tip: &Tip<'
     let hit = tight(ui, || touch(ui, label, [width, h], tip));
     let Touch { hovered, held, min: [x, y], .. } = hit;
     let dl = paint();
-    let off = theme::off_now().is_some();
+    let off = crate::ui::kit::touch::disabled::off_now().is_some();
     paint_face(&dl, hit.min, hit.max, Face::Bare, Press { selected: row.current, hovered, held });
     let sel = row.current;
     {
-        let _icon = theme::icon_size(ui, MENU_ICON_SIZE);
+        let _icon = crate::ui::kit::icon::font_size(ui, MENU_ICON_SIZE);
         let top = y + ((h - MENU_ICON_SIZE) * 0.5).round();
         let colour = if row.danger {
             t::ERROR
@@ -593,7 +590,7 @@ fn draw_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>, tip: &Tip<'
     } else if !row.shortcut.is_empty() {
         // The chord in the text size and dim ink, as the bar's ⌘K reads:
         // the key glyphs are too small to read in the caption font.
-        let keys = key_glyphs(row.shortcut);
+        let keys = host_shell::words::keys(row.shortcut);
         let w = ui.calc_text_size(&keys)[0];
         dl.add_text([right - w, title_y], ink(on_select(sel, t::DIM)), &keys);
     }
@@ -635,7 +632,7 @@ fn draw_tile(ui: &Ui, label: &str, glyph: (&str, [f32; 4]), title: &str, current
     let dl = paint();
     paint_face(&dl, hit.min, hit.max, Face::Well, Press { selected: current, hovered: hit.hovered, held: hit.held });
     {
-        let _icon = theme::icon_size(ui, MENU_TILE_ICON);
+        let _icon = crate::ui::kit::icon::font_size(ui, MENU_TILE_ICON);
         let size = ui.calc_text_size(glyph.0);
         dl.add_text([(x + (w - size[0]) * 0.5).round(), y + MENU_TILE_INSET], ink(on_select(current, glyph.1)), glyph.0);
     }
@@ -643,5 +640,5 @@ fn draw_tile(ui: &Ui, label: &str, glyph: (&str, [f32; 4]), title: &str, current
     let tw = ui.calc_text_size(&shown)[0];
     dl.add_text([(x + (w - tw) * 0.5).round(), y + h - MENU_TILE_INSET - ui.text_line_height()], ink(t::TEXT), &shown);
     hit.ring(ui, &dl, current);
-    (hit.clicked && theme::off_now().is_none(), shown != title)
+    (hit.clicked && crate::ui::kit::touch::disabled::off_now().is_none(), shown != title)
 }

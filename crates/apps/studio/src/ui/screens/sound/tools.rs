@@ -153,7 +153,7 @@ impl Tools {
             side::press(cx, id);
             cx.show_pane(PROPERTIES);
         }
-        ui.same_line_with_spacing(0.0, 0.0);
+        bar::next(ui);
         let rate = project.rate;
         bar::word(ui, &format!("{} / {}", says_time(cx.app.mix_head(id), rate), says_time(project.end(), rate)));
         bar::gap(ui);
@@ -285,9 +285,11 @@ impl Tools {
         }
         ui.set_cursor_screen_pos([x, y + size::ROW + size::FIELD + space::ICON]);
         let half = (ASKED_W - space::ICON) * 0.5;
-        let keep = Button::new("sound-asked-keep", "Keep", "Keeps it as it is heard now").width(half).show(ui);
-        ui.same_line_with_spacing(0.0, space::ICON);
-        let back = Button::new("sound-asked-back", "Put back", "Leaves the sound as it was").width(half).show(ui);
+        let (keep, back) = bar::action_group_spaced(ui, space::icon(), |row| {
+            let keep = row.show(Button::new("sound-asked-keep", "Keep", "Keeps it as it is heard now").width(half));
+            let back = row.show(Button::new("sound-asked-back", "Put back", "Leaves the sound as it was").width(half));
+            (keep, back)
+        });
         if back {
             cx.actions.push(act(MixAction::PutBack { mix: id, run: asked.run }));
             // A longer stretch was a longer stretch of time too.

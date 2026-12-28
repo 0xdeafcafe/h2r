@@ -490,13 +490,14 @@ impl Sheet {
             text(ui, &dl, x + after, y, size::ROW, room - after, t::TEXT, &wrong.short);
             text(ui, &dl, x, y + size::ROW, size::ROW, room, t::DIM, &path);
             ui.set_cursor_screen_pos([x, y + 2.0 * size::ROW + space::EDGE]);
-            if let Some(Fix::Edit(words, _)) = &wrong.fix {
-                done = Button::new("material-call-fix", words, "Puts the nearest one there is in its place").tone(Tone::Primary).show(ui);
-                ui.same_line_with_spacing(0.0, space::WORD);
-            }
-            if Button::new("material-call-pick", "Pick\u{2026}", "Shows every picture of the level").show(ui) {
-                cx.show_pane("properties");
-            }
+            bar::action_group_spaced(ui, space::word(), |row| {
+                if let Some(Fix::Edit(words, _)) = &wrong.fix {
+                    done = row.show(Button::new("material-call-fix", words, "Puts the nearest one there is in its place").tone(Tone::Primary));
+                }
+                if row.show(Button::new("material-call-pick", "Pick\u{2026}", "Shows every picture of the level")) {
+                    cx.show_pane("properties");
+                }
+            });
         });
         if done && let Some(Fix::Edit(_, ops)) = wrong.fix {
             cx.actions.push(edit(id, ops));

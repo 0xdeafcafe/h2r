@@ -69,7 +69,7 @@ impl App {
         let page = match built {
             Some(built) => format!("package:{}", built.id),
             // It was not built, and the log says why.
-            None if key == PACKAGE => return self.open_tool_page(LinkPage::Packages),
+            None if key == PACKAGE => return self.open_working_package(),
             None => "world".to_owned(),
         };
         if let Err(why) = self.open_page(&page) {

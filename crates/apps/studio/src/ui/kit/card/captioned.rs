@@ -48,10 +48,10 @@ impl Captioned {
         }
         fill(&dl, [x, foot], max, theme::BG);
         let measured = {
-            let _font = theme::push_title_at(ui, self.font);
+            let _font = crate::ui::kit::words::push_title_at(ui, self.font);
             ui.calc_text_size(caption)[0]
         };
-        let _font = theme::push_title_at(ui, self.caption_size(width, band, measured));
+        let _font = crate::ui::kit::words::push_title_at(ui, self.caption_size(width, band, measured));
         let [wide, tall] = ui.calc_text_size(caption);
         dl.add_text([mid(x, width, wide), mid(foot, band, tall)], t::TEXT, caption);
         fill(&dl, [x, foot], [max[0], foot + 1.0], t::FIELD_LINE);

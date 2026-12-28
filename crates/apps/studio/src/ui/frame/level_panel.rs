@@ -78,7 +78,7 @@ impl Studio {
         body: Rect,
         actions: &mut Vec<Action>,
     ) {
-        let _dense = theme::density(ui, theme::Density::Compact);
+        let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
         match tab {
             LevelTab::Outliner => self.scenario_window(ui, app, gpu, body, actions),
             // A page of its own: `screens::script`.

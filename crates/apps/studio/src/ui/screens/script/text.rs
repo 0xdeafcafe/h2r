@@ -116,11 +116,13 @@ pub(super) fn conflict_band(ui: &Ui, w: f32, e: &Entry, d: &mut Draft) -> f32 {
         ("script-take", "Take the level's", "Puts the level's text here and lets the changes go"),
     ];
     let mut hit = [false; 2];
-    for (n, (id, words, does)) in buttons.into_iter().enumerate() {
-        ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], mid(y, size::PANE_TOOLS, size::FIELD)]);
-        hit[n] = Button::new(id, words, does).beside_field().show(ui);
-        ui.same_line_with_spacing(0.0, space::WORD);
-    }
+    ui.set_cursor_screen_pos([x, mid(y, size::PANE_TOOLS, size::field())]);
+    bar::action_group_spaced(ui, space::word(), |row| {
+        for (n, (id, words, does)) in buttons.into_iter().enumerate() {
+            hit[n] = row.show(Button::new(id, words, does).beside_field());
+        }
+    });
+    ui.set_cursor_screen_pos([ui.item_rect_max()[0] + space::word(), mid(y, size::PANE_TOOLS, size::TOOL)]);
     bar::word(ui, "The level's version of it has changed too");
     end_at(ui, [x, y + size::PANE_TOOLS]);
     if hit[0] {
@@ -135,7 +137,7 @@ impl Text {
     pub(super) fn draw(&mut self, ui: &Ui, app: &App, fonts: &Fonts, (l, e): (&Loaded, &Entry), d: &mut Draft, height: f32) -> Said {
         let key = DraftKey::of(&l.map, e);
         let mut said = Said::default();
-        theme::code_pane(ui, "##script-body", height, || said = self.editor(ui, app, fonts, (l, e, &key), d));
+        crate::ui::kit::pane::window::code(ui, "##script-body", height, || said = self.editor(ui, app, fonts, (l, e, &key), d));
         said
     }
 
@@ -274,7 +276,7 @@ impl Text {
                     }
                     doc_blocks(ui, fonts, &blocks, width);
                     if let Some(link) = &link {
-                        crate::ui::kit::words::muted(ui, format!("{} {link}", theme::key_glyphs("Cmd+click")));
+                        crate::ui::kit::words::muted(ui, format!("{} {link}", host_shell::words::keys("Cmd+click")));
                     }
                 });
             }

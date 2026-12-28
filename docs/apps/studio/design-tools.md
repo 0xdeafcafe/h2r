@@ -11,7 +11,7 @@ Switch: none.
 
 ## Shared components
 
-Choose a density for the panel with `theme::density`. The panel owns the
+Choose a density for the panel with `kit::tokens::density::density`. The panel owns the
 inset, controls own their hit areas and groups own the gaps between
 items. All dimensions are in logical points.
 
@@ -19,7 +19,7 @@ Use `bar::action_group` to wrap a row of commands. A standalone
 command uses `ButtonKind::draw`, or `draw_sized` for a fixed column.
 Both share the focus ring and disabled appearance. Every text field
 being typed in carries the same 2 pt accent ring inside its frame, drawn
-once a frame for whichever field has the keys (`theme::active_field_ring`),
+once a frame for whichever field has the keys (`kit::focus::active_field_ring`),
 so focus stays visible between caret blinks and moves no text.
 
 The primary action
@@ -29,9 +29,9 @@ Use `button::action_off` for a disabled command with a reason.
 
 | Component | Use | Examples |
 |---|---|---|
-| `theme::inset_pane` | A column of controls with one inset on all sides | Motion skeleton, pose and tracks, History, command preview |
-| `theme::panel_pane` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Jobs, Review, Playlists |
-| `theme::fixed_pane` | A flush canvas or a scrolling region inside a padded column | Motion viewport, skeleton rows |
+| `kit::pane::window::inset` | A column of controls with one inset on all sides | Motion skeleton, pose and tracks, History, command preview |
+| `kit::pane::window::beside` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Jobs, Review, Playlists |
+| `kit::pane::window::fixed` | A flush canvas or a scrolling region inside a padded column | Motion viewport, skeleton rows |
 | `kit::dialog::Dialog` | A [modal](component-kit.md#dialog-commands) with a fixed head and foot, scrolling body and shared keys | pickers, questions, forms, progress and previews |
 | `form::layout::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt. A data view uses `section_column` ([Data views](design-standards.md#data-views)) | Exposure, Play setup |
 | `bar::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
@@ -41,9 +41,9 @@ Use `button::action_off` for a disabled command with a reason.
 | `pane::section_card::card` and `card_filling` | Hold one group of controls that belong together on a panel ([Cards](design-standards.md#cards)) | Pose |
 | `timeline::scrub::scrub_bar` and `transport` | Scrub through frames or a sound in a 28 pt well; Play, Loop, the readout and the speed before it ([Scrub bar](#scrub-bar)) | Animation, Pose |
 | `tile::thumb_row` | A two-line row with a 36 pt picture, a meta line, chips and a trailing command ([Thumb row](#thumb-row)) | the components page |
-| `theme::group_header` and `tabs::switch` | Separate a group of controls or switch inspector pages | Pose channels |
+| `kit::words::group_header` and `tabs::switch` | Separate a group of controls or switch inspector pages | Pose channels |
 
-`theme::Space` supplies the sizes. Read them through `theme::space()` at
+`kit::tokens::density::Space` supplies the sizes. Read them through `kit::tokens::density::space()` at
 draw time. For a list with thumbnails, give the row, height limit and
 clipper the same pitch. Leave the thumbnail column in place while images
 load.
@@ -113,7 +113,7 @@ speed menu before it on one line, and says which was used
 optional 36 pt picture (a texture, or a glyph on the well), the title,
 a dim meta line with chips after it, and an optional trailing icon
 button. The meta line ends in … when space runs out. The Outliner,
-sidebar, list and thumb rows use `theme::fit_key` for names. It keeps
+sidebar, list and thumb rows use `kit::words::fit_key` for names. It keeps
 the last component, as in `plasma_sc…_lower`, or cuts through the
 middle when that component alone is too wide.
 

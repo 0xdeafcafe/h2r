@@ -45,7 +45,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
     let mut draft = grip.draft.clone();
     let local = grip.local();
 
-    crate::theme::panel_body(ui, "##vr-pose-document", || {
+    crate::ui::kit::pane::window::body(ui, "##vr-pose-document", || {
         let invalid = draft.check().err();
         let preview_blocked = play.grip_preview_blocked(app);
         commands(ui, app, doc, actions, play, &draft, local, invalid.is_some(), preview_blocked.as_deref());
@@ -111,7 +111,7 @@ fn commands(
         .off(bad.or((!dirty).then_some("Nothing to save")))];
     let preview = [ToolItem::new(Mark::Font(icon::PLAY), "grip-preview", "Preview the contact in the game").off(bad.or(blocked))];
     action_group(ui, |row| {
-        let toolbar_width = 4.0 * theme::control_h() + 2.0 * bar::strip_rule_width() + space::FIELD;
+        let toolbar_width = 4.0 * crate::ui::kit::tokens::density::control_h() + 2.0 * bar::strip_rule_width() + space::FIELD;
         match row.item(toolbar_width, |ui| crate::ui::kit::tools::icon_toolbar(ui, &[history.as_slice(), save.as_slice(), preview.as_slice()])) {
             Some((0, 0)) => actions.push(Action::UndoDoc(doc)),
             Some((0, _)) => actions.push(Action::RedoDoc(doc)),

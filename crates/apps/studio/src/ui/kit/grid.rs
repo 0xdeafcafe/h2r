@@ -833,7 +833,7 @@ impl Grid<'_> {
             let to = (w + ui.io().mouse_pos()[0] - (x + w - EDGE_W * 0.5))
                 .round()
                 .clamp(head.ends[0], head.ends[1]);
-            if edge.held && !edge.pressed && theme::posed().is_none() && (to - w).abs() >= 1.0 {
+            if edge.held && !edge.pressed && crate::ui::kit::touch::posed().is_none() && (to - w).abs() >= 1.0 {
                 hit = Some(GridHit::Width(n, to));
             }
         }
@@ -934,7 +934,7 @@ impl Grid<'_> {
         let view = [[x, a[1]], [x + room, b[1]]];
         let held = lefts[self.held.min(self.heads.len())];
         let before = (self.rows > 0 && !state.parked && state.typing.is_none() && state.list.is_none()
-            && !super::drag::carrying() && theme::posed().is_none() && selection::pressed(ui, view))
+            && !super::drag::carrying() && crate::ui::kit::touch::posed().is_none() && selection::pressed(ui, view))
             .then(|| state.snapshot());
         let (paint, mut hit) = self.sweep(ui, state, view, [x, y], lefts, held);
         let (cursor, across) = ((!state.head).then_some(state.at), state.across);
@@ -1216,7 +1216,7 @@ impl Grid<'_> {
             right -= MARK + space::icon();
         }
         // The words keep at least half of the cell.
-        let note = theme::fit(ui, &cell.note, ((right - left) * 0.5).max(0.0));
+        let note = crate::ui::kit::words::fit(ui, &cell.note, ((right - left) * 0.5).max(0.0));
         let note_w = if note.is_empty() {
             0.0
         } else {
@@ -1263,7 +1263,7 @@ impl Grid<'_> {
         });
         let wide = (room / all * w).clamp(24.0, w);
         let most = (all - room).max(1.0);
-        if on.held && theme::posed().is_none() {
+        if on.held && crate::ui::kit::touch::posed().is_none() {
             let to = (ui.io().mouse_pos()[0] - on.min[0] - wide * 0.5) / (w - wide).max(1.0);
             state.across = (to * most).clamp(0.0, most).round();
         }
@@ -1349,7 +1349,7 @@ impl Grid<'_> {
         let busy = state.typing.is_some()
             || state.list.is_some()
             || crate::ui::interact::text_active(ui)
-            || theme::posed().is_some();
+            || crate::ui::kit::touch::posed().is_some();
         if !mine || busy || popup_open(ui) {
             return None;
         }

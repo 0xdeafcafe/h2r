@@ -41,9 +41,9 @@ pub const HEAD_TWO_ROWS_UNDER: f32 = 560.0 + (theme::RAIL_W - 28.0);
 /// The gap between the parts of a row.
 pub const GAP: f32 = sheet::GAP;
 /// The gap between two rows: the form density's item spacing.
-pub const ROW_GAP: f32 = theme::Density::Form.space().item_spacing[1];
+pub const ROW_GAP: f32 = crate::ui::kit::tokens::density::Density::Form.space().item_spacing[1];
 /// Vertical gap between two sections.
-pub const SECTION_GAP: f32 = theme::Density::Form.space().section_gap;
+pub const SECTION_GAP: f32 = crate::ui::kit::tokens::density::Density::Form.space().section_gap;
 /// The change bar's gutter, left of the field labels: a field's label
 /// stands on the edge, its bar in the gutter.
 pub const GUTTER: f32 = sheet::LEAD;
@@ -51,7 +51,7 @@ pub const GUTTER: f32 = sheet::LEAD;
 /// The one row height: a control's, at the density drawn (26 comfortable,
 /// 24 on Tag data, 22 compact).
 pub fn row() -> f32 {
-    theme::control_h()
+    crate::ui::kit::tokens::density::control_h()
 }
 
 /// Centre the row inside the common pane head.
@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn pane_heads_share_the_document_height_in_every_density() {
-        use theme::Density;
+        use crate::ui::kit::tokens::density::Density;
         assert_eq!((HEAD_H, EDGE, GAP), (56.0, 12.0, 8.0));
         assert_eq!(crate::ui::kit::page_head::band_h(), HEAD_H);
         for d in [Density::Comfortable, Density::Form, Density::Compact] {

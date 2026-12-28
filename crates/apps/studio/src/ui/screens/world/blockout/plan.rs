@@ -13,7 +13,6 @@ use crate::ui::kit::field::Number;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
 use crate::ui::screens::world::land;
 use crate::ui::shell::Cx;
 
@@ -133,12 +132,11 @@ impl Plan {
         land::say(ui, Level::Info, &words);
         let none = (!cx.studio.dialogs).then_some("Files cannot be picked here");
         let (mut bring, mut size) = (false, false);
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = land::half(w);
-            bring = Button::new("plan-import", "Bring in a sketch", "A picture to draw over: PNG or JPEG").width(half).off(none).show(ui);
-            ui.same_line_with_spacing(0.0, space::WORD);
+            bring = buttons.show(Button::new("plan-import", "Bring in a sketch", "A picture to draw over: PNG or JPEG").width(half).off(none));
             let off = b.sketch.is_none().then_some("Bring in a sketch first");
-            size = Button::new("plan-scale", "Set its size", "Press two points of it that are a known length apart").width(half).off(off).show(ui);
+            size = buttons.show(Button::new("plan-scale", "Set its size", "Press two points of it that are a known length apart").width(half).off(off));
         });
         if bring && let Some(file) = FileDialog::new().set_title("Choose a sketch").add_filter("PNG or JPEG", &["png", "jpg", "jpeg"]).pick_file() {
             let done = cx.app.plan_import_sketch(&file);
@@ -161,14 +159,13 @@ impl Plan {
             }
         }
         let mut answer = None;
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = land::half(w);
             let off = (!both).then_some("Press the two points in the picture first");
-            if Button::new("plan-scale-apply", "Use it", "Makes the sketch that large").tone(Tone::Primary).width(half).off(off).show(ui) {
+            if buttons.show(Button::new("plan-scale-apply", "Use it", "Makes the sketch that large").tone(Tone::Primary).width(half).off(off)) {
                 answer = Some(true);
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
-            if Button::new("plan-scale-cancel", "Cancel", "Leaves the sketch as large as it is").width(half).show(ui) {
+            if buttons.show(Button::new("plan-scale-cancel", "Cancel", "Leaves the sketch as large as it is").width(half)) {
                 answer = Some(false);
             }
         });
@@ -200,13 +197,12 @@ impl Plan {
             return;
         }
         let mut take = None;
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = land::half(w);
-            if Button::new("plan-accept", "Take them", "Puts these brushes in the level, as one step of Undo").tone(Tone::Primary).width(half).show(ui) {
+            if buttons.show(Button::new("plan-accept", "Take them", "Puts these brushes in the level, as one step of Undo").tone(Tone::Primary).width(half)) {
                 take = Some(true);
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
-            if Button::new("plan-discard", "Leave them", "Puts these brushes away. The marks stay").width(half).show(ui) {
+            if buttons.show(Button::new("plan-discard", "Leave them", "Puts these brushes away. The marks stay").width(half)) {
                 take = Some(false);
             }
         });

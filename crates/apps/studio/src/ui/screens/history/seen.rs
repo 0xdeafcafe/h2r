@@ -190,7 +190,7 @@ impl Seen {
         let shown = if self.all { thing.values.len() } else { thing.values.len().min(most) };
         let head = if thing.values.is_empty() { "Nothing else is known about it".to_owned() } else { plural(thing.values.len(), "value changed", "values changed") };
         let used = {
-            let _bold = theme::push_bold(ui);
+            let _bold = crate::ui::kit::words::push_bold(ui);
             text(ui, &theme::paint(), x, top, size::TOOLBAR, room[0], t::TEXT, &head)
         };
         if thing.values.len() > most {

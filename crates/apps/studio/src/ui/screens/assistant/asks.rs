@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use crate::app::App;
 use crate::assistant::wire::{Answer, Question, Wants};
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::Icon;
@@ -14,7 +15,6 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{feedback, markdown, talk, words};
 use crate::ui::shell::Cx;
 
-use super::said::Line;
 
 /// What is picked and typed for one question so far.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -76,18 +76,19 @@ impl Asks {
                     if !detail.trim().is_empty() {
                         markdown::code(ui, &format!("assistant-ask-{}", ask.id), "It would", detail, w);
                     }
-                    let mut acts = Line::default();
-                    let of = |name: &str| format!("assistant-{name}-{}", ask.id);
-                    if acts.next(ui).show_in(&Button::new(&of("yes"), "Allow", "Lets it do this once").tone(Tone::Primary)) {
-                        said = Some((ask.id.clone(), Answer::Yes));
-                    }
-                    let does = "Lets it do this, and the like of it, for the rest of this conversation";
-                    if *always && acts.next(ui).show_in(&Button::new(&of("always"), "Always here", does)) {
-                        said = Some((ask.id.clone(), Answer::Always));
-                    }
-                    if acts.next(ui).show_in(&Button::new(&of("no"), "No", "Keeps it from this. It goes on without")) {
-                        said = Some((ask.id.clone(), Answer::No));
-                    }
+                    bar::action_group_spaced(ui, space::icon(), |row| {
+                        let of = |name: &str| format!("assistant-{name}-{}", ask.id);
+                        if row.show(Button::new(&of("yes"), "Allow", "Lets it do this once").tone(Tone::Primary)) {
+                            said = Some((ask.id.clone(), Answer::Yes));
+                        }
+                        let does = "Lets it do this, and the like of it, for the rest of this conversation";
+                        if *always && row.show(Button::new(&of("always"), "Always here", does)) {
+                            said = Some((ask.id.clone(), Answer::Always));
+                        }
+                        if row.show(Button::new(&of("no"), "No", "Keeps it from this. It goes on without")) {
+                            said = Some((ask.id.clone(), Answer::No));
+                        }
+                    });
                 }
                 Wants::Answers(all) => {
                     if let Some(answer) = self.questions(cx, &ask.id, all, w) {
@@ -147,12 +148,13 @@ impl Asks {
         let told: Vec<(String, Vec<String>)> =
             all.iter().map(|q| (q.id.clone(), self.picked.get(&(ask.to_owned(), q.id.clone())).map(|p| p.answer(q)).unwrap_or_default())).collect();
         let off = told.iter().any(|(_, a)| a.is_empty()).then_some("Answer every question first");
-        let mut acts = Line::default();
-        let of = |name: &str| format!("assistant-{name}-{ask}");
-        if acts.next(ui).show_in(&Button::new(&of("tell"), "Answer", "Sends the answers").tone(Tone::Primary).off(off)) {
-            return Some(Answer::Told(told));
-        }
-        acts.next(ui).show_in(&Button::new(&of("skip"), "Skip", "Leaves them unanswered. It goes on without")).then_some(Answer::No)
+        bar::action_group_spaced(ui, space::icon(), |row| {
+            let of = |name: &str| format!("assistant-{name}-{ask}");
+            if row.show(Button::new(&of("tell"), "Answer", "Sends the answers").tone(Tone::Primary).off(off)) {
+                return Some(Answer::Told(told));
+            }
+            row.show(Button::new(&of("skip"), "Skip", "Leaves them unanswered. It goes on without")).then_some(Answer::No)
+        })
     }
 
     /// A message did not go: who has to sign in, and Try again.
@@ -168,20 +170,21 @@ impl Asks {
                 None => "Your last message was not sent".to_owned(),
             };
             words::paragraph(ui, &words, t::TEXT, w);
-            let mut acts = Line::default();
-            // A key that does not work is not mended by a sign-in.
-            if signed_out.is_some() && !keyed {
-                let does = "Opens the program's own sign-in in the Terminal. ick sees no password and no key";
-                if acts.next(ui).show_in(&Button::new("assistant-sign-in", "Sign in", does).icon(Icon::Key)) {
-                    went = cx.app.assistant_sign_in(choice);
+            bar::action_group_spaced(ui, space::icon(), |row| {
+                // A key that does not work is not mended by a sign-in.
+                if signed_out.is_some() && !keyed {
+                    let does = "Opens the program's own sign-in in the Terminal. ick sees no password and no key";
+                    if row.show(Button::new("assistant-sign-in", "Sign in", does).icon(Icon::Key)) {
+                        went = cx.app.assistant_sign_in(choice);
+                    }
                 }
-            }
-            if acts.next(ui).show_in(&Button::new("assistant-again", "Try again", "Sends your message again").tone(Tone::Primary)) {
-                cx.app.assistant_go_on(id);
-            }
-            if acts.next(ui).show_in(&Button::new("assistant-other", "Connections\u{2026}", "Shows who else can answer here")) {
-                cx.app.assistant.connect = true;
-            }
+                if row.show(Button::new("assistant-again", "Try again", "Sends your message again").tone(Tone::Primary)) {
+                    cx.app.assistant_go_on(id);
+                }
+                if row.show(Button::new("assistant-other", "Connections\u{2026}", "Shows who else can answer here")) {
+                    cx.app.assistant.connect = true;
+                }
+            });
         });
         went
     }

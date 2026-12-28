@@ -201,7 +201,7 @@ impl Strip {
         // The end stops stand on the bar's ends, and reach past them.
         let lay = self.lay.clone();
         let run = Run { along: lay.along(), left: x + HALF, wide: width - 2.0 * HALF };
-        if theme::off_now().is_none() && theme::posed().is_none() {
+        if crate::ui::kit::touch::disabled::off_now().is_none() && crate::ui::kit::touch::posed().is_none() {
             self.steer(ui, &on, &run);
         }
         self.draw(ui, &on, &run);

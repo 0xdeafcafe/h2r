@@ -39,7 +39,7 @@ pub(super) fn weight(bytes: u64) -> String {
 
 /// What goes, in one line.
 pub(super) fn goes(c: &Check) -> String {
-    let files = if c.files == 1 { "1 file".to_owned() } else { format!("{} files", theme::thousands(c.files)) };
+    let files = if c.files == 1 { "1 file".to_owned() } else { format!("{} files", crate::ui::kit::words::thousands(c.files)) };
     match c.form {
         Form::Files => format!("{files}, {}", weight(c.bytes)),
         Form::Recipe => format!("Its recipe: {files}, {}. Others build it from their own disc", weight(c.bytes)),

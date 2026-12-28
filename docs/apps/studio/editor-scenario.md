@@ -279,7 +279,7 @@ official pictures are in the repository.
 | Shared and menu maps (`shared`, `single_player_shared`, `mainmenu`, `ui`) | `map_cards::shared_map_name` | none: the placeholder |
 
 **A map with no picture** draws one placeholder wherever a level is
-shown: the designed poster (`theme::welcome::poster`, its tone by game and
+shown: the designed poster (`kit::card::poster::poster`, its tone by game and
 mode from `welcome::poster_of`: a wash, a ring's arc on the horizon and
 the level kind's glyph). The Games page's cards and the Open
 level picker's (`kit::card::level::map_card` with `MapCardLook::poster`) use
@@ -1337,8 +1337,9 @@ scene reads.
   collision); an object whose model the native loader refuses
   (`native_render::model_load`) draws nothing, and `view.stats` names
   it. Live objects, markers and overlays draw over the level with its
-  depth (view depth over the far plane, floored to D24's step as the
-  game's W-buffer stores it; `native_view::DEPTH_RULE`), so a mark on a
+  depth (perspective-interpolated view depth over the far plane,
+  floored to D24's step as the game's W-buffer stores it;
+  `native_view::DEPTH_RULE`), so a mark on a
   surface passes the depth test against it. A map whose BSPs the native
   loader does not read (a Halo 1 reference) draws no level; the editor's
   overlays still draw.

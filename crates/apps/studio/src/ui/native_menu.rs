@@ -314,8 +314,6 @@ fn entry_icon(entry: Entry) -> Option<Icon> {
             Panel::Console => Icon::Console,
             Panel::Problems => Icon::Warning,
             Panel::Jobs => Icon::Clock,
-            Panel::Patches => Icon::Package,
-            Panel::Review => Icon::Done,
         },
     })
 }

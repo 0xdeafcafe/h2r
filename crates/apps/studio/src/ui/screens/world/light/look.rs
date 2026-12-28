@@ -10,7 +10,6 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{self, Change};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
 use crate::ui::screens::model::parts::{Names, Picking};
 use crate::ui::screens::world::properties::shown;
 use crate::ui::screens::world::{land, swatch};
@@ -135,13 +134,12 @@ impl Looks {
         }
         let mut go = false;
         let mut place = false;
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = land::half(w);
             let off = row.position.is_none().then_some("It has no place in the level");
-            go = Button::new("light-go", "Go to it", "Brings the camera round to it").width(half).off(off).show(ui);
+            go = buttons.show(Button::new("light-go", "Go to it", "Brings the camera round to it").width(half).off(off));
             if row.kind() == LightKind::Tag {
-                ui.same_line_with_spacing(0.0, space::WORD);
-                place = Button::new("light-place", "Put one down", "The next press on the picture puts this light there").width(half).show(ui);
+                place = buttons.show(Button::new("light-place", "Put one down", "The next press on the picture puts this light there").width(half));
             }
         });
         if go {

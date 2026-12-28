@@ -39,12 +39,12 @@ pub(crate) struct DayLine<'a> {
 impl DayLine<'_> {
     /// The hour it was dragged to, when that is another.
     pub(crate) fn show(&self, ui: &Ui) -> Option<f32> {
-        let _off = theme::off(ui, self.off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let [x, y] = ui.cursor_screen_pos();
         let on = tight(ui, || touch(ui, &format!("##{}", self.id), [self.width, DAY], &self.tip));
         let wide = self.width.max(1.0);
         let mut to = None;
-        if self.off.is_none() && theme::posed().is_none() {
+        if self.off.is_none() && crate::ui::kit::touch::posed().is_none() {
             if on.hovered || on.held {
                 ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
             }

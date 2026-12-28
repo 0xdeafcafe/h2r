@@ -114,7 +114,7 @@ footer drawer or a second library.
 | The map's structure | Scenario > **Geometry**: areas by BSP, cluster and instance, the mesh tools | a double-click on a surface |
 | Running it | Scenario > **Playtest**, **Scripts**, **Cinematics** | the tool rail |
 | Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tag library** |
-| Work waiting or running | the panes at the foot: **Output**, **Changes**, **Problems**, **Console** | the window's foot |
+| Work waiting or running | the panes at the foot: **Output**, **Problems**, **Console** | the window's foot |
 
 **One editor per tag.** A tag opens the same editor from either home, in
 a document tab. No editor lives only under the scenario: the Scenario home's
@@ -278,7 +278,7 @@ have no right column and no Game):
   the local packages to switch to (`Action::ChooseEditTarget`), **New
   project...** (the package picker) and **Manage packages...**, which
   is off until that document exists. Go lists Home with its shortcut.
-  View lists **Review** (the drawer's Review tab), the
+  View lists **Review** (proposals in History), the
   [assistant](assistant.md), the Preview
   and Game submenus and **Reset layout**, which puts the shown layout's
   panels back. Help lists the shortcuts.
@@ -359,12 +359,9 @@ have no right column and no Game):
   check and build error (`problems.list`); a double-click on a row opens
   its tag and field, its package or its tool. **Timeline** shows when the front document has time (an
   animation, a sound, a recording, a playtest run) and hides otherwise.
-  The **Console**, **Log**, **Problems** and **Review** are tabs of the
-  drawer under every layout. **Review** (`ui/review.rs`), the work agents
-  left for the owner's verdict (`review.*`,
-  [agent-api-media.md](agent-api/agent-api-media.md#reviews)), is a tab
-  of the drawer under the page, opened by its tab, View, `shell.panel`
-  or an item opened for review. The
+  **Console**, **Problems** and **Output** dock under every layout. Review
+  proposals live in [History](design/history.md), opened through **View >
+  Review**, `shell.panel` or an item opened for review. The
   [assistant](assistant.md) is a pane beside every page. The result of the last
   playtest run is a page ([playtest.md](playtest.md#the-layers-and-the-page)).
   **Cinematics**
@@ -642,7 +639,7 @@ Every row above is a method. The shell's own, in
 | `forge.variant.*`, `forge.items` | Forge map variants and the Forge palette |
 | `problems.list {source?}` | the Problems panel |
 | `shell.state` | each panel's state, as above in "States" |
-| `review.*` | the Review panel |
+| `review.*` | History |
 | `package.*` | below, "Studio's side" |
 
 `doc.open` loses its per-tool forms and takes an asset. `tag.*`,

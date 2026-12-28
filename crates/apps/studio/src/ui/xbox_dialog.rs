@@ -20,7 +20,6 @@ use crate::app::frame::Drawer;
 #[cfg(feature = "native")]
 use crate::app::xbox::AREA;
 use crate::app::xbox::{Made, State};
-use crate::theme;
 use crate::ui::kit::tokens as t;
 use ::workspace::xbox::{Check, Fate};
 
@@ -183,7 +182,7 @@ fn told(ui: &Ui, made: &Made, width: f32) -> Option<&'static str> {
         if rows.peek().is_none() {
             continue;
         }
-        theme::section(ui, fate.label());
+        words::section(ui, fate.label());
         for row in rows {
             feedback::explain(ui, level(fate), &row.told(), inner);
         }

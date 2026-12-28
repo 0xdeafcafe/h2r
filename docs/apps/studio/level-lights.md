@@ -206,11 +206,23 @@ pixel. Plain uses an even dark background. Level draws the open level's
 BSP and sky behind the object, independent of the World camera. The object
 picture uses the current Retail or Evolve mode.
 
-Brightness runs from 25% to 400%. Drag or type a value, or double-click to
-restore 100%. The number is disabled while the light is off. On a compact
-bar it sits in the **Lit from** menu. Studio saves the light and brightness
-with the backdrop and shares them across the window's object previews.
-Hover cards, thumbnails and model version pictures use Studio at 100%.
+**Brightness** starts on **Auto**. Studio meters the default model's
+original base maps, weighted by the surface area of the opaque triangles
+that wear them (`preview::Piece::base_value`). It keeps the result with
+the object read through an orbit and material playback. Objects with a
+readable base stay near 100%. Very dark bases can reach 300%.
+
+Drag or type to set 25% to 400% by hand. Press **Auto** to restore the metered value.
+The field is disabled with the light off. In a compact bar it sits in
+the **Lit from** menu. Studio saves the brightness mode and light choice
+with the backdrop. Hover cards, object thumbnails and model version
+pictures use Studio with Auto brightness.
+
+At or below 100%, brightness scales the lamps. Above 100%, the backdrop
+pass lifts dark object pixels while tapering the gain towards white
+(`pose_backdrop_gpu::encode_object`). Bumps, reflections and material
+colour are shaded first. The grid and other backdrop pixels keep their
+own colours.
 
 The browser offers Studio, Daylight and Level sun. Its Level backdrop
 defaults to the level's sun and sky, with Daylight when the level has no sun.
@@ -331,7 +343,7 @@ be no window.
 
 `view.object_light {}` lists the lights and reads their brightness.
 `{"name": "Studio", "brightness": 125}` sets both for the window.
-`{"name": null, "brightness": null}` restores the backdrop's light and 100%.
+`{"name": null, "brightness": null}` restores the backdrop's light and Auto brightness.
 `model.render` accepts its own `light` and `brightness` and uses the named
 backdrop's default light when the request gives only a backdrop.
 

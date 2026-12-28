@@ -331,15 +331,18 @@ impl Code {
         Property { id: "maker-script-row", tip, ..Property::default() }.show(ui, |w, _| {
             let off = (!cx.studio.dialogs).then_some("File pickers open in the window only");
             let choose = Button::new("maker-script-choose", "Choose\u{2026}", "Picks the script").beside_field().off(off);
-            let side = choose.natural(ui) + space::ICON;
+            let side = choose.natural(ui) + space::icon();
             let mut to = cx.app.maker.ui.script.clone();
-            let mut set = TextField::new("maker-script", tip, "/path/to/rust_plate.go", (w - side).max(1.0)).show(ui, &mut to);
-            ui.same_line_with_spacing(0.0, space::ICON);
-            if choose.show(ui)
-                && let Some(file) = FileDialog::new().set_title("Choose a script").add_filter("Go", &["go"]).pick_file()
-            {
-                (to, set) = (file.display().to_string(), true);
-            }
+            let set = bar::action_group_spaced(ui, space::icon(), |row| {
+                let width = (w - side).max(1.0);
+                let mut set = row.item(width, |ui| TextField::new("maker-script", tip, "/path/to/rust_plate.go", width).show(ui, &mut to));
+                if row.show(choose)
+                    && let Some(file) = FileDialog::new().set_title("Choose a script").add_filter("Go", &["go"]).pick_file()
+                {
+                    (to, set) = (file.display().to_string(), true);
+                }
+                set
+            });
             if set {
                 let ui = &mut cx.app.maker.ui;
                 (ui.script, ui.said) = (to, None);
@@ -383,7 +386,7 @@ impl Code {
         let to = last(cx.app).is_some().then(|| keep::target(cx.app, made, usual).ok().flatten()).flatten();
         if let Some(to) = to {
             let dir = recipe_dir(&to.dir, &to.file);
-            let at = dir.strip_prefix(&to.dir).unwrap_or(&dir).to_string_lossy().replace('\\', "/");
+            let at = hostfs::slash_path(dir.strip_prefix(&to.dir).unwrap_or(&dir));
             keep::words(cx, Level::Info, &format!("Keep adds {} and {}, and the script, its values and its record in {at}/", to.tag, to.file));
             if dir.exists() {
                 keep::words(cx, Level::Warning, &format!("{at}/ has another tag's recipe"));

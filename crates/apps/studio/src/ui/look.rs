@@ -1,4 +1,4 @@
-//! A `look_proposal` item in the Review panel (docs/apps/studio/concepts.md,
+//! A `look_proposal` item in History (docs/apps/studio/concepts.md,
 //! "Flow 3", "Review"): the key painting beside the before and after
 //! previews from the pinned camera, the exact patch, the conflicts kept out
 //! of it, the impacted faces and the skipped regions, and each measured
@@ -6,6 +6,7 @@
 //! panel's Accept writes the look (`App::look_accept`) once every outline is
 //! confirmed. Every button is a [`LookAction`]: only the window gives these.
 
+use crate::ui::kit::bar::{ActionGroup, action_group};
 use crate::ui::kit::words;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -44,18 +45,18 @@ impl LookUi {
         p
     }
 
-    fn show(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, key: &str, path: &Path, height: f32) {
+    fn show(&mut self, row: &mut ActionGroup<'_>, gpu: &mut Gpu<'_>, key: &str, path: &Path, height: f32) {
         let Some(pic) = self.get(path) else {
-            words::coloured(ui, theme::ERROR, format!("{} does not read", path.display()));
+            let words = format!("{} does not read", path.display());
+            row.item(row.ui().calc_text_size(&words)[0], |ui| words::coloured(ui, theme::ERROR, &words));
             return;
         };
         let size = [pic.width as f32 * height / pic.height.max(1) as f32, height];
         match self.pictures.picture(gpu, key, &pic) {
-            Some(tex) => {
-                crate::ui::kit::tile::media_image(ui, tex, size);
-            }
+            Some(tex) => row.item(size[0], |ui| crate::ui::kit::tile::media_image(ui, tex, size)),
             None => {
-                words::muted(ui, "(no picture)");
+                let text = "(no picture)";
+                row.item(row.ui().calc_text_size(text)[0], |ui| words::muted(ui, text));
             }
         }
     }
@@ -69,15 +70,15 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
         return false;
     };
     let v = p.json();
-    theme::section(ui, "Look");
+    crate::ui::kit::words::section(ui, "Look");
     words::muted(ui, format!("{} · set {} · {}", p.map, p.set, p.state()));
     words::muted(ui, "Painting · before · after, from the key's pinned camera");
-    st.show(ui, gpu, &format!("look/{id}/painting"), &p.painting, HEIGHT);
-    ui.same_line();
-    st.show(ui, gpu, &format!("look/{id}/before"), &p.before, HEIGHT);
-    ui.same_line();
-    st.show(ui, gpu, &format!("look/{id}/after"), &p.after, HEIGHT);
-    theme::section(ui, "Patch");
+    action_group(ui, |row| {
+        st.show(row, gpu, &format!("look/{id}/painting"), &p.painting, HEIGHT);
+        st.show(row, gpu, &format!("look/{id}/before"), &p.before, HEIGHT);
+        st.show(row, gpu, &format!("look/{id}/after"), &p.after, HEIGHT);
+    });
+    crate::ui::kit::words::section(ui, "Patch");
     let rows = v["patch"].as_array().cloned().unwrap_or_default();
     if rows.is_empty() {
         words::muted(ui, "No change: the look writes only its file and receipt.");
@@ -102,7 +103,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
             format!("Kept {}: {}", c["address"].as_str().unwrap_or_default(), c["why"].as_str().unwrap_or_default()),
         );
     }
-    theme::section(ui, "Repaints");
+    crate::ui::kit::words::section(ui, "Repaints");
     for i in v["impacts"].as_array().into_iter().flatten() {
         words::muted(ui, format!(
             "{} {}: {} to {} · {} face(s), {} hidden",
@@ -116,7 +117,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
     }
     let skipped = v["skipped"].as_array().cloned().unwrap_or_default();
     if !skipped.is_empty() {
-        theme::section(ui, "Skipped regions");
+        crate::ui::kit::words::section(ui, "Skipped regions");
         for s in &skipped {
             words::wrapped(ui, format!(
                 "{} {}: {}",
@@ -126,18 +127,18 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
             ));
         }
     }
-    theme::section(ui, "Outlines");
+    crate::ui::kit::words::section(ui, "Outlines");
     words::wrapped(ui, "Green outline pixels match the painting, red do not. Confirm each outline sits on the surface it names.");
     let open = p.receipt.is_none() && !p.discarded;
     for slot in &p.confirm {
         ui.separator();
         words::body(ui, slot);
         match p.outlines.get(slot) {
-            Some(path) => st.show(ui, gpu, &format!("look/{id}/outline/{slot}"), path, HEIGHT),
+            Some(path) => action_group(ui, |row| st.show(row, gpu, &format!("look/{id}/outline/{slot}"), path, HEIGHT)),
             None => words::muted(ui, "A manual swatch: its polygon was drawn on the painting."),
         }
         let mut on = p.confirmed.contains(slot);
-        let d = theme::off_if(ui, !open, "This proposal is already accepted or discarded");
+        let d = crate::ui::kit::touch::disabled::off_if(ui, !open, "This proposal is already accepted or discarded");
         if tips::told(ui, crate::ui::kit::button::inline::checkbox(ui, &format!("Confirm outline##look-confirm-{slot}"), &mut on), "Says the outline sits on the surface it names, which Accept needs") {
             actions.push(Action::Look(LookAction::Confirm { proposal: id.to_owned(), slot: slot.clone(), on }));
         }

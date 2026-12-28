@@ -87,13 +87,13 @@ thread_local! {
 
 impl HazeLine<'_> {
     pub(crate) fn show(&self, ui: &Ui) -> Hazed {
-        let _off = theme::off(ui, self.off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let [x, y] = ui.cursor_screen_pos();
         let tip = self.tip.key(Bound::Own("Left Right Up Down"));
         let on = tight(ui, || touch(ui, &format!("##{}", self.id), [self.width, HIGH], &tip));
         let grip = HAND.get().filter(|(id, g)| *id == on.id && (*g == MARK || g.slope < self.slopes.len())).map(|(_, g)| g);
         let mut out = Hazed::default();
-        if self.off.is_none() && theme::posed().is_none() {
+        if self.off.is_none() && crate::ui::kit::touch::posed().is_none() {
             let far = self.at(&on, ui.io().mouse_pos())[0];
             out.over = (on.hovered || on.held).then_some(far);
             if grip == Some(MARK) && on.held && !on.pressed {

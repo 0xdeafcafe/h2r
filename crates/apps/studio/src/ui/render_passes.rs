@@ -47,7 +47,7 @@ pub fn draw(ui: &Ui, app: &mut App, play: &mut Play) {
         return;
     };
     let mut set: Option<(String, &'static str)> = None;
-    theme::panel_body(ui, "##render-passes-rows", || {
+    crate::ui::kit::pane::window::body(ui, "##render-passes-rows", || {
         for r in rows(&answer) {
             if let Some(s) = row(ui, &r) {
                 set = Some(s);

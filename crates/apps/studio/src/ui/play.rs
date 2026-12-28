@@ -479,7 +479,7 @@ impl PlayUi {
     }
 
     pub fn edit_switch(&mut self, ui: &Ui, view: &LinkView) {
-        let _disabled = theme::off_if(ui, !view.state.can_edit(), "Needs a game running with the level ready");
+        let _disabled = crate::ui::kit::touch::disabled::off_if(ui, !view.state.can_edit(), "Needs a game running with the level ready");
         let on = self.play.live_edits;
         if crate::ui::kit::button::switch(ui, "Send edits to game", "edit-switch", on) {
             self.play.request(Request::Edit(!on));
@@ -685,7 +685,7 @@ impl PlayUi {
 
     fn details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
         if let Some(report) = &app.preview.report {
-            theme::section(ui, "Preview");
+            crate::ui::kit::words::section(ui, "Preview");
             let state = report["state"].as_str().unwrap_or("running");
             let what = report["what"].as_str().unwrap_or("Preview");
             words::body(ui, format!("{what} · {state}"));
@@ -698,11 +698,11 @@ impl PlayUi {
                 }
             }
         }
-        theme::section(ui, "Session");
+        crate::ui::kit::words::section(ui, "Session");
         self.session(ui, app, view);
-        theme::section(ui, "Bots");
+        crate::ui::kit::words::section(ui, "Bots");
         launch_options::bots_picker(ui, &mut self.play);
-        theme::section(ui, "Player");
+        crate::ui::kit::words::section(ui, "Player");
         self.player(ui, app, view);
 
         if crate::ui::kit::disclosure::fold(ui, "Advanced", false) {

@@ -186,17 +186,18 @@ impl Assistant {
             });
         }
         inset(ui, |_| {
-            if Button::new("settings-skill-folder", "Add from a folder", "Looks for skills in a folder of yours. Nothing is added before you say so").icon(Icon::Folder).off(no_dialogs).show(ui)
-                && let Some(folder) = FileDialog::new().set_title("A folder with a skill").pick_folder()
-            {
-                self.begin_skill();
-                cx.app.assistant_look_at(&folder.display().to_string());
-            }
-            ui.same_line_with_spacing(0.0, space::ICON);
-            if Button::new("settings-skill-link", "Add from a link", "Looks for skills behind a link. Nothing is added before you say so").icon(Icon::Link).show(ui) {
-                self.begin_skill();
-                cx.app.assistant.extras.offer = None;
-            }
+            crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+                if row.show(Button::new("settings-skill-folder", "Add from a folder", "Looks for skills in a folder of yours. Nothing is added before you say so").icon(Icon::Folder).off(no_dialogs))
+                    && let Some(folder) = FileDialog::new().set_title("A folder with a skill").pick_folder()
+                {
+                    self.begin_skill();
+                    cx.app.assistant_look_at(&folder.display().to_string());
+                }
+                if row.show(Button::new("settings-skill-link", "Add from a link", "Looks for skills behind a link. Nothing is added before you say so").icon(Icon::Link)) {
+                    self.begin_skill();
+                    cx.app.assistant.extras.offer = None;
+                }
+            });
         });
     }
 
@@ -455,7 +456,7 @@ fn keys(ui: &Ui, draft: &mut Draft, w: f32) {
     let link = draft.line.contains("://");
     let off = host_shell::can(host_shell::Offer::Vault).err();
     let mut gone = None;
-    let half = ((w - size::FIELD - 2.0 * space::ICON) * 0.5).max(60.0);
+    let half = ((w - size::dialog_control() - 2.0 * space::icon()) * 0.5).max(60.0);
     for (n, (name, value)) in draft.keys.iter_mut().enumerate() {
         let [x, y] = ui.cursor_screen_pos();
         let tip = match link {
@@ -463,14 +464,14 @@ fn keys(ui: &Ui, draft: &mut Draft, w: f32) {
             false => Tip::new("Variable", "The variable the program reads the key from"),
         };
         TextField::new(&format!("settings-key-{n}"), tip, if link { "Authorization" } else { "NAME" }, half).off(off).show(ui, name);
-        ui.set_cursor_screen_pos([x + half + space::ICON, y]);
+        ui.set_cursor_screen_pos([x + half + space::icon(), y]);
         let tip = Tip::new("Key", "It goes in the Keychain and nowhere else");
         TextField::new(&format!("settings-key-{n}-value"), tip, if link { "Bearer and the key" } else { "The key" }, half).secret().off(off).show(ui, value);
-        ui.set_cursor_screen_pos([x + 2.0 * (half + space::ICON), y]);
-        if Tool::new(&format!("settings-key-{n}-out"), Icon::Close, "Leave it out", "Takes this key off the list").side(size::FIELD).show(ui) {
+        ui.set_cursor_screen_pos([x + 2.0 * (half + space::icon()), y]);
+        if Tool::new(&format!("settings-key-{n}-out"), Icon::Close, "Leave it out", "Takes this key off the list").side(size::dialog_control()).show(ui) {
             gone = Some(n);
         }
-        end_at(ui, [x, y + size::FIELD + space::ICON]);
+        end_at(ui, [x, y + size::dialog_control() + space::icon()]);
     }
     if let Some(n) = gone {
         draft.keys.remove(n);

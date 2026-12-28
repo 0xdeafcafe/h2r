@@ -16,7 +16,6 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
-use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 
@@ -115,16 +114,15 @@ fn head(cx: &mut Cx<'_, '_>, open: &mut bool, h: &Head) -> Option<bool> {
     let word = h.mode.word();
     let off = h.refusal.as_deref().map(capital);
     let no_test = no_test(cx.app, h.mode);
-    land::acts(ui, |w| {
+    land::action_row(ui, |w, buttons| {
         let half = land::half(w);
         let id = format!("{word}-save");
         let to = if cx.app.edit_target().is_none() { "Saves it to Unsorted" } else { "Saves it to the package you are working in" };
-        if Button::new(&id, "Save", to).tone(Tone::Primary).width(half).off(off.as_deref()).show(ui) {
+        if buttons.show(Button::new(&id, "Save", to).tone(Tone::Primary).width(half).off(off.as_deref())) {
             send(cx.actions, SetupAction::Save(h.what));
         }
-        ui.same_line_with_spacing(0.0, space::WORD);
         let id = format!("{word}-playtest");
-        if Button::new(&id, h.mode.playtest_label(), tries(h.mode)).width(half).off(no_test.as_deref().or(off.as_deref())).show(ui) {
+        if buttons.show(Button::new(&id, h.mode.playtest_label(), tries(h.mode)).width(half).off(no_test.as_deref().or(off.as_deref()))) {
             send(cx.actions, SetupAction::Playtest(h.mode));
         }
     });

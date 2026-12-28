@@ -34,7 +34,7 @@ pub(crate) enum Bound {
 impl Bound {
     /// The keys as the Mac writes them; empty for none.
     pub(crate) fn chord(self) -> String {
-        theme::key_glyphs(&match self {
+        host_shell::words::keys(&match self {
             Bound::None => String::new(),
             Bound::Shell(command) => shortcuts::text(command),
             Bound::Panel(label) => shortcuts::panel_text(label),
@@ -184,7 +184,7 @@ pub(crate) fn drawn(label: &str) {
         old.name.push_str(words(label));
         old.note.clear();
         old.why.clear();
-        if let Some(why) = theme::off_now() {
+        if let Some(why) = crate::ui::kit::touch::disabled::off_now() {
             old.why = why;
         }
     });
@@ -296,7 +296,7 @@ fn named<'a>(name: &'a str, does: &'a str) -> (&'a str, &'a str) {
 }
 
 /// The last item is off, and the scope that says `why` has ended
-/// (`theme::Off`). Whether the kit's tip has it; else the scope shows it.
+/// (`crate::ui::kit::touch::disabled::Off`). Whether the kit's tip has it; else the scope shows it.
 pub(crate) fn off(ui: &Ui, why: &str) -> bool {
     if TIPS.with(|s| s.borrow().home) != here() {
         return false;
@@ -323,8 +323,8 @@ pub(crate) fn off(ui: &Ui, why: &str) -> bool {
 
 /// The last item's tip, and its shortcut label while Option is held.
 pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
-    if theme::off_now().is_some() {
-        theme::off_told();
+    if crate::ui::kit::touch::disabled::off_now().is_some() {
+        crate::ui::kit::touch::disabled::off_told();
     }
     if tip.name.is_empty() {
         TIPS.with(|s| s.borrow_mut().nameless.push(format!("{min:?}")));
@@ -353,11 +353,11 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
             _ => super::keys::label(tip.key.chord(), min, max, true),
         }
     }
-    if theme::posed().is_some() || !ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+    if crate::ui::kit::touch::posed().is_some() || !ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         return;
     }
     let ended = || TIPS.with(|s| Some(s.borrow().old.why.clone()).filter(|_| s.borrow().old.id == id));
-    let why = theme::off_now().or_else(ended).unwrap_or_default();
+    let why = crate::ui::kit::touch::disabled::off_now().or_else(ended).unwrap_or_default();
     let beside = tip.beside.then(|| {
         // SAFETY: reads the window being drawn on the UI thread's context.
         let (x, w) = unsafe {
@@ -490,7 +490,7 @@ fn face(ui: &Ui, name: &str, key: &str, does: &str, note: &str, why: &str, pictu
             (ui.calc_text_size(key)[0].ceil() + 10.0).min(width * 0.5)
         };
         {
-            let _bold = theme::push_bold(ui);
+            let _bold = crate::ui::kit::words::push_bold(ui);
             let _size = ui.push_font_with_size(None, 12.0);
             let room = if key_w == 0.0 { width } else { width - key_w - GAP };
             words_row(ui, name, t::TEXT, room);

@@ -523,7 +523,7 @@ impl Screen for World {
             structures::settle(cx);
         }
         self.go.show(cx);
-        theme::settle_cursor(ui);
+        crate::ui::kit::touch::settle_cursor(ui);
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
@@ -562,7 +562,7 @@ impl Screen for World {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, w) = (cx.ui, cx.room[0]);
         let n = self.at(cx.app.world_tool());
-        let _rests = theme::off(ui, playing(cx.app));
+        let _rests = crate::ui::kit::touch::disabled::off(ui, playing(cx.app));
         #[cfg(feature = "native")]
         let colours = colours::width(ui, cx.app);
         #[cfg(feature = "native")]

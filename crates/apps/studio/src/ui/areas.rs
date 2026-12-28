@@ -149,7 +149,7 @@ pub(crate) fn rendered_note(ui: &Ui, app: &mut App, [x, y, _w, _h]: [f32; 4]) {
         return;
     }
     let back = ui.cursor_screen_pos();
-    let pad = theme::space().item_spacing[0];
+    let pad = crate::ui::kit::tokens::density::space().item_spacing[0];
     ui.set_cursor_screen_pos([x + pad, y + pad]);
     match (loading, offer) {
         (Some(name), _) => crate::ui::kit::words::readout(ui, &format!("Loading {name}\u{2026}"), None),

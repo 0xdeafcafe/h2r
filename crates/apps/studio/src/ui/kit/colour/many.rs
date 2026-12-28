@@ -425,7 +425,7 @@ impl Open {
     /// The keys of both panes, while either has the keyboard.
     fn keys(&mut self, ui: &Ui) -> Option<Told> {
         let busy = ui.io().want_text_input() || dropper::on() || ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
-        if busy || crate::theme::posed().is_some() || !ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) {
+        if busy || crate::ui::kit::touch::posed().is_some() || !ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) {
             return None;
         }
         let io = ui.io();

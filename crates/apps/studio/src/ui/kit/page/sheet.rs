@@ -18,7 +18,7 @@ fn rule(x: f32, y: f32, w: f32, ink: [f32; 4]) {
 
 fn section(ui: &Ui, x: f32, y: f32, w: f32, title: &str) {
     rule(x, y, w, t::LINE);
-    let _title = theme::push_title(ui);
+    let _title = crate::ui::kit::words::push_title(ui);
     label(ui, [x, y + 13.0], w, 20.0, t::TEXT, title);
 }
 
@@ -83,7 +83,7 @@ fn palette(ui: &Ui, fonts: &Fonts) {
     );
     section(ui, X, 132.0, W, "Colours");
     for (y, title) in [(193.0, "Grounds"), (321.0, "Words"), (401.0, "One blue, four strengths"), (481.0, "What colours say")] {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         label(ui, [X, y], W, 16.0, t::TEXT, title);
     }
     let samples = [
@@ -119,7 +119,7 @@ fn palette(ui: &Ui, fonts: &Fonts) {
         fill(&theme::paint(), [x, y], b, colour);
         line(&theme::paint(), [x, y], b, theme::rgb(85, 85, 90));
         let width = {
-            let _bold = theme::push_bold(ui);
+            let _bold = crate::ui::kit::words::push_bold(ui);
             label(ui, [x + 68.0, y], 250.0, 16.0, t::TEXT, name)
         };
         let [r, g, b, _] = colour.map(|v| (v * 255.0).round() as u8);
@@ -223,7 +223,7 @@ fn sizes(ui: &Ui) {
             label(ui, [x + 260.0, mid], 82.0, tall, t::DIM, old);
             let value = if name == "Document tab" { format!("{points} + {}", size::TAB_LINE) } else { points.to_string() };
             {
-                let _bold = theme::push_bold(ui);
+                let _bold = crate::ui::kit::words::push_bold(ui);
                 label(ui, [x + 350.0, mid], 82.0, tall, t::TEXT, &value);
             }
             words(ui, x + 440.0, mid + (tall - if tall > 40.0 { 28.0 } else { 12.0 }) * 0.5, 212.0, note);
@@ -266,7 +266,7 @@ fn empty(ui: &Ui, y: f32) {
                 centre(48.0, "Loading battle_rifle", t::DIM);
                 ui.set_cursor_screen_pos([x + 81.0, y + 72.0]);
                 feedback::progress(ui, 160.0, Some(0.6));
-                let _small = theme::push_caption(ui);
+                let _small = crate::ui::kit::words::push_caption(ui);
                 centre(84.0, "2 of 3", t::DIM);
             }
             2 => {
@@ -358,7 +358,7 @@ fn motion(ui: &Ui, top: f32) {
         let h = if name == "Tooltip" { 45.0 } else { 29.0 };
         label(ui, [X, y], 272.0, h, t::TEXT, name);
         {
-            let _bold = theme::push_bold(ui);
+            let _bold = crate::ui::kit::words::push_bold(ui);
             label(ui, [X + 280.0, y], 102.0, h, t::TEXT, time);
         }
         words(ui, X + 390.0, y + 8.0, 262.0, note);
@@ -425,7 +425,7 @@ fn icons(ui: &Ui, top: f32) {
             "16 square, filled shapes, light grey with one accent. {count} are new, marked with a dot. In bars they are 16, in fields and tabs 14, in tool grids 20."
         ),
     );
-    let _small = theme::push_caption(ui);
+    let _small = crate::ui::kit::words::push_caption(ui);
     for (n, &(icon, new)) in DRAWINGS.iter().enumerate() {
         let x = X + (n % 12) as f32 * 114.0;
         let y = top + 24.0 + (n / 12) as f32 * 28.0;

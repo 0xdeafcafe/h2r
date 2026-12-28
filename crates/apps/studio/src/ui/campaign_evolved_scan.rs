@@ -167,9 +167,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
             }
         });
         let wide = ui.content_region_avail()[0] >= 650.0;
-        let height = ui.content_region_avail()[1].max(theme::row_h() * 4.0);
+        let height = ui.content_region_avail()[1].max(crate::ui::kit::tokens::density::row_h() * 4.0);
         if wide {
-            crate::theme::fixed_pane(ui, "##campaign-evolved-containers", [200.0, height], || containers(ui, &mut rows));
+            crate::ui::kit::pane::window::fixed(ui, "##campaign-evolved-containers", [200.0, height], || containers(ui, &mut rows));
             ui.same_line();
         } else {
             let names: Vec<_> = std::iter::once("All containers".to_owned()).chain(rows.containers.iter().map(|c| container_label(text(c, "path")))).collect();
@@ -183,7 +183,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
         }
         rows.filter(query, only_errors);
         let available = ui.content_region_avail();
-        crate::theme::fixed_pane(ui, "##campaign-evolved-entries", [available[0], if wide { height } else { available[1].max(theme::row_h() * 3.0) }], || entries(ui, &scan, &mut rows));
+        crate::ui::kit::pane::window::fixed(ui, "##campaign-evolved-entries", [available[0], if wide { height } else { available[1].max(crate::ui::kit::tokens::density::row_h() * 3.0) }], || entries(ui, &scan, &mut rows));
         let next = serde_json::json!({"container":rows.container.as_deref().unwrap_or(""),
             "kind":if rows.kind == 0 {"tags"} else {"files"},"type":rows.class,
             "state":(["all","ready","on_demand","error"][rows.status])});
@@ -223,10 +223,10 @@ fn entries(ui: &Ui, scan: &Scan, rows: &mut Rows) {
             let asset = &entries[i];
             let name = text(asset, "name");
             let container = text(asset, "container");
-            table.row(theme::row_h());
+            table.row(crate::ui::kit::tokens::density::row_h());
             table.next_cell();
             let picked = selected.as_ref().is_some_and(|s| text(s, "container") == container && text(s, "name") == name);
-            let shown = theme::fit(ui, short(name), ui.content_region_avail()[0]);
+            let shown = crate::ui::kit::words::fit(ui, short(name), ui.content_region_avail()[0]);
             let label = format!("{shown}###source-{}-{i}", rows.kind);
             let tip = Tip::new(name, "Shows this entry in the inspector").note(container);
             if table.pick(&label, &tip, picked, 0.0) {
@@ -235,7 +235,7 @@ fn entries(ui: &Ui, scan: &Scan, rows: &mut Rows) {
             }
             if columns == 4 {
                 table.next_cell(); words::body(ui, text(asset, "class"));
-                table.next_cell(); theme::cell_right(ui, &human_bytes(asset["size"].as_u64().unwrap_or(0)));
+                table.next_cell(); crate::ui::kit::row::cell_right(ui, &human_bytes(asset["size"].as_u64().unwrap_or(0)));
             }
             table.next_cell();
             words::coloured(ui, if asset["error"].is_string() { theme::WARN } else { theme::DIM }, status(asset));
@@ -250,7 +250,7 @@ fn human_bytes(bytes: u64) -> String {
 
 /// The selected source asset occupies the main inspector, leaving the browser visible.
 pub(super) fn inspector(ui: &Ui, app: &mut App, scan: &Scan, asset: &Value) {
-    theme::group_header(ui, short(text(asset, "name")));
+    crate::ui::kit::words::group_header(ui, short(text(asset, "name")));
     words::muted(ui, "Campaign Evolved · Read only");
     words::wrapped(ui, text(asset, "name"));
     words::wrapped(ui, text(asset, "container"));
@@ -284,12 +284,12 @@ pub(super) fn inspector(ui: &Ui, app: &mut App, scan: &Scan, asset: &Value) {
         if let Some(value) = asset[key].as_str() { words::wrapped(ui, value); }
     }
     if let Some(fields) = asset["fields"].as_array() {
-        theme::group_header(ui, "Root fields");
+        crate::ui::kit::words::group_header(ui, "Root fields");
         words::muted(ui, "Up to 256 root fields; blocks and buffers show their sizes.");
         for field in fields {
             words::wrapped(ui, format!("{} · {}", text(field, "name"), text(field, "type")));
             words::wrapped(ui, text(field, "value"));
-            theme::section_gap(ui);
+            crate::ui::kit::words::section_gap(ui);
         }
     } else if let Some(blocks) = asset["facts"]["blocks"].as_array() {
         for block in blocks { words::wrapped(ui, format!("{} · {} elements", text(block, "name"), block["count"])); }

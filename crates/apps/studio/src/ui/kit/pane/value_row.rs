@@ -17,7 +17,7 @@ pub(crate) fn value_row(ui: &Ui, id: &str, name: &str, v: &mut f32, bar: ValueBa
     let width = ui.content_region_avail()[0];
     let number = shown_number(*v, bar.decimals, bar.unit);
     let number_w = size::VALUE_ROW_NUMBER.max(ui.calc_text_size(&number)[0]);
-    let gutter = theme::space().frame_padding[0];
+    let gutter = crate::ui::kit::tokens::density::space().frame_padding[0];
     let beside = name_beside(width, label_w, ui.calc_text_size(name)[0] + gutter, number_w);
     if !beside {
         let _wrap = ui.push_text_wrap_pos(0.0);
@@ -25,7 +25,7 @@ pub(crate) fn value_row(ui: &Ui, id: &str, name: &str, v: &mut f32, bar: ValueBa
     }
     let label_w = if beside { label_w } else { 0.0 };
     let [x, y] = ui.cursor_screen_pos();
-    let h = theme::control_h();
+    let h = crate::ui::kit::tokens::density::control_h();
     let ty = y + ((h - ui.text_line_height()) * 0.5).round();
     if beside {
         theme::paint().add_text([x, ty], theme::ink(t::DIM), name);
@@ -57,7 +57,7 @@ fn name_beside(width: f32, label_w: f32, name_w: f32, number_w: f32) -> bool {
 
 /// `v` with its decimals and unit, as a row shows it: the thousands of a
 /// whole part over 9999 grouped by commas (`125,000.0 lx`), as
-/// [`theme::thousands`] groups a count.
+/// [`crate::ui::kit::words::thousands`] groups a count.
 fn shown_number(v: f32, decimals: usize, unit: &str) -> String {
     let n = grouped(&format!("{v:.decimals$}"));
     match unit {
@@ -93,9 +93,9 @@ fn grouped(n: &str) -> String {
 /// A name in the label column, then the caller's control on the same line.
 pub(crate) fn row_label(ui: &Ui, name: &str, label_w: f32) {
     let [x, y] = ui.cursor_screen_pos();
-    let h = theme::control_h();
+    let h = crate::ui::kit::tokens::density::control_h();
     let ty = y + ((h - ui.text_line_height()) * 0.5).round();
-    theme::paint().add_text([x, ty], theme::ink(t::DIM), theme::fit(ui, name, label_w - space::EDGE));
+    theme::paint().add_text([x, ty], theme::ink(t::DIM), crate::ui::kit::words::fit(ui, name, label_w - space::EDGE));
     ui.set_cursor_screen_pos([x + label_w, y]);
 }
 

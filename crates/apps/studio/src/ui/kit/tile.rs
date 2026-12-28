@@ -35,7 +35,7 @@ pub(crate) struct Tile<'a> {
 impl Tile<'_> {
     /// Draw it `width` wide. Whether it was pressed.
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> bool {
-        let _off = theme::off(ui, self.off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let on = touch(ui, &label(self.tip.name, self.id), [width, TILE], &self.tip);
         let dl = theme::paint();
         let rest = if self.on { t::SELECTED_CARD } else { theme::FLAT_BUTTON };
@@ -46,8 +46,8 @@ impl Tile<'_> {
         }
         let top = mid(on.min[1], TILE, TILE_ICON + TILE_GAP + CAPTION_LINE);
         icon::draw_at(ui, self.icon, [mid(on.min[0], width, TILE_ICON), top], TILE_ICON, 1.0);
-        let _caption = theme::push_caption(ui);
-        let words = theme::fit(ui, self.tip.name, width - space::icon());
+        let _caption = crate::ui::kit::words::push_caption(ui);
+        let words = crate::ui::kit::words::fit(ui, self.tip.name, width - space::icon());
         let x = mid(on.min[0], width, ui.calc_text_size(&words)[0]);
         text(ui, &dl, x, top + TILE_ICON + TILE_GAP, CAPTION_LINE, width, t::TEXT, &words);
         on.ring(ui, &dl, false);
@@ -135,7 +135,7 @@ impl Plate<'_> {
                 picture::part(ui, picture, [min, max], [[0.0; 2], [1.0; 2]], theme::ink(theme::IMAGE));
             }
             None => {
-                let words = theme::fit(ui, self.nothing, width - 2.0 * space::icon());
+                let words = crate::ui::kit::words::fit(ui, self.nothing, width - 2.0 * space::icon());
                 let x = min[0] + ((width - ui.calc_text_size(&words)[0]) * 0.5).floor();
                 text(ui, dl, x, min[1], max[1] - min[1], width, t::DIM, &words);
             }
@@ -179,7 +179,7 @@ impl Plate<'_> {
             end -= space::icon();
         }
         let x = on.min[0] + CAPTION_PAD;
-        let shown = theme::fit(ui, self.tip.name, end - x);
+        let shown = crate::ui::kit::words::fit(ui, self.tip.name, end - x);
         text(ui, &dl, x, foot[1] + CAPTION_PAD, NAME_LINE, end - x, t::TEXT, &shown);
         cut_to(self.tip.name, &shown);
         on.ring(ui, &dl, false);
@@ -321,7 +321,7 @@ impl Layer<'_> {
         text(ui, &dl, at, top, NAME_LINE, room, if hidden { t::DIM } else { t::TEXT }, self.tip.name);
         text(ui, &dl, end, y, LAYER - 1.0, share_w + 1.0, t::DIM, self.share);
         {
-            let _caption = theme::push_caption(ui);
+            let _caption = crate::ui::kit::words::push_caption(ui);
             text(ui, &dl, at, top + NAME_LINE, CAPTION_LINE, room, t::DIM, self.note);
         }
         on.ring(ui, &dl, false);
@@ -418,8 +418,8 @@ pub(crate) fn size_cell(ui: &Ui, id: &str, text: &str, share: f32, selected: boo
         (_, true) => theme::FAINT,
         _ => theme::DIM,
     };
-    let tw = theme::caption_width(ui, text);
-    theme::caption_text(ui, &dl, [(x + (w - tw) * 0.5).round(), y + 4.0], theme::ink(colour), text);
+    let tw = crate::ui::kit::words::caption_width(ui, text);
+    crate::ui::kit::words::caption_text(ui, &dl, [(x + (w - tw) * 0.5).round(), y + 4.0], theme::ink(colour), text);
     let (bx, by) = (x + 5.0, y + h - 9.0);
     let span = w - 10.0;
     dl.add_rect([bx, by], [bx + span, by + 4.0], theme::ink(theme::RULE)).filled(true).build();

@@ -115,7 +115,7 @@ fn small(ui: &Ui, app: &mut App, press: Option<Option<&str>>) {
 /// The options of the tool in hand, in `room` points. `press` is there when a
 /// stroke can sink into the bumps too, with why it can't here.
 pub(super) fn options(ui: &Ui, app: &mut App, hand: &mut Hand, press: Option<Option<&str>>, off: Option<&str>, room: f32) {
-    let _off = theme::off(ui, off);
+    let _off = crate::ui::kit::touch::disabled::off(ui, off);
     match hand.hold {
         hold if hold.strokes() => {
             let press = press.filter(|_| matches!(hold, Hold::Brush | Hold::Line));
@@ -363,7 +363,7 @@ pub(super) fn strip(ui: &Ui, app: &mut App, hand: &mut Hand, off: Option<&str>) 
 /// The colour that paints over the one behind it. The front one opens the
 /// Colour pane, the one behind takes its place.
 fn swatches(ui: &Ui, hand: &mut Hand, off: Option<&str>) -> bool {
-    let _off = theme::off(ui, off);
+    let _off = crate::ui::kit::touch::disabled::off(ui, off);
     let [x, y] = ui.cursor_screen_pos();
     let hex = |c: [u8; 3]| format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
     let draw = |at: [f32; 2], c: [u8; 3], id: &str, tip: &Tip<'_>| {

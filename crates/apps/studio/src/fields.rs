@@ -854,7 +854,7 @@ pub(crate) fn panel_with_marks(
         math_asked: None,
     };
     let _id = ui.push_id(tag.0 as usize);
-    let density = theme::density(ui, theme::Density::Form);
+    let density = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Form);
     crate::ui::kit::form::framed(ui, if form { "tag-form" } else { "tag-element" }, || {
         if form {
             cx.st.begin_rows(ui, tag);
@@ -1127,7 +1127,7 @@ impl Cx<'_, '_> {
             f.kind,
             Kind::Int { .. } | Kind::Float { .. } | Kind::Word | Kind::Unknown { .. } | Kind::Text { .. } | Kind::StringId
         );
-        let off = theme::read_only(ui, r.read_only.is_some() && typed && !matches!(f.kind, Kind::StringId));
+        let off = crate::ui::kit::field::state::read_only(ui, r.read_only.is_some() && typed && !matches!(f.kind, Kind::StringId));
         // A line under the field: an integer's refused input, a range
         // whose min is above its max.
         let mut note: Option<(String, [f32; 4])> = None;
@@ -1291,7 +1291,7 @@ impl Cx<'_, '_> {
             }
             return None;
         };
-        let how = if here { format!(" {} can keep it anyway.", theme::key_glyphs("Alt+Enter")) } else { String::new() };
+        let how = if here { format!(" {} can keep it anyway.", host_shell::words::keys("Alt+Enter")) } else { String::new() };
         Some((format!("{why}{how}"), theme::ERROR))
     }
 
@@ -1306,7 +1306,7 @@ impl Cx<'_, '_> {
         let mut text = self.st.text.remove(&key).unwrap_or_else(|| current.clone());
         // The counter shows while it is typed in, and leaves the whole box
         // for the value at rest.
-        let editing = theme::editing_input(ui, "##v");
+        let editing = crate::ui::kit::field::state::editing_input(ui, "##v");
         let room = if editing { ui.calc_text_size(format!("{count} / {count}"))[0] + 2.0 * space::FIELD } else { 0.0 };
         let [x, y] = ui.cursor_screen_pos();
         let entered = self.boxed(r, None, width, None, |w| field::typed(ui, "##v", &mut text, "None", (w - room).max(1.0)));

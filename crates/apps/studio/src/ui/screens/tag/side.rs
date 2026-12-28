@@ -90,10 +90,10 @@ impl Panes {
 /// The curve that is open, still the older editor's drawing.
 fn curve(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    let _dense = theme::density(ui, theme::Density::Compact);
+    let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
     let _round = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
     let (app, st, actions) = (&*cx.app, &mut cx.studio.tags, &mut *cx.actions);
-    theme::inset_pane(ui, "##tag-side-curve", cx.room, || fields::curve::panel(ui, app.shown_tags(), &mut st.panel, actions));
+    crate::ui::kit::pane::window::inset(ui, "##tag-side-curve", cx.room, || fields::curve::panel(ui, app.shown_tags(), &mut st.panel, actions));
 }
 
 #[cfg(test)]

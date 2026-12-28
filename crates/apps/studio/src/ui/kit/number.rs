@@ -7,11 +7,7 @@ use dear_imgui_rs::{Drag, MouseCursor, NumericFormat, StyleColor, Ui};
 
 use super::tips;
 use super::tokens::{ACCENT, DIM, LINE, TEXT, space};
-use crate::theme::{
-    AXES, AXIS_EDGE, CONTROL_R, FAINT, HIDDEN_TEXT, VALUE_FILL, VALUE_FILL_DRAG,
-    VALUE_FILL_HOVER, control_h, faded, field_input, fit, focus_ring, hidden, ink, keyboard_focus,
-    paint, pop_colours, pop_vars, push_colour, push_padding, read_only_now, text_top, unset_ink,
-};
+use crate::{theme::{AXES, AXIS_EDGE, CONTROL_R, FAINT, HIDDEN_TEXT, VALUE_FILL, VALUE_FILL_DRAG, VALUE_FILL_HOVER, faded, hidden, ink, paint, pop_colours, pop_vars, push_colour, push_padding}, ui::kit::tokens::density::control_h, ui::kit::field::state::field_input, ui::kit::words::fit, ui::kit::focus::focus_ring, ui::kit::focus::keyboard_focus, ui::kit::field::state::read_only_now, ui::kit::words::text_top, ui::kit::field::state::unset_ink};
 
 /// How far a press on a number box moves before it is a scrub, not a
 /// click that types.

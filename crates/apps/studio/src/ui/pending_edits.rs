@@ -70,12 +70,12 @@ pub(super) fn draw(ui: &Ui, d: &Body<'_>, app: &mut App) {
         let labels: Vec<String> = list.edits.iter().map(|e| e.label(app)).collect();
         let style = ui.clone_style();
         // The Save button beside Review: its caption, its padding and the gap.
-        let save_w = theme::caption_width(ui, "Save") + 2.0 * style.frame_padding()[0] + style.item_spacing()[0];
-        d.well("##pending-edits", theme::row_h() * rows as f32, || {
+        let save_w = words::caption_width(ui, "Save") + 2.0 * style.frame_padding()[0] + style.item_spacing()[0];
+        d.well("##pending-edits", crate::ui::kit::tokens::density::row_h() * rows as f32, || {
             let width = d.width();
             for (i, (edit, label)) in list.edits.iter().zip(&labels).enumerate() {
                 let saves = edit.saves_here();
-                let buttons = theme::caption_width(ui, "Review") + if saves { save_w } else { 0.0 };
+                let buttons = words::caption_width(ui, "Review") + if saves { save_w } else { 0.0 };
                 let room = width - buttons - 32.0;
                 use crate::ui::kit::bar::{self, End};
                 bar::ends(ui, width, buttons + 16.0, |end| match end {

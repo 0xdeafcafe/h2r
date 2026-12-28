@@ -266,8 +266,6 @@ pub struct Studio {
     pub(crate) outline_empty: bool,
     /// The Problems panel's state.
     pub problems: problems::ProblemsUi,
-    /// The Review panel's state.
-    pub review: review::ReviewUi,
     /// The map grid's pictures.
     pub map_list: map_list::MapListUi,
     /// Rebuild game's Compare (`ui::rebuild`).
@@ -455,7 +453,6 @@ impl Studio {
             library: library::LibraryUi::default(),
             outline_empty: false,
             problems: problems::ProblemsUi::default(),
-            review: review::ReviewUi::default(),
             map_list: map_list::MapListUi::default(),
             rebuild: Default::default(),
             level_picker: Default::default(),
@@ -736,7 +733,6 @@ impl Studio {
         if app.jobs.reveal.is_some() {
             self.show_drawer = Some(crate::app::frame::Drawer::Jobs);
         }
-        self.review_focus(app);
         if std::mem::take(&mut self.play.director_requested) {
             self.console.open_director();
             self.show_drawer = Some(crate::app::frame::Drawer::Console);
@@ -778,14 +774,14 @@ impl Studio {
         self.busy_notice(ui);
         kit::end_frame(ui);
         // Finish the square edges of popups and tooltips.
-        theme::float_edges();
+        crate::ui::kit::popup_anchor::paint_edges();
         // The text field being typed in keeps one steady outline.
-        theme::active_field_ring();
+        crate::ui::kit::focus::active_field_ring();
         // A popup or tooltip that opened fades in; then, while any
         // transition is still under way, the next frame is drawn at full
         // rate, and a settled window idles (docs/apps/studio/design-standards.md,
         // "Motion").
-        theme::fade_floating();
+        crate::ui::kit::popup_anchor::fade();
         if theme::motion::settle(ui) {
             crate::perf::keep_drawing("motion");
         }
@@ -816,10 +812,8 @@ impl Studio {
         };
         let bare = id.rsplit_once('-').map_or(id.as_str(), |(_, b)| b).to_owned();
         let drawer = match bare.as_str() {
-            "patches" => Some(Drawer::Patches),
             "jobs" => Some(Drawer::Jobs),
             "problems" => Some(Drawer::Problems),
-            "review" => Some(Drawer::Review),
             "log" | "console" => Some(Drawer::Console),
             _ => None,
         };
@@ -840,10 +834,9 @@ impl Studio {
                 self.play.focus_level_game(app);
                 app.frame.chain.restore(None);
             }
-            "packages" => {
-                let target = app.write_target_name();
-                frame::open(app, crate::app::graph::Address::Other { kind: "pkg".into(), rest: target });
-            }
+            "packages" => app.open_working_package(),
+            "patches" => app.open_game_edits(),
+            "review" => app.open_review_history(),
             _ => self.want_panel = Some((format!("###{id}"), 6)),
         }
     }
@@ -892,17 +885,11 @@ impl Studio {
         if let Some(context) = screens::captures::context(app) {
             return context;
         }
-        if let Some(context) = screens::changes::context(app) {
-            return context;
-        }
         if screens::maker::has_keys(app) {
             return Context::Maker;
         }
         if screens::history::has_keys(app) {
             return Context::History;
-        }
-        if screens::versions::has_keys(app) {
-            return Context::Versions;
         }
         if screens::playlists::has_keys(app) {
             return Context::Playlists;
@@ -1421,7 +1408,7 @@ impl Studio {
     fn placement_picker(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>, hierarchy: bool) {
         if !hierarchy {
             interact::panel(ui, interact::Panel::Outliner);
-            theme::group_header(ui, "Find placements");
+            crate::ui::kit::words::group_header(ui, "Find placements");
         }
         if ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS) && map_is_visible(app) {
             self.hint = Some("Click to select · Cmd toggles · Shift selects a range · arrows move".into());
@@ -1432,7 +1419,7 @@ impl Studio {
             if hierarchy {
                 halo1_outliner(ui, app, view, actions, state, true);
             } else {
-                theme::panel_body(ui, "##h1-outliner-body", || halo1_outliner(ui, &*app, view, actions, state, false));
+                crate::ui::kit::pane::window::body(ui, "##h1-outliner-body", || halo1_outliner(ui, &*app, view, actions, state, false));
             }
             return;
         }
@@ -1474,7 +1461,7 @@ impl Studio {
         ui.separator();
         areas::picker(ui, app, "outliner", actions);
         tips::told(ui, crate::ui::kit::button::flip_setting(ui, "Show empty kinds", "outline-show-empty", &mut self.outline_empty), "Lists the kinds of placement that this map has none of");
-        theme::panel_body(ui, "##outliner-body", || self.placement_tree(ui, app, actions, false));
+        crate::ui::kit::pane::window::body(ui, "##outliner-body", || self.placement_tree(ui, app, actions, false));
     }
 
     /// The tree of the scenario's placements, volumes, block-out brushes
@@ -1551,7 +1538,7 @@ impl Studio {
                 continue;
             }
             let count = if filter.is_empty() {
-                theme::thousands(block.len())
+                crate::ui::kit::words::thousands(block.len())
             } else {
                 format!("{} of {}", shown.len(), block.len())
             };
@@ -1843,7 +1830,7 @@ impl Studio {
     /// look, under a group label, the placement tree at a fixed size.
     fn placement_popup(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>, r: frame::Rect) {
         let popup = {
-            let _style = theme::popup_style(ui);
+            let _style = crate::ui::kit::popup_anchor::style(ui);
             crate::ui::kit::popup_anchor::begin_popup_below(ui, "viewport-placements")
         };
         if let Some(_popup) = popup {
@@ -1852,7 +1839,7 @@ impl Studio {
             } else {
                 let size = [(r.size[0] - 24.0).clamp(240.0, 440.0), (r.size[1] * 0.65).max(130.0)];
                 crate::ui::kit::menu::rich::menu_group(ui, "Find placements", size[0]);
-                theme::fixed_pane(ui, "viewport-placement-picker", size, || {
+                crate::ui::kit::pane::window::fixed(ui, "viewport-placement-picker", size, || {
                     self.placement_picker(ui, app, actions, false);
                 });
             }
@@ -1926,7 +1913,7 @@ impl Studio {
         let key = self.keys.panels(Scope::Level).viewport.clone();
         frame::pinned(ui.window(&key), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(|| {
-                let _popups = theme::popup_padding(ui);
+                let _popups = crate::ui::kit::popup_anchor::padding(ui);
                 ui.set_cursor_pos([theme::STRIP_INSET_X, theme::strip_inset_y()]);
                 let map_visible = map_is_visible(app);
                 self.play.prepare_world(app);
@@ -1944,7 +1931,7 @@ impl Studio {
                     }
                     self.placement_popup(ui, app, actions, r);
                     let bsps = {
-                        let _style = theme::popup_style(ui);
+                        let _style = crate::ui::kit::popup_anchor::style(ui);
                         crate::ui::kit::popup_anchor::begin_popup_below(ui, "viewport-bsps-narrow")
                     };
                     if let Some(_popup) = bsps {
@@ -1975,7 +1962,7 @@ impl Studio {
                     } else {
                         None
                     };
-                    let _off = theme::off(ui, why);
+                    let _off = crate::ui::kit::touch::disabled::off(ui, why);
                     // A very small manual split may need a second line.
                     // Keep its inset and the transform group intact.
                     if maps && !narrow {
@@ -2001,17 +1988,9 @@ impl Studio {
                 // The cursor set under the strip must end on an item, or
                 // Dear ImGui refuses the window at its end ("Code uses
                 // SetCursorPos() to extend window/parent boundaries").
-                theme::settle_cursor(ui);
+                crate::ui::kit::touch::settle_cursor(ui);
             });
         padding.pop();
-    }
-
-    /// An item opened from elsewhere (`review.get {open}`, the assistant's
-    /// Open in Review) shows the Review tab of the drawer.
-    fn review_focus(&mut self, app: &mut App) {
-        if std::mem::take(&mut app.reviews.focus) {
-            self.show_drawer = Some(crate::app::frame::Drawer::Review);
-        }
     }
 
     /// View > Assistant: bring it out with the keyboard in its box, or put
@@ -2418,7 +2397,7 @@ impl Studio {
             return;
         };
         let f = ui.push_font(self.fonts.bold);
-        theme::type_glyph::lead(ui, theme::type_glyph::placement(block));
+        crate::ui::kit::icon::lead(ui, theme::type_glyph::placement(block));
         words::body(ui, &p.label);
         f.pop();
         words::muted(ui, format!("{} #{}", p.kind.label(), p.index));

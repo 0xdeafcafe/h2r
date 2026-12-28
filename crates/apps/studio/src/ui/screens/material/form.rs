@@ -13,7 +13,8 @@ use super::{preview, words};
 use crate::app::material::MaterialAction;
 use crate::app::shader::{ShaderRead, SlotKind as ReadKind};
 use crate::app::Action;
-use crate::ui::kit::button::{Flag, Tool, flags};
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::flags::{Flag, flags};
 use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::field::{self, Change, Combo, Number, Shown, TagField, TagHit, TextField, Vector, note};
 use crate::ui::kit::form::{self, Property, RowHit};
@@ -562,33 +563,39 @@ impl Form {
             const WORDS: [&str; 2] = ["Time", "The object"];
             let on = usize::from(matches!(driver, Driver::Object { .. }));
             let mover = MOVER_W.min(w * 0.45);
-            if let Some(n) = Combo::new(&format!("{at}-mover"), tip, WORDS[on], mover).off(of.off).choose(ui, &WORDS, on)
-                && n != on
-            {
-                to = Some((false, if n == 0 { Driver::Time { seconds: 1.0 } } else { Driver::Object { function: FUNCTION.to_owned(), range: None } }));
-            }
-            ui.same_line_with_spacing(0.0, space::FIELD);
-            let w = (w - mover - size::FIELD - 2.0 * space::FIELD).max(1.0);
-            match &driver {
-                Driver::Time { seconds } => {
-                    let mut seconds = *seconds;
-                    let tip = Tip::new("Every", "How long it takes from the curve's start to its end");
-                    if Number::new(&format!("{at}-every"), tip, w).step(0.05, 2).unit("s").off(of.off).show(ui, &mut seconds) {
-                        to = Some((true, Driver::Time { seconds: seconds.max(0.0) }));
+            let field_width = (w - mover - size::field() - 2.0 * space::FIELD).max(1.0);
+            crate::ui::kit::bar::action_group_spaced(ui, space::FIELD, |row| {
+                row.item(mover, |ui| {
+                    if let Some(n) = Combo::new(&format!("{at}-mover"), tip, WORDS[on], mover).off(of.off).choose(ui, &WORDS, on)
+                        && n != on
+                    {
+                        to = Some((false, if n == 0 { Driver::Time { seconds: 1.0 } } else { Driver::Object { function: FUNCTION.to_owned(), range: None } }));
                     }
-                }
-                Driver::Object { function, range } => {
-                    let mut function = function.clone();
-                    let tip = Tip::new("Value", "The object's own value by its name").note("shield_vitality, body_vitality, primary_ammunition");
-                    if TextField::new(&format!("{at}-function"), tip, FUNCTION, w).off(of.off).show(ui, &mut function) && !function.trim().is_empty() {
-                        to = Some((true, Driver::Object { function, range: range.clone() }));
+                });
+                row.item(field_width, |ui| {
+                    match &driver {
+                        Driver::Time { seconds } => {
+                            let mut seconds = *seconds;
+                            let tip = Tip::new("Every", "How long it takes from the curve's start to its end");
+                            if Number::new(&format!("{at}-every"), tip, field_width).step(0.05, 2).unit("s").off(of.off).show(ui, &mut seconds) {
+                                to = Some((true, Driver::Time { seconds: seconds.max(0.0) }));
+                            }
+                        }
+                        Driver::Object { function, range } => {
+                            let mut function = function.clone();
+                            let tip = Tip::new("Value", "The object's own value by its name").note("shield_vitality, body_vitality, primary_ammunition");
+                            if TextField::new(&format!("{at}-function"), tip, FUNCTION, field_width).off(of.off).show(ui, &mut function) && !function.trim().is_empty() {
+                                to = Some((true, Driver::Object { function, range: range.clone() }));
+                            }
+                        }
                     }
-                }
-            }
-            ui.same_line_with_spacing(0.0, space::FIELD);
-            if Tool::new(&format!("{at}-stop"), Icon::Close, "Stop it", "It no longer moves: its own value draws").side(size::FIELD).off(of.off).show(ui) {
-                cx.actions.push(once(of.tag, Edit::Stop { curve: index }));
-            }
+                });
+                row.item(size::field(), |ui| {
+                    if Tool::new(&format!("{at}-stop"), Icon::Close, "Stop it", "It no longer moves: its own value draws").side(size::field()).off(of.off).show(ui) {
+                        cx.actions.push(once(of.tag, Edit::Stop { curve: index }));
+                    }
+                });
+            });
         });
         match to {
             Some((true, by)) => {

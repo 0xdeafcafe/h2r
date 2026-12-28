@@ -62,7 +62,7 @@ impl Moment<'_> {
 
         let x = a[0] + PICTURE[0] + space::EDGE + space::ICON;
         let room = on.max[0] - x - space::WORD;
-        let mut lines = theme::wrap_lines(ui, self.tip.name, room);
+        let mut lines = crate::ui::kit::words::wrap_lines(ui, self.tip.name, room);
         if lines.len() > LINES {
             // The last one says there is more: it is cut with an ellipsis.
             let rest = lines.split_off(LINES - 1).join(" ");
@@ -78,7 +78,7 @@ impl Moment<'_> {
             dl.add_circle([at + DOT, y + NOTE * 0.5], DOT, theme::ink(if lit { t::ON_SELECTED } else { ink })).filled(true).build();
             at += 2.0 * DOT + space::ICON;
         }
-        let _small = theme::push_caption(ui);
+        let _small = crate::ui::kit::words::push_caption(ui);
         text(ui, &dl, at, y, NOTE, on.max[0] - at - space::WORD, theme::faded(if lit { t::ON_SELECTED_NOTE } else { t::DIM }, bright), self.note);
         on.ring(ui, &dl, lit);
         on
@@ -124,7 +124,7 @@ pub(crate) fn head(ui: &Ui, words: &str, count: usize, mark: Option<[f32; 4]>, w
     let end = x + width - space::EDGE;
     let count_w = ui.calc_text_size(&count)[0].ceil();
     {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         text(ui, &dl, left, y, HEAD, end - count_w - space::WORD - left, t::TEXT, words);
     }
     text(ui, &dl, end - count_w, y, HEAD, count_w + 1.0, t::DIM, &count);
@@ -134,7 +134,7 @@ pub(crate) fn head(ui: &Ui, words: &str, count: usize, mark: Option<[f32; 4]>, w
 /// The hours of a sitting, over its entries.
 pub(crate) fn sitting(ui: &Ui, words: &str, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
-    let _small = theme::push_caption(ui);
+    let _small = crate::ui::kit::words::push_caption(ui);
     text(ui, &theme::paint(), x + space::EDGE, y + space::ICON, SITTING - space::ICON, width - 2.0 * space::EDGE, t::DIM, words);
     end_at(ui, [x, y + SITTING]);
 }
@@ -157,7 +157,7 @@ pub(crate) fn point(ui: &Ui, id: &str, tip: &Tip<'_>, time: &str, selected: bool
     let end = on.max[0] - space::EDGE;
     let time_w = ui.calc_text_size(time)[0].ceil();
     let used = {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         text(ui, &dl, x, y, POINT, end - time_w - space::WORD - x, if lit { t::ON_SELECTED } else { t::TEXT }, tip.name)
     };
     let (from, to) = (x + used + space::WORD, end - time_w - space::WORD);

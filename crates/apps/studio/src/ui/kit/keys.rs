@@ -308,7 +308,7 @@ pub(super) fn draw(ui: &Ui) {
     }
     const HEIGHT: f32 = 14.0;
     const PAD: f32 = 4.0;
-    let _bold = theme::push_bold(ui);
+    let _bold = crate::ui::kit::words::push_bold(ui);
     let _size = ui.push_font_with_size(None, 11.0);
     let dl = ui.get_foreground_draw_list();
     let mut placed: Vec<([f32; 2], [f32; 2])> = Vec::new();
@@ -320,7 +320,7 @@ pub(super) fn draw(ui: &Ui) {
             dl.add_rect(a, b, ink).filled(true).build();
         });
         dl.add_rect(a, b, t::TEXT).filled(true).build();
-        dl.add_text([a[0] + PAD, theme::text_top(ui, a[1], HEIGHT)], t::ON_LIGHT, &l.chord);
+        dl.add_text([a[0] + PAD, crate::ui::kit::words::text_top(ui, a[1], HEIGHT)], t::ON_LIGHT, &l.chord);
         placed.push((a, b));
     }
 }

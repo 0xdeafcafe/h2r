@@ -309,7 +309,7 @@ impl Cards {
             let off = (!local).then_some("It comes with the game");
             let row = MenuRow::new("package-item-out", "Take out").icon(Icon::Remove).does("Takes it out of the package. Its file stays in the folder");
             if row.danger().off(off).show(ui) {
-                take_out(cx, read, index);
+                self.take_out(cx, read, index);
             }
         }
     }

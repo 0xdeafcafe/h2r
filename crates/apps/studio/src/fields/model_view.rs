@@ -217,7 +217,9 @@ pub(crate) fn look(
     match &mut st.shown {
         Some((_, Ok(drawn))) => {
             let whole = st.whole.model(app, gpu, (setup.target.drawn(), setup.picks()), &drawn.posed, drawn.camera, drawn.size);
-            let said = st.whole.said(whole.is_some());
+            let said = st.whole.said(whole.is_some()).or_else(|| {
+                drawn.posed.notes.iter().find(|note| note.as_str() == model_view::framing::SWORD_BLADE_MISSING).cloned()
+            });
             let picture = whole.or_else(|| plain(drawn, app.model_view.state.shading, app.lit(), app.model_view.backdrop, gpu, pictures));
             let picture = picture.ok_or("The picture did not upload")?;
             Ok(Look { picture, triangles: drawn.posed.piece.triangles(), camera: drawn.camera, bounds: drawn.bounds, said })

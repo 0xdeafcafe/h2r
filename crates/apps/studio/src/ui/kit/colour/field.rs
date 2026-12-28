@@ -92,7 +92,7 @@ impl<'a> ColourField<'a> {
 
     /// Three numbers are a colour, four one with how much there is of it.
     pub(crate) fn show<V: Value>(&self, ui: &Ui, value: &mut V) -> Hit {
-        let _off = theme::off(ui, self.off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let was = raw(value);
         let now = self.kept.read(was);
         let mut next = now;

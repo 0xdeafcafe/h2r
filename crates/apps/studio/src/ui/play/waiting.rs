@@ -1,8 +1,4 @@
-//! The Changes pane (docs/apps/studio/frame-content.md, "The panes at the
-//! foot"): the edits that wait for the running game, by what sending them
-//! does, what the game already holds, and the game's own settings. Saved
-//! and unsaved changes are the Changes page's (`ui/screens/changes`): one
-//! link here goes there.
+//! Edits for the game, on the Running game page.
 
 use dear_imgui_rs::{ChildFlags, StyleVar, Ui};
 use serde_json::Value;
@@ -10,12 +6,10 @@ use serde_json::Value;
 use super::PlayUi;
 use crate::app::App;
 use crate::app::frame::plural;
-use crate::app::graph::Address;
 use crate::app::panel_state::{Panel, State};
 use crate::play::Apply;
 use crate::play::pair::Request;
 use crate::play::tag_sync::{self, Effect};
-use crate::theme;
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
@@ -24,7 +18,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::{frame, states};
+use crate::ui::states;
 
 /// The conflict of a waiting edit the game changed too, by its place in
 /// the game, when it can be settled here.
@@ -45,7 +39,7 @@ impl PlayUi {
             }
             self.game(ui, app);
             if app.pairing.pending.is_empty() && app.pairing.journal.is_empty() {
-                let left = (room[1] - (ui.cursor_screen_pos()[1] - top)).max(6.0 * size::ROW);
+                let left = (room[1] - (ui.cursor_screen_pos()[1] - top)).max(6.0 * size::row());
                 let state = match app.panel_state(Panel::Patches) {
                     State::Ready => State::empty("Nothing waits for the game"),
                     state => state,
@@ -85,7 +79,7 @@ impl PlayUi {
         ];
         let unsaved = app.unsaved_count();
         let words = plural(unsaved, "unsaved edit", "unsaved edits");
-        let does = format!("Goes to the Changes page of {}", app.working_summary().name);
+        let does = format!("Shows unsaved edits on the page for {}", app.working_summary().name);
         let page = (unsaved > 0).then(|| Button::new("sync-changes", &words, &does).icon(Icon::Save).tone(Tone::Link));
         bar::pane_tools(ui, w, page.map_or(0.0, |b| b.natural(ui)), |end| match end {
             End::Left => bar::action_group_spaced(ui, space::icon(), |row| {
@@ -101,8 +95,7 @@ impl PlayUi {
             }),
             End::Right => {
                 if page.is_some_and(|page| bar::centred(ui, size::button(), || page.show(ui))) {
-                    let rest = app.write_target_name();
-                    frame::hop(app, Address::Other { kind: "pkg".into(), rest });
+                    app.open_working_package();
                 }
             }
         });
@@ -129,10 +122,10 @@ impl PlayUi {
             return None;
         }
         let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+        ui.set_cursor_screen_pos([x + space::edge(), y + space::icon()]);
         ui.group(|| {
             for (level, words) in &said {
-                feedback::explain(ui, *level, words, w - 2.0 * space::EDGE);
+                feedback::explain(ui, *level, words, w - 2.0 * space::edge());
             }
             if let Some(scope) = peers
                 && Button::new("patches-host-only", "Send to this host only", "The other machines keep what they have").show(ui)
@@ -140,7 +133,7 @@ impl PlayUi {
                 action = Some(Apply::Confirm(scope));
             }
         });
-        end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
+        end_at(ui, [x, ui.item_rect_max()[1] + space::icon()]);
         action
     }
 
@@ -152,9 +145,9 @@ impl PlayUi {
         }
         form::band(ui, "waiting-game", "The game", "", &mut self.game_open);
         if self.game_open {
-            let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
+            let _pad = ui.push_style_var(StyleVar::WindowPadding(crate::ui::kit::tokens::density::space().window_padding));
             let flags = ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING | ChildFlags::NAV_FLATTENED;
-            theme::flagged_pane(ui, "##waiting-game", flags, || self.game_details(ui, app, &view));
+            crate::ui::kit::pane::window::flagged(ui, "##waiting-game", flags, || self.game_details(ui, app, &view));
         }
     }
 }

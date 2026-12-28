@@ -11,7 +11,7 @@ use crate::ui::kit::tools::ToolItem;
 use super::map_list::MapListUi;
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::app::{Action, art_reads::is_reading, map_pack::Picture, modeling::ModelAction};
-use crate::ui::kit::{card::picture, tips, touch};
+use crate::ui::kit::{card::picture as framed, tips, touch};
 use crate::{App, theme, viewport::Gpu};
 
 /// What a drag on the layout does to the selected corners.
@@ -141,7 +141,7 @@ impl Panel {
         let end = [origin[0] + side, origin[1] + side];
         let draw = ui.get_window_draw_list();
         let clip = draw.push_clip_rect(origin, end, true);
-        picture::frame_on(&draw, [origin, end], theme::BAR_BG, None);
+        framed::frame_on(&draw, [origin, end], theme::BAR_BG, None);
         let key = (
             app.session.world_rev(),
             app.shown_tags().rev(),
@@ -157,7 +157,7 @@ impl Panel {
             }
             if let Some((_, Some(pic))) = &self.binding {
                 if let Some(id) = pictures.picture(gpu, "uv-layout", pic) {
-                    picture::part_on(&draw, id, [at([0.0; 2]), at([1.0; 2])], [[0.0; 2], [1.0; 2]], theme::IMAGE);
+                    framed::part_on(&draw, id, [at([0.0; 2]), at([1.0; 2])], [[0.0; 2], [1.0; 2]], theme::IMAGE);
                 }
             }
         }

@@ -104,14 +104,14 @@ fn held_kind(class: &[u8; 4], path: &str) -> Option<BlockKind> {
 /// A group's count when the level's Multiplayer items put down `held` of its
 /// things as well as the `placed` ones.
 fn from_items(placed: usize, held: usize) -> String {
-    let held = theme::thousands(held);
-    if placed == 0 { format!("{held} from items") } else { format!("{} + {held} from items", theme::thousands(placed)) }
+    let held = crate::ui::kit::words::thousands(held);
+    if placed == 0 { format!("{held} from items") } else { format!("{} + {held} from items", crate::ui::kit::words::thousands(placed)) }
 }
 
 /// The same in a sentence, after what the group `does`. Each item is for the
 /// game types it names, so a match stands fewer of them.
 fn where_from(does: &str, placed: usize, held: usize) -> String {
-    let (verb, held) = (if held == 1 { "comes" } else { "come" }, theme::thousands(held));
+    let (verb, held) = (if held == 1 { "comes" } else { "come" }, crate::ui::kit::words::thousands(held));
     match placed {
         0 => format!("{does}. None is placed by hand: {held} {verb} from Multiplayer items, each in its own game types"),
         _ => format!("{does}, placed by hand. {held} more {verb} from Multiplayer items, each in its own game types"),
@@ -255,8 +255,8 @@ impl Tree<'_> {
         let count = match (g.count, self.finding()) {
             (n, false) if g.held > 0 => from_items(n, g.held),
             (0, _) => g.none.to_owned(),
-            (n, false) => theme::thousands(n),
-            (n, true) => format!("{} of {}", g.found, theme::thousands(n)),
+            (n, false) => crate::ui::kit::words::thousands(n),
+            (n, true) => format!("{} of {}", g.found, crate::ui::kit::words::thousands(n)),
         };
         let row = Row::new(g.key, g.words).icon(g.icon).note(&count).does(g.does).tree(1, some.then_some(open)).dim((!some && g.held == 0) || g.shown == Some(false));
         let row = match g.shown.filter(|_| some) {
@@ -282,7 +282,7 @@ impl Tree<'_> {
         if count <= FEW || self.level.whole.contains(key) {
             return;
         }
-        let words = format!("Show all {}", theme::thousands(count));
+        let words = format!("Show all {}", crate::ui::kit::words::thousands(count));
         if Row::new(&format!("{key}-all"), &words).tree(2, None).dim(true).does("Shows the rest of them here").show(self.ui).clicked {
             self.level.whole.insert(key.to_owned());
         }
@@ -358,7 +358,7 @@ impl Tree<'_> {
             let name = tag_api::path_leaf(path).unwrap_or(path);
             let selected = all.iter().all(|e| app.session.is_selected(*e));
             let open = self.level.open.contains(&fold);
-            let note = theme::thousands(rows.len());
+            let note = crate::ui::kit::words::thousands(rows.len());
             let does = format!("{path}. A click selects them all");
             let hit = Row::new(&fold, name).icon(icon_of(rows[0])).note(&note).tree(2, Some(open)).selected(selected, self.focused).does(&does).show(ui);
             self.box_row(&hit, &all, app);
@@ -590,7 +590,7 @@ impl Tree<'_> {
         }
         self.any = true;
         let count = app.colours.pictures.all().len();
-        let note = if count == 0 { String::new() } else { theme::thousands(count) };
+        let note = if count == 0 { String::new() } else { crate::ui::kit::words::thousands(count) };
         let does = "The pictures its ground, rocks, trees and buildings wear, to recolour together. Other levels keep theirs";
         let row = Row::new("level-textures", "Textures").icon(Icon::Picture).note(&note).does(does).tree(1, None).selected(app.level_colours_open(), self.focused);
         if row.show(self.ui).clicked && !app.level_colours_open() {
@@ -972,7 +972,7 @@ impl Level {
         super::fog::under_the_level(ui, app, fog, |id| did.push(Did::Mist(id)));
         // The tool of the structure is not in the browser.
         let shown = app.layers.visible(LayerId::Structure);
-        let faces = format!("{} faces", theme::thousands(app.session.world().0.len()));
+        let faces = format!("{} faces", crate::ui::kit::words::thousands(app.session.world().0.len()));
         let on = app.world.structure;
         #[cfg(not(feature = "native"))]
         let does = "The ground, walls and roofs the level is made of";
@@ -1134,7 +1134,7 @@ impl Level {
             if cx.page != Page::World || self.visible.is_empty() || ui.is_any_item_active()
                 || !ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS)
                 || interact::text_active(ui) || ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
-                || crate::theme::posed().is_some()
+                || crate::ui::kit::touch::posed().is_some()
             {
                 return;
             }

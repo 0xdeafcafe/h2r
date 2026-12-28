@@ -90,7 +90,7 @@ pub(crate) fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
 pub(crate) fn page_header_told(ui: &Ui, head: &PageHead<'_>, does: &[(&str, Bound)]) -> Option<usize> {
     use crate::ui::tags::grid;
     let top = grid::head_top(ui);
-    let gap = theme::space().item_spacing[0];
+    let gap = crate::ui::kit::tokens::density::space().item_spacing[0];
     let left = ui.cursor_pos()[0];
     let avail = ui.content_region_avail()[0].max(1.0);
     let chip_w = head.write.map(|w| write_chip_width(ui, &w).min(avail));
@@ -98,7 +98,7 @@ pub(crate) fn page_header_told(ui: &Ui, head: &PageHead<'_>, does: &[(&str, Boun
     let all: Vec<f32> = chip_w.into_iter().chain(action_ws.iter().copied()).collect();
     let actions_w = row_width(&all, gap);
     let (glyph_w, title_w, title_h) = {
-        let _title = theme::push_title(ui);
+        let _title = crate::ui::kit::words::push_title(ui);
         (ui.calc_text_size(head.glyph.0)[0] + 4.0, ui.calc_text_size(head.title)[0], ui.frame_height())
     };
     // With no title (the dock above names the tool) the chip and the
@@ -110,9 +110,9 @@ pub(crate) fn page_header_told(ui: &Ui, head: &PageHead<'_>, does: &[(&str, Boun
         ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], top + grid::head_inset(title_h)]);
     }
     if titled {
-        let _title = theme::push_title(ui);
+        let _title = crate::ui::kit::words::push_title(ui);
         ui.align_text_to_frame_padding();
-        theme::type_glyph::lead(ui, head.glyph);
+        crate::ui::kit::icon::lead(ui, head.glyph);
         let title = fit_text(ui, head.title, room.max(1.0));
         ui.text(&title);
         if title != head.title {
@@ -126,7 +126,7 @@ pub(crate) fn page_header_told(ui: &Ui, head: &PageHead<'_>, does: &[(&str, Boun
         // every one of them (a `same_line` goes back to the line's top,
         // which would leave the first alone lower).
         let [cx, cy] = ui.cursor_screen_pos();
-        let row_y = cy + ((title_h - theme::control_h()) * 0.5).max(0.0).round();
+        let row_y = cy + ((title_h - crate::ui::kit::tokens::density::control_h()) * 0.5).max(0.0).round();
         ui.set_cursor_screen_pos([cx, row_y]);
         if let (Some(w), Some(cw)) = (head.write, chip_w) {
             write_chip(ui, &w, cw);
@@ -168,7 +168,7 @@ pub(crate) fn page_header_told(ui: &Ui, head: &PageHead<'_>, does: &[(&str, Boun
     let [x, y] = ui.cursor_screen_pos();
     theme::paint().add_line([x, y + 0.5], [x + avail, y + 0.5], ink(ui, theme::LINE_STRONG)).build();
     ui.dummy([avail, 1.0]);
-    theme::gap_after_item(ui, theme::GAP);
+    crate::ui::kit::words::gap_after_item(ui, theme::GAP);
     clicked
 }
 
@@ -231,16 +231,16 @@ fn write_chip_width(ui: &Ui, w: &WriteChip<'_>) -> f32 {
 /// only**. It is a readout, not a command; its tooltip says the whole.
 fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
     let (target, count) = chip_words(w);
-    let h = theme::control_h();
+    let h = crate::ui::kit::tokens::density::control_h();
     let [x, y] = ui.cursor_screen_pos();
     let count_w = count.as_ref().map_or(0.0, |c| ui.calc_text_size(c)[0]);
     let gap_w = if count.is_some() { theme::TIGHT } else { 0.0 };
     let room = (width - 2.0 * CHIP_PAD - DOT_ROOM - count_w - gap_w).max(1.0);
-    let shown = theme::fit_middle(ui, &target, room);
+    let shown = crate::ui::kit::words::fit_middle(ui, &target, room);
     let ty = y + ((h - ui.text_line_height()) * 0.5).round();
     let dot = [x + CHIP_PAD + 4.0, y + h * 0.5];
     let dl = theme::paint();
-    crate::theme::paint_face(&dl, [x, y], [x + width, y + h], theme::Face::Well, theme::Press { selected: false, hovered: false, held: false });
+    crate::ui::kit::touch::paint_face(&dl, [x, y], [x + width, y + h], theme::Face::Well, theme::Press { selected: false, hovered: false, held: false });
     let text = match *w {
         WriteChip::ReadOnly(_) => {
             dl.add_text([x + CHIP_PAD, ty], ink(ui, theme::INFO), icon::EYE);
@@ -273,12 +273,12 @@ fn meta_line(ui: &Ui, kind: &str, path: &str, gap: f32) {
     if path.is_empty() {
         return;
     }
-    let _caption = theme::push_caption(ui);
+    let _caption = crate::ui::kit::words::push_caption(ui);
     if !kind.is_empty() && path_beside(full - ui.item_rect_size()[0] - gap, ui.calc_text_size(path)[0]) {
         ui.same_line_with_spacing(0.0, gap);
     }
     let [x, y] = ui.cursor_screen_pos();
-    let shown = theme::fit_middle(ui, path, ui.content_region_avail()[0].max(1.0));
+    let shown = crate::ui::kit::words::fit_middle(ui, path, ui.content_region_avail()[0].max(1.0));
     let h = crate::ui::kit::tokens::size::BADGE;
     let ty = y + ((h - ui.text_line_height()) * 0.5).round();
     theme::paint().add_text([x, ty], ink(ui, t::DIM), &shown);
@@ -405,9 +405,9 @@ const BAND_TEXT_MIN: f32 = 180.0;
 fn band(ui: &Ui, glyph: &str, (tone, soft): ([f32; 4], [f32; 4]), title: &str, detail: &str, action: Option<&str>) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(1.0);
-    let gap = theme::space().item_spacing;
+    let gap = crate::ui::kit::tokens::density::space().item_spacing;
     let line = ui.text_line_height();
-    let control_h = theme::control_h();
+    let control_h = crate::ui::kit::tokens::density::control_h();
     let inner_x = x + RAIL_W + BAND_PAD;
     let glyph_w = if glyph.is_empty() { 0.0 } else { ui.calc_text_size(glyph)[0] + theme::TIGHT };
     let text_x = inner_x + glyph_w;
@@ -419,7 +419,7 @@ fn band(ui: &Ui, glyph: &str, (tone, soft): ([f32; 4], [f32; 4]), title: &str, d
     let button_w = button.map(|button| button.natural(ui));
     let (beside, text_w) = band_layout(text_room, button_w, gap[0]);
     let title_lines = {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         wrap_value(title, text_w, |s| ui.calc_text_size(s)[0])
     };
     let detail_lines = if detail.is_empty() { Vec::new() } else { wrap_value(detail, text_w, |s| ui.calc_text_size(s)[0]) };
@@ -436,7 +436,7 @@ fn band(ui: &Ui, glyph: &str, (tone, soft): ([f32; 4], [f32; 4]), title: &str, d
             dl.add_text([inner_x, top], ink(ui, tone), glyph);
         }
         {
-            let _bold = theme::push_bold(ui);
+            let _bold = crate::ui::kit::words::push_bold(ui);
             for (i, l) in title_lines.iter().enumerate() {
                 dl.add_text([text_x, top + i as f32 * line], ink(ui, t::TEXT), l);
             }

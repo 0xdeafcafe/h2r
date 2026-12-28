@@ -272,7 +272,7 @@ impl Screen for Skybox {
         let wears = self.open.wears(cx.app);
         self.picture.draw(cx, wears.as_deref(), &mut self.library);
         self.open.draw(cx);
-        crate::theme::settle_cursor(ui);
+        crate::ui::kit::touch::settle_cursor(ui);
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {

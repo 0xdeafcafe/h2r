@@ -111,7 +111,7 @@ impl DocTab<'_> {
         super::focus::row(ui);
         let at = x + self.name_at();
         let (name, room) = (self.shown(), (width - self.after_name(tools) - self.name_at()).max(0.0));
-        cut_to(&name, &theme::fit(ui, &name, room));
+        cut_to(&name, &crate::ui::kit::words::fit(ui, &name, room));
         let dl = theme::paint();
         let accent = (self.on && self.focused) || on.held;
         if accent {
@@ -213,10 +213,10 @@ pub(crate) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected:
     let does = if tip == name { "Shows this tool" } else { tip };
     let answer = Tool::new(&id, Icon::Label, name, does).on(selected).side(theme::RAIL_ICON)
         .answer_with(ui, &item, |dl, at, side, off| {
-            let _font = theme::icon_size(ui, side);
+            let _font = crate::ui::kit::icon::font_size(ui, side);
             let x = mid(at[0], side, ui.calc_text_size(glyph)[0]);
             let ink = if off { t::DISABLED } else { ink };
-            dl.add_text([x, theme::text_top(ui, at[1], side)], theme::ink(ink), glyph);
+            dl.add_text([x, crate::ui::kit::words::text_top(ui, at[1], side)], theme::ink(ink), glyph);
         });
     super::audit::record(super::audit::Kind::Tab, &item);
     answer == Some(super::button::ToolHit::Run)
@@ -266,8 +266,8 @@ fn switch_with<'a>(
         }
         let w = segment_width(ui, word) + if last { 1.0 } else { 0.0 };
         let item = label(word, &format!("{id}-{n}"));
-        let off = theme::off(ui, why);
-        let disabled = theme::off_now().is_some();
+        let off = crate::ui::kit::touch::disabled::off(ui, why);
+        let disabled = crate::ui::kit::touch::disabled::off_now().is_some();
         if !disabled {
             tab_focus(ui, id, n);
         }
@@ -434,11 +434,11 @@ pub(crate) fn scope_tabs(ui: &Ui, id: &str, words: &[(&str, Option<&str>)], on: 
     fill(&dl, [x, y], [x + width, y + size::BLOCK], t::WINDOW);
     let mut hit = None;
     for (n, (word, why)) in words.iter().enumerate() {
-        let _off = theme::off(ui, *why);
+        let _off = crate::ui::kit::touch::disabled::off(ui, *why);
         ui.set_cursor_screen_pos([x + n as f32 * each, y]);
         tab_focus(ui, id, n);
         let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [each, size::BLOCK], &Tip::new(word, "Narrows the list to these")));
-        let shown = theme::fit(ui, word, each - 4.0);
+        let shown = crate::ui::kit::words::fit(ui, word, each - 4.0);
         cut_to(word, &shown);
         fill(&dl, at.min, at.max, if n == on { t::LINE } else { at.ease(theme::FLAT_BUTTON, t::BAND, t::BUTTON_PRESS) });
         if n == on {

@@ -6,6 +6,7 @@
 //! [`lines`] is the comparison as data. Under 1700 pt it opens in the
 //! element's place, from the element menu's **Compare with** ([`Cx::compare_in_place`]);
 //! the second pane draws the same table with [`table`].
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::words;
 use std::sync::Arc;
 
@@ -132,16 +133,17 @@ impl Cx<'_, '_> {
         let side = |i: u32| Side { tag, at: list.address + i * child.size };
         let lines = lines(doc, child, side(shown), side(other));
         let differing = lines.iter().filter(|l| l.differs).count();
-        ui.align_text_to_frame_padding();
-        words::muted(ui, format!(
-            "Compare  \u{b7}  {differing} of {} fields differ",
-            lines.len()
-        ));
-        ui.same_line();
-        let only = Tip::new("Only differing", "Leaves out the fields that are the same");
-        button::check(ui, "compare-only", &only, &mut view.only_differing, false, None);
-        ui.same_line();
-        let back = Button::new("compare-back", "Back to the entry", "Closes the comparison").beside_field().show(ui);
+        let summary = format!("Compare  \u{b7}  {differing} of {} fields differ", lines.len());
+        let back = crate::ui::kit::bar::action_group(ui, |row| {
+            row.item(ui.calc_text_size(&summary)[0], |ui| {
+                ui.align_text_to_frame_padding();
+                words::muted(ui, &summary);
+            });
+            let only = Tip::new("Only differing", "Leaves out the fields that are the same");
+            let width = size::CHECK + space::tab() + ui.calc_text_size(only.name)[0];
+            row.item(width.ceil(), |ui| button::check(ui, "compare-only", &only, &mut view.only_differing, false, None));
+            row.show(Button::new("compare-back", "Back to the entry", "Closes the comparison").beside_field())
+        });
         let (left, right) = (titles::text(&titles, shown), titles::text(&titles, other));
         table(ui, "##compare-in-place", &lines, (&left, &right), view.only_differing);
         if back {

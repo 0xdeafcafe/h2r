@@ -8,7 +8,6 @@ use dear_imgui_rs::{Key, Ui};
 
 use crate::app::rules_edit::{self, Replacement, Resolve, outline};
 use crate::app::{App, Doc};
-use crate::theme;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::field::{TextField, search};
 use crate::ui::kit::row::Row;
@@ -126,7 +125,7 @@ impl New {
                         }
                     });
                 }, |w| {
-                    let _mono = theme::push_code(ui);
+                    let _mono = crate::ui::kit::words::push_code(ui);
                     let text = shown[at.get()].1.lines().take(SHOWN).collect::<Vec<_>>().join("\n");
                     crate::ui::kit::words::paragraph(ui, &text, t::LABEL, w);
                 });
@@ -236,21 +235,19 @@ pub(super) fn rename_band(cx: &mut Cx<'_, '_>) -> f32 {
         ui.set_keyboard_focus_here();
     }
     let tip = Tip::new("The new name", "Changes the name and every use of it").key(Bound::Own("Return"));
-    if TextField::new("rules-rename", tip, "", RENAME_W).show(ui, &mut ren.name) {
-        ren.problem = None;
-    }
-    let finished = crate::ui::kit::rename::finish(ui, false);
-    let entered = finished == Some(true);
-    let left = finished == Some(false) || (!typing && crate::ui::interact::edit_escape(ui));
-    let buttons = [
-        ("rules-rename-go", "Rename", "Changes the name and every use of it", Tone::Primary),
-        ("rules-rename-cancel", "Cancel", "Leaves the name as it is", Tone::Plain),
-    ];
-    let mut hit = [entered, left];
-    for (n, (id, words, does, tone)) in buttons.into_iter().enumerate() {
-        ui.same_line_with_spacing(0.0, space::WORD);
-        hit[n] |= Button::new(id, words, does).tone(tone).beside_field().show(ui);
-    }
+    let hit = bar::action_group_spaced(ui, space::word(), |row| {
+        let finished = row.item(RENAME_W, |ui| {
+            if TextField::new("rules-rename", tip, "", RENAME_W).show(ui, &mut ren.name) {
+                ren.problem = None;
+            }
+            crate::ui::kit::rename::finish(ui, false)
+        });
+        let entered = finished == Some(true);
+        let left = finished == Some(false) || (!typing && crate::ui::interact::edit_escape(ui));
+        let go = row.show(Button::new("rules-rename-go", "Rename", "Changes the name and every use of it").tone(Tone::Primary).beside_field());
+        let cancel = row.show(Button::new("rules-rename-cancel", "Cancel", "Leaves the name as it is").beside_field());
+        [entered || go, left || cancel]
+    });
     if let Some(why) = &ren.problem {
         let from = ui.item_rect_max()[0] + space::WORD;
         crate::ui::kit::rename::reason(ui, [from, y], x + cx.room[0] - from, why);
@@ -284,12 +281,14 @@ pub(super) fn conflict_band(cx: &mut Cx<'_, '_>) -> f32 {
         ("rules-take", "Take the file's", "Puts the file's text here and lets the changes go", Tone::Danger),
     ];
     let mut hit = [false; 2];
-    for (n, (id, words, does, tone)) in buttons.into_iter().enumerate() {
-        ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], mid(y, size::PANE_TOOLS, size::FIELD)]);
-        hit[n] = Button::new(id, words, does).tone(tone).beside_field().show(ui);
-        ui.same_line_with_spacing(0.0, space::WORD);
-    }
-    ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], mid(y, size::PANE_TOOLS, size::TOOL)]);
+    ui.set_cursor_screen_pos([x, mid(y, size::PANE_TOOLS, size::field())]);
+    bar::action_group_spaced(ui, space::word(), |row| {
+        for (n, (id, words, does, tone)) in buttons.into_iter().enumerate() {
+            hit[n] = row.show(Button::new(id, words, does).tone(tone).beside_field());
+        }
+    });
+    let text_left = ui.item_rect_max()[0] + space::word();
+    ui.set_cursor_screen_pos([text_left, mid(y, size::PANE_TOOLS, size::TOOL)]);
     bar::word(ui, "The file changed on disk, and this script has unsaved changes");
     end_at(ui, [x, y + size::PANE_TOOLS]);
     if hit[0] {

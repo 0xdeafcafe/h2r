@@ -386,7 +386,7 @@ impl Screen for Cinematic {
             self.start.draw(cx);
         }
         Self::problem(cx, [x + space::WORD, y + space::WORD]);
-        crate::theme::settle_cursor(ui);
+        crate::ui::kit::touch::settle_cursor(ui);
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {

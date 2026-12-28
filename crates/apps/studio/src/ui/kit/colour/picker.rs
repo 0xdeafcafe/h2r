@@ -451,7 +451,7 @@ fn window(ui: &Ui, list: &str, id: u32, field: [[f32; 2]; 2]) -> Option<(Open, O
     let at = pane::inside(at, [W + 2.0 * space::edge(), HIGH.get()], ui.io().display_size());
     AT.set((at, put));
     popup_anchor::next_at(at);
-    let style = theme::popup_style(ui);
+    let style = crate::ui::kit::popup_anchor::style(ui);
     let bare = theme::Around::default()
         .pair(sys::ImGuiStyleVar_WindowPadding, [0.0; 2])
         .one(sys::ImGuiStyleVar_WindowBorderSize, 0.0)
@@ -539,7 +539,7 @@ pub(super) fn show_docked(ui: &Ui, width: f32) {
     let why = stopped(ui, &o);
     let was = o.clone();
     let end = {
-        let _off = theme::off(ui, why.as_deref());
+        let _off = crate::ui::kit::touch::disabled::off(ui, why.as_deref());
         o.draw(ui, Room { wide: width, wheel: 128.0, swatches: f32::INFINITY, tabs: false })
     };
     o.given |= o.differs(&was);
@@ -566,7 +566,7 @@ pub(super) fn end(ui: &Ui) {
     let wheel = if o.strip.is_some() { LESS } else { WHEEL };
     let room = Room { wide: W, wheel, swatches: SWATCHES, tabs: true };
     let (end, shut) = pane::floating(ui, "colour", &name, &mut at, W, || {
-        let _off = theme::off(ui, why.as_deref());
+        let _off = crate::ui::kit::touch::disabled::off(ui, why.as_deref());
         o.draw(ui, room)
     });
     AT.set((at, put));

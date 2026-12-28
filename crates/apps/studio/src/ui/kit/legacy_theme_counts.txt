@@ -1,0 +1,21 @@
+# Legacy theme paths used in modal dialog code. Counts may only fall.
+5 fields/picker.rs # modal frame, contents or kit specimen under redesign
+2 ui.rs # modal frame, contents or kit specimen under redesign
+12 ui/about.rs # modal frame, contents or kit specimen under redesign
+5 ui/forge_palette.rs # modal frame, contents or kit specimen under redesign
+2 ui/forge_variant.rs # modal frame, contents or kit specimen under redesign
+4 ui/kit/dialog.rs # modal frame, contents or kit specimen under redesign
+1 ui/kit/find.rs # modal frame, contents or kit specimen under redesign
+2 ui/kit/menu.rs # modal frame, contents or kit specimen under redesign
+5 ui/new_map_dialog.rs # modal frame, contents or kit specimen under redesign
+4 ui/new_tag.rs # modal frame, contents or kit specimen under redesign
+4 ui/pending_edits.rs # modal frame, contents or kit specimen under redesign
+1 ui/play.rs # modal frame, contents or kit specimen under redesign
+2 ui/pose/picker.rs # modal frame, contents or kit specimen under redesign
+1 ui/pose/places.rs # modal frame, contents or kit specimen under redesign
+1 ui/screens/game_type/pick.rs # modal frame, contents or kit specimen under redesign
+1 ui/screens/setup/mod.rs # modal frame, contents or kit specimen under redesign
+1 ui/screens/skybox/open.rs # modal frame, contents or kit specimen under redesign
+1 ui/screens/tag/steer.rs # modal frame, contents or kit specimen under redesign
+1 ui/string_ids.rs # modal frame, contents or kit specimen under redesign
+2 ui/xbox_dialog.rs # modal frame, contents or kit specimen under redesign

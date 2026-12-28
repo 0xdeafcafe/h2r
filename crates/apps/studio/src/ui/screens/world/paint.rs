@@ -146,17 +146,16 @@ fn span(ui: &Ui, id: &str, tip: Tip<'_>, start: [f32; 2], ends: Option<[f32; 2]>
     let was = value.iter().any(Option::is_some).then_some("any");
     let mut changed = false;
     let put_back = land::property(ui, id, tip, was, |w| {
-        let half = ((w - space::ICON) * 0.5).floor();
-        for (n, side) in ["from", "to"].into_iter().enumerate() {
-            if n > 0 {
-                ui.same_line_with_spacing(0.0, space::ICON);
+        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+            let half = ((w - space::icon()) * 0.5).floor();
+            for (n, side) in ["from", "to"].into_iter().enumerate() {
+                let tip = Tip::new(if n == 0 { "From" } else { "To" }, tip.does);
+                changed |= row.item(half, |ui| land::maybe(ui, &format!("{id}-{side}"), tip, half, "Any", start[n], &mut value[n], |field| match ends {
+                    Some(ends) => field.ends(ends).step(0.2, 0).unit(unit),
+                    None => field.step(0.05, 1).unit(unit),
+                }));
             }
-            let tip = Tip::new(if n == 0 { "From" } else { "To" }, tip.does);
-            changed |= land::maybe(ui, &format!("{id}-{side}"), tip, half, "Any", start[n], &mut value[n], |field| match ends {
-                Some(ends) => field.ends(ends).step(0.2, 0).unit(unit),
-                None => field.step(0.05, 1).unit(unit),
-            });
-        }
+        });
     });
     if put_back {
         *value = [None; 2];
@@ -311,16 +310,15 @@ impl Paint {
             _ => None,
         };
         let last = (coat.materials.len() == 1).then_some("The ground is made of something: change its material");
-        land::acts(ui, |room| {
-            let half = ((room - space::WORD) * 0.5).floor();
+        land::action_row(ui, |room, row| {
+            let half = ((room - space::word()) * 0.5).floor();
             let tip = Tip::new("New layer", "Lays another material over the ones there are");
             let field = Combo::new("paint-add", tip, "New layer", half).icon(Icon::Add).off(off);
-            if let Some(n) = self.materials.pick(cx, "paint-add", &field, &offers, None) {
+            if let Some(n) = row.item(half, |_| self.materials.pick(cx, "paint-add", &field, &offers, None)) {
                 asked = cx.app.coat_add(&offers[n]);
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
             let remove = Button::new("paint-remove", "Take off", "Takes the picked layer off the ground, and what was painted in it");
-            if remove.width(half).beside_field().off(last).show(ui) {
+            if row.show(remove.width(half).beside_field().off(last)) {
                 asked = cx.app.coat_remove(picked);
                 self.rule = Draft::default();
             }

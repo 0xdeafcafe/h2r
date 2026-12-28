@@ -199,7 +199,7 @@ fn applies_to(ui: &Ui, app: &App, draft: &mut NewTagDraft) {
 /// **Open again**, **Reveal in package** and **Close**. Whether to close.
 fn written_view(ui: &Ui, d: &Body<'_>, app: &mut App, draft: &mut NewTagDraft, written: &NewTagWritten) -> bool {
     d.body(|| {
-        theme::section(ui, "Created, not opened");
+        crate::ui::kit::words::section(ui, "Created, not opened");
         crate::ui::kit::words::readout(ui, &format!("{} is in {}", written.tag, written.package), Some(theme::OK));
         crate::ui::kit::words::note(ui, &written.file.display().to_string(), None);
         crate::ui::states::failed(ui, "It did not open", &written.why);

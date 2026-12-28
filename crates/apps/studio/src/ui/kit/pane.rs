@@ -3,6 +3,7 @@
 
 pub(crate) mod section_card;
 pub(crate) mod value_row;
+pub(crate) mod window;
 
 use dear_imgui_rs::{Key, MouseButton, MouseCursor, Ui};
 
@@ -218,7 +219,7 @@ impl Splitter<'_> {
         if on.hovered || on.held {
             ui.set_mouse_cursor(Some(if self.upright { MouseCursor::ResizeEW } else { MouseCursor::ResizeNS }));
         }
-        if theme::posed().is_none() {
+        if crate::ui::kit::touch::posed().is_none() {
             if on.pressed {
                 DRAGGED.set(Some((on.id, was)));
             }
@@ -254,7 +255,7 @@ impl Splitter<'_> {
 /// The dock divider, in the gap between two panes. It only paints a rule
 /// while it is under the pointer or held.
 pub(crate) fn dock_divider(ui: &Ui, area: [f32; 2], locked: bool) -> super::touch::Touch {
-    let _off = theme::off_if(ui, locked, "The panel is locked: unlock it to move this divider");
+    let _off = crate::ui::kit::touch::disabled::off_if(ui, locked, "The panel is locked: unlock it to move this divider");
     let tip = Tip::new("Divider", "Drag to resize, double-click to follow the window");
     let on = super::touch::aside(ui, || touch(ui, "##divider", area, &tip));
     if on.hovered || on.held {

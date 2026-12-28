@@ -50,7 +50,7 @@ pub(super) fn face_window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
         match &explained {
             Ok(e) => face(ui, app, e),
             Err(why) => {
-                theme::group_header(ui, &format!("Face {rest}"));
+                crate::ui::kit::words::group_header(ui, &format!("Face {rest}"));
                 crate::ui::kit::words::note(ui, why, Some(theme::WARN));
             }
         }
@@ -61,7 +61,7 @@ pub(super) fn face_window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
 fn face(ui: &Ui, app: &mut App, e: &Explained) {
     let f = &e.face;
     let short = e.address.strip_prefix("game:face/").unwrap_or(&e.address);
-    theme::group_header(ui, &format!("Face {short} · Draft geometry"));
+    crate::ui::kit::words::group_header(ui, &format!("Face {short} · Draft geometry"));
     let material = e.material.map_or("none".to_owned(), |m| m.to_string());
     crate::ui::kit::words::note(
         ui,
@@ -82,7 +82,7 @@ fn face(ui: &Ui, app: &mut App, e: &Explained) {
         ),
         None,
     );
-    theme::group_header(ui, "Vertices");
+    crate::ui::kit::words::group_header(ui, "Vertices");
     for k in 0..3 {
         crate::ui::kit::words::note(
             ui,
@@ -96,7 +96,7 @@ fn face(ui: &Ui, app: &mut App, e: &Explained) {
             None,
         );
     }
-    theme::group_header(ui, "Neighbours");
+    crate::ui::kit::words::group_header(ui, "Neighbours");
     for (n, address) in &e.neighbours {
         let facts = format!(
             "edge {}  {}  angle {:.1} degrees  uv gap {:.3}  lightmap gap {:.3}",
@@ -117,7 +117,7 @@ fn face(ui: &Ui, app: &mut App, e: &Explained) {
         crate::ui::kit::words::readout(ui, "No seam on this face", None);
         return;
     }
-    theme::group_header(ui, &format!("Findings ({})", e.findings.len()));
+    crate::ui::kit::words::group_header(ui, &format!("Findings ({})", e.findings.len()));
     for finding in &e.findings {
         let tone = (inspect::severity(finding.kind) == "warning").then_some(theme::WARN);
         crate::ui::kit::words::note(ui, &format!("{}  {}", finding.kind.name(), finding.why), tone);
@@ -130,7 +130,7 @@ fn rail(ui: &Ui, app: &mut App) {
     if rail.is_empty() {
         return;
     }
-    theme::group_header(ui, "Other hits");
+    crate::ui::kit::words::group_header(ui, "Other hits");
     action_group(ui, |row| {
         for (i, a) in rail.into_iter().enumerate() {
             hop_chip(row, app, a, &format!("pick-rail-{i}"));
@@ -148,7 +148,7 @@ fn hop_chip(row: &mut ActionGroup<'_>, app: &mut App, a: Address, id: &str) {
 /// The strip: the speed and the step size. The speed is the game's, so it
 /// is off with no game; the game refuses it unless it is Studio's own.
 fn strip(ui: &Ui, app: &mut App) {
-    theme::group_header(ui, "Time");
+    crate::ui::kit::words::group_header(ui, "Time");
     let paired = app.pairing.published.is_some();
     let speeds: Vec<String> = SPEEDS.iter().map(|s| s.0.to_owned()).collect();
     let labels: Vec<&str> = speeds.iter().map(String::as_str).collect();

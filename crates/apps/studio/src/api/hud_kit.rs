@@ -451,9 +451,8 @@ fn list_item(checkout: &Path, path: &Path) -> Result<(), RpcError> {
     let mut manifest = Manifest::from_toml(&text).map_err(|e| err(code::REFUSED, e.to_string()))?;
     let rel = path
         .strip_prefix(package_dir)
-        .map_err(|_| failed(format!("{} is not under {}", path.display(), checkout.display())))?
-        .to_string_lossy()
-        .replace('\\', "/");
+        .map_err(|_| failed(format!("{} is not under {}", path.display(), checkout.display())))?;
+    let rel = hostfs::slash_path(rel);
     if manifest.items.iter().any(|i| i.kind == ItemKind::Hud && i.source.as_deref() == Some(rel.as_str())) {
         return Ok(());
     }

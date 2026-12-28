@@ -6,6 +6,7 @@ use dear_imgui_rs::Ui;
 use super::{Devices, PAD, content, copied, plays, said};
 use crate::app::device_hub::told;
 use crate::devices::{Ask, Device, Kind, Mend, Reach, Run, Stage, Stands};
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::device::Model;
 use crate::ui::kit::feedback::{self, Level};
@@ -131,15 +132,18 @@ impl Devices {
         let does = "Builds what changed, sends what it lacks, starts it there and connects to it";
         let button = Button::new("device-play", &words, does).icon(Icon::Play).tone(Tone::Primary).key(Bound::Own("P"));
         let live = cx.app.devices.board.live(&device.id).is_some();
-        if big(button.off(off.as_deref()), room) {
-            self.play(cx.app, device);
-        }
-        if live {
-            ui.same_line_with_spacing(0.0, space::WORD);
-            if big(Button::new("device-stop-game", "Stop", "Ends the game that runs there").icon(Icon::Stop).key(Bound::Own("S")), room) {
+        bar::action_group_spaced(ui, space::word(), |row| {
+            let play_button = button.off(off.as_deref()).big();
+            let stop = Button::new("device-stop-game", "Stop", "Ends the game that runs there").icon(Icon::Stop).key(Bound::Own("S")).big();
+            let stop_w = stop.natural(ui).min(room);
+            let play_room = if live { (room - stop_w - space::word()).max(size::DIALOG_BUTTON[0]) } else { room };
+            if row.show(play_button.width(play_button.natural(ui).min(play_room))) {
+                self.play(cx.app, device);
+            }
+            if live && row.show(stop.width(stop_w)) {
                 self.stop(cx.app, device);
             }
-        }
+        });
         let foot = ui.item_rect_max()[1] + space::ICON;
         let what = match &off {
             Some(why) => why.clone(),

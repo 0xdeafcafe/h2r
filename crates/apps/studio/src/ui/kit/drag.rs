@@ -76,7 +76,7 @@ pub(crate) fn carry(ui: &Ui, on: &Touch, make: impl FnOnce() -> Carried) {
         let [x, y] = ui.mouse_drag_delta_with_threshold(MouseButton::Left, 0.0);
         x.hypot(y) > SLOP
     };
-    if on.held && theme::posed().is_none() && !carrying() && !ENDED.get() && past() {
+    if on.held && crate::ui::kit::touch::posed().is_none() && !carrying() && !ENDED.get() && past() {
         LIVE.with(|l| *l.borrow_mut() = Some(Live { carried: make(), said: None, rest: None }));
     }
 }
@@ -337,7 +337,7 @@ fn card(ui: &Ui, carried: &Carried, said: Option<&Result<String, String>>, copie
     let left = x + side + CARD_GAP;
     let top = mid(y, h, words_h);
     let _size = ui.push_font_with_size(None, 12.0);
-    let name_y = theme::text_top(ui, top, NAME_H);
+    let name_y = crate::ui::kit::words::text_top(ui, top, NAME_H);
     dl.add_text([left, name_y], t::TEXT, &carried.name);
     let mut w = ui.calc_text_size(&carried.name)[0];
     if carried.count > 1 {
@@ -351,7 +351,7 @@ fn card(ui: &Ui, carried: &Carried, said: Option<&Result<String, String>>, copie
             Err(why) => (why, t::ERROR),
         };
         let _caption = ui.push_font_with_size(None, 11.0);
-        dl.add_text([left, theme::text_top(ui, top + NAME_H, ANSWER_H)], ink, words);
+        dl.add_text([left, crate::ui::kit::words::text_top(ui, top + NAME_H, ANSWER_H)], ink, words);
         w = w.max(ui.calc_text_size(words)[0]);
     }
     ui.dummy([side + CARD_GAP + w.ceil(), h]);

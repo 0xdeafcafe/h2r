@@ -92,11 +92,12 @@ impl Go {
             ui.set_keyboard_focus_here();
         }
         let tip = Tip::new("Go to a place", "X, Y and Z in world units. Return goes there");
-        let entered = Boxed { tip, width: FIELD, ..Boxed::default() }.show(ui, |w| field::typed(ui, "##world-go-place", &mut self.typed, "X, Y, Z", w));
-        ui.same_line_with_spacing(0.0, space::ICON);
-        let at = place(&self.typed);
-        let pressed = Button::new("world-go", "Go", "Moves the view there").off(at.is_none().then_some(WANTS)).show(ui);
-        at.filter(|_| entered || pressed)
+        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+            let entered = row.item(FIELD, |ui| Boxed { tip, width: FIELD, ..Boxed::default() }.show(ui, |w| field::typed(ui, "##world-go-place", &mut self.typed, "X, Y, Z", w)));
+            let at = place(&self.typed);
+            let pressed = row.show(Button::new("world-go", "Go", "Moves the view there").off(at.is_none().then_some(WANTS)));
+            at.filter(|_| entered || pressed)
+        })
     }
 }
 

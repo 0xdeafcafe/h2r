@@ -837,6 +837,43 @@ fn disc_warthog_grid_captures_wide_tall_and_small_panes() {
 }
 
 #[test]
+#[ignore = "needs a Halo 2 disc; set H2_DISC"]
+fn disc_auto_exposure_lifts_dark_weapons_and_keeps_readable_objects_near_100() {
+    use crate::app::object_light::read_auto_brightness;
+    use tags::object::Context;
+
+    let disc = std::env::var_os("H2_DISC").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"),
+        PathBuf::from,
+    );
+    let temp = Dir::new("auto-exposure");
+    let mut app = App::new();
+    app.set_data_root(temp.path("data"));
+    app.dispatch(Action::OpenSource(disc));
+    let mut map = app.source().unwrap().open_map("coagulation").unwrap();
+    let mut files = app.source_map_raw_files("coagulation").unwrap();
+    let tags = Context::read(&mut map).unwrap();
+    let cases = [
+        (*b"weap", "sniper_rifle", 200.0..=300.0),
+        (*b"weap", "battle_rifle", 200.0..=300.0),
+        (*b"weap", "shotgun", 200.0..=300.0),
+        (*b"weap", "rocket_launcher", 200.0..=300.0),
+        (*b"vehi", "warthog", 100.0..=125.0),
+        (*b"vehi", "ghost", 100.0..=125.0),
+        (*b"bipd", "masterchief_mp", 100.0..=125.0),
+        (*b"bipd", "elite_mp", 100.0..=125.0),
+    ];
+    let measured: Vec<_> = cases.into_iter().map(|(group, stem, want)| {
+        let tag = tags.catalog.tags.values().find(|tag| {
+            tag.group.0 == group && tag.name.as_deref().is_some_and(|path| path.rsplit('\\').next() == Some(stem))
+        }).unwrap_or_else(|| panic!("coagulation is missing {stem}"));
+        let percent = read_auto_brightness(&mut map, &mut files, &tags, tag.id);
+        (stem, percent, want)
+    }).collect();
+    assert!(measured.iter().all(|(_, percent, want)| want.contains(percent)), "{measured:?}");
+}
+
+#[test]
 fn a_render_is_refused_in_a_git_checkout() {
     let (d, mut app, mut api) = court("git", &content_kit::fixture::kitted().bytes);
     let repo = d.path("repo");
@@ -1163,26 +1200,26 @@ fn disc_a_hammers_glow_moves_with_the_time_asked_for() {
 
 #[test]
 fn model_render_light_uses_its_own_backdrop_and_keeps_the_windows_settings() {
-    use super::{Backdrop, P, render_light};
+    use super::{Backdrop, Brightness, P, render_light};
 
     let mut app = App::new();
     app.model_view.backdrop = Backdrop::Grid;
     app.pick_object_light(Some("Studio")).unwrap();
-    app.preview_light.brightness = 175.0;
+    app.preview_light.brightness = Brightness::Manual(175.0);
     let (backdrop, (light, brightness)) = render_light(&mut app, &P(&json!({"backdrop": "level"})), "ground").unwrap();
-    assert_eq!((backdrop, light.name.as_str(), brightness), (Backdrop::Level, "Daylight", 175.0));
+    assert_eq!((backdrop, light.name.as_str(), brightness), (Backdrop::Level, "Daylight", Brightness::Auto));
 
     app.pick_object_light(Some("Daylight")).unwrap();
     let (_, (light, _)) = render_light(&mut app, &P(&json!({})), "ground").unwrap();
     assert_eq!(light.name, "Daylight");
     let (_, (light, brightness)) = render_light(&mut app, &P(&json!({"backdrop": "plain", "light": "studio", "brightness": 250})), "ground").unwrap();
-    assert_eq!((light.name.as_str(), brightness), ("Studio", 250.0));
+    assert_eq!((light.name.as_str(), brightness), ("Studio", Brightness::Manual(250.0)));
     let (_, (light, brightness)) = render_light(&mut app, &P(&json!({"backdrop": "grid", "brightness": null})), "ground").unwrap();
-    assert_eq!((light.name.as_str(), brightness), ("Studio", 100.0));
+    assert_eq!((light.name.as_str(), brightness), ("Studio", Brightness::Auto));
     for params in [json!({"light": "moon"}), json!({"light": false}), json!({"brightness": 401})] {
         let why = render_light(&mut app, &P(&params), "ground").unwrap_err();
         assert_eq!(why.code, code::INVALID_PARAMS);
     }
     assert_eq!(app.object_light().name, "Daylight");
-    assert_eq!(app.preview_light.brightness, 175.0);
+    assert_eq!(app.preview_light.brightness, Brightness::Manual(175.0));
 }

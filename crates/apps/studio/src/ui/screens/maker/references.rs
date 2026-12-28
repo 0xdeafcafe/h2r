@@ -13,6 +13,7 @@ use crate::app::map_pack::Picture;
 use crate::app::{App, picture_files};
 use crate::asset_maker::references::{Draft, MAX_REFERENCES, Origin, Role, Target};
 use crate::ui::file_dialog::FileDialog;
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Combo, Number, TextField};
@@ -190,38 +191,28 @@ impl References {
             .icon(Icon::Picture)
             .off(off.or(current.is_none().then_some("Open a picture first")));
         let [left, _] = ui.cursor_screen_pos();
-        if file.show(ui)
-            && let Some(path) =
-                FileDialog::new().set_title("Choose a reference picture").add_filter("Pictures", &picture_files::KINDS).pick_file()
-        {
-            app.maker.ui.said = app.make_picture_add_file(&path, Role::Style).err().map(Err);
-        }
-        let mut used = file.natural(ui);
-        let mut next = |button: &Button<'_>| {
-            let wide = button.natural(ui);
-            if used + space::WORD + wide <= w {
-                ui.same_line_with_spacing(0.0, space::WORD);
-                used += space::WORD + wide;
-            } else {
-                end_at(ui, [left, ui.item_rect_max()[1] + space::WORD]);
-                used = wide;
+        bar::action_group_spaced(ui, space::word(), |row| {
+            if row.show(file)
+                && let Some(path) =
+                    FileDialog::new().set_title("Choose a reference picture").add_filter("Pictures", &picture_files::KINDS).pick_file()
+            {
+                app.maker.ui.said = app.make_picture_add_file(&path, Role::Style).err().map(Err);
             }
-            button.show(ui)
-        };
-        if next(&paste) {
-            self.paste(app);
-        }
-        if next(&library) {
-            self.pick.open(ui, app);
-        }
-        if let Some(picked) = self.pick.show(ui, app) {
-            app.maker.ui.said = app.make_picture_add(picked, Role::Style).err().map(Err);
-        }
-        if next(&shown)
-            && let Some(current) = current
-        {
-            app.maker.ui.said = app.make_picture_add(current, Role::Style).err().map(Err);
-        }
+            if row.show(paste) {
+                self.paste(app);
+            }
+            if row.show(library) {
+                self.pick.open(ui, app);
+            }
+            if let Some(picked) = self.pick.show(ui, app) {
+                app.maker.ui.said = app.make_picture_add(picked, Role::Style).err().map(Err);
+            }
+            if row.show(shown)
+                && let Some(current) = current
+            {
+                app.maker.ui.said = app.make_picture_add(current, Role::Style).err().map(Err);
+            }
+        });
         end_at(ui, [left, ui.item_rect_max()[1] + space::ICON]);
         words::paragraph(ui, "Drop picture files here to add them.", t::DIM, w);
     }
@@ -260,24 +251,20 @@ impl References {
                 let tip = Tip::new("Use for", "What the source takes from this reference");
                 let on = ROLES.iter().position(|role| *role == reference.role).unwrap_or_default();
                 let role_w = room.min(100.0);
-                if let Some(n) = Combo::new(&format!("maker-reference-role-{i}"), tip, labels[on], role_w).choose(ui, &labels, on) {
-                    reference.role = ROLES[n];
-                    edited = true;
-                }
-                let send_w = 220.0;
-                let width = if room >= role_w + space::WORD + send_w {
-                    ui.same_line_with_spacing(0.0, space::WORD);
-                    send_w
-                } else {
-                    end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
-                    send_w.min(room)
-                };
-                let send = usize::from(!reference.send_pixels);
-                let tip = Tip::new("Share with source", "Choose what the source receives when you press Make").note(SEND[send]);
-                if let Some(n) = Combo::new(&format!("maker-reference-send-{i}"), tip, SEND[send], width).choose(ui, &SEND, send) {
-                    reference.send_pixels = n == 0;
-                    edited = true;
-                }
+                bar::action_group_spaced(ui, space::word(), |row| {
+                    if let Some(n) = row.item(role_w, |ui| Combo::new(&format!("maker-reference-role-{i}"), tip, labels[on], role_w).choose(ui, &labels, on)) {
+                        reference.role = ROLES[n];
+                        edited = true;
+                    }
+                    let send_w: f32 = 220.0;
+                    let width = send_w.min(room);
+                    let send = usize::from(!reference.send_pixels);
+                    let tip = Tip::new("Share with source", "Choose what the source receives when you press Make").note(SEND[send]);
+                    if let Some(n) = row.item(width, |ui| Combo::new(&format!("maker-reference-send-{i}"), tip, SEND[send], width).choose(ui, &SEND, send)) {
+                        reference.send_pixels = n == 0;
+                        edited = true;
+                    }
+                });
             }
             let bottom = ui.item_rect_max()[1].max(y + THUMB);
             ui.set_cursor_screen_pos([left + (w - size::TOOL).max(0.0), mid(y, THUMB, size::TOOL)]);

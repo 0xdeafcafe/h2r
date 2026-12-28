@@ -28,7 +28,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
         return;
     }
     if !toggles.is_empty() {
-        theme::group_header(ui, "Render passes");
+        crate::ui::kit::words::group_header(ui, "Render passes");
         let mut asks = Vec::new();
         for t in &toggles {
             let mut on = t.on;
@@ -45,7 +45,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
         app.pairing.engine.asks.extend(asks);
     }
     if let Some(perf) = perf {
-        theme::group_header(ui, "Timing");
+        crate::ui::kit::words::group_header(ui, "Timing");
         words::muted(ui, format!("{:.0} fps over {} frames", perf.fps, perf.frames));
         if let Some(table) = Table::data(ui, "##engine-perf", 4, [0.0; 2]) {
             table.column("Pass", Some(TableColumnWidth::Stretch(2.0)));
@@ -59,7 +59,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
                 words::body(ui, &r.label);
                 for v in [r.mean, r.p95, r.max] {
                     table.next_cell();
-                    theme::cell_right(ui, &format!("{v:.2}"));
+                    crate::ui::kit::row::cell_right(ui, &format!("{v:.2}"));
                 }
             }
         }

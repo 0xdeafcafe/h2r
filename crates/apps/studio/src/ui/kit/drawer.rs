@@ -26,9 +26,9 @@ fn text_y(ui: &Ui, top: f32, h: f32) -> f32 {
 pub(crate) fn head(ui: &Ui, title: &str) {
     grid::head_row(ui);
     let at = ui.cursor_screen_pos();
-    let h = theme::control_h();
+    let h = crate::ui::kit::tokens::density::control_h();
     {
-        let _medium = theme::push_medium(ui);
+        let _medium = crate::ui::kit::words::push_medium(ui);
         ui.dummy([ui.calc_text_size(title)[0], h]);
         theme::paint().add_text([at[0], text_y(ui, at[1], h)], t::TEXT, title);
     }
@@ -128,7 +128,7 @@ impl<'a> Row<'a> {
             tip: None,
             fold: None,
             indent: 0,
-            meta_fit: theme::fit,
+            meta_fit: crate::ui::kit::words::fit,
             marks: &[],
         }
     }
@@ -182,8 +182,8 @@ impl<'a> Row<'a> {
         self
     }
 
-    /// How the meta is cut where it does not fit: [`theme::fit`] (its end
-    /// goes) by default; [`theme::fit_key`] keeps a name's distinctive end.
+    /// How the meta is cut where it does not fit: [`crate::ui::kit::words::fit`] (its end
+    /// goes) by default; [`crate::ui::kit::words::fit_key`] keeps a name's distinctive end.
     pub(crate) fn meta_fit(mut self, fit: fn(&Ui, &str, f32) -> String) -> Self {
         self.meta_fit = fit;
         self
@@ -211,7 +211,7 @@ impl<'a> Row<'a> {
     /// Keep a partially visible row on its pitch, with both its ink and
     /// its button starting below the pinned head at `top` in screen space.
     pub(crate) fn draw_below(self, ui: &Ui, top: f32) -> RowHit {
-        let h = theme::row_h();
+        let h = crate::ui::kit::tokens::density::row_h();
         let [x, y] = ui.cursor_screen_pos();
         let visible_y = y.max(top);
         if visible_y > y {
@@ -253,7 +253,7 @@ impl<'a> Row<'a> {
         let meta_w = if self.meta.is_empty() { 0.0 } else { ui.calc_text_size(self.meta)[0].min((right - left) * 0.45) };
         let meta = if meta_w > 0.0 { (self.meta_fit)(ui, self.meta, meta_w) } else { String::new() };
         let title_room = (right - left - if meta_w > 0.0 { meta_w + theme::EDGE } else { 0.0 }).max(0.0);
-        let title = theme::fit_key(ui, self.title, title_room);
+        let title = crate::ui::kit::words::fit_key(ui, self.title, title_room);
         mark_matches(ui, &dl, self.title, &title, self.marks, [left, y], h);
         dl.add_text([left, ty], ink(self.title_ink), &title);
         if !meta.is_empty() {
@@ -307,7 +307,7 @@ impl RowHit {
     /// left at its right, the controls' centre line on the row's. Draw them
     /// with `same_line` between, then call [`RowHit::end`].
     pub(crate) fn trailing(&self, ui: &Ui) {
-        let h = theme::control_h();
+        let h = crate::ui::kit::tokens::density::control_h();
         let y = (self.min[1] + (self.max[1] - self.min[1] - h) * 0.5).round();
         ui.set_cursor_screen_pos([self.max[0] - self.trailing, y]);
     }

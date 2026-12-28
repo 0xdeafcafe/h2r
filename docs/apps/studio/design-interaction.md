@@ -75,7 +75,7 @@ or a ⋯ menu's, as a `menu::rich::MenuEntry` (or `menu::rich::menu_item`). A ro
 |---|---|
 | Icon | 16 pt in a 28 pt column, dim at rest; a type glyph keeps its type's ink |
 | Title and explainer | the title in text ink, one caption line under it in dim ink. A row that cannot be used fades its icon and title and says why in place of its explainer, in unfaded `#A0A0A0`. A cut title or explainer has the whole text as its tooltip |
-| Right side | the key chord in dim ink at the text size, from the shortcut table (`app::shortcuts::text`, so it cannot drift) and in the Mac's glyphs, `⇧⌘T` (`theme::key_glyphs`); a submenu's chevron; a check for a toggle; a switch for a setting (picking it flips the setting and the menu stays open); a value with ▾ for a row that opens a list of its own over the menu |
+| Right side | the key chord in dim ink at the text size, from the shortcut table (`app::shortcuts::text`, so it cannot drift) and in the Mac's glyphs, `⇧⌘T` (`host_shell::words::keys`); a submenu's chevron; a check for a toggle; a switch for a setting (picking it flips the setting and the menu stays open); a value with ▾ for a row that opens a list of its own over the menu |
 | Current | the place or choice in effect has the selected fill and a 2 pt accent rule at its left |
 | Danger | a destructive command (Delete, Remove, Clear, Discard) draws its icon and title in the error ink (`MenuEntry::danger`) |
 | Off | greyed, with its reason as the tooltip ([Control states](#control-states)) |
@@ -282,9 +282,9 @@ evidence and the cases that need hands-on checks.
 
 ## Control states
 
-Commands use `theme::paint_face` (`Face`, `Press`) and darken on press.
+Commands use `kit::touch::paint_face` (`Face`, `Press`) and darken on press.
 Tag data wells keep the control fill and brighten their border through
-`theme::form_well`. A disabled control keeps its place at 50 % opacity,
+`kit::field::state::form_well`. A disabled control keeps its place at 50 % opacity,
 takes no hover and keeps the arrow cursor. Other controls show the hand.
 
 | Face | Rest | Hover | Held | Selected | Border |
@@ -342,7 +342,7 @@ step under the starters and in the **Build map** tooltip.
 
 | Control | Takes its reason from |
 |---|---|
-| A control or block (button, tool, tab, field) | `theme::off(ui, why)`, `theme::off_if(ui, cond, why)` |
+| A control or block (button, tool, tab, field) | `kit::touch::disabled::off(ui, why)`, `kit::touch::disabled::off_if(ui, cond, why)` |
 | A menu item | `menu::rich::menu_item(ui, label, key, selected, why)` |
 | A catalogue row (bar menus, Content, command pane) | its `when` and `catalogue::off` |
 | A system menu item (macOS) | `State::why`, set as the item's tooltip |
@@ -356,7 +356,7 @@ It names what is missing or what to do first: "Open a scenario first",
 "Needs a game running", "Nothing to undo". `shell.menus` answers each off
 item's `why`.
 
-A read-only value (`theme::read_only`) has the not-allowed cursor,
+A read-only value (`kit::field::state::read_only`) has the not-allowed cursor,
 no scrub handle and no choice chevron. Tag data keeps the lined well
 and value ink. Elsewhere the value appears as faint text without a frame.
 
@@ -432,7 +432,7 @@ The shared controls draw through it:
 
 ### The idle rule
 
-`Studio::frame` ends with `theme::fade_floating` and `motion::settle`:
+`Studio::frame` ends with `kit::popup_anchor::fade` and `motion::settle`:
 while any value is between rest and target it asks for the next frame
 (`perf::keep_drawing("motion")`); a settled frame asks for nothing and the
 window idles. Headless captures snap every ease
@@ -442,7 +442,7 @@ window idles. Headless captures snap every ease
 
 The tag hover card reserves the final size of its picture or waveform
 from the first frame, so the card keeps its shape while the preview loads
-(`theme::preview_slot`).
+(`kit::card::picture::preview_slot`).
 
 | Part | Look |
 |---|---|

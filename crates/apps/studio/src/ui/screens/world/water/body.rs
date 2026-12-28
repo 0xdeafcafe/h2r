@@ -11,7 +11,6 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
 use crate::ui::screens::world::properties::shown;
 use crate::ui::screens::world::{land, parts, swatch};
 use crate::ui::shell::Cx;
@@ -110,14 +109,13 @@ impl Picked {
             let [x, y] = pools::middle(&body.shape);
             [x, y, body.shape.z().or_else(|| cx.app.terrain.on_ground([x, y]).map(|p| p[2])).unwrap_or(0.0)]
         };
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = land::half(w);
-            if Button::new("water-go", "Go to it", "Brings it to the middle of the picture").width(half).show(ui) {
+            if buttons.show(Button::new("water-go", "Go to it", "Brings it to the middle of the picture").width(half)) {
                 parts::go_to(cx.app, at, pools::across(&body.shape));
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
             let remove = Button::new("water-remove", "Remove", "Takes this water out of the level").key(Bound::Shell(Command::Delete));
-            if remove.width(half).show(ui) {
+            if buttons.show(remove.width(half)) {
                 let done = cx.app.pool_remove_whole(&body.id);
                 super::told(cx.app, done);
             }

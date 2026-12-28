@@ -268,7 +268,7 @@ impl<'a> BlockList<'a> {
         let words_w = if some > 1 { ui.calc_text_size(&words)[0] + space::edge() } else { 0.0 };
         let tools_w = 6.0 * size::TOOL + words_w + space::icon();
         let state = RefCell::new((picked, None));
-        let count = theme::thousands(self.count);
+        let count = crate::ui::kit::words::thousands(self.count);
         let note = if self.note.is_empty() { count.as_str() } else { self.note };
         let head = Head { id: self.id, words: self.words, note, ink: None, here: self.here[0], tools_w };
         head.show(
@@ -367,7 +367,7 @@ impl<'a> BlockList<'a> {
             hit = self.in_sight(ui, picked, found.as_deref(), shown, h, focused);
             if !self.keyed && hit.is_none() && !popup && (window && picked.keys == Some(frame) || self.form_keys && focused)
                 && !ui.io().want_text_input() && !ui.is_any_item_active() && !drag::carrying()
-                && theme::posed().is_none()
+                && crate::ui::kit::touch::posed().is_none()
             {
                 hit = self.keyed(ui, picked, found.as_deref(), h);
             }
@@ -431,7 +431,7 @@ impl<'a> BlockList<'a> {
         let view = [[x, a[1]], [x + w, b[1]]];
         let grip = if self.off.is_none() && found.is_none() { space::ICON * 2.0 + GRIP_W } else { 0.0 };
         let can_start = if ui.io().mouse_pos()[1] < y + shown as f32 * size::ROW { x + grip } else { x };
-        if !drag::carrying() && theme::posed().is_none() && selection::pressed(ui, [[can_start, a[1]], view[1]]) {
+        if !drag::carrying() && crate::ui::kit::touch::posed().is_none() && selection::pressed(ui, [[can_start, a[1]], view[1]]) {
             let p = ui.io().mouse_pos();
             picked.sweep = Some(Drag::new(ui, [p[0] - x, p[1] - y], (picked.on, picked.from, picked.all.clone())));
             picked.keys = Some(ui.frame_count());
@@ -520,13 +520,13 @@ impl<'a> BlockList<'a> {
         let grip_ink = if self.off.is_some() { theme::faded(GRIP_INK, super::row::DISABLED_ICON) } else { GRIP_INK };
         super::pane::grip(&dl, [grip, top], [grip + GRIP_W, top + GRIP_H], grip_ink);
         let number = grip + GRIP_W + space::icon();
-        let number_words = theme::fit(ui, &n.to_string(), NUMBER_W);
+        let number_words = crate::ui::kit::words::fit(ui, &n.to_string(), NUMBER_W);
         let number_w = ui.calc_text_size(&number_words)[0];
         let number_ink = if lit { t::ON_SELECTED } else { t::DIM };
         text(ui, &dl, number + NUMBER_W - number_w, y, size::row(), number_w + 1.0, number_ink, &number_words);
         let left = number + NUMBER_W + space::WORD + space::icon();
         let end = on.max[0] - space::edge();
-        let facts = theme::fit(ui, &entry.facts, ((end - left) * 0.5).max(0.0));
+        let facts = crate::ui::kit::words::fit(ui, &entry.facts, ((end - left) * 0.5).max(0.0));
         let facts_w = ui.calc_text_size(&facts)[0];
         let note_ink = if lit { t::ON_SELECTED_NOTE } else { t::DIM };
         let name_ink = if lit { t::ON_SELECTED } else if entry.name.is_empty() { t::DIM } else { t::TEXT };
@@ -540,7 +540,7 @@ impl<'a> BlockList<'a> {
         let io = ui.io();
         let mut hit = None;
         let menu = on.asks_menu(ui);
-        if theme::posed().is_none() && (on.pressed || on.focused || menu) {
+        if crate::ui::kit::touch::posed().is_none() && (on.pressed || on.focused || menu) {
             picked.keys = Some(ui.frame_count());
         }
         if on.clicked && !swept && !drag::carrying() {
@@ -635,7 +635,7 @@ impl<'a> BlockList<'a> {
         let dl = theme::paint();
         fill(&dl, [x, y], [x + w, y + FOOT_H], t::WINDOW);
         fill(&dl, [x, y], [x + w, y + FRAME], t::FIELD_LINE);
-        let all = format!("Show all {}", theme::thousands(self.count));
+        let all = format!("Show all {}", crate::ui::kit::words::thousands(self.count));
         let id = format!("{}-all", self.id);
         let (words, does) = if picked.full { ("Show fewer", "Shows only the first entries") } else { (all.as_str(), "Shows every entry in a frame that scrolls") };
         let button = Button::new(&id, words, does).tone(Tone::Link).beside_field();

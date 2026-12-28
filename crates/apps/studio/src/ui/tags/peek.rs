@@ -79,8 +79,7 @@ pub(super) fn offered(ui: &Ui) -> Option<Offer> {
 pub(super) fn words(ui: &Ui, app: &App, offer: &Offer) {
     let [leaf, kind_line, path, place] = identity(app, &offer.key);
     let (glyph, colour) = theme::type_glyph::tag(offer.key.group);
-    words::coloured(ui, colour, glyph);
-    ui.same_line();
+    crate::ui::kit::icon::lead(ui, (glyph, colour));
     words::body(ui, leaf);
     words::muted(ui, kind_line);
     {

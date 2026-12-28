@@ -277,7 +277,7 @@ fn loupe(ui: &Ui, up: &Up, c: Option<Colour>, display: [f32; 2]) {
     let [x, y] = up.pointer;
     let place = |at: f32, long: f32, room: f32| if at + 20.0 + long + 2.0 * space::edge() > room { at - 20.0 - long - 2.0 * space::edge() } else { at + 20.0 };
     let flags = WindowFlags::NO_DECORATION | WindowFlags::NO_INPUTS | WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS;
-    let style = theme::popup_style(ui);
+    let style = crate::ui::kit::popup_anchor::style(ui);
     ui.window("##kit-eyedropper").flags(flags).position([place(x, wide, display[0]), place(y, tall, display[1])], Condition::Always).build(|| {
         // SAFETY: lifts the window being drawn over the popups.
         unsafe { sys::igBringWindowToDisplayFront(sys::igGetCurrentWindow()) };
