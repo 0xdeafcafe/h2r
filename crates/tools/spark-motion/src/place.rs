@@ -16,6 +16,8 @@ pub fn widest(room: Rect, tall: f32) -> f32 {
 const GAP: f32 = 12.0;
 /// How far up the next place is that is tried.
 const UP: f32 = 48.0;
+/// What adding up may be off by: a box laid against the edge is not past it.
+const HAIR: f32 = 0.01;
 /// He reaches this many halves of his height from his middle, however he is
 /// turned.
 const ROUND: f32 = 1.08;
@@ -67,7 +69,7 @@ pub fn stand(room: Rect, tall: f32, words: Option<[f32; 2]>, on: Option<Rect>, w
         let (him, his) = if pick.is_multiple_of(2) { (left + w + GAP + rx, left) } else { (left + rx, left + GAP + 2.0 * rx) };
         let at = [him, foot - ry];
         let words = [his, foot - h, his + w, foot];
-        let fits = words[0] >= l && words[2] <= r && words[1] >= t;
+        let fits = words[0] >= l - HAIR && words[2] <= r + HAIR && words[1] >= t - HAIR;
         let clear = fits && on.is_none_or(|on| {
             let lit = [on[0] - POOL, on[1] - POOL, on[2] + POOL, on[3] + POOL];
             !meet(lit, words) && !meet(lit, [at[0] - rx, at[1] - ry, at[0] + rx, at[1] + ry]) && lights(at, tall, on, words)

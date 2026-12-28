@@ -87,7 +87,7 @@ fn a_desktop_player_registers_only_the_films_render_groups() {
         // The shared plan interleaves each game's registrations with its own.
         // Keep both the allocation order and the VM's checkpoint sections.
         for group in [
-            &["intro-hold", "h1-recordings", "h1-passengers", "layout-guest-calls"][..],
+            &["intro-hold", "h1-movement-lifetime", "h1-recordings", "h1-passengers", "layout-guest-calls"][..],
             &[
                 "h1-particle-physics", "h1-flag", "h1-glow", "h1-lightning",
                 "h1-sound-promotion", "h1-conversations", "h1-command-atoms",

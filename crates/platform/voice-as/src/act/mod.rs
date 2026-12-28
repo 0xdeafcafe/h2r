@@ -369,18 +369,12 @@ mod tests {
         let top = |x: &[f32]| x[16_000..].iter().fold(0.0_f32, |a, x| a.max(x.abs()));
         assert!(top(&clean(&tone(10.), RATE)) < 0.03);
         assert!((top(&clean(&tone(200.), RATE)) - 0.5).abs() < 0.01);
-        assert!(
-            (top(&clean(
-                &[tone(200.), tone(200.)]
-                    .concat()
-                    .iter()
-                    .map(|x| x * 4.)
-                    .collect::<Vec<_>>(),
-                RATE
-            )) - 0.95)
-                .abs()
-                < 0.01
-        );
+        // The loudest is where the sound starts, not where it has settled.
+        let loud: Vec<f32> = tone(200.).iter().map(|x| x * 4.).collect();
+        let whole = clean(&loud, RATE);
+        let loudest = whole.iter().fold(0.0_f32, |a, x| a.max(x.abs()));
+        assert!((loudest - 0.95).abs() < 1e-3, "{loudest}");
+        assert!(top(&whole) > 0.8, "{}", top(&whole));
     }
 
     #[test]

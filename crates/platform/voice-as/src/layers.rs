@@ -303,12 +303,15 @@ mod tests {
         let device = Default::default();
         let some =
             |n: usize, by: f32| -> Vec<f32> { (0..n).map(|i| (i as f32 * by).sin()).collect() };
-        // 6 values in to 9 out in 3 groups, 5 wide, every 4th.
-        let run = |taught: bool| {
+        // 6 values in to 9 out in 3 groups, 5 wide, every 4th, for `t` samples.
+        let run = |taught: bool, t: usize| {
             let up = |v: Vec<f32>, shape: [usize; 3]| {
                 Tensor::<B, 3>::from_data(TensorData::new(v, shape), &device).require_grad()
             };
-            let (w, x) = (up(some(90, 0.7), [9, 2, 5]), up(some(276, 1.3), [2, 6, 23]));
+            let (w, x) = (
+                up(some(90, 0.7), [9, 2, 5]),
+                up(some(12 * t, 1.3), [2, 6, t]),
+            );
             let layer = Conv {
                 w: w.clone(),
                 bias: Some(Tensor::from_data(
@@ -318,18 +321,27 @@ mod tests {
                 how: ConvOptions::new([4], [2], [1], 3),
                 taught,
             };
-            let y = layer.apply(x.clone());
-            let slopes = (y.clone() * y.clone()).sum().backward();
-            let all = [
-                y.inner(),
-                w.grad(&slopes).unwrap(),
-                x.grad(&slopes).unwrap(),
-            ];
-            all.map(|t| t.into_data().to_vec::<f32>().unwrap())
+            (layer.apply(x.clone()), w, x)
         };
-        for (a, b) in run(true).iter().zip(&run(false)) {
-            assert_eq!(a.len(), b.len());
-            assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3));
+        let same = |a: Tensor<burn::backend::NdArray, 3>, b: Tensor<burn::backend::NdArray, 3>| {
+            assert_eq!(a.dims(), b.dims());
+            let [a, b] = [a, b].map(|t| t.into_data().to_vec::<f32>().unwrap());
+            assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 1e-3));
+        };
+        // 21 samples end with the last window, 22 to 24 leave some past it.
+        for t in 21..25 {
+            same(run(true, t).0.inner(), run(false, t).0.inner());
+        }
+        // Burn 0.20.1 gives a grouped kernel a slope that is too wide, and stops,
+        // where samples are left past the last window, so only 21 can be held to
+        // it. The test above holds the others to what moving a value does.
+        let slopes = |taught: bool| {
+            let (y, w, x) = run(taught, 21);
+            let slopes = (y.clone() * y).sum().backward();
+            [w.grad(&slopes).unwrap(), x.grad(&slopes).unwrap()]
+        };
+        for (a, b) in slopes(true).into_iter().zip(slopes(false)) {
+            same(a, b);
         }
     }
 }

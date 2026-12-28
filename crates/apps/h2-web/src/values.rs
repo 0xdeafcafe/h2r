@@ -75,7 +75,7 @@ mod tests {
         let group = map::FourCC(*b"demo");
         let schema = tags::schema::Schema::parse("group demo 0xc align 4\n").unwrap();
         let mut defs = tags::defs::Defs::default();
-        defs.parse_into("test", "group demo 0xc title=\"Display\"\n  0x4 char[8] name\n").unwrap();
+        defs.parse_into("test", "group demo 0xc title=\"Display\"\n  0x0 string key\n  0x4 char[8] name\n").unwrap();
         let mut set = TagSet::new(map::CacheType::Multiplayer, "test", "test");
         set.add_group(group, None, None);
         let mut block = Block::zeroed(12);

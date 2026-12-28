@@ -264,9 +264,10 @@ mod tests {
             Some(crate::h1_options::CAMPAIGN_SCREEN),
         );
         assert_eq!(sandbox["page"], "sandbox");
-        assert_eq!(sandbox["rows"].as_array().unwrap().len(), 8);
+        assert_eq!(sandbox["rows"].as_array().unwrap().len(), 9);
         assert_eq!(sandbox["rows"][0], "review");
-        assert_eq!(sandbox["rows"][7], "game.sandbox.characters");
+        assert_eq!(sandbox["rows"][3], "game.sandbox.physics");
+        assert_eq!(sandbox["rows"][8], "game.sandbox.characters");
         assert_eq!(
             sandbox["list"]["press_record"],
             screen + ui::LIST + ui::CONTROLS_PRESS

@@ -6,6 +6,9 @@
 //! searches a whole disc with it.
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 pub mod field_addr;
 pub mod fields;
 pub mod kinds;

@@ -1847,7 +1847,8 @@ fn level_sandbox_a_campaign_level_takes_the_campaign_axis_and_the_mixs_gameplay(
     let campaign = target_of(&custom, &l, &fx.set).unwrap();
     assert_eq!(
         campaign,
-        format!("{},characters=aa,campaign_hud=aa,campaign_vehicles=aa", mixed("aa", "bb", "aa", "bb", "aa", "bb"))
+        format!("{},characters=aa,campaign_hud=aa,campaign_vehicles=aa,physics=bb", mixed("aa", "bb", "aa", "bb", "aa", "bb")),
+        "the match's one physics is not the campaign's gameplay"
     );
     assert_eq!(target_of(&campaign, &l, &fx.set).unwrap(), campaign);
     l.cache_type = map::CacheType::Multiplayer;

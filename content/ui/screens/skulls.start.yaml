@@ -39,83 +39,83 @@ widgets:
   text.difficulty:
     component: text.label
     text: "Difficulty"
-    at: [-215, 60]
-    size: [116, 17]
+    at: [39, -62]
+    size: [90, 20]
   text.skill:
     component: text.value
     text: "{skill}"
-    at: [-93, 60]
-    size: [122, 17]
+    at: [133, -62]
+    size: [126, 20]
   text.axis_0:
     component: text.label
     text: "{text_axis_0}"
-    at: [-215, 43]
-    size: [116, 17]
+    at: [-215, 60]
+    size: [116, 20]
   text.choice_0:
     component: text.value
     text: "{text_choice_0}"
-    at: [-93, 43]
-    size: [122, 17]
+    at: [-93, 60]
+    size: [122, 20]
   text.axis_1:
     component: text.label
     text: "{text_axis_1}"
-    at: [-215, 26]
-    size: [116, 17]
+    at: [-215, 40]
+    size: [116, 20]
   text.choice_1:
     component: text.value
     text: "{text_choice_1}"
-    at: [-93, 26]
-    size: [122, 17]
+    at: [-93, 40]
+    size: [122, 20]
   text.axis_2:
     component: text.label
     text: "{text_axis_2}"
-    at: [-215, 9]
-    size: [116, 17]
+    at: [-215, 20]
+    size: [116, 20]
   text.choice_2:
     component: text.value
     text: "{text_choice_2}"
-    at: [-93, 9]
-    size: [122, 17]
+    at: [-93, 20]
+    size: [122, 20]
   text.axis_3:
     component: text.label
     text: "{text_axis_3}"
-    at: [-215, -8]
-    size: [116, 17]
+    at: [-215, 0]
+    size: [116, 20]
   text.choice_3:
     component: text.value
     text: "{text_choice_3}"
-    at: [-93, -8]
-    size: [122, 17]
+    at: [-93, 0]
+    size: [122, 20]
   text.axis_4:
     component: text.label
     text: "{text_axis_4}"
-    at: [-215, -25]
-    size: [116, 17]
+    at: [-215, -20]
+    size: [116, 20]
   text.choice_4:
     component: text.value
     text: "{text_choice_4}"
-    at: [-93, -25]
-    size: [122, 17]
+    at: [-93, -20]
+    size: [122, 20]
   text.axis_5:
     component: text.label
     text: "{text_axis_5}"
-    at: [-215, -42]
-    size: [116, 17]
+    at: [-215, -40]
+    size: [116, 20]
   text.choice_5:
     component: text.value
     text: "{text_choice_5}"
-    at: [-93, -42]
-    size: [122, 17]
+    at: [-93, -40]
+    size: [122, 20]
   text.axis_6:
     component: text.label
     text: "{text_axis_6}"
-    at: [-215, -59]
-    size: [116, 17]
+    at: [-215, -60]
+    size: [116, 20]
   text.choice_6:
     component: text.value
     text: "{text_choice_6}"
-    at: [-93, -59]
-    size: [122, 17]
+    at: [-93, -60]
+    size: [122, 20]
   text.rally:
     component: text.emphasis
     text: "{rally}"

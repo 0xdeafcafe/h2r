@@ -754,7 +754,7 @@ fn a_wide_twin_lists_and_opens_its_sections_from_the_wgeo_tag_and_refuses_a_save
 /// material is added to it, and only what is worn is added.
 #[test]
 fn a_face_can_wear_a_material_the_save_adds_to_the_list() {
-    let (_, mut s) = opened();
+    let mut s = opened_on(&fixture::fixture_with_textured_bsp_last());
     let bsp = cluster().tag;
     let wear = |s: &mut GeometrySession, material| {
         let ops = [MeshOp::Mode { mode: SelectMode::Face }, MeshOp::SelectAll, MeshOp::SetMaterial { material }];
@@ -809,10 +809,16 @@ fn a_plainer_copy_takes_the_bones_it_lacks() {
     assert_eq!((made[0].target, made[0].faces), (low, 2));
     assert_eq!(s.edited_bones(low), Some(&[4u8, 9][..]), "its own keeps its place");
     assert_eq!(s.edited_bones(high), None);
-    let written = s.reskin(low, &s.mesh(low).unwrap().export()).unwrap().expect("it follows a bone more");
+    let lod = s.mesh(low).unwrap().export();
+    let written = s.reskin(low, &lod).unwrap().expect("it follows a bone more");
     assert_eq!(written.map, [4, 9]);
-    let far = written.skins.iter().filter(|s| s.nodes[0] == 1).count();
-    assert_eq!((written.skins.len(), far), (4, 2));
+    // The level's own four vertices keep their places, with no face on them,
+    // and the quad's four come after.
+    let bones: Vec<u8> = written.skins.iter().map(|s| s.nodes[0]).collect();
+    let (was, made) = bones.split_at(4);
+    assert_eq!((was, made.len()), (&[0u8; 4][..], 4));
+    assert_eq!(made.iter().filter(|&&n| n == 1).count(), 2, "the far half follows the bone it brought: {made:?}");
+    assert!(lod.vert_ids[..4].iter().all(Option::is_none) && lod.vert_ids[4..].iter().all(Option::is_some));
     assert!(s.undo());
     assert_eq!(s.edited_bones(low), None, "one step of undo takes the bones too");
 }

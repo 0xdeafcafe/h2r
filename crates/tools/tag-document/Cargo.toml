@@ -24,5 +24,9 @@ scenario-edit = { path = "../scenario-edit", default-features = false }
 serde_json.workspace = true
 tags.workspace = true
 
+[dev-dependencies]
+# The definition files a document names its fields by.
+tag-defs-data.workspace = true
+
 [lints]
 workspace = true
