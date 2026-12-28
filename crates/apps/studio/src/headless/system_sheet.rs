@@ -108,9 +108,9 @@ fn studio_kit_layout_matches_drawing_at_both_scales() {
                     assert_eq!(row.max[1] - row.min[1], 20.0);
                     assert_eq!(next.min[1], row.max[1]);
                     MenuRow::new("drop", "Drop to ground").icon(Icon::Drop).show(ui);
-                    assert_eq!(extent(), [width, 24.0]);
+                    assert_eq!(extent(), [width, 28.0]);
                     let [x, y] = ui.item_rect_min();
-                    assert_quad([x + 6.0, y + 4.0], 16.0);
+                    assert_quad([x + 6.0, y + 6.0], 16.0);
                     let [x, y] = ui.cursor_screen_pos();
                     kit::field::search(ui, "find", Tip::new("Search", "Find tags"), "Search", &mut String::new(), width);
                     assert_eq!(ui.cursor_screen_pos()[1], y + 24.0);

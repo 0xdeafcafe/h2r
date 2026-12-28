@@ -13,7 +13,8 @@ use crate::theme;
 pub(crate) const DELTA: f32 = 28.0;
 
 const BAR: [f32; 2] = [92.0, 4.0];
-/// The bar goes where the row is narrower than this.
+/// The bar goes where the row is narrower than this, and where the values
+/// have no room beside it.
 const NARROW: f32 = 420.0;
 const ARROW: &str = "\u{2192}";
 
@@ -51,8 +52,11 @@ impl Delta<'_> {
         let left = x + space::EDGE;
         text(ui, &dl, left, y, DELTA, name_w - space::WORD, t::LABEL, self.name);
         let mut at = left + name_w;
-        let bar = self.share.filter(|_| width >= NARROW);
-        let room = act_x - space::EDGE - at - if bar.is_some() { BAR[0] + space::EDGE } else { 0.0 };
+        let room = act_x - space::EDGE - at;
+        let beside = BAR[0] + space::EDGE;
+        // The values are read before the bar is.
+        let bar = self.share.filter(|_| width >= NARROW && self.values_w(ui) <= room - beside);
+        let room = room - if bar.is_some() { beside } else { 0.0 };
         self.values(ui, [at, y], room);
         if let Some([was, is]) = bar {
             at = act_x - space::EDGE - BAR[0];
@@ -67,6 +71,14 @@ impl Delta<'_> {
         let hit = tight(ui, || act.show(ui));
         end_at(ui, [x, y + DELTA]);
         hit
+    }
+
+    /// How wide both values and their arrow are, unshortened.
+    fn values_w(&self, ui: &Ui) -> f32 {
+        let wide = |words: &str| ui.calc_text_size(words)[0].ceil();
+        let was = wide(nothing(self.was)) + wide(ARROW) + 2.0 * space::WORD;
+        let _bold = crate::ui::kit::words::push_bold(ui);
+        was + wide(nothing(self.is))
     }
 
     /// What it was, an arrow, and what it is.

@@ -2163,7 +2163,8 @@ mod tests {
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
         // The bar says which levels an edit reaches and has the whole
         // tag's menu.
-        for part in ["tools-tag>###tag-reach", "tools-tag>###tag-lens-1", "tools-tag>##tag-head-more"] {
+        // Its views are a choice where the bar has no room for their tabs.
+        for part in ["tools-tag>###tag-reach", "tools-tag>###tag-lens", "tools-tag>##tag-head-more"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
         // The named flags show at once.

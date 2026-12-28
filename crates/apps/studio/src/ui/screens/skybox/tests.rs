@@ -66,7 +66,8 @@ fn ground_samples_leave_the_clock_alone_until_pressed() {
         press(h, app, "pane-skybox-day>##ground-3");
         assert!((app.sky_hour() - 18.0).abs() < 0.01);
         assert!(h.scene.find("pane-skybox-day>##ground-0").is_ok());
-        assert!(h.scene.find("pane-skybox-day>##day-wind").is_ok());
+        press(h, app, "pane-skybox-day>##sky-ground-settings");
+        assert!(h.scene.find("##day-sun").is_ok() && h.scene.find("##day-wind").is_ok());
     });
 }
 
