@@ -17,6 +17,7 @@ pub(super) struct Request {
     name: String,
     mix: String,
     held: Option<String>,
+    pub(super) editor: bool,
 }
 
 struct Built {
@@ -36,7 +37,24 @@ impl Request {
             scenario: scenario.into(),
             mix,
             held,
+            editor: true,
         })
+    }
+
+    pub(super) fn already_holding(&self, next: &Self, session: &HudSession) -> bool {
+        let Some(path) = &next.held else {
+            return false;
+        };
+        let mut current = self.clone();
+        current.held = Some(path.clone());
+        current == *next
+            && session
+                .current
+                .into_iter()
+                .chain(session.with.iter().copied())
+                .filter_map(|id| session.entry(id))
+                .flat_map(|entry| &entry.owners)
+                .any(|o| o.group.0 == *b"weap" && o.name.eq_ignore_ascii_case(path))
     }
 
     fn build(&self) -> Result<Built, String> {
@@ -70,6 +88,7 @@ impl Request {
                 &map,
                 &target,
                 &TagKey::new(FourCC(*b"weap"), path.clone()),
+                self.editor,
             )?,
             None => level::build_file(&self.store, &resolved, &map, &target)?,
         };
@@ -79,6 +98,10 @@ impl Request {
             level: map.stem,
             weapon,
         })
+    }
+
+    pub(super) fn hud(&self) -> Option<String> {
+        Mix::parse(&self.mix).ok().map(|m| m.hud)
     }
 
     pub(super) fn open(&self, app: &App) -> Result<HudSession, String> {

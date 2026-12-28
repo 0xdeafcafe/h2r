@@ -376,6 +376,37 @@ pub(crate) fn id(app: &App) -> String {
     setup_id.to_owned()
 }
 
+pub(crate) fn open_at(
+    app: &mut App,
+    id: &str,
+    mode: Option<&str>,
+    row: Option<&str>,
+) -> Result<(), String> {
+    let mode = match mode {
+        Some("campaign") => Some(Mode::Campaign),
+        Some("multiplayer") => Some(Mode::Multiplayer),
+        None => None,
+        _ => return Err("Choose multiplayer or campaign".into()),
+    };
+    let axis = row
+        .map(|name| {
+            Axis::ALL
+                .into_iter()
+                .find(|a| a.key() == name)
+                .ok_or("Choose a sandbox row")
+        })
+        .transpose()?;
+    super::open_mixer(app, id)?;
+    let mixer = &mut app.sandbox_design.mixer;
+    if let Some(mode) = mode {
+        mixer.mode = mode;
+    }
+    if let Some(axis) = axis {
+        mixer.axis = axis;
+    }
+    Ok(())
+}
+
 /// Select the mixer draft used for the picture and Try mix.
 pub(crate) fn select(app: &mut App, id: &str) -> Result<(), String> {
     select_named(app, id, None)

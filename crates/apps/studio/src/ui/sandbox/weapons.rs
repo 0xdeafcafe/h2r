@@ -32,21 +32,7 @@ const GLYPH: [usize; 2] = [36, 16];
 const ROW_TEXTURES: &str = "sandbox-weapon-row/";
 const INSET_TEXTURE: &str = "sandbox-weapon-inset";
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Fit {
-    pub source: String,
-    pub turn: f32,
-    pub size: f32,
-    pub place: [i32; 2],
-    pub lines: f32,
-    pub same: bool,
-}
-
-impl Default for Fit {
-    fn default() -> Self {
-        Self { source: SOURCES[0].to_owned(), turn: 0.0, size: 100.0, place: [0; 2], lines: 50.0, same: false }
-    }
-}
+pub(crate) use workspace::hud_design::Fit;
 
 pub struct Row {
     pub label: String,
@@ -82,7 +68,7 @@ pub(crate) struct Weapons {
     pub selected: Option<usize>,
     /// The HUD's actual icon box in pixels, when known.
     pub panel: Option<[usize; 2]>,
-    fits: BTreeMap<Weapon, Fits>,
+    pub(super) fits: BTreeMap<Weapon, Fits>,
     past: Steps<Edit>,
     typed: String,
     folded: [bool; 3],
@@ -172,8 +158,12 @@ impl Weapons {
 }
 
 pub(crate) fn fit(app: &App) -> Fit {
+    fit_for(app,app.sandbox_design.game)
+}
+
+pub(super) fn fit_for(app:&App,game:usize)->Fit{
     let weapons = &app.sandbox_design.weapons;
-    weapons.target(app.sandbox_design.game).map_or_else(Fit::default, |target| weapons.fit(&target))
+    weapons.target(game).map_or_else(Fit::default, |target| weapons.fit(&target))
 }
 
 pub(crate) fn adjust(app: &mut App, fit: Fit, merge: bool) {

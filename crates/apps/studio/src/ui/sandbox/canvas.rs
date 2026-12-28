@@ -278,7 +278,7 @@ fn put_background(canvas: &mut Canvas, background: &Picture, mode: Mode) {
     }
 }
 
-struct WeaponSlot {
+pub(super) struct WeaponSlot {
     at: [i32; 4],
     /// A named sprite's texels or the pixels of the silhouette in a baked panel.
     old: Vec<OldPixel>,
@@ -291,7 +291,7 @@ struct OldPixel {
 }
 
 impl WeaponSlot {
-    fn read(session: &mut HudSession, shot: &HudPicture, mode: Mode) -> Option<Self> {
+    pub(super) fn read(session: &mut HudSession, shot: &HudPicture, mode: Mode) -> Option<Self> {
         let mut art = Art::new(scenario_edit::scene::resource_files(&session.source));
         // Prefer the dedicated image. Halo 2 carries its picture in one of
         // the weapon background's atlas sprites instead.
@@ -430,14 +430,14 @@ impl WeaponSlot {
         (at[0] < at[2] && at[1] < at[3]).then_some(Self { at, old })
     }
 
-    fn size(&self) -> [usize; 2] {
+    pub(super) fn size(&self) -> [usize; 2] {
         [
             (self.at[2] - self.at[0]) as usize,
             (self.at[3] - self.at[1]) as usize,
         ]
     }
 
-    fn clear(&self, canvas: &mut Canvas) {
+    pub(super) fn clear(&self, canvas: &mut Canvas) {
         for &OldPixel {
             at: [x, y],
             art,
@@ -470,7 +470,7 @@ impl WeaponSlot {
         }
     }
 
-    fn paint(&self, canvas: &mut Canvas, rgba: &[u8]) {
+    pub(super) fn paint(&self, canvas: &mut Canvas, rgba: &[u8]) {
         let [w, _] = self.size();
         for (i, p) in rgba.chunks_exact(4).enumerate() {
             canvas.blend(
@@ -621,6 +621,25 @@ fn passive(
     (at, scale)
 }
 
+pub(super) fn render(
+    app: &App,
+    game: usize,
+    session: &mut HudSession,
+    path: &std::path::Path,
+) -> Result<(), String> {
+    let state = &app.hud.state;
+    let mut shot = session.draw(state).ok_or("No HUD to draw")?;
+    if app.sandbox_design.weapons.selected.is_some()
+        && let Some(slot) = WeaponSlot::read(session, &shot, state.mode)
+    {
+        let [w, h] = slot.size();
+        let pixels = super::icon_for(app, game, w, h)?;
+        slot.clear(&mut shot.canvas);
+        slot.paint(&mut shot.canvas, &pixels);
+    }
+    shot.canvas.write_png(path).map_err(|why| why.to_string())
+}
+
 /// The main document in Design or Weapons mode.
 pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
     let (ui, room) = (cx.ui, cx.room.map(|v| v.max(1.0)));
@@ -661,7 +680,12 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
         }
         doc.last_frame = Some(ui.frame_count());
         if let Some(session) = cx.app.sandbox_design.sessions[game].as_mut() {
-            doc.read(session, &state, before, weapons);
+            doc.read(
+                session,
+                &state,
+                before,
+                weapons || cx.app.sandbox_design.weapons.selected.is_some(),
+            );
         }
         if weapons {
             weapon_picture(cx, doc, &id, background, room, state.mode);
@@ -684,7 +708,15 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
                     }]
                 });
             }
-            let texture = doc.texture(cx, &id, background, None);
+            let icon = doc
+                .drawing
+                .as_ref()
+                .and_then(|d| d.slot.as_ref())
+                .and_then(|slot| {
+                    let [w, h] = slot.size();
+                    super::icon(cx.app, w, h).ok()
+                });
+            let texture = doc.texture(cx, &id, background, icon);
             let mut pick = cx.app.sandbox_design.pick;
             doc.view.snaps = !cx.app.sandbox_design.free_drag;
             let hits = draw_flat(ui, room, doc, texture, pick);

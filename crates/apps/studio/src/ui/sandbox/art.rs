@@ -15,7 +15,7 @@ use std::{cell::RefCell, collections::BTreeMap, path::Path};
 
 #[derive(Default)]
 pub(super) struct Art {
-    own: BTreeMap<String, RgbaImage>,
+    pub(super) own: BTreeMap<String, RgbaImage>,
     authored: RefCell<BTreeMap<String, Result<RgbaImage, String>>>,
     file: String,
     problem: Option<String>,
@@ -70,22 +70,22 @@ pub(super) fn picker(cx: &mut Cx<'_, '_>) {
         if let Some(why) = &cx.app.sandbox_design.art.problem {
             words::wrapped(cx.ui, why);
         }
-    } else if let Err(why) = icon(cx.app, "game", &path, 34, 12) {
+    } else if let Err(why) = icon(cx.app, &fit, &path, 34, 12) {
         words::wrapped(cx.ui, why.as_str());
     }
 }
 
 pub(super) fn icon(
     app: &App,
-    source: &str,
+    fit: &super::weapons::Fit,
     path: &str,
     w: usize,
     h: usize,
 ) -> Result<Vec<u8>, String> {
     let art = &app.sandbox_design.art;
-    let fit = super::weapons::fit(app);
+
     let render = |img: &RgbaImage| fit_bitmap(img, [w as u32, h as u32], fit.size, fit.place);
-    match source {
+    match fit.source.as_str() {
         "own" => art
             .own
             .get(path)

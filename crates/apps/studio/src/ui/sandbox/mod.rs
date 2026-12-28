@@ -4,6 +4,8 @@ pub(crate) mod art;
 mod canvas;
 pub(crate) mod compare;
 mod load;
+mod save;
+pub(crate) use save::save;
 pub(crate) mod mixer;
 pub(crate) mod pieces;
 mod tools;
@@ -36,6 +38,7 @@ pub(crate) struct Desk {
     pub(crate) sessions: [Option<HudSession>; 3],
     requests: [Option<load::Request>; 3],
     retained: Vec<(load::Request, HudSession)>,
+    saved_base: Option<workspace::hud_design::Designs>,
     mixer: mixer::Mixer,
     live: load::Live,
     pub(crate) weapons: weapons::Weapons,
@@ -116,7 +119,7 @@ pub(crate) fn open_mixer(app: &mut App, id: &str) -> Result<(), String> {
 }
 
 fn mix_picture(cx: &mut Cx<'_, '_>, id: &str, room: [f32; 2]) {
-    let Ok(request) = load::Request::new(cx.app, id.into(), None) else {
+    let Ok(mut request) = load::Request::new(cx.app, id.into(), None) else {
         feedback::empty(
             cx.ui,
             "mix-level",
@@ -128,6 +131,7 @@ fn mix_picture(cx: &mut Cx<'_, '_>, id: &str, room: [f32; 2]) {
         );
         return;
     };
+    request.editor = false;
     let mut live = std::mem::take(&mut cx.app.sandbox_design.live);
     match live.update(cx.app, request) {
         Some(Ok(s)) => canvas::preview(cx, s, room),
@@ -160,7 +164,14 @@ fn ensure(app: &mut App, game: usize, row: Option<usize>) -> Result<(), String> 
     let held = row.and_then(|i| app.sandbox_design.weapons.rows.get(i));
     let mix = load::design_mix(game, held.map_or(game, |r| r.game))?;
     let request = load::Request::new(app, mix, held.map(|r| r.path.clone()))?;
-    if app.sandbox_design.requests[game].as_ref() == Some(&request) {
+    let desk = &app.sandbox_design;
+    if desk.requests[game].as_ref() == Some(&request)
+        || desk.requests[game].as_ref().is_some_and(|prev| {
+            desk.sessions[game]
+                .as_ref()
+                .is_some_and(|s| prev.already_holding(&request, s))
+        })
+    {
         return Ok(());
     }
     let saved = app
@@ -186,7 +197,7 @@ fn ensure(app: &mut App, game: usize, row: Option<usize>) -> Result<(), String> 
 }
 
 pub(crate) fn select_game(app: &mut App, game: usize) -> Result<(), String> {
-    let selected=app.sandbox_design.weapons.selected;
+    let selected = app.sandbox_design.weapons.selected;
     ensure(app, game, selected)?;
     let d = &mut app.sandbox_design;
     if d.game != game {
@@ -224,6 +235,7 @@ pub(crate) fn catalogue(app: &mut App) -> Result<(), String> {
                 label: r.label,
             })
             .collect();
+        save::restore(app)?;
     }
     Ok(())
 }
@@ -257,7 +269,11 @@ pub(crate) fn hold(app: &mut App, row: usize) -> Result<(), String> {
 }
 
 fn icon(app: &App, w: usize, h: usize) -> Result<Vec<u8>, String> {
-    let fit = weapons::fit(app);
+    icon_for(app, app.sandbox_design.game, w, h)
+}
+
+fn icon_for(app: &App, game: usize, w: usize, h: usize) -> Result<Vec<u8>, String> {
+    let fit = weapons::fit_for(app, game);
     let d = &app.sandbox_design;
     if fit.source != "model" {
         let row = d
@@ -265,7 +281,7 @@ fn icon(app: &App, w: usize, h: usize) -> Result<Vec<u8>, String> {
             .selected
             .and_then(|i| d.weapons.rows.get(i))
             .ok_or("Choose a weapon")?;
-        return art::icon(app, &fit.source, &row.path, w, h);
+        return art::icon(app, &fit, &row.path, w, h);
     }
     let weapon = d.model.as_ref().ok_or("Choose a weapon")?;
     let icon = weapon_draw::adjusted_icon(weapon, w, h, fit.turn, fit.size, fit.place, fit.lines)?;
@@ -285,6 +301,12 @@ pub(crate) fn open(
 ) -> Result<(), String> {
     if !matches!(mode, Mode::Design | Mode::Weapons | Mode::Compare) || game >= 3 {
         return Err("Choose a HUD and a view".into());
+    }
+    if app.sandbox_design.sessions.iter().all(Option::is_none) {
+        app.hud.state.gate = true;
+        app.hud
+            .state
+            .set_weapon_pass(Some(hud_edit::state::WeaponPass::Primary));
     }
     if mode == Mode::Weapons || weapon.is_some() {
         catalogue(app)?;
@@ -307,6 +329,32 @@ pub(crate) fn open(
         select_game(app, game)?;
     }
     if mode == Mode::Compare {
+        if app.sandbox_design.weapons.selected.is_none() {
+            catalogue(app)?;
+            let session = app.sandbox_design.sessions[game]
+                .as_ref()
+                .ok_or("Open a HUD first")?;
+            let held = session
+                .current
+                .into_iter()
+                .chain(session.with.iter().copied())
+                .filter_map(|id| session.entry(id))
+                .flat_map(|entry| &entry.owners)
+                .find(|o| o.group.0 == *b"weap")
+                .ok_or("Choose a weapon before comparing HUDs")?;
+            let row = app
+                .sandbox_design
+                .weapons
+                .rows
+                .iter()
+                .position(|w| w.path == held.name)
+                .ok_or("Choose a weapon in the Weapons tab")?;
+            let pick = app.sandbox_design.pick;
+            let state = app.hud.state.clone();
+            hold(app, row)?;
+            app.hud.state = state;
+            app.sandbox_design.pick = pick;
+        }
         let selected = app.sandbox_design.weapons.selected;
         for i in 0..3 {
             ensure(app, i, selected)?;
@@ -314,6 +362,33 @@ pub(crate) fn open(
     }
     enter(app, mode);
     Ok(())
+}
+
+pub(crate) fn panel(app: &mut App, name: &str) -> Result<(), String> {
+    let d = &mut app.sandbox_design;
+    let session = d.sessions[d.game].as_mut().ok_or("Open a HUD first")?;
+    let id = session
+        .current
+        .into_iter()
+        .chain(session.with.iter().copied())
+        .find(|&id| session.entry(id).is_some_and(|entry| entry.name == name))
+        .ok_or("Select one of the drawn panels")?;
+    let old = session.current;
+    session.select(id).map_err(|why| why.to_string())?;
+    if let Some(old) = old {
+        session.set_with(old, true).map_err(|why| why.to_string())?;
+    }
+    d.pick = None;
+    Ok(())
+}
+
+pub(crate) fn render(app: &mut App, game: usize, path: &std::path::Path) -> Result<(), String> {
+    let mut session = app.sandbox_design.sessions[game]
+        .take()
+        .ok_or("Open the HUD first")?;
+    let result = canvas::render(app, game, &mut session, path);
+    app.sandbox_design.sessions[game] = Some(session);
+    result
 }
 
 pub(crate) fn entry(cx: &mut Cx<'_, '_>) {
@@ -411,7 +486,11 @@ impl Screen for Sandbox {
         match cx.app.sandbox_design.mode {
             Mode::Mixer => mixer::document(cx),
             Mode::Compare => compare::document(cx),
-            mode => { let editing=mode==Mode::Weapons && cx.app.sandbox_design.weapons.selected.is_some(); canvas::document(cx,editing); }
+            mode => {
+                let editing =
+                    mode == Mode::Weapons && cx.app.sandbox_design.weapons.selected.is_some();
+                canvas::document(cx, editing);
+            }
         }
     }
 }

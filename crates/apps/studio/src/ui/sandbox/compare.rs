@@ -41,6 +41,7 @@ struct Pick {
 }
 
 struct Preview {
+    fit:super::weapons::Fit,
     source: scenario_edit::MapSource,
     huds: Vec<Hud>,
     state: HudState,
@@ -58,11 +59,12 @@ fn preview_huds(session: &HudSession) -> impl Iterator<Item = &Hud> {
 }
 
 impl Preview {
-    fn read(session: &mut HudSession, state: &HudState, background: Option<&Arc<Picture>>, old: &mut Option<Self>) {
+    fn read(app:&App,game:usize,session: &mut HudSession, state: &HudState, background: Option<&Arc<Picture>>, old: &mut Option<Self>) {
+        let fit=super::weapons::fit_for(app,game);
         // Include the edits to both the unit and the carried weapon. Selection
         // does not change the texture and is drawn as a separate kit overlay.
         if old.as_ref().is_some_and(|p| {
-            p.state == *state
+            p.fit == fit && p.state == *state
                 && p.say == session.say()
                 && p.source == session.source
                 && p.huds.iter().eq(preview_huds(session))
@@ -78,10 +80,16 @@ impl Preview {
             *old = None;
             return;
         };
+        let fitted=super::canvas::WeaponSlot::read(session,&picture,state.mode).and_then(|slot|{
+            let [w,h]=slot.size();
+            super::icon_for(app,game,w,h).ok().map(|pixels|(slot,pixels))
+        });
         let mut canvas = picture.canvas;
+        if let Some((slot,_))=&fitted {slot.clear(&mut canvas);}
         if let Some(background) = background {
             place_background(&mut canvas, background, state.mode);
         }
+        if let Some((slot,pixels))=&fitted {slot.paint(&mut canvas,pixels);}
         let pieces = picture
             .placed
             .into_iter()
@@ -89,6 +97,7 @@ impl Preview {
             .filter_map(|p| Some((p.key, p.rect?, p.drawn)))
             .collect();
         *old = Some(Self {
+            fit,
             source: session.source.clone(),
             huds: preview_huds(session).cloned().collect(),
             state: state.clone(),
@@ -119,6 +128,10 @@ pub(crate) struct Compare {
 enum Vital {
     Shield,
     Health,
+}
+
+pub(crate) fn is_shield(piece: &Widget) -> bool {
+    matches!(vital(piece), Some(Vital::Shield))
 }
 
 fn vital(piece: &Widget) -> Option<Vital> {
@@ -477,12 +490,12 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>) {
     let aspect = frame[0] / frame[1];
     let height = (cx.room[1] - size::row()).min(width / aspect).max(1.0);
     let background = shared_background(cx.app);
-    let design = &mut cx.app.sandbox_design;
-    for (session, old) in design.sessions.iter_mut().zip(&mut design.compare.previews) {
-        if let Some(session) = session {
-            Preview::read(session, state, background.as_ref(), old);
-        } else {
-            *old = None;
+    for game in 0..3 {
+        let mut old=cx.app.sandbox_design.compare.previews[game].take();
+        if let Some(mut session)=cx.app.sandbox_design.sessions[game].take(){
+            Preview::read(cx.app,game,&mut session,state,background.as_ref(),&mut old);
+            cx.app.sandbox_design.sessions[game]=Some(session);
+            cx.app.sandbox_design.compare.previews[game]=old;
         }
     }
 

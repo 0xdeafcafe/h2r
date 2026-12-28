@@ -81,11 +81,7 @@ pub(super) fn bar(cx: &mut Cx<'_, '_>) {
                     "hud-design-mode",
                     usize::from(mode == Mode::Compare),
                 ) {
-                    switch(
-                        cx,
-                        if to == 1 { Mode::Compare } else { Mode::Design },
-                        game,
-                    );
+                    switch(cx, if to == 1 { Mode::Compare } else { Mode::Design }, game);
                 }
                 if mode == Mode::Design {
                     bar::next(ui);
@@ -100,6 +96,21 @@ pub(super) fn bar(cx: &mut Cx<'_, '_>) {
                     .show(ui)
                     {
                         cx.app.sandbox_design.free_drag = !cx.app.sandbox_design.free_drag;
+                    }
+                }
+                bar::next(ui);
+                if Tool::new(
+                    "hud-design-save",
+                    Icon::Save,
+                    "Save locally",
+                    "Uses these HUDs on the next sandbox build on this computer",
+                )
+                .key(KEY)
+                .show(ui)
+                {
+                    match super::save(cx.app) {
+                        Ok(()) => cx.app.info("Saved the HUDs on this computer"),
+                        Err(why) => cx.app.sandbox_design.failure = Some(why),
                     }
                 }
                 problem(cx);
