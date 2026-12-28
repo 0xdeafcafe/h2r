@@ -280,6 +280,12 @@ impl PicturedChoice {
     }
 }
 
+enum CardCaption {
+    Pair,
+    Small,
+    Name,
+}
+
 impl Card<'_> {
     pub(super) fn picture(&self, ui: &Ui, a: [f32; 2], b: [f32; 2]) {
         let dl = theme::paint();
@@ -471,12 +477,12 @@ impl Card<'_> {
     /// With no picture and no icon to stand for one, `nothing` says so in
     /// its place.
     pub(crate) fn small(&self, ui: &Ui, width: f32, nothing: &str) -> Touch {
-        self.small_with(ui, width, SMALL_PICTURE[1], nothing, true)
+        self.small_with(ui, width, SMALL_PICTURE[1], nothing, CardCaption::Pair)
     }
 
     #[allow(dead_code)] // The Building grid measures with BUILDING.
     pub(crate) fn building(&self, ui: &Ui, width: f32) -> Touch {
-        self.small_with(ui, width.min(BUILDING_PICTURE[0]), BUILDING_PICTURE[1], "", true)
+        self.small_with(ui, width.min(BUILDING_PICTURE[0]), BUILDING_PICTURE[1], "", CardCaption::Pair)
     }
 
     /// How much vertical room to keep for a swatch and its caption.
@@ -487,11 +493,20 @@ impl Card<'_> {
     /// One cropped picture with a single caption. The host chooses the
     /// picture size, including a narrower last column if space is tight.
     pub(crate) fn swatch(&self, ui: &Ui, [width, photo]: [f32; 2]) -> Touch {
-        self.small_with(ui, width, photo, "", false)
+        self.small_with(ui, width, photo, "", CardCaption::Small)
     }
 
-    fn small_with(&self, ui: &Ui, width: f32, photo: f32, nothing: &str, two_lines: bool) -> Touch {
-        let height = if two_lines { photo + PICK_WORDS } else { Self::swatch_height(photo) };
+    /// A picture with one inset name in the body face.
+    pub(crate) fn named_swatch(&self, ui: &Ui, [width, photo]: [f32; 2]) -> Touch {
+        self.small_with(ui, width, photo, "", CardCaption::Name)
+    }
+
+    fn small_with(&self, ui: &Ui, width: f32, photo: f32, nothing: &str, caption: CardCaption) -> Touch {
+        let height = match caption {
+            CardCaption::Pair => photo + PICK_WORDS,
+            CardCaption::Small => Self::swatch_height(photo),
+            CardCaption::Name => photo + CAPTION_PAD + NAME_LINE,
+        };
         if width <= 0.0 { return Touch::default(); }
         let off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let on = touch(ui, &label(self.tip.name, self.id), [width, height], &self.tip.key(Bound::Focused("Return")));
@@ -509,11 +524,17 @@ impl Card<'_> {
             text(ui, &dl, x, on.min[1], photo, on.max[0] - x, t::DIM, nothing);
         }
         thumb_edge(&dl, on.min, foot, self.selected);
-        if two_lines {
-            card_caption(ui, &dl, &on, foot[1], CAPTION_PAD, self.tip.name, self.note);
-        } else {
-            let _small = super::words::push_caption(ui);
-            text(ui, &dl, on.min[0], foot[1] + CAPTION_PAD, CAPTION_LINE, width, t::LABEL, self.tip.name);
+        let y = foot[1] + CAPTION_PAD;
+        match caption {
+            CardCaption::Pair => card_caption(ui, &dl, &on, foot[1], CAPTION_PAD, self.tip.name, self.note),
+            CardCaption::Small => {
+                let _small = super::words::push_caption(ui);
+                text(ui, &dl, on.min[0], y, CAPTION_LINE, width, t::LABEL, self.tip.name);
+            }
+            CardCaption::Name => {
+                let room = (width - 2.0 * CAPTION_PAD).max(0.0);
+                text(ui, &dl, on.min[0] + CAPTION_PAD, y, NAME_LINE, room, t::TEXT, self.tip.name);
+            }
         }
         on.ring(ui, &dl, false);
         drop(off);
