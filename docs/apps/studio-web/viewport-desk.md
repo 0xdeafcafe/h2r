@@ -354,7 +354,7 @@ Plain data the game and the viewport share needs no trait and sits with the view
 ### The level's art
 
 `h2_web::scenario::open_shape` reads the shape and [opening view](../studio/loading.md#opening-camera).
-After the first frame, `web/editor.rs` advances `ReadDetails` once per
+After the first frame, `crates/apps/studio/src/web/editor.rs` advances `ReadDetails` once per
 frame, adding glass to the grid, decoding one structure or classifying
 up to 512 collision surfaces. Another level number discards the read.
 The page handles art separately (`Session::build_scenes` off).
