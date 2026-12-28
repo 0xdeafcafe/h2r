@@ -67,7 +67,7 @@ nothing else moves only he is drawn over it.
 
 | Window | Whole frames a second | Him alone |
 |---|---|---|
-| At rest, in front | 10, as without him | up to 30 less those (`perf::keep_floating`, `Next::Float`) |
+| At rest, in front | 10, as without him | up to 30 (`perf::keep_floating`, `Next::Float`) |
 | Input, or something moves | full rate | none: he is drawn into each frame |
 | Behind, minimised, or Reduce Motion | 10 | none |
 
