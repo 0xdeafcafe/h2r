@@ -748,10 +748,10 @@ share it.
 | Part | Look and behaviour |
 |---|---|
 | Size | Axes 76 points long at any picture size and distance (`gizmo_look::clip_size`) |
-| Lines | 1.5 pt axes with 5 pt heads, 1.75 pt rings, in `theme::AXES` (X red, Y green, Z blue) |
+| Lines | Move uses 2.5 pt axes with 7 pt heads. Other tools use 1.5 pt axes with 5 pt heads, 1.75 pt rings, in `theme::AXES` (X red, Y green, Z blue) |
 | Hover | The handle under the pointer takes its axis colour lifted toward white; a chip by the cursor names it (**Move X**, **Move in XY**, **Free move**, **Turn about Z**) |
-| Planes | Move shows XY, YZ and XZ as small squares at 0.3 alpha, each in its normal's colour |
-| Centre | A 7 pt ring round the centre dot marks the free move in the view's plane |
+| Planes | Approach the move handles to reveal XY, YZ and XZ as small squares at 0.3 alpha, each in its normal's colour |
+| Centre | Hover the centre dot for a 7 pt ring marking the free move in the view's plane |
 | Rings | Rotate draws the facing half of each ring at full colour and the whole ring faintly behind it. A facing-only placement has the Z ring alone |
 | Scale | Scale handles show in Scale (S) only |
 | Readout | While dragging, a chip by the cursor gives the change: **Move 1.52 wu (+1.50, +0.00, -0.25)**, **Turn +30.0°** or **Scale ×1.20**, and **· snap 0.5 wu** when snapping (`gizmo_look::readout`) |
@@ -763,7 +763,8 @@ The selection's widget marks what the gizmo moves:
 
 | State | Look |
 |---|---|
-| Selected model | White corner brackets on its full box, 2 px with a dark fringe, over a 0.3-alpha hairline of the box (`gameplay_view::bracket_edges`) |
+| Selected weapon, vehicle or equipment | A blue outline follows the model’s triangles. Point at the spawn or turn on its layer for the respawn mark and time |
+| Other selected model | White corner brackets on its full box, 2 px with a dark fringe, over a 0.3-alpha hairline of the box (`gameplay_view::bracket_edges`) |
 | Hovered model | The same brackets, 1.5 px, in its family colour lifted toward white, no hairline |
 | Selected marker without a model | A screen bracket round the marker |
 | Several selected | One screen bracket round them all |

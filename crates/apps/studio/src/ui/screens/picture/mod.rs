@@ -69,7 +69,7 @@ use crate::ui::interact;
 use crate::ui::kit::button::{Tool, fly_out};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len};
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::tips::Bound;
@@ -80,12 +80,12 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const BITM: FourCC = FourCC(*b"bitm");
 /// The Preview's height to start.
-const PREVIEW_H: f32 = 252.0;
+const PREVIEW_H: f32 = size::DIALOG_CAP;
 const GLOWS: &str = "White glows, black does not. The colour comes from How it glows.";
 /// The status while a brush is in hand on bumps.
 const PRESSES: &str = "White stands out, black sinks in. X swaps the two.";
 /// The least either side has of the page, across.
-const SIDE_W: f32 = 160.0;
+const SIDE_W: f32 = size::LIST_SIDE_MIN;
 
 /// What is in front.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -522,22 +522,22 @@ impl Picture {
     fn paint(&mut self, cx: &mut Cx<'_, '_>, at: Front) {
         let ui = cx.ui;
         let tag = at.tag();
-        let mut layout = Dock::new(ui, Area::here(ui, cx.room));
-        if let Some(tag) = tag.filter(|tag| cx.app.textures.open.get(tag).is_some_and(|o| frames::all(o).len() > 1)) {
-            layout.top(frames::ROW, |bar| {
+        let mut page = Dock::new(ui, Area::here(ui, cx.room));
+        let many = tag.filter(|tag| cx.app.textures.open.get(tag).is_some_and(|o| frames::all(o).len() > 1));
+        if let Some(tag) = many {
+            page.top(frames::ROW, |bar| {
                 if let Some(to) = self.frames.row(cx, tag, self.at, bar.width()) {
                     self.at = to;
                 }
             });
         }
-        let canvas = layout.rest();
-        if canvas.is_empty() { return; }
+        let area = page.rest();
+        if area.is_empty() { return; }
+        let room = area.size();
         if let Some((model, line)) = cx.app.upscale_showing() {
-            canvas.draw(ui, |area| self.upscale.draw(cx, area, model, line));
+            area.draw(ui, |area| self.upscale.draw(cx, area, model, line));
             return;
         }
-        let [x, mut y] = canvas.corners().0;
-        let mut room = canvas.size();
         if self.dropped.is_some_and(|f| f < ui.frame_count()) {
             for path in std::mem::take(&mut cx.app.pixels.dropped) {
                 self.bring(cx.app, &path);
@@ -579,23 +579,27 @@ impl Picture {
             let clock = &mut cx.app.object_clock;
             clock.run(!clock.runs());
         }
-        let foot = y + room[1];
+        let mut flat_area = area;
         if sides != Sides::Flat {
             let wide = room[0] - size::PANE_GAP;
             let half = (wide * 0.5).floor().max(1.0);
             let ends = [SIDE_W.min(half), (wide - SIDE_W).max(half)];
             let flat = if sides == Sides::Both { self.share.map_or(half, |s| (wide * s).round()).clamp(ends[0], ends[1]) } else { 0.0 };
-            let on = if sides == Sides::Both { flat + size::PANE_GAP } else { 0.0 };
-            ui.set_cursor_screen_pos([x + on, y]);
-            self.wrap.draw(cx, [(room[0] - on).max(1.0), room[1]], &mut self.hand, &self.sheet, &self.bands, &how);
+            let mut split = Dock::new(ui, area);
+            let mut divider = None;
             if sides == Sides::Both {
-                ui.set_cursor_screen_pos([x + flat, y]);
+                flat_area = split.cut(Edge::Left, Len::Is(flat));
+                divider = Some(split.cut(Edge::Left, Len::Is(size::PANE_GAP)));
+            }
+            split.fill(|model| self.wrap.draw(cx, model.size(), &mut self.hand, &self.sheet, &self.bands, &how));
+            if let Some(divider) = divider {
                 let mut to = flat;
-                let bar = Splitter { id: "picture-sides-bar", upright: true, length: room[1], after: false, usual: &[half], ends };
-                if bar.show(ui, &mut to) {
-                    self.share = (to != half).then_some(to / wide.max(1.0));
-                }
-                room[0] = flat;
+                divider.draw(ui, |bar| {
+                    let splitter = Splitter { id: "picture-sides-bar", upright: true, length: bar.height(), after: false, usual: &[half], ends };
+                    if splitter.show(ui, &mut to) {
+                        self.share = (to != half).then_some(to / wide.max(1.0));
+                    }
+                });
             }
         }
         let on_thing = self.wrap.under.filter(|_| sides != Sides::Flat);
@@ -604,7 +608,6 @@ impl Picture {
                 self.stripe(cx, None);
             }
             tools::at_pointer(ui, cx.app, &mut self.hand);
-            ui.set_cursor_screen_pos([x, foot]);
             if on_thing.is_some_and(|id| tabbed(ui, id)) {
                 cx.app.pixels.page.show(sides.next());
             }
@@ -612,20 +615,15 @@ impl Picture {
         }
         // The row over the picture: how it lies in Wrap when it is alone, and
         // what it is beside what wears it.
-        ui.set_cursor_screen_pos([x, y]);
-        let row = match (self.view, sides) {
+        let mut picture = Dock::new(ui, flat_area);
+        match (self.view, sides) {
             (View::Wrap, Sides::Flat) => {
-                self.wrap.alone(cx, room[0], &self.sheet);
-                true
+                picture.top(size::PANE_TOOLS, |bar| self.wrap.alone(cx, bar.width(), &self.sheet));
             }
             (View::Paint, Sides::Both) => {
-                head(cx, room[0], self.made.as_deref(), self.see);
-                true
+                picture.top(size::PANE_TOOLS, |bar| head(cx, bar.width(), self.made.as_deref(), self.see));
             }
-            _ => false,
-        };
-        if row {
-            (y, room[1]) = (y + size::PANE_TOOLS, (room[1] - size::PANE_TOOLS).max(1.0));
+            _ => {}
         }
         if let Some(at) = self.wrap.go.take() {
             self.sheet.view.go(at);
@@ -635,9 +633,9 @@ impl Picture {
         let bands = self.bands.on_picture();
         let mut marks = lies.marks();
         marks.extend(bands.marks());
-        ui.set_cursor_screen_pos([x, y]);
         how.lies = &marks;
-        let hit = self.sheet.draw(cx, room, &mut self.hand, &how, &mut self.run);
+        let surface = picture.rest();
+        let Some(hit) = surface.draw(ui, |canvas| self.sheet.draw(cx, canvas.size(), &mut self.hand, &how, &mut self.run)) else { return };
         if hit.touch.asks_menu(ui) && how.off.is_none() {
             tools::ask_menu(ui);
         }
@@ -656,18 +654,18 @@ impl Picture {
             }
         }
         tools::at_pointer(ui, cx.app, &mut self.hand);
-        let mut foot_at = [x, y + room[1]];
+        let (a, b) = surface.corners();
+        let mut foot_at = [a[0], b[1]];
         if let Some((words, faces)) = self.bands.said() {
             let does = "Every piece of the picture that it meets. It is as wide on each as on the model. Outlines them on both sides";
             let chip = Chip { id: "picture-stripe-is", words: &words, more: "cut and turned to fit each", does };
-            let on = chip.show(ui, foot_at, room[0]);
+            let on = chip.show(ui, foot_at, surface.width());
             self.wrap.outline(Of::Stripe, on.then_some(faces));
             foot_at[1] -= size::TOOL + space::ICON;
         } else {
             self.wrap.outline(Of::Stripe, None);
         }
         self.sheet.glass(ui, cx.app, foot_at);
-        ui.set_cursor_screen_pos([x, foot]);
         let on = on_thing.or(hit.touch.hovered.then_some(hit.touch.id));
         if on.is_some_and(|id| tabbed(ui, id)) && !self.sheet.busy() {
             cx.app.pixels.page.show(sides.next());
@@ -821,7 +819,7 @@ impl Screen for Picture {
         }
         if at.and_then(Front::tag).is_none() {
             return vec![
-                Pane::new("preview", "Preview", Icon::Show, Place::Right).size(PREVIEW_H),
+                Pane::new("preview", "Preview", Icon::Show, Place::Right),
                 Pane::new("layers", "Layers", Icon::Layers, Place::Below),
                 Pane::new("colour", "Colour", Icon::Colour, Place::Below),
             ];
@@ -829,7 +827,7 @@ impl Screen for Picture {
         let mut panes = vec![Pane::new("layers", "Layers", Icon::Layers, Place::Below), Pane::new("colour", "Colour", Icon::Colour, Place::Below), Pane::new("frames", "Frames", Icon::Film, Place::Below)];
         for pane in tag::side::panes(BITM, false) {
             if pane.id == "preview" {
-                panes.insert(0, Pane { size: PREVIEW_H, ..pane });
+                panes.insert(0, pane);
             } else {
                 panes.push(pane);
             }
@@ -864,12 +862,12 @@ impl Screen for Picture {
                 let mut who = !self.who_folded;
                 let made = self.made.clone();
                 self.layers.draw(cx, &mut self.run, off.as_deref(), |cx, run| {
+                    from = side::draw(cx, at, copy, &mut open, &mut self.named, off.as_deref());
                     self.bands.fields(cx.ui, cx.app, run, off.as_deref());
                     if let Some(made) = &made {
                         self.turn = self.glows.draw(cx, run, made).or(self.turn);
                     }
                     who::draw(cx.ui, cx.app, &mut who);
-                    from = side::draw(cx, at, copy, &mut open, &mut self.named, off.as_deref());
                 });
                 (self.folded, self.who_folded) = (!open, !who);
                 if let Some(path) = from {

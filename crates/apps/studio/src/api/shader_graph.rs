@@ -86,6 +86,14 @@ const EDIT: MethodDef = def(
     r#"{"graph":1,"edits":[{"op":"add","kind":{"pulse":{"wave":"smooth"}},"at":[-400,300]}]}"#,
 );
 
+const SELECT: MethodDef = def(
+    "shader.graph.select",
+    "Select and reveal an existing node when its shader graph is drawn, and show its Properties. The node number is from shader.graph.read. problems also opens that graph's Problems pane",
+    r#"{"graph":"integer","node":"integer","problems?":"boolean"}"#,
+    r#"{"graph":"integer","node":"integer"}"#,
+    r#"{"graph":1,"node":3}"#,
+);
+
 const UNDO: MethodDef = def(
     m::SHADER_GRAPH_UNDO,
     "Undo a shader graph's last step, or with redo do an undone one again. done is false when there is none",
@@ -328,6 +336,15 @@ fn open(app: &mut App, p: &P) -> Reply {
     read(app, id)
 }
 
+fn select(app: &mut App, p: &P) -> Reply {
+    let graph = p.u64("graph")?;
+    let node = u32::try_from(p.u64("node")?)
+        .map_err(|_| err(code::INVALID_PARAMS, "node: a number from shader.graph.read"))?;
+    let problems = p.bool("problems")?;
+    app.shader_graphs.pick(graph, NodeId(node), problems).map_err(refused)?;
+    Ok(json!({"graph": graph, "node": node}))
+}
+
 fn list(app: &App) -> Reply {
     let row = |g: &OpenGraph| json!({"graph": g.id, "name": g.doc.graph().name, "path": g.path, "changed": g.is_changed()});
     Ok(json!({"graphs": app.shader_graphs.all().iter().map(row).collect::<Vec<_>>()}))
@@ -556,6 +573,7 @@ impl Provider for ShaderGraph {
             LIST,
             READ,
             EDIT,
+            SELECT,
             UNDO,
             TIDY,
             COPY,
@@ -577,6 +595,7 @@ impl Provider for ShaderGraph {
             m::SHADER_GRAPH_LIST => list(app),
             m::SHADER_GRAPH_READ => p.u64("graph").and_then(|id| read(app, id)),
             m::SHADER_GRAPH_EDIT => edit(app, &p),
+            "shader.graph.select" => select(app, &p),
             m::SHADER_GRAPH_UNDO => undo(app, &p),
             m::SHADER_GRAPH_TIDY => tidy(app, &p),
             m::SHADER_GRAPH_COPY => copy(app, &p),

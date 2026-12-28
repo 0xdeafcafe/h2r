@@ -37,6 +37,9 @@ fn the_squad_opens_the_action_that_calls_it() {
     app.event_apply(EventAction::Select(None)).unwrap();
     let mut h = window(&mut app, WorldTool::Squad);
     click(&mut h, &mut app, "pane-world-squads>###squads-0");
+    let row = |id: &str| h.scene.find(&format!("pane-world-squad>###{id}")).unwrap().0[1];
+    assert!(row("squad-event-0-0") < row("squad-event-0-0-when"));
+    assert!(row("squad-event-0-0-after") < row("squad-event-open"));
     click(&mut h, &mut app, "pane-world-squad>###squad-event-0-0");
     assert_eq!((app.events.selected, app.events.action), (Some(0), Some(0)));
     assert!(h.scene.find("pane-world-event>###event-happens").is_ok());

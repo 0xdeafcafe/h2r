@@ -519,8 +519,13 @@ fn a_property_has_one_caption_and_a_bare_working_tick() {
         }).unwrap();
     };
     draw(&mut h, &mut values);
-    for id in ["Show it###ui-scene-on", "Follow###state-follow"] {
-        let (rect, point) = h.scene.find(id).unwrap();
+    for (id, name) in [("ui-scene-on", "Show it"), ("state-follow", "Follow")] {
+        let caption = format!("{name}###{id}-name");
+        let (label, _) = h.scene.find(&caption).unwrap();
+        let tick = format!("###{id}");
+        let (rect, point) = h.scene.find(&tick).unwrap();
+        assert!(h.scene.items.iter().any(|item| item.label == tick), "the tick has no caption");
+        assert!(label[2] <= rect[0], "the caption stands beside the tick");
         assert_eq!(rect[2] - rect[0], size::CHECK, "no second label beside the tick");
         h.mouse(point, true);
         draw(&mut h, &mut values);

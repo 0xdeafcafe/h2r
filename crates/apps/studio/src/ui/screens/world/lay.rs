@@ -6,7 +6,7 @@ use scenario_edit::{BlockKind, Role};
 
 use super::{land, other_games};
 use super::pieces;
-use super::place::{Way, piece_words};
+use super::place::{Way, piece_words, preview};
 use super::properties::shown;
 use crate::app::piece_models::Model;
 use crate::app::place_piece::InHand;
@@ -14,30 +14,28 @@ use crate::app::place_tools::{AreaKind, Item};
 use crate::app::world_tool::{self, WorldTool};
 use crate::ui::kit::words::thousands;
 use crate::ui::kit::button::{self, Button, Tone};
-use crate::ui::kit::card::{Card, SMALL};
+use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, Limit};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::{self, Len, Pad};
+use crate::ui::screens::parts::inset;
 use crate::ui::kit::tools::{self, Mark};
 use crate::ui::place_tools;
 use crate::ui::shell::Cx;
 use crate::viewport::scatter::{MAX_JITTER, MAX_POINTS, Spec, Yaw};
 
-/// Pictures in a row of "More like this", and how many there are.
-const ACROSS: usize = 4;
-const LIKE: usize = ACROSS;
+/// Suggestions for the piece in hand.
+const LIKE: usize = 4;
 const AREAS: [AreaKind; 4] = [AreaKind::Box, AreaKind::Circle, AreaKind::Volume, AreaKind::Flag];
 const SCATTER_BLOCKS: [BlockKind; 9] = [
     BlockKind::Scenery, BlockKind::Crates, BlockKind::Weapons, BlockKind::Equipment,
     BlockKind::Vehicles, BlockKind::Machines, BlockKind::Creatures,
     BlockKind::StartingLocations, BlockKind::NetgameEquipment,
 ];
-/// The room a scatter leaves round what is there, when it leaves any.
-const CLEAR: f32 = 1.0;
 
 /// One of the pieces like the one in hand.
 struct Like {
@@ -128,6 +126,12 @@ impl Lay {
         }
         if way == Way::Scatter {
             self.scatter(cx);
+        } else {
+            let mut start = false;
+            if form::band(ui, "place-scatters", "Scatter", "", &mut start) {
+                self.open[2] = true;
+                cx.app.place_scatter(true);
+            }
         }
         self.like(cx, &id);
         let kind = block_of(cx, &id);
@@ -162,28 +166,31 @@ impl Lay {
         let from = cx.app.palettes.held().zip(entry.as_ref()).map(|(c, e)| c.from(e)).or_else(|| other.as_ref().map(|o| o.from.clone())).unwrap_or_default();
         let icon = entry.as_ref().map(pieces::icon_of).or_else(|| other.as_ref().map(|o| o.icon)).unwrap_or(Icon::Crate);
         let tip = Tip::new(&name, "What the next press puts down. Press to pick another in the Library");
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x, y + space::ICON]);
-        let card = Card { id: "place-piece", tip, note: &from, picture, icon, selected: false, off: None };
-        if card.row(ui, ui.content_region_avail()[0]).clicked {
+        let kind = block_of(cx, id).map_or("", |block| scenario_edit::layout::block(block).label);
+        let note = preview::source(kind, &from);
+        let mut facts = Vec::new();
+        let model = world_tool::piece_block(id).is_none();
+        if model {
+            if let Some([x, y, z]) = entry.and_then(|e| e.extents) {
+                let tip = Tip::new("Size", "How deep, wide and high it is, in world units");
+                facts.push(("place-extents", tip, format!("{x:.1} × {y:.1} × {z:.1} units")));
+            }
+            let triangles = match cx.app.piece_model(id) {
+                Model::Reading => {
+                    crate::perf::keep_drawing("piece model");
+                    "Reading it".to_owned()
+                }
+                Model::Ready(piece) => format!("{} triangles", thousands(piece.triangles())),
+                Model::None(why) => format!("No model: {why}"),
+            };
+            facts.push(("place-triangles", Tip::new("Triangles", "How much there is to draw, at its finest"), triangles));
+        }
+        let card = Card { id: "place-piece", tip, note: &note, picture, icon, selected: false, off: None };
+        if preview::show(ui, card, preview::PLACE, &facts).is_some_and(|hit| hit.clicked || hit.return_pressed(ui)) {
             cx.app.world.pieces_asked = true;
         }
-        if world_tool::piece_block(id).is_some() {
-            return;
-        }
-        other_games::physics(cx, id);
-        let words = match cx.app.piece_model(id) {
-            Model::Reading => {
-                crate::perf::keep_drawing("piece model");
-                "Reading it".to_owned()
-            }
-            Model::Ready(piece) => thousands(piece.triangles()),
-            Model::None(why) => format!("No model: {why}"),
-        };
-        shown(ui, "place-triangles", Tip::new("Triangles", "How much there is to draw, at its finest"), &words);
-        if let Some([x, y, z]) = entry.and_then(|e| e.extents) {
-            let words = format!("{x:.1} \u{d7} {y:.1} \u{d7} {z:.1}");
-            shown(ui, "place-extents", Tip::new("Size", "How deep, wide and high it is, in world units"), &words);
+        if model {
+            other_games::physics(cx, id);
         }
     }
 
@@ -201,23 +208,21 @@ impl Lay {
         if !self.open[3] {
             return;
         }
-        let [x, y] = ui.cursor_screen_pos();
-        let gap = space::ICON;
-        let across = ui.content_region_avail()[0] - 2.0 * space::EDGE - (ACROSS - 1) as f32 * gap;
-        let w = (across / ACROSS as f32).floor().max(1.0);
         let mut take = None;
-        for (n, one) in like.iter().enumerate() {
-            let at = [x + space::EDGE + (n % ACROSS) as f32 * (w + gap), y + gap + (n / ACROSS) as f32 * (SMALL[1] + gap)];
-            ui.set_cursor_screen_pos(at);
-            let picture = pieces::picture(cx, &one.id);
-            let does = format!("Takes this one in hand: {}", one.why);
-            let line = format!("place-like-{n}");
-            let card = Card { id: &line, tip: Tip::new(&one.name, &does), note: &one.why, picture, icon: one.icon, selected: false, off: None };
-            if card.small(ui, w, "").clicked {
-                take = Some(one.id.clone());
-            }
-        }
-        end_at(ui, [x, y + 2.0 * gap + like.len().div_ceil(ACROSS) as f32 * (SMALL[1] + gap)]);
+        inset(ui, Pad::all(space::EDGE), |width| {
+            let picture = [2.0 * size::STRIP, 2.0 * size::PROPERTY];
+            layout::flow(ui, width, [space::EDGE; 2], &vec![picture; like.len()], |n, cell| {
+                let one = &like[n];
+                let picture = pieces::picture(cx, &one.id);
+                let does = format!("Takes this one in hand: {}", one.why);
+                let line = format!("place-like-{n}");
+                let card = Card { id: &line, tip: Tip::new(&one.name, &does), note: &one.why, picture, icon: one.icon, selected: false, off: None };
+                let hit = card.plain(ui, cell.size());
+                if hit.clicked || hit.return_pressed(ui) {
+                    take = Some(one.id.clone());
+                }
+            });
+        });
         if take.is_some() {
             cx.app.world.piece = take;
         }
@@ -235,8 +240,16 @@ fn block_of(cx: &Cx<'_, '_>, id: &str) -> Option<BlockKind> {
 
 fn lands(cx: &mut Cx<'_, '_>, way: Way) {
     let scatter = way == Way::Scatter;
-    let mut ground = if scatter { cx.app.place_tools.scatter.spec.ground } else { cx.app.tool_options.gravity };
-    if switch(cx, "place-ground", "Rests", "On the ground", "Lowers each new one onto the ground under it", &mut ground, None) {
+    let ground = if scatter { cx.app.place_tools.scatter.spec.ground } else { cx.app.tool_options.gravity };
+    let tip = Tip::new("Rests on", "Lowers each new one onto the ground under it");
+    let resting = ["Ground and structure", "Keep its height"];
+    let mut picked = None;
+    land::property(cx.ui, "place-ground", tip, None, |width| {
+        let at = usize::from(!ground);
+        picked = Combo::new("place-ground-on", tip, resting[at], width).choose(cx.ui, &resting, at);
+    });
+    if let Some(at) = picked {
+        let ground = at == 0;
         if scatter {
             cx.app.place_tools.scatter.spec.ground = ground;
         } else {
@@ -244,16 +257,12 @@ fn lands(cx: &mut Cx<'_, '_>, way: Way) {
         }
     }
     let mut lean = leans(cx);
-    if switch(cx, "place-slope", "Leans", "With the slope", "Tips each new one to lie flat on a slope", &mut lean, None) {
-        set_leans(cx, lean);
-    }
-    if !scatter {
-        let mut onto = cx.app.tool_options.snap_markers;
-        let does = "One put down near another thing's marker goes onto it, as a weapon onto a rack";
-        if switch(cx, "place-onto", "Joins", "The marker near it", does, &mut onto, None) {
-            cx.app.tool_options.snap_markers = onto;
+    let tip = Tip::new("Leans with slope", "Tips each new one to lie flat on a slope");
+    land::property(cx.ui, "place-slope", tip, None, |_| {
+        if button::tick(cx.ui, "place-slope-on", &tip, &mut lean, None) {
+            set_leans(cx, lean);
         }
-    }
+    });
 }
 
 fn differs(cx: &mut Cx<'_, '_>, way: Way) {
@@ -262,12 +271,6 @@ fn differs(cx: &mut Cx<'_, '_>, way: Way) {
         set_turns(cx, turn);
     }
     if way != Way::Scatter {
-        for (n, id, name, does) in [(1, "place-tilted", "Tilt", "Tips each new one forward or back"), (2, "place-rolled", "Roll", "Tips each new one to a side")] {
-            let mut on = cx.app.tool_options.random[n];
-            if switch(cx, id, name, "Any amount", does, &mut on, None) {
-                cx.app.tool_options.random[n] = on;
-            }
-        }
         return;
     }
     let scales = match scatter_block(cx) {
@@ -322,7 +325,7 @@ fn scatters(cx: &mut Cx<'_, '_>) {
     land::number(ui, "place-apart", tip, usual.spacing, &mut tool.spec.spacing, |n| n.ends([0.0, 25.0]).step(0.05, 1).unit("units"));
     let mut clear = (tool.spec.avoid > 0.0).then_some(tool.spec.avoid);
     let tip = Tip::new("Keeps clear", "The least there is between one of them and what is there already");
-    if land::optional(ui, "place-clear", tip, "Of nothing", CLEAR, &mut clear, |n| n.ends([0.01, 25.0]).step(0.05, 2).unit("units")) {
+    if land::optional(ui, "place-clear", tip, "Of nothing", 1.0, &mut clear, |n| n.ends([0.01, 25.0]).step(0.05, 2).unit("units")) {
         tool.spec.avoid = clear.unwrap_or(0.0);
     }
 
@@ -416,15 +419,18 @@ fn scatter_item(cx: &mut Cx<'_, '_>) -> Option<Item> {
         let pick = tools::ToolItem::new(Mark::Font(crate::theme::icon::COPY), "scatter-copy", tip.does)
             .on(item.like.is_some())
             .off(if can_copy { None } else { Some("Select an entry of this kind first") });
-        if tools::icon_tool(ui, &pick) {
-            item.like = if item.like.is_some() { None } else { selected };
-        }
-        if let Some(i) = item.like {
-            crate::ui::kit::bar::next(ui);
-            let name = cx.app.session.scenario().map_or_else(String::new, |s| s.label(block, i));
-            let visible = crate::ui::kit::words::fit(ui, &name, (w - size::TOOL).max(1.0));
-            crate::ui::kit::field::Shown::new("scatter-copy-entry", tip.note(&name), &visible, (w - size::TOOL).max(1.0)).show(ui);
-        }
+        let side = crate::ui::kit::tokens::density::control_h();
+        layout::across(ui, [w, side.max(size::field())], &[Len::Is(side), Len::REST], space::ICON, |n, cell| {
+            if n == 0 {
+                if tools::icon_tool(ui, &pick) {
+                    item.like = if item.like.is_some() { None } else { selected };
+                }
+            } else if let Some(i) = item.like {
+                let name = cx.app.session.scenario().map_or_else(String::new, |s| s.label(block, i));
+                let visible = crate::ui::kit::words::fit(ui, &name, cell.width());
+                crate::ui::kit::field::Shown::new("scatter-copy-entry", tip.note(&name), &visible, cell.width()).show(ui);
+            }
+        });
     });
     if item.like.is_none() && scenario_edit::layout::block(block).role(Role::PaletteIndex).is_some()
         && let Some(scenario) = cx.app.session.scenario()

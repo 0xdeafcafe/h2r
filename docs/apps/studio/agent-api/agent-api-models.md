@@ -564,7 +564,7 @@ Code: `api/anim/player.rs`.
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
 | `model.wrap.read` | `{tag, material?, picture?, at?, worn?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}, worn?, two}` |
 | `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, corners?, op, by?, smaller?, paint?, room?}` | `{faces, said}` |
-| `model.view` | `{tag, bench?, wrap?, brighter?, shows?}` | `{tag, bench, benches, wrap, brighter, shows}` |
+| `model.view` | `{tag, bench?, wrap?, brighter?, shows?, selection?: {part?, damage_step?}, shape_tool?}` | `{tag, bench, benches, wrap, brighter, shows}` |
 | `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
 | `model.start` | `{tag, from}` | `{hlmt, copied}` |
 | `model.file.read` | `{file, up?, metres?, mass?, bones?}` | `{file, up, metres, size, triangles, parts, materials, bones, matched, changes, refused}` |
@@ -641,6 +641,12 @@ Code: `api/anim/player.rs`.
   picture. It is never saved. `shows` is which of a weapon's two models the
   wrap bench is about, `hands` or `held`. Said with no `bench` it brings that
   bench. On the others it is `held`, for a thing with one model `null`.
+  `selection.part` picks a named model part or the whole model when null.
+  `selection.damage_step` selects its `new`, `minor`, `medium`, `major` or
+  `destroyed` Damage cell. `shape_tool` picks the Shape picture tool
+  (`select`, `move`, `turn`, `size`, `raise`, `flatten`, `smooth`,
+  `measure` or `take`). When `bench` is absent, a damage step brings the
+  Damage bench and a shape tool brings the Shape bench.
   `tag` comes to the front. `mesh.open` brings
   the page to Shape on that mesh, open before or not.
   Code: `api/model_bench.rs`, `app/model_view/bench.rs`.

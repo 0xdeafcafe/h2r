@@ -20,16 +20,17 @@ use crate::ui::kit::field::{Number, search};
 use crate::ui::kit::find::fits;
 use crate::ui::kit::form::band_with;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick, flow};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs::{choice, switch, switch_width};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, fill, fill_value, label, line, mid, over, scroll, text, tight, touch};
+use crate::ui::kit::touch::{Touch, end_at, fill, fill_value, label, line, mid, over, text, tight, touch};
 
 /// A colour's cell: across at the least, and tall.
 const COLOUR: [f32; 2] = [196.0, 24.0];
 /// What it was, and what it is to be.
-const PAIR: [f32; 2] = [20.0, 24.0];
+const PAIR: [f32; 2] = [20.0, 28.0];
 const PAIR_H: f32 = 18.0;
 const SEARCH_W: f32 = 180.0;
 const TEXTURE_SEARCH_W: f32 = 160.0;
@@ -77,18 +78,20 @@ impl Open {
     }
 
     pub(super) fn sheet(&mut self, ui: &Ui, [w, h]: [f32; 2], faces: &mut Faces<'_>) {
+        let mut dock = Dock::new(ui, Area::here(ui, [w, h]));
         let floats = !self.textures && w <= W;
-        if self.textures {
-            self.texture_finder(ui, w);
-        } else if floats {
-            let tip = Tip::new("Find", "Shows the ones whose name or part has these words");
-            search(ui, "colour-many-find", tip, "Find", &mut self.typed, w);
-        } else {
-            self.finder(ui, w);
-        }
-        let used = if floats { size::field() } else { size::PANE_TOOLS };
-        let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0; 2]));
-        scroll(ui, "##colour-many-rows", [w, (h - used).max(1.0)], || self.groups(ui, faces));
+        let head = if floats { size::SEARCH } else { size::PANE_TOOLS };
+        dock.top(head, |area| {
+            if self.textures {
+                self.texture_finder(ui, area.width());
+            } else if floats {
+                let tip = Tip::new("Search colours", "Shows the ones whose name or part has these words");
+                search(ui, "colour-many-find", tip, "Search colours", &mut self.typed, area.width());
+            } else {
+                self.finder(ui, area.width());
+            }
+        });
+        dock.rest().scroll(ui, "##colour-many-rows", |body| body.put(|_| self.groups(ui, faces)));
     }
 
     /// Whose, how near to which colour, and by name.
@@ -146,10 +149,10 @@ impl Open {
     fn near_tools(&mut self, ui: &Ui) {
         bar::word(ui, "Close to");
         let tip = Tip::new("Close to", "Shows only the colours near this one. Its picker has the eyedropper");
-        ColourField::new("colour-many-close", tip, size::field() * 1.6, Kept::Screen).show(ui, &mut self.close_to.0);
+        ColourField::new("colour-many-close", tip, if self.textures { 32.0 } else { 56.0 }, Kept::Screen).show(ui, &mut self.close_to.0);
         bar::next(ui);
         let tip = Tip::new("How near", "How far from it a colour can be. 100 shows them all");
-        Number::new("colour-many-near", tip, 72.0).ends([0.0, 100.0]).step(0.5, 0).unit("%").show(ui, &mut self.close_to.1);
+        Number::new("colour-many-near", tip, if self.textures { 72.0 } else { 84.0 }).ends([0.0, 100.0]).step(0.5, 0).unit("%").show(ui, &mut self.close_to.1);
     }
 
     fn scopes(&mut self, ui: &Ui) {
@@ -297,78 +300,88 @@ impl Open {
 
     /// `here` in as many columns as there is room for.
     fn cells(&mut self, ui: &Ui, here: &[usize]) {
-        let [x, y] = ui.cursor_screen_pos();
         let room = ui.content_region_avail()[0].max(1.0);
-        let [least, tall] = COLOUR;
-        let across = ((room / least).floor() as usize).max(1);
-        let wide = (room / across as f32).floor();
-        for (i, n) in here.iter().enumerate() {
-            let at = [x + (i % across) as f32 * wide, y + space::icon() + (i / across) as f32 * tall];
-            ui.set_cursor_screen_pos(at);
+        flow(ui, room, [0.0; 2], &vec![COLOUR; here.len()], |i, tile| {
             // Off the screen it takes its room and no more.
-            if ui.is_rect_visible_min_max(at, [at[0] + wide, at[1] + tall]) {
-                self.cell(ui, *n, at, [wide, tall]);
+            let (a, b) = tile.corners();
+            if ui.is_rect_visible_min_max(a, b) {
+                self.cell(ui, here[i], tile);
             }
-        }
-        end_at(ui, [x, y + 2.0 * space::icon() + here.len().div_ceil(across) as f32 * tall]);
+        });
     }
 
-    fn cell(&mut self, ui: &Ui, n: usize, [x, y]: [f32; 2], [w, h]: [f32; 2]) {
+    fn cell(&mut self, ui: &Ui, n: usize, area: Area) {
         let item = self.items[n].clone();
         let dl = theme::paint();
         let (was, now) = (self.was(n), self.to_be(n, &self.last.0));
         if self.picked == Some(n) {
-            fill(&dl, [x, y], [x + w, y + h], t::SELECTED);
+            area.paint(t::SELECTED);
         }
-        ui.set_cursor_screen_pos([x + space::edge(), mid(y, h, size::BUTTON)]);
-        let tip = Tip::new(&item.name, "Whether it changes with the others");
-        tight(ui, || tick(ui, &format!("colour-many-{n}"), &tip, &mut self.on[n], item.off.as_deref()));
-        let left = x + space::edge() + size::CHECK + space::edge();
+        let padded = area.pad(Pad { left: space::EDGE, right: space::FIELD, ..Pad::default() });
+        let mut row = Dock::new(ui, padded);
+        row.gap(space::WORD).left(Len::Is(size::CHECK), |cell| {
+            cell.stick(Stick::Centre, [size::CHECK, size::button()]).draw(ui, |_| {
+                let tip = Tip::new(&item.name, "Whether it changes with the others");
+                tick(ui, &format!("colour-many-{n}"), &tip, &mut self.on[n], item.off.as_deref());
+            });
+        });
         let words = format!("{} to {}. {}", was.words(), now.words(), item.note);
-        let ([a, b], high) = (PAIR, PAIR_H);
-        let top = mid(y, h, high);
-        ui.set_cursor_screen_pos([left, top]);
-        let on = tight(ui, || touch(ui, &format!("##colour-many-was-{n}"), [a, high], &Tip::new("Before", "What it was. Drag it on to a colour to give it that").note(&words)));
-        chip(ui, &on, was);
-        swatches::carry(ui, &on, was);
-        ui.set_cursor_screen_pos([left + a, top]);
-        let does = "What it is to be. Press to pick it alone, or drag it on to a colour";
-        let to = tight(ui, || touch(ui, &format!("##colour-many-now-{n}"), [b, high], &Tip::new("Now", does).note(&words)));
-        chip(ui, &to, now);
-        line(&dl, on.min, to.max, t::FIELD_LINE);
-        swatches::carry(ui, &to, now);
-        let mut alone = to.clicked;
-
-        let name_x = left + a + b + space::edge();
-        let own = self.own[n] != Own::With;
-        let mark_w = if own { size::field() } else { 0.0 };
-        let name_w = (x + w - name_x - mark_w).max(1.0);
-        ui.set_cursor_screen_pos([name_x, y]);
-        let tip = Tip::new(&item.name, item.off.as_deref().unwrap_or("Press twice to pick this colour alone")).note(&words);
-        let on = tight(ui, || touch(ui, &format!("##colour-many-name-{n}"), [name_w, h], &tip));
-        let ink = match (self.picked == Some(n), self.on[n] || own) {
-            (true, _) => t::ON_SELECTED,
-            (_, true) => t::TEXT,
-            _ => t::DIM,
-        };
-        text(ui, &dl, name_x, y, h, name_w, ink, &item.name);
-        on.ring(ui, &dl, self.picked == Some(n));
-        if on.clicked {
-            self.picked = Some(n);
-            tell(Told::Flash(item.key.clone()));
+        let pair = row.cut(Edge::Left, Len::Is(PAIR[0] + PAIR[1]));
+        let pair = pair.stick(Stick::Centre, [pair.width(), PAIR_H]);
+        let cells = pair.columns(&PAIR.map(Len::Is), 0.0);
+        let before = cells[0].draw(ui, |cell| {
+            let tip = Tip::new("Before", "What it was. Drag it on to a colour to give it that").note(&words);
+            let on = touch(ui, &format!("##colour-many-was-{n}"), cell.size(), &tip);
+            chip(ui, &on, was);
+            swatches::carry(ui, &on, was);
+            on
+        });
+        let after = cells[1].draw(ui, |cell| {
+            let does = "What it is to be. Press to pick it alone, or drag it on to a colour";
+            let tip = Tip::new("Now", does).note(&words);
+            let to = touch(ui, &format!("##colour-many-now-{n}"), cell.size(), &tip);
+            chip(ui, &to, now);
+            swatches::carry(ui, &to, now);
+            to
+        });
+        if let (Some(before), Some(after)) = (&before, &after) {
+            line(&dl, before.min, after.max, t::FIELD_LINE);
         }
-        alone |= on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
-        if own {
-            self.own_mark(ui, n, [x + w - mark_w, mid(y, h, size::field())]);
+        let own = self.own[n] != Own::With;
+        let mark = own.then(|| row.gap(space::FIELD).cut(Edge::Right, Len::Is(size::field())));
+        let name = row.rest().draw(ui, |cell| {
+            let tip = Tip::new(&item.name, item.off.as_deref().unwrap_or("Press twice to pick this colour alone")).note(&words);
+            let on = touch(ui, &format!("##colour-many-name-{n}"), cell.size(), &tip);
+            let ink = match (self.picked == Some(n), self.on[n] || own) {
+                (true, _) => t::ON_SELECTED,
+                (_, true) => t::TEXT,
+                _ => t::DIM,
+            };
+            let [x, y] = on.min;
+            text(ui, &dl, x, y, cell.height(), cell.width(), ink, &item.name);
+            on.ring(ui, &dl, self.picked == Some(n));
+            if on.clicked {
+                self.picked = Some(n);
+                tell(Told::Flash(item.key.clone()));
+            }
+            on
+        });
+        if let Some(mark) = mark {
+            mark.stick(Stick::Centre, [size::field(); 2]).draw(ui, |_| self.own_mark(ui, n));
         }
         if item.off.is_none() {
-            self.alone(ui, n, &item, &to, now, alone);
+            if let Some(chip) = &after {
+                let alone = chip.clicked || name.as_ref().is_some_and(|on| on.hovered && ui.is_mouse_double_clicked(MouseButton::Left));
+                self.alone(ui, n, &item, chip, now, alone);
+            }
             let takes = |c: &Carried| matches!(c.what, Cargo::Colour(_)).then(|| Ok(format!("Give {} this colour", item.name)));
-            if let Some(Carried { what: Cargo::Colour(c), .. }) = drag::land(ui, [x, y], [x + w, y + h], takes) {
+            let (a, b) = area.corners();
+            if let Some(Carried { what: Cargo::Colour(c), .. }) = drag::land(ui, a, b, takes) {
                 self.own[n] = Own::Colour(Colour { alpha: item.colour.alpha, strength: c.strength.min(item.most.max(1.0)), ..c });
             }
         }
-        self.menu(ui, n, &item, now, &[&on, &to]);
+        let parts: Vec<_> = name.iter().chain(after.iter()).collect();
+        self.menu(ui, n, &item, now, &parts);
     }
 
     /// The picker on this one colour, beside the sheet.

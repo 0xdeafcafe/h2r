@@ -1,9 +1,11 @@
 //! Place, Path and Volume: the tools that put a thing where the picture is
 //! pressed.
 
+pub(super) mod preview;
+
 use map::TagId;
 use scenario_edit::BlockKind;
-use scenario_edit::volumes::VolumeKind;
+use scenario_edit::volumes::{Holder, VolumeKind};
 
 use super::hand::Hand;
 #[cfg(feature = "native")]
@@ -16,15 +18,16 @@ use crate::app::piece_models::{HELD, Model};
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::{self, WorldTool};
 use crate::ui::kit::{bar, button, feedback};
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Tool, ToolHit};
+use crate::ui::kit::field::Combo;
 use crate::ui::kit::drag;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
-use crate::ui::shell::{Cx, Pane, Place as Side, Status};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::layout::Area;
+use crate::ui::shell::{Cell, Cx, Pane, Place as Side, Status};
 #[cfg(feature = "native")]
 use crate::viewport::ghost::{Next, Stand, Way as Comes};
 use crate::viewport::{GizmoOp, tools::PLACEABLE};
@@ -77,7 +80,21 @@ fn ways(cx: &mut Cx<'_, '_>, now: Way) {
     let ui = cx.ui;
     let at = WAYS.iter().position(|&way| way == now).unwrap_or_default();
     let along = cx.app.place_along_off().filter(|_| now != Way::Along);
-    let picked = if let Some(why) = along.as_deref() {
+    let picked = if now == Way::Along {
+        if Tool::new("path-ways", Icon::List, "Placement", "Choose how to put pieces down").show(ui) {
+            menu::open_below(ui, "##path-placement", false);
+        }
+        let mut pick = None;
+        if let Some(_menu) = menu::popup(ui, "##path-placement") {
+            for (i, (name, does)) in WAY_WORDS.iter().enumerate() {
+                let label = format!("{name}###{}", WAY_IDS[i]);
+                if MenuRow::from_label(&label).does(does).radio(i == at).show(ui) {
+                    pick = Some(i);
+                }
+            }
+        }
+        pick
+    } else if let Some(why) = along.as_deref() {
         tabs::segmented_all(ui, &WAY_WORDS.map(|(words, _)| words), &WAY_WORDS.map(|(_, tip)| tip),
             &[None, Some(why), None], "place-mode", at)
     } else {
@@ -168,6 +185,20 @@ impl Hand for Place {
         if Tool::new("place-drop", Icon::Drop, "Rest on the ground", does).switch(*ground).show(ui) {
             *ground = !*ground;
         }
+        #[cfg(feature = "native")]
+        {
+            bar::next(ui);
+            let on = super::lay::turns(cx);
+            let tip = "Turns each new one a different way. Right-click for more placement options";
+            match Tool::new("place-random", Icon::Refresh, "Any way round", tip).switch(on).behind().answer(ui) {
+                Some(ToolHit::Run) => super::lay::set_turns(cx, !on),
+                Some(ToolHit::More) => menu::open_below(ui, "##place-more", ui.is_mouse_down(dear_imgui_rs::MouseButton::Left)),
+                None => {}
+            }
+            if let Some(_menu) = menu::popup(ui, "##place-more") {
+                self.others(cx);
+            }
+        }
     }
 
     #[cfg(feature = "native")]
@@ -178,7 +209,7 @@ impl Hand for Place {
     #[cfg(feature = "native")]
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
         let (ui, room, way) = (cx.ui, cx.room, way(cx.app));
-        scroll(ui, "##place-pane", room, || self.lay.draw(cx, way));
+        Area::here(ui, room).scroll(ui, "##place-pane", |col| col.put(|_| self.lay.draw(cx, way)));
     }
 
     #[cfg(not(feature = "native"))]
@@ -201,13 +232,13 @@ impl Hand for Place {
                 }
             }
         } else if app.world.piece.is_some() {
-            "Click to place one. Esc puts the tool away."
+            "Click places one. Esc puts the tool away."
         } else {
             "Hold Place for a new level entry."
         };
         #[cfg(not(feature = "native"))]
         let hint = if app.world.piece.is_some() {
-            "Click to place one. Esc puts the tool away."
+            "Click places one. Esc puts the tool away."
         } else {
             "Drag a tag from the Library or hold Place for a new level entry."
         };
@@ -219,6 +250,24 @@ impl Hand for Place {
     }
 
     fn others(&mut self, cx: &mut Cx<'_, '_>) {
+        #[cfg(feature = "native")]
+        if !cx.app.place_scatters() {
+            let ui = cx.ui;
+            let options = &mut cx.app.tool_options;
+            menu::group(ui, "How it lands");
+            let does = "One put down near another thing's marker goes onto it, as a weapon onto a rack";
+            if MenuRow::from_label("Join the marker near it###place-onto-on").check(options.snap_markers).does(does).show(ui) {
+                options.snap_markers = !options.snap_markers;
+            }
+            for (n, id, name, does) in [
+                (1, "place-tilted-on", "Random tilt", "Tips each new one forward or back"),
+                (2, "place-rolled-on", "Random roll", "Tips each new one to a side"),
+            ] {
+                if MenuRow::from_label(&format!("{name}###{id}")).check(options.random[n]).does(does).show(ui) {
+                    options.random[n] = !options.random[n];
+                }
+            }
+        }
         menu::group(cx.ui, "A new entry");
         if let Some(kind) = kinds(cx) {
             cx.app.world.piece = Some(world_tool::block_piece(kind));
@@ -342,29 +391,31 @@ impl Hand for Path {
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        parts::snap(cx);
+        let mut asked = Ok(());
+        let new = button::Button::new("path-new", "New path", "Leaves this path as it is, and the next press starts another").icon(Icon::Add);
+        if bar::centred(ui, size::button(), || new.show(ui)) {
+            asked = cx.app.desk_mut().path_select(None);
+        }
+        bar::gap(ui);
+        let mut closed = cx.app.path_tool.doc.recipe.closed;
+        let tip = Tip::new("Closed loop", "Joins the last point to the first");
+        if bar::centred(ui, size::button(), || button::check(ui, "path-closed", &tip, &mut closed, false, None)) {
+            cx.app.path_tool.set_closed(closed);
+            cx.app.desk_mut().path_settle();
+        }
         bar::gap(ui);
         #[cfg(feature = "native")]
         {
             ways(cx, Way::Along);
-            bar::gap(ui);
+            bar::next(ui);
         }
-        let mut asked = Ok(());
-        if Tool::new("path-new", Icon::Add, "New path", "Leaves this path as it is, and the next press starts another").show(ui) {
-            asked = cx.app.desk_mut().path_select(None);
-        }
-        bar::next(ui);
-        let closed = cx.app.path_tool.doc.recipe.closed;
-        if Tool::new("path-closed", Icon::Loop, "Closed loop", "Joins the last point to the first").switch(closed).show(ui) {
-            cx.app.path_tool.set_closed(!closed);
-            cx.app.desk_mut().path_settle();
-        }
-        bar::next(ui);
         let off = cx.app.path_tool.point.is_none().then_some("Pick a point of the path first");
         if Tool::new("path-delete", Icon::Delete, "Delete the point", "Takes the picked point out of the path").key(Bound::Shell(Command::Delete)).off(off).show(ui) {
             asked = asked.and(cx.app.path_tool.remove_point());
             cx.app.desk_mut().path_settle();
         }
+        bar::gap(ui);
+        parts::snap(cx);
         if let Err(why) = asked {
             cx.app.info(why);
         }
@@ -382,12 +433,36 @@ impl Hand for Path {
         cx.app.read_path_preview_models();
     }
 
+    fn facts(&self, app: &App) -> Option<(String, String)> {
+        let made = app.path_tool.preview_made()?;
+        let layout = made.layout.as_ref().ok()?;
+        let mut detail = format!("{} over {:.1} units", path::pieces_of(layout.placements.len()), layout.length);
+        if app.path_tool.id.is_none() && made.off().is_none() {
+            detail.push_str("   Return to place");
+        }
+        Some((app.path_tool.id.clone().unwrap_or_else(|| "Preview".into()), detail))
+    }
+
     fn status(&self, app: &App) -> Status {
+        let path = &app.path_tool;
+        let points = path.doc.recipe.points.len();
         let mut hint = crate::viewport::path_tool::hint(&app.desk());
-        if hint.is_empty() {
+        if path.id.is_none() && path.drag.is_none() && points >= 2
+            && let Some(made) = path.preview_made().filter(|p| p.off().is_none())
+            && let Ok(layout) = &made.layout
+        {
+            let count = path::pieces_of(layout.placements.len());
+            hint = format!("Drag a round handle to bend the path. Shift drag lifts a point. Return places {count}");
+        } else if hint.is_empty() {
             hint = "The path is being laid out".to_owned();
         }
-        Status { hint: hint.trim_end_matches('.').to_owned() + ".", cells: Vec::new() }
+        let count = Cell {
+            id: "path-points",
+            words: if points == 1 { "1 point".into() } else { format!("{points} points") },
+            does: "Control points along the path",
+            acts: false,
+        };
+        Status { hint: hint.trim_end_matches('.').to_owned() + ".", cells: vec![count] }
     }
 }
 
@@ -407,6 +482,10 @@ mod place_tests {
         let mut h = window(&mut app, WorldTool::Place);
         assert!(h.scene.find("tools-world>Along a path###place-along").is_ok());
         assert!(h.scene.find("pane-world-place>###place-none").is_ok());
+        let random = app.tool_options.random[0];
+        h.step(&mut app, &Step::Click("tools-world>##place-random".to_owned(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.tool_options.random[0], !random);
 
         h.step(&mut app, &Step::Click("tools-world>Scatter###place-scatter".to_owned(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
@@ -430,6 +509,50 @@ const VOLUME_MODES: [(&str, &str); 2] = [
 /// Volume: a box in the level that scripts and rules read.
 pub(super) struct Volume;
 
+impl Volume {
+    fn new_volume(cx: &mut Cx<'_, '_>, why: Option<&str>) {
+        let ui = cx.ui;
+        let unavailable = cx.app.session.volume_add_refusal(VolumeKind::Kill);
+        let kill_off = why.or(unavailable.as_deref());
+        if MenuRow::new("volume-new-trigger", "New trigger volume").icon(Icon::Volume)
+            .does("Puts one where the camera looks").off(why).show(ui)
+        {
+            cx.actions.push(Action::AddVolume { frame: None, kill: false });
+        }
+        if MenuRow::new("volume-new-kill", "New kill volume").icon(Icon::Volume)
+            .does("Puts one where the camera looks. What goes in dies").off(kill_off).show(ui)
+        {
+            cx.actions.push(Action::AddVolume { frame: None, kill: true });
+        }
+    }
+
+    fn add(cx: &mut Cx<'_, '_>, selected: Option<usize>) {
+        let ui = cx.ui;
+        let why = cx.app.session.volume_add_refusal(VolumeKind::Trigger);
+        let draw = Tool::new("volume-draw", Icon::Add, "Draw trigger", "Start a new trigger volume").more().off(why.as_deref());
+        match draw.answer(ui) {
+            Some(ToolHit::Run) => {
+                cx.studio.viewport.volume_faces = false;
+                cx.studio.viewport.arm_volume();
+            }
+            Some(ToolHit::More) => menu::open_below(ui, "##volume-add", ui.is_mouse_down(dear_imgui_rs::MouseButton::Left)),
+            None => {}
+        }
+        if let Some(_menu) = menu::popup(ui, "##volume-add") {
+            Self::new_volume(cx, why.as_deref());
+        }
+        bar::next(ui);
+        let killing = !cx.studio.viewport.drawing_volume && selected.zip(cx.app.session.volumes()).is_some_and(|(index, volumes)| {
+            volumes.holders(index).iter().any(|holder| matches!(holder, Holder::Kill(_)))
+        });
+        let kind = if killing { "Kill" } else { "Trigger" };
+        let tip = Tip::new("Volume kind", "The current box. Choose a new volume to add it where the camera looks");
+        Combo::new("volume-add-kind", tip, kind, size::LABEL_W + space::ICON).icon(Icon::Volume).bar().list(ui, || {
+            Self::new_volume(cx, why.as_deref());
+        });
+    }
+}
+
 impl Hand for Volume {
     fn tool(&self) -> WorldTool {
         WorldTool::Volume
@@ -450,7 +573,7 @@ impl Hand for Volume {
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let selected = cx.app.session.selected_volume();
-        let add_off = cx.app.session.volume_add_refusal(VolumeKind::Trigger);
+        Self::add(cx, selected);
         let face_off = if selected.is_none() {
             Some("Select a trigger volume first".to_owned())
         } else {
@@ -460,12 +583,6 @@ impl Hand for Volume {
             })
         };
         let view = &mut cx.studio.viewport;
-        if Tool::new("volume-draw", Icon::Add, "Draw trigger", "Start a new trigger volume")
-            .switch(view.drawing_volume).off(add_off.as_deref()).show(ui)
-        {
-            view.volume_faces = false;
-            view.arm_volume();
-        }
         bar::gap(ui);
         let mode = usize::from(view.volume_faces);
         let mode = if let Some(why) = face_off.as_deref() {
@@ -515,7 +632,7 @@ impl Hand for Volume {
         let hint = if count > 0 { "Choose a trigger in Level." } else { "" };
         let (hint, act, action) = match off.as_deref() {
             None => (hint, Some(("Add trigger", "Put a trigger box where the camera looks")), Some(Action::AddVolume { frame: None, kill: false })),
-            Some(scenario_edit::GROWTH_REFUSAL) => ("The level needs room for a trigger.",
+            Some(scenario_edit::GROWTH_OFF) => ("The level needs room for a trigger.",
                 Some(("Allow growth", "Let the level's full lists grow")), Some(Action::SetAllowGrowth(true))),
             Some(why) => (why, None, None),
         };
@@ -564,10 +681,10 @@ impl Hand for Volume {
 #[cfg(all(test, feature = "native"))]
 mod volume_tests {
     use super::*;
-    use crate::app::shell_tests::{Temp, level_app};
+    use crate::app::{shell_tests::Temp, tag_tests};
     use crate::headless::{Headless, ONE_CONTEXT};
     use crate::script::{Button, Step};
-    use crate::ui::screens::world::tests::window;
+    use crate::ui::screens::world::tests::{press_tool, type_in, window};
 
     fn press(h: &mut Headless, app: &mut App, part: &str) {
         h.step(app, &Step::Click(part.to_owned(), Button::Left)).unwrap();
@@ -578,18 +695,24 @@ mod volume_tests {
     fn volume_empty_action_adds_a_trigger_and_toolbar_modes_keep_it_selected() {
         let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let temp = Temp::new("world-volume-modes");
-        let mut app = level_app(&temp.0);
-        app.dispatch(Action::SetAllowGrowth(true));
+        let (mut app, ..) = tag_tests::opened_with_registry(&temp.0, tag_tests::map_at_end(), tag_tests::registry());
         app.dispatch(Action::SelectVolume(None));
         let mut h = window(&mut app, WorldTool::Volume);
         let before = app.session.volumes().unwrap().triggers.len();
+        assert!(h.scene.find("tools-world>Trigger###volume-add-kind").is_ok());
 
-        press(&mut h, &mut app, "pane-world-volume-empty>###volume-empty");
+        let empty = "pane-world-volume-empty>###volume-empty";
+        assert_eq!(app.session.volume_add_refusal(VolumeKind::Trigger).as_deref(), Some(scenario_edit::GROWTH_OFF));
+        press(&mut h, &mut app, empty);
+        assert!(app.session.allow_growth());
+        assert_eq!(app.session.volumes().unwrap().triggers.len(), before, "allowing growth adds nothing");
+        assert_eq!(app.session.volume_add_refusal(VolumeKind::Trigger), None);
+        press(&mut h, &mut app, empty);
         assert_eq!(app.session.volumes().unwrap().triggers.len(), before + 1);
         let selected = app.session.selected_volume();
         assert!(selected.is_some());
 
-        press(&mut h, &mut app, "tools-world>Faces###volume-faces");
+        press_tool(&mut h, &mut app, "###volume-faces");
         assert!(h.studio.viewport.volume_faces);
         assert!(!h.studio.viewport.drawing_volume);
         assert!(h.scene.find("pane-world-properties>###volume-face").is_ok());
@@ -597,19 +720,16 @@ mod volume_tests {
 
         let frame = app.session.selected_volume_frame().unwrap();
         let axis = h.studio.viewport.volume_face / 2;
-        h.step(&mut app, &Step::Click("pane-world-properties>##volume-distance".to_owned(), Button::Double)).unwrap();
-        h.step(&mut app, &Step::Type("0.5".to_owned())).unwrap();
-        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
-        h.frames(&mut app, 3).unwrap();
+        type_in(&mut h, &mut app, "##volume-distance", "0.5");
         let enlarged = app.session.selected_volume_frame().unwrap();
         assert!((enlarged.size[axis] - frame.size[axis] - 0.5).abs() < 1e-3);
         app.dispatch(Action::Undo);
         h.frames(&mut app, 3).unwrap();
         assert_eq!(app.session.selected_volume_frame(), Some(frame));
 
-        press(&mut h, &mut app, "tools-world>###volume-isolate");
+        press_tool(&mut h, &mut app, "###volume-isolate");
         assert!(h.studio.viewport.volume_isolate);
-        press(&mut h, &mut app, "tools-world>Box###volume-box");
+        press_tool(&mut h, &mut app, "###volume-box");
         assert!(!h.studio.viewport.volume_faces);
         assert_eq!(app.session.selected_volume(), selected);
         assert!(!h.studio.viewport.drawing_volume);

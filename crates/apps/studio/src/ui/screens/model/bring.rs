@@ -11,27 +11,26 @@ use structure_import::Up;
 use structure_import::model::{self as file, Take};
 
 use super::Desk;
-use super::parts::{property, short, thousands, words_in};
+use super::parts::{actions, property, short, thousands, words_in};
 use super::side::names_tag;
 use crate::app::App;
 use crate::app::frame::plural;
 #[cfg(feature = "native")]
 use crate::app::mesh_model::ENDINGS;
 use crate::app::mesh_model::Reading;
-use crate::theme;
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::form::band;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Pad, Stick};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch;
+use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
-const WIDE: f32 = 460.0;
 /// The ways up, and the words for them.
 const UPS: [(Up, &str); 2] = [(Up::Y, "Y, as most tools have it"), (Up::Z, "Z, as the game has it")];
 /// What a unit of the file may be, in metres.
@@ -85,21 +84,22 @@ fn size_words(size: [f32; 3]) -> String {
 pub(super) fn draw(cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId) {
     let ui = cx.ui;
     let Some(read) = cx.app.model_view.mesh.as_ref().map(|(_, read)| read.clone()) else { return };
-    let [x, y] = ui.cursor_screen_pos();
-    let [w, h] = cx.room;
-    let wide = WIDE.min(w - 2.0 * space::WORD).max(1.0);
-    ui.set_cursor_screen_pos([(x + (w - wide) * 0.5).round(), y + space::WORD]);
-    touch::scroll(ui, "##model-bring", [wide, (h - 2.0 * space::WORD).max(1.0)], || sheet(cx, desk, tag, &read));
-    ui.set_cursor_screen_pos([x, y]);
-    ui.dummy(cx.room);
+    Area::here(ui, cx.room).draw(ui, |picture| {
+        let room = picture.pad(Pad::all(space::WORD));
+        room.stick(Stick::Top, [size::FORM_W, room.height()]).scroll(ui, "##model-bring", |column| {
+            column.put(|_| sheet(cx, desk, tag, &read));
+        });
+    });
 }
 
 fn sheet(cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId, read: &Reading) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0];
-    touch::text(ui, &theme::paint(), x + space::EDGE, y, size::ROW, room, t::TEXT, &read.from);
-    touch::end_at(ui, [x, y + size::ROW + space::ICON]);
+    layout::column(ui, |column| {
+        let inset = Pad { bottom: space::ICON, ..Pad::sides(space::EDGE, 0.0) };
+        column.inset(inset, |body| {
+            body.put(|width| words::paragraph(ui, &read.from, t::TEXT, width));
+        });
+    });
 
     let mut take = read.take.clone();
     let plan = read.plan.as_ref();
@@ -149,17 +149,15 @@ fn sheet(cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId, read: &Reading) {
             }
         }
     }
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::WORD]);
     let off = cx.app.mesh_refusal(tag).or_else(|| read.plan.as_ref().err().cloned());
-    let (taken, other, back) = crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
-        let taken = row.show(Button::new("bring-take", "Bring it in", "Gives it this model, as one step of Undo").tone(Tone::Primary).off(off.as_deref()));
-        let other = row.show(Button::new("bring-other", "Another file", "Looks at another file instead"));
-        let back = row.show(Button::new("bring-back", "Not this", "Goes back to the ways to start one"));
-        (taken, other, back)
-    });
+    let mut action = None;
+    actions(ui, space::WORD, [
+        Button::new("bring-take", "Bring it in", "Gives it this model, as one step of Undo").tone(Tone::Primary).off(off.as_deref()),
+        Button::new("bring-other", "Another file", "Looks at another file instead"),
+        Button::new("bring-back", "Not this", "Goes back to the ways to start one"),
+    ], |n| action = Some(n));
 
-    if taken {
+    if action == Some(0) {
         match cx.app.bring_model(tag, read) {
             Ok(_) => {
                 cx.app.model_view.mesh = None;
@@ -168,9 +166,9 @@ fn sheet(cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId, read: &Reading) {
             }
             Err(why) => desk.said(cx.app, &why),
         }
-    } else if back {
+    } else if action == Some(2) {
         cx.app.model_view.mesh = None;
-    } else if other {
+    } else if action == Some(1) {
         begin(cx, desk, tag);
     } else if take != read.take {
         let again = cx.app.retake_mesh(read, &take);

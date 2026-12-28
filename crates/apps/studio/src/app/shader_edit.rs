@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use map::TagId;
-use shader_edit::graph::{Applied, Document, Graph, Op, Template as GraphTemplate};
+use shader_edit::graph::{Applied, Document, Graph, NodeId, Op, Template as GraphTemplate};
 use shader_edit::instance::{Edit, SHAD, SPAS, STEM, ShaderTag, Template};
 use tags::repo::{LooseTag, TagKey};
 
@@ -31,6 +31,8 @@ pub(crate) struct OpenGraph {
     kept: Graph,
     /// What of the disc shader it was made from has no node, a line each.
     pub left: Vec<String>,
+    /// A node to select and whether to show Problems when the graph is drawn.
+    pick: Option<(NodeId, bool)>,
 }
 
 impl OpenGraph {
@@ -95,6 +97,21 @@ impl ShaderGraphs {
         format!("no shader graph {id} is open (shader.graph.list has those that are)")
     }
 
+    pub(crate) fn pick(&mut self, id: u64, node: NodeId, problems: bool) -> Result<(), String> {
+        let open = self.get_mut(id)?;
+        if open.doc.graph().node(node).is_none() {
+            return Err(format!("no node {} in shader graph {id}", node.0));
+        }
+        open.pick = Some((node, problems));
+        Ok(())
+    }
+
+    pub(crate) fn take_pick(&mut self, id: u64) -> Option<(NodeId, bool)> {
+        let open = self.get_mut(id).ok()?;
+        let (node, problems) = open.pick.take()?;
+        open.doc.graph().node(node).map(|_| (node, problems))
+    }
+
     fn take(&mut self, doc: Document, path: Option<PathBuf>) -> u64 {
         self.next += 1;
         let kept = doc.graph().clone();
@@ -104,6 +121,7 @@ impl ShaderGraphs {
             doc,
             kept,
             left: Vec::new(),
+            pick: None,
         });
         self.next
     }

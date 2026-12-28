@@ -32,13 +32,13 @@ use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::rename::{self, Draft as NameDraft};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::scroll;
 use crate::ui::screens::world::land::{self, Draft};
 use crate::ui::shell::Cx;
 
 /// How high the shot's picture is.
-const PICTURE: f32 = 84.0;
+const PICTURE: f32 = size::LEVEL_PICTURE;
 /// How far a camera looks up at somebody it is told to look at: their head.
 const HEAD: f64 = 0.6;
 
@@ -1192,14 +1192,19 @@ fn props(cx: &mut Cx<'_, '_>, clip: &Clip, tick: u32, but: &[&str]) {
 /// The shot at `tick` in small: the ground, and where people stand in it.
 fn picture(cx: &mut Cx<'_, '_>, tick: u32) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0];
-    if let Some(eye) = stage::eye(cx.app, tick) {
-        let stands = stage::stands(cx.app, tick);
-        let rect = [x + space::ICON, y + space::ICON, (w - 2.0 * space::ICON).max(1.0), PICTURE];
-        crate::viewport::cinematics::framing(ui, rect, eye.at, eye.turn, eye.lens, &stands);
-    }
-    end_at(ui, [x, y + PICTURE + 2.0 * space::ICON]);
+    use crate::ui::kit::layout::{self, Pad};
+    layout::column(ui, |column| {
+        column.inset(Pad::all(space::ICON), |inner| {
+            inner.band(PICTURE, |area| {
+                if let Some(eye) = stage::eye(cx.app, tick) {
+                    let stands = stage::stands(cx.app, tick);
+                    let ([x, y], _) = area.corners();
+                    let rect = [x, y, area.width(), area.height()];
+                    crate::viewport::cinematics::framing(ui, rect, eye.at, eye.turn, eye.lens, &stands);
+                }
+            });
+        });
+    });
 }
 
 #[cfg(test)]

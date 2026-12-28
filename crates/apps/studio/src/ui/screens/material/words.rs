@@ -85,7 +85,7 @@ pub(super) fn with_picture(kind: &Kind, path: &str) -> Kind {
 pub(super) fn choice(kind: &Kind) -> Option<(&'static str, &'static str, &'static [&'static str], usize)> {
     Some(match kind {
         Kind::Texture { repeat, .. } | Kind::Normal { repeat, .. } => ("Edges", "What is past the picture's edges", &["Repeat", "Hold the edge"], usize::from(!*repeat)),
-        Kind::Pulse { wave } => ("Shape", "How it rises and falls", &["Smooth", "Straight", "Up, then back", "On and off"], match wave {
+        Kind::Pulse { wave } => ("Shape", "How it rises and falls", &["Sine", "Straight", "Up, then back", "On and off"], match wave {
             Wave::Smooth => 0,
             Wave::Triangle => 1,
             Wave::Saw => 2,
@@ -190,6 +190,7 @@ pub(super) struct Wrong {
     pub why: String,
     pub error: bool,
     pub fix: Option<Fix>,
+    pub missing_picture: Option<String>,
 }
 
 /// How many letters two names differ by: how near a missing picture's
@@ -231,7 +232,7 @@ fn wrong_beside(graph: &Graph, pictures: &BTreeSet<&str>) -> Vec<Wrong> {
     let mut out: Vec<Wrong> = graph
         .problems()
         .into_iter()
-        .map(|p| Wrong { node: p.node, short: p.why.clone(), why: p.why, error: true, fix: None })
+        .map(|p| Wrong { node: p.node, short: p.why.clone(), why: p.why, error: true, fix: None, missing_picture: None })
         .collect();
     let used = read(graph);
     for n in &graph.nodes {
@@ -241,29 +242,29 @@ fn wrong_beside(graph: &Graph, pictures: &BTreeSet<&str>) -> Vec<Wrong> {
         let error = used.contains(&n.id);
         if path.is_empty() {
             let why = format!("{title} has no picture");
-            out.push(Wrong { node: Some(n.id), short: "It has no picture. Pick one".to_owned(), why, error: false, fix: Some(Fix::Picture) });
+            out.push(Wrong { node: Some(n.id), short: "It has no picture. Pick one".to_owned(), why, error: false, fix: Some(Fix::Picture), missing_picture: None });
         } else if !pictures.is_empty() && !pictures.contains(path) {
             let near = nearest(path, pictures.iter().copied());
             let fix = near.map_or(Fix::Picture, |to| {
                 Fix::Edit(format!("Use {}", leaf(to)), vec![Op::Settings { node: n.id, kind: with_picture(&n.kind, to) }])
             });
-            let short = format!("{} is not in this level", leaf(path));
-            out.push(Wrong { node: Some(n.id), why: format!("{title} has a picture that is not in this level, {path}"), short, error, fix: Some(fix) });
+            let short = "Its picture is gone".to_owned();
+            out.push(Wrong { node: Some(n.id), why: format!("{title} has a picture that is not in this level"), short, error, fix: Some(fix), missing_picture: Some(path.to_owned()) });
         }
     }
     let cost = cost(graph);
     if let Some((node, why)) = cost.excess {
-        out.insert(0, Wrong { node: Some(node), short: why.clone(), why, error: true, fix: None });
+        out.insert(0, Wrong { node: Some(node), short: why.clone(), why, error: true, fix: None, missing_picture: None });
     }
     if out.iter().all(|w| !w.error)
         && let Err(e) = graph.compile()
     {
-        out.push(Wrong { node: None, short: e.to_string(), why: e.to_string(), error: true, fix: None });
+        out.push(Wrong { node: None, short: e.to_string(), why: e.to_string(), error: true, fix: None, missing_picture: None });
     }
     for n in graph.nodes.iter().filter(|n| !used.contains(&n.id)) {
         let title = n.title();
         let fix = Fix::Edit(format!("Take {title} out"), vec![Op::Remove { nodes: vec![n.id] }]);
-        out.push(Wrong { node: Some(n.id), short: "Nothing uses it".to_owned(), why: format!("Nothing uses {title}"), error: false, fix: Some(fix) });
+        out.push(Wrong { node: Some(n.id), short: "Nothing uses it".to_owned(), why: format!("Nothing uses {title}"), error: false, fix: Some(fix), missing_picture: None });
     }
     out.sort_by_key(|w| !w.error);
     out
@@ -381,7 +382,7 @@ mod tests {
         let there = BTreeSet::from([r"objects\detail\metal_dirty", r"objects\detail\sand", "metal"]);
         let wrong = wrong_beside(doc.graph(), &there);
         assert_eq!(wrong.len(), 1, "{wrong:?}");
-        assert!(wrong[0].error && wrong[0].short.starts_with("metal_dirt "));
+        assert!(wrong[0].error && wrong[0].short == "Its picture is gone");
         let Some(Fix::Edit(words, ops)) = &wrong[0].fix else { panic!("{wrong:?}") };
         assert_eq!(words, "Use metal_dirty");
         let mut doc = doc.clone();

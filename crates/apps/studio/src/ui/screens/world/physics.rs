@@ -23,7 +23,8 @@ use crate::ui::kit::live;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::layout::{Area, Pad};
+use crate::ui::screens::parts::inset;
 use crate::ui::shell::Cx;
 
 pub(super) const ID: &str = "physics";
@@ -33,14 +34,10 @@ pub(super) const ID: &str = "physics";
 const ROWS: usize = 8;
 const EVENTS: usize = 5;
 const TOUCHES: usize = 3;
-/// How tall the strip of readings is.
-const STRIP: f32 = 3.0 * size::ROW;
 const PLAYER: &str = "player.0";
 const NO_GAME: &str = "No game is running the level";
 const NOT_READ: &str = "Not read";
 const SPEED: &str = "units a second";
-/// The speed at the top of the strip when nothing went faster.
-const SLOW: f32 = 1.0;
 
 pub(super) struct Physics {
     /// The clock, what is near, the followed one, what happened, and the
@@ -117,16 +114,16 @@ impl Physics {
         cx.app.physics_lab.wanted = true;
         cx.app.physics_lab.drawn_frame = Some(ui.frame_count());
         let room = live::above(ui, "physics-said", &said(&cx.app.physics_lab), room);
-        scroll(ui, "##physics-pane", room, || {
-            self.clock(cx);
+        Area::here(ui, room).scroll(ui, "##physics-pane", |col| {
+            col.put(|_| self.clock(cx));
             if cx.app.physics_lab.live() {
-                self.near(cx);
-                self.followed(cx);
-                self.happened(cx);
+                col.put(|_| self.near(cx));
+                col.put(|_| self.followed(cx));
+                col.put(|_| self.happened(cx));
             }
-            form::band(ui, "physics-shapes", "Shapes it falls by", "", &mut self.open[4]);
+            col.put(|_| form::band(ui, "physics-shapes", "Shapes it falls by", "", &mut self.open[4]));
             if self.open[4] {
-                self.shapes.draw(cx);
+                col.put(|_| self.shapes.draw(cx));
             }
         });
     }
@@ -295,14 +292,12 @@ fn readings(cx: &mut Cx<'_, '_>) {
     let at = lab.cursor().map(|(at, sample)| (at, sample.serial, sample.tick));
     let (count, following) = (lab.samples().len(), lab.following());
     let bars = speeds(lab);
-    let top = bars.iter().map(|b| b.value).fold(SLOW, f32::max);
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+    let top = bars.iter().map(|b| b.value).fold(1.0, f32::max);
     let does = "How fast it went, a bar a reading. Press one to see it as it was: the game goes on";
     let chart = Chart { id: "physics-speed", name: "Speed", does, bars: &bars, rules: &[], top: top * 1.05, colour: t::GOLD, picks: true };
-    let wide = (ui.content_region_avail()[0] - space::EDGE).max(1.0);
-    let picked = chart.show_in(ui, [wide, STRIP], at.map(|(_, serial, _)| serial), SPEED).picked;
-    end_at(ui, [x, y + STRIP + 2.0 * space::ICON]);
+    let picked = inset(ui, Pad::sides(space::EDGE, space::ICON), |wide| {
+        chart.show_in(ui, [wide, 3.0 * size::ROW], at.map(|(_, serial, _)| serial), SPEED).picked
+    });
     let words = at.map_or_else(|| NOT_READ.to_owned(), |(at, _, tick)| format!("{} of {count}, tick {tick}", at + 1));
     shown(ui, "physics-reading", Tip::new("Reading", if following { "The newest one" } else { "Held: newer ones come in behind it" }), &words);
     let elsewhere = (lab.map() != cx.app.session.map_name()).then_some("The game runs another level than the one open");

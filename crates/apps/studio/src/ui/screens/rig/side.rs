@@ -19,6 +19,7 @@ use crate::app::pose::{Character, Tool as Does, group_label};
 use crate::app::pose_brow::{Brow, Part};
 use crate::app::pose_clip::{FRAMES, MAX_FRAMES, action_for};
 use crate::app::pose_ik::{self, Limb};
+use crate::ui::kit::layout::{self, Pad};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool, check};
 use crate::ui::kit::field::{Change, Number, Slider, TextField, Vector};
@@ -26,7 +27,6 @@ use crate::ui::kit::form::{Property, band};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
 use crate::ui::pose::short_name;
 use crate::ui::shell::Cx;
 
@@ -126,6 +126,7 @@ impl Side {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, c: &Character, hand: &mut Hand, view: &View) {
         let ui = cx.ui;
         if let Some(node) = cx.app.pose.selected {
+            self.place(ui, cx.app, hand, node);
             if let Some(l) = limb_of(cx.app, node) {
                 self.holds(ui, cx.app, hand, l);
             }
@@ -133,13 +134,13 @@ impl Side {
             self.quick(ui, cx.app);
         }
         fingers::draw(self, ui, cx.app, hand);
-        if let Some(node) = cx.app.pose.selected {
-            self.place(ui, cx.app, hand, node);
-        }
-        if self.band(ui, "rig-stage", "Picture", "", true) {
-            super::stage_rows(cx);
-        }
         self.face(ui, cx.app, hand, view);
+        if self.band(ui, "rig-stage", "Light", "", true) {
+            super::light_rows(cx);
+        }
+        if self.band(ui, "rig-background", "Background", "", true) {
+            super::background_rows(cx);
+        }
         self.character(ui, cx.app, c);
         self.as_clip(ui, cx.app, c);
     }
@@ -344,11 +345,13 @@ impl Side {
         } else {
             form.name.trim().is_empty().then_some("Name the clip first")
         };
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        let wide = ui.content_region_avail()[0] - space::EDGE;
-        let save = press(ui, "rig-clip-save", "Save as a clip", "Adds it to the clips he has, in the package you save to", wide, Icon::Film, off);
-        end_at(ui, [x, y + size::FIELD + 2.0 * space::ICON]);
+        let save = layout::column(ui, |column| {
+            column.inset(Pad::sides(space::EDGE, space::ICON), |inner| {
+                inner.put(|wide| {
+                    press(ui, "rig-clip-save", "Save as a clip", "Adds it to the clips he has, in the package you save to", wide, Icon::Film, off)
+                })
+            })
+        });
         words_in(ui, &format!("Saves to {}.", app.write_target_name()));
         if save {
             let name = form.name.trim().to_owned();

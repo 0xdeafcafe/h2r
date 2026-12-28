@@ -174,7 +174,7 @@ commands appear in the Library and command pane.
 ### Picture AI
 
 The **Start** menu keeps the other ways to begin beside the preview.
-Describe the change under **What do you want?** Drop pictures on the
+Describe the change in the single prompt under **What do you want?**. Choose the program just below **Make**. Drop pictures on the
 reference strip, paste them or use **+** to pick a file, an open picture
 or a Library tag. Open a square to choose **Style**, **Shape**, **Colours**
 or **Words and measurements only**. The menu also undoes reference changes.
@@ -198,7 +198,7 @@ rectangles and package-only pictures use this view.
 picture. You can edit the next request or go elsewhere while it runs.
 A dot on the tab marks finished pictures. Studio asks for a two-by-two
 sheet, fits each quarter to the target and applies any part mask locally.
-The strip shows **Before** and the alternatives on the same model when
+The strip along the bottom shows **Before** and the alternatives on the same model when
 one is available. Left and Right change the selection. Hold Space to see
 the original. **More like this** adds the chosen result to the next
 request. Only **Make again** starts another job.

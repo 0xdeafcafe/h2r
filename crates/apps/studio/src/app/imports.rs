@@ -778,6 +778,9 @@ impl App {
 
     /// Every line of `game`'s last import log; none before the first.
     pub fn imports_log_all(&mut self, game: StoreGame) -> Vec<LogLine> {
+        if let Some(tour) = &self.games.tour {
+            return tour.log.as_ref().filter(|(of, _)| *of == game).map_or_else(Vec::new, |(_, lines)| lines.clone());
+        }
         let Ok((_, text)) = self.imports_log_text(game) else { return Vec::new() };
         let read = self.imports_read(false);
         let none = BTreeMap::new();

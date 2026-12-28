@@ -25,15 +25,16 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{Touch, end_at, scroll};
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad};
+use crate::ui::kit::touch::Touch;
 use crate::ui::kit::{bar, feedback};
 use crate::ui::pose::{PoseUi, short_name};
 use crate::ui::shell::Cx;
 
 use thumbs::{Cache, Prepared};
 
-const KEEP_W: f32 = 64.0;
-const ITEM_W: f32 = 184.0;
+const KEEP_W: f32 = size::VALUE_ROW_INLINE;
+const ITEM_W: f32 = size::LEVEL_CARD;
 const PICTURES: &str = "rig-pose-shelf/";
 const SAVED: &str = "rig-saved-poses";
 const CLIPS: &str = "rig-clip-starts";
@@ -175,7 +176,7 @@ impl Poses {
         let key = self.follow(cx, &character);
         let ui = cx.ui;
         let room = cx.room;
-        let top = ui.cursor_screen_pos();
+        let mut pane = Dock::new(ui, Area::here(ui, room));
         if std::mem::take(&mut cx.app.pose.save_asked) {
             self.naming = Some((String::new(), false));
         }
@@ -184,9 +185,9 @@ impl Poses {
         {
             self.apply(cx, &character, key, item);
         }
-        self.tools(cx);
+        pane.top(size::PANE_TOOLS, |_| self.tools(cx));
         if self.naming.is_some() {
-            self.name(cx);
+            pane.top(size::PANE_TOOLS, |area| self.name(cx, area));
         }
         let saved = cx.app.pose_presets().map(|presets| presets.to_vec());
         let presets = saved.as_deref().unwrap_or(&[]);
@@ -200,8 +201,7 @@ impl Poses {
         let entries = clips.as_deref().map_or(&[][..], Vec::as_slice);
         let before = self.hover.take();
         self.hovered = None;
-        let h = (room[1] - (ui.cursor_screen_pos()[1] - top[1])).max(size::row());
-        scroll(ui, "##rig-poses", [room[0], h], || {
+        pane.rest().scroll(ui, "##rig-poses", |column| column.put(|width| {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             if let Err(why) = &saved {
                 Row::new("poses-unread", "Saved poses could not be read").icon(Icon::Warning).does(why).list().show(ui);
@@ -217,22 +217,19 @@ impl Poses {
                 let words = format!("{} could not be matched", frame::plural(self.unmatched.len(), "bone", "bones"));
                 Row::new("poses-unmatched", &words).icon(Icon::Warning).does(&self.unmatched.join(", ")).list().show(ui);
             }
-            let width = ui.content_region_avail()[0].max(1.0);
             let columns = ((width / ITEM_W) as usize).max(1);
-            let column_w = (width / columns as f32).floor().max(1.0);
+            let cells = vec![Len::REST; columns];
             let lines = lines(presets, entries, &self.typed, self.folded, columns);
             for i in ListClipper::new(lines.len()).items_height(size::row()).begin(ui).iter() {
                 match lines[i].as_slice() {
                     [Line::Saved] => self.group(ui, 0, "Saved poses", presets.len()),
                     [Line::Clips] => self.group(ui, 1, "Clip starts", entries.len()),
-                    items => bar::action_group_spaced(ui, 0.0, |row| {
-                        for line in items {
-                            row.item(column_w, |_| match *line {
-                                Line::Kept(n) => self.kept(cx, &character, key, &presets[n], column_w),
-                                Line::Clip(n) => self.clip(cx, &character, key, &entries[n], column_w),
-                                _ => {}
-                            });
-                        }
+                    items => layout::across(ui, [width, size::row()], &cells, 0.0, |n, cell| {
+                        cell.draw(ui, |area| match items.get(n) {
+                            Some(Line::Kept(n)) => self.kept(cx, &character, key, &presets[*n], area.width()),
+                            Some(Line::Clip(n)) => self.clip(cx, &character, key, &entries[*n], area.width()),
+                            _ => {}
+                        });
                     }),
                 }
             }
@@ -244,7 +241,7 @@ impl Poses {
                 };
                 feedback::empty(ui, "rig-poses-none", Icon::Players, words, hint, None, [width, 3.0 * size::row()]);
             }
-        });
+        }));
         if self.skip_hover != self.hovered {
             self.skip_hover = None;
         }
@@ -278,29 +275,34 @@ impl Poses {
             }
             bar::next(ui);
             let available = (cx.room[0] - 3.0 * (size::TOOL + bar::NEXT) - 2.0 * space::icon()).max(1.0);
-            search(ui, "poses-find", Tip::new("Search poses", "Filters saved poses and clip starts by name"), "Search poses", &mut self.typed, available.min(240.0));
+            search(ui, "poses-find", Tip::new("Search poses", "Filters saved poses and clip starts by name"), "Search poses", &mut self.typed, available.min(size::LEFT.0));
         });
     }
 
-    fn name(&mut self, cx: &mut Cx<'_, '_>) {
+    fn name(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
         let Some((name, has_keys)) = &mut self.naming else { return };
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON * 0.5]);
-        if !std::mem::replace(has_keys, true) {
-            ui.set_keyboard_focus_here();
-        }
-        let w = (cx.room[0] - KEEP_W - 3.0 * space::icon()).clamp(size::row(), 240.0);
-        let (press, entered) = bar::action_group_spaced(ui, space::icon(), |row| {
-            row.item(w, |ui| {
-                TextField::new("poses-name", Tip::new("Name", "The same name replaces the saved pose"), "Name the pose", w).show(ui, name);
+        let content = area.pad(Pad::sides(space::ICON, 0.0));
+        let cells = [Len::REST, Len::Is(KEEP_W)];
+        let limit = [size::LEFT.0 + KEEP_W + space::icon(), content.height()];
+        let mut keep = false;
+        content.stick(layout::Stick::TopLeft, limit).draw(ui, |content| {
+            layout::across(ui, content.size(), &cells, space::icon(), |n, cell| {
+                cell.stick(layout::Stick::Left, [cell.width(), size::FIELD]).draw(ui, |field| {
+                    if n == 0 {
+                        if !std::mem::replace(has_keys, true) {
+                            ui.set_keyboard_focus_here();
+                        }
+                        TextField::new("poses-name", Tip::new("Name", "The same name replaces the saved pose"), "Name the pose", field.width()).show(ui, name);
+                    } else {
+                        let off = name.trim().is_empty().then_some("Type a name first");
+                        keep = Button::new("poses-keep", "Keep", "Saves the working pose under this name").width(field.width()).beside_field().off(off).show(ui);
+                    }
+                });
             });
-            let off = name.trim().is_empty().then_some("Type a name first");
-            let press = row.show(Button::new("poses-keep", "Keep", "Saves the working pose under this name").width(KEEP_W).beside_field().off(off));
-            let entered = cx.focused && off.is_none() && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
-            (press, entered)
         });
-        if press || entered {
+        let entered = cx.focused && !name.trim().is_empty() && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
+        if keep || entered {
             let done = cx.app.pose_preset_save(name).map(|p| p.name.clone());
             if let Ok(name) = &done {
                 self.selected = Some(Item::Saved(name.clone()));
@@ -311,7 +313,6 @@ impl Poses {
         } else if cx.focused && ui.is_key_pressed(Key::Escape) {
             self.naming = None;
         }
-        end_at(ui, [x, y + size::FIELD + space::ICON]);
     }
 
     fn group(&mut self, ui: &Ui, n: usize, words: &str, count: usize) {

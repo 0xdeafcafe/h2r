@@ -7,7 +7,8 @@ use super::{Steps, shown};
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
-use crate::ui::kit::button::Button;
+use crate::ui::kit::button::{self, Button, Tool};
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{self, Change, Combo, Number, Shown, TextField, Vector};
 use crate::ui::kit::form;
@@ -149,11 +150,15 @@ impl Volume {
             self.offset = 0.0;
             return None;
         }
-        form::band(ui, "volume-face", "Face", "", &mut self.face_open);
+        let mut apply = false;
+        form::band_with(ui, "volume-face", "Face", "", &mut self.face_open, size::TOOL, || {
+            apply = Tool::new("#volume-move-face", Icon::Done, "Move face", "Apply the distance in world units")
+                .off((self.offset == 0.0).then_some("Enter a distance first")).show(ui);
+        });
         if !self.face_open {
             return None;
         }
-        let sides = ["Back", "Front", "Right", "Left", "Bottom", "Top"];
+        let sides = ["Near", "Far", "Right", "Left", "Bottom", "Top"];
         let tip = Tip::new("Side", "Choose a side in the box's own axes");
         land::property(ui, "volume-side", tip, None, |width| {
             let face = view.volume_face.min(sides.len() - 1);
@@ -169,16 +174,12 @@ impl Volume {
         let tip = Tip::new("Move out", "Positive moves outwards. Negative moves inwards. Return applies the distance");
         let mut typed = false;
         land::property(ui, "volume-distance", tip, None, |width| {
-            let changed = Number::new("volume-distance", tip, width).step(0.01, 2).unit("units").show(ui, &mut self.offset);
+            let span = frame.size[view.volume_face.min(sides.len() - 1) / 2];
+            let changed = Number::new("volume-distance", tip, width).step(0.01, 2).unit("units").show_meter(ui, &mut self.offset, Some([0.0, span]));
             typed = changed && field::returned(ui);
         });
         land::tick(ui, "volume-keep-opposite", "Keep opposite", "In place", "Untick to move the opposite face by the same distance", &mut view.volume_keep_opposite);
-        let mut apply = typed;
-        land::acts(ui, |width| {
-            apply |= Button::new("volume-move-face", "Move face", "Apply the distance in world units")
-                .width(width).off((self.offset == 0.0).then_some("Enter a distance first")).show(ui);
-        });
-        if !apply || box_edited {
+        if !(apply || typed) || box_edited {
             return None;
         }
         let offset = std::mem::take(&mut self.offset);
@@ -225,15 +226,8 @@ impl Volume {
             if hit.clicked || hit.opened {
                 super::super::events::follow(cx, index, main_action);
             }
-            if only {
-                shown(ui, "volume-event-when", Tip::new("When", "The event's trigger"), &words::when(&event.when));
-                if !event.delay.is_zero() {
-                    shown(ui, "volume-event-after", Tip::new("After", "The event's delay"), &words::time(event.delay));
-                }
-                if !event.actions.is_empty() && actions.iter().all(|&j| Some(j) == main_action) {
-                    let calls = event.actions.iter().map(words::action).collect::<Vec<_>>().join(", ");
-                    shown(ui, "volume-event-calls", Tip::new("Calls", "The event's actions"), &calls);
-                }
+            if only && super::super::events::summary::volume(ui, event, name, actions.iter().all(|&j| Some(j) == main_action)) {
+                super::super::events::follow(cx, index, main_action);
             }
             for j in actions.into_iter().filter(|&j| Some(j) != main_action) {
                 let id = format!("volume-event-{index}-{j}");
@@ -254,18 +248,25 @@ impl Volume {
         }
         let list = structures(cx.app);
         if !holders.iter().any(|holder| matches!(holder, Holder::Kill(_))) {
-            shown(ui, "volume-kills", Tip::new("Kills on entry", "A kill volume can be made from the Level tree"), "Off");
+            let tip = Tip::new("Kills on entry", "A kill volume can be made from the Level tree");
+            land::property(ui, "volume-kills", tip, None, |_| {
+                button::tick(ui, "volume-kills", &tip, &mut false, Some(tip.does));
+            });
         }
         if !holders.iter().any(|holder| matches!(holder, Holder::BspSwitch { .. })) && (!in_world || list.len() < 2) {
-            shown(ui, "volume-changes", Tip::new("Change structure", "A switch needs a world-space trigger and two structures"), "None");
+            let tip = Tip::new("Change structure", "A switch needs a world-space trigger and two structures");
+            land::property(ui, "volume-changes", tip, None, |_| {
+                button::tick(ui, "volume-changes", &tip, &mut false, Some(tip.does));
+            });
         }
         for holder in holders {
             match *holder {
                 Holder::Kill(i) => {
                     let id = format!("volume-kill-{i}");
                     let tip = Tip::new("Kills on entry", "Players and objects that enter it are killed");
-                    land::property(ui, &id, tip, None, |w| {
-                        if Button::new(&id, "Remove kill use", "Keeps the trigger box").width(w).beside_field().show(ui) {
+                    let off = cx.app.session.volume_remove_refusal(VolumeKind::Kill, i);
+                    land::property(ui, &id, tip, None, |_| {
+                        if button::tick(ui, &id, &tip.note("Untick to remove the kill use and keep the trigger box"), &mut true, off.as_deref()) {
                             cx.actions.push(Action::RemoveVolume(VolumeKind::Kill, i));
                         }
                     });
@@ -346,7 +347,7 @@ fn event_uses(event: &::rules::events::Event, name: &str) -> (bool, Vec<usize>) 
 
 fn box_check(frame: &Frame) -> (Level, &'static str) {
     if frame.corners().is_some_and(|corners| corners.iter().flatten().all(|v| v.is_finite())) {
-        (Level::Done, "Box has three usable sides")
+        (Level::Done, "All sides have room")
     } else {
         (Level::Warning, "The box has no usable shape")
     }
@@ -374,7 +375,7 @@ fn area(ui: &dear_imgui_rs::Ui, frame: &Frame, off: Option<&str>) -> Option<Fram
         let tip = Tip::new("Turn", "Its turn about the vertical, in degrees");
         let mut yaw = forward[1].atan2(forward[0]).to_degrees();
         let mut turned = false;
-        land::property(ui, "volume-faces", tip, None, |w| turned = Number::new("volume-faces", tip, w).step(0.5, 1).unit("\u{b0}").off(off).show(ui, &mut yaw));
+        land::property(ui, "volume-faces", tip, None, |w| turned = Number::new("volume-faces", tip, w).step(0.5, 0).unit("\u{b0}").off(off).show(ui, &mut yaw));
         if turned {
             let (s, c) = yaw.to_radians().sin_cos();
             ahead = [c, s, 0.0];

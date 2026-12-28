@@ -77,8 +77,10 @@ fn a_name_typed_under_the_list_is_an_event_and_a_press_picks_its_row() {
     let names: Vec<String> = events(&mut app).into_iter().map(|e| e.name).collect();
     assert_eq!(names, ["ambush", "reward"]);
     assert_eq!(app.events.selected, Some(1));
-    click(&mut h, &mut app, "pane-world-events>###event-0");
+    click(&mut h, &mut app, "pane-world-level>###level-event-0");
     assert_eq!(app.events.selected, Some(0));
+    click(&mut h, &mut app, "pane-world-events>###event-1");
+    assert_eq!(app.events.selected, Some(1));
     click(&mut h, &mut app, "pane-world-events>##events-delete");
     assert_eq!(events(&mut app).len(), 1);
 }

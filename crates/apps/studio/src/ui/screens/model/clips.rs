@@ -2,28 +2,25 @@
 //! of those it inherits from, the one the picture plays, and one laid over
 //! it. What plays is the app's (`app::model_view`), as `anim.play` has it.
 
-use dear_imgui_rs::{ListClipper, StyleVar, Ui};
+use dear_imgui_rs::{ListClipper, Ui};
 use map::TagId;
 
 use super::Facts;
-use super::parts::{short, tools, words_in};
+use super::parts::{short, words_in};
 use crate::app::anim::player::Entry;
 use crate::app::anim::{HZ, Transport};
 use crate::app::art_reads::is_reading;
 use crate::app::frame;
-use crate::ui::kit::bar;
+use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Combo, Number, Slider, search};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
-
-const SPEED_W: f32 = 64.0;
-const WEIGHT_W: f32 = 64.0;
 
 #[derive(Default)]
 pub(super) struct Clips {
@@ -110,25 +107,31 @@ impl Clips {
                 return;
             }
         };
-        self.player(cx, &clips);
-        search(ui, "model-clip-find", Tip::new("Search the clips", "Shows only the clips with these words"), "Search the clips", &mut self.typed, room[0]);
-        let notes = cx.app.model_view_chain_notes(f.tag);
-        let foot = if notes.is_empty() { 0.0 } else { 2.0 * size::ROW };
-        let h = (room[1] - size::PANE_TOOLS - size::SEARCH - space::ICON - foot).max(size::ROW);
-        let lines = lines(&clips, &self.typed);
-        scroll(ui, "##model-clips", [room[0], h], || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            if lines.is_empty() {
-                feedback::empty(ui, "model-clip-unfound", Icon::Search, "No clip by that name", "Search for part of its name", None, [room[0], h]);
-                return;
-            }
-            let rows = ListClipper::new(lines.len()).items_height(size::ROW).begin(ui);
-            for line in rows.iter().filter_map(|n| lines.get(n)) {
-                self.line(cx, line);
-            }
+        let mut pane = Dock::new(ui, Area::here(ui, room));
+        pane.top(size::PANE_TOOLS, |area| self.player(cx, &clips, area));
+        pane.gap(space::ICON).top(size::SEARCH, |bar| {
+            search(ui, "model-clip-find", Tip::new("Search the clips", "Shows only the clips with these words"), "Search the clips", &mut self.typed, bar.width());
         });
-        if !notes.is_empty() {
-            scroll(ui, "##model-clip-notes", [room[0], foot], || words_in(ui, &notes.join(". ")));
+        let notes = cx.app.model_view_chain_notes(f.tag);
+        let foot = (!notes.is_empty()).then(|| pane.gap(0.0).cut(Edge::Bottom, Len::Is(size::WAVE_TRACK)));
+        let lines = lines(&clips, &self.typed);
+        let list = pane.rest();
+        list.scroll(ui, "##model-clips", |column| {
+            column.put(|width| {
+                if lines.is_empty() {
+                    feedback::empty(ui, "model-clip-unfound", Icon::Search, "No clip by that name", "Search for part of its name", None, [width, list.height()]);
+                    return;
+                }
+                let rows = ListClipper::new(lines.len()).items_height(size::ROW).begin(ui);
+                for line in rows.iter().filter_map(|n| lines.get(n)) {
+                    self.line(cx, line);
+                }
+            });
+        });
+        if let Some(foot) = foot {
+            foot.scroll(ui, "##model-clip-notes", |column| {
+                column.put(|_| words_in(ui, &notes.join(". ")));
+            });
         }
     }
 
@@ -172,69 +175,78 @@ impl Clips {
     }
 
     /// Play, stop, a frame on or back, and where in it the picture is.
-    fn player(&mut self, cx: &mut Cx<'_, '_>, clips: &[Entry]) {
+    fn player(&mut self, cx: &mut Cx<'_, '_>, clips: &[Entry], area: Area) {
         let ui = cx.ui;
         let state = &mut cx.app.model_view.state;
         let frames = state.animation.as_ref().and_then(|n| clips.iter().find(|e| e.name == *n)).map(|e| e.frames.max(1));
         let off = frames.is_none().then_some("Pick a clip first");
         let frames = frames.unwrap_or(1);
-        tools(ui, || {
-            let t = &mut state.transport;
-            let (icon, name, does) = if t.playing { (Icon::Pause, "Pause", "Holds the clip where it is") } else { (Icon::Play, "Play", "Plays the clip in the picture") };
-            if Tool::new("model-clip-play", icon, name, does).off(off).show(ui) {
-                t.toggle(frames);
-            }
-            bar::next(ui);
-            if Tool::new("model-clip-stop", Icon::Stop, "Stop", "Goes back to the first frame").off(off).show(ui) {
-                t.scrub(0.0, frames);
-            }
-            for (id, icon, name, by) in [("model-clip-back", Icon::Back, "A frame back", -1), ("model-clip-on", Icon::Forward, "A frame on", 1)] {
+        let mut bar = Dock::new(ui, area);
+        let seek = bar.cut(Edge::Right, Len::Part { share: 0.5, least: 0.0, most: size::FORM_W });
+        let transport = &mut state.transport;
+        bar.fill(|tools| {
+            bar::pane_bar(ui, "model-clip-tools", tools.width(), 0.0, |end, _| {
+                if end != End::Left {
+                    return;
+                }
+                let t = &mut *transport;
+                let (icon, name, does) = if t.playing { (Icon::Pause, "Pause", "Holds the clip where it is") } else { (Icon::Play, "Play", "Plays the clip in the picture") };
+                if Tool::new("model-clip-play", icon, name, does).off(off).show(ui) {
+                    t.toggle(frames);
+                }
                 bar::next(ui);
-                if Tool::new(id, icon, name, "Moves one frame and holds there").off(off).show(ui) {
-                    t.step(by, frames);
+                if Tool::new("model-clip-stop", Icon::Stop, "Stop", "Goes back to the first frame").off(off).show(ui) {
+                    t.scrub(0.0, frames);
                 }
-            }
-            bar::gap(ui);
-            if Tool::new("model-clip-loop", Icon::Repeat, "Again and again", "Starts over when it ends").switch(t.looping).show(ui) {
-                t.looping = !t.looping;
-            }
-            bar::next(ui);
-            if Tool::new("model-clip-travel", Icon::Path, "Travel", "Lets the clip carry it along. Off, it plays on the spot").switch(state.root_motion).show(ui) {
-                state.root_motion = !state.root_motion;
-            }
-            bar::gap(ui);
-            let speeds = Transport::SPEEDS.map(|s| format!("{s}x"));
-            let names: Vec<&str> = speeds.iter().map(String::as_str).collect();
-            let on = Transport::SPEEDS.iter().position(|s| *s == t.speed).unwrap_or(names.len());
-            let shown = names.get(on).copied().unwrap_or("Other");
-            let tip = Tip::new("Speed", "How fast it plays, next to the game");
-            if let Some(n) = Combo::new("model-clip-speed", tip, shown, SPEED_W).bar().choose(ui, &names, on) {
-                t.speed = Transport::SPEEDS[n];
-            }
-            if let Some((name, weight)) = &mut state.overlay {
+                for (id, icon, name, by) in [("model-clip-back", Icon::Back, "A frame back", -1), ("model-clip-on", Icon::Forward, "A frame on", 1)] {
+                    bar::next(ui);
+                    if Tool::new(id, icon, name, "Moves one frame and holds there").off(off).show(ui) {
+                        t.step(by, frames);
+                    }
+                }
                 bar::gap(ui);
-                bar::word(ui, name.rsplit(':').next().unwrap_or(name));
-                let tip = Tip::new("How much", "How much of the clip laid over it shows");
-                let mut share = *weight * 100.0;
-                let number = Number::new("model-clip-weight", tip, WEIGHT_W).step(0.5, 0).unit("%").ends([0.0, 100.0]);
-                if bar::centred(ui, size::FIELD, || number.show(ui, &mut share)) {
-                    *weight = (share / 100.0).clamp(0.0, 1.0);
+                if Tool::new("model-clip-loop", Icon::Repeat, "Again and again", "Starts over when it ends").switch(t.looping).show(ui) {
+                    t.looping = !t.looping;
                 }
-            }
-            bar::gap(ui);
-            head(ui, t, frames, off);
+                bar::next(ui);
+                if Tool::new("model-clip-travel", Icon::Path, "Travel", "Lets the clip carry it along. Off, it plays on the spot").switch(state.root_motion).show(ui) {
+                    state.root_motion = !state.root_motion;
+                }
+                bar::gap(ui);
+                let speeds = Transport::SPEEDS.map(|s| format!("{s}x"));
+                let names: Vec<&str> = speeds.iter().map(String::as_str).collect();
+                let on = Transport::SPEEDS.iter().position(|s| *s == t.speed).unwrap_or(names.len());
+                let shown = names.get(on).copied().unwrap_or("Other");
+                let tip = Tip::new("Speed", "How fast it plays, next to the game");
+                if let Some(n) = Combo::new("model-clip-speed", tip, shown, size::VALUE_ROW_INLINE).bar().choose(ui, &names, on) {
+                    t.speed = Transport::SPEEDS[n];
+                }
+                if let Some((name, weight)) = &mut state.overlay {
+                    bar::gap(ui);
+                    bar::word(ui, name.rsplit(':').next().unwrap_or(name));
+                    let tip = Tip::new("How much", "How much of the clip laid over it shows");
+                    let mut share = *weight * 100.0;
+                    let number = Number::new("model-clip-weight", tip, size::VALUE_ROW_INLINE).step(0.5, 0).unit("%").ends([0.0, 100.0]);
+                    if bar::centred(ui, size::FIELD, || number.show(ui, &mut share)) {
+                        *weight = (share / 100.0).clamp(0.0, 1.0);
+                    }
+                }
+            });
+        });
+        let field = seek.pad(Pad::sides(space::EDGE, 0.0));
+        field.stick(Stick::Right, [field.width(), size::FIELD]).draw(ui, |field| {
+            head(ui, transport, frames, off, field.width());
         });
     }
 }
 
 /// Where in the clip the picture is, over the room that is left.
-fn head(ui: &Ui, t: &mut Transport, frames: usize, off: Option<&str>) {
+fn head(ui: &Ui, t: &mut Transport, frames: usize, off: Option<&str>, width: f32) {
     let last = frames.saturating_sub(1).max(1) as f32;
     let (unit, does) = (format!(" of {last}"), format!("{:.2} seconds in. Drag it to look at another", t.frame / HZ));
-    let width = (ui.content_region_avail()[0] - space::EDGE).max(120.0);
     let slider = Slider { id: "model-clip-head", tip: Tip::new("Frame", &does), width, ends: [0.0, last], decimals: 0, unit: &unit, usual: 0.0, off };
     let mut at = t.frame;
-    if bar::centred(ui, size::FIELD, || slider.show(ui, &mut at)) {
+    if slider.show(ui, &mut at) {
         t.scrub(at.round(), frames);
     }
 }

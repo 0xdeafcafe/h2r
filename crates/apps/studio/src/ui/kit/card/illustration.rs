@@ -3,18 +3,13 @@
 
 use dear_imgui_rs::Ui;
 
-use crate::theme::{self, Paint};
+use crate::theme::{Paint, artwork_colour as colour};
 use crate::ui::kit::icon::{self, Icon};
 
 struct Canvas<'a> {
     draw: &'a Paint,
     origin: [f32; 2],
     scale: f32,
-}
-
-fn colour(rgb: u32) -> [f32; 4] {
-    let [_, r, g, b] = rgb.to_be_bytes();
-    theme::rgb(r, g, b)
 }
 
 impl Canvas<'_> {

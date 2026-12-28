@@ -141,12 +141,12 @@ page it is one window.
 ```text
  +-- the level ---- Shows [Before|Now|Both] --+  +-- Change many ---------+
  |                    |                       |  | wheel, a dot for each  |
- |  before            |<> now                 |  | Ready-made             |
- |                    |                       |  | Dark to light          |
- +-- Colours ---------------------------------+  | Move them all          |
- | [What is picked | This level]  find  near  |  | Pull together          |
- | v Sky     [x] was|now  name                |  | Leave alone            |
- | v Rock    cards of its pictures            |  | Copies                 |
+ |  before            |<> now                 |  | Pull together          |
+ |                    |                       |  | Move them all          |
+ +-- Colours ---------------------------------+  | Leave alone            |
+ | [What is picked | This level]  near  find  |  | Ready-made             |
+ | v Sky     [x] was|now  name                |  | Copies                 |
+ | v Rock    cards of its pictures            |  |                        |
  +--------------------------------------------+  | [Put back] [Keep 12]   |
                                                  +------------------------+
 ```
@@ -154,9 +154,9 @@ page it is one window.
 | Band | Does |
 |---|---|
 | The wheel | A drag turns them all. A drag of one dot moves that colour alone, and it gets a gold mark. With Shift they are pulled towards that place |
-| Ready-made | Ten looks. One sets the gradient of every group: leaves turn another colour than the rock behind them. The level wears it while the pointer is there |
-| Dark to light | One gradient for each group of pictures and one for the colours, with what they are beside what they are to be. The one last used has hills under it: how much of the ticked ones is how light. A drag of one bar on to another row gives that the same |
-| Move them all | Hue, Rich, Light, Warmth, Strength |
+| Ready-made | Dusk, Cold morning, Covenant, Forerunner and Washed out. The remaining looks are in the band's menu. A look sets a gradient for every group. The level wears it while the pointer is there |
+| Dark to light | In the Ready-made menu for colours, or a band for pictures. One gradient for each group of pictures and one for the colours, with what they are beside what they are to be. The one last used has hills under it. A drag of one bar onto another row gives it the same gradient |
+| Move them all | Hue, Rich, Light and Strength. Warmth is in the band's menu |
 | Pull together | Towards one colour, and how far. **Keep brightness** keeps each as light as it was |
 | Leave alone | Greys, and what has red or blue in its name. The second is on from the start |
 | Copies | How many of the changed pictures other levels have too. They stay as they are there |
@@ -213,6 +213,7 @@ page it is one window.
 | `colour.read_game` | Reads the disc for the game's sets |
 | `colour.found {tag?}` | The colours of a tag, or of the level, numbered |
 | `colour.shift {tag?, which?, hue?, richness?, brightness?, warmth?, strength?, recipe?}` | Changes many together, one step of Undo |
+| `colour.together {shows, hue?, richness?, brightness?, warmth?, strength?, recipe?}` | Opens Colours and Change many for the level. `shows` is `before`, `now` or `both`. Optional adjustment fields preview a shift in the same units as `colour.shift`. With no adjustment fields, the pending shift stays. Answers `shows`, `changed` and `total`. Keep in Studio saves the changes as one undo step |
 | `colour.pictures` | The level's pictures: what each is of, how much it covers, which other levels have it, its recipe, and why not |
 
 One colour of a tag is `tag.set`, one of the level's sky or water is

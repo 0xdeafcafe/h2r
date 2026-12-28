@@ -22,7 +22,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::{bar, feedback, find};
 use crate::ui::shell::{Cx, Pane, Place as Side, Status};
 
@@ -167,7 +167,6 @@ impl Marks {
 
     fn row(&self, cx: &mut Cx<'_, '_>, offer: &Offer, on: bool, off: Option<&str>) -> bool {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
         let w = ui.content_region_avail()[0];
         #[cfg(feature = "native")]
         let picture = if ui.is_rect_visible([w, PICTURE_ROW]) { pieces::picture(cx, &offer.id) } else { None };
@@ -179,7 +178,6 @@ impl Marks {
         let path = offer.id.strip_prefix(self.is.class).unwrap_or(&offer.id);
         let tip = Tip::new(&offer.name, does).note(path);
         let hit = Card { id: &offer.id, tip, note, picture, icon: self.is.icon, selected: on, off }.row(ui, w);
-        end_at(ui, [x, y + PICTURE_ROW]);
         hit.clicked
     }
 }
@@ -263,36 +261,36 @@ impl Hand for Marks {
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let [w, h] = cx.room;
-        let [x, y] = ui.cursor_screen_pos();
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         let words = format!("Find {}", self.is.one);
         let by = if cfg!(feature = "native") { "By its name or the level it is in" } else { "By its name" };
-        field::search(ui, "mark-find", Tip::new(&words, by), &words, &mut self.find, w);
-        ui.set_cursor_screen_pos([x, y + size::SEARCH]);
+        pane.top(size::SEARCH, |bar| {
+            field::search(ui, "mark-find", Tip::new(&words, by), &words, &mut self.find, bar.width());
+        });
         let typed = self.find.trim().to_owned();
         let fits = |o: &&Offer| typed.is_empty() || find::fits(&format!("{} {} {}", o.name, o.id, o.from), &typed).is_some();
         let found: Vec<Offer> = self.list(cx.app).iter().filter(fits).cloned().collect();
         let on = self.held(cx.app).map(str::to_owned);
         let off = cx.app.session.add_refusal(self.is.block);
         let mut picked = None;
-        scroll(ui, "##mark-list", [w, (h - size::SEARCH).max(1.0)], || {
+        pane.rest().scroll(ui, "##mark-list", |col| {
             for (title, here) in [("In this level", true), ("From other levels", false)] {
                 let of: Vec<&Offer> = found.iter().filter(|o| o.here == here).collect();
                 if of.is_empty() && !(here && typed.is_empty()) {
                     continue;
                 }
-                row::group(ui, if of.is_empty() { "This level has none of its own" } else { title });
+                col.put(|_| row::group(ui, if of.is_empty() { "This level has none of its own" } else { title }));
                 for offer in of {
-                    if self.row(cx, offer, on.as_deref() == Some(offer.id.as_str()), off) {
+                    if col.put(|_| self.row(cx, offer, on.as_deref() == Some(offer.id.as_str()), off)) {
                         picked = Some(offer.id.clone());
                     }
                 }
             }
             if found.is_empty() && !typed.is_empty() {
                 let hint = if cfg!(feature = "native") { "Try the level it is in, or its tag" } else { "Try its tag" };
-                feedback::empty(ui, "mark-none", Icon::Search, "Nothing by that name", hint, None, [w, 5.0 * size::ROW]);
+                col.put(|w| feedback::empty(ui, "mark-none", Icon::Search, "Nothing by that name", hint, None, [w, 5.0 * size::ROW]));
             }
-            self.others(cx, w);
+            col.put(|w| self.others(cx, w));
         });
         if picked.is_some() {
             cx.app.world.piece = picked;

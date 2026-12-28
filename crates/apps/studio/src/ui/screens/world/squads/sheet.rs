@@ -147,8 +147,14 @@ impl Sheet<'_> {
                 if at.show(ui, &mut to).changed { Edit::Drag(Val::Vec3(to)) } else { Edit::None }
             }
             Val::Float(x) if field.ty == Ty::Angle => {
-                let mut degrees = x.to_degrees();
-                if number(&mut degrees, 0.5, 1) { Edit::Drag(Val::Float(degrees.to_radians())) } else { Edit::None }
+                let facing = field.name == "facing";
+                let mut degrees = if facing { x.to_degrees().rem_euclid(360.0) } else { x.to_degrees() };
+                let angle = Number::new(id, tip, w).step(0.5, if facing { 0 } else { 1 }).unit(unit(field)).change(change);
+                if angle.show_meter(ui, &mut degrees, facing.then_some([0.0, 360.0])) {
+                    Edit::Drag(Val::Float(degrees.to_radians()))
+                } else {
+                    Edit::None
+                }
             }
             Val::Float(x) => {
                 let mut to = *x;

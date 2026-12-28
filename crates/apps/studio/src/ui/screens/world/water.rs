@@ -450,8 +450,11 @@ mod tests {
     fn water_empty_state_follows_the_selected_creation_tool() {
         let app = App::new();
         assert_eq!(selected_way_hint(&app, Way::Sheet), draw_hint(Way::Sheet));
+        let reason = app.pools_need_ground().expect("there is no editable ground");
         for way in [Way::Fill, Way::Stream] {
-            assert!(selected_way_hint(&app, way).starts_with("Choose Sheet"));
+            let hint = selected_way_hint(&app, way);
+            assert!(hint.starts_with(reason.trim_end_matches('.')), "{hint}");
+            assert!(hint.ends_with("Choose Sheet to draw water here."), "{hint}");
         }
         assert!(Water::default().status(&app).hint.is_empty());
     }

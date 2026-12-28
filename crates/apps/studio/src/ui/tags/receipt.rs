@@ -10,9 +10,11 @@ use crate::app::tag_doc::TagEntry;
 use crate::app::{Action, App};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips;
+use crate::ui::kit::tokens::size;
 use crate::ui::screens::changes::moving::{Move, Rename};
 use crate::ui::shell::{Cell, Cx};
 
@@ -150,15 +152,20 @@ pub(in crate::ui) fn in_changes(cx: &mut Cx<'_, '_>) {
     let app = &mut *cx.app;
     let st = &mut cx.studio.tags;
     let Some(r) = app.save_receipt() else { return };
-    let start = ui.cursor_screen_pos()[1];
-    let icon = if !r.failed.is_empty() { Icon::Error } else if !r.clean() { Icon::Warning } else { Icon::Done };
-    let where_to = destination(r, &app.package_name(&r.package));
-    let hit = Row::new("tag-last-save", &outcome(r)).list().icon(icon)
-        .does(&where_to).trail(Icon::More, "Last save", "Shows the destination and actions for this save").show_width(ui, cx.room[0]);
-    cx.room[1] = (cx.room[1] - (ui.cursor_screen_pos()[1] - start)).max(1.0);
-    if hit.clicked || hit.opened || hit.trail {
-        menu::open_below(ui, MENU, false);
+    if cx.room[1] < size::row() {
+        return;
     }
+    let where_to = destination(r, &app.package_name(&r.package));
+    let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+    dock.top(size::row(), |row| {
+        let icon = if !r.failed.is_empty() { Icon::Error } else if !r.clean() { Icon::Warning } else { Icon::Done };
+        let hit = Row::new("tag-last-save", &outcome(r)).list().icon(icon)
+            .does(&where_to).trail(Icon::More, "Last save", "Shows the destination and actions for this save").show_width(ui, row.width());
+        if hit.clicked || hit.opened || hit.trail {
+            menu::open_below(ui, MENU, false);
+        }
+    });
+    cx.room = dock.rest().size();
     if let Some(_menu) = menu::popup(ui, MENU) {
         let r = r.clone();
         menu::group(ui, &where_to);

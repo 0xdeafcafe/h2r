@@ -40,9 +40,6 @@ impl Cx<'_, '_> {
         let steer = self.steer_room(r, width, size::LEFT.1[0]);
         let width = steer.map_or(width, |s| s.width);
         let area = Area::here(self.ui, [width, size::field()]);
-        let mut tools = Dock::new(self.ui, area);
-        tools.cut(Edge::Right, Len::Is(size::FIELD));
-        let open = tools.cut(Edge::Right, Len::Is(size::FIELD));
         let field = StringField {
             id: "v",
             tip: rows::tip(r, &facts),
@@ -54,8 +51,13 @@ impl Cx<'_, '_> {
             off: r.read_only,
         };
         let hit = field.show(self.ui, &mut self.st.typing, |text| find(doc, &uses, text));
-        if !open.is_empty() {
-            self.part(r, 1, open.corners().0, open.width());
+        if !value.is_empty() {
+            let mut trailing = Dock::new(self.ui, area);
+            trailing.cut(Edge::Right, Len::Is(size::FIELD));
+            let open = trailing.cut(Edge::Right, Len::Is(size::FIELD));
+            if !open.is_empty() {
+                self.part(r, 1, open.corners().0, open.width());
+            }
         }
         let uses_shown = self.part_pressed(r) == Some(1) && !value.is_empty();
         let hit = hit.or(uses_shown.then_some(StringHit::Open));

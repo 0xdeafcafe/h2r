@@ -11,13 +11,15 @@ use crate::app::shell::Page;
 use crate::app::{App, Doc, assets::SourceView};
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::form::layout;
+use crate::ui::kit::form::layout as form;
+use crate::ui::kit::layout::{self, Area};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::Tip;
 use crate::ui::shell::{Bars, Cx, Pane, Place, Screen};
 
 const PICTURE: &str = "authored-model-stage";
+/// The longest edge of the CPU raster, in texture pixels.
 const MAX_SAMPLE_EDGE: f32 = 1024.0;
 
 #[derive(Default)]
@@ -50,10 +52,12 @@ impl Screen for SourceModel {
     fn pane(&mut self, _: &str, cx: &mut Cx<'_, '_>) {
         let Some(mesh) = mesh(cx.app, cx.page) else { return };
         let ui = cx.ui;
-        let column = layout::section_column(ui, &[("Parts", ""), ("Vertices", ""), ("Triangles", "")]);
-        for (name, value) in [("Parts", mesh.parts.len()), ("Vertices", mesh.vertices()), ("Triangles", mesh.triangles())] {
-            layout::fact_row(ui, name, "", &value.to_string(), column, None);
-        }
+        let labels = form::section_column(ui, &[("Parts", ""), ("Vertices", ""), ("Triangles", "")]);
+        layout::column(ui, |column| {
+            for (name, value) in [("Parts", mesh.parts.len()), ("Vertices", mesh.vertices()), ("Triangles", mesh.triangles())] {
+                column.put(|_| form::fact_row(ui, name, "", &value.to_string(), labels, None));
+            }
+        });
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
@@ -77,7 +81,14 @@ impl Screen for SourceModel {
             self.mesh = Some(mesh.clone());
         }
         let ui = cx.ui;
-        let room = cx.room;
+        Area::here(ui, cx.room).draw(ui, |area| self.stage(cx, &mesh, area));
+    }
+}
+
+impl SourceModel {
+    fn stage(&mut self, cx: &mut Cx<'_, '_>, mesh: &Mesh, area: Area) {
+        let ui = cx.ui;
+        let room = area.size();
         let scale = ui.io().display_framebuffer_scale();
         // Keep the CPU preview bounded even in high-density windows.
         let longest = (room[0] * scale[0]).max(room[1] * scale[1]).max(1.0);
@@ -91,7 +102,7 @@ impl Screen for SourceModel {
             if self.drawn.as_ref().is_none_or(|(was, pixels, wire, _)| {
                 *was != camera || *pixels != size || *wire != self.wire
             }) {
-                self.drawn = Some((camera, size, self.wire, draw(&mesh, &camera, size, self.wire)));
+                self.drawn = Some((camera, size, self.wire, draw(mesh, &camera, size, self.wire)));
             }
             let texture = self.drawn.as_ref().and_then(|(_, _, _, picture)| cx.studio.map_list.picture(cx.gpu, PICTURE, picture));
             Some((camera, texture))

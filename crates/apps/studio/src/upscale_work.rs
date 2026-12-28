@@ -43,6 +43,33 @@ fn includes(item: &Item, filter: &str) -> bool {
 }
 
 impl Work {
+    /// Exercise the ordinary queue's filtering and progress with invented
+    /// entries. The comparison's original and enlarged pixels live in its
+    /// own cache, independent of the installed pack.
+    pub(super) fn tour_rows(&mut self) {
+        let names = [
+            "launcher_metal_stand_in", "launcher_detail", "rifle_body", "ammo_display",
+            "metal_detail", "warthog_body", "tyres", "armour", "base_wall",
+            "canyon_grass", "sandstone",
+        ];
+        for i in 0..8_420 {
+            let path = names.get(i).map_or_else(|| format!("stand-in/{i}"), |name| format!("textures/{name}"));
+            let tag = format!("bitm:{path}");
+            let status = match i {
+                1 => "74%",
+                0 | 3_201.. => "Ready",
+                _ => "Waiting",
+            };
+            self.index.insert(key("coagulation", &tag, 0), i);
+            self.rows.push(Item { map: "coagulation".into(), tag, image: 0, status, picture: None });
+            if status == "Ready" {
+                self.ready.insert(i, (String::new(), String::new()));
+            }
+        }
+        self.matches = (0..self.rows.len()).collect();
+        self.active = Some(1);
+    }
+
     pub(super) fn observe(&mut self, src: &Source, event: Frame<'_>) {
         let n = *self.index.entry(key(&src.map, &src.tag, src.image)).or_insert_with(|| {
             let n = self.rows.len();

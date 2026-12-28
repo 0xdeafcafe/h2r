@@ -25,6 +25,18 @@ pub(crate) struct GizmoMark {
 
 impl GizmoMark {
     pub(crate) fn wire(&self) -> MarkGizmo {
+        // ImGuizmo still takes plane drags. Only the plane under the
+        // pointer needs a square alongside the three arrows and centre.
+        let handles = self.only.map(|handle| vec![handle]).or_else(|| {
+            use GizmoHandle::*;
+            (self.tool == GizmoTool::Translate).then(|| {
+                let mut handles = vec![X, Y, Z, Screen];
+                if let Some(plane @ (Xy | Yz | Zx)) = self.active.or(self.hot) {
+                    handles.push(plane);
+                }
+                handles
+            })
+        });
         MarkGizmo {
             origin: self.origin,
             axes: self.axes,
@@ -32,7 +44,7 @@ impl GizmoMark {
             size: self.size,
             hot: self.hot,
             active: self.active,
-            handles: self.only.map(|handle| vec![handle]),
+            handles,
         }
     }
 }
@@ -149,6 +161,17 @@ mod tests {
         let uniform = build(&frame(Operation::SCALE_UNIFORM)).unwrap();
         assert_eq!((uniform.tool, uniform.only), (GizmoTool::Scale, Some(GizmoHandle::Screen)));
         assert_eq!(uniform.wire().handles, Some(vec![GizmoHandle::Screen]));
+    }
+
+    #[test]
+    fn move_shows_only_the_plane_under_the_pointer_or_being_dragged() {
+        use GizmoHandle::*;
+        for using in [false, true] {
+            let frame = Frame { using, ..frame(Operation::TRANSLATE) };
+            assert_eq!(build(&frame).unwrap().wire().handles, Some(vec![X, Y, Z, Screen]));
+            let over = Frame { handle: MoveType::MOVE_XY, ..frame };
+            assert_eq!(build(&over).unwrap().wire().handles, Some(vec![X, Y, Z, Screen, Xy]));
+        }
     }
 
     #[test]

@@ -31,6 +31,10 @@ fn objects_search_preserves_folds_and_place_keeps_the_level() -> Result<()> {
         app.library_objects(None, true).map_err(|why| anyhow!(why))?;
         app.show_library(Some(LibraryScope::Scenario));
         h.frames(&mut app, 4)?;
+        if h.scene.find("###library-side-1").is_err() {
+            let more = if h.scene.find("###library-side-2").is_ok() { "##library-filter" } else { "###library-side" };
+            click(&mut h, &mut app, more)?;
+        }
         click(&mut h, &mut app, "###library-side-1")?;
         ensure!(app.frame.tags_home.objects);
         ensure!(row(&h, "Recent").is_err());

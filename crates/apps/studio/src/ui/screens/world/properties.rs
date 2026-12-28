@@ -35,14 +35,17 @@ use crate::app::{Action, App, Selection};
 use crate::play::select::selected_object;
 use crate::theme;
 use crate::ui::interact;
-use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::{bar, field, words};
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, Shown, TagField, TagHit};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 
@@ -232,7 +235,52 @@ fn fact(cx: &Cx<'_, '_>, id: &str, tip: Tip<'_>, value: Result<String, &str>) {
     }
 }
 
+/// Text for inspection, plus the original typed values for Paste. Never
+/// round-trip numbers through the shortened words shown in the inspector.
+#[derive(Clone, Default)]
+struct Snapshot {
+    lines: Vec<(String, String)>,
+    fields: Vec<(scenario_edit::BlockKind, &'static str, scenario_edit::Value, String)>,
+}
+
+impl Snapshot {
+    fn add(&mut self, label: &str, value: impl Into<String>) {
+        self.lines.push((label.to_owned(), value.into()));
+    }
+
+    fn text(&self) -> String {
+        self.lines.iter().map(|(key, value)| format!("{key}\t{value}")).collect::<Vec<_>>().join("\n")
+    }
+
+    fn show(&self, ui: &Ui, find: &str, text: bool) {
+        let query = find.trim().to_lowercase();
+        let mut found = false;
+        for (i, (name, value)) in self.lines.iter().enumerate() {
+            if name.to_lowercase().contains(&query) || value.to_lowercase().contains(&query) {
+                found = true;
+                if text {
+                    words::paragraph(ui, &format!("{name}  {value}"), crate::ui::kit::tokens::TEXT, ui.content_region_avail()[0]);
+                } else {
+                    shown(ui, &format!("properties-value-{i}"), Tip::new(name, value), value);
+                }
+            }
+        }
+        if !found {
+            land::say(ui, Level::Info, "No matching field. Clear the search to see all properties.");
+        }
+    }
+}
+
+#[derive(Default)]
+struct Header {
+    world: u64,
+    text: bool,
+    locked: Option<Snapshot>,
+    copied: Snapshot,
+}
+
 pub(super) struct Properties {
+    header: Header,
     /// The bands of a piece of the level.
     #[cfg(feature = "native")]
     open: [bool; 2],
@@ -250,6 +298,7 @@ impl Default for Properties {
         Self {
             #[cfg(feature = "native")]
             open: [true, true],
+            header: Header::default(),
             level: Default::default(),
             placed: Default::default(),
             volume: Default::default(),
@@ -263,9 +312,97 @@ impl Default for Properties {
 
 impl Properties {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        interact::panel(cx.ui, interact::Panel::TagData);
+        let subject = about(cx.app);
+        let full = cx.room;
+        let world = cx.app.session.world_rev();
+        if self.header.world != world {
+            self.header = Header { world, ..Default::default() };
+            self.placed.find.clear();
+        }
+        if matches!(subject, About::Placed | About::Level) || self.header.locked.is_some() {
+            let ui = cx.ui;
+            let mut pane = Dock::new(ui, Area::here(ui, full));
+            let mut copy = false;
+            let mut lock = false;
+            let head = &mut self.header;
+            pane.top(size::PANE_TOOLS, |tools| bar::pane_bar(ui, "properties-more", tools.width(), size::TOOL, |end, _| match end {
+                bar::End::Left => {
+                    copy |= Tool::new("properties-copy", Icon::Copy, "Copy", "Copies the properties as text and keeps their values for Paste").show(ui);
+                    bar::next(ui);
+                    let off = if head.locked.is_some() {
+                        Some("Unlock Properties to paste")
+                    } else if subject != About::Placed || head.copied.fields.is_empty() {
+                        Some("Copy properties from a placement first, then select another of its kind")
+                    } else {
+                        None
+                    };
+                    if Tool::new("properties-paste", Icon::Paste, "Paste", "Choose a copied property to apply to the selection").off(off).show(ui) {
+                        menu::open_below(ui, "##properties-values", false);
+                    }
+                    if let Some(_menu) = menu::popup(ui, "##properties-values") {
+                        let all = cx.app.session.selection();
+                        let mut any = false;
+                        for (kind, field, value, label) in &head.copied.fields {
+                            if !all.is_empty() && all.iter().all(|(k, _)| k == kind) {
+                                any = true;
+                                if MenuRow::new(field, label).does("Sets this property on the selection").show(ui) {
+                                    cx.actions.push(Action::EditSelection {
+                                        field: field.to_string(),
+                                        edit: scenario_edit::session::FieldEdit::Set(*value),
+                                        merge: placed::merge_key(&all, field),
+                                    });
+                                }
+                            }
+                        }
+                        if !any {
+                            menu::group(ui, "Choose a placement of the same kind");
+                        }
+                    }
+                    bar::next(ui);
+                    lock |= Tool::new("properties-lock", Icon::Lock, "Lock", "Keeps a read-only copy of these properties in view").on(head.locked.is_some()).show(ui);
+                }
+                bar::End::Right => {
+                    if Tool::new("properties-text", Icon::Text, "Text", "Shows the properties as text").on(head.text).show(ui) {
+                        head.text = !head.text;
+                    }
+                }
+            }));
+            pane.top(size::SEARCH, |search| {
+                let tip = Tip::new("Search properties", "Finds a field by its label or its name in the level");
+                field::search(ui, "placed-search", tip, "Search properties", &mut self.placed.find, search.width());
+            });
+            let body = pane.rest();
+            let summary = subject == About::Level && !self.placed.find.trim().is_empty();
+            if lock && head.locked.take().is_some() {
+                lock = false;
+            }
+            if copy || lock || head.text || head.locked.is_some() || summary {
+                let snapshot = head.locked.clone().unwrap_or_else(|| match subject {
+                    About::Placed => placed::Placed::snapshot(ui, cx.app),
+                    _ => self.level.snapshot(cx),
+                });
+                if copy {
+                    interact::set_system_text(ui, &snapshot.text());
+                    head.copied = snapshot.clone();
+                }
+                if lock {
+                    head.locked = Some(snapshot.clone());
+                }
+                if head.text || head.locked.is_some() || summary {
+                    body.scroll(ui, "##properties-read", |col| col.put(|_| snapshot.show(ui, &self.placed.find, head.text)));
+                    return;
+                }
+            }
+            cx.room = body.size();
+        }
+        self.body(cx, subject);
+        cx.room = full;
+    }
+
+    fn body(&mut self, cx: &mut Cx<'_, '_>, subject: About) {
         let (ui, room) = (cx.ui, cx.room);
-        interact::panel(ui, interact::Panel::TagData);
-        match about(cx.app) {
+        match subject {
             About::Nothing => {
                 feedback::empty(ui, "properties-none", Icon::Level, "No level is open", "Open one to work on it", None, room);
             }
@@ -286,7 +423,7 @@ impl Properties {
                     self.piece(cx, &picked);
                 }
             }),
-            About::Placed => scroll(ui, "##world-properties-placed", room, || self.placed.draw(cx)),
+            About::Placed => self.placed.draw(cx),
             About::Volume(index) => scroll(ui, "##world-properties-volume", room, || self.volume.draw(cx, index)),
             #[cfg(feature = "native")]
             About::Structure => scroll(ui, "##world-properties-structure", room, || {

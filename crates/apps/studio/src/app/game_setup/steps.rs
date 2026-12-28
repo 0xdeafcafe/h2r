@@ -64,6 +64,10 @@ impl<T: Clone + PartialEq> Steps<T> {
         !self.redo.is_empty()
     }
 
+    pub(super) fn oldest<'a>(&'a self, now: &'a T) -> &'a T {
+        self.undo.first().map_or(now, |(before, _)| before)
+    }
+
     /// The document before and after each step that way from `now`, the
     /// next one first.
     pub fn changes<'a>(&'a self, now: &'a T, undo: bool) -> impl Iterator<Item = (&'a T, &'a T)> {

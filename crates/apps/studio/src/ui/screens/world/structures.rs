@@ -18,7 +18,7 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::Area;
 use crate::ui::shell::Cx;
 
 const KEY: &str = "structures";
@@ -70,16 +70,16 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str) {
     }
 }
 
-/// Over the picture at `at`: the map has edits to save before it can be built
+/// The map has edits to save before it can be built
 /// with its structures. Whether it asks.
-pub(super) fn ask(cx: &mut Cx<'_, '_>, at: [f32; 2]) -> bool {
+pub(super) fn ask(cx: &mut Cx<'_, '_>, area: Area) -> bool {
     if !cx.app.structures_ask() {
         return false;
     }
-    cx.ui.set_cursor_screen_pos(at);
     let words = "The structures are built in once the map's edits are saved";
     let does = "Saves the map, which is then built again with its structures";
-    match feedback::toast(cx.ui, "world-structures", feedback::Level::Info, words, "Save and build", does) {
+    let hit = area.draw(cx.ui, |_| feedback::toast(cx.ui, "world-structures", feedback::Level::Info, words, "Save and build", does));
+    match hit.flatten() {
         Some(feedback::ToastHit::Act) => cx.actions.push(Action::Save),
         Some(feedback::ToastHit::Close) => cx.app.structures_put_away(),
         None => {}
@@ -104,7 +104,6 @@ fn none(cx: &Cx<'_, '_>, find: &str, note: &str, why: &str) {
 fn card(cx: &mut Cx<'_, '_>, pack: &Pack, structure: &Structure, off: Option<&str>, read: &mut bool) {
     let ui = cx.ui;
     let (is, recipe) = (&structure.summary, &structure.summary.recipe);
-    let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0];
     let shown = ui.is_rect_visible([w, density::row()]);
     let picture = if shown { picture(cx, pack, &recipe.key, read) } else { None };
@@ -136,7 +135,6 @@ fn card(cx: &mut Cx<'_, '_>, pack: &Pack, structure: &Structure, off: Option<&st
             place(cx, &recipe.key);
         }
     }
-    end_at(ui, [x, y + density::row()]);
     if inspect {
         cx.app.structure_shelf.picked = Some(recipe.key.clone());
         cx.show_pane(super::PROPERTIES);

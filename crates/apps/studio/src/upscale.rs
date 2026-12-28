@@ -34,6 +34,10 @@ pub(crate) struct Job {
 }
 
 impl Job {
+    pub(crate) fn tour_queue(&mut self) {
+        self.work.tour_rows();
+    }
+
     fn target(&mut self, proposal: bool) -> &mut Job {
         if proposal { self.proposal.as_deref_mut().expect("checking proposal") } else { self }
     }

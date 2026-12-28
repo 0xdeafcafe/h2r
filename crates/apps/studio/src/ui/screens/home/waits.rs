@@ -248,7 +248,7 @@ fn running_row(ui: &dear_imgui_rs::Ui, column: &mut Column<'_>, part: &Running<'
         let hit = row.top(status, |area| running_status(ui, area, part)).unwrap_or(false);
         let bar = row.cut(Edge::Top, Len::Is(space::ICON)).pad(Pad::sides(INSET, 0.0));
         let (min, max) = bar.corners();
-        feedback::progress_at(ui, min, max, part.done, t::ACCENT);
+        feedback::progress_at(ui, min, max, part.done);
         hit.then_some(RunningHit::Show)
     }).flatten()
 }

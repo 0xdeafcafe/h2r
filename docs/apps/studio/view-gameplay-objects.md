@@ -41,7 +41,7 @@ The native editor frame and the paired game picture are separate surfaces. The p
 | Filtered | A row the outliner's filter names (`Desk::filter`, matched as the outliner matches it). An area draws its boundary brighter; anything else draws its rest shape with its wires at full alpha. Wires are 1.5 pixels (`MARKED_WIDTH`). Drawn at any distance, never in a counted dot. | The outliner and the view agree on what the filter found. |
 | Active | An area live in the paired game, such as the current hill: its boundary at full strength, 1.5-pixel wires. No paired game reports its live areas yet, so `Marks::active` stays empty. | Shows where play is now without pointing at it. |
 | Hover | The detailed edit mesh adds its pad, plate, team pips and zone walls where applicable. An area keeps its boundary, a little brighter, inside a thin outline in its own colour lifted toward white, with no plate ("Area states"). Outlines widen to two pixels and lighten toward white. A model's full box shows 1.5-pixel corner brackets in its family colour, lifted toward white (`bracket_edges`). | Caption gives kind, team and relevant field, such as a channel or respawn delay. Pointing at any corner of a hill hovers the hill. |
-| Selected | Detailed edit mesh in white, with a two-pixel outline and applicable transform or area handles. An area keeps its boundary in its own colour inside a thin white outline, under its plate. A model's box shows two-pixel white corner brackets over a 0.3-alpha hairline of the whole box ([The gizmo](editor-scenario.md#the-gizmo)). | Inspect all relations in the Bench. Read-only and unresolved records explain why a handle is absent. |
+| Selected | Detailed edit mesh in white, with a two-pixel outline and applicable transform or area handles. An area keeps its boundary in its own colour inside a thin white outline, under its plate. A selected weapon, vehicle or pickup in World shows a blue silhouette. Other model boxes show two-pixel white corner brackets over a 0.3-alpha hairline of the whole box ([The gizmo](editor-scenario.md#the-gizmo)). | Inspect all relations in the Bench. Read-only and unresolved records explain why a handle is absent. |
 | Boundary | An area draws Halo 2's strip in the open map's hill shader, a glow on the ground and an edge, in every state above ([gametype-marker-forms.md](../../formats/game-markers/gametype-marker-forms.md), "Boundaries as in the game"). The strip scrolls by the viewport's clock. A map with no hill shader draws an upright glow in its place, and the caption says so. | The area reads as the game's. |
 | Function | A preset of its own, **Function**, beside Art, Gameplay and the others. Near objects also draw their function. | Selection already shows its own function in every preset. Keep the scene shortcut F for Frame selection (`app/shortcuts.rs`). |
 
@@ -84,13 +84,13 @@ Pointed at or selected, an area as in the game draws nothing over its material:
 
 ### Bounds
 
-The Placement markers layer shows model bounds (decision 1). A modelled spawner uses its pad at rest and reveals its bounds on hover or selection.
+The Placement markers layer shows model bounds (decision 1). In the World picture a selected weapon, vehicle or equipment placement has a blue outline of its model. A respawning item's pad and timer appear on hover or when its layer is marked.
 
 | State | Modelled object | Object without a model |
 |---|---|---|
 | Rest | One muted 12-edge box, centred at 35% of the model dimensions and 0.45 alpha, or the spawner's compact pad | Compact marker, authored footprint or 0.20-unit wire box |
 | Hover | The whole oriented box, two pixels, in its family colour | Glyph with a thin extent where known |
-| Selected | The whole box in white, with the normal selection handles | Same glyph and extent |
+| Selected | A blue silhouette for one weapon, vehicle or equipment model in World. Other models show the whole box in white, with the normal selection handles | Same glyph and extent |
 
 `Session::placement_bounds` reads the model-space box of the scene's mesh, else the native model's. `gameplay_view::box_corners` places its eight corners with the placement's axes, scale and position (`scene::model_to_world`, the transform `native_view::placement_matrix` gives the native renderer). An unmodelled placement without a dedicated marker uses a small wire box.
 
@@ -131,7 +131,7 @@ Use the existing area editor for live feedback and one undo step per drag (`crat
 
 | Placement | Rest and selection | Function |
 |---|---|---|
-| Netgame equipment at +0x120 | The resolved model sits over a 16-segment ring of radius 0.12 for a weapon or item, or a 0.36 by 0.24 rectangle for a vehicle. Without a model the pad still marks the placement. Hover or selection restores Halo 3 Forge's start-location cone. GO5 adds ghost previews. | Timer ring shows configured seconds, bounded visually at 180 s with the actual value printed. Read row +0x0e respawn, +0x10 abandon limit, +0x12 mode, +0x40 position, +0x4c orientation and +0x58 reference. Show the trigger mode and abandon field separately. |
+| Netgame equipment at +0x120 | The resolved model sits over a 16-segment ring of radius 0.12 for a weapon or item, or a 0.36 by 0.24 rectangle for a vehicle. Without a model the pad still marks the placement. Point at the spawn or enable its layer to see the start-location cone in World. GO5 adds ghost previews. | Timer ring shows configured seconds, bounded visually at 180 s with the actual value printed. Read row +0x0e respawn, +0x10 abandon limit, +0x12 mode, +0x40 position, +0x4c orientation and +0x58 reference. Show the trigger mode and abandon field separately. |
 | Item / vehicle collection | Use the first non-null entry as the representative, as `object_collision::resolve` does. Show its glyph if the model fails. | List weighted entries, variants and unresolved references from `itmc.txt` or `vehc.txt`. A zero placement override takes the signed collection delay at +0x08 when available. Label the dial as a configured delay. |
 | Placed vehicle | Model and oriented bounds. Seat pips only for resolved seat markers (`unit.txt`, `scene::marker_frames`). | Draw its footprint for clearance. A turn circle requires a steering model. Only a netgame spawner has the netgame delay. |
 | Weapons, equipment, crates, scenery | The ordinary placed model and compact bounds, or a small selectable wire box when the model is missing. | Preserve selection, palette resolution and live-linked model suppression. `scenario_layout::BLOCKS` owns the root offsets. |

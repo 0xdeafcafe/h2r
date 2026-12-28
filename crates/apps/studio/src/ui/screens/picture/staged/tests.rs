@@ -63,9 +63,13 @@ fn the_preview_controls_choose_a_file_switch_channel_and_change_zoom() {
                 .build(|| {
                     let off = (!loaded).then_some(CHOOSE_FIRST);
                     preview.zoom_tools(ui, off);
-                    choose = preview.source(ui, 520.0, loaded.then_some("relay_paint.png"), off);
+                    let button = Button::new("make-staged-choose", "Choose file…", "Choose a file");
+                    let mut parts = Dock::new(ui, Area::here(ui, [520.0, 340.0]));
+                    let file = if loaded { "relay_paint.png" } else { "" };
+                    let channels = tabs::switch_width(ui, &CHANNELS);
+                    choose = parts.top(size::PANE_TOOLS, |area| preview.source(ui, area, file, button, channels, off)).unwrap_or_default();
                     if loaded {
-                        preview.canvas(ui, [520.0, 300.0], [512, 512], None);
+                        parts.fill(|area| preview.canvas(ui, area, [512, 512], None));
                     }
                 });
             kit::end_frame(ui);

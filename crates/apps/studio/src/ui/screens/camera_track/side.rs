@@ -14,7 +14,7 @@ use crate::ui::kit::field::{Boxed, Number};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::touch::scroll;
+use crate::ui::kit::layout::Area;
 use crate::ui::screens::parts::{Held, button, fact, opens, says, words_in};
 use crate::ui::shell::Cx;
 
@@ -67,7 +67,7 @@ fn band(ui: &Ui, id: &str, words: &str, shut: &mut bool) -> bool {
 impl CameraTrack {
     pub(super) fn point(&mut self, cx: &mut Cx<'_, '_>, now: &Now) {
         let (ui, room) = (cx.ui, cx.room);
-        scroll(ui, "##track-point", room, || {
+        Area::here(ui, room).scroll(ui, "##track-point", |col| col.put(|_| {
             match now.on.and_then(|i| Some((i, now.points.get(i)?))) {
                 Some((i, p)) => {
                     fact(ui, "track-which", "Point", "Its place, from straight down to straight up", &format!("{i} of {}", now.points.len()));
@@ -104,7 +104,7 @@ impl CameraTrack {
                     fact(ui, &format!("track-now-{id}"), name, does, &format!("{v:.3}"));
                 }
             }
-        });
+        }));
     }
 
     /// `edit` while its value is dragged or typed: one step once it is let
@@ -119,7 +119,7 @@ impl CameraTrack {
 
     pub(super) fn track(&mut self, cx: &mut Cx<'_, '_>, now: &Now) {
         let (ui, room) = (cx.ui, cx.room);
-        scroll(ui, "##track-own", room, || {
+        Area::here(ui, room).scroll(ui, "##track-own", |col| col.put(|_| {
             if let Some(said) = &now.said {
                 says(ui, Level::Info, said);
             }
@@ -139,7 +139,7 @@ impl CameraTrack {
             if NO_GAME.is_none() && band(ui, "track-game", "On the game", &mut self.side.shut[2]) {
                 self.game(ui, now);
             }
-        });
+        }));
     }
 
     /// The running game's track that this one is followed on.

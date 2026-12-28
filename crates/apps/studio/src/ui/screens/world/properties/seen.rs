@@ -8,7 +8,7 @@ use scenario_edit::collision_view::{CollisionSurface, SurfaceClass};
 use scenario_edit::geometry::Vec3;
 use scenario_edit::nav_view::{BotLinkKind, NavPick, SpotKind, SpotState};
 
-use super::placed::{halves, live_rows};
+use super::placed::live_rows;
 use super::shown;
 use crate::app::environment::SkyPick;
 use crate::app::shortcuts::Command;
@@ -19,6 +19,8 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, TagField};
 use crate::ui::kit::form;
+use crate::ui::kit::layout::{self, Len};
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::screens::parts::leaf;
 use crate::ui::screens::world::{land, parts};
@@ -183,14 +185,19 @@ fn walk(app: &App, pick: NavPick) -> Option<Walk> {
 fn acts(cx: &mut Cx<'_, '_>, other: Option<(&str, &str, &str)>) -> bool {
     let ui = cx.ui;
     let mut pressed = false;
-    land::action_row(ui, |w, buttons| {
-        let each = halves(w, 2);
-        if buttons.show(Button::new("seen-go", "Go to it", "Brings it to the middle of the picture").key(Bound::Shell(Command::Frame)).width(each)) {
-            cx.actions.push(Action::FocusSelected);
-        }
-        if let Some((id, words, does)) = other {
-            pressed = buttons.show(Button::new(id, words, does).tone(Tone::Primary).width(each));
-        }
+    land::acts(ui, |w| {
+        let buttons = [Len::REST; 2];
+        let count = if other.is_some() { 2 } else { 1 };
+        layout::across(ui, [w, size::button()], &buttons[..count], space::word(), |n, cell| {
+            if n == 0 {
+                let frame = Button::new("seen-go", "Go to it", "Brings it to the middle of the picture").key(Bound::Shell(Command::Frame));
+                if frame.width(cell.width()).show(ui) {
+                    cx.actions.push(Action::FocusSelected);
+                }
+            } else if let Some((id, words, does)) = other {
+                pressed = Button::new(id, words, does).tone(Tone::Primary).width(cell.width()).show(ui);
+            }
+        });
     });
     pressed
 }
@@ -299,7 +306,7 @@ impl Seen {
             open = field.show(ui).is_some();
         });
         land::acts(ui, |w| {
-            open |= Button::new("tag-open", "Open it", "Opens it in a tab").tone(Tone::Primary).width(halves(w, 2)).show(ui);
+            open |= Button::new("tag-open", "Open it", "Opens it in a tab").tone(Tone::Primary).width(w).show(ui);
         });
         if open {
             self.open_tag(cx, tag);
@@ -325,7 +332,7 @@ impl Seen {
         land::say(ui, Level::Info, words);
         let mut go = false;
         land::acts(ui, |w| {
-            go = Button::new("sky-take", "Take the Sky tool", "Its pane has all of the sky").tone(Tone::Primary).width(halves(w, 2)).show(ui);
+            go = Button::new("sky-take", "Take the Sky tool", "Its pane has all of the sky").tone(Tone::Primary).width(w).show(ui);
         });
         if go {
             take(cx, WorldTool::Sky);
@@ -345,7 +352,7 @@ impl Seen {
         let off = (cx.app.world_tool() == WorldTool::Geometry).then_some("The Geometry tool is in hand: its pane is beside this one");
         land::acts(ui, |w| {
             let does = "Its pane has all that can be done with them";
-            go = Button::new("shape-take", "Take Geometry", does).tone(Tone::Primary).width(halves(w, 2)).off(off).show(ui);
+            go = Button::new("shape-take", "Take Geometry", does).tone(Tone::Primary).width(w).off(off).show(ui);
         });
         if go {
             take(cx, WorldTool::Geometry);

@@ -27,7 +27,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::sweep::{Grip, Place as Spot, Sweep};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::{Area, Dock, Pad};
 use crate::ui::kit::{bar, feedback};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -334,12 +334,11 @@ impl Screen for CameraTrack {
             }
             return;
         };
-        let [x, y] = ui.cursor_screen_pos();
-        let high = (room[1] - PITCH_H).max(1.0);
-        self.picture(cx, &now, [room[0], high]);
-        ui.set_cursor_screen_pos([x + space::EDGE, y + high + space::ICON]);
-        pitch(ui, &now, (room[0] - 2.0 * space::EDGE).max(1.0));
-        end_at(ui, [x, y + room[1]]);
+        let mut view = Dock::new(ui, Area::here(ui, room));
+        view.bottom(PITCH_H, |line| {
+            line.pad(Pad::sides(space::EDGE, space::ICON)).draw(ui, |cell| pitch(ui, &now, cell.width()));
+        });
+        view.fill(|picture| self.picture(cx, &now, picture.size()));
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {

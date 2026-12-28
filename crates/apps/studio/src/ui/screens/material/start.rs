@@ -8,13 +8,13 @@ use super::sheet::{Sheet, edit};
 use crate::ui::kit::card::{CARD, Card};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::layout::{self, Area, Pad, Stick};
+use crate::ui::kit::tokens::space;
 use crate::ui::kit::words::Words;
 use crate::ui::shell::Cx;
 
 /// The cards of a line where there is room for them.
 const ACROSS: usize = 4;
-const GAP: f32 = 2.0 * space::EDGE;
 
 /// Every start, and one with nothing in it.
 fn starts() -> impl Iterator<Item = (Option<Template>, &'static str, &'static str)> {
@@ -25,36 +25,43 @@ fn starts() -> impl Iterator<Item = (Option<Template>, &'static str, &'static st
 pub(super) fn draw(cx: &mut Cx<'_, '_>, id: u64, name: &str, sheet: &mut Sheet, preview: &mut Preview) {
     let ui = cx.ui;
     let pictures = preview.cards(cx.gpu);
-    let [x, y] = ui.cursor_screen_pos();
-    let [w, h] = cx.room;
-    let across = (((w - GAP) / (CARD[0] + GAP)) as usize).clamp(1, ACROSS);
-    let count = Template::ALL.len() + 1;
-    let wide = across as f32 * (CARD[0] + GAP) - GAP;
-    let tall = count.div_ceil(across) as f32 * (CARD[1] + GAP) - GAP + 2.0 * size::ROW + GAP;
-    let at = [x + ((w - wide) * 0.5).max(GAP).round(), y + ((h - tall) * 0.4).max(GAP).round()];
-    ui.set_cursor_screen_pos(at);
-    ui.group(|| {
-        Words::Strong.show(ui, &cx.studio.fonts(), "Start from");
-        Words::Dim.show(ui, &cx.studio.fonts(), "Every part of it can be changed after");
-    });
-    let top = at[1] + 2.0 * size::ROW + GAP;
+    let room = Area::here(ui, cx.room).pad(Pad::all(space::EDGE));
+    let gap = [space::EDGE, space::EDGE];
+    let grid_width = ACROSS as f32 * CARD[0] + (ACROSS - 1) as f32 * gap[0];
+    let grid = room.stick(Stick::Top, [grid_width, room.height()]);
     let mut picked = None;
-    for (n, (template, label, about)) in starts().enumerate() {
-        let cell = [(n % across) as f32, (n / across) as f32];
-        ui.set_cursor_screen_pos([at[0] + cell[0] * (CARD[0] + GAP), top + cell[1] * (CARD[1] + GAP)]);
-        let card = Card {
-            id: &format!("material-start-{n}"),
-            tip: Tip::new(label, about),
-            note: about,
-            picture: template.and_then(|_| pictures.get(n).copied().flatten()),
-            icon: Icon::Material,
-            selected: false,
-            off: None,
-        };
-        if card.show(ui).clicked {
-            picked = Some(template);
-        }
-    }
+    grid.draw(ui, |area| {
+        layout::column_wide(ui, area.width(), |column| {
+            let fonts = cx.studio.fonts();
+            column.put(|width| {
+                let title = crate::ui::kit::words::fit(ui, "Start from", width);
+                Words::Strong.show(ui, &fonts, &title);
+            });
+            column.put(|width| {
+                let about = crate::ui::kit::words::fit(ui, "Every part of it can be changed after", width);
+                Words::Dim.show(ui, &fonts, &about);
+            });
+            column.gap(space::EDGE);
+            let cards: Vec<_> = starts().collect();
+            let sizes = vec![CARD; cards.len()];
+            column.put(|width| layout::flow(ui, width, gap, &sizes, |n, cell| {
+                let (template, label, about) = cards[n];
+                let card = Card {
+                    id: &format!("material-start-{n}"),
+                    tip: Tip::new(label, about),
+                    note: about,
+                    picture: template.and_then(|_| pictures.get(n).copied().flatten()),
+                    icon: Icon::Material,
+                    selected: false,
+                    off: None,
+                };
+                let hit = if cell.width() >= CARD[0] { card.show(ui) } else { card.small(ui, cell.width(), "") };
+                if hit.clicked {
+                    picked = Some(template);
+                }
+            }));
+        });
+    });
     match picked {
         Some(None) => sheet.begun = true,
         Some(Some(template)) => {

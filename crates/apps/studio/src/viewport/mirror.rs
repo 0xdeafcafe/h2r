@@ -396,6 +396,16 @@ impl Label {
         &self.detail
     }
 
+    fn caption(&self, detail: bool) -> String {
+        if self.detail.is_empty() || !detail {
+            self.text.clone()
+        } else if matches!(self.target, Some(Target::Placement(BlockKind::NetgameEquipment, _))) {
+            format!("{} {}", self.text, self.detail)
+        } else {
+            format!("{} · {}", self.text, self.detail)
+        }
+    }
+
     fn new(position: Vec3, text: String, color: Color) -> Self {
         Self {
             position,
@@ -619,7 +629,7 @@ pub(crate) fn update_picture_labels(
         label.alpha = label.target.map_or(1.0, |t| if projected.glyph_visible(t) || label.selected { 1.0 } else { 0.0 });
         label.hovered = under;
         label.pointer_hover = !quiet;
-        label.base = label.selected || label.target.is_none() || all_labels && !quiet;
+        label.base = label.target.is_none() || !quiet && (label.selected || all_labels);
         let [x, y, z] = label.position;
         label.occluded = !label.selected && !depth.visible([x, y, z + 0.5]);
     }
@@ -782,11 +792,7 @@ fn projected_labels(
         .enumerate()
         .filter(|(i, (l, ..))| l.base || hovered == Some(*i))
         .map(|(i, (l, ..))| {
-            let text = if (hovered == Some(i) || l.show_detail) && !l.detail.is_empty() {
-                format!("{} · {}", l.text, l.detail)
-            } else {
-                l.text.clone()
-            };
+            let text = l.caption(hovered == Some(i) || l.show_detail);
             (i, text)
         })
         .collect();
@@ -860,11 +866,7 @@ pub(crate) fn draw_labels(
 /// names it.
 pub(crate) fn selected_caption(labels: &[Label], block: scenario_edit::BlockKind, index: usize) -> Option<String> {
     let label = labels.iter().find(|l| l.target == Some(Target::Placement(block, index)))?;
-    Some(if label.detail.is_empty() {
-        label.text.clone()
-    } else {
-        format!("{} · {}", label.text, label.detail)
-    })
+    Some(label.caption(true))
 }
 
 pub(crate) fn snapshot_labels(rgba: &mut [u8], size: [u32; 2], cam: &Camera, labels: &[Label]) {
@@ -1439,6 +1441,8 @@ mod tests {
     fn hidden_by_default_until_hovered_and_occluded_never() {
         let mut quiet = label(0.0, 0.0, "Respawn");
         quiet.base = false;
+        quiet.target = Some(Target::Placement(BlockKind::NetgameEquipment, 0));
+        quiet.pointer_hover = true;
         quiet.detail = "30 s".to_owned();
         let labels = [quiet];
         assert!(projected_labels(&cam(), [256.0; 2], &labels, None).is_empty());
@@ -1449,7 +1453,7 @@ mod tests {
             [(1.0 + cx / cw) * 128.0, (1.0 - cy / cw) * 128.0]
         };
         let shown = projected_labels(&cam(), [256.0; 2], &labels, Some(at));
-        assert_eq!(shown[0].text, "Respawn · 30 s");
+        assert_eq!(shown[0].text, "Respawn 30 s");
         let mut labels = labels;
         labels[0].occluded = true;
         assert!(projected_labels(&cam(), [256.0; 2], &labels, Some(at)).is_empty());

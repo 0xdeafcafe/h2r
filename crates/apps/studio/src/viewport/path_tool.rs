@@ -777,7 +777,8 @@ mod tests {
         let mut recipe = PathRecipe::polyline(&[[0.0, 0.0, 0.0], [8.0, 0.0, 0.0]], false);
         recipe.pieces = vec![spec];
         let id = app.desk_mut().path_add(None, PathDoc { recipe: recipe.clone(), pieces: vec![piece] }).unwrap();
-        app.desk_mut().path_set_tool(true).unwrap();
+        app.dispatch(Action::PathTool(true));
+        assert!(app.path_tool.on);
         app.desk_mut().path_select(Some(&id)).unwrap();
         app.path_tool.point = Some(0);
 
@@ -830,6 +831,8 @@ mod tests {
         frame(&mut app, pull, false, Press { released: true, ..Press::default() });
         assert_eq!(app.path_tool.doc.recipe.start_offset, 2.0, "a trim that leaves no room for a piece is refused");
         app.dispatch(Action::Undo);
+        // The viewport and path API refresh the placed recipes from the level.
+        app.desk_mut().paths_follow();
         assert_eq!(app.path_tool.doc_of(app.path_tool.find(&id).unwrap()).recipe, recipe);
     }
 }

@@ -82,6 +82,19 @@ fn what_it_does_not_have_is_refused() {
 }
 
 #[test]
+fn selecting_a_real_part_and_shape_tool_updates_the_model_page() {
+    let t = Temp::new("pick");
+    let (mut app, mut api) = open(&t);
+    let fail = api.call(&mut app, m::MODEL_VIEW, json!({"tag": BIPED, "selection": {"part": "absent"}})).unwrap_err();
+    assert_eq!(fail.code, code::INVALID_PARAMS);
+    call(&mut api, &mut app, m::MODEL_VIEW, json!({"tag": BIPED, "selection": {"part": "one"}, "shape_tool": "move"}));
+    let state = &app.model_view.state;
+    assert_eq!(state.bench(), Bench::Shape);
+    assert_eq!(state.selection_request.as_ref().unwrap().part.as_deref(), Some("one"));
+    assert_eq!(state.shape_tool_request, Some(crate::app::model_view::ShapeTool::Move));
+}
+
+#[test]
 fn a_mesh_that_is_open_already_brings_the_page_to_shape_again() {
     let t = Temp::new("again");
     let (mut app, mut api) = open(&t);

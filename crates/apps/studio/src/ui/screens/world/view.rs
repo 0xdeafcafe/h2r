@@ -10,7 +10,7 @@ use scenario_edit::native_view::Lighting;
 
 use crate::app::{Action, App};
 use crate::app::shortcuts::Command;
-use crate::app::world_tool::WorldViewMenu;
+use crate::app::world_tool::{WorldTool, WorldViewMenu};
 use crate::camera;
 #[cfg(feature = "native")]
 use crate::play::{Play, engine, presence::CameraMode};
@@ -23,25 +23,67 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::shell::Cx;
 
-const VIEW_W: f32 = 100.0;
+const VIEW_W: f32 = size::LABEL_W;
+const GAME_W: f32 = VIEW_W + crate::ui::kit::tokens::space::WORD;
 pub(in crate::ui::screens) const NAV_W: f32 = VIEW_W + bar::NEXT + SHOW_W;
-pub(in crate::ui::screens) const SHOW_W: f32 = 68.0;
+pub(in crate::ui::screens) const SHOW_W: f32 = size::VALUE_ROW_INLINE + crate::ui::kit::tokens::space::WORD;
 #[cfg(feature = "native")]
-const MODE_W: f32 = 72.0;
-/// The switch between this game and the original.
-#[cfg(feature = "native")]
-const AS_W: f32 = 104.0;
+const MODE_W: f32 = SHOW_W;
 
 /// How wide [`light`] is.
 #[cfg(feature = "native")]
 pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL + bar::NEXT + MODE_W;
 #[cfg(not(feature = "native"))]
 pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL;
-/// How much more room the preview switch takes when it has its own field.
-#[cfg(feature = "native")]
-pub(super) const PREVIEW_W: f32 = bar::NEXT + AS_W;
-/// The right end of the bar with Preview as under View.
+/// The right end of the bar with Preview as under Show.
 pub(super) const WIDTH: f32 = NAV_W + bar::GAP + LIGHT_W;
+
+fn compact(app: &App) -> bool {
+    matches!(app.world_tool(), WorldTool::Squad | WorldTool::Event | WorldTool::Creature)
+}
+
+fn request_from_keys(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    // The browser has no legacy toolbar dispatcher. Resolve the same
+    // scene commands here if the window did not already consume them.
+    use crate::ui::interact;
+    use crate::app::shortcuts;
+    let io = ui.io();
+    let off = super::playing(cx.app);
+    if off.is_none() && (io.key_alt() || io.key_shift()) && !interact::text_active(ui)
+        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
+        && !cx.studio.viewport.modal_active() && !cx.studio.viewport.looking()
+        && cx.app.world.view_menu.is_none()
+    {
+        for chord in interact::pressed(ui) {
+            match shortcuts::resolve(interact::context(), chord) {
+                Some(Command::Tool("camera")) => request_camera(cx.app),
+                Some(Command::Tool("view")) => request_show(cx.app),
+                Some(Command::Tool("place")) if !cx.app.world.pieces_asked => {
+                    if let Err(why) = cx.app.take_world_tool(crate::app::world_tool::WorldTool::Place) {
+                        cx.app.info(why);
+                    } else {
+                        cx.app.world.pieces_asked = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+pub(super) fn width(cx: &mut Cx<'_, '_>, round: bool) -> f32 {
+    request_from_keys(cx);
+    if round {
+        GAME_W + bar::NEXT + SHOW_W
+    } else if compact(cx.app) && cx.app.world.view_menu != Some(WorldViewMenu::Perspective)
+        && !cx.ui.is_popup_open("##world-view-list")
+    {
+        SHOW_W + bar::GAP + LIGHT_W
+    } else {
+        WIDTH
+    }
+}
 
 /// The ways to look at the level: the word, `App::look_from`'s axis and the
 /// side it is seen from.
@@ -90,73 +132,50 @@ pub(super) fn play_options(cx: &mut Cx<'_, '_>) -> bool {
     } else {
         super::playing(cx.app)
     };
-    Button::new("world-play-input", "Take controls", "Play as the Spartan. Press Escape to return to Studio")
-        .icon(Icon::Controller).off(off).show(ui)
-}
-
-pub(super) fn draw(cx: &mut Cx<'_, '_>, #[cfg(feature = "native")] separate_preview: bool, round: bool) {
-    let ui = cx.ui;
-    crate::ui::areas::bsp_menu(ui, cx.app, cx.actions);
-    // The browser has no legacy toolbar dispatcher. Resolve the same
-    // scene commands here if the window did not already consume them.
-    use crate::ui::interact;
-    use crate::app::shortcuts;
-    let io = ui.io();
-    let off = super::playing(cx.app);
-    if off.is_none() && (io.key_alt() || io.key_shift()) && !interact::text_active(ui)
-        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
-        && !cx.studio.viewport.modal_active() && !cx.studio.viewport.looking()
-        && cx.app.world.view_menu.is_none()
+    let take = Button::new("world-play-input", "Take controls", "Play as the Spartan. Press Escape to return to Studio")
+        .icon(Icon::Controller).off(off).show(ui);
+    if let Some(at) = cx.studio.play.play.status.as_ref().map(|status| &status.at)
+        && let Some(rate) = cx.app.pairing.mirror.as_ref().and_then(|stream| stream.tick_rate())
+        && rate.is_finite() && rate > 0.0 && at.map.as_deref() == cx.app.session.map_name()
     {
-        for chord in interact::pressed(ui) {
-            match shortcuts::resolve(interact::context(), chord) {
-                Some(Command::Tool("camera")) => request_camera(cx.app),
-                Some(Command::Tool("view")) => request_show(cx.app),
-                Some(Command::Tool("place")) if !cx.app.world.pieces_asked => {
-                    if let Err(why) = cx.app.take_world_tool(crate::app::world_tool::WorldTool::Place) {
-                        cx.app.info(why);
-                    } else {
-                        cx.app.world.pieces_asked = true;
-                    }
-                }
-                _ => {}
-            }
+        let seconds = (at.map_ticks as f64 / rate) as u64;
+        bar::gap(ui);
+        bar::word(ui, &format!("{:02}:{:02}", seconds / 60, seconds % 60));
+        if let Some(mode) = match at.mode.as_deref() {
+            Some("multiplayer") => Some("Multiplayer"),
+            Some("campaign") => Some("Campaign"),
+            _ => None,
+        } {
+            bar::next(ui);
+            bar::word(ui, mode);
         }
     }
+    take
+}
+
+pub(super) fn draw(cx: &mut Cx<'_, '_>, round: bool) {
+    let ui = cx.ui;
+    crate::ui::areas::bsp_menu(ui, cx.app, cx.actions);
+    let off = super::playing(cx.app);
     let requested = if off.is_none() { cx.app.world.view_menu.take() } else { None };
-    let title = if round { "Game view" } else { "Perspective" };
-    let tip = Tip::new(title, "Where the level is seen from, and how the camera moves")
-        .key(Bound::Shell(Command::Tool("camera")));
-    let perspective = Combo::new("world-view", tip, title, VIEW_W)
-        .bar()
-        .off(off)
-        .open(requested == Some(WorldViewMenu::Perspective));
-    perspective.list(ui, || {
-        if off.is_some() {
-            ui.close_current_popup();
-            return;
-        }
-        view_rows(cx, true);
-        #[cfg(feature = "native")]
-        if !separate_preview && !round {
-            menu::rule(ui);
-            menu::sub(ui, "view-preview-as", "Preview as", "Plays the level as this game has it, or the file the original Xbox gets", None, || {
-                crate::ui::play_as::rows(ui, cx.app);
-            });
-        }
-    });
-    bar::next(ui);
+    if round || !compact(cx.app) || requested == Some(WorldViewMenu::Perspective) || ui.is_popup_open("##world-view-list") {
+        let title = if round { "Game view" } else { "Perspective" };
+        let tip = Tip::new(title, "Where the level is seen from, and how the camera moves")
+            .key(Bound::Shell(Command::Tool("camera")));
+        let perspective = Combo::new("world-view", tip, title, if round { GAME_W } else { VIEW_W })
+            .bar().off(off).open(requested == Some(WorldViewMenu::Perspective));
+        perspective.list(ui, || {
+            if off.is_some() {
+                ui.close_current_popup();
+                return;
+            }
+            view_rows(cx, true);
+        });
+        bar::next(ui);
+    }
     show_control(cx, Bound::Shell(Command::Tool("view")), requested == Some(WorldViewMenu::Show));
     if round {
         return;
-    }
-    #[cfg(feature = "native")]
-    if separate_preview {
-        bar::next(ui);
-        let tip = Tip::new("Preview as", "Plays the level as this game has it, or the file the original Xbox gets")
-            .note("Our build of the original's code, not the console itself");
-        let shown = cx.app.plays_as().label();
-        Combo::new("world-plays-as", tip, shown, AS_W).bar().list(ui, || crate::ui::play_as::rows(ui, cx.app));
     }
     bar::gap(ui);
     light(cx);
@@ -341,7 +360,7 @@ fn follow_rows(cx: &mut Cx<'_, '_>) {
 }
 
 /// What the picture is asked to mark most.
-fn often() -> [(&'static str, &'static str, Vec<LayerId>); 7] {
+fn often() -> [(&'static str, &'static str, Vec<LayerId>); 8] {
     [
         ("Player starts", "Where players come into the game", vec![LayerId::SpawnPoints]),
         ("Flags and goals", "Flags, hills and the other places a game type uses", vec![LayerId::Flags]),
@@ -350,6 +369,7 @@ fn often() -> [(&'static str, &'static str, Vec<LayerId>); 7] {
         ("Sounds", "Where the level's sounds come from", vec![LayerId::Placement(BlockKind::SoundScenery)]),
         ("Collision", "What players and shots meet", vec![LayerId::LevelCollision]),
         ("Walkable ground", "Where a bot can walk", vec![LayerId::BotNav]),
+        ("Weapons and vehicles", "Mark respawn places and times", vec![LayerId::NetgameItems]),
     ]
 }
 
@@ -362,8 +382,20 @@ fn flip(layers: &mut Layers, ids: &[LayerId]) {
     }
 }
 
-fn show_rows(cx: &mut Cx<'_, '_>) {
+pub(super) fn show_rows(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
+    #[cfg(feature = "native")]
+    if !in_play(cx.app) {
+        let does = "Plays the level as this game has it, or the file the original Xbox gets. Our build of the original's code, not the console itself";
+        menu::sub(ui, "world-plays-as", "Preview as", does, None, || {
+            let _preview = ui.push_id("view-preview-as");
+            crate::ui::play_as::rows(ui, cx.app);
+        });
+        menu::rule(ui);
+    }
+    if compact(cx.app) {
+        menu::sub(ui, "world-view", "Perspective", "Change the camera and how it moves", None, || view_rows(cx, true));
+    }
     let mut layers = cx.app.layers.clone();
     if MenuRow::new("show-names", "Names").does("Writes its name beside everything marked").check(layers.all_labels).show(ui) {
         layers.all_labels = !layers.all_labels;

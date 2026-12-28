@@ -632,37 +632,36 @@ pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, lit: bool, off
     let h = size::TOOL;
     let pad = space::FIELD;
     let w = size::ICON + space::icon() + ui.calc_text_size(words)[0] + pad + space::icon();
-    let (main, more) = {
+    let main = {
         let _off = crate::ui::kit::touch::disabled::off(ui, off);
-        let main = touch(ui, &label(words, id), [w.ceil(), h], tip);
-        ui.same_line_with_spacing(0.0, 0.0);
-        let more = touch(ui, &format!("##{id}-more"), [BUTTON_ICON + pad, h], &Tip::new("More", "Shows the other ways to do it"));
-        (main, more)
+        touch(ui, &label(words, id), [w.ceil(), h], tip)
     };
+    ui.same_line_with_spacing(0.0, 0.0);
+    // The menu can change where Play goes even when this launch is refused.
+    let more = touch(ui, &format!("##{id}-more"), [BUTTON_ICON + pad, h], &Tip::new("More", "Shows the other ways to do it"));
     let dl = theme::paint();
     let disabled = off.is_some();
-    let opacity = if disabled { TOOL_OFF_ALPHA } else { 1.0 };
-    let face = |on: &Touch| {
-        let hot = tool_face(on, false, false, false, disabled);
+    let face = |on: &Touch, off: bool| {
+        let hot = tool_face(on, false, false, false, off);
         if lit && hot == theme::FLAT_BUTTON { t::PLAY_ON } else { hot }
     };
     if main.id != 0 {
-        fill(&dl, main.min, main.max, face(&main));
+        fill(&dl, main.min, main.max, face(&main, disabled));
         icon::draw_tool(ui, &dl, icon, [main.min[0] + pad, mid(main.min[1], h, size::ICON)], disabled);
         let x = main.min[0] + pad + size::ICON + space::icon();
         text(ui, &dl, x, main.min[1], h, main.max[0] - x, if disabled { t::DISABLED } else { t::TEXT }, words);
     }
     if more.id != 0 {
-        fill(&dl, more.min, more.max, face(&more));
-        icon::draw_at(ui, Icon::Down, [more.min[0], mid(more.min[1], h, BUTTON_ICON)], BUTTON_ICON, opacity);
+        fill(&dl, more.min, more.max, face(&more, false));
+        icon::draw_at(ui, Icon::Down, [more.min[0], mid(more.min[1], h, BUTTON_ICON)], BUTTON_ICON, 1.0);
     }
     if main.id != 0 {
         finish_button(ui, &dl, &main, disabled, false);
     }
     if more.id != 0 {
-        finish_button(ui, &dl, &more, disabled, false);
+        finish_button(ui, &dl, &more, false, false);
     }
-    if !disabled && (more.pressed || more.clicked && more.focused || main.key(ui, Key::DownArrow)) {
+    if more.pressed || more.clicked && more.focused || !disabled && main.key(ui, Key::DownArrow) {
         Some(Split::Menu)
     } else {
         main.clicked.then_some(Split::Main)

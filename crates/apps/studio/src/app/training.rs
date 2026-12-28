@@ -373,6 +373,22 @@ fn clear(dir: &Path) {
 }
 
 impl Training {
+    /// A completed result supplied by an isolated tour, ready before any
+    /// worker reads runs or models from disk.
+    pub(crate) fn tour_result(form: Setup, open: Open, row: Kept, model: Model, step: u32, dirs: Dirs) -> Self {
+        Self {
+            form,
+            open: Some(open),
+            state: State::Done,
+            step: Some(step),
+            runs: vec![row],
+            models: vec![model],
+            dirs: Some(dirs),
+            read: true,
+            ..Self::default()
+        }
+    }
+
     pub fn runs(&self) -> &[Kept] {
         &self.runs
     }

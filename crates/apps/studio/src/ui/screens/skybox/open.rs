@@ -24,21 +24,18 @@ use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Len, Pad, Stick, column, flow, solve};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, past_tab};
+use crate::ui::kit::touch::past_tab;
 use crate::ui::kit::{bar, form, tabs};
 use crate::ui::screens::world::land;
 use crate::ui::screens::world::sky::layers;
 use crate::ui::shell::Cx;
 
 const POPUP: &str = "###skybox-open-window";
-/// How high the picture from outside is.
-const HIGH: f32 = 208.0;
-/// The widest and the narrowest a level's card is.
-const CARD: [f32; 2] = [180.0, 260.0];
 
 const ALL: usize = 0;
 const MULTIPLAYER: usize = 1;
@@ -181,8 +178,8 @@ impl Open {
             self.name = None;
         }
         let mut opened = (opening || ui.is_popup_open(POPUP)) && !self.leave && !drag::carrying();
-        Dialog::new(POPUP).title("Open a sky").close_id("skybox-open-close").preview()
-            .lead("Choose a sky for this level or add pieces to its sky.").show(ui, &mut opened, |d| self.window(cx, d));
+        Dialog::new(POPUP).title("Open one of the game's skies").close_id("skybox-open-close").preview()
+            .show(ui, &mut opened, |d| self.window(cx, d));
         (self.leave, cx.app.sky_screen.window) = (false, opened);
         if !opened {
             self.over = None;
@@ -244,23 +241,40 @@ impl Open {
             ("Campaign", "The levels of the campaign"),
             ("Mine", "The skies you have kept, for any level"),
         ];
-        if let Some(tab) = tabs::switch(ui, "skybox-open-kind", &words, self.tab) {
-            self.tab = tab;
-            (self.trouble, self.name) = (None, None);
-        }
-        let (hint, does) = if self.tab == MINE { ("Search my skies", "Shows only what has this in its name") } else { ("Search levels", "Shows only the levels with this in their name") };
         let width = ui.content_region_avail()[0];
-        let [x, y] = ui.cursor_screen_pos();
         let clock = ["Its own hour", "Dawn", "Noon", "Dusk", "Midnight"];
         let hours = [None, Some(6), Some(12), Some(18), Some(0)];
-        let clock_width = clock.iter().map(|text| ui.calc_text_size(text)[0]).fold(size::COMBO_MIN, f32::max);
-        let room = if self.tab == MINE { 0.0 } else { clock_width + ui.calc_text_size("At")[0].ceil() + 2.0 * space::icon() };
-        bar::ends(ui, width, room, |end| match end {
-            bar::End::Left => {
-                let search = (width - room - space::edge()).max(1.0);
-                field::search(ui, "skybox-open-find", Tip::new(hint, does), hint, &mut self.typed, search);
+        let clock_width = size::COMBO_MIN;
+        let kinds = tabs::switch_width(ui, &words);
+        let clocks = clock_width + ui.calc_text_size("At")[0].ceil() + 2.0 * space::icon();
+        let stacked = width < kinds + clocks + size::COMBO_MIN + 2.0 * space::WORD;
+        let kind_tabs = |this: &mut Self, ui: &Ui| {
+            if let Some(tab) = tabs::switch(ui, "skybox-open-kind", &words, this.tab) {
+                this.tab = tab;
+                (this.trouble, this.name) = (None, None);
             }
-            bar::End::Right if room > 0.0 => {
+        };
+        if stacked {
+            kind_tabs(self, ui);
+        }
+        let room = if self.tab == MINE { 0.0 } else { clocks };
+        bar::pane_tools(ui, width, room, |end| match end {
+            bar::End::Left => {
+                bar::action_group_spaced(ui, space::WORD, |row| {
+                    if !stacked {
+                        row.item(kinds, |ui| kind_tabs(self, ui));
+                    }
+                    let (hint, does) = if self.tab == MINE {
+                        ("Search my skies", "Shows only what has this in its name")
+                    } else {
+                        ("Search levels", "Shows only the levels with this in their name")
+                    };
+                    let used = if stacked { 0.0 } else { kinds + space::WORD };
+                    let search = (width - room - used - 2.0 * space::WORD).clamp(1.0, size::FORM_LABEL_W);
+                    row.item(search, |ui| field::search(ui, "skybox-open-find", Tip::new(hint, does), hint, &mut self.typed, search));
+                });
+            }
+            bar::End::Right if room > 0.0 && self.tab != MINE => {
                 bar::word(ui, "At");
                 let selected = hours.iter().position(|at| *at == *hour).unwrap_or(0);
                 let tip = Tip::new("Preview hour", "Shows the picked sky at this hour");
@@ -270,7 +284,6 @@ impl Open {
             }
             _ => {}
         });
-        end_at(ui, [x, y + size::toolbar()]);
     }
 
     /// The sky of the picked level; the one the pointer is on is read as well.
@@ -301,17 +314,15 @@ impl Open {
         let current = shown.iter().position(|p| self.picked.as_ref() == Some(&p.map)).unwrap_or(0);
         let stop = if self.name.is_none() { d.step(current, shown.len()) } else { current };
         self.pick(&shown[stop].map);
-        let [x, y] = ui.cursor_screen_pos();
-        let (across, wide) = grid(room[0]);
-        let high = Shot::pick_height(wide) + space::WORD;
-        let view = ui.window_pos()[1];
-        // One of the cards is a stop for Tab; the arrows go to the others.
         let mut does = None;
-        for (n, place) in shown.iter().enumerate() {
-            let at = [x + space::WORD + (n % across) as f32 * (wide + space::WORD), y + space::ICON + (n / across) as f32 * high];
-            ui.set_cursor_screen_pos(at);
+        column(ui, |body| body.inset(Pad::all(size::dialog_column()), |grid| grid.put(|width| {
+            let wide = card_width(width);
+            let cards = vec![[wide, Shot::pick_height(wide)]; shown.len()];
+            flow(ui, width, [size::dialog_column(); 2], &cards, |n, cell| {
+            let place = shown[n];
             // Its picture is read when it is first in view.
-            let near = at[1] < view + room[1] && at[1] + high > view;
+            let (a, b) = cell.corners();
+            let near = ui.is_rect_visible_min_max(a, b);
             let picture = place.picture.as_ref().filter(|_| near);
             let picture = picture.and_then(|p| Some((cx.studio.map_list.picture(cx.gpu, &place.map, p)?, [p.width, p.height])));
             let id = format!("skybox-open-{}", place.map);
@@ -319,7 +330,8 @@ impl Open {
             let note = counted(cx.app, &place.map);
             let tip = Tip::new(&place.name, "Shows what its sky is made of. A double click uses it for this level").key(Bound::Focused("Return"));
             let shot = Shot { id: &id, tip, note: &note, picture, icon: Icon::Level, off: None };
-            let draw = || shot.pick(ui, wide, selected, "");
+            // One of the cards is a stop for Tab; the arrows go to the others.
+            let draw = || shot.pick(ui, cell.width(), selected, "");
             let on = if n == stop { draw() } else { past_tab(ui, draw) };
             if selected && stop != current {
                 ui.set_scroll_here_y(0.5);
@@ -333,8 +345,8 @@ impl Open {
                     does = Some(Does::Use);
                 }
             }
-        }
-        end_at(ui, [x, y + space::ICON + shown.len().div_ceil(across) as f32 * high]);
+            });
+        })));
         does
     }
 
@@ -395,18 +407,29 @@ impl Open {
     /// The picked sky from outside, its pieces and what comes with it.
     fn made_of(&mut self, cx: &mut Cx<'_, '_>, looked: &Looked) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0];
-        let picture = self.outside(cx, looked, [w, HIGH]);
+        column(ui, |body| {
+            body.band(size::FORM_LABEL_W, |area| self.preview(cx, looked, area));
+            body.put(|_| self.parts(cx, looked));
+        });
+    }
+
+    fn preview(&mut self, cx: &mut Cx<'_, '_>, looked: &Looked, area: Area) {
+        let ui = cx.ui;
+        let picture = self.outside(cx, looked, area.size());
         let tip = Tip::new("The sky from outside", "A drag turns it round, and the wheel goes nearer");
-        let hit = Stage { id: "skybox-open-outside", tip, picture, icon: Icon::Sky, words: "", busy: false }.show(ui, [w, HIGH]);
+        let hit = Stage { id: "skybox-open-outside", tip, picture, icon: Icon::Sky, words: "", busy: false }.show(ui, area.size());
         if hit.moved() {
             let [round, up] = hit.turn.map(f32::to_degrees);
             self.orbit = [(self.orbit[0] - round).rem_euclid(360.0), (self.orbit[1] + up).clamp(-20.0, 85.0)];
             self.far = (self.far / hit.nearer).clamp(FAR[0], FAR[1]);
         }
-        bar::facts(ui, [x + space::WORD, y + HIGH - space::WORD], w - 2.0 * space::WORD, &cx.app.name_of_map(&looked.map), "from outside");
-        ui.set_cursor_screen_pos([x, y + HIGH]);
+        let inset = area.pad(Pad::all(space::WORD));
+        let ([x, _], [_, foot]) = inset.corners();
+        bar::facts(ui, [x, foot], inset.width(), &cx.app.name_of_map(&looked.map), "from outside");
+    }
+
+    fn parts(&mut self, cx: &mut Cx<'_, '_>, looked: &Looked) {
+        let ui = cx.ui;
         let of = looked.opened.sky.layers.len();
         let mut open = !self.folded[0];
         form::band(ui, "skybox-open-made", "What it is made of", &of.to_string(), &mut open);
@@ -492,7 +515,10 @@ impl Open {
         let keep = Button::new("skybox-open-keep", words, "Keeps it under a name, for any level. Nothing changes here").off(none);
         let add = Button::new("skybox-open-add", "Add these pieces", "Puts the ticked pieces before the current sky").off(on_top);
         let go = Button::new("skybox-open-use", "Use for this level", "Replaces this level's sky in one undo step").tone(Tone::Primary).off(none);
-        if !mine { d.note(format!("{left} of {of} pieces")); }
+        if !mine && looked.is_some() {
+            let history = if cx.app.level_sky().is_some() { ". This level's sky is kept in History." } else { "" };
+            d.note(format!("{left} of {of} pieces{history}"));
+        }
         let mut choices = vec![(Foot::Does, go, Some(Does::Use))];
         if naming {
             let empty = self.name.as_ref().is_some_and(|s| s.trim().is_empty());
@@ -552,11 +578,9 @@ impl Open {
 }
 
 /// How many cards are beside each other in `room`, and how wide each is.
-fn grid(room: f32) -> (usize, f32) {
-    let room = room - space::WORD - size::MARKER;
-    let across = ((room / (CARD[0] + space::WORD)).floor() as usize).max(1);
-    let wide = (room / across as f32 - space::WORD).floor();
-    (across, wide.clamp(1.0, CARD[1]))
+fn card_width(room: f32) -> f32 {
+    let columns = solve(&[Len::REST; 3], room, size::dialog_column());
+    columns.into_iter().map(|(_, width)| width).fold(size::LEFT.0, f32::min).clamp(size::LEVEL_CARD, size::LEFT.0).min(room)
 }
 
 /// The ring came to a card by an arrow, and not by Tab or a press.
@@ -570,10 +594,7 @@ fn things(count: usize) -> String {
 
 /// A tick across the side, with its inset.
 fn tick(ui: &Ui, id: &str, words: &str, does: &str, on: &mut bool) {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::ICON, y]);
     button::check(ui, id, &Tip::new(words, does).key(Bound::Focused("Space")), on, false, None);
-    end_at(ui, [x, y + size::BUTTON]);
 }
 
 #[cfg(test)]
@@ -603,11 +624,10 @@ mod tests {
     }
 
     #[test]
-    fn the_cards_fill_the_list() {
-        for room in [300.0, 680.0, 900.0] {
-            let (across, wide) = grid(room);
-            assert!(across >= 1 && across as f32 * (wide + space::WORD) <= room, "{room}: {across} of {wide}");
-        }
-        assert_eq!(grid(680.0).0, 3, "three beside each other as the window opens");
+    fn the_cards_make_room_for_three_at_the_drawn_width() {
+        let wide = card_width(656.0);
+        assert!(3.0 * wide + 2.0 * size::dialog_column() <= 656.0);
+        assert_eq!(card_width(300.0), size::LEVEL_CARD);
+        assert_eq!(card_width(100.0), 100.0);
     }
 }

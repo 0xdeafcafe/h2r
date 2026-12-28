@@ -23,7 +23,7 @@ disc. The level keeps its name and where it is from, never its geometry.
 
 ## The Library
 
-The field beside **Pieces** says which game is listed. Halo 2's are the
+In **Pieces**, open **Library options** to choose the game under **Pieces of**. Halo 2's are the
 [palettes](level-palettes.md). Halo 1's and Halo 3's are read on a thread
 the first time, kept, and read again when the disc folder or a store
 changes.

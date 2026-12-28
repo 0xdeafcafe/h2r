@@ -99,7 +99,7 @@ pub(crate) fn step(app: &mut App, undo: bool) -> bool {
     }
 }
 
-fn enter(app: &mut App, mode: Mode) {
+pub(crate) fn enter(app: &mut App, mode: Mode) {
     if app.sandbox_design.mode == Mode::Off || app.front_doc() != Some(Doc::Hud) {
         app.sandbox_design.return_to = app.front_doc();
         app.open_single(Doc::Hud);

@@ -1828,7 +1828,7 @@ impl Api {
             table.to_mut().extend(provider.methods());
         }
         if self.isolated_serve() {
-            table.to_mut().extend([tour_state::example::METHOD]);
+            table.to_mut().extend([tour_state::example::METHOD, sandbox_design::TOUR_HUD_COMPARE]);
         }
         table
     }
@@ -1861,6 +1861,9 @@ impl Api {
 
     fn call_now(&mut self, app: &mut App, method: &str, params: Value) -> Reply {
         let _scope = mem_watch::scope("agent.request");
+        if self.window && method == tour_state::METHOD {
+            return Err(err(code::REFUSED, "Tour stand-ins require isolated headless Studio"));
+        }
         let methods = self.method_table();
         let Some(d) = methods.get(method) else {
             return Err(err(
@@ -1902,6 +1905,9 @@ impl Api {
         check_params(d, &params)?;
         if method == tour_state::example::METHOD.name {
             return tour_state::example::call(self, app, params);
+        }
+        if method == sandbox_design::TOUR_HUD_COMPARE.name && self.isolated_serve() {
+            return sandbox_design::tour_hud_compare(app, &P(&params));
         }
         // In Forge mode a call that edits the scenario is refused as the
         // window's action is (`app::forge_mode`).

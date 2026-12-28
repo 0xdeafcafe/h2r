@@ -844,18 +844,30 @@ package goes to Unsorted (`scratch`) and answers `package: "scratch"`.
 All fields are optional. A fixture lasts until it is replaced or cleared.
 The method reports `stand_in: true` and the selected game state.
 
-| Field | Fixture |
-| --- | --- |
-| `game: "running"\|"playing"\|"none"` | Running shows the status of an invented paired game. Playing also presents the level's play-mode controls. An eligible selected placement contributes a sample with its real transform and tag from the open level, with invented health. Neither mode pairs, runs a simulation, captures real game images or takes the keyboard. |
-| `devices: "list"\|"setup"\|"debug"\|"installing"\|"none"` | Uses the headless Devices test board. It can show six devices, an Apple TV set-up, a game and performance sample, or an installation partway through sending the level. |
-| `history: "entries"\|"none"` | Adds two journal changes to a package named Tour history in the isolated data directory. |
-| `assistant: "settings"\|"none"` | Shows Codex Signed in using the headless Assistant test fixture, with three example skills and two inactive server entries. The sign-in has no account, credentials or program behind it. |
-| `upscale: "building"\|"none"` | Presents the Larger pictures fixture partway through a 4× job. The progress is fixed at 5,220 of 8,420 and produces no images. |
-| `dirty: "world"` | Makes an ordinary unsaved nudge in the isolated level with the selected placement, or the first available placement. Undo or open the level again with discard to clear the draft. |
-| `clear: true` | Removes the stand-ins. Send this on its own. |
+| Field | Values | Fixture |
+| --- | --- | --- |
+| `game` | `none`, `running`, `playing`, `drive` | Running supplies a session, player, object table, selected Warthog, memory and render passes. Playing adds four bots to the sample and two game edit receipts. Drive supplies a speed trace and body vitality to the open Drive trial. |
+| `devices` | `none`, `list`, `setup`, `debug`, `installing` | Feeds the Devices board with an Apple TV, a phone, a headset and an Xbox. The TV can be playing or paused with storage, timings, log and crash data. Setup shows the phone at signing. Installing shows a level partway through transfer. |
+| `buttons` | `true`, `false` | Arms Pressed by on a selected button in an editable set. It reads no controller. |
+| `vr` | `none`, `hold`, `comfort` | Hold opens a dirty stand-in Magnum grip. Comfort holds the headset frame strip at frame 12784. |
+| `history` | `entries`, `none` | Adds dated journal changes to Tour history (stand-in), including Evening light over the canyon. |
+| `assistant` | `settings`, `conversation`, `none` | Settings shows the headless sign-in state with example skills and inactive servers. Conversation supplies messages, tool receipts, a change card and a question. |
+| `jobs` | `true`, `false` | Adds successful, running and failed rows to the job list and their logs to the isolated data directory. |
+| `profiler` | `true`, `false` | Selects a hitch in a 200-frame recording with system costs, call samples and counters, compared with Base. |
+| `training` | `true`, `false` | Opens a completed Lockout run with its 24-step curve, step 20, a kept bot and four recorded stand-in rounds. |
+| `extract` | `true`, `false` | Shows a completed Extract run and its written paths. |
+| `captures` | `true`, `false` | Opens a paused stand-in film at 2:15 with a clip selected. Fills the capture library with film, still and clip records and supplies an invented frame through the ordinary picture reader. |
+| `upscale` | `building`, `none` | Shows a fixed 4× queue at 5,220 of 8,420, with a picture in progress. |
+| `picture` | `none`, `file`, `paint`, `empty`, `upscale`, `draft`, `running`, `results` | Opens a staged local image, a layered or empty picture, an upscale comparison, or a Picture AI draft with an optional running job or four finished alternatives. The pixels are produced locally for the stand-in. |
+| `catalogue` | `none`, `converting`, `failed`, `states` | Feeds Games with conversion progress and a selected level, or a failure, missing file and retry log. States includes missing, unreadable and no-room rows. |
+| `dirty` | `world` | Makes an ordinary unsaved nudge in the isolated level with the selected placement, or the first available placement. Undo or open the level again with discard to clear the draft. |
+| `clear` | `true` | Removes the stand-ins. Send this on its own. |
+
+These fixtures use the same records the pages read. They start no game,
+conversion, device connection, AI worker or account session.
 
 A tour sets the state, asks `shell.capture` for the frame, then clears the
-stand-ins. The capture's `state.game` records the game fixture used for it.
+stand-ins. The capture's `state.game` records the visible game status.
 
 ## Tour example project
 

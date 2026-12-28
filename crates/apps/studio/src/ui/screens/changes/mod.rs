@@ -15,6 +15,7 @@ mod table;
 
 use dear_imgui_rs::{Key as K, Ui};
 
+pub(in crate::ui) use self::rows::unsaved_row;
 use self::command::{Ask, MOVE, OUT, Picked, TAKE_OUT, TURN};
 use self::moving::Move;
 use self::parts::{Pack, beside, counted};

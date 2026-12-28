@@ -26,6 +26,7 @@ pub(in crate::ui::screens) mod skies;
 pub(in crate::ui::screens) mod volume;
 
 use dear_imgui_rs::Ui;
+use key_curves::{Curve, Ease, Key, Keyed};
 use sky_edit::{Backdrop, Day, Gradient, Kind, Op, Path, Picture, Sky as Doc};
 use timeline::host_clock::Instant;
 
@@ -42,15 +43,15 @@ use crate::app::world_tool::WorldTool;
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::colour::{Along, Gradient as ColourStrip, Kept};
 use crate::ui::kit::day::DayLine;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Pad, column};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
-use crate::ui::kit::layout::{self, Pad};
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::{Cx, Pane, Place, Status};
 pub(super) use dials::Dials;
 
@@ -168,9 +169,6 @@ impl Default for Sky {
         let mut open = [true; PARTS];
         for part in [
             Part::Looks,
-            Part::Sun,
-            Part::Behind,
-            Part::Layers,
             Part::Weather,
             Part::Wind,
             Part::Light,
@@ -214,18 +212,22 @@ impl Sky {
     }
 
     fn band(&mut self, ui: &Ui, part: Part, id: &str, words: &str, note: &str) -> bool {
+        self.band_with(ui, part, id, words, note, 0.0, || {})
+    }
+
+    fn band_with(&mut self, ui: &Ui, part: Part, id: &str, words: &str, note: &str, tools_w: f32, tools: impl FnOnce()) -> bool {
         let open = &mut self.open[part as usize];
         if self.want.take_if(|want| *want == part).is_some() {
             *open = true;
             ui.set_scroll_here_y(0.0);
         }
         if part != Part::Skies || self.beside {
-            form::band(ui, id, words, note, open);
+            form::band_with(ui, id, words, note, open, tools_w, tools);
             return *open;
         }
         let mut settings = self.open[Part::Settings as usize];
         let more = Tool::new("#sky-more-presets", Icon::Down, "More skies", "Shows the rest of the sky presets");
-        let details = Tool::new("#sky-settings", Icon::Settings, "More sky settings", "Shows keyframes, layers and sky details below");
+        let details = Tool::new("#sky-settings", Icon::Settings, "More sky settings", "Shows keyframes and sky details below");
         super::swatch::preset_band(ui, id, words, note, &mut self.open[part as usize], (Some(more), &mut self.skies.more_open), (details, &mut settings));
         self.open[Part::Settings as usize] = settings;
         self.open[part as usize]
@@ -297,12 +299,15 @@ impl Sky {
             self.settings(cx, dials.as_ref());
         } else {
             let note = if self.open[Part::Skies as usize] { None } else { sky.as_ref().and_then(|sky| self.skies.named(sky)) };
-            if self.band(ui, Part::Skies, "sky-skies", "Sky", note.as_deref().unwrap_or("")) {
+            if self.band(ui, Part::Skies, "sky-skies", "Skies", note.as_deref().unwrap_or("")) {
                 self.skies(cx, sky.as_ref());
                 self.sky_tag(cx);
             }
-            if self.band(ui, Part::Day, "sky-day", "Day", "") {
+            if self.band(ui, Part::Day, "sky-day", "The day", "") {
                 self.day(cx, dials.as_ref(), now, runs);
+            }
+            if let Some(dials) = &dials {
+                self.parts(cx, dials);
             }
             if self.band(ui, Part::Clouds, "sky-clouds", "Clouds", "") {
                 self.clouds(cx, dials.as_ref());
@@ -314,6 +319,9 @@ impl Sky {
                 self.heard(done);
             }
             self.weather(cx, dials.as_ref());
+            if let Some(dials) = &dials {
+                self.wind(cx, dials);
+            }
             if self.want.is_some() {
                 self.open[Part::Settings as usize] = true;
             }
@@ -383,7 +391,7 @@ impl Sky {
 
     fn weather(&mut self, cx: &mut Cx<'_, '_>, dials: Option<&Dials<'_>>) {
         let note = if dials.is_none() { "none" } else { "" };
-        if self.band(cx.ui, Part::Weather, "sky-weather", "Lightning and weather", note) {
+        if self.band(cx.ui, Part::Weather, "sky-weather", "Weather", note) {
             if let Some(dials) = dials {
                 let asked = air::weather(cx, dials);
                 self.edit(cx, &asked);
@@ -423,7 +431,16 @@ impl Sky {
             self.heard(done);
         }
         match dials {
-            Some(dials) => self.parts(cx, dials),
+            Some(dials) => {
+                if self.beside {
+                    self.parts(cx, dials);
+                    self.weather(cx, Some(dials));
+                    self.wind(cx, dials);
+                }
+                if self.band(ui, Part::Light, "sky-light", "Its light", "") {
+                    self.light(cx, dials);
+                }
+            }
             #[cfg(feature = "native")]
             None => self.made_with(cx),
             #[cfg(not(feature = "native"))]
@@ -574,8 +591,8 @@ impl Sky {
         };
         heights.extend(heights.first().copied());
         let tip = Tip::new("Day", "How high the sun is at each hour. Drag to set the hour").key(Bound::Own("Left Right"));
-        let to = layout::column(ui, |column| column.inset(Pad::all(space::EDGE), |graph| {
-            graph.put(|width| DayLine { id: "sky-day-line", tip, width, heights: &heights, hour: now, marks: &keys, off }.show(ui))
+        let to = column(ui, |body| body.inset(Pad::sides(space::EDGE, 0.0), |line| {
+            line.put(|width| DayLine { id: "sky-day-line", tip, width, heights: &heights, hour: now, marks: &keys, off }.show(ui))
         }));
         if let Some(to) = to {
             let done = env::set_hour(cx.app, to).map(drop);
@@ -594,11 +611,8 @@ impl Sky {
         let time = env::clock(hour(cx.app));
         let tip = Tip::new("Hour", "Drag the day above to change the hour");
         shown(ui, "sky-hour", tip, &time);
-        if let Some(dials) = dials {
-            let asked = dials.show(cx, "sun", &["strength", "colour"]);
-            self.edit(cx, asked.as_slice());
-        } else {
-            #[cfg(feature = "native")]
+        #[cfg(feature = "native")]
+        if dials.is_none() {
             self.heard(own::strength(cx));
         }
         if runs && off.is_none() {
@@ -630,39 +644,51 @@ impl Sky {
     fn parts(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>) {
         let ui = cx.ui;
         let sky = dials.sky;
-        if self.band(ui, Part::Sun, "sky-sun", "Sun", "") {
-            let mut day = sky.day;
-            let mut asked: Vec<Op> =
-                dials.show(cx, "sun", if self.beside || !self.open[Part::Day as usize] { &[] } else { &["size", "glow", "redden"] }).into_iter().collect();
-            if path(ui, &mut day.path) {
-                asked.push(Op::Day { day });
-            }
-            self.edit(cx, &asked);
+        let mut day = sky.day;
+        let mut path_changed = false;
+        if self.band_with(ui, Part::Sun, "sky-sun", "Sun", "", size::TOOL, || {
+            form::Settings::popup(ui, "sky-sun-path", || path_changed = path(ui, &mut day.path));
+        }) {
+            let asked = dials.show_named(cx, "sun", &[("strength", "Strength"), ("colour", "Colour"), ("size", ""), ("glow", ""), ("redden", "")]);
+            self.edit(cx, asked.as_slice());
+        }
+        if path_changed {
+            self.edit(cx, &[Op::Day { day }]);
         }
         let kind = match sky.backdrop {
             Backdrop::Gradient(_) => "colours",
             Backdrop::Picture(_) => "a picture",
             Backdrop::Plain(_) => "one colour",
         };
-        if self.band(ui, Part::Behind, "sky-behind", "Behind it all", kind) {
+        let mut asked = None;
+        let gradient = match &sky.backdrop { Backdrop::Gradient(g) => Some(g), _ => None };
+        let tools = if gradient.is_some() { size::TOOL } else { 0.0 };
+        if self.band_with(ui, Part::Behind, "sky-behind", "Behind it all", kind, tools, || {
+            let Some(g) = gradient else { return };
+            form::Settings::popup(ui, "sky-backdrop-details", || {
+                let stops = (1..=g.stops.len()).flat_map(|n| [format!("stop{n}"), format!("stop{n}_up")]);
+                let names: Vec<_> = ["top", "horizon", "below", "darkens"].map(str::to_owned).into_iter().chain(stops).collect();
+                let fields: Vec<_> = names.iter().map(String::as_str).collect();
+                asked = dials.show(cx, "sky", &fields);
+            });
+        }) {
             self.behind(cx, dials);
         }
+        self.edit(cx, asked.as_slice());
         let count = cx.app.sky_items().len().to_string();
         if !self.beside && self.band(ui, Part::Layers, "sky-layers", "In the sky", &count) {
             let (asked, done) = self.list.draw(cx, dials, &mut self.volume);
             self.edit(cx, &asked);
             self.heard(done);
         }
-        if self.beside {
-            self.weather(cx, Some(dials));
-        }
+    }
+
+    fn wind(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>) {
+        let ui = cx.ui;
         if self.band(ui, Part::Wind, "sky-wind", "Wind", "") {
             let asked = dials.show(cx, "wind", &[]);
             self.edit(cx, asked.as_slice());
-            air::not_drawn(cx, sky, &[("wind", "the wind")]);
-        }
-        if self.band(ui, Part::Light, "sky-light", "Its light", "") {
-            self.light(cx, dials);
+            air::not_drawn(cx, dials.sky, &[("wind", "the wind")]);
         }
     }
 
@@ -696,7 +722,17 @@ impl Sky {
             }
         }
         self.pick_backdrop(cx, press, picture);
-        let asked = dials.show(cx, "sky", &[]);
+        let asked = match &sky.backdrop {
+            Backdrop::Gradient(g) => {
+                if let Some(ops) = backdrop_colours(cx, dials, g) {
+                    self.edit(cx, &ops);
+                    dials.show(cx, "sky", &["strength"])
+                } else {
+                    dials.show(cx, "sky", &[])
+                }
+            }
+            _ => dials.show(cx, "sky", &[]),
+        };
         self.edit(cx, asked.as_slice());
         let mut ground = sky.horizon;
         if land::tick(
@@ -710,7 +746,7 @@ impl Sky {
             self.edit(cx, &[Op::Horizon { on: ground }]);
         }
         let mut turn = sky.turn;
-        let tip = Tip::new("All turned", "Turns all of the sky but the sun: the picture, stars, the ring, hills and planets");
+        let tip = Tip::new("Turned", "Turns all of the sky but the sun: the picture, stars, the ring, hills and planets");
         if number(ui, "sky-turn", tip, 0.0, &mut turn, [-180.0, 180.0], 0.5, "\u{b0}") {
             self.edit(cx, &[Op::Turn { degrees: turn }]);
         }
@@ -768,6 +804,38 @@ impl Sky {
         };
         land::say(ui, Level::Info, said);
     }
+}
+
+/// Reads the real sky gradient into the colour picker. Each handle is a
+/// colour dial at this hour. Heights and the colours' keys stay editable
+/// in the backdrop band and the Skybox's upright strip.
+fn backdrop_colours(cx: &Cx<'_, '_>, dials: &Dials<'_>, gradient: &Gradient) -> Option<Vec<Op>> {
+    let up = |height: f32| f64::from(1.0 - height / 90.0) * 100.0;
+    let mut stops = vec![("sky.top".to_owned(), 0.0, &gradient.top), ("sky.horizon".to_owned(), 100.0, &gradient.horizon)];
+    for (n, stop) in gradient.stops.iter().enumerate() {
+        let height = sky_edit::day::at(&stop.up, dials.hour).clamp(sky_edit::gradient::STOP_UP[0], sky_edit::gradient::STOP_UP[1]);
+        stops.push((format!("sky.stop{}", n + 1), up(height), &stop.colour));
+    }
+    let colour_at = |colour: &sky_edit::Colour| sky_edit::day::at(colour, dials.hour);
+    let keys = stops.iter().map(|(_, at, colour)| Key::eased(*at, colour_at(colour), Ease::Smooth)).collect();
+    let mut strip = Keyed::Curve(Curve::new(keys).ok()?);
+    let off = (dials.runs && stops.iter().any(|(_, _, colour)| colour.is_keyed())).then_some("Hold the day before changing a colour with keys");
+    let tip = Tip::new("From overhead", "The colours of the sky from overhead down to the horizon");
+    let mut changed = false;
+    land::property(cx.ui, "sky-backdrop-colours", tip, None, |width| {
+        let picker = Tip::new("Behind it all, overhead to horizon", tip.does);
+        let along = Along { unit: "%", ..Along::units("Height", [0.0, 100.0]) };
+        changed = (ColourStrip { along, kept: Kept::Light, most: crate::fields::colour::STRONGEST, fixed: true, off, ..ColourStrip::new("sky-backdrop-colours", picker, width) })
+            .show_as(cx.ui, &mut strip, |_, at| gradient.colour(((1.0 - at / 100.0) * 90.0) as f32, dials.hour)).changed;
+    });
+    Some(if changed {
+        stops.into_iter().filter_map(|(name, at, was)| {
+            let now = strip.at(at);
+            if now == colour_at(was) { None } else { dials.sky.turn_dial(&name, dials.hour, sky_edit::Worth::Colour(now)).ok() }
+        }).collect()
+    } else {
+        Vec::new()
+    })
 }
 
 /// A picture the author picks from their disk for `id`, once `press` asked for

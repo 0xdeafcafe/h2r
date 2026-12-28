@@ -218,6 +218,25 @@ struct DrawingState {
     #[serde(default)]
     no_disc: bool,
     crop: Option<DrawingCrop>,
+    #[serde(default)]
+    omissions: Vec<DrawingOmission>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DrawingOmission {
+    kind: OmissionKind,
+    reason: String,
+    selector: Option<String>,
+    #[serde(default)]
+    outline_only: bool,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum OmissionKind {
+    Drag,
+    Popup,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -286,6 +305,13 @@ fn manifest() -> Result<Vec<Step>> {
                 ensure!(step.size() == [1440, 900], "{} needs a 1440 × 900 drawing viewport", step.id);
             }
             ensure!(state.gaps.iter().all(|gap| !gap.trim().is_empty()), "{} has an empty state gap", step.id);
+            for omission in &state.omissions {
+                ensure!(!omission.reason.trim().is_empty()
+                    && omission.selector.as_ref().is_none_or(|selector| !selector.trim().is_empty())
+                    && (matches!(omission.kind, OmissionKind::Drag) || omission.selector.is_some())
+                    && (!omission.outline_only || matches!(omission.kind, OmissionKind::Drag) && omission.selector.is_some()),
+                    "{} has an invalid transient drawing omission", step.id);
+            }
         }
         for (method, params) in step.calls.iter().chain(&step.after) {
             ensure!(
