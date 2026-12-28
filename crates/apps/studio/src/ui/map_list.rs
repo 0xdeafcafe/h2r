@@ -21,9 +21,29 @@ struct Texture {
 #[derive(Default)]
 pub struct MapListUi {
     textures: HashMap<String, Texture>,
+    bsp_world: Option<u64>,
 }
 
 impl MapListUi {
+    /// Share the same row pictures between the World, Problems and Squads.
+    /// Only recompose the map while open, or for an explicit capture.
+    pub(super) fn bsp_pictures(&mut self, gpu: &mut Gpu<'_>, app: &mut crate::app::App) {
+        let world = app.session.world_rev();
+        if self.bsp_world != Some(world) {
+            self.forget(gpu, "bsp/");
+            self.bsp_world = Some(world);
+        }
+        if app.scenario_bsps().len() < 2 { return; }
+        app.prepare_bsp_map();
+        let r = &mut app.areas.rendered;
+        r.pictures.upload_rows(|i, pic| self.picture(gpu, &format!("bsp/{i}"), pic));
+        if (std::mem::take(&mut r.pictures.open) || r.open_menu == Some(true))
+            && let Some(pic) = app.bsp_map_picture()
+        {
+            app.areas.rendered.pictures.texture = self.picture(gpu, "bsp/map", &pic);
+        }
+    }
+
     /// A picture on the GPU under `key` (its own namespace beside the
     /// rows'), uploaded when new or changed: for other windows' pictures
     /// (the Tags tool's bitmap preview).

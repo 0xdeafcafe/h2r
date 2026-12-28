@@ -9,6 +9,7 @@ use map::TagId;
 use super::App;
 
 mod list;
+mod pictures;
 mod follow;
 pub use list::ScenarioBsp;
 
@@ -82,6 +83,7 @@ pub struct RenderedBsp {
     pub live: Live,
     pub switch: Option<Switch>,
     pub open_menu: Option<bool>,
+    pub(crate) pictures: pictures::Pictures,
     pub hover: Option<u16>,
     pub only: bool,
     pub follow: bool,
@@ -92,6 +94,7 @@ pub struct RenderedBsp {
 impl Default for RenderedBsp {
     fn default() -> Self {
         Self {
+            pictures: Default::default(),
             only: false, hover: None, open_menu: None, current: None, why: None, pinned: None,
             tracking: Default::default(), list: None, live: Live::default(),
             switch: None, follow: true, awaiting_frame: None, failed: None,
@@ -211,10 +214,26 @@ impl App {
         }
     }
 
-    /// Bring the camera round to a BSP's bounds. Returns whether it had
-    /// bounds to frame.
+    /// Enter at the same standing view the row shows. Structures with
+    /// no navigable floor still have their original framing.
     pub fn frame_bsp(&mut self, index: u16) -> bool {
         let list = self.scenario_bsps();
+        if list.len() > 1 {
+            self.prepare_bsp_map();
+            if let Some(part) = self.bsp_atlas().and_then(|a| a.parts.get(usize::from(index)))
+                && part.mask.iter().any(|&v| v != 0)
+            {
+                let (eye, [x, y, z]) = (part.eye, part.forward);
+                let camera = self.session.camera_mut();
+                camera.exact = None;
+                camera.ortho = None;
+                camera.yaw = (-y).atan2(-x);
+                camera.pitch = (-z).atan2(x.hypot(y));
+                camera.distance = 2.;
+                camera.target = std::array::from_fn(|k| eye[k] + camera.forward()[k] * camera.distance);
+                return true;
+            }
+        }
         let Some((min, max)) = list.iter().find(|b| b.index == index).and_then(|b| b.bounds) else {
             return false;
         };

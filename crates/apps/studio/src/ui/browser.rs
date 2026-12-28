@@ -168,6 +168,7 @@ impl Studio {
         // The system's Reduce Motion snaps every transition.
         crate::theme::motion::set_reduced(host_shell::look().reduced_motion);
         kit::icon::upload(gpu, &mut self.map_list);
+        self.map_list.bsp_pictures(gpu, app);
         app.pixels.begin_frame();
         app.sync_chain();
         let shaped = app.sync_shape();
