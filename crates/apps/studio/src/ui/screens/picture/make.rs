@@ -9,6 +9,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bitmap_edit::LayerId;
+use dear_imgui_rs::Ui;
+
 
 use super::{Front, bring};
 use crate::app::App;
