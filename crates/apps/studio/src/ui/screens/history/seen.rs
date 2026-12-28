@@ -11,18 +11,18 @@ use dear_imgui_rs::Ui;
 use super::upload;
 use crate::app::frame::plural;
 use crate::app::past::{Art, Drawing, Page, Sides, Thing, Wave, Way};
-use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::compare::text::{Pair, lines};
 use crate::ui::kit::compare::waves::{Lane, WaveHit, waves};
 use crate::ui::kit::compare::{self, Compare, Ghost, Sight};
 use crate::ui::kit::delta::{DELTA, Delta};
+use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, mid, scroll, text};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::map_list::MapListUi;
 use crate::ui::shell::Cx;
 
@@ -58,6 +58,8 @@ pub(in crate::ui::screens) struct Seen {
     open: BTreeSet<usize>,
     /// Every value is listed.
     all: bool,
+    /// The values band is folded.
+    values_shut: bool,
 }
 
 impl Seen {
@@ -176,9 +178,12 @@ impl Seen {
         if thing.values.is_empty() || !has_picture(thing) {
             return 0.0;
         }
+        if self.values_shut {
+            return size::BAND + space::GROUP;
+        }
         let rows = thing.values.len().div_ceil(columns(wide));
         let rows = if self.all { rows } else { rows.min(VALUES) };
-        let want = space::EDGE + size::TOOLBAR + rows as f32 * DELTA;
+        let want = size::BAND + 2.0 * space::GROUP + rows as f32 * DELTA;
         want.min((room - size::TOOLBAR - PICTURE).max(0.0))
     }
 
@@ -188,7 +193,7 @@ impl Seen {
         let [x, y] = ui.cursor_screen_pos();
         let columns = columns(room[0]);
         let most = most.unwrap_or(VALUES * columns);
-        let from = self.values_heading(ui, thing, room[0], most);
+        let from = self.values_heading(ui, thing, most)?;
         let shown = if self.all { thing.values.len() } else { thing.values.len().min(most) };
         let mut back = None;
         ui.set_cursor_screen_pos([x, from]);
@@ -218,26 +223,22 @@ impl Seen {
         back
     }
 
-    fn values_heading(&mut self, ui: &Ui, thing: &Thing, width: f32, most: usize) -> f32 {
-        let [x, y] = ui.cursor_screen_pos();
-        let top = y + space::EDGE;
+    fn values_heading(&mut self, ui: &Ui, thing: &Thing, most: usize) -> Option<f32> {
         let head = if thing.values.is_empty() { "Nothing else is known about it".to_owned() } else { plural(thing.values.len(), "value changed", "values changed") };
-        let used = {
-            let _bold = crate::ui::kit::words::push_bold(ui);
-            text(ui, &theme::paint(), x, top, size::TOOLBAR, width, t::TEXT, &head)
-        };
-        if thing.values.len() > most {
-            let words = if self.all { "Show fewer" } else { "Show all" };
-            ui.set_cursor_screen_pos([x + used + space::EDGE, mid(top, size::TOOLBAR, size::button())]);
-            if Button::new("history-values-all", words, "Lists every value, or the first few")
-                .tone(Tone::Link)
-                .key(Bound::Focused("Return"))
-                .show(ui)
-            {
+        let mut open = !self.values_shut;
+        let words = if self.all { "Show fewer" } else { "Show all" };
+        let more = (open && thing.values.len() > most).then(|| {
+            Button::new("history-values-all", words, "Lists every value, or the first few")
+                .tone(Tone::Link).key(Bound::Focused("Return"))
+        });
+        let room = more.as_ref().map_or(0.0, |button| button.natural(ui) + space::edge());
+        form::band_with(ui, "history-value-band", &head, "", &mut open, room, || {
+            if more.is_some_and(|button| button.show(ui)) {
                 self.all ^= true;
             }
-        }
-        top + size::TOOLBAR
+        });
+        self.values_shut = !open;
+        open.then(|| ui.cursor_screen_pos()[1])
     }
 }
 

@@ -11,6 +11,7 @@ use crate::app::dates::date_line;
 use crate::app::frame::plural;
 use crate::app::past::rows::Row;
 use crate::app::past::{Ask, Entry, Filter, Kind, Stands, Who};
+use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
@@ -66,9 +67,14 @@ fn height(row: &Row) -> f32 {
 /// Who did it, when, and how much, in one line.
 fn about(entry: &Entry) -> String {
     let time = if entry.at == 0 { "Time unknown".into() } else { hour(entry.at) };
-    let edits = plural(entry.edits, "edit", "edits");
-    let state = if entry.stands == Stands::Undone { ", undone" } else { "" };
-    format!("{time} · {edits} · {}{state}", entry.who_words())
+    let mut words = format!("{}, {time}", entry.who_words());
+    if entry.edits > 1 {
+        words.push_str(&format!(" · {}", plural(entry.edits, "edit", "edits")));
+    }
+    if entry.stands == Stands::Undone {
+        words.push_str(", undone");
+    }
+    words
 }
 
 impl History {
@@ -95,52 +101,58 @@ impl History {
     /// The search, and what is listed.
     fn filters(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let inner = width - 2.0 * space::EDGE;
         let filter = &mut cx.app.past.page.filter;
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
         if std::mem::take(&mut self.list.find) {
             ui.set_keyboard_focus_here();
         }
-        let tip = Tip::new("Find in History", "By what was done, a thing, a package or who did it").key(Bound::Panel(FIND_KEY));
-        search(ui, "history-find", tip, "Find in History", &mut filter.find, inner);
+        let tip = Tip::new("Find in history", "By what was done, a thing, a package or who did it").key(Bound::Panel(FIND_KEY));
+        search(ui, "history-find", tip, "Find in history", &mut filter.find, width);
 
-        let each = ((inner - 2.0 * space::ICON) / 3.0).floor();
-        let y = y + space::EDGE + size::SEARCH + space::ICON;
-        let what: Vec<&str> = std::iter::once("Everything").chain(Kind::ALL.iter().map(|k| k.words())).collect();
-        let on = filter.what.and_then(|k| Kind::ALL.iter().position(|o| *o == k)).map_or(0, |n| n + 1);
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        if let Some(n) = Combo::new("history-what", Tip::new("What", "Lists only one sort of thing"), what[on], each).choose(ui, &what, on) {
-            filter.what = n.checked_sub(1).map(|n| Kind::ALL[n]);
-        }
-        let who: Vec<&str> = std::iter::once("Anyone").chain(Who::ALL.iter().map(|w| w.words())).collect();
-        let on = filter.who.and_then(|w| Who::ALL.iter().position(|o| *o == w)).map_or(0, |n| n + 1);
-        ui.set_cursor_screen_pos([x + space::EDGE + each + space::ICON, y]);
-        if let Some(n) = Combo::new("history-who", Tip::new("Who", "Lists only what one of them did"), who[on], each).choose(ui, &who, on) {
-            filter.who = n.checked_sub(1).map(|n| Who::ALL[n]);
-        }
-        let packages: Vec<&str> = std::iter::once("Every package").chain(self.book.packages().iter().map(String::as_str)).collect();
-        let on = filter.package.as_ref().and_then(|p| packages.iter().position(|o| o == p)).unwrap_or(0);
-        ui.set_cursor_screen_pos([x + space::EDGE + 2.0 * (each + space::ICON), y]);
-        let tip = Tip::new("Package", "Lists only what went into one package");
-        if let Some(n) = Combo::new("history-package", tip, packages[on], each).choose(ui, &packages, on) {
-            filter.package = (n > 0).then(|| packages[n].to_owned());
-        }
-        let under = y + size::FIELD + space::EDGE;
-        #[cfg(feature = "native")]
-        {
-            use crate::app::review::State;
-            ui.set_cursor_screen_pos([x + space::EDGE, under]);
-            let choices: Vec<&str> = ["Every entry", "All proposals"].into_iter().chain(State::ALL.iter().map(|s| s.label())).collect();
-            let on = filter.review.and_then(|state| State::ALL.iter().position(|&s| s == state)).map_or(usize::from(filter.reviews_only), |n| n + 2);
-            let tip = Tip::new("Review state", "Lists proposals with this verdict");
-            if let Some(n) = Combo::new("history-review-state", tip, choices[on], inner).choose(ui, &choices, on) {
-                filter.reviews_only = n > 0;
-                filter.review = n.checked_sub(2).map(|n| State::ALL[n]);
+        const FILTERS: [f32; 3] = [100.0, 88.0, 138.0];
+        let scale = ((width - space::icon()) / FILTERS.iter().sum::<f32>()).clamp(0.0, 1.0);
+        let [what_w, who_w, package_w] = FILTERS.map(|w| w * scale);
+        bar::pane_tools(ui, width, 0.0, |end| {
+            if end != End::Left {
+                return;
             }
-        }
-        let extra = if cfg!(feature = "native") { size::FIELD + space::EDGE } else { 0.0 };
-        end_at(ui, [x, under + extra]);
+            bar::centred(ui, size::field(), || bar::action_group_spaced(ui, 0.0, |row| {
+                let what: Vec<&str> = std::iter::once("Everything").chain(Kind::ALL.iter().map(|k| k.words())).collect();
+                let on = filter.what.and_then(|k| Kind::ALL.iter().position(|o| *o == k)).map_or(0, |n| n + 1);
+                let tip = Tip::new("What", "Lists only one sort of thing");
+                let picked = row.item(what_w, |ui| {
+                    Combo::new("history-what", tip, what[on], what_w).choose_with_footer(ui, &what, on, |_room| {
+                        #[cfg(feature = "native")]
+                        {
+                            use crate::app::review::State;
+                            menu::rule(ui);
+                            let choices: Vec<&str> = ["Every entry", "All proposals"].into_iter().chain(State::ALL.iter().map(|s| s.label())).collect();
+                            let on = filter.review.and_then(|state| State::ALL.iter().position(|&s| s == state))
+                                .map_or(usize::from(filter.reviews_only), |n| n + 2);
+                            let tip = Tip::new("Review state", "Lists proposals with this verdict");
+                            if let Some(n) = Combo::new("history-review-state", tip, choices[on], _room).choose(ui, &choices, on) {
+                                filter.reviews_only = n > 0;
+                                filter.review = n.checked_sub(2).map(|n| State::ALL[n]);
+                            }
+                        }
+                    })
+                });
+                if let Some(n) = picked {
+                    filter.what = n.checked_sub(1).map(|n| Kind::ALL[n]);
+                }
+                let who: Vec<&str> = std::iter::once("Anyone").chain(Who::ALL.iter().map(|w| w.words())).collect();
+                let on = filter.who.and_then(|w| Who::ALL.iter().position(|o| *o == w)).map_or(0, |n| n + 1);
+                let tip = Tip::new("Who", "Lists only what one of them did");
+                if let Some(n) = row.item(who_w, |ui| Combo::new("history-who", tip, who[on], who_w).choose(ui, &who, on)) {
+                    filter.who = n.checked_sub(1).map(|n| Who::ALL[n]);
+                }
+                let packages: Vec<&str> = std::iter::once("Every package").chain(self.book.packages().iter().map(String::as_str)).collect();
+                let on = filter.package.as_ref().and_then(|p| packages.iter().position(|o| o == p)).unwrap_or(0);
+                let tip = Tip::new("Package", "Lists only what went into one package");
+                if let Some(n) = row.item(package_w, |ui| Combo::new("history-package", tip, packages[on], package_w).choose(ui, &packages, on)) {
+                    filter.package = (n > 0).then(|| packages[n].to_owned());
+                }
+            }));
+        });
     }
 
     fn draw_rows(&mut self, cx: &mut Cx<'_, '_>) {

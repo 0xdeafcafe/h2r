@@ -27,8 +27,8 @@ use crate::ui::shell::Cx;
 
 /// Round everything but the strip of time.
 const PAD: f32 = space::EDGE;
-const TITLE: f32 = 24.0;
-const UNDER: f32 = 18.0;
+const TITLE: f32 = 20.0;
+const UNDER: f32 = 16.0;
 /// A card of the things changed.
 const CARD: f32 = 128.0;
 /// The room at the left of the strip of time, for what names a moment.
@@ -96,7 +96,7 @@ struct Verb {
 
 impl Verb {
     fn control(&self) -> Button<'_> {
-        Button::new(self.id, self.words, self.does).icon(self.icon).tone(self.tone).key(self.key)
+        Button::new(self.id, self.words, self.does).icon(self.icon).tone(self.tone).big().key(self.key)
     }
 }
 
@@ -159,10 +159,11 @@ fn under(entry: &Entry, now: u64) -> String {
         Stands::Kept | Stands::Undone => format!("{}, {} at {}", entry.who_words(), day_heading(entry.at, now).to_lowercase(), hour(entry.at)),
     };
     if entry.edits > 1 {
-        out.push_str(&format!(", {} edits", entry.edits));
+        out.push_str(&format!(" · {} edits", entry.edits));
     }
     if !entry.package.is_empty() {
-        out.push_str(&format!(". In {}", entry.package));
+        out.push_str(if entry.edits > 1 { " in " } else { " · In " });
+        out.push_str(&entry.package);
     }
     if entry.stands != Stands::Waiting && !entry.about.is_empty() {
         out.push_str(&format!(". {}", entry.about));
@@ -262,7 +263,7 @@ impl History {
         let words = under(entry, cx.app.past.now_ms());
         text(ui, &theme::paint(), x, y + TITLE, UNDER, room.max(1.0), t::LABEL, &words);
         let h = TITLE + UNDER;
-        let top = if below { y + h + space::ICON } else { mid(y, h, size::button()) };
+        let top = if below { y + h + space::ICON } else { mid(y, h, size::dialog_button_height()) };
         let left = if below { x } else { x + wide - all };
         ui.set_cursor_screen_pos([left, top]);
         bar::action_group_spaced(ui, space::WORD, |row| {
@@ -273,7 +274,7 @@ impl History {
             }
         });
         let bottom = if below && !verbs.is_empty() { ui.item_rect_max()[1] } else { y + h };
-        end_at(ui, [x, bottom + space::ICON]);
+        end_at(ui, [x, bottom + PAD]);
     }
 
     fn title(&mut self, ui: &Ui, entry: &Entry, [x, y]: [f32; 2], room: f32) {
