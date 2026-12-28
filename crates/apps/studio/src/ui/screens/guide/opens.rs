@@ -3,6 +3,7 @@
 
 use super::{Guide, attempt, tries};
 use crate::ui::guide::{icon, show};
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::form::band;
 use crate::ui::kit::icon::Icon;
@@ -28,33 +29,35 @@ impl Guide {
             let mut head = pen.inside(space::EDGE);
             head.gap(space::EDGE);
             super::illustration::topic(cx, &mut head, topic);
-            head.put(ui, |w| prose::say(ui, t::TEXT, topic.lead, w));
-            pen.y = head.y + space::EDGE;
+            pen.y = head.y;
+            let mut lead = pen.inside(INSET);
+            lead.put(ui, |w| prose::say(ui, t::LABEL, topic.lead, w));
+            pen.y = lead.y;
 
             let [done, opens, needs, practice] = &mut self.open;
             pen.put(ui, |_| band(ui, "guide-does", "What you will do", "", done));
             if *done {
                 let mut list = pen.inside(INSET);
-                list.gap(space::WORD);
                 for (n, said) in topic.steps.iter().enumerate() {
+                    if n > 0 { list.gap(space::WORD); }
                     list.put(ui, |w| prose::step(ui, n, "", said, w));
-                    list.gap(space::ICON);
                 }
-                pen.y = list.y + space::ICON;
+                pen.y = list.y;
             }
             pen.put(ui, |_| band(ui, "guide-opens", "It opens", "", opens));
             if *opens {
                 let mut list = pen.inside(INSET);
-                list.gap(space::ICON);
                 for o in topic.opens {
                     list.put(ui, |w| prose::thing(ui, icon(o.like), o.name, o.note, w));
                 }
-                pen.y = list.y + space::ICON;
+                if cfg!(feature = "native") {
+                    list.put(ui, |w| prose::thing(ui, Icon::Package, "Practice", "made for you", w));
+                }
+                pen.y = list.y;
             }
             pen.put(ui, |_| band(ui, "guide-needs", "Needs", "", needs));
             if *needs {
                 let mut list = pen.inside(INSET);
-                list.gap(space::ICON);
                 if let Some(why) = &off {
                     list.put(ui, |w| prose::thing(ui, Icon::Warning, why, "", w));
                 } else if !topic.level.is_empty() {
@@ -63,7 +66,6 @@ impl Guide {
                 if !topic.needs.is_empty() {
                     list.put(ui, |w| prose::thing(ui, Icon::Info, topic.needs, "", w));
                 }
-                list.gap(space::ICON);
                 pen.y = list.y;
             }
             let mut foot = pen.inside(INSET);
@@ -73,8 +75,12 @@ impl Guide {
                 Button::new("guide-read", "Read the page", "Opens its page of the guide").key(Bound::Own("Space")),
                 Button::new("guide-try", "Try it", &does).key(Bound::Own("Enter")).tone(Tone::Primary).off(off.as_deref()),
             ];
-            hit = foot.buttons(ui, &buttons);
-            pen.y = foot.y + INSET;
+            let buttons_w = buttons.iter().map(|b| b.natural(ui)).sum::<f32>() + space::WORD;
+            foot.x += (foot.w - buttons_w).max(0.0);
+            hit = foot.put(ui, |_| bar::action_group_spaced(ui, space::WORD, |group| {
+                buttons.into_iter().enumerate().fold(None, |hit, (n, button)| if group.show(button) { Some(n) } else { hit })
+            }));
+            pen.y = foot.y;
             practised(cx, &mut pen, practice);
             end_at(ui, [left, pen.y]);
         });
@@ -104,7 +110,7 @@ fn practised(cx: &mut Cx<'_, '_>, pen: &mut Pen, open: &mut bool) {
     let said = match (now.things, now.saves) {
         (None, _) => "Everything you try is kept in one package, *Practice*, which is made at your first try. Your own packages are not touched.",
         (Some(_), true) => "What you save goes to *Practice* now. Your own packages are not touched.",
-        (Some(_), false) => "Everything you try is kept in this one package. Begin it again whenever you like.",
+        (Some(_), false) => "Everything you try goes in this one package.",
     };
     inner.put(ui, |w| prose::say(ui, t::LABEL, said, w));
     let Some(_) = now.things else {
@@ -116,15 +122,17 @@ fn practised(cx: &mut Cx<'_, '_>, pen: &mut Pen, open: &mut bool) {
     let back = before.as_deref().map_or_else(|| "Stop saving to it".to_owned(), |id| format!("Save to {} again", package_label(id)));
     let unsaved = (cx.app.unsaved_count() > 0).then_some("Save what you changed first, or let it go");
     let mut all = vec![
-        (PracticeAct::Again, Button::new("guide-practice-again", "Start it again", "An empty Practice in its place. The status bar puts this one back").off(unsaved)),
-        (PracticeAct::Throw, Button::new("guide-practice-throw", "Throw it away", "Takes the package away. The status bar puts it back").off(unsaved)),
+        (PracticeAct::Again, Button::new("guide-practice-again", "Start it again", "An empty Practice in its place. The status bar puts this one back").tone(Tone::Link).off(unsaved)),
+        (PracticeAct::Throw, Button::new("guide-practice-throw", "Throw it away", "Takes the package away. The status bar puts it back").tone(Tone::Link).off(unsaved)),
     ];
     if now.saves {
-        all.insert(0, (PracticeAct::Leave, Button::new("guide-practice-leave", &back, "What you save goes where it went before. Practice stays").off(unsaved)));
+        all.insert(0, (PracticeAct::Leave, Button::new("guide-practice-leave", &back, "What you save goes where it went before. Practice stays").tone(Tone::Link).off(unsaved)));
     }
-    let buttons: Vec<Button<'_>> = all.iter().map(|(_, b)| *b).collect();
-    if let Some(n) = inner.buttons(ui, &buttons) {
-        cx.actions.push(Action::Practice(all[n].0));
+    let act = inner.put(ui, |_| bar::action_group_spaced(ui, space::WORD, |group| {
+        all.into_iter().fold(None, |hit, (action, button)| if group.show(button) { Some(action) } else { hit })
+    }));
+    if let Some(action) = act {
+        cx.actions.push(Action::Practice(action));
     }
     pen.y = inner.y + INSET;
 }

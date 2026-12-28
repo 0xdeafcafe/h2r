@@ -12,7 +12,7 @@ use crate::ui::kit::start::{INSET, Link};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::kit::words::Words;
+use crate::ui::kit::words::{Words, push_title_at};
 use crate::ui::screens::home::Pen;
 use crate::ui::shell::Cx;
 
@@ -22,6 +22,8 @@ const TWO: f32 = 680.0;
 /// Round a page, and between its parts.
 const ROUND: f32 = 24.0;
 const APART: f32 = 20.0;
+const SOUND_WIDTH: f32 = 936.0;
+const SOUND_GAP: f32 = 32.0;
 
 /// What was pressed on a page.
 enum Hit {
@@ -30,12 +32,12 @@ enum Hit {
 }
 
 /// Two pens for two columns under `pen`, or the same one twice.
-fn columns(pen: &Pen) -> Option<[Pen; 2]> {
+fn columns(pen: &Pen, gap: f32) -> Option<[Pen; 2]> {
     if pen.w < TWO {
         return None;
     }
-    let left = (pen.w * 0.5 - INSET).floor();
-    Some([Pen { w: left, ..*pen }, Pen { x: pen.x + left + 2.0 * INSET, w: pen.w - left - 2.0 * INSET, ..*pen }])
+    let left = ((pen.w - gap) * 0.5).floor();
+    Some([Pen { w: left, ..*pen }, Pen { x: pen.x + left + gap, w: pen.w - left - gap, ..*pen }])
 }
 
 impl Guide {
@@ -43,6 +45,8 @@ impl Guide {
         let ui = cx.ui;
         let fonts = cx.studio.fonts();
         let id = self.page;
+        let sound = id == "sound";
+        let (round, wide) = if sound { (APART, SOUND_WIDTH) } else { (ROUND, WIDE) };
         let topic = topic_on(id);
         let off = topic.and_then(|topic| cx.app.try_off(topic));
         let lead = guide::topic_of(id)
@@ -52,8 +56,8 @@ impl Guide {
         let mut hit = None;
         scroll(ui, &format!("##guide-{id}"), cx.room, || {
             let all = Pen::here(ui);
-            let width = (all.w - 2.0 * ROUND).clamp(1.0, WIDE);
-            let mut pen = Pen { x: all.x + ((all.w - width) * 0.5).floor(), y: all.y + ROUND, w: width };
+            let width = (all.w - 2.0 * round).clamp(1.0, wide);
+            let mut pen = Pen { x: all.x + ((all.w - width) * 0.5).floor(), y: all.y + round, w: width };
 
             // Try it stands beside the title, where it is first seen.
             let top = pen;
@@ -66,25 +70,32 @@ impl Guide {
                 if at.put(ui, |_| button.wide(ui).show(ui)) {
                     hit = Some(Hit::Try(topic));
                 }
-                head.w -= wide + ROUND;
+                head.w -= wide + round;
             }
-            head.put(ui, |_| Words::Title.show(ui, &fonts, guide::title(id)));
+            head.put(ui, |_| {
+                if sound {
+                    let _title = push_title_at(ui, 24.0);
+                    ui.text(guide::title(id));
+                } else {
+                    Words::Title.show(ui, &fonts, guide::title(id));
+                }
+            });
             head.gap(space::WORD);
             head.put(ui, |w| prose::say(ui, t::LABEL, lead, w));
             pen.y = head.y + space::WORD;
-            if let Some(topic) = topic && id != "sound" {
+            if let Some(topic) = topic && !sound {
                 super::illustration::topic(cx, &mut pen, topic);
             }
             let next = match (guide::topic_of(id), guide::read(id)) {
                 (Some(topic), _) => made(cx, &mut pen, topic),
-                (_, Some(text)) => told(cx, &mut pen, text),
+                (_, Some(text)) => told(cx, &mut pen, text, sound),
                 _ => {
                     every_key(cx, &mut pen);
                     None
                 }
             };
             hit = next.map(Hit::Go).or(hit.take());
-            end_at(ui, [all.x, pen.y + ROUND]);
+            end_at(ui, [all.x, pen.y + round]);
         });
         match hit {
             Some(Hit::Try(topic)) => attempt(cx, topic),
@@ -116,14 +127,15 @@ fn read_next(cx: &Cx<'_, '_>, pen: &mut Pen, pages: &[(&'static str, &'static st
 fn made(cx: &Cx<'_, '_>, pen: &mut Pen, topic: &'static Topic) -> Option<&'static str> {
     let ui = cx.ui;
     pen.gap(APART);
-    let [mut left, right] = columns(pen).unwrap_or([*pen; 2]);
+    let two = columns(pen, 2.0 * INSET);
+    let [mut left, right] = two.unwrap_or([*pen; 2]);
     left.put(ui, |w| prose::head(ui, "What you will do", w));
     for (n, said) in topic.steps.iter().enumerate() {
         left.gap(space::ICON);
         left.put(ui, |w| prose::step(ui, n, "", said, w));
         left.gap(space::ICON);
     }
-    let mut right = if columns(pen).is_some() { right } else { Pen { y: left.y + APART, ..left } };
+    let mut right = if two.is_some() { right } else { Pen { y: left.y + APART, ..left } };
     right.put(ui, |w| prose::head(ui, "It opens", w));
     for o in topic.opens {
         right.put(ui, |w| prose::thing(ui, icon(o.like), o.name, o.note, w));
@@ -171,7 +183,7 @@ fn key_table(cx: &Cx<'_, '_>, pen: &mut Pen, title: &str, rows: &Keys) {
 
 /// A page with a text of its own: what is where across it, then what is
 /// done at the left, and the keys at the right.
-fn told(cx: &mut Cx<'_, '_>, pen: &mut Pen, text: &'static Text) -> Option<&'static str> {
+fn told(cx: &mut Cx<'_, '_>, pen: &mut Pen, text: &'static Text, sound: bool) -> Option<&'static str> {
     let ui = cx.ui;
     let opens = text.opens.join(", ");
     pen.put(ui, |w| prose::say(ui, t::DIM, &format!("Opens from {opens}"), w));
@@ -179,7 +191,7 @@ fn told(cx: &mut Cx<'_, '_>, pen: &mut Pen, text: &'static Text) -> Option<&'sta
     // Numbered parts run across the page, above the two columns.
     let named = |s: &&Section| s.title == "What is where";
     for section in text.sections.iter().filter(named) {
-        if cx.app.guide_page() != "sound" || !super::illustration::sound(ui, pen, section) {
+        if !sound || !super::illustration::sound(ui, pen, section) {
             pen.put(ui, |w| prose::head(ui, section.title, w));
         }
         if !super::illustration::parts(cx, pen, section) {
@@ -187,7 +199,7 @@ fn told(cx: &mut Cx<'_, '_>, pen: &mut Pen, text: &'static Text) -> Option<&'sta
         }
         pen.gap(APART);
     }
-    let two = columns(pen);
+    let two = columns(pen, if sound { SOUND_GAP } else { 2.0 * INSET });
     let [mut left, right] = two.unwrap_or([*pen; 2]);
     for section in text.sections.iter().filter(|s| !named(s)) {
         left.put(ui, |w| prose::head(ui, section.title, w));
@@ -253,7 +265,7 @@ fn section_lines(cx: &Cx<'_, '_>, pen: &mut Pen, section: &'static Section) {
 fn every_key(cx: &Cx<'_, '_>, pen: &mut Pen) {
     pen.gap(APART);
     let places = places();
-    let Some(mut both) = columns(pen) else {
+    let Some(mut both) = columns(pen, 2.0 * INSET) else {
         for (place, rows) in places {
             key_table(cx, pen, place.title(), &rows);
         }

@@ -27,10 +27,7 @@ impl Guide {
             let mut pen = Pen::here(ui);
             let left = pen.x;
             let start = pen.y;
-            let far = match done.iter().filter(|d| **d).count() {
-                4 => "All four are done".to_owned(),
-                n => format!("{n} of 4 done"),
-            };
+            let far = format!("{} of {} done", done.iter().filter(|d| **d).count(), done.len());
             pen.put(ui, |w| start::section_note(ui, "First steps", &far, w));
             let ids = ["guide-step-disc", "guide-step-level", "guide-step-change", "guide-step-play"];
             let cards: Vec<StepCard<'_>> = firsts

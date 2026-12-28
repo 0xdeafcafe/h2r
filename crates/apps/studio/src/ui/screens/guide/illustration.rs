@@ -5,15 +5,21 @@
 use super::first::Pictures;
 use crate::app::guide::{Line, Section, Topic};
 use crate::ui::kit::prose;
-use crate::ui::kit::tokens::space;
+use crate::theme;
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{fill, line};
 use crate::ui::kit::waveform::Band;
 use crate::ui::screens::home::Pen;
 use crate::ui::shell::Cx;
 
 pub(super) fn topic(cx: &mut Cx<'_, '_>, pen: &mut Pen, topic: &Topic) {
     let ui = cx.ui;
-    if matches!(topic.id, "sound" | "voice") {
-        waves(ui, pen, topic.id == "voice");
+    if topic.id == "sound" && cx.app.guide_page() == crate::app::guide::START {
+        pen.put(ui, |w| Band::Preview.show(ui, &SPRING, [w, 150.0]));
+    } else if matches!(topic.id, "sound" | "voice") {
+        let voice = topic.id == "voice";
+        let height = (pen.w * 0.25).clamp(54.0, 100.0);
+        waves(ui, pen, voice, height);
     } else if let Some(shown) = Pictures::read(cx.app).of(cx, topic.picture()) {
         pen.put(ui, |w| prose::plate(ui, Some(shown), crate::ui::guide::icon(topic.page), [w, (w * 0.5).round().min(300.0)]));
     } else {
@@ -25,10 +31,10 @@ pub(super) fn topic(cx: &mut Cx<'_, '_>, pen: &mut Pen, topic: &Topic) {
     pen.gap(space::WORD);
 }
 
-fn waves(ui: &dear_imgui_rs::Ui, pen: &mut Pen, voice: bool) {
+fn waves(ui: &dear_imgui_rs::Ui, pen: &mut Pen, voice: bool, height: f32) {
     let (name, peaks) = if voice { ("Attack", &VOICE) } else { ("Spring", &SPRING) };
     pen.put(ui, |w| prose::thing(ui, super::Icon::Sound, name, "Example", w));
-    pen.put(ui, |w| Band::Preview.show(ui, peaks, [w, (w * 0.25).clamp(54.0, 100.0)]));
+    pen.put(ui, |w| Band::Preview.show(ui, peaks, [w, height]));
 }
 
 /// Keep the editor's names with the numbered parts, even after a rewrite
@@ -128,27 +134,33 @@ pub(super) fn sound(ui: &dear_imgui_rs::Ui, pen: &mut Pen, section: &Section) ->
         pen.put(ui, |w| prose::step(ui, n, "", &format!("*{}*", names[n]), w));
         pen.gap(space::WORD);
     };
-    let gap = space::EDGE;
-    let side = (0.28 * pen.w).floor();
-    let mut tracks = Pen { w: pen.w - side - gap, ..*pen };
-    let mut properties = Pen { x: pen.x + tracks.w + gap, w: side, ..*pen };
+    const SOUND_HEIGHT: f32 = 400.0;
+    let bounds = [[pen.x, pen.y], [pen.x + pen.w, pen.y + SOUND_HEIGHT]];
+    let draw = theme::paint();
+    fill(&draw, bounds[0], bounds[1], t::WINDOW);
+    line(&draw, bounds[0], bounds[1], t::LINE);
+    let inset = pen.inside(space::EDGE);
+    let side = size::LEFT.0;
+    let mut tracks = Pen { y: inset.y + space::EDGE, w: inset.w - side, ..inset };
+    let mut properties = Pen { x: inset.x + tracks.w + space::EDGE, w: side - space::EDGE, ..tracks };
     let mut change = Pen { x: tracks.x + tracks.w * 0.5, w: tracks.w * 0.5, ..tracks };
     label(&mut tracks, 0);
     label(&mut change, 1);
     tracks.y = tracks.y.max(change.y);
     label(&mut tracks, 2);
-    waves(ui, &mut tracks, false);
+    waves(ui, &mut tracks, false, 72.0);
     tracks.gap(space::WORD);
     label(&mut tracks, 3);
-    waves(ui, &mut tracks, true);
+    waves(ui, &mut tracks, true, 72.0);
     for n in 4..7 {
         label(&mut properties, n);
         if let Line::Named { about, .. } = section.lines[n] {
             properties.put(ui, |w| prose::say(ui, crate::ui::kit::tokens::LABEL, about, w));
         }
-        properties.gap(gap);
+        properties.gap(space::EDGE);
     }
-    pen.y = tracks.y.max(properties.y) + gap;
-    label(pen, 7);
+    let mut foot = Pen { y: bounds[1][1] - size::STATUS - space::WORD, ..inset };
+    label(&mut foot, 7);
+    pen.y = bounds[1][1] + 2.0 * space::EDGE;
     true
 }
