@@ -38,6 +38,7 @@ pub(in crate::ui) fn bsp_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>)
             ui.close_current_popup();
             return;
         }
+        app.areas.rendered.pictures.open = true;
         let atlas = app.bsp_atlas();
         let regions: Vec<_> = list.iter().map(|b| Region {
             index: b.index,
@@ -62,6 +63,9 @@ pub(in crate::ui) fn bsp_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>)
             actions.push(Action::Area(AreaAction::Render(index)));
         }
     });
+    if app.areas.rendered.hover != hover || (app.areas.rendered.pictures.open && app.bsp_map_texture().is_none()) {
+        crate::perf::keep_drawing("BSP preview");
+    }
     app.areas.rendered.hover = hover;
     bar::next(ui);
 }

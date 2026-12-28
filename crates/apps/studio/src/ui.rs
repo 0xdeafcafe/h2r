@@ -630,6 +630,7 @@ impl Studio {
         about::upload(gpu, &mut self.map_list);
         // The kit's icons, once.
         kit::icon::upload(gpu, &mut self.map_list);
+        self.map_list.bsp_pictures(gpu, app);
         kit::art::upload(gpu, &mut self.map_list);
         kit::device::upload(gpu, &mut self.map_list);
         kit::begin_frame(ui);

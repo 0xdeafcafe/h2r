@@ -1529,6 +1529,7 @@ pub struct App {
     pub modeling: modeling::Modeling,
     /// Which BSP area the viewport hovers, selects and edits.
     pub areas: bsp_areas::BspAreas,
+    pub(crate) bsp_cache: crate::play::level_view::bsp_cache::Cache,
     /// The BSP tab's settings (`app::bsp_edit`).
     pub bsp: bsp_edit::BspEdit,
     /// BSP surgery's settings (`app::bsp_surgery`).
@@ -1886,6 +1887,7 @@ impl App {
             live: Default::default(),
             modeling: Default::default(),
             areas: Default::default(),
+            bsp_cache: Default::default(),
             bsp: Default::default(),
             surgery: Default::default(),
             inspect_cache: Default::default(),
