@@ -363,6 +363,18 @@ pub(super) fn set(app: &mut App, pose: Catalogue) {
         },
     });
     app.games_pick(id);
+    if let Some(game) = app
+        .games
+        .tour
+        .as_ref()
+        .and_then(|tour| tour.rows.iter().find(|row| row.id == id))
+        .and_then(|row| row.store)
+    {
+        app.imports.tab = StoreGame::all()
+            .iter()
+            .position(|candidate| *candidate == game)
+            .unwrap_or_default();
+    }
     app.imports.picked = selected.map(str::to_owned);
     app.imports.log = log_view;
 }
@@ -408,6 +420,16 @@ mod tests {
         let rows = app.games_rows();
         let row = app.games_picked(&rows).unwrap();
         assert_eq!(row.level("infinity").unwrap().lacks, ["bitmaps.map"]);
+        app.show_import_log(StoreGame::Halo1);
+        assert!(
+            app.imports
+                .log
+                .as_ref()
+                .unwrap()
+                .lines
+                .iter()
+                .any(|line| line.contains("bitmaps.map"))
+        );
         assert!(
             app.imports_log_all(StoreGame::Halo1)
                 .iter()

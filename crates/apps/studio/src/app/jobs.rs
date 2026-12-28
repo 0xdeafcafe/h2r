@@ -303,6 +303,9 @@ impl App {
     /// Start job `id` again, with what it was started with.
     pub fn job_again(&mut self, id: u64) -> Result<u64, String> {
         let entry = self.jobs.entries.iter().find(|e| e.id == id).ok_or_else(|| format!("unknown job {id}"))?;
+        if entry.params["stand_in"] == true {
+            return Err("The job is a stand-in".into());
+        }
         let (key, params) = (entry.spec.key, entry.params.clone());
         self.start_job(key, &params)
     }

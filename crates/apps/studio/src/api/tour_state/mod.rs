@@ -707,6 +707,15 @@ mod tests {
             .unwrap_err();
         assert_eq!(denied.code, code::REFUSED);
         assert!(app.devices.board.devices.is_empty());
+        for fields in [
+            json!({"game":"running","memory":"data-arrays"}),
+            json!({"extract":true,"extract_file":"warthog.glb"}),
+            json!({"dialog":"close-unsaved","home_query":"gulch"}),
+            json!({"jobs":true,"job_state":"running","catalogue":"no-room"}),
+            json!({"picture":"draft","vr":"hold"}),
+        ] {
+            assert_eq!(window.call(&mut app, METHOD, fields).unwrap_err().code, code::REFUSED);
+        }
 
         assert!(
             !super::super::Api::new()

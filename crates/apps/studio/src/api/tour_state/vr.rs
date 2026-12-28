@@ -76,7 +76,7 @@ pub(super) fn desk(
         size: [800, 600],
         view: "left".into(),
         rgba: super::captures::scene_rgba(800, 600, 0.5),
-        rev: u64::MAX,
+        rev: u64::MAX - 1,
     });
     desk.see = crate::app::vr_desk::See::Eye;
     desk.tour_headset = Some(headset_status());
