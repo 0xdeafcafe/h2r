@@ -19,9 +19,9 @@ use super::{Cx, Row, row, titles};
 use crate::app::{TagDoc, tag_api};
 use crate::theme;
 use crate::ui::kit::button::{self, Button};
+use crate::ui::kit::layout::{self, Area, Pad, Stick};
 use crate::ui::kit::row::Table;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::touch;
 
 /// One element of a comparison: its tag and address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,13 +102,9 @@ pub fn table(ui: &Ui, id: &str, lines: &[Line], heads: (&str, &str), only_differ
     table.column(heads.1, Some(TableColumnWidth::Stretch(1.2)));
     table.head(&[]);
     for l in lines.iter().filter(|l| l.differs || !only_differing) {
-        table.row(0.0);
+        table.row(size::row());
         table.next_cell();
-        if l.differs {
-            let [x, y] = ui.cursor_screen_pos();
-            touch::fill(&theme::paint(), [x - 4.0, y], [x - 2.0, y + ui.text_line_height()], theme::ACCENT);
-        }
-        words::body(ui, &l.label);
+        field_name(ui, l);
         table.next_cell();
         words::body(ui, &l.left);
         table.next_cell();
@@ -118,6 +114,15 @@ pub fn table(ui: &Ui, id: &str, lines: &[Line], heads: (&str, &str), only_differ
             words::muted(ui, &l.right);
         }
     }
+}
+
+fn field_name(ui: &Ui, line: &Line) {
+    let area = Area::here(ui, [ui.content_region_avail()[0], ui.text_line_height()]);
+    if line.differs {
+        area.stick(Stick::Left, [size::TAB_LINE, area.height()]).paint(theme::ACCENT);
+    }
+    let label = area.pad(Pad { left: space::FIELD, ..Pad::default() });
+    label.draw(ui, |label| words::body(ui, words::fit(ui, &line.label, label.width())));
 }
 
 impl Cx<'_, '_> {
@@ -134,15 +139,20 @@ impl Cx<'_, '_> {
         let lines = lines(doc, child, side(shown), side(other));
         let differing = lines.iter().filter(|l| l.differs).count();
         let summary = format!("Compare  \u{b7}  {differing} of {} fields differ", lines.len());
-        let back = crate::ui::kit::bar::action_group(ui, |row| {
-            row.item(ui.calc_text_size(&summary)[0], |ui| {
-                ui.align_text_to_frame_padding();
-                words::muted(ui, &summary);
-            });
-            let only = Tip::new("Only differing", "Leaves out the fields that are the same");
-            let width = size::CHECK + space::tab() + ui.calc_text_size(only.name)[0];
-            row.item(width.ceil(), |ui| button::check(ui, "compare-only", &only, &mut view.only_differing, false, None));
-            row.show(Button::new("compare-back", "Back to the entry", "Closes the comparison").beside_field())
+        let only = Tip::new("Only differing", "Leaves out the fields that are the same");
+        let leave = Button::new("compare-back", "Back to the entry", "Closes the comparison").beside_field();
+        let parts = [
+            [ui.calc_text_size(&summary)[0].ceil(), size::TOOL],
+            [(size::CHECK + space::tab() + ui.calc_text_size(only.name)[0]).ceil(), size::button()],
+            [leave.natural(ui), size::field()],
+        ];
+        let mut back = false;
+        layout::flow(ui, ui.content_region_avail()[0], [space::FIELD; 2], &parts, |part, area| match part {
+            0 => crate::ui::kit::bar::said(ui, &words::fit(ui, &summary, area.width())),
+            1 => {
+                button::check(ui, "compare-only", &only, &mut view.only_differing, false, None);
+            }
+            _ => back = leave.width(area.width()).show(ui),
         });
         let (left, right) = (titles::text(&titles, shown), titles::text(&titles, other));
         table(ui, "##compare-in-place", &lines, (&left, &right), view.only_differing);
