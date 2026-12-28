@@ -94,6 +94,12 @@ fn a_fold_hides_its_rows_and_keys_open_the_next_film_without_playing() {
         assert_eq!(kind, crate::app::films::FILM);
         assert_eq!(Path::new(rest), short.file().unwrap());
         assert!(app.pairing.requests.is_empty());
+        let captures = crate::app::shell::Page::Link(crate::app::shell::LinkPage::Films);
+        assert_eq!(app.page_title(captures), "Slayer on Ascension");
+        app.open_page("home").unwrap();
+        assert_eq!(app.page_title(captures), "Slayer on Ascension");
+        app.open_films();
+        assert_eq!(app.page_title(captures), "Captures");
     });
 }
 

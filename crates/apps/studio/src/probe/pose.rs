@@ -12,6 +12,7 @@ use crate::app::shortcuts::{self, Chord, bindings};
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Pose {
+    front_page: Option<String>,
     focus: Option<String>,
     scroll: Option<Scroll>,
     home_tab: Option<bool>,
@@ -325,6 +326,12 @@ impl Capture {
         SHOT.with_borrow(|slot| {
             let shot = slot.as_ref().expect("active capture");
             let mut problems = Vec::new();
+            if let Some(expected) = &shot.pose.front_page {
+                let actual = app.page_key(app.front_page());
+                if &actual != expected {
+                    problems.push(format!("expected {expected:?} in front, drew {actual:?}"));
+                }
+            }
             if let Some(target) = shot.pose.focus.as_deref()
                 && focused_pane(app) != Some(target)
             {

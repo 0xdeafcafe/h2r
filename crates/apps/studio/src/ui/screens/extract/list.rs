@@ -122,6 +122,14 @@ impl List {
             self.words.clone_from(&now.query);
             self.kinds.clone_from(&now.kinds);
             self.shown = filter(self.all.clone(), &self.words, &self.kinds);
+            self.shown.sort_by_cached_key(|item| {
+                let model = match item.group.as_str() {
+                    "hlmt" => 1,
+                    "mode" => 2,
+                    _ => 0,
+                };
+                (leaf(&item.name).to_ascii_lowercase(), model, item.name.to_ascii_lowercase())
+            });
             self.repeated = repeated(&self.shown);
         }
     }
@@ -282,7 +290,10 @@ impl List {
                     let checked = square.map_or_else(|| picked.contains(&item.tag), |square| square.holds(&item.tag, hit));
                     let id = format!("extract-tag-{:x}", item.tag.0);
                     let does = format!("Space toggles this pick. Shift+Space picks a range.\n{}", item.name);
-                    let group = cx.app.shown_tags().tag(item.tag).and_then(|tag| kinds::group_word(tag.group));
+                    let group = cx.app.shown_tags().tag(item.tag)
+                        .and_then(|tag| kinds::group_word(tag.group))
+                        .unwrap_or(&item.group)
+                        .to_lowercase();
                     let place = if self.repeated.contains(&item.tag) { folder(&item.name) } else { "" };
                     let hit = Row::new(&id, leaf(&item.name))
                         .list()
@@ -290,8 +301,8 @@ impl List {
                         .tick(checked)
                         .icon(icon(kind))
                         .of(place)
-                        .note(group.unwrap_or(item.group.as_str()))
-                        .selected(checked, cx.focused)
+                        .note(&group)
+                        .selected(checked, false)
                         .does(&does)
                         .show_width(ui, bounds.width());
                     let has_focus = cx.focused && focus::owns(ui, hit.at.id);

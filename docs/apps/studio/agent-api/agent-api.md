@@ -443,6 +443,7 @@ An isolated serve capture accepts `pose`.
 | `folds` | Apply each `{target, window?, open}` to its band or row. |
 | `lights: true` | Draw the stand-in for the three resting window controls. |
 | `home_tab: false` | Leave the pinned Home tab out of the picture when another document is in front. The open tabs in Studio stay as they are. |
+| `front_page: "history"` | Require that page in the captured frame. A mismatch appears in `pose.problems`. Use a page key from `shell.tabs`. |
 | `options: true` | Draw the shortcut labels and menu mnemonics shown while Option is held. |
 | `pick` | Preview a `target` by exact choice ID or caption in the `picker` (`open` by default, or `weapon`). The choice stays unconfirmed. |
 | `weapon` | Open the `field` (`primary` or `secondary`) weapon picker in the Play setup popup, with an optional `query`. Open the parent with `shell.dialog {id: "play-setup"}`. |

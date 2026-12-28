@@ -455,77 +455,61 @@ pub(super) fn training(root: &Path) -> Result<(Training, tempfile::TempDir), Str
     Ok((training, files))
 }
 
-pub(super) fn extract(app: &App) -> Extract {
-    use crate::app::extract::Kind;
+pub(super) fn extract(app: &mut App) -> Extract {
+    use crate::app::extract::{Kind, Options};
     let items = app.extract_candidates();
-    let first = |kind, name: &str| {
-        items
-            .iter()
-            .find(|i| i.kind == kind && i.name.ends_with(name))
-            .or_else(|| items.iter().find(|i| i.kind == kind))
-    };
-    let distinct = |kind, chosen: Option<&crate::app::extract::Item>| {
-        items
-            .iter()
-            .find(|i| i.kind == kind && chosen.is_none_or(|first| first.tag != i.tag))
-    };
-    let sound = first(Kind::Sound, "warthog_engine");
-    let bitmap = first(Kind::Bitmap, "warthog_body");
-    let selected: Vec<_> = [
-        first(Kind::Model, "warthog"),
-        sound,
-        distinct(Kind::Sound, sound),
-        bitmap,
-        distinct(Kind::Bitmap, bitmap),
+    let selected = [
+        r"vehi:objects\vehicles\warthog\warthog",
+        r"bitm:objects\vehicles\warthog\bitmaps\warthog_standard",
+        r"bitm:objects\vehicles\warthog\bitmaps\tires",
+        r"snd!:sound\vehicles\warthog\new_warthog_left\track1\loop",
+        r"snd!:sound\vehicles\warthog\new_warthog_left\track1\in",
     ]
     .into_iter()
-    .flatten()
-    .collect();
+    .filter_map(|id| items.iter().find(|item| item.id.eq_ignore_ascii_case(id)));
     let out = app
         .data_root()
         .join("tour-stand-in")
         .join("Extract")
         .join("Coagulation");
     let mut extract = Extract::default();
-    extract.picked = selected.iter().map(|i| i.tag).collect();
+    extract.query = "warthog".into();
+    extract.picked = selected.clone().map(|item| item.tag).collect();
     extract.show_written = Some(extract.picked.clone());
     extract.out = out.display().to_string();
-    let results = [
-        (
-            Kind::Model,
-            "warthog",
-            &[
-                "glb",
-                "bin",
-                "png",
-                "json",
-                "obj",
-                "mtl",
-                "physics.glb",
-                "collision.glb",
-            ][..],
-        ),
-        (Kind::Sound, "warthog_engine", &["wav", "json"][..]),
-        (Kind::Sound, "warthog_idle", &["wav", "json"][..]),
-        (Kind::Bitmap, "warthog_body", &["png"][..]),
-        (Kind::Bitmap, "metal_detail", &["png"][..]),
-    ]
-    .into_iter()
-    .enumerate()
-    .map(|(i, (kind, name, extensions))| Written {
-        id: selected
-            .get(i)
-            .map_or_else(|| format!("tour-stand-in:{name}"), |item| item.id.clone()),
-        kind,
-        files: extensions
-            .iter()
-            .map(|ext| out.join(format!("{name}.{ext}")))
-            .collect(),
-        notes: Vec::new(),
-        error: None,
-    })
-    .collect();
+    extract.options = Options {
+        materials: false,
+        collision: true,
+        physics: true,
+        dds: true,
+        ..Options::default()
+    };
+    // The tour uses the writer's plan for the result, without running a job.
+    let results: Vec<Written> = selected
+        .map(|item| {
+            let plan = app.extract_plan_item(item, &out, &extract.options);
+            let mut notes = plan.notes;
+            let error = if plan.files.is_empty() && !notes.is_empty() {
+                Some(notes.remove(0))
+            } else {
+                None
+            };
+            Written {
+                id: plan.item.id,
+                kind: plan.item.kind,
+                files: plan.files,
+                notes,
+                error,
+            }
+        })
+        .collect();
+    let highlight = results
+        .iter()
+        .find(|row| row.kind == Kind::Model)
+        .and_then(|row| row.files.first())
+        .cloned();
     extract.remember_run(out, results);
+    extract.selected_output = highlight;
     extract
 }
 
@@ -553,7 +537,15 @@ pub(super) fn pick_output(
 #[cfg(test)]
 #[test]
 fn the_written_view_picks_an_existing_file_only() {
-    let mut written = extract(&App::new());
+    use crate::app::extract::Kind;
+    let mut written = Extract::default();
+    written.last.push(Written {
+        id: "vehi:example".into(),
+        kind: Kind::Model,
+        files: vec!["out/warthog.glb".into()],
+        notes: Vec::new(),
+        error: None,
+    });
     pick_output(&mut written, Some("warthog.glb")).unwrap();
     let picked = written.selected_output.clone().unwrap();
     assert!(picked.ends_with("warthog.glb"));
@@ -564,6 +556,15 @@ fn the_written_view_picks_an_existing_file_only() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extract_tour_keeps_the_search_when_the_map_has_no_warthog_tags() {
+        let extract = extract(&mut App::new());
+        assert_eq!(extract.query, "warthog");
+        assert!(extract.picked.is_empty());
+        assert!(extract.last.is_empty());
+        assert!(extract.selected_output.is_none());
+    }
 
     #[test]
     fn selected_stand_in_recording_has_a_base_and_a_hitch() {

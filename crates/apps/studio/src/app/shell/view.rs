@@ -289,6 +289,7 @@ impl App {
             Page::Sky if self.tabs.has(Doc::Map) => format!("{} sky", self.doc_title(Doc::Map)),
             Page::Sky => "Sky".to_owned(),
             Page::Link(LinkPage::Guide) => crate::app::guide::title(self.guide_page()).to_owned(),
+            Page::Link(LinkPage::Films) => self.film_tab_title().unwrap_or_else(|| LinkPage::Films.title().to_owned()),
             Page::Link(LinkPage::Make) if self.maker.ui.route == crate::asset_maker::Route::References => {
                 let Some(draft) = &self.maker.ui.picture else { return LinkPage::Make.title().to_owned() };
                 let name = draft.original.as_ref().map_or("Picture AI", |r| r.name.rsplit('\\').next().unwrap_or(&r.name));
@@ -297,6 +298,26 @@ impl App {
             Page::Link(link) => link.title().to_owned(),
             Page::Doc(doc) => self.doc_title(doc),
         }
+    }
+
+    /// A named film stays named when its Captures tab is behind another page.
+    fn film_tab_title(&self) -> Option<String> {
+        let page = LinkPage::Films;
+        let link = self.frame.chain.current()
+            .filter(|link| LinkPage::of(&link.address) == Some(page))
+            .or_else(|| self.tabs.links.iter().find_map(|(kept, link)| (*kept == page).then_some(link)))?;
+        let Address::Other { kind, rest } = &link.address else { return None };
+        if kind != crate::app::films::FILM {
+            return None;
+        }
+        let path = std::path::Path::new(rest);
+        let film = self.films.film(path)
+            .or_else(|| self.films.player.film.as_ref().filter(|film| film.path == path));
+        if let Some(film) = film.filter(|film| film.problem.is_none()) {
+            return Some(self.capture_film_title(film));
+        }
+        // A film outside the library can be opened without playing it.
+        path.file_stem().map(|name| name.to_string_lossy().into_owned())
     }
 
     /// The page in front, in this order: the link page whose link the chain
@@ -1030,6 +1051,7 @@ impl App {
     /// A link page to the front, as the old open actions did: Home and the
     /// Tags home give way and the chain is that one link.
     pub(crate) fn open_link_page(&mut self, page: LinkPage) {
+        self.sync_tabs();
         self.frame.peek = None;
         self.leave_home();
         let kept = self.tabs.links.iter().find(|(p, _)| *p == page).map(|(_, l)| l.clone());
@@ -1049,8 +1071,13 @@ impl App {
                 });
             }
         }
-        // The document behind it came first, though no frame has drawn it.
+        // The document and level selection behind it came first, even
+        // when they have yet to be drawn.
         self.frame.front_seen = self.front_doc();
+        self.frame.selection_seen = match self.session.selection().as_slice() {
+            [one] => Some(*one),
+            _ => None,
+        };
         self.sync_pages();
     }
 

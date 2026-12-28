@@ -550,7 +550,16 @@ impl App {
     /// The page's output folder: the one typed or chosen, else the default.
     pub fn extract_out(&self) -> PathBuf {
         let typed = self.extract.out.trim();
-        if typed.is_empty() { self.extract_default_out() } else { PathBuf::from(typed) }
+        if typed.is_empty() {
+            return self.extract_default_out();
+        }
+        let path = Path::new(typed);
+        if let Ok(tail) = path.strip_prefix("~")
+            && let Some(home) = std::env::home_dir()
+        {
+            return home.join(tail);
+        }
+        path.to_owned()
     }
 
     /// The output folder of the running job or the most recent run.

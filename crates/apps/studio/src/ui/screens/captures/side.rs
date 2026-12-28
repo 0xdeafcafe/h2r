@@ -138,7 +138,7 @@ impl Side {
                 fact(ui, "captures-variant", "Variant", "The name of its rules", &f.variant);
             }
             fact(ui, "captures-length", "Length", "How long the film is", &films::clock(f.seconds()));
-            fact(ui, "captures-recorded", "Recorded", "When the game started", &films::date_line(f.started_ms));
+            fact(ui, "captures-recorded", "Recorded", "When the game started", &recorded(f.started_ms, films::now_ms()));
         }
         if !f.players.is_empty() && band(ui, &mut self.shut, "captures-who-band", "Players", &f.players.len().to_string()) {
             scores(ui, f);
@@ -171,7 +171,7 @@ impl Side {
             let (id, name, long) = (format!("captures-clip-{n}"), c.title(), films::clock(c.seconds()));
             let wrong = c.problem.as_deref().or(f.retired.as_deref());
             let does = wrong.unwrap_or("Pick it, or double-click or press Return to play it");
-            let hit = Row::new(&id, &name).list().icon(Icon::Clip).note(&long).does(does).selected(on, cx.focused).show(ui);
+            let hit = Row::new(&id, &name).tree(0, None).icon(Icon::Clip).note(&long).does(does).selected(on, cx.focused).show(ui);
             if hit.clicked || hit.opened || (hit.at.right_click(ui) && !cx.app.films.is_picked(&key)) {
                 cx.app.films.pick(Some(key.clone()));
             }
@@ -323,6 +323,16 @@ impl Side {
         if row(ui, "captures-last", Icon::Picture, "The picture just taken", "Opens it", None) {
             *ask = Some(Ask::Open(Key::from(path)));
         }
+    }
+}
+
+fn recorded(ms: u64, now: u64) -> String {
+    let day = films::day_heading(ms, now);
+    if matches!(day.as_str(), "Today" | "Yesterday") {
+        let (.., hour, minute) = films::local_time(ms);
+        format!("{day} at {hour:02}:{minute:02}")
+    } else {
+        films::date_line(ms)
     }
 }
 

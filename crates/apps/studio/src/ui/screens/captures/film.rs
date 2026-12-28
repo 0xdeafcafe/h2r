@@ -426,7 +426,7 @@ impl Film {
         let off = if names.is_empty() { Some("The film does not say who played") } else { (!live).then_some(NOT_PLAYING) };
         let tip = Tip::new("Who is watched", "The player the camera follows, or looks through");
         if let Some(n) = Combo::new("captures-who", tip, names.get(at).copied().unwrap_or("Nobody"), size::FILM_PLAYER)
-            .bar().off(off).choose(ui, &names, at)
+            .bar().icon(Icon::Players).off(off).choose(ui, &names, at)
         {
             let mode = if mode == CameraMode::FirstPerson { mode } else { CameraMode::Follow };
             self.camera(cx.app, f, mode, Some(names[n].to_owned()));
@@ -458,14 +458,15 @@ impl Film {
             _ => [now.secs(c.clip.from_tick), now.secs(c.clip.to_tick)],
         };
         let kills = cx.app.films.player.state.as_ref().filter(|_| now.live).map(|s| s.kills.clone()).unwrap_or_default();
-        let none = if now.live { "" } else { "seen once it plays" };
+        let kill_count = if now.live { kills.len().to_string() } else { "seen once it plays".into() };
+        let clip_count = clips.len().to_string();
         let tracks = [
             Track {
                 id: KILLS,
                 icon: Some(Icon::Skull),
                 name: "Kills",
                 does: "Press one to go to a moment before it",
-                note: none,
+                note: &kill_count,
                 keys: kills.iter().enumerate().map(|(n, k)| timeline::Key { id: n as u32, at: now.secs(*k), value: None }).collect(),
                 ..Track::default()
             },
@@ -474,6 +475,7 @@ impl Film {
                 icon: Some(Icon::Clip),
                 name: "Clips",
                 does: "The parts that are saved. Theater has the same ones",
+                note: &clip_count,
                 clips: clips
                     .iter()
                     .zip(&names)

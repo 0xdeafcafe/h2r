@@ -60,7 +60,12 @@ impl Bounds {
             let mut text_edit = false;
             let off = (min > max || (min == max && saved[end] == min)).then_some("There is no room to move this end");
             let hit = Property { id, tip, fixed: true, off, ..Property::default() }.show(ui, |w, _| {
-                changed = Number::new(field, tip, w).step(0.1, 2).unit("s").ends([seconds(min), seconds(max)]).off(off).show(ui, &mut value);
+                changed = Number::new(field, tip, w)
+                    .step(0.1, 2)
+                    .unit("s")
+                    .ends([seconds(min), seconds(max)])
+                    .off(off)
+                    .show_meter(ui, &mut value, None);
                 text_edit = ui.is_item_deactivated() || ui.is_item_active();
             });
             if hit.edit {

@@ -84,6 +84,29 @@ fn the_empty_preview_finds_tags_and_keeps_the_destination_actions_together() {
 }
 
 #[test]
+fn a_long_destination_opens_for_editing_without_losing_its_prefix() {
+    page("extract-long-destination", |h, app, _, t| {
+        let path = t.0.join("long-folder-name".repeat(12)).join("Coagulation");
+        app.extract.out = path.display().to_string();
+        frames(h, app, 3);
+        press(h, app, &format!("{OPTIONS_AT}##extract-out"));
+        h.step(app, &Step::Type("-next".into())).unwrap();
+        frames(h, app, 3);
+        assert_eq!(app.extract_out(), path.with_file_name("Coagulation-next"));
+    });
+}
+
+#[test]
+fn destinations_under_home_display_and_accept_a_tilde() {
+    let Some(home) = std::env::home_dir() else { return };
+    let path = home.join("Documents").join("Extract");
+    let mut app = App::new();
+    app.extract.out = folder_name(&path);
+    assert!(app.extract.out.starts_with('~'));
+    assert_eq!(app.extract_out(), path);
+}
+
+#[test]
 fn a_tag_is_picked_and_written_and_its_files_are_listed() {
     page("extract-run", |h, app, sound, t| {
         app.extract.out = t.0.join("out").display().to_string();

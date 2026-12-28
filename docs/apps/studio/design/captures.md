@@ -60,8 +60,9 @@ no Properties pane.
 ```
 
 A film can be opened without playing it (**Open without playing**, or a press
-in the list at the left). Its timeline works then too: a clip is marked, named,
-moved, trimmed and deleted with no game running. **Watch** starts the film's
+in the list at the left). Its tab takes the film's name from that list. Its
+timeline works then too: a clip is marked, named, moved, trimmed and deleted
+with no game running. **Watch** starts the film's
 own game. Kills, camera controls, speed and **Take a picture** need playback.
 The frame fits the available space at its own aspect ratio.
 
@@ -70,7 +71,9 @@ show their duration at the right. Screenshots show the time they were taken when
 is known. Search and refresh work without closing the film. **All captures** or B
 returns to the gallery.
 Picking a clip keeps its bounds in Properties beside the game's details,
-players and other clips. **Start here** and **End here** mark a new clip.
+players and other clips. The recording time uses the local clock, with
+**Today** or **Yesterday** for recent recordings. **Start here** and **End here**
+mark a new clip.
 The file's reveal row also has a menu to request deletion.
 On the web, Studio explains that playback needs the desktop game.
 

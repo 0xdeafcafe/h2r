@@ -165,11 +165,11 @@ page. **Its history** goes to [History](history.md) with this package alone.
 |---|---|
 | Picture | A PNG or JPEG of at most 512 KB, or what the World's view shows. Kept in the package as `picture.png` or `picture.jpg`. Its menu also leads to the [open level's own picture](level-picture.md) |
 | Marks | Built from your disc, comes with the game, what you save goes in it, off and why |
-| Words | Name, description, and the ID that never changes |
+| Words | Name, description and the ID that never changes. An empty description takes one row and grows into a multiline editor when you type |
 | Who made it | Makers, release, day, page, notes |
-| Changes | How many, how many are not saved, and the way to its [history](history.md) |
-| Saved entries | Each save with its author, time, levels and changed rows, in [History](history.md#saved-entries) |
+| Changes | Counts of all and unsaved changes. **Its history** opens [History](history.md) for the package |
 | Show its folder | Opens the local package's folder on the desktop |
+| Saved entries | Each save with its author, time, levels and changed rows, in [History](history.md#saved-entries) |
 | Keep in Git | Repository controls for a local package that is safe to share ([Keep a package in Git](../project-history.md#keep-a-package-in-git)) |
 
 While a change is picked, **Selected change** shows what it sets, its levels,
@@ -177,7 +177,8 @@ the levels that skip it, the packages that set the same field and the
 available actions. **About** remains available beside **Selected change** or
 **Sharing**. Escape clears the change selection.
 
-A field is written when it is left or on Return. Escape leaves it as it was.
+Leaving a field keeps the edit. Return keeps a single-line field or adds a
+line break to Description and Notes. Escape restores the original text.
 
 ### AI notes
 

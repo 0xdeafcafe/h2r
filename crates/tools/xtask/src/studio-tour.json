@@ -45,11 +45,11 @@
       ["package.target",{"id":"canyon-night"}],
       ["shell.open",{"page":"ui"}],
       ["controls.new",{"view":"buttons","set":"Xbox","name":"Xbox (stand-in)"}],
-      ["controls.open",{"view":"buttons","set":"Xbox (stand-in)","unit":2,"compare":false}],
-      ["controls.set",{"view":"buttons","set":"Xbox (stand-in)","unit":2,"edit":{"physical":1}}],
-      ["tour.stand_in",{"game":"none","buttons":true}]
+      ["controls.set",{"view":"buttons","set":"Xbox (stand-in)","unit":2,"compare":false,"edit":{"physical":1}}],
+      ["tour.stand_in",{"game":"none","buttons":true}],
+      ["shell.open",{"page":"controls"}]
     ],
-    "capture": {"pose":{"home_tab":false,"lights":true}},
+    "capture": {"pose":{"front_page":"controls","home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -264,10 +264,10 @@
       ["controls.new",{"view":"screen","set":"Covenant","name":"Violet"}],
       ["controls.set",{"view":"screen","set":"Violet","edit":{"elite":true,"hot":[9,9],"size":28,"same":true}}],
       ["controls.set",{"view":"headset","set":"Violet","edit":{"picture":true,"cursor_deg":1.6,"dominant_left":false,"colour":[115,217,255],"ray_width_m":0.004,"distance_m":2,"width_m":1.6}}],
-      ["controls.open",{"view":"headset","set":"Violet","both":false}],
-      ["tour.stand_in",{"game":"none"}]
+      ["tour.stand_in",{"game":"none"}],
+      ["controls.open",{"view":"headset","set":"Violet","both":false}]
     ],
-    "capture": {"pose":{"home_tab":false,"lights":true}},
+    "capture": {"pose":{"front_page":"controls","home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -283,10 +283,10 @@
       ["shell.open",{"page":"ui"}],
       ["controls.new",{"view":"screen","set":"Covenant","name":"Violet"}],
       ["controls.set",{"view":"screen","set":"Violet","edit":{"elite":true,"hot":[9,9],"size":28,"same":true}}],
-      ["controls.open",{"view":"screen","set":"Violet","pressed":false}],
-      ["tour.stand_in",{"game":"none"}]
+      ["tour.stand_in",{"game":"none"}],
+      ["controls.open",{"view":"screen","set":"Violet","pressed":false}]
     ],
-    "capture": {"pose":{"home_tab":false,"lights":true}},
+    "capture": {"pose":{"front_page":"controls","home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -431,7 +431,7 @@
       ["package.target",{"id":"canyon-relay"}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["shell.open",{"page":"extract"}],
-      ["tour.stand_in",{"extract":true,"extract_file":"warthog.glb"}]
+      ["tour.stand_in",{"extract":true}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
@@ -497,12 +497,12 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["package.target",{"id":"canyon-night"}],
       ["shell.open",{"page":"ui"}],
-      ["shell.open",{"page":"fonts"}],
       ["font.read",{"font":"fixedsys-9","units":"A","show":"glyph","text":"ARMOUR 024 / 108","scale":3}],
       ["font.glyph.set",{"font":"fixedsys-9","unit":"A","advance":9}],
-      ["tour.stand_in",{"game":"none"}]
+      ["tour.stand_in",{"game":"none"}],
+      ["shell.open",{"page":"fonts"}]
     ],
-    "capture": {"pose":{"home_tab":false,"lights":true}},
+    "capture": {"pose":{"front_page":"fonts","home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -684,12 +684,12 @@
       ["package.new",{"id":"canyon-relay","name":"Canyon relay"}],
       ["package.target",{"id":"canyon-relay"}],
       ["shell.open",{"asset":"package:canyon-relay"}],
-      ["shell.open",{"page":"history"}],
       ["tour.stand_in",{"history":"entries","dirty":"world","jobs":true}],
       ["review.add",{"kind":"tag","title":"Blue base lights (stand-in)","note":"Check the evening light before keeping it.","target":{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}}],
-      ["change.timeline",{"pick":"change:studio-tour-history/c-0005","comparison":"line"}]
+      ["change.timeline",{"pick":"change:studio-tour-history/c-0005","comparison":"line"}],
+      ["shell.open",{"page":"history"}]
     ],
-    "capture": {"pose":{"home_tab":false,"lights":true}},
+    "capture": {"pose":{"front_page":"history","home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -920,10 +920,9 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["package.target",{"id":"canyon-night"}],
       ["shell.open",{"asset":"package:canyon-night"}],
-      ["shell.open",{"page":"make"}],
       ["make.stage",{"file":"$example_picture","kind":"texture","package":"canyon-night"}]
     ],
-    "capture": {"pose":{"home_tab":false,"lights":true}},
+    "capture": {"pose":{"front_page":"make","home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900

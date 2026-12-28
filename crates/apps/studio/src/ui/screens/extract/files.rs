@@ -11,18 +11,18 @@ use dear_imgui_rs::Ui;
 use map::TagId;
 
 use super::list::{List, icon};
-use super::{Does, View, off};
+use super::{Does, View, folder_name, off};
 use crate::app::App;
 use crate::app::extract::{Item, Kind, Options, Planned, Written};
 use crate::app::frame::plural;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock, Pad, Stick};
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::row::{Row, Rows};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::text;
+use crate::ui::kit::{bar, form, words};
 use crate::ui::screens::changes::parts::Sight;
 use crate::ui::shell::Cx;
 
@@ -47,6 +47,7 @@ enum Hit {
     Trail(usize),
     /// A file, to show it.
     File(PathBuf),
+    Folder(PathBuf),
 }
 
 /// What the plans were made for.
@@ -253,6 +254,7 @@ impl Files {
                 cx.app.extract.selected_output = Some(path.clone());
                 path
             },
+            Hit::Folder(path) => path,
         };
         super::reveal(cx.app, path);
         None
@@ -261,10 +263,19 @@ impl Files {
 
 fn destination(ui: &Ui, area: Area, out: &Path) -> bool {
     let full = out.to_string_lossy();
-    let show = host_shell::words::show_in_manager();
-    let root = Row::new("extract-written-root", &full).list().pitch(size::TABLE_ROW).icon(Icon::Folder)
-        .does(&full).note("Show folder").trail(Icon::FolderOpen, show, "Opens the folder this run wrote into").show_width(ui, area.width());
-    root.clicked || root.trail
+    let reveal = Button::new("extract-written-root-trail", "Show folder", "Opens the folder this run wrote into")
+        .item_label("##extract-written-root-trail").tone(Tone::Link);
+    let mut row = Dock::new(ui, area.pad(Pad::sides(space::icon(), 0.0)));
+    let left = row.rest().width() - reveal.natural(ui) - space::WORD;
+    let root = row.left(Len::Is(left.max(1.0)), |area| {
+        let _bold = words::push_bold(ui);
+        let room = area.width() - size::ICON - 2.0 * space::icon() - space::WORD;
+        let shown = words::fit_middle(ui, &folder_name(out), room);
+        Row::new("extract-written-root", &shown).list().pitch(size::TABLE_ROW).icon(Icon::FolderOpen)
+            .does(&full).show_width(ui, area.width()).clicked
+    }).unwrap_or_default();
+    let open = row.fill(|_| bar::centred(ui, size::BUTTON, || reveal.show(ui))).unwrap_or_default();
+    root || open
 }
 
 fn line_of(row: &Written) -> Line<'_> {
@@ -349,10 +360,11 @@ fn draw(
                 if previous != Some(folder) && folder != out && sight.has(ui, size::TABLE_ROW) {
                     let relative = format!("{}{}", under(out, folder), std::path::MAIN_SEPARATOR);
                     let full = folder.to_string_lossy();
-                    let at = Row::new(&format!("extract-dir-{n}-{m}"), &relative).tree(1, None)
-                        .pitch(size::TABLE_ROW).icon(Icon::Folder).dim(true).does(&full).show(ui);
-                    if made && at.clicked {
-                        asked = Some(Hit::File(folder.to_owned()));
+                    let id = format!("extract-dir-{n}-{m}");
+                    let row = Row::new(&id, &relative).pitch(size::TABLE_ROW).icon(Icon::Folder).dim(true).does(&full);
+                    let hit = if made { row.list() } else { row.tree(1, None) }.show(ui);
+                    if made && hit.clicked {
+                        asked = Some(Hit::Folder(folder.to_owned()));
                     }
                 }
                 previous = Some(folder);
@@ -365,10 +377,13 @@ fn draw(
                 let role = role(l.kind, leaf);
                 let image = match file.extension().and_then(|ext| ext.to_str()) {
                     Some("json" | "csv" | "mtl") => Icon::Text,
-                    Some("png" | "dds") => Icon::Picture,
+                    Some("dds") => Icon::Layers,
+                    Some("png") => Icon::Picture,
+                    _ if role == "Collision" => Icon::Volume,
+                    _ if role == "Physics" => Icon::Mesh,
                     _ => icon(l.kind),
                 };
-                let depth = if folder == out { 1 } else { 2 };
+                let depth = if made { 0 } else if folder == out { 1 } else { 2 };
                 let mut row = Row::new(&id, leaf).tree(depth, None).pitch(size::TABLE_ROW).icon(image)
                     .role(&role, size::FILE_ROLE).selected(selected == Some(file.as_path()), focused).does(&full);
                 if made {
