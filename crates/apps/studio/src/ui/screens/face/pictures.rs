@@ -453,7 +453,7 @@ fn guessed(cx: &mut Cx<'_, '_>, theirs: Area, note: Option<&'static str>) {
     }
     let (mut fine, mut on) = (false, false);
     theirs.inset(Stick::BottomRight, [wide, size::TOOL], pad).overlay_controls(ui, "##face-guess-at", |area| {
-        bar::glass(ui, area.size());
+        bar::plate(ui, area.size());
         area.pad(Pad::sides(space::ICON, 0.0)).draw(ui, |_| {
             bar::action_group_spaced(ui, bar::next_width(), |row| {
                 fine = row.show(right);

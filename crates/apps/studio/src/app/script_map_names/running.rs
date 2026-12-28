@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use editor_core::MapSource;
 use scenario_edit::Scenario;
 use script_names::{Builder, Index};
-use tags::defs::Registry;
+use tags::registry::Registry;
 
 use super::{add_enums, add_tags, level};
 use crate::app::App;

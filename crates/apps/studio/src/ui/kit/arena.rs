@@ -8,7 +8,7 @@ use super::icon::Icon;
 use super::stage::Stage;
 use super::tips::{self, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, glass, text};
+use super::touch::{end_at, fill, plate, text};
 use crate::theme;
 
 /// The camera's projection from the top left, in fractions of the frame.
@@ -153,7 +153,7 @@ pub(crate) fn photograph(ui: &Ui, room: [f32; 2], picture: Shown, caption: &str)
     let dl = theme::paint();
     if room[1] >= size::CHIP {
         let y = b[1] - size::CHIP;
-        glass(&dl, [a[0], y], b);
+        plate(&dl, [a[0], y], b);
         text(ui, &dl, a[0] + space::EDGE, y, size::CHIP, room[0] - 2.0 * space::EDGE, t::TEXT, caption);
     }
     tips::last(ui, &Tip::new("Level picture", "The menu picture has no camera. It cannot show objectives or change with the starting hour."));

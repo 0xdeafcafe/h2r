@@ -18,7 +18,7 @@ use super::layout::{Area, Pad, Stick};
 use super::stage::{Stage, StageHit};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{fill, finish, glass, line, still, text, touch};
+use super::touch::{fill, finish, plate, line, still, text, touch};
 use crate::theme;
 
 /// The line between two pictures, and how near an edge it comes.
@@ -304,7 +304,7 @@ impl TwoUp {
         let was = self.blend;
         let (a, b) = area.corners();
         let dl = theme::paint();
-        glass(&dl, a, b);
+        plate(&dl, a, b);
         text(ui, &dl, a[0] + space::EDGE, a[1], BLEND[1], ends[0] + 1.0, t::TEXT, names[0]);
         text(ui, &dl, b[0] - space::EDGE - ends[1], a[1], BLEND[1], ends[1] + 1.0, t::TEXT, names[1]);
         let track = area.pad(Pad { left: ends[0] + 2.0 * space::EDGE, right: ends[1] + 2.0 * space::EDGE, top: 0.0, bottom: 0.0 });
@@ -364,7 +364,7 @@ impl TwoUp {
             let name = ui.calc_text_size(side.name)[0].ceil() + 2.0 * space::WORD;
             let chip = area.inset(if self.corner[0] { Stick::BottomLeft } else { Stick::BottomRight }, [name, size::TOOL], Pad::all(space::WORD));
             let (p, q) = chip.corners();
-            glass(&dl, p, q);
+            plate(&dl, p, q);
             text(ui, &dl, p[0] + space::WORD, p[1], size::TOOL, name - 2.0 * space::WORD + 1.0, t::TEXT, side.name);
             self.pull_mark(&dl, pull, if grip.hovered || grip.held { t::LINK } else { t::TEXT });
             on.ring(ui, &dl, false);

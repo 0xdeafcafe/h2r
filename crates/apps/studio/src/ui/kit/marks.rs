@@ -11,7 +11,7 @@ mod mesh;
 use dear_imgui_rs::Ui;
 
 pub(crate) use self::mesh::{Arms, Corners, Edge, Mesh};
-use super::bar::{self, glass};
+use super::bar::{self, plate};
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
 use super::touch::{fill, mid, text};
@@ -451,7 +451,7 @@ impl Over {
             .max(self.min[1] + space::ICON)
             .round();
         ui.set_cursor_screen_pos([x, y]);
-        glass(ui, [w, size::TOOL]);
+        plate(ui, [w, size::TOOL]);
         if let Some(icon) = icon {
             icon::draw(ui, icon, [x + space::WORD, mid(y, size::TOOL, icon::VIEW)]);
         }
@@ -543,7 +543,7 @@ impl Over {
             }
             placed.push(([x, y], w));
             ui.set_cursor_screen_pos([x, y]);
-            glass(ui, [w, TAG_H]);
+            plate(ui, [w, TAG_H]);
             let dl = theme::paint();
             let mut at = x + space::ICON + 2.0;
             text(
