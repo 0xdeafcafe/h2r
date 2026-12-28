@@ -10,6 +10,7 @@
 mod bones;
 mod check;
 mod clips;
+mod graph;
 mod menus;
 mod picture;
 mod side;
@@ -38,9 +39,10 @@ use crate::ui::kit::button::{Tool, check as check_box};
 use crate::ui::kit::field::{Combo, Shown as FieldValue};
 use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Len};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::{bar, feedback, run};
+use crate::ui::kit::{bar, feedback, run, tabs};
 use crate::ui::kit::tokens::size;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -49,8 +51,10 @@ const BONES: &str = "bones";
 const TIMELINE: &str = "timeline";
 const CHECK: &str = "check";
 const PROPERTIES: &str = "properties";
+const ALSO_PLAYS: &str = "also-plays";
+const PREVIEW: &str = "graph-preview";
 
-const SHOW_W: f32 = 72.0;
+const SHOW_W: f32 = size::VALUE_ROW_NUMBER;
 
 /// Do `act` to what is picked. What came of it is in the status bar.
 fn act(app: &mut App, act: &Act) {
@@ -181,6 +185,7 @@ pub(in crate::ui) struct Clip {
     was: (Option<usize>, Does),
     view: picture::View,
     clips: clips::Clips,
+    graph: graph::Routes,
     bones: bones::Bones,
     tracks: tracks::Tracks,
     side: side::Side,
@@ -216,8 +221,12 @@ impl Clip {
     }
 
     fn look(&mut self, cx: &mut Cx<'_, '_>) -> Front {
+        let was = self.tag.as_ref().map(|entry| entry.id);
         self.tag = tag::entry(cx.app).cloned();
         let Some(entry) = self.tag.clone() else { return Front::Missing };
+        if was.is_some() && was != Some(entry.id) {
+            self.graph = graph::Routes::default();
+        }
         self.beside.sync(cx, &entry);
         let ui = cx.ui;
         let app = &mut *cx.app;
@@ -558,11 +567,24 @@ impl Screen for Clip {
 
     fn panes(&self, app: &App) -> Vec<Pane> {
         let Some(entry) = tag::entry(app) else { return Vec::new() };
+        if self.graph.showing() {
+            return vec![
+                Pane::new(CLIPS, "Clips", Icon::Film, Place::Left),
+                Pane::new(PREVIEW, "Preview", Icon::Show, Place::Right),
+                Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Below).size(graph::PROPERTIES_HEIGHT),
+                Pane::new(ALSO_PLAYS, "Also plays", Icon::Film, Place::Foot).size(graph::LIST_HEIGHT),
+            ];
+        }
+        let empty = self.front.as_ref().is_some_and(|(_, front)| match front.as_ref() {
+            Front::Here(s) => s.tag == entry.id && nothing_keyed(app, s),
+            _ => false,
+        });
+        let height = if empty { start::TIMELINE } else { tracks::HIGH };
         let mut panes = vec![
             Pane::new(CLIPS, "Clips", Icon::Film, Place::Left).size(size::LEFT.0),
             Pane::new(BONES, "Bones", Icon::Bone, Place::Left).size(size::LEFT.0),
-            Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(tracks::HIGH),
-            Pane::new(CHECK, "Check", Icon::Warning, Place::Foot).size(tracks::HIGH),
+            Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(height),
+            Pane::new(CHECK, "Check", Icon::Warning, Place::Foot).size(height),
         ];
         if !app.frame.aside_folded {
             panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
@@ -573,6 +595,10 @@ impl Screen for Clip {
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
         match place {
+            Place::Left if self.graph.showing() => Some(CLIPS),
+            Place::Right if self.graph.showing() => Some(PREVIEW),
+            Place::Below if self.graph.showing() => Some(PROPERTIES),
+            Place::Foot if self.graph.showing() => Some(ALSO_PLAYS),
             Place::Left => Some(BONES),
             Place::Right => Some(PROPERTIES),
             Place::Foot => Some(TIMELINE),
@@ -586,6 +612,26 @@ impl Screen for Clip {
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         let front = self.ready(cx);
+        if id == ALSO_PLAYS {
+            if let Some(graph) = cx.app.clip_graph_read() {
+                self.graph.overlays(cx, &graph);
+            }
+            return;
+        }
+        if id == PREVIEW {
+            if let Some(why) = self.graph.unavailable {
+                feedback::empty(cx.ui, "clip-route-unavailable", Icon::Film, why, "", None, cx.room);
+            } else if let Front::Here(s) = front.as_ref() {
+                self.view.preview(cx, s);
+            }
+            return;
+        }
+        if id == PROPERTIES && self.graph.showing()
+            && let Some(graph) = cx.app.clip_graph_read()
+            && self.graph.properties(cx.ui, &graph)
+        {
+            return;
+        }
         let own = [CLIPS, BONES, TIMELINE, CHECK, PROPERTIES].contains(&id);
         if !own {
             if let Some(entry) = self.tag.clone() {
@@ -612,11 +658,24 @@ impl Screen for Clip {
     }
 
     fn bars(&self, _app: &App) -> Bars {
-        Bars { tools: true, strip: true }
+        Bars { tools: true, strip: !self.graph.showing() }
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let front = self.ready(cx);
+        let graph = cx.app.clip_graph_read();
+        if self.graph.showing() && let Some(graph) = &graph {
+            let modes = tabs::switch_width(cx.ui, &graph::MODES);
+            bar::tools(cx.ui, "clip-graph-tools", cx.room[0], modes, |end, _| match end {
+                bar::End::Left => self.graph.tools(cx.ui, graph),
+                bar::End::Right => {
+                    if let Some(n) = tabs::switch(cx.ui, "clip-display", &graph::MODES, self.graph.mode()) {
+                        self.graph.show(n);
+                    }
+                }
+            });
+            return;
+        }
         let Front::Here(s) = front.as_ref() else {
             if let Some((link, id)) = tag::front(cx.app).map(|(link, _)| (link.clone(), self.tag.as_ref().map(|t| t.id))) {
                 tag::bar::whole(cx, &link, id);
@@ -626,7 +685,15 @@ impl Screen for Clip {
         let tools = 3.0 + f32::from(u8::from(self.view.swing().is_some()));
         let right = SHOW_W + bar::GAP + tools * size::TOOL + (tools - 1.0) * bar::NEXT;
         bar::ends(cx.ui, cx.room[0], right, |end| match end {
-            bar::End::Left => self.hand_tools(cx, s),
+            bar::End::Left => {
+                if graph.is_some() {
+                    if let Some(n) = tabs::switch(cx.ui, "clip-display", &graph::MODES, self.graph.mode()) {
+                        self.graph.show(n);
+                    }
+                    bar::gap(cx.ui);
+                }
+                self.hand_tools(cx, s);
+            }
             bar::End::Right => self.view_tools(cx, s),
         });
     }
@@ -663,6 +730,15 @@ impl Screen for Clip {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         interact::panel(cx.ui, interact::Panel::Page);
         let front = self.ready(cx);
+        if self.graph.showing() && let Some(graph) = cx.app.clip_graph_read() {
+            if cx.focused && free(cx.ui) && pressed(cx.ui, Key::Space)
+                && let Front::Here(s) = front.as_ref()
+            {
+                cx.app.anim.bench.head.toggle(s.frames);
+            }
+            self.graph.draw(cx, &graph);
+            return;
+        }
         match front.as_ref() {
             Front::Missing => tag::missing(cx),
             Front::Unread(why) => {
@@ -671,11 +747,27 @@ impl Screen for Clip {
             Front::Nothing => self.nothing(cx),
             Front::Here(s) => {
                 self.keys(cx, s, At::Picture);
-                let at = cx.ui.cursor_screen_pos();
-                self.view.draw(cx, s);
                 if start::shows(cx.app, s) {
-                    cx.ui.set_cursor_screen_pos(at);
-                    start::draw(cx, s, &mut self.clips);
+                    let ui = cx.ui;
+                    let room = cx.room;
+                    let preview = start::split(room);
+                    let area = Area::here(ui, room);
+                    let mut page = Dock::new(ui, area);
+                    if preview > 0.0 {
+                        page.left(Len::Is(preview), |left| {
+                            cx.room = left.size();
+                            self.view.draw(cx, s);
+                        });
+                    } else {
+                        area.draw(ui, |_| self.view.draw(cx, s));
+                    }
+                    page.fill(|choices| {
+                        cx.room = choices.size();
+                        start::draw(cx, s, &mut self.clips);
+                    });
+                    cx.room = room;
+                } else {
+                    self.view.draw(cx, s);
                 }
             }
         }

@@ -22,22 +22,25 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Change, Number, Slider, TagField, TagHit};
 use crate::ui::kit::form::layout::{field_column, field_row};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, label, line, scroll, text, touch};
+use crate::ui::kit::row::Row;
+use crate::ui::kit::touch::{line, scroll, touch};
+use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 use crate::voice::{Engine, SPEED_RANGE, readable};
 
-const WORDS_H: f32 = 72.0;
+const WORDS_H: f32 = size::VALUE_ROW_NUMBER;
 /// Under this what is going on goes under the words, not beside them.
-const BESIDE: f32 = 620.0;
-const LIKE_W: f32 = 216.0;
-const TAKES_W: f32 = 48.0;
-const SPEED_W: f32 = 120.0;
+const BESIDE: f32 = size::DIALOG_CREATION;
+const LIKE_W: f32 = size::FORM_LABEL_W;
+const TAKES_W: f32 = size::VALUE_ROW_INLINE;
+const SPEED_W: f32 = size::FORM_INLINE_MIN;
 const GAP: f32 = space::WORD;
-const TILE_MIN: f32 = 208.0;
-const TILE_H: f32 = 2.0 * space::EDGE + size::TOOL + 2.0 * space::ICON + size::WAVE_TRACK + space::ICON + size::BUTTON;
+const TILE_MIN: f32 = size::FORM_LABEL_W;
+const TILE_H: f32 = size::SCREEN_THUMB[1];
 const LIKE: &str = "##voice-like-list";
 /// Bars of a take's waveform, and how many takes are kept drawn.
 const BARS: usize = 64;
@@ -55,11 +58,8 @@ pub(super) struct Say {
 }
 
 /// Words over a field.
-fn over(ui: &Ui, words: &str, w: f32) {
-    let [x, y] = ui.cursor_screen_pos();
-    text(ui, &theme::paint(), x, y, size::ROW, w, t::LABEL, words);
-    // The field is the next item, so the cursor stays at the words' own left.
-    ui.set_cursor_screen_pos([x, y + size::ROW]);
+fn over(ui: &Ui, label: &str, w: f32) {
+    words::coloured(ui, t::LABEL, words::fit(ui, label, w));
 }
 
 /// A line of text has no line of its own inside.
@@ -76,63 +76,80 @@ impl Say {
     /// Draws it `w` wide at the cursor, which is left under it.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, voice: &str, w: f32, ears: &mut Ears, lines: &mut Lines) {
         let ui = cx.ui;
-        let [x, _] = ui.cursor_screen_pos();
-        self.words(cx, voice, w);
-        let why = no_say(cx.app, voice);
-        self.how(cx, voice, why.as_deref());
-        if let Some(why) = why {
-            let y = ui.cursor_screen_pos()[1];
-            let go = Button::new("voice-to-setup", "Set up", "Shows what the voice needs").width(72.0);
-            feedback::message(ui, Level::Warning, &why, w - 72.0 - GAP);
-            ui.set_cursor_screen_pos([x + w - 72.0, y]);
-            if go.show(ui) {
-                cx.app.voices.pane = Shows::Setup;
+        layout::column_wide(ui, w, |column| {
+            column.gap(GAP);
+            column.put(|w| self.words(cx, voice, w));
+            let why = no_say(cx.app, voice);
+            column.put(|_| self.how(cx, voice, why.as_deref()));
+            if let Some(why) = why {
+                column.band(size::ROW, |area| {
+                    let go = Button::new("voice-to-setup", "Set up", "Shows what the voice needs");
+                    let mut row = Dock::new(ui, area);
+                    row.gap(GAP);
+                    row.right(Len::Is(go.natural(ui)), |_| {
+                        if go.show(ui) {
+                            cx.app.voices.pane = Shows::Setup;
+                        }
+                    });
+                    row.fill(|line| feedback::message(ui, Level::Warning, &why, line.width()));
+                });
             }
-            end_at(ui, [x, y + size::ROW + GAP]);
-        }
-        written(cx, voice, w);
-        self.takes(cx, voice, w, ears, lines);
-        kept(cx, voice, w);
+            column.put(|w| written(cx, voice, w));
+            column.put(|w| self.takes(cx, voice, w, ears, lines));
+            column.put(|w| kept(cx, voice, w));
+        });
     }
 
     fn words(&mut self, cx: &mut Cx<'_, '_>, voice: &str, w: f32) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let beside = w >= BESIDE;
-        let (left, right) = if beside { ((w * 0.6).floor() - GAP, (w * 0.4).floor()) } else { (w, w) };
         let of = pronouns(voice);
         let mut they = of.they.to_owned();
         they[..1].make_ascii_uppercase();
         let head = format!("{they} {}", of.says);
         let (mut words, mut scene) = draft(cx.app, voice).map(|d| (d.text.clone(), d.context.clone())).unwrap_or_default();
 
-        over(ui, &head, left);
-        let tip = Tip::new(&head, "The line, as it is to be said. A comma waits a little, a full stop longer").key(Bound::Panel("Say the line"));
-        if std::mem::take(&mut self.focus) {
-            ui.set_keyboard_focus_here();
+        let mut field = |n: usize, width| {
+            layout::column_wide(ui, width, |column| {
+                column.gap(space::ICON);
+                if n == 0 {
+                    column.put(|w| over(ui, &head, w));
+                    let tip = Tip::new(&head, "The line, as it is to be said. A comma waits a little, a full stop longer").key(Bound::Panel("Say the line"));
+                    column.put(|w| {
+                        if std::mem::take(&mut self.focus) {
+                            ui.set_keyboard_focus_here();
+                        }
+                        if field::area(ui, "voice-words", tip, &mut words, [w, WORDS_H])
+                            && let Some(d) = draft_mut(cx.app, voice)
+                        {
+                            d.text = one_line(&words);
+                        }
+                    });
+                } else {
+                    column.put(|w| over(ui, "What is happening, for the assistant to write from", w));
+                    let tip = Tip::new("What is happening", "Where they are and what just went on. The assistant writes lines that fit it; the voice does not read it");
+                    if column.put(|w| field::area(ui, "voice-scene", tip, &mut scene, [w, WORDS_H]))
+                        && let Some(d) = draft_mut(cx.app, voice)
+                    {
+                        d.context = scene.clone();
+                    }
+                }
+            });
+        };
+        if w >= BESIDE {
+            let side = Len::Part { share: 0.4, least: size::COMBO_MIN, most: w };
+            layout::across(ui, [w, size::ROW + space::ICON + WORDS_H], &[Len::REST, side], GAP, |n, cell| field(n, cell.width()));
+        } else {
+            layout::column_wide(ui, w, |column| {
+                column.gap(GAP);
+                column.put(|w| field(0, w));
+                column.put(|w| field(1, w));
+            });
         }
-        if field::area(ui, "voice-words", tip, &mut words, [left, WORDS_H])
-            && let Some(d) = draft_mut(cx.app, voice)
-        {
-            d.text = one_line(&words);
-        }
-
-        let at = if beside { [x + w - right, y] } else { [x, y + size::ROW + WORDS_H + GAP] };
-        ui.set_cursor_screen_pos(at);
-        over(ui, "What is happening, for the assistant to write from", right);
-        let tip = Tip::new("What is happening", "Where they are and what just went on. The assistant writes lines that fit it; the voice does not read it");
-        if field::area(ui, "voice-scene", tip, &mut scene, [right, WORDS_H])
-            && let Some(d) = draft_mut(cx.app, voice)
-        {
-            d.context = scene;
-        }
-        end_at(ui, [x, at[1] + size::ROW + WORDS_H + GAP]);
     }
 
     /// Say it, and how.
     fn how(&mut self, cx: &mut Cx<'_, '_>, voice: &str, why: Option<&str>) {
         let ui = cx.ui;
-        let x = ui.cursor_screen_pos()[0];
         let (empty, busy, how) = match draft(cx.app, voice) {
             Some(d) => (d.text.trim().is_empty(), d.busy(), d.how.clone()),
             None => (true, false, Default::default()),
@@ -187,7 +204,6 @@ impl Say {
                 });
             });
         });
-        end_at(ui, [x, ui.item_rect_max()[1] + space::word()]);
     }
 
     /// Ask the assistant for lines.
@@ -245,7 +261,7 @@ impl Say {
             None => {}
         }
         if let Some(_list) = menu::popup(ui, LIKE) {
-            const W: f32 = 420.0;
+            const W: f32 = size::FORM_W;
             if ui.is_window_appearing() {
                 ui.set_keyboard_focus_here();
             }
@@ -282,20 +298,15 @@ impl Say {
         if takes.is_empty() {
             return;
         }
-        let [x, y] = ui.cursor_screen_pos();
-        let across = (((w + GAP) / (TILE_MIN + GAP)) as usize).clamp(1, 3).min(takes.len());
-        let wide = ((w - GAP * (across - 1) as f32) / across as f32).floor();
         let mut act = None;
-        for (i, take) in takes.iter().enumerate() {
-            let at = [x + (wide + GAP) * (i % across) as f32, y + (TILE_H + GAP) * (i / across) as f32];
+        layout::tiles(ui, w, [TILE_MIN, TILE_H], GAP, takes.len(), |i, card| {
+            let take = &takes[i];
             let picked = front == Some(take.n) && lines.front(cx.app).is_none();
             let loud = take.said.as_ref().map(|s| self.loud(s));
-            if let Some(what) = tile(ui, cx.app, id, take, loud.as_deref(), at, wide, picked, ears) {
+            if let Some(what) = tile(ui, cx.app, id, take, loud.as_deref(), card, picked, ears) {
                 act = Some((take.n, what));
             }
-        }
-        let rows = takes.len().div_ceil(across) as f32;
-        end_at(ui, [x, y + (TILE_H + GAP) * rows]);
+        });
         let Some((n, what)) = act else { return };
         if let Some(d) = cx.app.voices.new_lines.draft_mut(id) {
             d.picked = Some(n);
@@ -332,89 +343,79 @@ enum Pressed {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn tile(ui: &Ui, app: &App, draft: u64, take: &Take, loud: Option<&[u8]>, at: [f32; 2], w: f32, picked: bool, ears: &Ears) -> Option<Pressed> {
-    let [x, y] = at;
-    let max = [x + w, y + TILE_H];
-    let dl = theme::paint();
-    fill(&dl, at, max, if picked { t::SELECTED_CARD } else { t::LIST });
-    line(&dl, at, max, if picked { t::ACCENT } else { t::LINE });
+fn tile(ui: &Ui, app: &App, draft: u64, take: &Take, loud: Option<&[u8]>, card: Area, picked: bool, ears: &Ears) -> Option<Pressed> {
+    let (a, b) = card.paint(if picked { t::SELECTED_CARD } else { t::LIST }).corners();
+    line(&theme::paint(), a, b, if picked { t::ACCENT } else { t::LINE });
+    let content = card.pad(Pad::all(space::EDGE));
     let n = take.n;
     let mut hit = None;
     let name = format!("Take {n}");
-    let (left, right) = (x + space::EDGE, max[0] - space::EDGE);
-    let mut top = y + space::EDGE;
     let play = Sound::Take(draft, n);
     let said = take.said.as_ref().filter(|_| take.state == RowState::Done);
-
-    // The head: play, which one it is, how long.
-    ui.set_cursor_screen_pos([left, top]);
-    let on = ears.on(&play);
-    let (icon, words) = if on { (Icon::Stop, "Stop") } else { (Icon::Play, "Play") };
+    let length = said.map(|s| secs(s.levels.duration_ms)).unwrap_or_default();
     let off = said.is_none().then_some("It has not been said yet");
-    if Tool::new(&format!("voice-take-{n}-play"), icon, words, "Plays this take").key(Bound::Panel("Play what is picked, or stop")).off(off).show(ui) {
-        hit = Some(Pressed::Play);
-    }
-    let head = [left + size::TOOL + space::ICON, top];
-    ui.set_cursor_screen_pos(head);
-    let tip = Tip::new(&name, "Picks this take. The left and right arrows go from one to the next").key(Bound::Own("Left, Right"));
-    let head_w = right - head[0];
-    let pick = touch(ui, &label(&name, &format!("voice-take-{n}")), [head_w, size::TOOL], &tip);
-    if pick.clicked {
-        hit = Some(Pressed::Pick);
-    }
-    text(ui, &dl, head[0], head[1], size::TOOL, head_w, t::TEXT, &name);
-    if let Some(s) = said {
-        let long = secs(s.levels.duration_ms);
-        let lw = ui.calc_text_size(&long)[0].ceil();
-        text(ui, &dl, right - lw, head[1], size::TOOL, lw + 1.0, t::DIM, &long);
-    }
-    pick.ring(ui, &dl, false);
-    top += size::TOOL + space::ICON;
-
-    // The middle: what it sounds like, or how far it is.
-    let well = [[left, top], [right, top + size::WAVE_TRACK]];
-    match (&take.state, said, loud) {
-        (_, Some(s), Some(loud)) => {
-            wave(&dl, well[0], well[1], loud, ears.along(app, &play, s.levels.duration_ms));
-        }
-        (RowState::Running, ..) => {
-            text(ui, &dl, left, top, size::ROW, right - left, t::TEXT, "Being said");
-            ui.set_cursor_screen_pos([left, top + size::ROW + space::ICON]);
-            feedback::progress(ui, right - left, None);
-        }
-        (RowState::Failed(why), ..) => {
-            ui.set_cursor_screen_pos([left, top]);
-            let words = if why == STOPPED { "Stopped".to_owned() } else { readable(why) };
-            feedback::message(ui, if why == STOPPED { Level::Info } else { Level::Warning }, &words, right - left);
-            // All of it, where a tile has room for its start only.
-            ui.set_cursor_screen_pos([left, top]);
-            touch(ui, &format!("##voice-take-{n}-why"), [right - left, size::ROW], &Tip::new("Why it was not said", &words));
-        }
-        _ => {
-            text(ui, &dl, left, top, size::ROW, right - left, t::DIM, "Waits its turn");
-        }
-    }
-    top += size::WAVE_TRACK + 2.0 * space::ICON;
-
-    // The foot: what can be done with it.
-    ui.set_cursor_screen_pos([left, top]);
     let wait = matches!(take.state, RowState::Queued | RowState::Running).then_some("It is being said");
-    bar::action_group_spaced(ui, space::icon(), |row| {
-        let does = "Puts it in the package as a sound, with its words and its lip movement";
-        if row.show(Button::new(&format!("voice-take-{n}-keep"), "Keep", does).icon(Icon::Done).key(Bound::Panel("Keep the take, or open the line")).off(off)) {
-            hit = Some(Pressed::Keep);
-        }
-        let does = "Says the same words another way. This one stays in the list";
-        if row.show(Button::new(&format!("voice-take-{n}-again"), "Again", does).icon(Icon::Refresh).key(Bound::Panel("Say the take again")).off(wait)) {
-            hit = Some(Pressed::Again);
-        }
+    let mut tile = Dock::new(ui, content);
+    tile.gap(space::ICON);
+    tile.top(size::TOOL, |head| {
+        let on = ears.on(&play);
+        let (icon, words) = if on { (Icon::Stop, "Stop") } else { (Icon::Play, "Play") };
+        layout::across(ui, head.size(), &[Len::Is(size::TOOL), Len::REST], space::ICON, |i, cell| {
+            if i == 0 {
+                if Tool::new(&format!("voice-take-{n}-play"), icon, words, "Plays this take")
+                    .key(Bound::Panel("Play what is picked, or stop")).off(off).show(ui)
+                {
+                    hit = Some(Pressed::Play);
+                }
+            } else {
+                cell.stick(Stick::Left, [cell.width(), size::ROW]).draw(ui, |row| {
+                    let tip = "Picks this take. The left and right arrows go from one to the next";
+                    if Row::new(&format!("voice-take-{n}"), &name).note(&length).does(tip).show_width(ui, row.width()).clicked {
+                        hit = Some(Pressed::Pick);
+                    }
+                });
+            }
+        });
     });
-    ui.set_cursor_screen_pos([right - size::TOOL, top - 2.0]);
-    let does = "Plays one of the voice's real lines, then this take";
-    let beside = Sound::Beside(draft, n);
-    if Tool::new(&format!("voice-take-{n}-beside"), Icon::Headset, "Hear it beside a real line", does).key(Bound::Panel("Hear it beside a real line")).on(ears.on(&beside)).off(off).show(ui) {
-        hit = Some(Pressed::Beside);
-    }
+    let actions = tile.cut(layout::Edge::Bottom, Len::Is(size::TOOL));
+    tile.fill(|waveform| match (&take.state, said, loud) {
+        (_, Some(s), Some(loud)) => {
+            let (a, b) = waveform.corners();
+            wave(&theme::paint(), a, b, loud, ears.along(app, &play, s.levels.duration_ms));
+        }
+        (RowState::Running, ..) => layout::column_wide(ui, waveform.width(), |column| {
+            column.put(|_| words::body(ui, "Being said"));
+            column.put(|w| feedback::progress(ui, w, None));
+        }),
+        (RowState::Failed(why), ..) => {
+            let words = if why == STOPPED { "Stopped".to_owned() } else { readable(why) };
+            let tip = Tip::new("Why it was not said", &words);
+            waveform.stick(Stick::TopLeft, [waveform.width(), size::ROW]).draw(ui, |row| {
+                feedback::message(ui, if why == STOPPED { Level::Info } else { Level::Warning }, &words, row.width());
+            });
+            waveform.stick(Stick::TopLeft, [waveform.width(), size::ROW]).draw(ui, |row| {
+                touch(ui, &format!("##voice-take-{n}-why"), row.size(), &tip);
+            });
+        }
+        _ => words::muted(ui, "Waits its turn"),
+    });
+    actions.draw(ui, |actions| {
+        let widths = [Len::REST, Len::REST, Len::Is(size::TOOL)];
+        layout::across(ui, actions.size(), &widths, space::ICON, |i, cell| {
+            let action = match i {
+                0 => Button::new(&format!("voice-take-{n}-keep"), "Keep", "Puts it in the package as a sound, with its words and its lip movement")
+                    .icon(Icon::Done).key(Bound::Panel("Keep the take, or open the line")).off(off)
+                    .width(cell.width()).show(ui).then_some(Pressed::Keep),
+                1 => Button::new(&format!("voice-take-{n}-again"), "Again", "Says the same words another way. This one stays in the list")
+                    .icon(Icon::Refresh).key(Bound::Panel("Say the take again")).off(wait)
+                    .width(cell.width()).show(ui).then_some(Pressed::Again),
+                _ => Tool::new(&format!("voice-take-{n}-beside"), Icon::Headset, "Hear it beside a real line", "Plays one of the voice's real lines, then this take")
+                    .key(Bound::Panel("Hear it beside a real line")).on(ears.on(&Sound::Beside(draft, n))).off(off)
+                    .show(ui).then_some(Pressed::Beside),
+            };
+            hit = action.or(hit.take());
+        });
+    });
     hit
 }
 
@@ -422,47 +423,43 @@ fn tile(ui: &Ui, app: &App, draft: u64, take: &Take, loud: Option<&[u8]>, at: [f
 fn written(cx: &mut Cx<'_, '_>, voice: &str, w: f32) {
     let ui = cx.ui;
     let Some((id, asked, text, variants)) = draft(cx.app, voice).map(|d| (d.id, d.asked, d.text.clone(), d.variants.clone())) else { return };
-    let [x, _] = ui.cursor_screen_pos();
-    match asked {
-        true if variants.is_empty() => feedback::message(ui, Level::Info, "The assistant is writing. Its lines come up here", w),
-        _ if variants.is_empty() => return,
-        _ => {}
-    }
-    for (i, v) in variants.iter().enumerate() {
-        let [_, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x, y]);
-        let on = *v == text;
-        let at = touch(ui, &label(v, &format!("voice-written-{i}")), [w, size::ROW], &Tip::new(v, "Takes it as the line"));
-        let dl = theme::paint();
-        fill(&dl, at.min, at.max, if on { t::SELECTED_IDLE } else { at.ease(theme::FLAT_BUTTON, t::BAND, t::BUTTON_PRESS) });
-        crate::ui::kit::touch::text(ui, &dl, at.min[0] + space::FIELD, y, size::ROW, w - 2.0 * space::FIELD, t::TEXT, v);
-        at.ring(ui, &dl, false);
-        if at.clicked {
-            let done = cx.app.new_line_pick(id, i + 1);
-            tell(cx.app, done);
+    if variants.is_empty() {
+        if asked {
+            feedback::message(ui, Level::Info, "The assistant is writing. Its lines come up here", w);
         }
-        end_at(ui, [x, y + size::ROW]);
+        return;
     }
-    let y = ui.cursor_screen_pos()[1];
-    end_at(ui, [x, y + GAP]);
+    layout::column_wide(ui, w, |column| {
+        for (i, v) in variants.iter().enumerate() {
+            if column.put(|w| Row::new(&format!("voice-written-{i}"), v).selected(*v == text, cx.focused)
+                .does("Takes it as the line").show_width(ui, w).clicked)
+            {
+                let done = cx.app.new_line_pick(id, i + 1);
+                tell(cx.app, done);
+            }
+        }
+    });
 }
 
 /// Where its takes were kept.
 fn kept(cx: &mut Cx<'_, '_>, voice: &str, w: f32) {
     let ui = cx.ui;
     let Some(kept) = draft(cx.app, voice).map(|d| d.kept.clone()) else { return };
-    let [x, _] = ui.cursor_screen_pos();
-    for (i, k) in kept.iter().enumerate() {
-        let y = ui.cursor_screen_pos()[1];
-        let words = format!("Take {} is in {} as {}", k.take, k.package, crate::voice::dataset::leaf(&k.tag));
-        let id = format!("voice-kept-{i}");
-        let show = Button::new(&id, host_shell::words::show_in_manager(), "Shows its file in the Finder").tone(Tone::Link);
-        let show_w = show.natural(ui);
-        feedback::message(ui, Level::Done, &words, w - show_w - GAP);
-        ui.set_cursor_screen_pos([x + w - show_w, y]);
-        if show.width(show_w).show(ui) {
-            cx.actions.push(Action::RevealPath(k.file.clone()));
+    layout::column_wide(ui, w, |column| {
+        for (i, k) in kept.iter().enumerate() {
+            column.band(size::ROW, |area| {
+                let words = format!("Take {} is in {} as {}", k.take, k.package, crate::voice::dataset::leaf(&k.tag));
+                let id = format!("voice-kept-{i}");
+                let show = Button::new(&id, host_shell::words::show_in_manager(), "Shows its file in the Finder").tone(Tone::Link);
+                let mut row = Dock::new(ui, area);
+                row.gap(GAP);
+                row.right(Len::Is(show.natural(ui)), |_| {
+                    if show.show(ui) {
+                        cx.actions.push(Action::RevealPath(k.file.clone()));
+                    }
+                });
+                row.fill(|line| feedback::message(ui, Level::Done, &words, line.width()));
+            });
         }
-        end_at(ui, [x, y + size::ROW]);
-    }
+    });
 }

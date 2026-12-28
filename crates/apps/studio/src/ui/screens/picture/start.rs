@@ -31,6 +31,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Column, Pad, Stick};
 #[cfg(feature = "native")]
 use crate::ui::kit::tile::Small;
 use crate::ui::kit::tips::Tip;
@@ -51,7 +52,7 @@ const NO_MAKER: Option<&str> = if cfg!(feature = "native") { None } else { Some(
 const NOT_YET: &str = "Make the picture first";
 /// The pictures that wait to be kept: how many are shown, and how large.
 const WAITING: usize = 4;
-const SMALL: f32 = (WIDE - 3.0 * GAP) / WAITING as f32;
+const SMALL: f32 = size::SCREEN_THUMB[0];
 
 /// A way to begin.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -272,7 +273,7 @@ impl NewPicture {
     }
 
     /// The four ways, one under another. The one that was pressed.
-    fn ways(&mut self, cx: &mut Cx<'_, '_>, [x, y]: [f32; 2], w: f32) -> Option<Way> {
+    fn ways(&mut self, cx: &mut Cx<'_, '_>, column: &mut Column<'_>) -> Option<Way> {
         let ui = cx.ui;
         let not = self.path(cx.app).err();
         let [across, down] = self.size(cx.app);
@@ -287,26 +288,25 @@ impl NewPicture {
         ];
         let mut to = None;
         for (n, (way, icon, name, note, off)) in ways.into_iter().enumerate() {
-            let top = y + n as f32 * (CHOICE + GAP);
-            ui.set_cursor_screen_pos([x, top]);
             // What is brought in, or like one of the game's, has that one's name.
             let own_name = matches!(way, Way::Paint | Way::Make) || cx.app.new_asset.form.name != self.given;
             let off = off.or(not.as_deref().filter(|_| own_name));
             let card = Card { id: &format!("{KEY}-way-{n}"), tip: Tip::new(name, note), note, picture: None, icon, selected: way == Way::Paint, off };
-            if card.choice(ui, w).clicked {
-                to = Some(way);
+            column.put(|w| {
+                if card.choice(ui, w).clicked {
+                    to = Some(way);
+                    if way == Way::FromGame {
+                        self.pick.open(ui, FROM_GAME);
+                    }
+                }
                 if way == Way::FromGame {
-                    self.pick.open(ui, FROM_GAME);
+                    let picked = self.pick.show(ui, cx.app.shown_tags(), FROM_GAME, &[BITM], "");
+                    let tag = picked.and_then(|path| tag_api::find_tag(cx.app.shown_tags(), &tag_text(&path)));
+                    if let Some(tag) = tag {
+                        self.why = self.begin_like(cx.app, tag).err();
+                    }
                 }
-            }
-            if way == Way::FromGame {
-                ui.set_cursor_screen_pos([x, top + CHOICE]);
-                let picked = self.pick.show(ui, cx.app.shown_tags(), FROM_GAME, &[BITM], "");
-                let tag = picked.and_then(|path| tag_api::find_tag(cx.app.shown_tags(), &tag_text(&path)));
-                if let Some(tag) = tag {
-                    self.why = self.begin_like(cx.app, tag).err();
-                }
-            }
+            });
         }
         to
     }
@@ -318,9 +318,9 @@ impl NewPicture {
             self.size = None;
         }
         if let Some(why) = wrong {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            feedback::explain(ui, Level::Error, &why, (cx.room[0] - 2.0 * space::EDGE).max(1.0));
+            layout::column(ui, |column| column.inset(Pad::all(space::EDGE), |inner| {
+                inner.put(|w| feedback::explain(ui, Level::Error, &why, w));
+            }));
         }
         let mut open = !self.folded;
         if opens(ui, "new-picture-about", "Picture", "", &mut open) {
@@ -343,7 +343,7 @@ impl NewPicture {
         Vec::new()
     }
 
-    fn made(&mut self, _cx: &mut Cx<'_, '_>, _jobs: &[u64], _at: [f32; 2]) {}
+    fn made(&mut self, _cx: &mut Cx<'_, '_>, _jobs: &[u64], _column: &mut Column<'_>) {}
 }
 
 #[cfg(feature = "native")]
@@ -354,13 +354,15 @@ impl NewPicture {
     }
 
     /// They stand under the ways. A press keeps one and opens it.
-    fn made(&mut self, cx: &mut Cx<'_, '_>, jobs: &[u64], [x, y]: [f32; 2]) {
+    fn made(&mut self, cx: &mut Cx<'_, '_>, jobs: &[u64], column: &mut Column<'_>) {
         let ui = cx.ui;
-        ui.set_cursor_screen_pos([x, y]);
-        Words::Strong.show(ui, &cx.studio.fonts(), "Made for you");
+        column.put(|_| Words::Strong.show(ui, &cx.studio.fonts(), "Made for you"));
         let mut keep = None;
-        for (n, id) in jobs.iter().enumerate() {
-            let Some(asset) = cx.app.new_asset.find(Some(*id)).cloned() else { continue };
+        column.band(SMALL, |band| {
+        let cells = vec![layout::Len::REST; jobs.len()];
+        layout::across(ui, band.size(), &cells, GAP, |n, cell| {
+            let id = &jobs[n];
+            let Some(asset) = cx.app.new_asset.find(Some(*id)).cloned() else { return };
             let job = cx.app.imagegen.job(*id);
             if let Some(made) = job.and_then(|j| j.outcome()) {
                 self.came.entry(*id).or_insert_with(|| {
@@ -378,12 +380,12 @@ impl NewPicture {
                 (None, _) => format!("{}. It is being made", asset.prompt),
             };
             let size_of = made.map_or([1, 1], |p| [p.width, p.height]);
-            ui.set_cursor_screen_pos([x + n as f32 * (SMALL + GAP), y + size::ROW + space::ICON]);
             let small = Small { id: &format!("{KEY}-made-{n}"), tip: Tip::new(&asset.name, &does), picture, size: size_of, on: false };
-            if small.show(ui, SMALL).clicked && made.is_some() {
+            if small.show_in(ui, cell.size()).clicked && made.is_some() {
                 keep = Some(asset);
             }
-        }
+        });
+        });
         if let Some(asset) = keep {
             self.why = self.keep(cx.app, asset.job, asset.package).err();
         }
@@ -485,26 +487,23 @@ impl Screen for NewPicture {
             }
             return;
         }
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
         let jobs = self.waiting(cx.app);
-        let wide = WIDE.min(w - 2.0 * GAP).max(1.0);
-        let head = size::ROW + GAP;
-        let ways_h = 4.0 * (CHOICE + GAP) - GAP;
-        let made_h = if jobs.is_empty() { 0.0 } else { 2.0 * GAP + size::ROW + space::ICON + SMALL };
-        let at = [x + ((w - wide) * 0.5).max(0.0).floor(), y + ((h - head - ways_h - made_h) * 0.5).max(GAP).floor()];
-        ui.set_cursor_screen_pos(at);
-        Words::Strong.show(ui, &cx.studio.fonts(), "A new picture");
-        let mut to = self.ways(cx, [at[0], at[1] + head], wide);
-        let mut under = at[1] + head + ways_h;
-        if !jobs.is_empty() {
-            self.made(cx, &jobs, [at[0], under + 2.0 * GAP]);
-            under += made_h;
-        }
-        if let Some(why) = &self.why {
-            ui.set_cursor_screen_pos([at[0], under + GAP]);
-            feedback::explain(ui, Level::Error, why, wide);
-        }
+        let height = size::ROW + 4.0 * (CHOICE + GAP)
+            + if jobs.is_empty() { 0.0 } else { size::ROW + SMALL + 2.0 * GAP }
+            + self.why.as_ref().map_or(0.0, |_| size::ROW + GAP);
+        let mut to = None;
+        Area::here(ui, cx.room).pad(Pad::all(GAP)).stick(Stick::Centre, [WIDE, height])
+            .scroll(ui, "##new-picture-start", |column| {
+                column.gap(GAP);
+                column.put(|_| Words::Strong.show(ui, &cx.studio.fonts(), "A new picture"));
+                to = self.ways(cx, column);
+                if !jobs.is_empty() {
+                    self.made(cx, &jobs, column);
+                }
+                if let Some(why) = &self.why {
+                    column.put(|w| feedback::explain(ui, Level::Error, why, w));
+                }
+            });
         if to.is_none() && cx.focused && free(ui) && !ui.is_any_item_active() && ui.is_key_pressed(Key::Enter) {
             to = Some(Way::Paint);
         }
@@ -517,7 +516,7 @@ impl Screen for NewPicture {
         if self.importing {
             return Status { hint: "K keeps this picture and opens it for painting.".into(), cells: Vec::new() };
         }
-        let hint = "Press Return to start painting. You can change the size later.".to_owned();
+        let hint = "Return paints an empty one. Everything here can be changed later.".to_owned();
         Status { hint, cells: vec![Cell { id: "made", words: "Nothing made yet".to_owned(), does: "The picture is in no package until you begin", acts: false }] }
     }
 }

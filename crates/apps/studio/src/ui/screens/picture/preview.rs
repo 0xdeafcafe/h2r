@@ -9,6 +9,7 @@ use crate::app::bitmap_preview::{Mode, Role, Shape, Subject, User, is_across};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -21,7 +22,7 @@ use crate::ui::tags::class;
 const KEY: &str = "picture-preview";
 /// The list of what wears it, and the rows it shows without a scroll. One
 /// with more has a search.
-const LIST_W: f32 = 280.0;
+const LIST_W: f32 = size::DIALOG_PREVIEW;
 const ROWS: usize = 12;
 /// How near and how far it is looked at from.
 const NEAR: [f32; 2] = [0.2, 8.0];
@@ -95,16 +96,19 @@ impl Preview {
         if waits {
             crate::perf::keep_drawing(KEY);
         }
-        let [x, y] = ui.cursor_screen_pos();
-        let room = [cx.room[0].max(1.0), (cx.room[1] - size::PANE_TOOLS).max(80.0)];
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         let known = !waits || cx.app.bitmap_preview_users_known(&tag);
         let users = if known { cx.app.bitmap_users(&tag).unwrap_or_default() } else { Vec::new() };
         // A picture that is not of colour has nothing to show in the light.
         let shows = !known || !matches!(cx.app.bitmap_role(&tag).0, Role::Other(_));
         let lit = self.lit.unwrap_or(shows);
         cx.app.bitmap_preview.mode = if lit { Mode::Shaded } else { Mode::Mapping };
-        self.head(cx, [x, y], &tag, &users, known, lit, both);
-        ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
+        pane.top(size::PANE_TOOLS, |head| self.head(cx, head, &tag, &users, known, lit, both));
+        let area = pane.rest();
+        let room = area.size();
+        if area.is_empty() {
+            return;
+        }
         let (mut picture, mut words) = (None, "Finding what wears it\u{2026}".to_owned());
         if both {
             let texels = texels(ui, room);
@@ -135,7 +139,8 @@ impl Preview {
             }
         }
         let tip = Tip::new("Preview", "Drag to turn it, wheel to go nearer. The light is a lamp of the preview's own, not the level's");
-        let hit = Stage { id: KEY, tip, picture, icon: Icon::Picture, words: &words, busy: waits && !both }.show(ui, room);
+        let stage = Stage { id: KEY, tip, picture, icon: Icon::Picture, words: &words, busy: waits && !both };
+        let Some(hit) = area.draw(ui, |area| stage.show(ui, area.size())) else { return };
         if hit.moved() {
             let orbit = &mut cx.app.bitmap_preview.orbit;
             orbit.yaw -= hit.turn[0];
@@ -156,11 +161,17 @@ impl Preview {
 
     /// What it is on, and its light.
     #[allow(clippy::too_many_arguments)]
-    fn head(&mut self, cx: &mut Cx<'_, '_>, [x, y]: [f32; 2], tag: &str, users: &[User], known: bool, lit: bool, both: bool) {
+    fn head(&mut self, cx: &mut Cx<'_, '_>, area: Area, tag: &str, users: &[User], known: bool, lit: bool, both: bool) {
         let ui = cx.ui;
-        let gap = space::ICON;
-        let w = (cx.room[0] - 3.0 * gap - size::TOOL).max(60.0);
-        ui.set_cursor_screen_pos([x + gap, y + (size::PANE_TOOLS - size::FIELD) * 0.5]);
+        let mut head = Dock::new(ui, area.pad(Pad::sides(space::ICON, 0.0)));
+        head.gap(space::ICON);
+        head.right(Len::Is(size::TOOL), |cell| {
+            cell.stick(Stick::Centre, [size::TOOL; 2]).draw(ui, |_| {
+                if Tool::new("picture-light", Icon::Light, "Light", "Lights it from above, so it is seen round. Off shows the plain colours").key(Bound::None).switch(lit).show(ui) {
+                    self.lit = Some(!lit);
+                }
+            });
+        });
         let now = cx.app.bitmap_preview_subject(users);
         let shown = match known {
             _ if both => "On two balls".to_owned(),
@@ -169,13 +180,13 @@ impl Preview {
         };
         let tip = Tip::new("Shown on", "What in the level wears the picture, or a plain shape");
         let mut to = None;
-        Combo::new("picture-on", tip, &shown, w).list(ui, || to = self.places(ui, cx.app, users, &now));
+        head.fill(|cell| {
+            cell.stick(Stick::Left, [cell.width(), size::FIELD]).draw(ui, |field| {
+                Combo::new("picture-on", tip, &shown, field.width()).list(ui, || to = self.places(ui, cx.app, users, &now));
+            });
+        });
         if let Some(to) = to {
             cx.app.bitmap_preview.pick(tag, to);
-        }
-        ui.set_cursor_screen_pos([x + 2.0 * gap + w, y + (size::PANE_TOOLS - size::TOOL) * 0.5]);
-        if Tool::new("picture-light", Icon::Light, "Light", "Lights it from above, so it is seen round. Off shows the plain colours").key(Bound::None).switch(lit).show(ui) {
-            self.lit = Some(!lit);
         }
     }
 

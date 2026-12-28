@@ -220,8 +220,7 @@ impl Like {
         body.stick(Stick::Top, [WIDE, body.height()]).scroll(ui, "##maker-like", |column| {
             if cx.app.imagegen.source_name() == "codex" {
                 column.put(|width| {
-                    let line = Area::here(ui, [width, size::row()]);
-                    if let Some(why) = sign_in(cx, line.corners().0[0], width) {
+                    if let Some(why) = sign_in(cx, width) {
                         cx.app.maker.ui.said = Some(Err(why));
                     }
                 });
