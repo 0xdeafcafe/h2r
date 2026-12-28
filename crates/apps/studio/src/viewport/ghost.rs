@@ -11,18 +11,23 @@
 //! [`Ghosts::standing`], [`Ghosts::people`]). Where the one in hand goes is worked out here, by
 //! what a press uses ([`super::placing::resolve`]), so the two never differ.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{MouseButton, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
-use scenario_edit::geometry::{self, Camera, Vec3};
+use scenario_edit::geometry::{self, Camera, Ray, Vec3};
 use scenario_edit::native_view::preview::{Acting, Ghost, Matrix, Piece, Standing};
 
+use super::bsp_area::Outlines;
 use super::placing::{self, Placed};
+use super::selection_outline::{OutlineDepth, Style};
 use super::stage::Stage;
 use super::tools::Pointer;
 use super::world_marks::{MARK_WIDTH, Marks};
-use super::{Gpu, Over, ViewportView};
+use super::{Gpu, Over, StageAction, ViewportView};
+use crate::app::CinematicAction;
+use crate::app::cinematics::authored::Pick;
 use crate::theme;
 
 /// How much of a ghost shows: less than the thing itself does.
@@ -63,11 +68,29 @@ pub(crate) struct Stand {
 /// Somebody in a pose.
 #[derive(Clone)]
 pub(crate) struct Person {
+    pub track: Option<u64>,
+    pub selected: bool,
     pub piece: Arc<Piece>,
     /// Each of its bones, in the level.
     pub nodes: Vec<Matrix>,
     /// What holds all of it: where, and how far round.
     pub sphere: (Vec3, f32),
+}
+
+impl Person {
+    fn triangles(&self) -> impl Iterator<Item = [Vec3; 3]> + '_ {
+        let model = &self.piece.model.model;
+        let posed: Vec<_> = model.vertices.iter().map(|v| model.skin(v, &self.nodes)).collect();
+        model.draws.iter().flat_map(|draw| {
+            let start = draw.first_index as usize;
+            model.indices[start..start + draw.index_count as usize].as_chunks::<3>().0
+        }).map(move |ids| ids.map(|id| posed[id as usize]))
+    }
+
+    fn hit(&self, ray: &Ray) -> Option<f32> {
+        ray.sphere(self.sphere.0, self.sphere.1)?;
+        self.triangles().filter_map(|t| ray.triangle(&t)).min_by(f32::total_cmp)
+    }
 }
 
 #[derive(Default)]
@@ -80,6 +103,9 @@ pub(crate) struct Ghosts {
     landing: Option<Placed>,
     shown: Option<Shown<Standing>>,
     acting: Option<Shown<Acting>>,
+    people_outlines: Outlines,
+    people_depth: OutlineDepth,
+    people_depth_key: Option<(u64, [u32; 2])>,
 }
 
 /// The picture and what is in it.
@@ -167,10 +193,10 @@ fn sorted(groups: &[(Arc<Piece>, Vec<Stand>)]) -> (Vec<Arc<Piece>>, Vec<Standing
 }
 
 /// The pieces of `people`, each once, and the pose of each of them.
-fn cast(people: Vec<Person>) -> (Vec<Arc<Piece>>, Vec<Acting>) {
+fn cast(people: &[Person]) -> (Vec<Arc<Piece>>, Vec<Acting>) {
     let mut pieces: Vec<Arc<Piece>> = Vec::new();
-    let posed = |p: Person| Acting { piece: place(&mut pieces, &p.piece), nodes: p.nodes, sphere: p.sphere };
-    let acting = people.into_iter().take(MOST).map(posed).collect();
+    let posed = |p: &Person| Acting { piece: place(&mut pieces, &p.piece), nodes: p.nodes.clone(), sphere: p.sphere };
+    let acting = people.iter().take(MOST).map(posed).collect();
     (pieces, acting)
 }
 
@@ -194,33 +220,110 @@ impl Ghosts {
 impl ViewportView {
     /// Draws what is asked for over the picture. `free` is a pointer on the
     /// picture and off everything over it.
-    pub(super) fn ghosts(&mut self, ui: &Ui, stage: &dyn Stage, gpu: &mut Gpu<'_>, over: &Over<'_>, free: bool) {
-        self.people(ui, gpu, over);
+    pub(super) fn ghosts(&mut self, ui: &Ui, stage: &mut dyn Stage, gpu: &mut Gpu<'_>, over: &Over<'_>, free: bool) -> bool {
+        let show_handles = !stage.desk().cinematics.hide_points && !stage.desk().cinematics.in_shot;
+        let actor = self.people(ui, gpu, over, free && !ui.io().key_alt(), show_handles);
+        if let Some(track) = actor.filter(|_| ui.is_mouse_clicked(MouseButton::Left)) {
+            stage.dispatch(StageAction::Cinematic(CinematicAction::AuthorPick(Some(Pick::Track(track)))));
+        }
         let next = self.tools.ghost.next.take();
         let mut groups = std::mem::take(&mut self.tools.ghost.standing);
         self.tools.ghost.landing = next.as_ref().and_then(|next| self.landing(ui, stage, over, next.way, free));
         if next.is_none() && groups.is_empty() {
-            return Shown::put_away(&mut self.tools.ghost.shown, gpu);
+            Shown::put_away(&mut self.tools.ghost.shown, gpu);
+            return actor.is_some();
         }
         if let (Some(Next { piece: Some(piece), .. }), Some(to)) = (&next, self.tools.ghost.landing) {
             groups.insert(0, (piece.clone(), vec![Stand::turned(to.at, to.ypr, 1.0)]));
         }
         let draw: Draws<Standing> = |ghost, gpu, standing, camera| ghost.render(gpu.device, gpu.queue, standing, camera);
         let shown = &mut self.tools.ghost.shown;
-        let Some(id) = Shown::picture(shown, gpu, sorted(&groups), over.camera, pixels(ui, over), draw) else { return };
-        lay(ui, over, id, SHOWN);
+        if let Some(id) = Shown::picture(shown, gpu, sorted(&groups), over.camera, pixels(ui, over), draw) {
+            lay(ui, over, id, SHOWN);
+        }
+        actor.is_some()
     }
 
     /// The people of a cinematic, over the picture and under the ghosts.
-    fn people(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, over: &Over<'_>) {
+    fn people(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, over: &Over<'_>, free: bool, show_handles: bool) -> Option<u64> {
         let people = std::mem::take(&mut self.tools.ghost.people);
         let acting = &mut self.tools.ghost.acting;
         if people.is_empty() {
-            return Shown::put_away(acting, gpu);
+            Shown::put_away(acting, gpu);
+            return None;
         }
         let draw: Draws<Acting> = |ghost, gpu, acting, camera| ghost.render_acting(gpu.device, gpu.queue, acting, camera);
-        let Some(id) = Shown::picture(acting, gpu, cast(people), over.camera, pixels(ui, over), draw) else { return };
+        let Some(id) = Shown::picture(acting, gpu, cast(&people), over.camera, pixels(ui, over), draw) else {
+            return None;
+        };
         lay(ui, over, id, 1.0);
+        if !show_handles {
+            return None;
+        }
+
+        let mouse = ui.io().mouse_pos();
+        let uv: [f32; 2] = std::array::from_fn(|i| (mouse[i] - over.origin[i]) / over.size[i].max(1.0));
+        let hovered = if free && uv.iter().all(|u| (0.0..=1.0).contains(u)) {
+            let ray = over.camera.ray(uv[0], uv[1], over.size[0] / over.size[1].max(1.0));
+            people.iter().take(MOST).enumerate().filter_map(|(i, p)| Some((i, p.hit(&ray)?)))
+                .min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
+        } else {
+            None
+        };
+        let matrix = over.camera.view_proj(over.size[0] / over.size[1].max(1.0));
+        let size = over.size.map(|v| v.round().max(1.0) as u32);
+        let mut key = DefaultHasher::new();
+        matrix.map(|axis| axis.map(f32::to_bits)).hash(&mut key);
+        for person in people.iter().take(MOST) {
+            Arc::as_ptr(&person.piece).hash(&mut key);
+            for n in &person.nodes {
+                n.scale.to_bits().hash(&mut key);
+                [n.position, n.forward, n.left, n.up].map(|axis| axis.map(f32::to_bits)).hash(&mut key);
+            }
+        }
+        let picked = |p: &Person| p.selected;
+        let has_pick = people.iter().take(MOST).any(picked);
+        let highlighted = hovered.filter(|&i| !people[i].selected && people[i].track.is_some());
+        if has_pick || highlighted.is_some() {
+            let paint = &mut self.tools.ghost;
+            let clip = |[x, y, z]| geometry::transform(&matrix, [x, y, z, 1.0]);
+            let depth_key = (key.finish(), size);
+            if paint.people_depth_key != Some(depth_key) {
+                paint.people_depth.reset(size);
+                for person in people.iter().take(MOST) {
+                    for tri in person.triangles() {
+                        paint.people_depth.push_clip(tri.map(clip));
+                    }
+                }
+                paint.people_depth_key = Some(depth_key);
+            }
+            let depth = &paint.people_depth;
+            for (outline, style) in [
+                (&mut paint.people_outlines.hovered, Style::Hovered),
+                (&mut paint.people_outlines.selected, Style::Selected),
+            ] {
+                let mut key = key.clone();
+                match style {
+                    Style::Hovered => highlighted.hash(&mut key),
+                    Style::Selected => people.iter().take(MOST).map(picked).for_each(|p| p.hash(&mut key)),
+                }
+                outline.update(key.finish(), size, |o| {
+                    o.enable_depth();
+                    for (i, person) in people.iter().take(MOST).enumerate() {
+                        if (style == Style::Selected && person.selected)
+                            || (style == Style::Hovered && highlighted == Some(i))
+                        {
+                            for tri in person.triangles() {
+                                o.push_clip(tri.map(clip));
+                            }
+                        }
+                    }
+                    o.apply_occlusion(depth);
+                });
+                outline.draw(ui, over.rect(), style);
+            }
+        }
+        hovered.and_then(|i| people[i].track)
     }
 
     /// Where the next one goes with the pointer where it is.
@@ -293,11 +396,13 @@ mod tests {
     fn two_people_of_one_model_hold_it_once_and_keep_their_poses() {
         let (a, b) = (piece(), piece());
         let person = |piece: &Arc<Piece>, x: f32| Person {
+            track: None,
+            selected: false,
             piece: piece.clone(),
             nodes: vec![Stand::turned([x, 0.0, 0.0], [0.0; 3], 1.0).matrix()],
             sphere: ([x, 0.0, 0.0], 1.0),
         };
-        let (pieces, acting) = cast(vec![person(&a, 1.0), person(&b, 2.0), person(&a, 3.0)]);
+        let (pieces, acting) = cast(&[person(&a, 1.0), person(&b, 2.0), person(&a, 3.0)]);
         assert_eq!(pieces.len(), 2);
         let at: Vec<(usize, f32)> = acting.iter().map(|p| (p.piece, p.nodes[0].position[0])).collect();
         assert_eq!(at, [(0, 1.0), (1, 2.0), (0, 3.0)]);

@@ -17,6 +17,7 @@ use crate::app::Doc;
 use crate::app::mixes::{MixAction, rounds};
 use crate::app::{Action, App, tag_tree};
 use crate::fields::model_view;
+use crate::fields::model_view::selection::Under;
 use crate::play::try_it::Kind;
 use crate::theme;
 use crate::ui::kit::bar;
@@ -493,23 +494,23 @@ fn model_options(cx: &mut Cx<'_, '_>, id: TagId) {
 
 /// A turret can be part of the mesh or an object carried by a variant.
 /// Pick an existing appearance for the preview. Only Model edits a fitting.
-fn turret(cx: &mut Cx<'_, '_>, id: TagId, setup: &Setup, picture: Area) {
+fn turret(cx: &mut Cx<'_, '_>, id: TagId, setup: &Setup, picture: Area) -> Option<Under> {
     let inset = Pad::all(space::word());
     let available = picture.pad(inset);
     if available.height() < size::CHIP || available.width() < size::FORM_INLINE_MIN {
-        return;
+        return None;
     }
     let is_turret = |name: &str| name.to_ascii_lowercase().contains("turret");
     let mut choices = Vec::new();
-    let on = if let Some(part) = setup.regions.iter().find(|r| is_turret(&r.name) && !r.permutations.is_empty()) {
+    let (on, mesh) = if let Some(part) = setup.regions.iter().find(|r| is_turret(&r.name) && !r.permutations.is_empty()) {
         for name in &part.permutations {
             choices.push((name.as_str(), SetupEdit::Pick { region: part.name.clone(), permutation: Some(name.clone()) }));
         }
         let current = part.picked.as_ref().and_then(|p| part.permutations.iter().position(|v| v == p));
         choices.push(("Hidden", SetupEdit::Pick { region: part.name.clone(), permutation: None }));
-        current.unwrap_or(choices.len() - 1)
+        (current.unwrap_or(choices.len() - 1), Under::Part(part.name.clone()))
     } else if let Some(point) = setup.fitting_points().into_iter().find(|p| is_turret(p)) {
-        let Some(current) = setup.variant.and_then(|n| setup.variants.get(n)) else { return };
+        let Some(current) = setup.variant.and_then(|n| setup.variants.get(n)) else { return None };
         let mut objects = Vec::new();
         for (n, variant) in setup.variants.iter().enumerate() {
             let object = variant.fitted(point).and_then(|f| f.object.as_deref());
@@ -519,9 +520,9 @@ fn turret(cx: &mut Cx<'_, '_>, id: TagId, setup: &Setup, picture: Area) {
             }
         }
         let worn = current.fitted(point).and_then(|f| f.object.as_deref());
-        objects.iter().position(|o| *o == worn).unwrap_or_default()
+        (objects.iter().position(|o| *o == worn).unwrap_or_default(), Under::Thing(point.to_owned()))
     } else {
-        return;
+        return None;
     };
     let ui = cx.ui;
     let labels: Vec<_> = choices.iter().map(|(name, _)| *name).collect();
@@ -544,11 +545,12 @@ fn turret(cx: &mut Cx<'_, '_>, id: TagId, setup: &Setup, picture: Area) {
                 .choose(ui, &labels, on);
         });
     });
-    if let Some(n) = picked.filter(|&n| n != on)
-        && let Err(why) = cx.app.model_setup_edit(id, choices.swap_remove(n).1)
-    {
+    let n = picked?;
+    if n != on && let Err(why) = cx.app.model_setup_edit(id, choices.swap_remove(n).1) {
         cx.app.error(why);
+        return None;
     }
+    Some(mesh)
 }
 
 pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, room: [f32; 2]) {
@@ -573,7 +575,11 @@ fn model_picture(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2], show_facts: b
         Ok(look) => (Some(look.picture), String::new()),
         Err(why) => (None, why.clone()),
     };
-    let tip = Tip::new("The model", "Drag to turn, scroll towards the pointer, or press F to frame");
+    let group = setup.target.group.0;
+    let selectable = matches!(&group, b"vehi" | b"weap");
+    let words_for_pick = if selectable { "Click to pick, drag to turn" } else { "Drag to turn" };
+    let does = format!("{words_for_pick}, scroll towards the pointer, or press F to frame");
+    let tip = Tip::new("The model", &does);
     let stage = Stage { id: "tag-preview-model", tip, picture, icon: Icon::Mesh, words: &words, busy: false };
     let hit = stage.show_as(ui, room, &[], Some(Does { slides: true, picked: Some("Shows it whole") }));
     if hit.moved()
@@ -584,8 +590,12 @@ fn model_picture(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2], show_facts: b
     if hit.picked || hit.touch.key(ui, Key::F) {
         cx.app.model_view.state.orbit = Default::default();
     }
-    if look.is_ok() && setup.target.group.0 == *b"vehi" {
-        turret(cx, id, &setup, area);
+    if look.is_ok() && selectable {
+        cx.studio.tags.model.selection(ui, cx.app, id, group, &hit);
+        if group == *b"vehi" && let Some(part) = turret(cx, id, &setup, area) {
+            cx.studio.tags.model.pick_mesh(part);
+            crate::perf::keep_drawing("the turret selection changed");
+        }
     }
     if show_facts && let Ok(look) = &look {
         let name = setup.variant.filter(|_| !setup.variants.is_empty()).map_or_else(|| "The model".to_owned(), |n| variant_name(&setup, n));

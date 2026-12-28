@@ -5,7 +5,7 @@
 //! picture from, and a mark the level stands in front of is left out, as
 //! the Draft's depth test leaves it out on the GPU.
 //!
-//! The buffer holds the nearest view depth (clip w) per cell. It is made
+//! The buffer holds the nearest view depth per cell. It is made
 //! again only when the camera, the picture's size or the level changes
 //! (`PictureMarks::refresh`), in the same memory: rasterising allocates
 //! nothing per triangle, and nothing at all unless the buffer grows. A point is behind the level when its depth
@@ -28,7 +28,8 @@ const REACH: f32 = 0.35;
 pub struct Depth {
     m: Mat4,
     size: [usize; 2],
-    /// Nearest clip w per cell; infinite where no level is drawn.
+    ortho: bool,
+    /// Nearest view distance or orthographic depth per cell.
     w: Vec<f32>,
 }
 
@@ -49,6 +50,7 @@ impl Depth {
         let size = [WIDTH, height];
         let m = camera.view_proj(aspect);
         self.m = m;
+        self.ortho = camera.ortho.is_some();
         self.size = size;
         self.w.clear();
         self.w.resize(WIDTH * height, f32::INFINITY);
@@ -75,7 +77,8 @@ impl Depth {
             return None;
         }
         let [w, h] = self.size.map(|n| n as f32);
-        Some(([(c[0] / c[3] + 1.0) * 0.5 * w, (1.0 - c[1] / c[3]) * 0.5 * h], c[3]))
+        let depth = if self.ortho { c[2] / c[3] } else { c[3] };
+        Some(([(c[0] / c[3] + 1.0) * 0.5 * w, (1.0 - c[1] / c[3]) * 0.5 * h], depth))
     }
 
     /// Fills one triangle already in front of the near plane.
@@ -90,8 +93,8 @@ impl Depth {
         let x1 = a[0].max(b[0]).max(c[0]).ceil().min(w) as usize;
         let y0 = a[1].min(b[1]).min(c[1]).floor().max(0.0) as usize;
         let y1 = a[1].max(b[1]).max(c[1]).ceil().min(h) as usize;
-        // 1/w is linear across the screen: the nearest of it is kept.
-        let (ia, ib, ic) = (1.0 / wa, 1.0 / wb, 1.0 / wc);
+        // Orthographic depth and perspective 1/w are linear on screen.
+        let [ia, ib, ic] = if self.ortho { [wa, wb, wc] } else { [wa.recip(), wb.recip(), wc.recip()] };
         for y in y0..y1 {
             for x in x0..x1 {
                 let p = [x as f32 + 0.5, y as f32 + 0.5];
@@ -99,12 +102,12 @@ impl Depth {
                 if l0 < 0.0 || l1 < 0.0 || l2 < 0.0 {
                     continue;
                 }
-                let inv = l0 * ia + l1 * ib + l2 * ic;
-                if inv <= 0.0 {
+                let depth = l0 * ia + l1 * ib + l2 * ic;
+                if !self.ortho && depth <= 0.0 {
                     continue;
                 }
                 let at = y * self.size[0] + x;
-                let d = 1.0 / inv;
+                let d = if self.ortho { depth } else { depth.recip() };
                 if d < self.w[at] {
                     self.w[at] = d;
                 }
@@ -136,7 +139,9 @@ impl Depth {
                 far = Some(far.map_or(w, |f| f.max(w)));
             }
         }
-        far.is_none_or(|f| d <= f * (1.0 + SLACK) + REACH)
+        far.is_none_or(|f| {
+            if self.ortho { d <= f + 0.00005 } else { d <= f * (1.0 + SLACK) + REACH }
+        })
     }
 
     /// The buffer's size in cells, for the tests.

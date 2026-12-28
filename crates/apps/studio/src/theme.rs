@@ -1402,6 +1402,7 @@ pub(crate) struct PaintLine<'a> {
     points: Vec<[f32; 2]>,
     colour: [f32; 4],
     thickness: f32,
+    closed: bool,
 }
 
 impl PaintLine<'_> {
@@ -1409,6 +1410,11 @@ impl PaintLine<'_> {
         self.thickness = t;
         self
     }
+    pub(crate) fn closed(mut self, closed: bool) -> Self {
+        self.closed = closed;
+        self
+    }
+
     pub(crate) fn build(self) {
         let pts: Vec<_> = self.points.iter().map(|&p| v2(p)).collect();
         if crate::paint_probe::active()
@@ -1425,8 +1431,9 @@ impl PaintLine<'_> {
             }
         }
         // SAFETY: draws on the frame's live draw list; `pts` outlives the call.
+        let flags = if self.closed { dear_imgui_rs::sys::ImDrawFlags_Closed as _ } else { 0 };
         unsafe {
-            dear_imgui_rs::sys::ImDrawList_AddPolyline(self.on.0, pts.as_ptr(), pts.len() as i32, u32_colour(self.colour), self.thickness, 0);
+            dear_imgui_rs::sys::ImDrawList_AddPolyline(self.on.0, pts.as_ptr(), pts.len() as i32, u32_colour(self.colour), self.thickness, flags);
         }
     }
 }
@@ -1505,10 +1512,10 @@ impl Paint {
         PaintRect { on: self, a, b, colour, rounding: 0.0, filled: false, thickness: 1.0 }
     }
     pub(crate) fn add_line(&self, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) -> PaintLine<'_> {
-        PaintLine { on: self, points: vec![a, b], colour, thickness: 1.0 }
+        PaintLine { on: self, points: vec![a, b], colour, thickness: 1.0, closed: false }
     }
     pub(crate) fn add_polyline(&self, points: Vec<[f32; 2]>, colour: [f32; 4]) -> PaintLine<'_> {
-        PaintLine { on: self, points, colour, thickness: 1.0 }
+        PaintLine { on: self, points, colour, thickness: 1.0, closed: false }
     }
     pub(crate) fn triangle(&self, a: [f32; 2], b: [f32; 2], c: [f32; 2], colour: [f32; 4]) {
         // SAFETY: draws on the frame's live draw list.

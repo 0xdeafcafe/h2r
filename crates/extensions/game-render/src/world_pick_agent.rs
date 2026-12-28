@@ -91,20 +91,19 @@ fn decals(origin: [f32; 3], dir: [f32; 3], names: &HashMap<u32, String>) -> Vec<
         let Some(vertices) = scene.decal_vertices.get(d.vertices.start as usize..d.vertices.end as usize) else {
             continue;
         };
-        for quad in vertices.chunks_exact(4) {
-            let p: [[f32; 3]; 4] = std::array::from_fn(|k| quad[k].position());
-            let hit = [[p[0], p[1], p[2]], [p[0], p[2], p[3]]]
-                .into_iter()
-                .filter_map(|t| native_render::world_pick::ray_triangle(origin, dir, t))
-                .min_by(f32::total_cmp);
-            let Some(distance) = hit else { continue };
-            if best.get(&d.record).is_some_and(|r| r.distance <= distance) {
-                continue;
-            }
-            let point = std::array::from_fn(|k| origin[k] + dir[k] * distance);
-            let bitmap = names.get(&(d.bitmap & 0xffff)).cloned();
-            best.insert(d.record, PickRecord::decal(d.record, d.cluster, bitmap, point, distance));
+        let quads = || vertices.chunks_exact(4).map(|quad| std::array::from_fn(|k| quad[k].position()));
+        let hit = quads().flat_map(|[a, b, c, d]| [[a, b, c], [a, c, d]])
+            .filter_map(|t| native_render::world_pick::ray_triangle(origin, dir, t))
+            .min_by(f32::total_cmp);
+        let Some(distance) = hit else { continue };
+        if best.get(&d.record).is_some_and(|r| r.distance <= distance) {
+            continue;
         }
+        let point = std::array::from_fn(|k| origin[k] + dir[k] * distance);
+        let bitmap = names.get(&(d.bitmap & 0xffff)).cloned();
+        let mut record = PickRecord::decal(d.record, d.cluster, bitmap, point, distance);
+        record.quads = quads().collect();
+        best.insert(d.record, record);
     }
     best.into_values().collect()
 }

@@ -2,6 +2,8 @@
 //! has it. Out of the hand they stand as they are after a while, so that a
 //! picture taken twice is the same; with the tool in hand they move.
 
+#[cfg(feature = "native")]
+use std::collections::BTreeMap;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 #[cfg(feature = "native")]
@@ -119,13 +121,29 @@ pub struct Life {
     restarting: bool,
     floor: Floor,
     shown: Arc<Vec<Shown>>,
+    #[cfg(feature = "native")]
+    models: HashMap<TagId, crate::app::piece_models::Model>,
     /// Rises when what is shown does.
     serial: u64,
+    model_rev: u64,
 }
 
 impl Life {
     pub fn shown(&self) -> &Arc<Vec<Shown>> {
         &self.shown
+    }
+
+    pub(crate) fn model(&self, tag: TagId) -> Option<&Arc<scenario_edit::native_view::preview::Piece>> {
+        #[cfg(feature = "native")]
+        if let Some(crate::app::piece_models::Model::Ready(piece)) = self.models.get(&tag) {
+            return Some(piece);
+        }
+        let _ = tag;
+        None
+    }
+
+    pub(crate) fn model_rev(&self) -> u64 {
+        self.model_rev
     }
 
     pub fn serial(&self) -> u64 {
@@ -237,7 +255,34 @@ impl App {
         if changed {
             self.creatures_show();
         }
+        #[cfg(feature = "native")]
+        if self.creatures.on {
+            self.creature_models();
+        }
         moves && self.creatures.life.ways.iter().any(|w| !w.going.animals.is_empty() || w.flock.count[1] > 0)
+    }
+
+    /// Uses the same ready model reader as the placement and cast previews.
+    #[cfg(feature = "native")]
+    fn creature_models(&mut self) {
+        use crate::app::piece_models::Model;
+        let life = &mut self.creatures.life;
+        let want: BTreeMap<_, _> = life.ways.iter().filter_map(|way| {
+            let tag = way.tag?;
+            Some((tag, way.flock.creature.as_str()))
+        }).collect();
+        life.models.retain(|tag, _| want.contains_key(tag));
+        let ask = want.into_iter().find(|(tag, _)| {
+            life.models.get(tag).is_none_or(|model| matches!(model, Model::Reading))
+        }).map(|(tag, asset)| (tag, format!("tag:{}", asset.strip_prefix("tag:").unwrap_or(asset))));
+        if let Some((tag, id)) = ask {
+            let model = self.piece_model(&id);
+            if matches!(model, Model::Ready(_)) {
+                self.creatures.life.model_rev += 1;
+            }
+            self.creatures.life.models.insert(tag, model);
+            crate::perf::keep_drawing("creature models");
+        }
     }
 
     /// Set each flock that changed going as it is now. Keep the moving
@@ -251,6 +296,10 @@ impl App {
         }
         self.creatures.life.restarting = false;
         let other = restart || self.creatures.life.of.is_none_or(|was| was[0] != of[0]);
+        #[cfg(feature = "native")]
+        if self.creatures.life.of.is_none_or(|was| (was[0], was[2]) != (of[0], of[2])) {
+            self.creatures.life.models.clear();
+        }
         self.creatures.life.of = Some(of);
         let mut old: Vec<Option<Way>> =
             if other { Vec::new() } else { std::mem::take(&mut self.creatures.life.ways).into_iter().map(Some).collect() };

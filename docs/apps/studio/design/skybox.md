@@ -185,6 +185,9 @@ their order: the clouds on a part of their own, the rest on the dome.
 
 ## The picture
 
+Selected pieces share a blue outline around the union of their projected
+meshes. The piece under the pointer has a thinner outline.
+
 | Gesture | Does |
 |---|---|
 | Drag on nothing | Looks round, from the level; goes round the sky, from outside |

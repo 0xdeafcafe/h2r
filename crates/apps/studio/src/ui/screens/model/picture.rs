@@ -27,6 +27,7 @@ use crate::app::model_view::pick::{self, PartShape};
 use crate::app::model_view::raster::Canvas;
 use crate::app::model_view::{self, Garment, Orbit, Posed, SetupEdit, Shading, ViewState};
 use crate::app::object_picture::ObjectPicture;
+use crate::fields::model_view::selection::{Projection, Surfaces, Under};
 use crate::ui::kit::bar;
 use crate::ui::kit::card::SMALL_PICTURE;
 use crate::ui::kit::drag::{self, Cargo};
@@ -43,6 +44,7 @@ use crate::ui::map_list::MapListUi;
 use crate::ui::screens::parts::left_out;
 use crate::ui::shell::Cx;
 use crate::viewport::Gpu;
+use crate::viewport::selection_outline::Style;
 
 /// Where the pictures drawn on the CPU are kept.
 const KEPT: &str = "model-screen";
@@ -52,8 +54,6 @@ pub(super) const NOT_YET: &str = "The model is not drawn yet";
 /// How far from the picture's sides the line between two ways to see the
 /// model stays: there it can be taken again.
 const LINE_ENDS: [f32; 2] = [0.03, 0.97];
-/// The cells an outline is found on, across the picture's longer side.
-const CELLS: f32 = 160.0;
 /// A hit takes this much of the health until a weapon is picked.
 const TENTH: f32 = 0.1;
 /// What a hit takes from a thing that has no health.
@@ -112,8 +112,6 @@ impl Texture {
     }
 }
 
-type Lines = Vec<Vec<[f32; 2]>>;
-
 /// The picture as it was last drawn, with where everything in it is.
 struct Drawn {
     tag: TagId,
@@ -126,35 +124,18 @@ struct Drawn {
     bounds: model_view::framing::Bounds,
     camera: Camera,
     aspect: f32,
-    /// Found when something asks where a part is.
-    shapes: Option<Vec<PartShape>>,
-    /// The same of what the look carries, by the point it is fitted to.
-    things: Option<Vec<PartShape>>,
+    surfaces: Surfaces,
     /// Its faces one by one, while the way its pictures lie is looked at.
     faces: Option<Skinned>,
-    /// The lines round what was asked for.
-    lines: BTreeMap<Under, Lines>,
-}
-
-/// Something in the picture the pointer can be on.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Under {
-    Part(String),
-    /// What is fitted to this point.
-    Thing(String),
 }
 
 impl Drawn {
     fn shapes(&mut self, cx: &mut Cx<'_, '_>, tag: TagId) -> &[PartShape] {
-        if self.shapes.is_none() {
-            self.shapes = cx.app.model_part_shapes(tag, &self.posed);
-        }
-        self.shapes.as_deref().unwrap_or_default()
+        self.surfaces.regions(cx.app, tag, &self.posed)
     }
 
     fn things(&mut self) -> &[PartShape] {
-        let posed = &self.posed;
-        self.things.get_or_insert_with(|| pick::thing_shapes(posed))
+        self.surfaces.fittings(&self.posed)
     }
 
     fn faces(&mut self) -> &Skinned {
@@ -183,30 +164,12 @@ impl Drawn {
 
     /// What is at `at`, 0 to 1 from the top left.
     fn at(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, at: [f32; 2]) -> Option<Under> {
-        let (camera, aspect) = (self.camera, self.aspect);
-        let part = pick::at(self.shapes(cx, tag), &camera, aspect, at).map(|(s, far)| (Under::Part(s.region.clone()), far));
-        let thing = pick::at(self.things(), &camera, aspect, at).map(|(s, far)| (Under::Thing(s.region.clone()), far));
-        part.into_iter().chain(thing).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(what, _)| what)
+        self.surfaces.at(cx.app, tag, &self.posed, &self.camera, self.aspect, at)
     }
 
-    /// The lines round `what`: a thing of several pieces has some for each.
-    fn round(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, what: &Under) -> &[Vec<[f32; 2]>] {
-        // None is kept of parts that are not in yet.
-        if matches!(what, Under::Part(_)) && self.shapes(cx, tag).is_empty() {
-            return &[];
-        }
-        if !self.lines.contains_key(what) {
-            let (camera, aspect) = (self.camera, self.aspect);
-            let across = if aspect >= 1.0 { [CELLS, CELLS / aspect] } else { [CELLS * aspect, CELLS] };
-            let cells = across.map(|c| (c as usize).max(8));
-            let (shapes, name) = match what {
-                Under::Part(name) => (self.shapes(cx, tag), name),
-                Under::Thing(point) => (self.things(), point),
-            };
-            let lines = shapes.iter().filter(|s| s.region == *name).flat_map(|s| s.outline(&camera, aspect, cells)).collect();
-            self.lines.insert(what.clone(), lines);
-        }
-        &self.lines[what]
+    fn outline(&mut self, cx: &mut Cx<'_, '_>, what: &Under, style: Style, corner: [f32; 2], room: [f32; 2]) -> bool {
+        let picture = Projection::new(&self.posed, &self.camera, self.aspect, corner, room);
+        self.surfaces.draw(cx.ui, cx.app, self.tag, &picture, what, style)
     }
 }
 
@@ -361,10 +324,8 @@ impl View {
                 camera,
                 aspect: size[0] as f32 / size[1].max(1) as f32,
                 posed,
-                shapes: None,
-                things: None,
+                surfaces: Surfaces::default(),
                 faces: None,
-                lines: BTreeMap::new(),
             }
         }));
     }
@@ -449,8 +410,22 @@ impl View {
         let mouse = ui.io().mouse_pos();
         let uv = [0, 1].map(|i| (mouse[i] - corner[i]) / room[i].max(1.0));
         let looks = hit.touch.hovered && !hit.touch.held;
-        self.over = (looks && !faces).then(|| drawn.at(cx, f.tag, uv)).flatten();
         let over = Over::new(corner, room);
+        let show_markers = cx.app.model_view.state.markers;
+        let mut markers = Vec::new();
+        if !faces && !shaping && bench != Bench::Bumps && (show_markers || desk.point.is_some()) {
+            markers = model_view::marker_points(&drawn.posed, &drawn.camera, drawn.aspect);
+            if !show_markers {
+                markers.retain(|(name, _)| desk.point.as_ref() == Some(name));
+            }
+        }
+        let near_point = looks.then(|| over.point_at(&markers, mouse)).flatten();
+        let point = |n: usize| Under::Thing(markers[n].0.clone());
+        self.over = if looks && !faces {
+            near_point.map(point).or_else(|| drawn.at(cx, f.tag, uv))
+        } else {
+            None
+        };
         left_out(cx, "model-left-out", corner, room, &lacks);
         if faces {
             if looks {
@@ -482,8 +457,12 @@ impl View {
                 Some(Under::Part(part)) => Some(part.clone()),
                 _ => None,
             };
-            if let Some(what) = self.over.clone().filter(|w| matches!(w, Under::Part(p) if shape.part().as_ref() != Some(p))) {
-                over.outline(drawn.round(cx, f.tag, &what), true);
+            let picked = shape.part().map(Under::Part);
+            if let Some(what) = self.over.clone().filter(|w| matches!(w, Under::Part(_)) && Some(w) != picked.as_ref()) {
+                drawn.outline(cx, &what, Style::Hovered, corner, room);
+            }
+            if let Some(what) = &picked {
+                drawn.outline(cx, what, Style::Selected, corner, room);
             }
             if cx.app.model_view.state.bones {
                 let (camera, aspect) = (&drawn.camera, drawn.aspect);
@@ -509,7 +488,7 @@ impl View {
             return;
         }
         if let Some(at) = hit.at {
-            match drawn.at(cx, f.tag, at) {
+            match over.point_at(&markers, mouse).map(point).or_else(|| drawn.at(cx, f.tag, at)) {
                 Some(Under::Thing(point)) => desk.pick_point(point),
                 Some(Under::Part(part)) => pressed(cx, f, desk, bench, Some(part)),
                 None => pressed(cx, f, desk, bench, None),
@@ -525,26 +504,26 @@ impl View {
         }
         let asked = parts_menu(cx, f, desk, &hit.touch);
 
-        let state = &cx.app.model_view.state;
-        let (bones, points) = (state.bones, state.markers || desk.point.is_some());
+        let bones = cx.app.model_view.state.bones;
         let picked = desk.part.clone().map(Under::Part).or_else(|| desk.point.clone().map(Under::Thing));
-        if let Some(what) = self.over.clone().filter(|w| picked.as_ref() != Some(w)) {
-            over.outline(drawn.round(cx, f.tag, &what), true);
-        }
-        if let Some(what) = &picked {
-            over.outline(drawn.round(cx, f.tag, what), false);
-        }
+        let hovered_mesh = self.over.as_ref().filter(|w| picked.as_ref() != Some(*w))
+            .is_some_and(|what| drawn.outline(cx, what, Style::Hovered, corner, room));
+        let picked_mesh = picked.as_ref().is_some_and(|what| drawn.outline(cx, what, Style::Selected, corner, room));
         if bones {
             let (camera, aspect) = (&drawn.camera, drawn.aspect);
             over.bones(&model_view::bones(&drawn.posed, camera, aspect), &model_view::joints(&drawn.posed, camera, aspect));
         }
-        if points {
-            let mut all = model_view::marker_points(&drawn.posed, &drawn.camera, drawn.aspect);
-            if !cx.app.model_view.state.markers {
-                all.retain(|(name, _)| desk.point.as_deref() == Some(name));
+        let near_point = if show_markers {
+            near_point
+        } else {
+            markers.retain(|(name, _)| desk.point.as_ref() == Some(name));
+            if markers.is_empty() && desk.point.is_some() {
+                markers = model_view::marker_points(&drawn.posed, &drawn.camera, drawn.aspect);
+                markers.retain(|(name, _)| desk.point.as_ref() == Some(name));
             }
-            over.points(ui, &all, desk.point.as_deref());
-        }
+            looks.then(|| over.point_at(&markers, mouse)).flatten()
+        };
+        over.named_points(ui, &markers, desk.point.as_deref().filter(|_| !picked_mesh), near_point.filter(|_| !hovered_mesh && !(picked_mesh && self.over == picked)));
         let damage = bench == Bench::Damage;
         let health_tags = damage && desk.tags && f.plan.as_ref().is_some_and(|p| p.known);
         if health_tags {

@@ -9,7 +9,7 @@ use std::ops::Range;
 
 use level_geo::store::StructureSections;
 use map::{FourCC, Map, Tag, TagId};
-use tags::geometry::RawSource;
+use tags::geometry::{RawSource, Section};
 use tags::structure::StructureRender;
 
 use crate::target::{Target, TargetInfo, TargetKind};
@@ -308,25 +308,54 @@ impl StructureAreas {
             let Ok(Some(section)) = self.sections.cluster(i, &c.geometry, raw, materials) else {
                 continue;
             };
-            let Ok(v) = section.vertices(None) else {
-                continue;
-            };
-            let mut tris = Vec::new();
-            for part in section.parts.iter().filter(|p| p.is_drawn()) {
-                for t in section.part_triangles(part) {
-                    let at = |k: usize| v.positions.get(usize::from(t[k])).copied();
-                    if let (Some(a), Some(b), Some(c)) = (at(0), at(1), at(2)) {
-                        tris.push([a, b, c]);
-                    }
-                }
-            }
-            let geom = AreaGeom::new(Target::new(TargetKind::Cluster, self.bsp, i as u32), tris);
+            let geom = AreaGeom::new(Target::new(TargetKind::Cluster, self.bsp, i as u32), drawn_triangles(&section, None));
             if !geom.is_empty() {
                 out.push(geom);
             }
         }
         out
     }
+    /// The exact render triangles of a cluster or instanced-geometry placement.
+    /// With no placement, a definition addresses all its occurrences in this BSP.
+    /// `part` restricts the result to one material part, such as a water surface.
+    pub fn surface(&self, raw: &mut dyn RawSource, target: Target, placement: Option<u16>, part: Option<u32>) -> Vec<[Vec3; 3]> {
+        if target.tag != self.bsp {
+            return Vec::new();
+        }
+        let index = target.index as usize;
+        let materials = Some(self.render.material_count as usize);
+        if target.kind == TargetKind::Cluster {
+            return self.render.clusters.get(index)
+                .and_then(|c| self.sections.cluster(index, &c.geometry, raw, materials).ok().flatten())
+                .map_or_else(Vec::new, |section| drawn_triangles(&section, part));
+        }
+        if target.kind != TargetKind::InstanceDef {
+            return Vec::new();
+        }
+        let Some(section) = self.render.instance_definitions.get(index)
+            .and_then(|d| self.sections.definition(index, &d.geometry, raw, materials).ok().flatten())
+        else {
+            return Vec::new();
+        };
+        let tris = drawn_triangles(&section, part);
+        self.render.instances.iter().enumerate()
+            .filter(|(i, instance)| instance.definition as usize == index && placement.is_none_or(|p| usize::from(p) == *i))
+            .flat_map(|(_, instance)| tris.iter().map(|tri| tri.map(|p| instance.transform(p))))
+            .collect()
+    }
+
+}
+
+fn drawn_triangles(section: &Section, part: Option<u32>) -> Vec<[Vec3; 3]> {
+    let Ok(vertices) = section.vertices(None) else { return Vec::new() };
+    section.parts.iter().enumerate()
+        .filter(|(i, p)| p.is_drawn() && part.is_none_or(|part| part as usize == *i))
+        .flat_map(|(_, p)| section.part_triangles(p))
+        .filter_map(|t| {
+            let [a, b, c] = t.map(|i| vertices.positions.get(usize::from(i)).copied());
+            Some([a?, b?, c?])
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@
 
 use dear_imgui_rs::{Key, Ui};
 use geometry_edit::{Target, TargetKind};
-use geometry_edit::mesh_edit::{EdgeId, SelectMode};
+use geometry_edit::mesh_edit::{EdgeId, FaceId, Mesh, SelectMode, triangulate};
 use scenario_edit::geometry::Camera;
 
 use super::desk::Desk;
@@ -35,7 +35,9 @@ const NORMAL: [f32; 4] = [0.2, 0.85, 0.95, 0.9];
 const BOX: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
 const LASSO_CLOSE: [f32; 4] = [1.0, 1.0, 1.0, 0.35];
 const HINT: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
-use super::bsp_area::{CHIP_FILL as LABEL_FILL, CHIP_TEXT as LABEL_TEXT};
+use super::bsp_area::{CHIP_FILL as LABEL_FILL, CHIP_TEXT as LABEL_TEXT, draw_triangles};
+use super::picture_depth::Depth;
+use super::selection_outline::{Outline, Style};
 
 /// What the edit-mode label names: the area's chip for a BSP area, else
 /// the target's name.
@@ -57,7 +59,8 @@ pub(super) fn world(desk: &Desk<'_>, input: &MeshInput, marks: &mut super::world
         return;
     };
     let kind = desk.geometry_kind(target);
-    let (outline, face_fill) = (kind.outline(), kind.face());
+    let outline = kind.outline();
+    let component_handles = mesh.selection().mode() != SelectMode::Face;
     let o = mesh_tool::overlay(mesh, &desk.modeling.tool.overlays);
     for [a, b] in &o.wire {
         marks.line(*a, *b, WIRE, 1.0);
@@ -65,20 +68,15 @@ pub(super) fn world(desk: &Desk<'_>, input: &MeshInput, marks: &mut super::world
     for p in &o.dots {
         marks.dot(*p, WORLD_DOT, DOT);
     }
-    for face in &o.faces {
-        for k in 1..face.len().saturating_sub(1) {
-            marks.tri(face[0], face[k], face[k + 1], face_fill);
-        }
-    }
     if let Some(second) = kind.second_outline() {
-        for [a, b] in &o.edges {
+        for [a, b] in o.edges.iter().filter(|_| component_handles) {
             marks.line(*a, *b, second, 5.0);
         }
         for p in &o.verts {
             marks.dot(*p, WORLD_VERT * 1.5, second);
         }
     }
-    for [a, b] in &o.edges {
+    for [a, b] in o.edges.iter().filter(|_| component_handles) {
         marks.line(*a, *b, outline, 2.0);
     }
     for p in &o.verts {
@@ -128,10 +126,31 @@ pub(super) fn surgery_lines(desk: &Desk<'_>, mut line: impl FnMut([f32; 3], [f32
             .take(mesh_tool::OVERLAY_LIMIT)
             .collect();
         for (p, at) in snipped.placements.iter().enumerate() {
-            let colour = if desk.surgery.instance == Some((d, p)) { INSTANCE_PICKED } else { INSTANCE };
-            wire.iter().for_each(|[a, b]| line(at.apply(*a), at.apply(*b), colour, 1.5));
+            if desk.surgery.instance != Some((d, p)) {
+                wire.iter().for_each(|[a, b]| line(at.apply(*a), at.apply(*b), INSTANCE, 1.5));
+            }
         }
     }
+}
+
+/// Use the same polygon triangulation as the mesh exporter.
+pub(super) fn face_triangles(mesh: &Mesh, face: FaceId) -> impl Iterator<Item = [[f32; 3]; 3]> + use<> {
+    let points = mesh.face_positions(face);
+    triangulate(&points).into_iter().map(move |ids| ids.map(|i| points[i]))
+}
+
+/// The selected snipped piece at its current placement.
+pub(super) fn surgery_outline(outline: &mut Outline, ui: &Ui, desk: &Desk<'_>, camera: &Camera, rect: [f32; 4], depth: &Depth) {
+    let session = &desk.modeling.session;
+    let Some((definition, index)) = desk.surgery.instance else { return };
+    let Some(piece) = session.snipped().get(definition) else { return };
+    let Some(at) = piece.placements.get(index) else { return };
+    let key = (desk.session.world_rev(), session.rev(), definition, index,
+        at.scale.to_bits(), at.position.map(f32::to_bits), at.basis.map(|v| v.map(f32::to_bits)),
+        desk.layers.visible(scenario_edit::layers::LayerId::Structure));
+    let faces = piece.mesh.face_ids().flat_map(|f| face_triangles(&piece.mesh, f))
+        .map(|tri| tri.map(|p| at.apply(p)));
+    draw_triangles(outline, ui, camera, rect, key, Style::Selected, Some(depth), || faces);
 }
 
 /// How big a wire dot and a selected vertex are, in world units (a glyph:
@@ -151,6 +170,9 @@ pub struct MeshInput {
     /// The edge under the cursor, and the picture it is on: a loop cut
     /// goes through it.
     hover: Option<(GizmoSurface, EdgeId)>,
+    face_hover: Option<(GizmoSurface, FaceId)>,
+    selected_ink: [Outline; 2],
+    pointed_ink: [Outline; 2],
     /// Each surface's gizmo matrix while it is dragged.
     pub(super) gizmo: [Option<[f32; 16]>; 2],
     /// A gizmo drag has applied a step that is not sealed yet.
@@ -167,7 +189,6 @@ pub struct MeshInput {
 const REFUSED_EDGE: [f32; 4] = [1.0, 0.2, 0.2, 1.0];
 /// A snipped instance's wire, and the picked one's.
 const INSTANCE: [f32; 4] = [0.35, 0.85, 1.0, 0.7];
-const INSTANCE_PICKED: [f32; 4] = [0.35, 0.85, 1.0, 1.0];
 /// The copy an Alt-drag would place.
 const GHOST: [f32; 4] = [1.0, 1.0, 1.0, 0.6];
 
@@ -300,8 +321,14 @@ impl ViewportView {
         };
         if inside(pointer.uv) {
             self.tools.mesh.hover = mesh_tool::pick(mesh, SelectMode::Edge, &pointer.ray).map(|e| (surface, EdgeId(e)));
+            self.tools.mesh.face_hover = (mesh.selection().mode() == SelectMode::Face)
+                .then(|| mesh_tool::pick(mesh, SelectMode::Face, &pointer.ray))
+                .flatten().map(|f| (surface, FaceId(f)));
         } else if self.tools.mesh.hover.is_some_and(|(s, _)| s == surface) {
             self.tools.mesh.hover = None;
+        }
+        if !inside(pointer.uv) && self.tools.mesh.face_hover.is_some_and(|(s, _)| s == surface) {
+            self.tools.mesh.face_hover = None;
         }
         if press.cancel {
             self.tools.mesh.down = None;
@@ -372,7 +399,7 @@ impl ViewportView {
     /// wire, its selection by mode, the normals when on, the box being
     /// dragged, and the last command's refusal.
     pub(crate) fn mesh_overlay(
-        &self,
+        &mut self,
         ui: &Ui,
         desk: &Desk<'_>,
         surface: GizmoSurface,
@@ -390,7 +417,23 @@ impl ViewportView {
         let aspect = size[0] / size[1].max(1.0);
         // The selection wears its geometry kind's look (`app::geometry_kind`).
         let kind = desk.geometry_kind(target);
-        let (outline, face_fill) = (kind.outline(), kind.face());
+        let outline = kind.outline();
+        let component_handles = mesh.selection().mode() != SelectMode::Face;
+        if !component_handles {
+            let rect = [origin[0], origin[1], size[0], size[1]];
+            let key = (desk.session.world_rev(), desk.modeling.session.rev(), target,
+                desk.layers.visible(scenario_edit::layers::LayerId::Structure));
+            let ink = &mut self.tools.mesh;
+            let depth = self.picture_marks.depth();
+            if let Some((from, face)) = ink.face_hover
+                && from == surface && mesh.is_face(face) && !mesh.selection().has_face(face)
+            {
+                draw_triangles(&mut ink.pointed_ink[surface.index()], ui, camera, rect, (key, face), Style::Hovered,
+                    Some(depth), || face_triangles(mesh, face));
+            }
+            let faces = mesh.selection().faces().filter(|&f| mesh.is_face(f)).flat_map(|f| face_triangles(mesh, f));
+            draw_triangles(&mut ink.selected_ink[surface.index()], ui, camera, rect, key, Style::Selected, Some(depth), || faces);
+        }
         // The game draws the wire and the selection in its own frame
         // (`world`): only the box, the hint and the label stay here.
         let o = if by_game { Default::default() } else { mesh_tool::overlay(mesh, &desk.modeling.tool.overlays) };
@@ -412,18 +455,10 @@ impl ViewportView {
                 list.add_circle(p, 2.0, DOT).filled(true).build();
             }
         }
-        for face in &o.faces {
-            let corners: Option<Vec<[f32; 2]>> = face.iter().map(|p| px(*p)).collect();
-            if let Some(c) = corners {
-                for k in 1..c.len().saturating_sub(1) {
-                    list.add_triangle(c[0], c[k], c[k + 1], face_fill).filled(true).build();
-                }
-            }
-        }
         // An edit that touches both kinds: collision's line under the
         // visual one.
         if let Some(second) = kind.second_outline() {
-            for [a, b] in &o.edges {
+            for [a, b] in o.edges.iter().filter(|_| component_handles) {
                 if let (Some(a), Some(b)) = (px(*a), px(*b)) {
                     list.add_line(a, b, second).thickness(5.0).build();
                 }
@@ -434,7 +469,7 @@ impl ViewportView {
                 }
             }
         }
-        for [a, b] in &o.edges {
+        for [a, b] in o.edges.iter().filter(|_| component_handles) {
             if let (Some(a), Some(b)) = (px(*a), px(*b)) {
                 list.add_line(a, b, outline).thickness(2.0).build();
             }

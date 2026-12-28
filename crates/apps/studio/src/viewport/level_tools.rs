@@ -35,6 +35,10 @@ pub(crate) struct ToolView {
     pub(crate) whole: bsp_whole::WholeInput,
     /// Edit mode's pointer, hover and gizmo drag.
     pub(super) mesh: mesh_tool::MeshInput,
+    pub(super) area_outlines: bsp_area::AreaOutlines,
+    world_pick_outlines: bsp_area::AreaOutlines,
+    structure_outlines: bsp_area::Outlines,
+    pub(super) structure_hover: Option<u32>,
     /// The open sky under the pointer (the sky, or the clouds high up), as
     /// a click there would pick it ([`open_sky`], `app::sky_pick`).
     sky_hover: Option<SkyPick>,
@@ -252,12 +256,14 @@ impl ViewportView {
     ) -> (bool, bool) {
         let Over { camera, origin, size, by_game } = *over;
         // What is not placed yet, under every handle.
-        self.ghosts(ui, &*stage, gpu, over, free);
+        let over_actor = self.ghosts(ui, stage, gpu, over, free);
+        let creature_hover = free && !over_actor && !self.tool_armed() && !ui.io().key_alt();
+        self.tools.creature.outline(ui, &stage.desk(), over, creature_hover, self.picture_marks.depth());
         // The sculpt brush, while Modeling's brush is on.
         let (over_brush, using_brush) = self.tools.sculpt.run(ui, stage, origin, size, camera);
         // The whole BSP: its selection gestures, drags and paint
         // (viewport/bsp_whole.rs).
-        let (over_whole, using_whole) = self.tools.whole.run(ui, stage, origin, size, camera, free);
+        let (over_whole, using_whole) = self.tools.whole.run(ui, stage, origin, size, camera, free, self.picture_marks.depth());
         // Edit mode's wire, selection and normals over the level.
         self.mesh_overlay(ui, &stage.desk(), GizmoSurface::Viewport, camera, origin, size, by_game);
         // The hovered and the selected BSP area, in the geometry mode.
@@ -275,7 +281,7 @@ impl ViewportView {
         // The mists that stand somewhere, and the picked one's handles.
         mist_tool::overlay(ui, stage, camera, origin, size);
         // The Light tool's dots, and how far the picked light reaches.
-        light_tool::overlay(ui, &*stage, camera, origin, size);
+        light_tool::overlay(ui, &*stage, camera, origin, size, &mut self.light_ink, self.picture_marks.depth());
         // Ground's and Paint's ring, and the last hill's arrow.
         terrain_tool::overlay(ui, &stage.desk(), camera, origin, size, by_game);
         // The building in hand, and the arrows it is pulled by.
@@ -289,7 +295,7 @@ impl ViewportView {
         // The sun and moon handles in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
-        (over_brush || over_whole || over_day, using_brush || using_whole || using_day)
+        (over_actor || over_brush || over_whole || over_day, using_brush || using_whole || using_day)
     }
 
     /// The pointer moved to `uv`, along `ray`. `free` says nothing of the
@@ -311,6 +317,21 @@ impl ViewportView {
             && !self.tool_armed()
             && !stage.forge_armed()
             && !editing_mesh(&stage.desk());
+        let structure = if selects {
+            let mut actions = Vec::new();
+            super::pick_click(&stage.desk(), stage.live(), ray, false, 0, linked, Some(self.picture_marks.projected()), &mut actions);
+            match actions.as_slice() {
+                [StageAction::SelectStructure(id)] => *id,
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if self.tools.structure_hover != structure {
+            self.tools.structure_hover = structure;
+            crate::perf::keep_drawing("structure hover");
+        }
+        let selects = selects && structure.is_none();
         let sky = (selects && open_sky(&stage.desk(), stage.live(), ray, linked, Some(self.picture_marks.projected())))
             .then(|| sky_pick::open_sky_pick(ray.dir, stage.sky().is_some_and(|sky| sky.has_clouds())));
         if self.tools.sky_hover != sky {
@@ -327,7 +348,7 @@ impl ViewportView {
     /// The open sky's hover, a thin rule along the picture's edge and what
     /// a click there edits; and the game's record under the pointer, with
     /// the World pick. `live` is a pointer that would pick.
-    pub(super) fn hover_marks(&self, ui: &Ui, stage: &mut dyn Stage, over: &Over<'_>, uv: [f32; 2], live: bool) {
+    pub(super) fn hover_marks(&mut self, ui: &Ui, stage: &mut dyn Stage, over: &Over<'_>, uv: [f32; 2], live: bool) {
         let (origin, size) = (over.origin, over.size);
         if let Some(pick) = self.tools.sky_hover.filter(|_| live)
             && !stage.live().is_some_and(|live| live.covered_at(uv))
@@ -339,7 +360,10 @@ impl ViewportView {
                 .build();
             ui.tooltip_text(sky_pick::hover_text(pick));
         }
-        world_pick::overlay(ui, stage, over.camera, origin, size, uv, live);
+        let depth = Some(self.picture_marks.depth());
+        let structure = self.tools.structure_hover.filter(|_| live);
+        structures::outlines(&mut self.tools.structure_outlines, ui, &stage.desk(), over, structure, depth);
+        world_pick::overlay(&mut self.tools.world_pick_outlines, ui, stage, over, uv, live && structure.is_none(), depth);
     }
 
     /// The tool in hand takes the pointer. `free` is a pointer on the

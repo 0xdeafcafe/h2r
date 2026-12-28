@@ -1475,9 +1475,9 @@ the editor camera and its lens, 70 degrees by default, `view.camera
 | Block-out's grid, the built structure's edges, gauges, cuts, brushes and plan lines | the game, in the placements' entry; `blockout::overlay` draws them only as the fallback | the game's |
 | The gizmo of a placement or a trigger volume | the game, as an `editor.marks` entry ([The gizmo is the game's](#the-gizmo-is-the-games)); `ViewportView::gizmo` draws it itself only where the game does not (no paired game, an older game, a host without a window) | over everything |
 | The gizmo of the camera point, an encounter's spawn, the area handles, the whole-BSP and Edit-mode gizmos | `ViewportView::gizmo` and the tools' own overlays | over everything |
-| A selected weapon, vehicle or pickup | `viewport/selection_outline.rs` merges projected triangle spans and outlines the visible model. Spawn marks and timers appear on hover or through **Show** | over the game picture |
-| The selection's bracket and label | `ViewportView::selection_widget` | over everything |
-| Edit mode's wire, selection, normals and the area outlines | the game, in the placements' entry; `ViewportView::mesh_overlay` and `area_overlay` draw them only as the fallback (the area's outline is its bounding box in the game, its screen-space hull in the fallback) | the game's |
+| Selected or pointed-at placements, markers and geometry | `viewport/selection_outline.rs` projects the available triangles, merges selected spans into one silhouette and traces its boundary, including holes. Selected outlines are 2 points wide in blue with a 10% wash. Hover uses a 1-point line. The mask is reused until geometry, pose, view size or camera changes. Spawn marks and timers appear on hover or through **Show** | Studio samples available scene depth. Hidden boundary segments draw at 35% opacity and hidden areas receive no wash. |
+| The selection's label | `ViewportView::selection_widget` | over everything |
+| Edit mode's wire, component handles and normals | the game, in the placements' entry. `ViewportView::mesh_overlay` draws them as the fallback. Face and piece selections use the shared silhouette over the picture. | the game's depth for world marks, Studio's structure depth for silhouettes |
 
 The fallback's markers and volumes are made again only when the camera, the
 picture's size or the placements change (`PictureMarks::refresh`), and
@@ -1491,8 +1491,8 @@ asks for it (`PictureMarks::asked_for`):
 
 | Asked for by | Draws |
 |---|---|
-| The selection | its marker, in the selected look |
-| The pointer | the one marker it is over, in the hover look, with its caption |
+| The selection | its model or marker with the blue silhouette |
+| The pointer | the model or marker under it, with a thin blue outline and a caption |
 | The Outliner | the kind whose group row was picked last, by a click or the arrows, while the group is open; **AI and objectives** counts as the netgame flags, and the **Volumes** row shows all three kinds of volume |
 | An armed tool | the kind it places: Place, a ground label, the Forge palette, Scatter, **Draw trigger volume** |
 | **Show**, beside **View** | each kind that is switched on, whatever else is going on |

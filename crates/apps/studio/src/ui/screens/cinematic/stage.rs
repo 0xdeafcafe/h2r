@@ -232,11 +232,22 @@ fn people(cx: &mut Cx<'_, '_>, tick: u32) {
     if cx.app.cinematics.game_shows() {
         return;
     }
+    let picked = cx.app.cinematics.authored.picked;
+    let line = own(cx.app).map(|(_, line)| line);
+    let selected = line.as_ref().and_then(|line| match picked? {
+        Pick::Track(id) => line.main.actor_of(id),
+        Pick::Clip(id) => line.main.track_of(id).ok()?.actor.as_deref(),
+        _ => None,
+    });
     let people = cx.app.cinematic_people(tick);
     if people.reading {
         crate::perf::keep_drawing("cinematic people");
     }
-    shown.extend(people.cast.into_iter().filter_map(|him| Some(Person { piece: him.piece?, nodes: him.nodes, sphere: him.sphere })));
+    shown.extend(people.cast.into_iter().filter_map(|him| {
+        let track = line.as_ref().and_then(|line| line.main.tracks.iter()
+            .find(|t| t.within.is_none() && t.actor.as_deref() == Some(him.actor.as_str())).map(|t| t.id));
+        Some(Person { track, selected: selected == Some(him.actor.as_str()), piece: him.piece?, nodes: him.nodes, sphere: him.sphere })
+    }));
 }
 
 #[derive(Default)]

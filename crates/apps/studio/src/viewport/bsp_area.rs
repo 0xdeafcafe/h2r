@@ -6,12 +6,17 @@
 //! The picking, names and outline are `geometry_edit::areas`; the state is
 //! `app::bsp_areas`.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use dear_imgui_rs::Ui;
-use geometry_edit::Target;
-use geometry_edit::areas::{self, AreaGeom};
-use scenario_edit::geometry::Camera;
+use geometry_edit::{Target, TargetKind};
+use scenario_edit::geometry::{Camera, Vec3, transform};
+#[cfg(feature = "native")]
+use scenario_edit::geometry::RawFiles;
 
 use super::desk::{Desk, DeskMut};
+use super::picture_depth::Depth;
+use super::selection_outline::{Outline, Style};
 use super::{Pointer, Press, StageAction, ViewportView};
 use crate::app::bsp_areas::{AreaAction, AreaMode};
 use crate::app::bsp_edit::BspAction;
@@ -24,8 +29,6 @@ pub(crate) fn bsp_tab(desk: &Desk<'_>) -> bool {
     desk.level_tab == Some(LevelTab::Geometry)
 }
 
-/// How much of its kind's colour the hovered area's thin outline keeps.
-const HOVER_ALPHA: f32 = 0.85;
 /// A chip on the picture: the hover chip here, and the kind labels of edit
 /// mode and the sculpt brush.
 pub(super) const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
@@ -34,49 +37,105 @@ pub(super) const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
 /// high value on axis `k` where bit `k` of `i` is set.
 const BOX_EDGES: [(usize, usize); 12] =
     [(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7)];
-/// The most vertices one outline projects; a bigger area is sampled.
-const OUTLINE_POINTS: usize = 3000;
-
-/// The screen points of the area's vertices, sampled down to
-/// [`OUTLINE_POINTS`], for its outline.
-pub(super) fn screen_points(g: &AreaGeom, camera: &Camera, aspect: f32, origin: [f32; 2], size: [f32; 2]) -> Vec<[f32; 2]> {
-    let step = (g.tris.len() * 3).div_ceil(OUTLINE_POINTS).max(1);
-    g.tris
-        .iter()
-        .flatten()
-        .step_by(step)
-        .filter_map(|p| camera.project(*p, aspect))
-        .map(|s| [origin[0] + s[0] * size[0], origin[1] + s[1] * size[1]])
-        .collect()
+/// Draw the silhouette of world-space triangles using the picture's camera.
+pub(super) fn draw_triangles<T: IntoIterator<Item = [Vec3; 3]>>(
+    outline: &mut Outline,
+    ui: &Ui,
+    camera: &Camera,
+    rect: [f32; 4],
+    object: impl Hash,
+    style: Style,
+    depth: Option<&Depth>,
+    triangles: impl FnOnce() -> T,
+) {
+    let [_, _, w, h] = rect;
+    let matrix = camera.view_proj(w / h.max(1.0));
+    let mut key = DefaultHasher::new();
+    object.hash(&mut key);
+    matrix.map(|row| row.map(f32::to_bits)).hash(&mut key);
+    depth.is_some().hash(&mut key);
+    outline.update(key.finish(), [w.round().max(1.0) as u32, h.round().max(1.0) as u32], |outline| {
+        if depth.is_some() {
+            outline.enable_depth();
+        }
+        for tri in triangles() {
+            outline.push_clip(tri.map(|[x, y, z]| transform(&matrix, [x, y, z, 1.0])));
+        }
+        if let Some(depth) = depth {
+            outline.apply_visibility(|clip| depth.visible_clip(clip));
+        }
+    });
+    outline.draw(ui, rect, style);
 }
 
-/// The selected and the hovered area, and the collision box the tool would
-/// add, in world space for the game to draw (`super::world_marks`): each
-/// area as the box round it, in its kind's colours and the widths
-/// [`ViewportView::area_overlay`] outlines it with (that one is the
-/// screen-space hull of the area, which has no place in the world).
+/// The selected area and the pointer's area have independent masks.
+#[derive(Default)]
+pub(super) struct Outlines {
+    pub selected: Outline,
+    pub hovered: Outline,
+}
+
+#[derive(Default)]
+pub(super) struct AreaOutline {
+    pub mask: Outline,
+    #[cfg(feature = "native")]
+    surface: Option<SurfaceMesh>,
+}
+
+#[cfg(feature = "native")]
+struct SurfaceMesh {
+    key: (u64, Target, Option<u16>, Option<u32>),
+    triangles: Vec<[Vec3; 3]>,
+}
+
+impl AreaOutline {
+    pub(super) fn draw(
+        &mut self,
+        ui: &Ui,
+        desk: &Desk<'_>,
+        camera: &Camera,
+        rect: [f32; 4],
+        (target, placement, part): (Target, Option<u16>, Option<u32>),
+        style: Style,
+        depth: Option<&Depth>,
+    ) {
+        let key = (desk.session.world_rev(), target, placement, part);
+        if target.kind == TargetKind::Cluster && part.is_none() {
+            if let Some(g) = desk.areas.geom(target) {
+                draw_triangles(&mut self.mask, ui, camera, rect, key, style, depth, || g.tris.iter().copied());
+            }
+            return;
+        }
+        #[cfg(feature = "native")]
+        {
+            if self.surface.as_ref().is_none_or(|mesh| mesh.key != key) {
+                let read = || {
+                    let source = desk.session.source()?;
+                    let mut map = source.open().ok()?;
+                    let mut raw = RawFiles::open(source).ok()?;
+                    let areas = geometry_edit::areas::StructureAreas::open(&mut map, &mut raw, target.tag)?;
+                    Some(areas.surface(&mut raw, target, placement, part))
+                };
+                self.surface = Some(SurfaceMesh { key, triangles: read().unwrap_or_default() });
+            }
+            if let Some(mesh) = &self.surface {
+                draw_triangles(&mut self.mask, ui, camera, rect, key, style, depth, || mesh.triangles.iter().copied());
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct AreaOutlines {
+    pub selected: AreaOutline,
+    pub hovered: AreaOutline,
+}
+
+/// The collision box the tool would add, in world space for the game.
 pub(super) fn world(desk: &Desk<'_>, frame: usize, marks: &mut super::world_marks::Marks) {
-    if desk.areas.mode != AreaMode::Geometry && !bsp_tab(desk) {
-        return;
-    }
-    let mut outline = |t: Target, colour: [f32; 4], width: f32| {
-        if let Some(g) = desk.areas.geom(t) {
-            marks.aabb(g.min, g.max, colour, width);
-        }
-    };
-    if let Some(t) = desk.areas.selected {
-        let kind = desk.geometry_kind(t);
-        if let Some(second) = kind.second_outline() {
-            outline(t, second, 5.0);
-        }
-        outline(t, kind.outline(), 2.5);
-    }
-    let hover = desk.areas.hover.or(desk.areas.list_hover_at(frame));
-    if let Some(t) = hover.filter(|t| Some(*t) != desk.areas.selected) {
-        let [r, g, b, a] = desk.geometry_kind(t).outline();
-        outline(t, [r, g, b, a * HOVER_ALPHA], if desk.areas.hover.is_some() { 1.0 } else { 2.0 });
-    }
-    if let Some((lo, hi)) = desk.areas.box_preview_at(frame) {
+    if (desk.areas.mode == AreaMode::Geometry || bsp_tab(desk))
+        && let Some((lo, hi)) = desk.areas.box_preview_at(frame)
+    {
         marks.aabb(lo, hi, crate::theme::geo::COLLISION, 2.0);
     }
 }
@@ -109,25 +168,16 @@ impl ViewportView {
     }
 
     /// The hovered and selected areas over the picture drawn by `camera`.
-    pub(crate) fn area_overlay(&self, ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2], size: [f32; 2], by_game: bool) {
+    pub(crate) fn area_overlay(&mut self, ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2], size: [f32; 2], by_game: bool) {
         if desk.areas.mode != AreaMode::Geometry && !bsp_tab(desk) {
             return;
         }
         let aspect = size[0] / size[1].max(1.0);
         let list = ui.get_window_draw_list();
         let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
-        let outline = |t: Target, colour: [f32; 4], width: f32| {
-            // The game draws it (`world`).
-            if by_game {
-                return;
-            }
-            let Some(g) = desk.areas.geom(t) else {
-                return;
-            };
-            let hull = areas::convex_hull(&screen_points(g, camera, aspect, origin, size));
-            for k in 0..hull.len() {
-                list.add_line(hull[k], hull[(k + 1) % hull.len()], colour).thickness(width).build();
-            }
+        let depth = Some(self.picture_marks.depth());
+        let draw_area = |outline: &mut AreaOutline, t, style| {
+            outline.draw(ui, desk, camera, [origin[0], origin[1], size[0], size[1]], (t, None, None), style, depth);
         };
         // A chip leads with its geometry kind's dot (two for both).
         let chip = |at: [f32; 2], text: &str, kind: GeometryKind| {
@@ -143,15 +193,8 @@ impl ViewportView {
             }
             list.add_text([at[0] + lead, at[1]], CHIP_TEXT, text);
         };
-        // Each area wears its kind's colours (`app::geometry_kind`): the
-        // selected one solid, with collision's line round it when an edit
-        // rebuilds collision too; the hovered one thin.
         if let Some(t) = desk.areas.selected {
-            let kind = desk.geometry_kind(t);
-            if let Some(second) = kind.second_outline() {
-                outline(t, second, 5.0);
-            }
-            outline(t, kind.outline(), 2.5);
+            draw_area(&mut self.tools.area_outlines.selected, t, Style::Selected);
         }
         // The area under the pointer, in the World or in the picker's grid.
         let now = ui.frame_count();
@@ -160,8 +203,7 @@ impl ViewportView {
         let under_pointer = desk.areas.hover.filter(|_| desk.bsp.whole.is_none());
         let hover = under_pointer.or(desk.areas.list_hover_at(now));
         if let Some(t) = hover.filter(|t| Some(*t) != desk.areas.selected) {
-            let [r, g, b, a] = desk.geometry_kind(t).outline();
-            outline(t, [r, g, b, a * HOVER_ALPHA], if under_pointer.is_some() { 1.0 } else { 2.0 });
+            draw_area(&mut self.tools.area_outlines.hovered, t, Style::Hovered);
         }
         // The collision box its tool would add, while the tool is hovered.
         if let Some((lo, hi)) = desk.areas.box_preview_at(now).filter(|_| !by_game) {
@@ -181,21 +223,5 @@ impl ViewportView {
             let m = ui.io().mouse_pos();
             chip([m[0] + 14.0, m[1] + 16.0], &kind.hover_label(&text), kind);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use geometry_edit::TargetKind;
-    use map::TagId;
-
-    #[test]
-    fn a_big_area_is_sampled_down_for_its_outline() {
-        let tri = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
-        let g = AreaGeom::new(Target::new(TargetKind::Cluster, TagId(1), 0), vec![tri; 5000]);
-        let camera = Camera { target: [0.3, 0.3, 0.0], distance: 5.0, ..Camera::default() };
-        let points = screen_points(&g, &camera, 1.0, [0.0, 0.0], [100.0, 100.0]);
-        assert!(!points.is_empty() && points.len() <= OUTLINE_POINTS, "{}", points.len());
     }
 }

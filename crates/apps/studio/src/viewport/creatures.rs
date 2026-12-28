@@ -12,15 +12,18 @@ use scenario_edit::geometry::{self, Camera, Ray, Vec3};
 use scenario_edit::marker_view::game_markers::look;
 use scenario_edit::volumes::Frame;
 
+use super::bsp_area::{Outlines, draw_triangles};
 use super::desk::Desk;
+use super::picture_depth::Depth;
+use super::selection_outline::Style;
 use super::stage::Stage;
 use super::tools::{Pointer, Press, drawn_volume};
-use super::world_marks::{MARK_WIDTH, Marks, SELECTED_WIDTH};
+use super::world_marks::{MARK_WIDTH, Marks};
 use super::{
-    GizmoAt, GizmoOp, GizmoSurface, StageAction, ViewportView, gizmo_look, gizmo_snap, volume_gizmo_frame, volume_gizmo_operation,
+    GizmoAt, GizmoOp, GizmoSurface, Over, StageAction, ViewportView, gizmo_look, gizmo_snap, volume_gizmo_frame, volume_gizmo_operation,
 };
 use crate::app::CreatureAction;
-use crate::app::creatures::life::nose;
+use crate::app::creatures::life::{Shown, nose};
 use crate::app::creatures::{Change, Pick, Put, tall};
 use crate::theme;
 
@@ -64,11 +67,60 @@ fn nearest(of: impl Iterator<Item = (Pick, Vec3)>, camera: &Camera, aspect: f32,
 /// The flock a creature or an area under the pointer is of: a creature
 /// first, then the nearest area.
 fn flock_at(desk: &Desk<'_>, pointer: &Pointer, size: [f32; 2], at: [f32; 2]) -> Option<Pick> {
-    let ones = desk.creatures.life.shown().iter().map(|one| (Pick::Flock(one.flock), one.at));
-    nearest(ones, &pointer.camera, pointer.aspect, size, at).or_else(|| {
+    let living = &**desk.creatures.life.shown();
+    let body = living.iter().filter_map(|one| {
+        let model = creature_model(desk, one)?;
+        let (lo, hi) = model.bounds()?;
+        let middle = geometry::scale(geometry::add(lo, hi), 0.5);
+        let span = geometry::sub(hi, lo);
+    let radius = geometry::dot(span, span).sqrt() * 0.5 * one.size;
+        pointer.ray.sphere(creature_point(one, middle), radius)?;
+        let t = creature_triangles(one, model).filter_map(|t| pointer.ray.triangle(&t)).min_by(f32::total_cmp)?;
+        super::gameplay::in_front(desk.session, &pointer.ray, desk.layers, t).then_some((t, Pick::Flock(one.flock)))
+    }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, pick)| pick);
+    let dots = living.iter().filter(|one| creature_model(desk, one).is_none()).map(|one| (Pick::Flock(one.flock), one.at));
+    body.or_else(|| nearest(dots, &pointer.camera, pointer.aspect, size, at)).or_else(|| {
         let boxes = (0..desk.session.flocks().len()).filter_map(|f| Some((f, desk.flock_frame(f)?.hit(&pointer.ray)?)));
         boxes.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(f, _)| Pick::Flock(f))
     })
+}
+
+type CreatureModel = scenario_edit::native_view::preview::Piece;
+
+fn creature_model<'a>(desk: &'a Desk<'_>, one: &Shown) -> Option<&'a CreatureModel> {
+    if !desk.creatures.drawn || !desk.layers.visible(scenario_edit::layers::LayerId::Objects) {
+        return None;
+    }
+    desk.creatures.life.model(one.tag?).map(AsRef::as_ref)
+}
+
+fn creature_point(one: &Shown, p: Vec3) -> Vec3 {
+    std::array::from_fn(|i| one.at[i] + one.size * (p[0] * one.axes[0][i] + p[1] * one.axes[1][i] + p[2] * one.axes[2][i]))
+}
+
+fn creature_triangles<'a>(one: &'a Shown, piece: &'a CreatureModel) -> impl Iterator<Item = [Vec3; 3]> + 'a {
+    let model = &piece.model.model;
+    model.draws.iter().flat_map(|draw| {
+        let start = draw.first_index as usize;
+        model.indices[start..start + draw.index_count as usize].as_chunks::<3>().0
+    }).map(|tri| tri.map(|id| creature_point(one, model.vertices[id as usize].position)))
+}
+
+fn round_marker(at: Vec3, radius: f32) -> impl Iterator<Item = [Vec3; 3]> {
+    let point = move |i| {
+        let (s, c) = (i as f32 * std::f32::consts::TAU / 24.0).sin_cos();
+        [at[0] + c * radius, at[1] + s * radius, at[2]]
+    };
+    (0..24).map(move |i| [at, point(i), point(i + 1)])
+}
+
+fn creature_dot(at: Vec3, radius: f32) -> impl Iterator<Item = [Vec3; 3]> {
+    let point = move |axis: usize, k| {
+        let mut p = at;
+        p[axis] += if k >> axis & 1 == 0 { -radius } else { radius };
+        p
+    };
+    (0..8).map(move |i| [point(0, i), point(1, i), point(2, i)])
 }
 
 /// Where the ray meets the level ground of height `z`.
@@ -171,6 +223,7 @@ pub(crate) struct CreatureInput {
     press: Option<Held>,
     /// The gizmo has the drag under way.
     pub(super) handles: bool,
+    outlines: Outlines,
 }
 
 impl CreatureInput {
@@ -190,6 +243,64 @@ impl CreatureInput {
         }
     }
 
+    pub(super) fn outline(&mut self, ui: &Ui, desk: &Desk<'_>, over: &Over<'_>, free: bool, depth: &Depth) {
+        if !desk.creatures.on {
+            return;
+        }
+        let mouse = ui.io().mouse_pos();
+        let pixel = [mouse[0] - over.origin[0], mouse[1] - over.origin[1]];
+        let uv: [f32; 2] = std::array::from_fn(|i| pixel[i] / over.size[i].max(1.0));
+        let flocks = desk.session.flocks();
+        let selected = desk.creature_selected();
+        let hovered = if free && uv.iter().all(|u| (0.0..=1.0).contains(u)) {
+            let pointer = Pointer::at(*over.camera, uv, over.size[0] / over.size[1].max(1.0));
+            nearest(places(flocks), over.camera, pointer.aspect, over.size, pixel).or_else(|| {
+                matches!(desk.creatures.placing, None | Some(Put::Flock)).then(|| flock_at(desk, &pointer, over.size, pixel)).flatten()
+            }).filter(|pick| Some(*pick) != selected)
+        } else {
+            None
+        };
+        for (outline, pick, style) in [(&mut self.outlines.hovered, hovered, Style::Hovered), (&mut self.outlines.selected, selected, Style::Selected)] {
+            let Some(pick) = pick else { continue };
+            let Some(flock) = flocks.get(pick.flock()) else { continue };
+            let kind = match pick {
+                Pick::Source(_, n) => (0, n, 0),
+                Pick::Sink(_, n) => (1, n, 0),
+                Pick::Flock(f) => (2, f, desk.creatures.life.serial()),
+            };
+            let key = (desk.session.world_rev(), desk.session.placement_rev(), pick.flock(), kind, desk.creatures.life.model_rev(),
+                desk.creatures.drawn, desk.layers.visible(scenario_edit::layers::LayerId::Objects));
+            let triangles = || {
+                let mut triangles = Vec::new();
+                match pick {
+                    Pick::Source(_, n) => {
+                        if let Some(source) = flock.sources.get(n) {
+                            triangles.extend(round_marker(source.at, source.radius.max(DOT * 1.6)));
+                        }
+                    }
+                    Pick::Sink(_, n) => {
+                        if let Some(sink) = flock.sinks.get(n) {
+                            let radius = if sink.radius > 0.0 { sink.radius } else { 1.0 };
+                            triangles.extend(round_marker(sink.at, radius));
+                        }
+                    }
+                    Pick::Flock(f) => {
+                        for one in desk.creatures.life.shown().iter().filter(|one| one.flock == f) {
+                            if let Some(model) = creature_model(desk, one) {
+                                triangles.extend(creature_triangles(one, model));
+                            } else if !desk.creatures.drawn || one.tag.is_none() {
+                                let glyph = geometry::glyph_scale(over.camera.eye(), one.at);
+                                triangles.extend(creature_dot(one.at, glyph * DOT * 0.5 * one.size.max(0.5)));
+                            }
+                        }
+                    }
+                }
+                triangles
+            };
+            draw_triangles(outline, ui, over.camera, over.rect(), key, style, Some(depth), triangles);
+        }
+    }
+
     pub(super) fn world(&self, desk: &Desk<'_>, marks: &mut Marks) {
         if !desk.creatures.on {
             return;
@@ -204,23 +315,18 @@ impl CreatureInput {
             let mut hue = colour(f);
             hue[3] = if mine { 0.95 } else { 0.55 };
             if let Some(corners) = desk.flock_frame(f).and_then(|a| a.corners()) {
-                let whole = picked == Some(Pick::Flock(f));
-                marks.wire_box(corners, if whole { theme::TEXT } else { hue }, if whole { SELECTED_WIDTH } else { MARK_WIDTH });
+                marks.wire_box(corners, hue, MARK_WIDTH);
             }
-            for (n, s) in flock.sources.iter().enumerate() {
-                let one = picked == Some(Pick::Source(f, n));
-                let ink = if one { theme::TEXT } else { hue };
+            for s in &flock.sources {
                 marks.dot(s.at, DOT, colour(f));
-                marks.ring(s.at, s.radius.max(DOT * 1.6), ink, if one { SELECTED_WIDTH } else { 1.5 });
+                marks.ring(s.at, s.radius.max(DOT * 1.6), hue, 1.5);
                 let tip = geometry::add(s.at, [s.yaw.cos() * WAY, s.yaw.sin() * WAY, 0.0]);
-                marks.line(s.at, tip, ink, MARK_WIDTH);
+                marks.line(s.at, tip, hue, MARK_WIDTH);
             }
-            for (n, s) in flock.sinks.iter().enumerate() {
-                let one = picked == Some(Pick::Sink(f, n));
-                let ink = if one { theme::TEXT } else { hue };
+            for s in &flock.sinks {
                 // 0 counts as 1.
                 let radius = if s.radius > 0.0 { s.radius } else { 1.0 };
-                marks.ring(s.at, radius, ink, if one { SELECTED_WIDTH } else { 1.5 });
+                marks.ring(s.at, radius, hue, 1.5);
                 marks.cross(s.at, DOT * 1.5, colour(f), MARK_WIDTH);
             }
             if mine && !(desk.creatures.show_flight && desk.creatures.life.flies(f)) {

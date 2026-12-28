@@ -1,10 +1,9 @@
-//! One part of the model in the picture: which one a point is over, the
-//! line around it and where it is (docs/apps/studio/design/model.md). A
-//! part is a region drawn with one of its permutations; each is built once
+//! One part of the model in the picture: which one a point is over and
+//! where it is (docs/apps/studio/design/model.md). A part is a region drawn
+//! with one of its permutations, built once
 //! on its own and kept ([`App::model_parts`]), so finding one under the
 //! pointer never touches the picture's own piece.
 
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -80,34 +79,6 @@ impl PartShape {
     fn depth_at(&self, camera: &Camera, aspect: f32, at: [f32; 2]) -> Option<f32> {
         nearest(&self.points, &self.faces, camera, aspect, at).map(|(_, far)| far)
     }
-
-    /// The lines around it as `camera` sees it, 0..1 from the top left, each
-    /// closed. It is looked at on a grid of `cells`, and what is in front of
-    /// it does not count.
-    pub fn outline(&self, camera: &Camera, aspect: f32, cells: [usize; 2]) -> Vec<Vec<[f32; 2]>> {
-        let size = [cells[0] as f32, cells[1] as f32];
-        let seen: Vec<Option<[f32; 2]>> = self
-            .points
-            .iter()
-            .map(|&p| project(camera, aspect, p).map(|(uv, _)| [uv[0] * size[0], uv[1] * size[1]]))
-            .collect();
-        let mut mask = Mask::new(cells);
-        for f in &self.faces {
-            if let [Some(a), Some(b), Some(c)] = f.map(|i| seen.get(i as usize).copied().flatten())
-            {
-                mask.face([a, b, c]);
-            }
-        }
-        let lines = mask.lines();
-        lines
-            .into_iter()
-            .map(|l| {
-                l.into_iter()
-                    .map(|p| [p[0] / size[0], p[1] / size[1]])
-                    .collect()
-            })
-            .collect()
-    }
 }
 
 /// Which of `faces` is nearest the eye under `at` (0..1 from the picture's
@@ -155,131 +126,6 @@ pub fn at<'a>(
 pub fn thing_shapes(posed: &Posed) -> Vec<PartShape> {
     let shape = |t: &super::fitted::Thing| PartShape::new((t.marker.clone(), String::new()), &t.piece, &t.nodes);
     posed.things.iter().map(shape).collect()
-}
-
-/// Which cells of a grid something covers.
-struct Mask {
-    w: usize,
-    h: usize,
-    on: Vec<bool>,
-}
-
-impl Mask {
-    fn new([w, h]: [usize; 2]) -> Self {
-        let (w, h) = (w.max(1), h.max(1));
-        Self {
-            w,
-            h,
-            on: vec![false; w * h],
-        }
-    }
-
-    fn has(&self, x: i64, y: i64) -> bool {
-        let inside = x >= 0 && y >= 0 && x < self.w as i64 && y < self.h as i64;
-        inside && self.on[y as usize * self.w + x as usize]
-    }
-
-    fn set(&mut self, p: [f32; 2]) {
-        if p[0] >= 0.0 && p[1] >= 0.0 && p[0] < self.w as f32 && p[1] < self.h as f32 {
-            self.on[p[1] as usize * self.w + p[0] as usize] = true;
-        }
-    }
-
-    /// The cells whose middle is in the face, and those its edges run
-    /// through, so a rod thinner than a cell shows too.
-    fn face(&mut self, f: [[f32; 2]; 3]) {
-        for k in 0..3 {
-            let (a, b) = (f[k], f[(k + 1) % 3]);
-            let steps = (b[0] - a[0]).abs().max((b[1] - a[1]).abs()).ceil();
-            // Off the picture by more than its own size: nothing to see.
-            if !(0.0..=4.0 * (self.w + self.h) as f32).contains(&steps) {
-                continue;
-            }
-            for i in 0..=steps as usize {
-                let t = i as f32 / steps.max(1.0);
-                self.set([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-            }
-        }
-        let range = |k: usize, max: usize| {
-            let lo = f
-                .iter()
-                .map(|p| p[k])
-                .fold(f32::INFINITY, f32::min)
-                .floor()
-                .max(0.0);
-            let hi = f
-                .iter()
-                .map(|p| p[k])
-                .fold(f32::NEG_INFINITY, f32::max)
-                .ceil()
-                .min(max as f32);
-            lo as usize..hi.max(0.0) as usize
-        };
-        let cross = |p: [f32; 2], q: [f32; 2], x: f32, y: f32| {
-            (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0])
-        };
-        for y in range(1, self.h) {
-            for x in range(0, self.w) {
-                let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
-                let w = [0, 1, 2].map(|k| cross(f[k], f[(k + 1) % 3], cx, cy));
-                if w.iter().all(|w| *w >= 0.0) || w.iter().all(|w| *w <= 0.0) {
-                    self.on[y * self.w + x] = true;
-                }
-            }
-        }
-    }
-
-    /// The closed lines between what is covered and what is not, their
-    /// steps rounded off.
-    fn lines(&self) -> Vec<Vec<[f32; 2]>> {
-        // Each cell's open sides, going round it one way.
-        let mut next: HashMap<(i64, i64), Vec<(i64, i64)>> = HashMap::new();
-        let mut starts = Vec::new();
-        for y in 0..self.h as i64 {
-            for x in 0..self.w as i64 {
-                if !self.has(x, y) {
-                    continue;
-                }
-                let sides = [
-                    (!self.has(x, y - 1), (x, y), (x + 1, y)),
-                    (!self.has(x + 1, y), (x + 1, y), (x + 1, y + 1)),
-                    (!self.has(x, y + 1), (x + 1, y + 1), (x, y + 1)),
-                    (!self.has(x - 1, y), (x, y + 1), (x, y)),
-                ];
-                for (_, from, to) in sides.into_iter().filter(|s| s.0) {
-                    next.entry(from).or_default().push(to);
-                    starts.push(from);
-                }
-            }
-        }
-        let mut lines = Vec::new();
-        for start in starts {
-            let mut line = Vec::new();
-            let mut at = start;
-            while let Some(to) = next.get_mut(&at).and_then(Vec::pop) {
-                line.push([at.0 as f32, at.1 as f32]);
-                at = to;
-            }
-            if line.len() >= 4 {
-                lines.push(line);
-            }
-        }
-        // Holes of a cell or two are the grid's, not the part's.
-        let most = lines.iter().map(Vec::len).max().unwrap_or(0);
-        lines.retain(|l| l.len() > 12 || l.len() == most);
-        lines.into_iter().map(|l| round_off(round_off(l))).collect()
-    }
-}
-
-/// A closed line through the middles of `line`'s sides.
-fn round_off(line: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
-    let n = line.len();
-    (0..n)
-        .map(|i| {
-            let (a, b) = (line[i], line[(i + 1) % n]);
-            [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]
-        })
-        .collect()
 }
 
 impl App {

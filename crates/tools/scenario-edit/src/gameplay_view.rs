@@ -148,6 +148,8 @@ pub struct Annotation {
     pub bounds: Bounds,
     /// Geometry is invariant across views. Colour and opacity come from the frame.
     rest: Batches,
+    /// The view supplies the focus ink over the compact glyph.
+    outline: bool,
     /// Its boundary as in the game, for an area that has one.
     game: Option<Box<GameLook>>,
 }
@@ -300,7 +302,7 @@ impl Annotation {
             Shape::Marker { placed, .. } => GameLook::of(placed, &rest.glyphs).map(Box::new),
             _ => None,
         };
-        Self { target, members, volume, family, team, shape, bounds, rest, game }
+        Self { target, members, volume, family, team, shape, bounds, rest, outline: false, game }
     }
 
     fn rest_colour(&self, palette: &Palette) -> [f32; 3] {
@@ -355,6 +357,29 @@ impl Annotation {
             }));
         } else {
             out.fills.extend(look.wall.iter().map(tinted(paint)));
+        }
+    }
+
+    /// Draw this annotation's compact glyph when focused. The picture draws
+    /// the silhouette and keeps this row's normal interaction and labels.
+    pub fn use_outline(&mut self) {
+        self.outline = true;
+        if let Shape::Marker { model_bounds, .. } = &mut self.shape {
+            *model_bounds = None;
+        }
+    }
+
+    /// The solid marker that the picture outlines, in the same form that
+    /// the focus pass draws. Help areas and wire marks have their own tools.
+    pub fn outline_glyphs(&self, palette: &Palette) -> Vec<Vertex> {
+        match &self.shape {
+            Shape::Marker { .. } => self.rest.glyphs.clone(),
+            Shape::Fallback { marker, team } => {
+                let mut glyph = Batches::default();
+                fallback::push(&mut glyph, marker, *team, palette, State::Hover);
+                glyph.glyphs
+            }
+            Shape::Bounds { .. } => Vec::new(),
         }
     }
 
@@ -623,6 +648,14 @@ fn push_annotation(
             return;
         }
         State::Hover | State::Selected => {}
+    }
+    if a.outline {
+        if let Shape::Marker { model_bounds: None, .. } = &a.shape {
+            a.push_rest(out, palette, dress, 1.0, 0.0);
+        } else if matches!(&a.shape, Shape::Fallback { .. }) {
+            out.glyphs.extend(a.outline_glyphs(palette));
+        }
+        return;
     }
     match &a.shape {
         Shape::Marker { placed, model_bounds } => {

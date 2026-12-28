@@ -599,7 +599,9 @@ and what is wrong with them, with no UI. `acts.rs` turns a gesture into the
 `App::cinematic_people` (`app/cinematics/troupe.rs`) puts the cast of a
 package cinematic in Studio's own picture at the tick shown, and
 `viewport::ghost` draws them. It reads the document each frame, so a key that
-is dragged shows at once.
+is dragged shows at once. A click on a posed actor selects its track. The
+outline follows the posed model and uses the thicker selection line for the
+actor of the selected track or clip.
 
 | Part | From |
 |---|---|

@@ -487,7 +487,7 @@ a drop, the gizmo, the pane, Undo
 |---|---|
 | See-through faces with pale edges | A structure where the map is not built with it yet |
 | A red box | Where the map still has one that was moved or removed |
-| A white box | The one selected |
+| A blue silhouette | The structure under the pointer. The selected structure has a thicker line |
 
 Properties has a part called **In the map**, and the Level pane a row, that
 say how far the map is (`Stage`):

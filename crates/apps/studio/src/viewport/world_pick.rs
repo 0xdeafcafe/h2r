@@ -1,69 +1,45 @@
 //! Anything drawn under the pointer (docs/apps/studio/world-pick.md): the
 //! paired game's `world.pick` record for the pointer's point
-//! (`app::world_pick`), drawn as an outline of its cluster or instance,
-//! or a ring at its point, with a chip naming it at the cursor; the
-//! picked record's area keeps a solid outline. A click on nothing of
+//! (`app::world_pick`), outlined from the geometry of the cluster, instance
+//! or decal, with a chip naming it at the cursor. A click on nothing of
 //! Studio's own selects the record and opens its source in the Inspector.
 
 use dear_imgui_rs::Ui;
-use geometry_edit::Target;
-use geometry_edit::areas;
 use scenario_edit::geometry::Camera;
 
-use super::{Pointer, StageAction};
-use super::bsp_area::{CHIP_FILL, CHIP_TEXT, screen_points};
+use super::{Over, Pointer, StageAction};
+use super::bsp_area::{self, AreaOutline, AreaOutlines, CHIP_FILL, CHIP_TEXT};
+use super::picture_depth::Depth;
+use super::selection_outline::Style;
 use super::stage::Stage;
 use agent_proto_render::{PickKind, PickRecord};
+use crate::app::world_pick::Source;
 
-/// The hovered area's outline keeps this much of its kind's colour.
-const HOVER_ALPHA: f32 = 0.85;
-/// The ring round a light, flare, object or decal point, in points.
-const RING: f32 = 9.0;
-
-/// The hover and the pick over the picture drawn by `camera`. `uv` is
-/// the pointer on the picture; `live` that the pointer is over it, free.
-pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [f32; 2], size: [f32; 2], uv: [f32; 2], live: bool) {
-    let aspect = size[0] / size[1].max(1.0);
+/// The hover and the pick over the picture. `live` is a free pointer over it.
+pub(super) fn overlay(
+    outlines: &mut AreaOutlines,
+    ui: &Ui,
+    stage: &mut dyn Stage,
+    over: &Over<'_>,
+    uv: [f32; 2],
+    live: bool,
+    depth: Option<&Depth>,
+) {
+    let (origin, size, camera) = (over.origin, over.size, over.camera);
     let list = ui.get_window_draw_list();
     let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
-    let outline = |stage: &mut dyn Stage, t: Target, alpha: f32, width: f32| {
-        let desk = stage.desk_mut();
-        desk.areas.geoms(desk.session);
-        let Some(g) = desk.areas.geom(t) else { return };
-        let [r, g2, b, a] = desk.read().geometry_kind(t).outline();
-        let hull = areas::convex_hull(&screen_points(g, camera, aspect, origin, size));
-        for k in 0..hull.len() {
-            list.add_line(hull[k], hull[(k + 1) % hull.len()], [r, g2, b, a * alpha]).thickness(width).build();
-        }
-    };
-    let ring = |r: &PickRecord, colour: [f32; 4]| {
-        if let Some(s) = camera.project(r.point, aspect) {
-            list.add_circle([origin[0] + s[0] * size[0], origin[1] + s[1] * size[1]], RING, colour).thickness(1.5).build();
-        }
-    };
-    // The pick, while the Inspector still shows it: solid.
     if let Some(p) = stage.live().and_then(|live| live.picked()).cloned() {
-        match p.source.area {
-            Some(t) if stage.desk().areas.mode == crate::app::bsp_areas::AreaMode::Objects => outline(stage, t, 1.0, 2.5),
-            Some(_) => {}
-            None => ring(&p.record, crate::theme::TEXT),
-        }
+        draw_record(&mut outlines.selected, ui, stage, camera, over.rect(), &p.source, &p.record, Style::Selected, depth);
     }
     if !live {
         return;
     }
     let Some(game) = stage.live_mut() else { return };
-    let Some(record) = game.seen_at(uv).cloned() else {
-        return;
-    };
+    let Some(record) = game.seen_at(uv).cloned() else { return };
     let source = game.source_of(&record);
-    let picked = game.picked().is_some_and(|p| p.record.key == record.key);
-    match (source.area, record.pick_kind()) {
-        (Some(t), _) if !picked => outline(stage, t, HOVER_ALPHA, 1.0),
-        (None, Some(k)) if !matches!(k, PickKind::Cluster | PickKind::Instance | PickKind::Water) => {
-            ring(&record, crate::theme::BOX_HOVER)
-        }
-        _ => {}
+    let picked = game.picked().is_some_and(|p| same_owner(&p.record, &record));
+    if !picked {
+        draw_record(&mut outlines.hovered, ui, stage, camera, over.rect(), &source, &record, Style::Hovered, depth);
     }
     // What a click picks, at the cursor.
     let text = if source.label.is_empty() { record.label.clone() } else { source.label.clone() };
@@ -72,6 +48,80 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
     let [w, h] = ui.calc_text_size(&text);
     list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0], CHIP_FILL).filled(true).rounding(4.0).build();
     list.add_text(at, CHIP_TEXT, &text);
+}
+
+fn same_owner(a: &PickRecord, b: &PickRecord) -> bool {
+    a.key == b.key || (a.kind == b.kind && a.bsp == b.bsp && match a.pick_kind() {
+        Some(PickKind::Cluster) => a.cluster == b.cluster,
+        Some(PickKind::Instance) => a.instance == b.instance,
+        _ => false,
+    })
+}
+
+fn draw_record(
+    outline: &mut AreaOutline,
+    ui: &Ui,
+    stage: &mut dyn Stage,
+    camera: &Camera,
+    rect: [f32; 4],
+    source: &Source,
+    record: &PickRecord,
+    style: Style,
+    depth: Option<&Depth>,
+) {
+    if !record.quads.is_empty() {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut key = DefaultHasher::new();
+        stage.desk().session.world_rev().hash(&mut key);
+        record.id.hash(&mut key);
+        for quad in &record.quads {
+            quad.map(|p| p.map(f32::to_bits)).hash(&mut key);
+        }
+        let triangles = record.quads.iter().flat_map(|&[a, b, c, d]| [[a, b, c], [a, c, d]]);
+        bsp_area::draw_triangles(&mut outline.mask, ui, camera, rect, key.finish(), style, depth, || triangles);
+        return;
+    }
+    if let Some(target) = source.area {
+        if stage.desk().areas.mode != crate::app::bsp_areas::AreaMode::Objects {
+            return;
+        }
+        if target.kind == geometry_edit::TargetKind::Cluster {
+            let desk = stage.desk_mut();
+            desk.areas.geoms(desk.session);
+        }
+        let part = record.part.filter(|_| record.pick_kind() == Some(PickKind::Water));
+        outline.draw(ui, &stage.desk(), camera, rect, (target, record.instance, part), style, depth);
+    } else if record.pick_kind().is_some_and(PickKind::point_like) {
+        draw_point(&mut outline.mask, ui, camera, rect, record, style, depth);
+    }
+}
+
+fn draw_point(
+    outline: &mut super::selection_outline::Outline,
+    ui: &Ui,
+    camera: &Camera,
+    rect: [f32; 4],
+    record: &PickRecord,
+    style: Style,
+    depth: Option<&Depth>,
+) {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let [_, _, w, h] = rect;
+    let [x, y, z] = record.point;
+    let center = scenario_edit::geometry::transform(&camera.view_proj(w / h.max(1.0)), [x, y, z, 1.0]);
+    if center[3] <= 0.0 {
+        return;
+    }
+    let shown = depth.is_none_or(|d| d.visible_clip(center));
+    let mut key = DefaultHasher::new();
+    center.map(f32::to_bits).hash(&mut key);
+    shown.hash(&mut key);
+    outline.update(key.finish(), [w.round().max(1.0) as u32, h.round().max(1.0) as u32], |outline| {
+        outline.enable_depth();
+        outline.push_disc(center, 9.0);
+        outline.apply_visibility(|_| shown);
+    });
+    outline.draw(ui, rect, style);
 }
 
 /// A click that picked nothing of Studio's own (`actions[before..]` is

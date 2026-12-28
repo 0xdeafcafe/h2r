@@ -1199,8 +1199,9 @@ stands in), shapes 6 and 7's basis and event skips. The game's own picture of an
 paired game shows an edit at the effect's next fire, as any Field write.
 
 The level viewport marks the open level's placed decals of the shown
-`deca` (or the shown `decals[i]` of the scenario) with their size and
-facing (`viewport/decals.rs`). The scenario's bytes are the Scenario
+`deca` (or the shown `decals[i]` of the scenario) with their facing
+(`viewport/decals.rs`). World Select outlines the quads of a picked decal as
+the game draws them (`viewport/world_pick.rs`). The scenario's bytes are the Scenario
 tool's (`TagDoc`'s `SCENARIO_OWNED`), so the places are read, not
 written, until the Scenario session has a decals block kind.
 

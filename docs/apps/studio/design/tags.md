@@ -195,9 +195,11 @@ Preview starts 316 points tall above Changes. On a vehicle the tabs read **Drive
 On a weapon they read **Fire**, **Look**, **Materials**. In the vehicle's
 **Preview settings**, **Fire** leaves the vehicle to try a weapon.
 The expanded vehicle strip reads **Drive**, **Fire**, **Damage**, **Look**, **Materials**.
-If the model has a turret region or a turret fitting, **Turret** over the
-picture previews its parts or the variants that carry them. It leaves the
-tag unchanged. The readout at the foot describes the displayed model.
+In **Look**, click a vehicle or weapon part to select its posed silhouette.
+Hover shows the same silhouette with a thinner stroke. Vehicle seat pins
+follow the model markers named by the seats and can be selected in the
+picture. **Turret** previews and outlines the chosen region or fitting.
+The readout at the foot describes the displayed model.
 
 **Changes** groups edits by tag and shows the scope key below the rows.
 An unchanged tag shows its name and a zero count. A filter with no matches

@@ -1,4 +1,4 @@
-//! Finding a part in the picture and the line around it. Invented shapes.
+//! Finding a part in the picture. Invented shapes.
 
 use super::*;
 use crate::app::model_view::{Orbit, Preset};
@@ -49,41 +49,4 @@ fn a_part_is_framed_by_its_own_box() {
     let part = square("wheel", [0.0, 0.5, 0.0], 0.25);
     assert_eq!(part.bounds(), Some(([0.0, 0.25, -0.25], [0.0, 0.75, 0.25])));
     assert_eq!(PartShape::default().bounds(), None);
-}
-
-#[test]
-fn the_line_around_a_part_is_closed_and_goes_by_its_edge() {
-    let part = square("hull", [0.0; 3], 0.5);
-    let camera = front();
-    let lines = part.outline(&camera, 1.0, [100, 100]);
-    assert_eq!(
-        lines.len(),
-        1,
-        "one line, and no hole along the two faces' shared edge"
-    );
-    let (lo, hi) = part.place(&camera, 1.0).unwrap();
-    for p in &lines[0] {
-        let off = |k: usize| (p[k] - lo[k]).abs().min((p[k] - hi[k]).abs());
-        assert!(
-            off(0).min(off(1)) < 0.025,
-            "{p:?} is away from the edge of {lo:?} to {hi:?}"
-        );
-    }
-}
-
-#[test]
-fn a_ring_has_a_line_inside_too_and_a_rod_still_shows() {
-    let mut mask = Mask::new([20, 20]);
-    for y in 4..16 {
-        for x in 4..16 {
-            mask.on[y * 20 + x] = !(8..12).contains(&x) || !(8..12).contains(&y);
-        }
-    }
-    let mut long: Vec<usize> = mask.lines().iter().map(Vec::len).collect();
-    long.sort_unstable();
-    assert_eq!(long, [16, 48], "the hole's sides and the ring's");
-
-    let mut mask = Mask::new([20, 20]);
-    mask.face([[2.5, 5.1], [17.5, 5.1], [17.5, 5.2]]);
-    assert_eq!(mask.on.iter().filter(|on| **on).count(), 16);
 }

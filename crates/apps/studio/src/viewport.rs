@@ -28,10 +28,11 @@ pub(crate) mod nav;
 pub(crate) mod picture_depth;
 pub(crate) mod picture_marks;
 pub(crate) mod placed;
+mod placement_outline;
 pub(crate) mod placements;
 pub(crate) mod placing;
 mod pool_tool;
-mod selection_outline;
+pub(crate) mod selection_outline;
 pub(crate) mod stage;
 pub(crate) mod terrain_tool;
 pub(crate) mod tools;
@@ -513,7 +514,8 @@ pub struct ViewportView {
     /// The placement or volume under the pointer, and where the pointer
     /// was when it was found (docs/apps/studio/view-gameplay-objects.md, "The states").
     hover: Option<scenario_edit::gameplay_view::Target>,
-    hover_at: Option<[f32; 2]>,
+    hover_at: Option<([f32; 2], geometry::Camera, u64)>,
+    hover_live: Option<u32>,
     /// A grab, rotate or scale of the selection in progress
     /// ([`modal`]): it has the keyboard and the mouse.
     pub(crate) modal: Option<modal::Modal>,
@@ -552,6 +554,8 @@ pub struct ViewportView {
     selection_chip: Option<([f32; 4], String)>,
     /// The placements' captions over the game's picture.
     picture_marks: picture_marks::PictureMarks,
+    light_ink: light_tool::LightOutlines,
+    surgery_ink: selection_outline::Outline,
     /// The placements that the picture under it has no model of: their marks
     /// draw whatever Show says.
     pub(crate) unseen: Arc<BTreeSet<(BlockKind, usize)>>,
@@ -622,6 +626,7 @@ impl ViewportView {
             cycle_next: false,
             hover: None,
             hover_at: None,
+            hover_live: None,
             modal: None,
             menus: Default::default(),
             area: Default::default(),
@@ -639,6 +644,8 @@ impl ViewportView {
             gizmo_seen: None,
             selection_chip: None,
             picture_marks: Default::default(),
+            light_ink: Default::default(),
+            surgery_ink: Default::default(),
             unseen: Default::default(),
             listed: [None; 2],
             world_marks: Default::default(),
@@ -677,7 +684,7 @@ impl ViewportView {
     /// row, what the armed tool places, and what the pointer is over.
     fn focus(&self, stage: &dyn Stage, frame: usize) -> picture_marks::Focus {
         let volumes = self.drawing_volume || self.tools.on_volumes() || self.volume_faces;
-        let mut focus = picture_marks::Focus { volumes, hover: self.hover, unseen: Arc::clone(&self.unseen), ..Default::default() };
+        let mut focus = picture_marks::Focus { volumes, hover: self.hover, live_hover: self.hover_live, unseen: Arc::clone(&self.unseen), ..Default::default() };
         if self.volume_isolate {
             focus.isolated_volume = stage.desk().session.selected_volume();
         }
@@ -735,7 +742,7 @@ impl ViewportView {
         stage.begin_world(aspect);
         if self.bare {
             self.bare_by = Some(Bare { camera: drawn_by, hovered, origin, size });
-            (self.under, self.hover) = (None, None);
+            (self.under, self.hover, self.hover_live) = (None, None, None);
             if let Some(live) = stage.live_mut() {
                 live.point_ray(None);
             }
@@ -744,6 +751,7 @@ impl ViewportView {
         if self.frame_picture(ui, stage, world) {
             self.under = None;
             self.hover = None;
+            self.hover_live = None;
             if let Some(live) = stage.live_mut() {
                 live.point_ray(None);
             }
@@ -766,7 +774,14 @@ impl ViewportView {
             // and handles stay (`world_marks`).
             self.picture_marks.set_game_draws(by_game);
             let focus = self.focus(stage, ui.frame_count());
+            #[cfg(feature = "native")]
+            let focus = picture_marks::Focus {
+                surface_outline: self.tools.structure_hover.is_some()
+                    || stage.live().is_some_and(|live| live.picked().is_some() || live.hovering()),
+                ..focus
+            };
             self.picture_marks.set_focus(focus);
+            self.picture_marks.set_live_scene(Arc::clone(&live));
             let desk = stage.desk();
             let extras = world_marks::collect(&mut self.world_marks, &live, live_changed, |marks| self.tools.world(&desk, ui.frame_count(), marks));
             self.picture_marks.set_extras(extras);
@@ -781,6 +796,8 @@ impl ViewportView {
                 self.picture_marks.draw(ui, &desk, &drawn_by, rect, labelled)
             }
         };
+        self.tools.squad.outline(ui, &stage.desk(), &drawn_by, rect, hovered && !self.flying, self.picture_marks.depth());
+        mesh_tool::surgery_outline(&mut self.surgery_ink, ui, &stage.desk(), &drawn_by, rect, self.picture_marks.depth());
         let shots = hovered && !face_hit && !self.flying && !self.tools.camera.on;
         let over_setup = level_tools::setup_pick(ui, &stage.desk(), &over, shots, actions);
         // Say what the markers are, for the game to draw.
@@ -832,16 +849,30 @@ impl ViewportView {
         let cluster = projected.and_then(|p| p.clusters.iter().find(|c| c.hit(pixel)))
             .map(|c| c.bounds);
         let dot = projected.and_then(|p| p.dot_at(pixel));
-        if pointer_at.is_none() || pointer_at != self.hover_at {
-            self.hover_at = pointer_at;
+        let desk = stage.desk();
+        let pointer_key = pointer_at.map(|at| (at, drawn_by, desk.session.markers_rev()));
+        if pointer_key.is_none() || pointer_key != self.hover_at {
+            self.hover_at = pointer_key;
             let target = pointer_at.filter(|_| cluster.is_none()).and_then(|_| {
-                dot.or_else(|| gameplay::hover_target(stage.desk().session, &ray, stage.desk().layers, &linked, projected))
+                dot.or_else(|| gameplay::hover_target(desk.session, &ray, desk.layers, &linked, projected))
             });
-            if self.hover != target {
-                self.hover = target;
+            let live_target = pointer_at
+                .filter(|_| cluster.is_none() && dot.is_none() && geometry_tool::objects(&desk)
+                    && !geometry_tool::editing_mesh(&desk) && !self.tool_armed() && !stage.forge_armed())
+                .and_then(|_| clicked_live(&desk, stage.live(), &ray, &linked, projected));
+            let (target, live_id) = match live_target {
+                Some(hit) => (hit.placement.map(|(b, i)| scenario_edit::gameplay_view::Target::Placement(b, i)), Some(hit.object)),
+                None => (target, None),
+            };
+            if (self.hover, self.hover_live) != (target, live_id) {
+                (self.hover, self.hover_live) = (target, live_id);
                 crate::perf::keep_drawing("gameplay hover");
             }
-            let free = pointer_at.is_some() && target.is_none() && cluster.is_none();
+            // The authored decal marker has only a position. Let the
+            // running picture supply the actual quad under the pointer.
+            let surface = target.is_none() || matches!(target,
+                Some(scenario_edit::gameplay_view::Target::Placement(BlockKind::Decals, _)));
+            let free = pointer_at.is_some() && surface && live_id.is_none() && cluster.is_none();
             self.hover_rest(stage, &ray, &linked, uv, free);
         }
         self.hover_marks(ui, stage, &over, uv, hovered && !over_gizmo && !alt && !self.flying);
@@ -1326,11 +1357,9 @@ impl ViewportView {
     }
 
     /// The selection's in-view widget (docs/apps/studio/editor-scenario.md,
-    /// "The gizmo"): one 2D bracket round a multi-selection, or round a
-    /// lone placement without a model box. A placed item has its own
-    /// silhouette. A respawn label waits for hover or Show. Other labels
-    /// (type glyph and name, or the count) stand beside it, clear of the
-    /// gizmo's disc and of the captions drawn.
+    /// "The gizmo"): the type and name or count beside the silhouette.
+    /// A respawn label waits for hover or Show. Keep the label clear of
+    /// the gizmo's disc and the captions.
     fn selection_widget(&mut self, ui: &Ui, desk: &desk::Desk<'_>, camera: &geometry::Camera, rect: [f32; 4], labelled: bool, captions: &[[f32; 4]]) {
         self.selection_chip = None;
         if !labelled {
@@ -1355,13 +1384,11 @@ impl ViewportView {
         let picture = gizmo_look::Picture::new(camera, origin, size);
         let glyph_box = geometry::Bounds { min: [-0.3, -0.3, 0.0], max: [0.3, 0.3, 0.6] };
         let mut union: Option<[f32; 4]> = None;
-        let mut boxed = true;
         for &(kind, i) in &selection {
             let Some(m) = desk.session.markers().iter().find(|m| (m.block, m.index) == (kind, i)) else {
                 continue;
             };
             let bounds = desk.session.placement_bounds(m);
-            boxed &= bounds.is_some();
             let local = bounds.unwrap_or(glyph_box);
             for corner in scenario_edit::gameplay_view::box_corners(m, &local) {
                 if let Some(p) = picture.at(corner) {
@@ -1379,9 +1406,6 @@ impl ViewportView {
         let many = selection.len() > 1;
         let list = ui.get_window_draw_list();
         let _clip = list.push_clip_rect(origin, [view[2], view[3]], true);
-        if many || (!boxed && first.0 != BlockKind::NetgameEquipment) {
-            gizmo_look::draw_bracket(&list, target, crate::theme::TEXT, 1.5);
-        }
         let (kind, i) = desk.session.selected().filter(|p| selection.contains(p)).unwrap_or(first);
         let glyph = crate::theme::type_glyph::placement(kind);
         let text = if many {
