@@ -306,6 +306,7 @@ pub fn forbidden_files(dir: &Path) -> Vec<String> {
                 },
                 None => None,
             };
+            let what = what.or_else(|| starts_as_weights(&path).then_some("model weights"));
             if let Some(what) = what {
                 out.push(format!("{rel}: {what}"));
             }
@@ -314,6 +315,13 @@ pub fn forbidden_files(dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
     walk(dir, dir, &mut out);
     out
+}
+
+/// Whether the file at `path` is model weights under another name.
+fn starts_as_weights(path: &Path) -> bool {
+    use std::io::Read;
+    let mut start = Vec::new();
+    hostfs::File::open(path).is_ok_and(|f| f.take(crate::h2pkg::WEIGHTS_HEAD as u64).read_to_end(&mut start).is_ok()) && crate::h2pkg::model_weights(&start)
 }
 
 /// Files of `loaded` that the tag store at `store` holds

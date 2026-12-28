@@ -58,8 +58,25 @@ pub fn forbidden_name(path: &str) -> Option<&'static str> {
     }
 }
 
+/// How much of a file's start says that it is [`model_weights`].
+pub const WEIGHTS_HEAD: usize = 64 << 10;
+
+/// Whether `start`, the first bytes of a file, is the head of model weights
+/// (safetensors), whatever the file is called: a voice that learnt from the
+/// disc stays on the computer it learnt on.
+pub fn model_weights(start: &[u8]) -> bool {
+    let Some((long, head)) = start.split_first_chunk::<8>() else { return false };
+    let head = &head[..head.len().min(WEIGHTS_HEAD)];
+    u64::from_le_bytes(*long) <= 100 << 20
+        && head.first() == Some(&b'{')
+        && head.windows(DATA_OFFSETS.len()).any(|w| w == DATA_OFFSETS)
+}
+
+/// What every tensor has in the head of such a file.
+const DATA_OFFSETS: &[u8] = b"\"data_offsets\"";
+
 /// `files` as an archive. A path that is unsafe or forbidden is refused by
-/// name.
+/// name, and model weights by what is in them.
 pub fn pack(files: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, String> {
     let mut out = format!("{MAGIC}\n").into_bytes();
     for (path, bytes) in files {
@@ -68,6 +85,9 @@ pub fn pack(files: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, String> {
         }
         if let Some(what) = forbidden_name(path) {
             return Err(format!("{path}: {what}"));
+        }
+        if model_weights(bytes) {
+            return Err(format!("{path}: model weights"));
         }
         out.extend(format!("file {} {} {path}\n", bytes.len(), Sha256::of(bytes)).as_bytes());
         out.extend(bytes);
@@ -116,6 +136,9 @@ pub fn unpack(data: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
         }
         let end = at.checked_add(len).filter(|e| *e < data.len()).ok_or_else(|| format!("{path}: the archive ends inside the file"))?;
         let bytes = &data[at..end];
+        if model_weights(bytes) {
+            return Err(format!("{path}: model weights"));
+        }
         if data[end] != b'\n' {
             return Err(format!("{path}: the file is not the length its header says"));
         }
@@ -172,6 +195,15 @@ mod tests {
             let one = BTreeMap::from([(bad.to_owned(), vec![1])]);
             assert!(pack(&one).is_err(), "{bad:?}");
         }
+        // Weights are refused under any name, and what only looks like them is not.
+        let head = br#"{"dit.lora_A.weight":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#;
+        let mut weights = (head.len() as u64).to_le_bytes().to_vec();
+        weights.extend(head);
+        weights.extend([0; 4]);
+        for name in ["voice.txt", "sounds/line.wav", "a"] {
+            assert!(pack(&BTreeMap::from([(name.to_owned(), weights.clone())])).is_err(), "{name}");
+        }
+        assert!(!model_weights(head) && !model_weights(b"RIFF") && !model_weights(&[]));
         // The reader refuses what a hand-made archive says.
         let hash = Sha256::of(b"x");
         for path in ["../x", "a.map"] {
