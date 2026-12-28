@@ -447,11 +447,11 @@ impl Clip {
         }) {
             app.clip_wearer(n);
         }
+        let mut to_clips = false;
         if s.overlay() {
             let info = app.clip_info();
             let under = s.base.and_then(|i| Some(info.as_ref()?.animations.get(i)?.name.as_str()));
             let tip = Tip::new("Over", "The clip this one is added to");
-            let mut to_clips = false;
             rows.show(ui, "Over", |width| {
                 Combo::new("clip-over", tip, under.unwrap_or("Nothing"), width).list(ui, || {
                     if MenuRow::new("clip-over-none", "Nothing").does("Shows what the clip adds by itself").radio(s.base.is_none()).show(ui) {
@@ -460,11 +460,11 @@ impl Clip {
                     to_clips = MenuRow::new("clip-over-pick", "Another\u{2026}").does("Open Clips. The plus chooses the clip below").show(ui);
                 });
             });
-            if to_clips {
-                cx.show_pane(CLIPS);
-            }
         }
         Self::holding(ui, app, rows);
+        if to_clips {
+            cx.show_pane(CLIPS);
+        }
     }
 
     fn holding(ui: &Ui, app: &mut App, rows: &Settings) {
