@@ -11,7 +11,7 @@ use crate::record::whole;
 use crate::{Result, bad, of};
 
 /// Tags, their raw bytes and their groups.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Carried {
     tags: BTreeMap<TagKey, LooseTag>,
     raws: BTreeMap<[u8; 32], Vec<u8>>,
