@@ -1917,7 +1917,10 @@ impl App {
                 if !at.iter().all(|x| x.is_finite()) {
                     return Err("the drop point is not a finite position".into());
                 }
-                let t = asset_tag(&self.tags, asset)?;
+                let t = asset_tag(&self.tags, asset);
+                #[cfg(feature = "native")]
+                let t = t.map_err(|why| self.not_here(asset, why));
+                let t = t?;
                 if &t.group.0 == b"char" {
                     if let Some(why) = self.squad_growth_off() {
                         return Err(why);

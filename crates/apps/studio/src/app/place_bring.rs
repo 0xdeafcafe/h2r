@@ -204,12 +204,24 @@ impl App {
             Ok(id) => return Ok(id),
             Err(why) => why,
         };
-        let (key, _) = self.foreign_tag(asset).ok_or(why)?;
+        let Some((key, _)) = self.foreign_tag(asset) else { return Err(self.not_here(asset, why)) };
         if !self.places_group(key.group) {
             return Err(format!("{} is not something a level places", leaf(&key.path)));
         }
         let previews = self.takes_preview(&[key])?;
         self.bring_in(&previews)?.first().copied().ok_or_else(|| format!("{asset} did not come in"))
+    }
+
+    /// Why `asset` can't be placed, `why` being what the open level says of
+    /// it. The things of other levels are found in the tag library, so until
+    /// that is read the way to one is to set it up.
+    pub(super) fn not_here(&self, asset: &str, why: String) -> String {
+        let Some(key) = key_of(asset).filter(|_| self.index_now().is_none()) else { return why };
+        let name = leaf(&key.path);
+        if self.index_status()["state"] == "building" {
+            return format!("{name} is not in this level, and the tag library that finds it in others is still being read");
+        }
+        format!("{name} is not in this level: set up the tag library, in the Library under Tags, to bring it in from another")
     }
 
     /// Whether a drop of `asset` on the viewport places it from another map.

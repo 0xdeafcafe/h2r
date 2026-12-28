@@ -1626,7 +1626,9 @@ impl Level {
         }
         if cx.app.scenario_bsps().len() > 1 {
             let tip = Tip::new("Only this BSP", "Limit placements, triggers and squads to the current part of the level").key(Bound::Focused("Enter"));
-            crate::ui::kit::button::check(ui, "level-only-bsp", &tip, &mut cx.app.areas.rendered.only, false, None);
+            crate::ui::screens::parts::inset(ui, Pad { left: space::EDGE, ..Pad::default() }, |_| {
+                crate::ui::kit::button::check(ui, "level-only-bsp", &tip, &mut cx.app.areas.rendered.only, false, None);
+            });
         }
         let key = (world, cx.app.session.markers_rev(), cx.app.bsp_now());
         if cx.app.bsp_only() && self.classified != Some(key) {
