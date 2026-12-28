@@ -4,7 +4,7 @@
 use dear_imgui_rs::{TableColumnWidth, Ui};
 
 use super::export_host;
-use super::kit::card::picture;
+use super::kit::card;
 use super::kit::dialog::Body;
 use super::kit::feedback::{self, Level};
 use super::kit::row::Table;
@@ -37,7 +37,28 @@ fn level(fate: Fate) -> Level {
 }
 
 fn stopped(check: &Check) -> Option<&'static str> {
-    (!check.fits()).then_some("Change what is listed first, then export it again")
+    (!check.fits()).then_some("Fix the listed issues first")
+}
+
+/// Keep the verdict and the filename on one line. The file can lose
+/// its middle on a narrow window, but its extension stays visible.
+fn verdict(ui: &Ui, status: Level, message: &str, file: &str, width: f32) {
+    let gap = space::edge();
+    let text = size::ICON + space::icon() + ui.calc_text_size(message)[0].ceil();
+    let room = width - text - gap;
+    if room < ui.calc_text_size("level_xbox.map")[0] {
+        feedback::explain(ui, status, message, width);
+        words::muted(ui, words::fit_middle(ui, file, width));
+    } else {
+        let name = words::fit_middle(ui, file, room);
+        let right = ui.calc_text_size(&name)[0].ceil();
+        let left = width - right - gap;
+        super::kit::bar::action_group_spaced(ui, gap, |row| {
+            row.item(left, |ui| feedback::message(ui, status, message, left));
+            row.item(right, |ui| words::muted(ui, name));
+        });
+    }
+    tips::says(ui, file);
 }
 
 // Subtract bytes before rounding. Rounding each endpoint can hide an overrun.
@@ -59,17 +80,25 @@ fn gauges(ui: &Ui, check: &Check, width: f32) {
     if available.is_empty() {
         return;
     }
-    let columns = if width < 2.0 * (ui.calc_text_size("Tag memory   100.0 of 100.0 MB")[0] + space::edge() * 2.0) { 1 } else { available.len() };
-    let Some(table) = Table::plain(ui, "xbox-room", columns, [width, 0.0]) else { return };
+    let label = available.iter().map(|g| ui.calc_text_size(&*g.what)[0]).fold(0.0, f32::max).ceil();
+    let needed = label + ui.calc_text_size("100.0 of 100.0 MB")[0] + space::edge() * 4.0;
+    let columns = if width < 2.0 * needed { 1 } else { available.len() };
+    let Some(table) = Table::plain(ui, "xbox-room", columns * 2, [width, 0.0]) else { return };
+    for i in 0..columns {
+        table.column(format!("Limit {i}"), Some(TableColumnWidth::fixed(label)));
+        table.column(format!("Used {i}"), Some(TableColumnWidth::stretch(1.0)));
+    }
     for (i, gauge) in available.into_iter().enumerate() {
         if i % columns == 0 {
             table.row(size::row());
         }
-        table.cell(i % columns);
+        let cell = (i % columns) * 2;
+        table.cell(cell);
+        words::muted(ui, &*gauge.what);
+        table.cell(cell + 1);
         let fraction = gauge.used as f32 / gauge.most.max(1) as f32;
         let colour = if gauge.over() { t::DIALOG_DANGER } else { t::VALUE };
-        let text = format!("{}   {}", gauge.what, gauge.told());
-        feedback::progress_labelled(ui, [ui.content_region_avail()[0], size::row()], Some(fraction), colour, &text);
+        feedback::progress_labelled(ui, [ui.content_region_avail()[0], size::row()], Some(fraction), colour, &gauge.told());
         tips::says(ui, format!("{} of {} bytes", gauge.used, gauge.most));
     }
 }
@@ -85,7 +114,7 @@ impl ExportUi {
         } else {
             (Level::Done, "Fits on the original Xbox")
         };
-        feedback::explain(ui, status, words, width);
+        verdict(ui, status, words, file, width);
         gauges(ui, check, width);
         for (i, fate) in Fate::ALL.into_iter().enumerate() {
             let count = check.of(fate).count();
@@ -131,12 +160,15 @@ impl ExportUi {
         let (map, art, caption) = export_host::level(app);
         let [x, y] = ui.cursor_screen_pos();
         let mut left = x;
-        let height = 72.0;
-        if width >= 470.0 && let Some(pic) = art
+        let line = size::dialog_row();
+        let height = line * 3.0;
+        let image_w = (height * 16.0 / 9.0).round();
+        let controls = tabs::segmented_width(ui, &TARGETS.map(str::to_owned));
+        if width >= image_w + space::edge() + controls && let Some(pic) = art
             && let Some(tex) = pictures.picture(gpu, "export-level", &pic)
         {
-            picture::fitted(ui, tex, [pic.width as f32, pic.height as f32], [[x, y], [128.0, height]], f32::INFINITY, t::MARK);
-            left += 128.0 + space::edge();
+            card::cover(ui, (tex, [pic.width, pic.height]), [x, y], [x + image_w, y + height], [0.5; 2]);
+            left += image_w + space::edge();
         }
         let room = (width - (left - x)).max(1.0);
         ui.set_cursor_screen_pos([left, y]);
@@ -144,10 +176,10 @@ impl ExportUi {
             let _title = words::push_bold(ui);
             words::body(ui, words::fit_middle(ui, &app.name_of_map(map), room));
         }
-        ui.set_cursor_screen_pos([left, y + size::row()]);
+        ui.set_cursor_screen_pos([left, y + line]);
         words::muted(ui, words::fit_middle(ui, &caption, room));
         tips::says(ui, &caption);
-        ui.set_cursor_screen_pos([left, y + 2.0 * size::row()]);
+        ui.set_cursor_screen_pos([left, y + height - size::TOOL]);
         let off = [(!app.session.is_open()).then_some("Open a level first"), app.xbox_export_off()];
         let change = tabs::segmented_all(ui, &TARGETS, &TIPS, &off, "export-target", usize::from(!this));
         super::kit::touch::end_at(ui, [x, (y + height).max(ui.item_rect_max()[1]) + space::edge()]);
@@ -165,16 +197,10 @@ impl ExportUi {
         }
         if app.xbox.this_game {
             let (file, off) = export_host::game_copy(app);
-            words::paragraph(ui, &file, t::LABEL, width);
-            if let Some(reason) = &off {
-                feedback::explain(ui, Level::Error, reason, width);
-            } else {
-                feedback::explain(ui, Level::Done, "Save a copy of the open level for this game.", width);
-            }
+            verdict(ui, Level::Info, "Copy of the open level for this game", &file, width);
             return off;
         }
         let file = app.xbox_save_name();
-        words::paragraph(ui, &file, t::LABEL, width);
         self.xbox_rows(ui, d, app, &file).map(str::to_owned)
     }
 }
