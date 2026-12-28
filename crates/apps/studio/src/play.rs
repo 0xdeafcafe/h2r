@@ -154,6 +154,10 @@ use sync::Baseline;
 /// How long a launched game may take to open its socket (`h2 play` may
 /// build the game image first).
 pub const LAUNCH_WAIT: Duration = Duration::from_secs(20 * 60);
+/// Who plays a game type's script in Studio's own game when no bots were
+/// picked for it: seven, so with you there are two teams of four.
+const SCRIPT_BOTS: boot::editor_bots::Request =
+    boot::editor_bots::Request { count: 7, difficulty: boot::editor_bots::Difficulty::Normal };
 /// How often edits are looked for and sent while paired with no document
 /// change; a change goes on its frame when no write is in flight.
 pub const PUSH_EVERY: Duration = Duration::from_millis(200);
@@ -2361,7 +2365,11 @@ impl Play {
         // The original's file is played as it was written.
         let ours = self.original.is_none() && !self.trying.in_range();
         if ours {
+            if self.is_paired() {
+                app.rules.go_live(now);
+            }
             self.send_rules_reload(app);
+            self.send_script_swap(app, now);
         }
         self.ask_rules_state(app, now);
         app.light_bake_auto_tick(crate::app::light_bake_auto::now_ms());
@@ -3200,6 +3208,15 @@ impl Play {
             (Purpose::Figure(serial), result) => self.figure_answer(app, serial, result),
             (Purpose::Moment(launch), result) => self.moment_answer(app, launch, result),
             (Purpose::Rules, result) => self.rules_answer(app, result),
+            (Purpose::ScriptSwap, result) => {
+                app.scripts.swap.answered(result);
+                if let Some(line) = app.scripts.swap.line() {
+                    match app.scripts.swap.went {
+                        crate::app::script_swap::Went::Refused(_) => app.error(line),
+                        _ => app.info(line),
+                    }
+                }
+            }
             (Purpose::RulesState, result) => app.rules.said.heard(result.map_err(|e| e.message).and_then(|v| {
                 serde_json::from_value(v).map_err(|e| format!("the game's answer did not read: {e}"))
             })),
@@ -3299,6 +3316,7 @@ impl Play {
         }
     }
 
+    /// Puts the script in Studio's own game, started with it when none runs.
     fn preview_rules(
         &mut self,
         app: &mut App,
@@ -3309,7 +3327,10 @@ impl Play {
     ) -> Result<(), String> {
         if self.child_endpoint.is_none() {
             let carrier = carrier.ok_or("ick's game stopped before the preview. Try In game again.")?;
-            self.start_own_variant(app, Some(carrier))?;
+            let mut launch = self.prepare_launch(app, Some(carrier), None)?;
+            // A script has something to do in a match with players in it.
+            launch.bots.get_or_insert(SCRIPT_BOTS);
+            self.run_launch(app, launch)?;
         }
         let endpoint = self.child_endpoint.clone().ok_or("ick's game has no socket")?;
         self.script_preview = Some(ScriptPreview {
@@ -3375,9 +3396,29 @@ impl Play {
     /// screen reads it (`app.rules.said`).
     fn ask_rules_state(&mut self, app: &mut App, now: Instant) {
         if !self.is_paired() {
-            app.rules.said.gone();
+            app.rules.game_gone();
         } else if self.has_method(agent_proto::rules::method::STATE) && app.rules.said.take_due(now) {
             self.call(agent_proto::rules::method::STATE, Value::Null, Purpose::RulesState);
+        }
+    }
+
+    /// Sends a level script waiting for the running level as `hs.swap`, or
+    /// says why it can't go.
+    fn send_script_swap(&mut self, app: &mut App, now: Instant) {
+        use crate::app::script_swap::Went;
+        if self.is_paired() {
+            app.scripts_go_live(now);
+        } else {
+            app.scripts.swap.level_loads();
+        }
+        let Some(params) = app.scripts.swap.outbox.take() else { return };
+        if !self.is_paired() {
+            app.scripts.swap.went = Went::Refused("no game is on the line".to_owned());
+        } else if !self.has_method(agent_proto::hs::SWAP) {
+            app.scripts.swap.went = Went::Refused("the running game cannot take a script by itself (a build before that)".to_owned());
+        } else {
+            let params = serde_json::to_value(params).expect("plain values");
+            self.call(agent_proto::hs::SWAP, params, Purpose::ScriptSwap);
         }
     }
 

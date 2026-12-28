@@ -404,7 +404,9 @@ fn place_icon(on: usize) -> Icon {
 }
 
 /// Keep the stream and resize request going while the offline preview is up.
-fn picture(cx: &mut Cx<'_, '_>, room: [f32; 2], live: bool) -> Result<Option<(TextureId, [f32; 2])>, String> {
+/// The running game's newest frame and the size it has in `room`; none
+/// while it connects.
+pub(in crate::ui::screens) fn picture(cx: &mut Cx<'_, '_>, room: [f32; 2], live: bool) -> Result<Option<(TextureId, [f32; 2])>, String> {
     let now = Instant::now();
     let scale = cx.ui.io().display_framebuffer_scale();
     cx.app.pairing.pane.want(Some([0, 1].map(|i| (room[i] * scale[i]).round() as u32)), now);

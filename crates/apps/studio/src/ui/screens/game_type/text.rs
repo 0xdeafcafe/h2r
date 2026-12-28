@@ -13,7 +13,7 @@ use crate::theme::{self, Fonts};
 use crate::ui::interact;
 use crate::ui::kit::code::{
     Caret, SCRIPT_GUTTER, byte_under, caret_menu, caret_point, code_width, current_line, doc_blocks, draw_notes, follow_caret, frame,
-    highlight, line_numbers, note_width, paint, popup_width, underline,
+    highlight, line_numbers, lit_line, note_width, paint, popup_width, underline,
 };
 
 /// The script's text alone, `height` tall, for the World's Events pane: the
@@ -324,7 +324,19 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, score: Option<&ScoreFix>)
         under_lines.push((from, to, "error"));
     }
     underline(ui, &r.text, &under_lines, origin, lh);
-    let notes_now = rules_edit::line_notes(&r.analysis.hints, &r.analysis.lenses);
+    let mut notes_now = rules_edit::line_notes(&r.analysis.hints, &r.analysis.lenses);
+    if r.live.runs() {
+        r.said.want();
+        for lit in r.lit() {
+            lit_line(ui, lit.line, [min[0] - gutter, origin[1]], max[0], lh);
+            match notes_now.iter_mut().find(|n| n.line == lit.line) {
+                Some(n) if n.text.is_empty() => n.text = lit.words(),
+                Some(n) => n.text = format!("{}  \u{b7}  {}", n.text, lit.words()),
+                None => notes_now.push(rules_edit::LineNote { line: lit.line, text: lit.words(), links: Vec::new() }),
+            }
+        }
+        notes_now.sort_by_key(|n| n.line);
+    }
     let lens = draw_notes(ui, &r.text, &notes_now, origin, lh, hovered);
 
     // Keep the cursor in view when it moves (the panel scrolls, not the

@@ -230,7 +230,7 @@ impl super::App {
         self.info(format!("{name}: took the changes saved on disk"));
         let paired = self.pairing.link.as_ref().is_some_and(|l| l.paired);
         if paired
-            && self.rules.reload_on_save
+            && self.rules.save_sends()
             && let Err(why) = self.rules.queue_reload()
         {
             self.error(format!("Script not reloaded: {why}"));

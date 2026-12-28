@@ -46,7 +46,7 @@ fn script_commands_and_requirements_are_visible_without_switching_panes() {
     frames(&mut h, &mut app, 4);
     let mut end = 0.0;
     for label in ["Match###game-type-lens-0", "Script###game-type-lens-1", "Format###rules-format",
-        "Rename…###rules-rename-start", "Open in…###rules-open-in", "Reload in game###rules-reload", "Run scenarios###rules-scenarios"] {
+        "Rename…###rules-rename-start", "Open in…###rules-open-in", "Run it in a match###rules-reload", "Run scenarios###rules-scenarios"] {
         let (rect, _) = h.scene.find(&format!("tools-game-type>{label}")).unwrap();
         assert!(rect[0] >= end, "{label} overlaps its neighbour");
         end = rect[2];

@@ -2,18 +2,22 @@
 //! how the script goes into the running game, how the last reload went,
 //! and what the game says of the script it plays (`rules.state`).
 
-use agent_proto::rules::{ReloadMode, Reloaded, State};
+use agent_proto::rules::{ReloadMode, State};
 
 use super::super::parts::words_in;
-use crate::app::rules_edit::ReloadState;
+use super::super::tag::try_it;
+use super::options;
+use crate::app::rules_edit::{ReloadState, RulesEditor};
 use crate::app::{App, Doc};
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, toggle};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Stick};
 use crate::ui::kit::row::{self, Row};
+use crate::ui::kit::stage::Stage;
+use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::shell::Cx;
@@ -30,6 +34,25 @@ fn mode_words(mode: ReloadMode) -> &'static str {
     }
 }
 
+/// When the script goes into the running match by itself.
+const WHEN: [&str; 2] = ["On save", "As I type"];
+const WHEN_DOES: [&str; 2] = [
+    "A save puts the script in the running match",
+    "What you type goes in when you pause and the script builds. Nothing is saved",
+];
+/// The parts of the pane the picture and the options take at most.
+const PICTURE_SHARE: f32 = 0.45;
+const OPTIONS_SHARE: f32 = 0.5;
+
+/// What the button that puts it in the game is called and does.
+pub(super) fn go(app: &App) -> (&'static str, &'static str) {
+    if app.game_paired() {
+        ("Update the game", "Puts the script in the running match")
+    } else {
+        ("Run it in a match", "Starts ick's own game on the open level with the script in it. Seven bots play when you picked none in Play")
+    }
+}
+
 /// Compiles the script and puts it in the running game: the paired one, or
 /// ick's own, started when none runs.
 pub(super) fn reload(app: &mut App) {
@@ -37,6 +60,7 @@ pub(super) fn reload(app: &mut App) {
         app.error(why);
     } else if !app.game_paired() {
         // `off` refuses it in the browser, which starts no game.
+        app.preview.beside = true;
         #[cfg(feature = "native")]
         app.dispatch(crate::app::Action::PreviewInGame(Some(Doc::Rules)));
     } else if let Err(why) = app.rules.queue_reload() {
@@ -54,16 +78,13 @@ pub(super) fn off(app: &App) -> Option<String> {
 
 /// How the last reload went: how it is meant, a few words, and why, when
 /// there is a why.
-pub(super) fn went(reload: &ReloadState) -> Option<(Level, String, String)> {
-    Some(match reload {
-        ReloadState::Idle => return None,
-        ReloadState::Sending(_) => (Level::Info, "Reloading".to_owned(), String::new()),
-        ReloadState::Done(done) => match done.mode {
-            Reloaded::InPlace => (Level::Done, format!("Reloaded in place at tick {}", done.tick), String::new()),
-            Reloaded::Restarted => (Level::Done, "The game restarted with it".to_owned(), done.reasons.join(". ")),
-        },
-        ReloadState::Refused(why) => (Level::Error, "Not reloaded".to_owned(), why.clone()),
-    })
+pub(super) fn went(r: &RulesEditor) -> Option<(Level, String, String)> {
+    match &r.reload {
+        ReloadState::Idle => None,
+        ReloadState::Sending(_) => Some((Level::Info, "Going into the match".to_owned(), String::new())),
+        ReloadState::Done(_) => r.went_words().map(|(did, why)| (Level::Done, did, why)),
+        ReloadState::Refused(why) => Some((Level::Error, "Not updated".to_owned(), why.clone())),
+    }
 }
 
 /// A thing the game says of its script.
@@ -117,9 +138,21 @@ fn tools(cx: &mut Cx<'_, '_>, area: Area) {
             return;
         }
         let why = off(cx.app);
-        let go = Button::new("rules-game-reload", "Reload into the game", "Puts the script in the running game, or starts ick's own with it");
+        let (words, does) = go(cx.app);
+        let go = Button::new("rules-game-reload", words, does);
         if bar::centred(ui, size::FIELD, || go.icon(Icon::Play).key(Bound::Panel("Reload the script into the game")).beside_field().off(why.as_deref()).show(ui)) {
             reload(cx.app);
+        }
+        bar::gap(ui);
+        let r = &mut cx.app.rules;
+        let when = match (r.live.as_typed, r.reload_on_save) {
+            (true, _) => 1,
+            (false, true) => 0,
+            // Neither: turned off over the agent API.
+            (false, false) => WHEN.len(),
+        };
+        if let Some(n) = bar::centred(ui, size::FIELD, || tabs::segmented_tips(ui, &WHEN, &WHEN_DOES, "rules-game-when", when)) {
+            (r.live.as_typed, r.reload_on_save) = (n == 1, true);
         }
         bar::gap(ui);
         bar::word(ui, "How");
@@ -129,25 +162,54 @@ fn tools(cx: &mut Cx<'_, '_>, area: Area) {
         if let Some(n) = Combo::new("rules-game-mode", tip, mode_words(r.mode), size::COMBO_MIN.min(w)).bar().choose(ui, &MODES.map(mode_words), on) {
             r.mode = MODES[n];
         }
-        bar::gap(ui);
-        let tip = Tip::new("Reload on save", "Each save puts the script in the running game as well");
-        bar::centred(ui, size::FIELD, || toggle(ui, "rules-game-on-save", &tip, &mut r.reload_on_save, false, None));
     });
 }
 
-pub(super) fn draw(cx: &mut Cx<'_, '_>) {
+/// The match, beside the script. A press goes to it to play.
+fn picture(cx: &mut Cx<'_, '_>, area: Area) {
+    let ui = cx.ui;
+    crate::perf::keep_drawing("the script's match");
+    let (texture, shape, words) = match try_it::picture(cx, area.size(), true) {
+        Ok(Some((texture, shape))) => (Some(texture), shape, String::new()),
+        Ok(None) => (None, area.size(), "Waiting for the game's picture".to_owned()),
+        Err(why) => (None, area.size(), why),
+    };
+    let tip = Tip::new("The match", "Your script plays in it. Click to go there and play");
+    let pressed = area.stick(Stick::Centre, shape).draw(ui, |image| {
+        let hit = Stage { id: "rules-game-picture", tip, picture: texture, icon: Icon::Play, words: &words, busy: false }.show_as(ui, image.size(), &[], None);
+        hit.at.is_some() || hit.touch.key(ui, dear_imgui_rs::Key::Enter)
+    });
+    if pressed == Some(true) {
+        cx.app.preview.focus_game = true;
+    }
+}
+
+pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut options::Side) {
     let ui = cx.ui;
     let mut dock = Dock::new(ui, Area::here(ui, cx.room));
     dock.top(size::PANE_TOOLS, |area| tools(cx, area));
-    let area = dock.rest();
-    let last = went(&cx.app.rules.reload);
+    let last = went(&cx.app.rules);
     let paired = cx.app.game_paired();
+    if paired && cx.app.pairing.link.as_ref().is_some_and(|l| l.own.is_some()) {
+        let room = dock.rest();
+        let tall = (room.width() * 9.0 / 16.0).min(room.height() * PICTURE_SHARE);
+        dock.top(tall, |area| picture(cx, area));
+    }
+    if paired && cx.app.rules.live.runs() {
+        let low = dock.gap(size::PANE_GAP).cut(Edge::Bottom, Len::Part { share: OPTIONS_SHARE, least: 0.0, most: f32::MAX });
+        low.draw(ui, |area| {
+            let room = std::mem::replace(&mut cx.room, area.size());
+            options::draw(cx, side);
+            cx.room = room;
+        });
+    }
+    let area = dock.rest();
     if paired {
         cx.app.rules.said.want();
     } else if last.is_none() {
         let why = off(cx.app);
-        let hint = why.as_deref().unwrap_or("Reload starts ick's own game with the script in it. A game paired in the game link takes it too");
-        let act = why.is_none().then_some(("Reload into the game", "Starts ick's own game with the script in it", Bound::Panel("Reload the script into the game")));
+        let hint = why.as_deref().unwrap_or("Run it in a match beside the script and watch it as you write. A game paired in the game link takes it too");
+        let act = why.is_none().then_some((go(cx.app).0, go(cx.app).1, Bound::Panel("Reload the script into the game")));
         if area.draw(ui, |area| feedback::empty_keyed(ui, "rules-game-none", Icon::Play, "No game plays it yet", hint, act, area.size())).unwrap_or(false) {
             reload(cx.app);
         }
@@ -161,6 +223,9 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
             if !why.is_empty() {
                 words_in(ui, why);
             }
+        }
+        if let Some(waits) = r.waits() {
+            words_in(ui, waits);
         }
         let Some(said) = r.said.state() else {
             let words = match r.said.why() {
@@ -227,8 +292,9 @@ mod tests {
         app.rules.refresh();
         assert!(off(&app).is_some_and(|why| why.contains("does not build")));
         reload(&mut app);
-        assert_eq!(went(&app.rules.reload), None, "it was never sent");
-        let refused = went(&ReloadState::Refused("no".into())).unwrap();
+        assert_eq!(went(&app.rules), None, "it was never sent");
+        app.rules.reload = ReloadState::Refused("no".into());
+        let refused = went(&app.rules).unwrap();
         assert_eq!((refused.0, refused.2.as_str()), (Level::Error, "no"));
     }
 }

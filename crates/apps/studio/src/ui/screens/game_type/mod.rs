@@ -251,8 +251,9 @@ impl GameType {
         bar::centred(ui, size::button(), || edits.off(Some("A browser cannot start another program")).show(ui));
         bar::gap(ui);
         let why = game::off(app);
-        let go = Button::new("rules-reload", "Reload in game", "Puts the script in the running game or starts a test game with it")
-            .icon(Icon::Refresh).key(Bound::Panel("Reload the script into the game")).off(why.as_deref());
+        let (words, does) = game::go(app);
+        let go = Button::new("rules-reload", words, does)
+            .icon(Icon::Play).key(Bound::Panel("Reload the script into the game")).off(why.as_deref());
         if bar::centred(ui, size::button(), || go.show(ui)) {
             game::reload(app);
         }
@@ -301,10 +302,10 @@ impl Screen for GameType {
             Pane::new("outline", "Outline", Icon::List, Place::Left),
             Pane::new("options", "Options", Icon::Settings, Place::Right),
             Pane::new("check", "Check", Icon::Done, Place::Right),
+            Pane::new("game", "In the game", Icon::Play, Place::Right),
             Pane::new("history", "History", Icon::Clock, Place::Right),
             Pane::new("scenarios", "Scenarios", Icon::Play, Place::Foot).size(size::SCENARIOS_PANE),
             Pane::new("problems", "Script problems", Icon::Warning, Place::Foot),
-            Pane::new("game", "In the game", Icon::Console, Place::Foot),
         ]
     }
 
@@ -356,7 +357,7 @@ impl Screen for GameType {
             "history" => options::history(cx),
             "problems" => problems::draw(cx),
             "scenarios" => scenarios::draw(cx, &mut self.scenarios),
-            "game" => game::draw(cx),
+            "game" => game::draw(cx, &mut self.options),
             _ => {}
         }
     }
@@ -449,8 +450,8 @@ impl Screen for GameType {
             Cell { id: "problems", words: problems, does: "Goes to the next problem", acts: errors + others > 0 },
             saves,
         ];
-        if let Some((_, words, _)) = game::went(&r.reload) {
-            cells.insert(2, Cell { id: "game", words, does: "Shows how the last reload went and what the game says", acts: true });
+        if let Some((_, words, _)) = game::went(r) {
+            cells.insert(2, Cell { id: "game", words, does: "Shows what went into the match and why, and what the game says", acts: true });
         }
         Status { hint, cells }
     }

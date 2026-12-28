@@ -189,6 +189,15 @@ pub(crate) fn current_line(ui: &Ui, text: &str, cursor: usize, left: [f32; 2], r
         .build();
 }
 
+/// A line the running game was at a moment ago (0-based).
+pub(crate) fn lit_line(ui: &Ui, line: usize, left: [f32; 2], right: f32, lh: f32) {
+    let y = left[1] + line as f32 * lh;
+    ui.get_window_draw_list()
+        .add_rect([left[0], y], [right, y + lh], theme::ink(theme::OK_SOFT))
+        .filled(true)
+        .build();
+}
+
 /// The line numbers, right-aligned in the column left of the text, the
 /// cursor's line brighter and an icon in the next lane beside a
 /// line with a problem (`marked`: the 0-based line and the severity).

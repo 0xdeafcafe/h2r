@@ -110,6 +110,7 @@ impl RulesEditor {
     pub fn set_option(&mut self, name: &str, value: i32) -> Result<(), String> {
         let text = form::set_default(&self.text, name, value)?;
         self.form_write(text, format!("option {name}"));
+        self.live.slide(name, value);
         Ok(())
     }
 
@@ -140,6 +141,7 @@ impl RulesEditor {
         }
         let Some(text) = self.form.steps.step(self.text.clone(), undo) else { return false };
         self.form.stepped = Some(text.clone());
+        self.live.stepped(&self.text, &text);
         self.set_text(text);
         true
     }

@@ -1558,6 +1558,8 @@ pub mod method {
     pub const SCRIPT_COMPILE: &str = "script.compile";
     pub const SCRIPT_UNDO: &str = "script.undo";
     pub const SCRIPT_EVAL: &str = "script.eval";
+    pub const SCRIPT_SWAP: &str = "script.swap";
+    pub const SCRIPT_LIVE: &str = "script.live";
 
     // The game type script editor (docs/apps/studio/design/game-types.md).
     pub const RULES_OPEN: &str = "rules.open";
@@ -1567,6 +1569,7 @@ pub mod method {
     pub const RULES_SAVE: &str = "rules.save";
     pub const RULES_FORMAT: &str = "rules.format";
     pub const RULES_RELOAD: &str = "rules.reload";
+    pub const RULES_LIVE: &str = "rules.live";
     pub const RULES_EXTERNAL: &str = "rules.external";
     pub const RULES_RUN: &str = "rules.run";
     pub const RULES_OPTIONS: &str = "rules.options";
