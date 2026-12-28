@@ -116,7 +116,7 @@ pub(crate) fn pick<'a>(rows: &'a [Row], like: Option<&str>, tone: Tone) -> Resul
             .with_context(|| format!("no line's path has {part} in it"));
     }
     match best_first(rows, tone)?.first() {
-        Some((row, _, Ok(_))) => Ok(row),
+        Some(&(row, _, Ok(_))) => Ok(row),
         _ => by_length(rows),
     }
 }
