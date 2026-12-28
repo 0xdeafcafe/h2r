@@ -74,6 +74,8 @@ const TAB_ACTIVE_RIGHT: f32 = 4.0;
 // The tab's controls use half the gap on either side of their artwork.
 const TOOL_EDGE: f32 = TAB_GAP * 0.5;
 const ACTIVE_SPACER: f32 = 2.0;
+/// The least of a tab that opens it: its icon and the first of its name.
+const PRESS: f32 = 64.0;
 
 impl DocTab<'_> {
     fn shown(&self) -> String {
@@ -92,12 +94,22 @@ impl DocTab<'_> {
         if tools > 0.0 { TAB_ACTIVE_RIGHT + tools + TAB_GAP + ACTIVE_SPACER } else { space::tab() }
     }
 
+    /// The controls it shows: both on the tab in front, the cross alone on
+    /// another under the pointer, and none where they would leave less than
+    /// [`PRESS`] to press. A press on a tab that is not in front opens it and
+    /// never pins it.
+    fn tools_shown(&self, hot: bool, width: f32) -> (bool, bool) {
+        let (pin, close) = (self.on && self.pinned.is_some(), self.closes && (self.on || hot));
+        let wide = TAB_TOOL * (f32::from(u8::from(pin)) + f32::from(u8::from(close)));
+        if width - self.after_name(wide) >= PRESS { (pin, close) } else { (false, false) }
+    }
+
     /// Every tab has room for its pin and its cross, shown or not: its name
     /// stays whole under the pointer, and no tab moves when another comes to
     /// the front.
     pub(crate) fn width(&self, ui: &Ui) -> f32 {
         let tools = self.tools();
-        (self.name_at() + ui.calc_text_size(self.shown())[0] + self.after_name(tools)).ceil()
+        (self.name_at() + ui.calc_text_size(self.shown())[0] + self.after_name(tools)).ceil().max(size::TAB_LEAST)
     }
 
     /// Draw it `width` wide. A middle click closes it, and a double click
@@ -110,8 +122,8 @@ impl DocTab<'_> {
         let [x, y] = ui.cursor_screen_pos();
         let (a, b) = ([x, y], [x + width, y + size::TAB]);
         let hot = over(ui, a, b);
-        let tools = self.tools();
-        let tools = if (self.on || hot) && width >= self.name_at() + self.after_name(tools) { tools } else { 0.0 };
+        let (pins, closes) = self.tools_shown(hot, width);
+        let tools = TAB_TOOL * (f32::from(u8::from(pins)) + f32::from(u8::from(closes)));
         let tool_start = width - tools - (TAB_ACTIVE_RIGHT - TOOL_EDGE);
         let hit_width = if tools > 0.0 { tool_start } else { width };
         let tip = Tip::new(self.words, self.tip).key(super::tips::Bound::Own("Ctrl+Tab"));
@@ -175,11 +187,10 @@ impl DocTab<'_> {
                 count: 1,
             });
         }
-        // The pin and the cross show on the tab in front and under the pointer.
         if tools > 0.0 {
             let mut left = x + tool_start;
-            let pin = self.pinned.map(|p| (Icon::Pin, if p { "Unpin" } else { "Pin" }, "Keeps it open and first in the strip", TabHit::Pin));
-            let close = self.closes.then_some((Icon::Close, "Close", "Closes the tab. A middle click does too", TabHit::Close));
+            let pin = self.pinned.filter(|_| pins).map(|p| (Icon::Pin, if p { "Unpin" } else { "Pin" }, "Keeps it open and first in the strip", TabHit::Pin));
+            let close = closes.then_some((Icon::Close, "Close", "Closes the tab. A middle click does too", TabHit::Close));
             for (icon, name, says, does) in pin.into_iter().chain(close) {
                 ui.set_cursor_screen_pos([left, mid(y, size::TAB, TAB_TOOL)]);
                 if Tool::new(&format!("{}-{name}", self.id), icon, name, says).side(TAB_TOOL).over_accent(lit).show(ui) {
@@ -637,4 +648,34 @@ pub(crate) fn scope_tabs(ui: &Ui, id: &str, words: &[(&str, Option<&str>)], on: 
     super::touch::line(&dl, [x, y], [x + width, y + size::BLOCK], t::LINE);
     end_at(ui, [x, y + size::BLOCK]);
     hit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tab(on: bool) -> DocTab<'static> {
+        DocTab {
+            id: "a",
+            words: "Settings",
+            icon: Some(Icon::Settings),
+            ring: None,
+            on,
+            focused: true,
+            dirty: false,
+            pinned: Some(true),
+            closes: true,
+            moves: true,
+            tip: "",
+        }
+    }
+
+    #[test]
+    fn a_tab_that_is_not_in_front_has_no_pin_to_press_by_mistake() {
+        assert_eq!(tab(false).tools_shown(true, 160.0), (false, true));
+        assert_eq!(tab(false).tools_shown(false, 160.0), (false, false));
+        assert_eq!(tab(true).tools_shown(false, 160.0), (true, true));
+        assert_eq!(tab(true).tools_shown(false, size::TAB_LEAST), (true, true), "the least tab still has both");
+        assert_eq!(tab(true).tools_shown(true, 80.0), (false, false), "a squeezed tab is all name");
+    }
 }

@@ -282,6 +282,8 @@ pub(crate) mod size {
     pub(crate) const WINDOW_SETUP: [f32; 2] = [90.0, 132.0];
     pub(crate) const WINDOW_SAVES: f32 = 168.0;
     pub(crate) const TAB_LIMIT: f32 = 180.0;
+    /// No tab is narrower, however short its name.
+    pub(crate) const TAB_LEAST: f32 = 112.0;
     pub(crate) const EMPTY_SHORTCUTS: f32 = 576.0;
 
     // The window's lower drawers and Output's job details.
