@@ -252,6 +252,7 @@ pub fn register(api: &mut Api) {
     // The Lips screen: a line's words and the mouth that says them
     // (docs/apps/studio/lips.md).
     api.register(Box::new(super::lips::Lips));
+    api.register(Box::new(super::face_take::FaceTake));
     api.register(Box::new(super::tags::TagGraph));
     // The Recordings tool (read): recording.list and recording.read.
     api.register(Box::new(super::recordings::Recordings));

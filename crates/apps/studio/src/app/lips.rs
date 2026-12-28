@@ -58,6 +58,7 @@ pub enum By {
     Loudness,
     Words,
     Hand,
+    Face,
 }
 
 impl By {
@@ -69,6 +70,7 @@ impl By {
             By::Loudness => "from the sound",
             By::Words => "from the words",
             By::Hand => "by hand",
+            By::Face => "from a face take",
         }
     }
 }
@@ -90,11 +92,26 @@ pub struct Sheet {
     /// The keys it was drawn with, when they are a hand's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     keys: Vec<Key>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub performance: Option<Performance>,
+}
+
+/// Expression tracks and the speaker's pose frames. The head rotations in
+/// the take are separate from the gestalt payload, as is the captured voice.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Performance {
+    pub tracks: mocap::face::Tracks,
+    pub binding: Vec<mocap::face::PoseBinding>,
 }
 
 impl Sheet {
     fn of(curve: &[u8], by: By) -> Self {
-        Self { text: String::new(), words: Vec::new(), by, gain: 1.0, softer: 0.0, base: curve.to_vec(), keys: Vec::new() }
+        Self { text: String::new(), words: Vec::new(), by, gain: 1.0, softer: 0.0, base: curve.to_vec(), keys: Vec::new(), performance: None }
+    }
+
+    pub(super) fn capture(&mut self, tracks: mocap::face::Tracks, binding: Vec<mocap::face::PoseBinding>) {
+        self.draw(tracks.mouth_curve(), By::Face);
+        self.performance = Some(Performance { tracks, binding });
     }
 
     fn curve(&self) -> Result<Vec<u8>, String> {
@@ -453,6 +470,26 @@ fn read_sheet(path: &Path) -> Option<Sheet> {
 }
 
 impl App {
+    #[cfg(feature = "native")]
+    pub(super) fn lips_use_face(
+        &mut self,
+        line: &Showing,
+        sheet: Sheet,
+        facial: Option<Arc<[u8]>>,
+    ) -> Result<(), String> {
+        let curve = sheet.curve()?;
+        let (range, permutation) = line.take;
+        let fresh = self.mouth_sheet(line.id, range, permutation).is_none();
+        let previous = line.sheet.clone();
+        self.sound_face_put(line.id, range, permutation, &curve, previous.clone(), Arc::new(sheet), facial)
+            .map_err(refused)?;
+        if fresh {
+            let key = (self.sound_key(line.id).0, line.id, line.take);
+            self.lips.kept.entry(key).or_insert(previous);
+        }
+        Ok(())
+    }
+
     /// Whether the page in front is a line's mouth.
     pub(crate) fn lips_in_front(&self) -> bool {
         let sound = self.frame.chain.current().is_some_and(|l| l.lens == "mouth" && matches!(&l.address, super::graph::Address::Tag { key, .. } if key.group.0 == *b"snd!"));
@@ -621,7 +658,7 @@ impl App {
             return last.clone();
         }
         let by = self.lips_by(id, take);
-        let sheet = Arc::new(Sheet { text: sheet.text.clone(), words: sheet.words.clone(), ..Sheet::of(curve, by) });
+        let sheet = Arc::new(Sheet { text: sheet.text.clone(), words: sheet.words.clone(), performance: sheet.performance.clone(), ..Sheet::of(curve, by) });
         self.lips.loose = Some((at, sheet.clone()));
         sheet
     }

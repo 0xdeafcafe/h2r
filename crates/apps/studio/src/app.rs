@@ -31,6 +31,7 @@ pub mod pose_thumbs;
 pub mod stage_light;
 pub mod audition;
 pub mod sound_mouth;
+pub mod face_take;
 pub mod lips;
 pub mod lipsync;
 pub mod lipsync_face;
@@ -1442,6 +1443,7 @@ pub struct App {
     /// The sounds open on the Sound screen.
     pub(crate) mixes: mixes::Mixes,
     /// The Lips screen's line and what is in hand on it.
+    pub face_take: face_take::Bench,
     pub(crate) lips: lips::Bench,
     /// Pictures and models the art screens are waiting for.
     pub(crate) art_reads: art_reads::ArtReads,
@@ -1870,6 +1872,7 @@ impl App {
             shader_graphs: shader_edit::ShaderGraphs::default(),
             picture_maker_row: Default::default(),
             mixes: mixes::Mixes::default(),
+            face_take: face_take::Bench::default(),
             lips: lips::Bench::default(),
             art_reads: art_reads::ArtReads::default(),
             object_lights: object_lights::ObjectLights::default(),

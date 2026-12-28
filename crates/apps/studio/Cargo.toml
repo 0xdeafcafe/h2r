@@ -30,6 +30,7 @@ default = ["native", "decline"]
 # test-engine: the item hooks the headless screenshots aim input with.
 # Native only: dear-imgui-rs refuses it on wasm32.
 native = [
+    "dep:body-camera",
     "dep:texture-upscale",
     "dear-imgui-rs/test-engine", "dear-imgui-rs/system-clipboard",
     "dep:mem-watch", "dep:pollster", "dep:png", "dep:portable-pty",
@@ -247,6 +248,8 @@ tag-repo-build.workspace = true
 tags-material.workspace = true
 # Sparse animation documents and edit history (docs/apps/studio/studio-redesign.md).
 anim-edit = { workspace = true, optional = true }
+body-camera = { workspace = true, optional = true }
+mocap.workspace = true
 # An effect tag as a timeline, and shaders as nodes and wires
 # (src/app/effect_edit.rs, src/app/shader_edit.rs).
 effect-edit = { path = "../../tools/effect-edit", optional = true }
