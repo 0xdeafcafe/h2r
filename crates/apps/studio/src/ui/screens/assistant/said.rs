@@ -566,14 +566,17 @@ impl Page<'_, '_> {
         }
         let over = change.kept || change.undone;
         let keys = ["keep", "undo", "rows", "fold"].map(|action| format!("assistant-{action}-{id}"));
+        const TAKEN: &str = "Undo took it back already. Redo brings it again";
+        let taken = change.step.filter(|step| !over && self.app.undo_took(*step)).map(|_| TAKEN);
         let mut actions = Vec::new();
         if !over {
-            let button = Button::new(&keys[0], "Accept", "Keep this change in the draft and fold its card").tone(Tone::Primary);
+            let button = Button::new(&keys[0], "Accept", "Keep this change in the draft and fold its card").tone(Tone::Primary).off(taken);
             actions.push((button, Some(Do::Keep(id.to_owned()))));
         }
         if !change.undone {
             let off = match change.step {
                 None => Some("Use Undo on the page where the change was made"),
+                Some(_) if taken.is_some() => taken,
                 Some(step) if !self.app.can_take_back(step) => Some("Undo the newer changes first"),
                 Some(_) => None,
             };

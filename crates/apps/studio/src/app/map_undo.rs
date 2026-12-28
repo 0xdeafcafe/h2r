@@ -373,6 +373,12 @@ impl App {
         self.tags.has_step(serial, true) || self.map_newest() == Some(serial)
     }
 
+    /// Whether Undo took step `serial` back already: Redo has it.
+    #[cfg(feature = "native")]
+    pub(crate) fn undo_took(&self, serial: u64) -> bool {
+        self.tags.has_step(serial, false) || self.map_next_serial(false) == Some(serial)
+    }
+
     /// Takes step `serial` back, as Undo does it.
     #[cfg(feature = "native")]
     pub(crate) fn take_back(&mut self, serial: u64) -> Result<(), String> {
