@@ -149,6 +149,8 @@ pub(in crate::ui::screens) struct Sky {
     list: layers::List,
     /// The sun was the one picked in the last frame.
     on_sun: bool,
+    /// The cloud sheet in the Sun pane. The sun stays picked while editing it.
+    cloud_sheet: Option<String>,
     /// Why the last change was not made.
     refused: Option<String>,
     /// The band that was asked for: it opens, and comes into view.
@@ -188,6 +190,7 @@ impl Default for Sky {
             skies: Default::default(),
             list: Default::default(),
             on_sun: false,
+            cloud_sheet: None,
             refused: None,
             want: None,
             held: false,
@@ -350,11 +353,34 @@ impl Sky {
     }
 
     pub(in crate::ui::screens) fn draw_skybox_air(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>) {
-        let count = dials.sky.layers.iter().filter(|layer| matches!(layer.kind, Kind::Clouds(_))).count();
+        if let Some(why) = &self.refused {
+            land::say(cx.ui, Level::Warning, why);
+        }
+        let sheets: Vec<_> = dials.sky.layers.iter().rev().filter(|layer| matches!(layer.kind, Kind::Clouds(_))).collect();
+        let count = sheets.len();
         if count > 0 {
             let note = if count == 1 { "1 layer".to_owned() } else { format!("{count} layers") };
             if self.band(cx.ui, Part::Clouds, "sky-clouds", "Clouds", &note) {
-                self.clouds(cx, Some(dials));
+                let names: Vec<_> = sheets.iter().map(|layer| crate::app::pools::words(&layer.id)).collect();
+                let words: Vec<_> = names.iter().map(String::as_str).collect();
+                let mut at = sheets.iter().position(|layer| Some(layer.id.as_str()) == self.cloud_sheet.as_deref()).unwrap_or(0);
+                let tip = Tip::new("Layer", "Choose the sheet whose speed and cover to change");
+                if let Some(n) = land::one_of(cx.ui, "sky-cloud-sheet", tip, &words, at) {
+                    self.cloud_sheet = Some(sheets[n].id.clone());
+                    at = n;
+                }
+                let id = &sheets[at].id;
+                let wind = dials.show_named(cx, "wind", &[("towards", "Drifts towards")]);
+                let op = dials.show_named(cx, id, &[("drift", "Speed"), ("cover", ""), ("height", "")]);
+                self.edit(cx, op.or(wind).as_slice());
+                let ui = cx.ui;
+                land::acts(ui, |w| {
+                    let does = "Pick this layer and show all its settings on the right";
+                    if Button::new("sky-cloud-edit", "Edit clouds…", does).width(w).show(ui) {
+                        cx.app.sky_press(&Item::Layer(id.clone()), Press::One);
+                        cx.show_pane("picked");
+                    }
+                });
             }
         }
         self.fog(cx, Some(dials));
@@ -364,7 +390,14 @@ impl Sky {
     fn fog(&mut self, cx: &mut Cx<'_, '_>, dials: Option<&Dials<'_>>) {
         let ui = cx.ui;
         let own = dials.filter(|_| cx.app.fog_in_sky());
-        let note = if own.is_some() { String::new() } else { fog::sight_words(cx.app) };
+        let note = match own {
+            Some(dials) if self.beside => match dials.sky.fog.len() {
+                1 => "1 layer".to_owned(),
+                n => format!("{n} layers"),
+            },
+            Some(_) => String::new(),
+            None => fog::sight_words(cx.app),
+        };
         if !self.band(ui, Part::Fog, "sky-fog", "Fog", &note) {
             return;
         }
@@ -1082,9 +1115,13 @@ fn moon_layer<'a>(sky: &'a Doc, picked: Option<&Item>) -> Option<&'a str> {
     first_layer(sky, picked, |kind| matches!(kind, Kind::Moon(_)))
 }
 
-fn sun_words([towards, height]: [f32; 2]) -> String {
+fn compass(towards: f32) -> &'static str {
     let compass = ["north", "north-west", "west", "south-west", "south", "south-east", "east", "north-east"];
-    let direction = compass[(towards.rem_euclid(360.0) / 45.0).round() as usize % compass.len()];
+    compass[(towards.rem_euclid(360.0) / 45.0).round() as usize % compass.len()]
+}
+
+fn sun_words([towards, height]: [f32; 2]) -> String {
+    let direction = compass(towards);
     let side = if height < 0.0 { "down" } else { "up" };
     format!("{:.0}° {side}, {direction}", height.abs())
 }

@@ -894,9 +894,30 @@ fn change_the_cloud_cover() -> Result<()> {
     walk("landscape-clouds", |run| {
         let mut w = run.open()?;
         new_ground(&mut w);
-        w.step("pick-clouds", |w| {
+        w.step("pick-sun", |w| {
             skybox(w)?;
-            w.click("###sky-layer-clouds")?;
+            action(w, "##skybox-left", "###skybox-pick-sun")
+        });
+        let still = sky(&w.app)?.clone();
+        w.step("cloud-speed", |w| {
+            type_number(w, "##skybox-left", "##sky-clouds-drift", "6")?;
+            let mut expected = still.clone();
+            let layer = expected.layers.iter_mut().find(|l| l.id == "clouds").context("no clouds")?;
+            let sky_edit::Kind::Clouds(clouds) = &mut layer.kind else { anyhow::bail!("wrong kind") };
+            let speed = sky_edit::day::at(&clouds.drift, w.app.sky_hour());
+            ensure!((speed * 3.048 - 6.).abs() > 0.01, "the starter already had this speed");
+            let actual = sky(&w.app)?;
+            let sky_edit::Kind::Clouds(changed) = &actual.layer("clouds").context("lost clouds")?.kind else { anyhow::bail!("lost sheet") };
+            ensure!((sky_edit::day::at(&changed.drift, w.app.sky_hour()) * 3.048 - 6.).abs() < 0.01, "wrong speed in metres a second");
+            clouds.drift = changed.drift.clone();
+            ensure!(actual == &expected && w.app.sky_sun_picked(), "speed changed another field or lost the sun");
+            Ok(())
+        });
+        let moving = sky(&w.app)?.clone();
+        sky_history(&mut w, &still, &moving);
+        w.step("pick-clouds", |w| {
+            action(w, "##skybox-left", "###sky-cloud-edit")?;
+            ensure!(w.app.sky_picked().lead().and_then(|item| item.layer()) == Some("clouds"), "Edit clouds missed the sheet");
             w.input(Step::Move("2,2".into()))
         });
         let baseline = w.last.clone();

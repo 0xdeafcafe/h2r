@@ -124,6 +124,10 @@ says **left out** until the level's package has them.
 
 A sky has its clouds once: the Clouds layers of its document. Their cover,
 height, colour, shape and wind are the numbers of both kinds a game draws.
+With Sun picked, **Layer** chooses the cloud sheet on the left. **Speed**
+shows metres per second (3.048 metres to a world unit). **Drifts towards**
+changes the wind direction shared by all sheets. **Edit clouds** picks the
+sheet and opens its settings on the right.
 
 ```text
  the Clouds layers of the sky

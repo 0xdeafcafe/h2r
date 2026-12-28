@@ -158,7 +158,7 @@ pub(in crate::ui::screens) fn own_of(cx: &mut Cx<'_, '_>, dials: &Dials<'_>, id:
 
 /// What a row says at its right: how large it is, how many there are, what it
 /// does.
-fn says(kind: &Kind, hour: f32) -> String {
+fn says(kind: &Kind, hour: f32, sky: Option<&sky_edit::Sky>) -> String {
     let at = |n: &sky_edit::Number| sky_edit::day::at(n, hour);
     match kind {
         Kind::Stars(stars) => {
@@ -167,8 +167,15 @@ fn says(kind: &Kind, hour: f32) -> String {
         }
         Kind::Moon(orb) | Kind::Planet(orb) => format!("{:.1}\u{b0}", at(&orb.size)),
         Kind::Ring(ring) => format!("{:.1}\u{b0} wide", ring.width),
-        Kind::Clouds(clouds) if at(&clouds.drift) > 0.0 => "moving".to_owned(),
-        Kind::Clouds(clouds) => format!("{:.0}%", at(&clouds.cover) * 100.0),
+        Kind::Clouds(clouds) => {
+            if let Some(sky) = sky.filter(|_| at(&clouds.drift) > 0.0) {
+                let direction = super::compass(at(&sky.wind.towards));
+                let speed = at(&clouds.drift) * crate::ui::screens::world::metres::METRES;
+                format!("{}, {speed:.1} m/s", super::titled(direction))
+            } else {
+                format!("{:.0}%", at(&clouds.cover) * 100.0)
+            }
+        }
         Kind::Far(far) => format!("{:.0}\u{b0} high", at(&far.high)),
         Kind::Piece(piece) => {
             let away = piece.at.iter().map(|n| at(n).powi(2)).sum::<f32>().sqrt();
@@ -209,7 +216,7 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>, naming:
             continue;
         }
         let face = row.item.layer().and_then(|id| cx.app.sky_small_picture(id)).and_then(|(key, face)| cx.studio.map_list.picture(cx.gpu, &key, &face));
-        let said = row.kind.as_ref().map_or_else(String::new, |kind| says(kind, hour));
+        let said = row.kind.as_ref().map_or_else(String::new, |kind| says(kind, hour, cx.app.level_sky()));
         let (id, icon) = match (&row.item, &row.kind) {
             (Item::Layer(id), Some(kind)) => (format!("sky-layer-{id}"), icon(kind)),
             _ => ("sky-depth".to_owned(), Icon::Volume),
