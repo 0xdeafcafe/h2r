@@ -271,7 +271,11 @@ impl Lips {
         }
         // With a track picked the timeline answers K itself.
         if pressed(ui, Key::K) && (at != At::Tracks || !self.tracks.answers_k()) {
-            act(app, &Act::Open { at: None, open: s.open(app.lips.head) });
+            if at == At::Tracks {
+                self.tracks.key_at_head(app, s);
+            } else {
+                act(app, &Act::Open { at: None, open: s.open(app.lips.head) });
+            }
         }
         if at == At::Tracks {
             return;

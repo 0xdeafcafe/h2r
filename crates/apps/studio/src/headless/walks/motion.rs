@@ -632,6 +632,17 @@ fn lip_sync_keys_the_brows_and_blinks_without_changing_the_mouth() -> Result<()>
             ensure!(!w.app.lips.curves, "Clips did not return");
             Ok(())
         });
+        w.step("key-the-picked-track", |w| {
+            w.click(&at(w, "##lips-ruler", 0.66, 0.5)?)?;
+            let tick = lips::tick_at(w.app.lips.head);
+            w.click("###lips-track-6")?;
+            w.click("##lips-key")?;
+            let s = mouth(w)?;
+            let original = original.as_ref().context("missing original mouth")?;
+            ensure!(s.sheet.face_keys(Brows).iter().any(|key| key.tick == tick), "the key button did not key the picked brows");
+            ensure!(s.curve == original.curve && s.sheet.face_keys(Blinks) == blinks, "the key button changed another track");
+            Ok(())
+        });
         w.step("speed", |w| {
             w.click("###lips-speed")?;
             w.click("###lips-speed-1")?;

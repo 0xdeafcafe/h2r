@@ -193,7 +193,7 @@ impl FaceRig {
     }
 
     fn apply(&self, sample: &mut Pose, [brow, blink]: [f32; 2]) {
-        let mut translate = |index, offset: [f32; 3]| {
+        let mut translate = |index: usize, offset: [f32; 3]| {
             if let Some(node) = sample.nodes.get_mut(index) && offset != [0.0; 3] {
                 for (value, by) in node.translation.iter_mut().zip(offset) {
                     *value += by;
