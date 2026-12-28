@@ -112,7 +112,7 @@ impl Level {
                 "the solid reaches no open space of the level".into(),
             ));
         }
-        if let Some(problem) = bsp.validate(self.materials).into_iter().next() {
+        if let Some(problem) = crate::verify::invalid(&bsp, self.materials).into_iter().next() {
             return Err(Error::Invalid(format!("the merged level does not validate: {problem}")));
         }
         if let Some(deep) = crate::too_deep(&bsp) {

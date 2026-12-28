@@ -139,6 +139,32 @@ fn two_sided_sheets_back_to_back_are_each_seen_from_their_own_side() {
 }
 
 #[test]
+fn a_wall_under_a_two_sided_pair_stays_solid_and_is_met_as_the_pair() {
+    // A climbable box drawn round a solid one, as on Headlong.
+    let mut polys = cube([-1.0; 3], [1.0; 3]);
+    let mut front = polys[5].clone().two_sided();
+    front.material = 1;
+    let mut back = front.clone();
+    back.points.reverse();
+    polys.extend([front, back]);
+    let c = compile(&polys);
+    assert!(locate(&c.bsp, [0.1, 0.2, 0.0]).is_none(), "the box is solid");
+    let hit = vector(&c.bsp, [0.1, 0.2, 3.0], [0.1, 0.2, 0.0]).hit.expect("the top");
+    assert_eq!(c.surface_source[hit.surface], 6);
+}
+
+#[test]
+fn a_surface_with_no_material_is_no_problem() {
+    let mut polys = cube([-1.0; 3], [1.0; 3]);
+    polys[2].material = crate::NO_MATERIAL;
+    let bsp = build(&polys).unwrap().bsp;
+    assert!(verify::invalid(&bsp, 1).is_empty());
+    polys[2].material = 1;
+    let bsp = build(&polys).unwrap().bsp;
+    assert_eq!(verify::invalid(&bsp, 1).len(), 1);
+}
+
+#[test]
 fn every_reference_is_on_its_leafs_side_and_every_centroid_walks_home() {
     // `compile` runs `verify::check`; here a broken BSP must fail it.
     let mut c = build(&l_room()).unwrap();

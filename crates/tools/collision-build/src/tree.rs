@@ -451,8 +451,11 @@ fn facing(p: &Prepared, s: usize, n: V3) -> Facing {
 
 /// Whether surface `s`, which faces `facing` at a node of normal `n`, is
 /// seen from the node's front (`side`) or its back. One of two that lie back
-/// to back is seen from its own open side.
+/// to back is seen from its own open side, and a wall under them not at all.
 fn sees(p: &Prepared, s: usize, facing: Facing, n: V3, side: bool) -> bool {
+    if p.surfaces[s].covered {
+        return false;
+    }
     match facing {
         Facing::Front => side,
         Facing::Back => !side,
