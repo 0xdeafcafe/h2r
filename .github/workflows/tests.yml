@@ -73,8 +73,10 @@ jobs:
           path: ${{ runner.temp }}/proof/ledger.json
           key: passes-v1-${{ inputs.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: passes-v1-${{ inputs.suite }}-
+      # The preflight job builds it at the same time. Without it the next step does.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: inputs.preflight && runner.os == 'Linux'
+        continue-on-error: true
         with:
           name: linux-xtask
           path: target/debug

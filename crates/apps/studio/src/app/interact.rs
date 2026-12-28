@@ -410,6 +410,9 @@ pub enum PasteTo {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClipAction {
     Copy(Source),
+    /// A drop copies one selection as a single paste without replacing
+    /// the clipboard, even when reading the source fails.
+    CopyInto { from: TagId, path: String, indices: Vec<u32>, tag: TagId, list: String, at: Option<u32> },
     Cut(Source),
     /// `system` is the system clipboard's text when the window read it:
     /// text another program put there replaces the clip first.
@@ -1652,6 +1655,12 @@ impl App {
         self.interact.done = None;
         let r = match action {
             ClipAction::Copy(source) => self.clip_copy(&source),
+            ClipAction::CopyInto { from, path, indices, tag, list, at } => {
+                self.copy_elements(from, &path, &indices).and_then(|clip| match clip {
+                    Clip::Block(block) => self.paste_elements(tag, &list, at, block),
+                    _ => Err("Only list entries can be dropped here".to_owned()),
+                })
+            }
             ClipAction::Cut(source) => self.clip_cut(&source),
             ClipAction::Paste { to, system } => self.clip_paste(&to, system.as_deref()),
             ClipAction::Duplicate(source) => self.clip_duplicate(&source),

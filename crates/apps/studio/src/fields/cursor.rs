@@ -64,6 +64,8 @@ pub(super) struct Cursor {
     /// value back without overwriting an edit made elsewhere.
     stepped: Option<(u32, Vec<u8>, Vec<u8>)>,
     release: Option<u32>,
+    /// Tab on a folded list must visit a field absent from last frame.
+    first_in_list: bool,
 }
 
 impl Cursor {
@@ -72,6 +74,7 @@ impl Cursor {
             *self = Self { tag: Some(tag), ..Self::default() };
         }
         self.moved = false;
+        self.first_in_list = false;
         if !self.editing {
             self.stepped = None;
             self.column = None;
@@ -161,9 +164,19 @@ impl Cursor {
     }
 
     pub fn visit(&mut self, place: Place) -> bool {
+        if self.first_in_list && matches!(place, Place::Field(_) | Place::Element(_)) {
+            self.first_in_list = false;
+            self.choose(place.clone());
+            self.key = Some("tab_edit");
+            self.moved = true;
+        }
         let here = self.here.as_ref() == Some(&place);
         self.order.push(place);
         here
+    }
+
+    pub(super) fn tab_into_list(&mut self) {
+        self.first_in_list = true;
     }
 
     /// The cursor goes to `place` (a click, a jump, a focus): that row is
@@ -274,6 +287,24 @@ impl super::PanelState {
         let mut key = if blocked { None } else { keys::pressed(ui) }.filter(|k| {
             !typing || matches!(*k, "next" | "previous" | "edit" | "escape" | "up" | "down")
         });
+        // A list title and its visible rows are one stop. Preserve the
+        // cursor until the list has handled the key in this frame.
+        if let Some(Place::Field(pair)) = self.cursor.here
+            && let Some(picked) = self.picked.get(&(tag, pair))
+            && !picked.all.is_empty()
+        {
+            key = match key {
+                Some("up" | "down") => {
+                    self.cursor.by_keys = true;
+                    None
+                }
+                Some("next") => {
+                    self.cursor.by_keys = true;
+                    Some("list_tab")
+                }
+                other => other,
+            };
+        }
         // The flag box takes Return and Escape before the row can end the
         // edit. Its active search input handles these keys directly.
         if let Some(Place::Field(address)) = self.cursor.here

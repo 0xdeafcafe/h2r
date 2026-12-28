@@ -4,15 +4,14 @@ Status: Built. Reusing test passes depends on the [ledger checks](build-speed.md
 Code: [.github/workflows/ci.yml](../../.github/workflows/ci.yml). Tests: `scripts/tests/ci.sh`.
 Switch: none.
 
-[Preflight](../../.github/workflows/preflight.yml) is the only shared
-gate. It checks patch whitespace, routing, the lock file, crate layers,
-the crate table and documentation. A failure stops the expensive jobs
-before they start. Each standalone workflow runs preflight once. CI
-passes the result to the workflows it calls.
+[Preflight](../../.github/workflows/preflight.yml) checks patch
+whitespace, routing, the lock file, crate layers, the crate table and
+documentation. In CI it runs beside everything else: a broken link fails
+the run and stops nothing. The standalone workflows run it once, first.
 
 ## What runs together
 
-After preflight, each row starts independently. A compiler failure
+Every row starts at once, as soon as the paths are read. A compiler failure
 stops its dependent work. GitHub cancels the other members of the
 same fail-fast matrix. Jobs outside that matrix can finish.
 
@@ -41,7 +40,7 @@ On a master push the two [Live inputs](../live/live-worker/live-worker-deploy.md
 start after path selection. They remain eligible when docs fail.
 Only `Linux / ubuntu-latest` qualifies the push. Only `Pages / build`
 on that push can supply the browser bundle. Pull requests use separate
-jobs after preflight.
+jobs.
 
 ## Offline checks
 

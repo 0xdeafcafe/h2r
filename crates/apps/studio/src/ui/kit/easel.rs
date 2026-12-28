@@ -234,7 +234,7 @@ impl Easel<'_> {
             tips::withdraw();
         }
         let dl = theme::paint();
-        super::touch::fill_value(&dl, on.min, on.max, t::DOCUMENT);
+        fill(&dl, on.min, on.max, theme::STAGE);
         {
             let _in = dl.clip(on.min, on.max);
             self.paint(ui, &dl, &lies, &on);

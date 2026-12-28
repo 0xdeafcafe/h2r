@@ -38,7 +38,7 @@ impl Legend<'_> {
     fn entries(&self) -> impl Iterator<Item = (&str, [f32; 4])> {
         [
             Some((self.line, t::ACCENT)),
-            self.band.map(|name| (name, theme::faded(theme::look_colour(t::ACCENT), 0.4))),
+            self.band.map(|name| (name, theme::faded(t::ACCENT, 0.4))),
             self.others.map(|name| (name, t::DIM)),
         ]
         .into_iter()
@@ -266,12 +266,12 @@ impl Plot<'_> {
         let (left, right, top, foot) = (scale.a[0], scale.b[0], scale.a[1], scale.b[1]);
         for v in scale.lines() {
             let at = scale.at(scale.x[0], v)[1].round();
-            fill(&dl, [left, at], [right, at + 1.0], theme::faded(theme::look_colour(t::LINE), 0.6));
+            fill(&dl, [left, at], [right, at + 1.0], theme::faded(t::LINE, 0.6));
             text(ui, &dl, a[0] + space::edge(), at - WORDS * 0.5, WORDS, VALUES - space::edge(), t::DIM, &(self.value)(v));
         }
         if let Some(level) = self.level {
             let at = scale.at(scale.x[0], level.at)[1].round();
-            fill(&dl, [left, at], [right, at + 1.0], theme::faded(theme::look_colour(t::TEXT), 0.45));
+            fill(&dl, [left, at], [right, at + 1.0], theme::faded(t::TEXT, 0.45));
             text(ui, &dl, left + space::edge(), at - WORDS, WORDS, 200.0, t::LABEL, level.name);
         }
         let ats: Vec<[f32; 2]> = self.points.iter().map(|p| scale.at(p.x, p.y)).collect();
@@ -287,7 +287,7 @@ impl Plot<'_> {
             && let Some(within) = p.within
         {
             let (up, down) = (scale.at(p.x, p.y + within)[1], scale.at(p.x, p.y - within)[1]);
-            fill(&dl, [at[0] - 1.0, up], [at[0] + 1.0, down], theme::faded(theme::look_colour(t::ACCENT), 0.5));
+            fill(&dl, [at[0] - 1.0, up], [at[0] + 1.0, down], theme::faded(t::ACCENT, 0.5));
         }
         for o in self.others {
             dl.add_circle(scale.at(o[0], o[1]), SMALL, theme::faded(theme::look_colour(t::DIM), 0.8)).filled(true).build();
@@ -303,7 +303,7 @@ impl Plot<'_> {
                 dl.add_circle(*at, DOT, theme::look_colour(if point.marked { t::GOLD } else { t::ACCENT })).filled(true).build();
             }
         }
-        for (i, ink) in [(under, theme::faded(theme::look_colour(t::TEXT), 0.35)), (picked, t::TEXT)] {
+        for (i, ink) in [(under, theme::faded(t::TEXT, 0.35)), (picked, t::TEXT)] {
             let Some(at) = i.and_then(|i| ats.get(i)) else { continue };
             fill(&dl, [at[0].round(), top], [at[0].round() + 1.0, foot], ink);
             dl.add_circle(*at, DOT + 2.0, theme::look_colour(ink)).thickness(1.5).build();

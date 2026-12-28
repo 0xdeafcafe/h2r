@@ -102,7 +102,7 @@ picking one up. Finished features are in [features.md](features.md).
 
 | Feature | Works | Missing | Size | Needs |
 |---|---|---|---|---|
-| [Sandbox and HUD Design](apps/studio/design/hud-ui.md#sandbox-huds) | Six sources per mode, local HUD edits, fitted pictures and comparison | Verify the nine disc routes, live switching, edited package composition, browser imports, animated copies and the wide preview | L | [Game boundary](apps/studio/engine-needs.md), Studio and converters |
+| [Sandbox and HUD Design](apps/studio/design/hud-ui.md#sandbox-huds) | Six sources per mode, local HUD edits, fitted pictures, wide previews, hit and recharge examples and comparison | Verify the nine disc routes, live switching, edited package composition, browser imports, animated copies and live frame holds | L | [Game boundary](apps/studio/engine-needs.md), Studio and converters |
 | [History](apps/studio/design/history.md) | everything that was done in one list, values, levels, models, menus, textures, sounds and texts before and after, undo of any part, looking back, save points, commits | pictures of what is not saved; the open level itself as it was; the same entries in tag forms, on placed objects and in the assistant's cards; its own API methods; a look at that page with a real package and a disc | L | window, owner |
 | [Geometry editing](apps/studio/bsp-editing.md) | selection, the gizmo, shaping, painting, retexturing | re-clustering, the T-junction repair, a shader the BSP lacks; no game has loaded a saved patch | M | game |
 | [Instance snipping](apps/studio/bsp-surgery.md) | cutting, moving and copying, selecting with a lasso | saving a snipped instance (slice 6), with its collision, physics and lightmap tables | L | game |

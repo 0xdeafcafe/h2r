@@ -12,7 +12,7 @@ use std::path::Path;
 use studio_proto::code;
 
 pub struct Design;
-const RESULT: &str = r#"{"size":"string","width":"integer","position":"string","view":"string","game":"string","panel":"string","panels":"[string]","piece":"string|null","pieces":"[object]","weapon":"string|null","fit":"object","state":"object","undo":"boolean","redo":"boolean"}"#;
+const RESULT: &str = r#"{"playback":"object","size":"string","width":"integer","position":"string","view":"string","game":"string","panel":"string","panels":"[string]","piece":"string|null","pieces":"[object]","weapon":"string|null","fit":"object","state":"object","undo":"boolean","redo":"boolean"}"#;
 impl Provider for Design {
     fn methods(&self) -> Vec<MethodDef> {
         vec![
@@ -39,8 +39,8 @@ impl Provider for Design {
             ),
             def(
                 "hud.design",
-                "Open Design, Weapons or Compare. Pick a piece, hold a weapon or render a local PNG.",
-                r#"{"game?":"halo1|halo2|halo3","view?":"design|weapons|compare","weapon?":"string","piece?":"string","panel?":"string","state?":"object","size?":"string","width?":"integer","position?":"edges|centred","out?":"string"}"#,
+                "Open Design, Weapons or Compare. Set a view, play or seek a HUD example and render a local PNG.",
+                r#"{"game?":"halo1|halo2|halo3","view?":"design|weapons|compare","weapon?":"string","piece?":"string","panel?":"string","state?":"object","size?":"string","width?":"integer","position?":"edges|centred","playback?":"hit|recharge|pause|resume|stop","at?":"number","out?":"string"}"#,
                 RESULT,
                 r#"{"game":"halo1","view":"design"}"#,
             ),
@@ -158,6 +158,13 @@ fn fit(base: weapons::Fit, patch: Option<&Value>) -> Result<weapons::Fit, RpcErr
     }
     Ok(f)
 }
+fn playback(app: &App, p: &P) -> Result<desk::playback::Playback, RpcError> {
+    app.sandbox_design
+        .playback
+        .request(p.opt_str("playback")?, p.opt_f32("at")?)
+        .map_err(|why| err(code::INVALID_PARAMS, why))
+}
+
 fn window(p: &P) -> Result<(Option<MenusAction>, Option<bool>), RpcError> {
     let size = p
         .opt_str("size")?
@@ -247,6 +254,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             }
         };
         let (size, centred) = window(p)?;
+        let clip = playback(app, p)?;
         desk::open(app, view, i, p.opt_str("weapon")?).map_err(refused)?;
         hud::state(app, p)?;
         if let Some(change) = size {
@@ -261,6 +269,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         if let Some(piece) = p.opt_str("piece")? {
             pick(app, piece)?;
         }
+        app.sandbox_design.playback = clip;
         if let Some(file) = p.opt_str("out")? {
             let path = Path::new(file);
             super::docs::outside_git(path)?;
@@ -338,18 +347,42 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         .map(|e| &e.name)
         .collect::<Vec<_>>();
     Ok(json!({
+        "playback":{"clip":d.playback.name(),"playing":d.playback.playing,"at":d.playback.at,"duration":d.playback.duration()},
         "size":app.menus.size.key(),"width":app.menus.window().size[0],"position":if app.shapes.centred {"centred"} else {"edges"},
         "view":match d.mode {Mode::Compare=>"compare",Mode::Weapons=>"weapons",_=>"design"},
         "game":GAMES[i],"panel":h.name,"panels":panels,"piece":d.pick.map(id_of),
         "pieces":h.widgets.iter().map(|w|json!({"id":id_of(w.key),"name":w.name,"offset":w.offset(app.hud.state.mode),"dirty":w.is_dirty()})).collect::<Vec<_>>(),
         "weapon":d.weapons.selected.map(|i|&d.weapons.rows[i].path),
-        "fit":weapons::fit(app),"state":hud::state_json(&app.hud.state),"undo":undo,"redo":redo
+        "fit":weapons::fit(app),"state":hud::state_json(&desk::playback::state(app)),"undo":undo,"redo":redo
     }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn playback_is_addressable_in_seconds_without_changing_the_manual_state() {
+        let mut app = App::new();
+        let base = app.hud.state.clone();
+        let seek = json!({"playback":"hit","at":1.5});
+        app.sandbox_design.playback = playback(&app, &P(&seek)).unwrap();
+        assert!(!app.sandbox_design.playback.playing);
+        let frame = hud::state_json(&desk::playback::state(&app));
+        assert_eq!(frame["shield"], 0.0);
+        for bad in [
+            json!({"at":-0.1}),
+            json!({"playback":"recharge","at":1.8}),
+            json!({"playback":"typo"}),
+            json!({"at":1,"playback":"stop"}),
+        ] {
+            let why = call(&mut app, "hud.design", &P(&bad)).unwrap_err();
+            assert_eq!(why.code, code::INVALID_PARAMS);
+            assert_eq!(app.sandbox_design.playback.at, 1.5);
+        }
+        app.sandbox_design.playback = playback(&app, &P(&json!({"playback":"stop"}))).unwrap();
+        assert_eq!(desk::playback::state(&app), base);
+    }
+
     #[test]
     fn preview_width_and_placement_use_the_menus_settings() {
         let mut app = App::new();

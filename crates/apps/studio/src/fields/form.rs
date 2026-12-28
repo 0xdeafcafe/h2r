@@ -1,7 +1,7 @@
 //! The one-page form (docs/apps/studio/editor-tags.md, "The form"): the Tags
 //! tool's shape of the field panel. Every list of the element shown is a
-//! header on the page ([`super::block_bar`]) that folds, with a row for
-//! each element and the fields of the one picked under them, so a tag
+//! header on the page ([`super::block_bar`]) that folds, with a picker
+//! in its title or beside the fields of the chosen entry, so a tag
 //! reads top to bottom on one scroll; and a section whose struct has a
 //! `doc=` gets its note over its fields.
 //!
@@ -34,11 +34,21 @@ pub struct Shown {
     /// The lists whose open state this view has set, by tag.
     decided: BTreeMap<u32, BTreeSet<String>>,
     element: BTreeMap<u32, BTreeMap<String, u32>>,
+    /// One request from tag.form, consumed by the next drawing of this list.
+    pub(crate) picker: Option<Picker>,
     /// The index typed into a list's **Move to** box, until it is used.
     move_to: BTreeMap<(u32, String), String>,
     /// Each list's element table and comparison, as it was left
     /// ([`super::table::View`]); a list not in it has the defaults.
     table: BTreeMap<(u32, String), super::table::View>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Picker {
+    pub tag: TagId,
+    pub path: String,
+    pub picked: Vec<u32>,
+    pub search: Option<String>,
 }
 
 impl Shown {
@@ -56,6 +66,9 @@ impl Shown {
         self.decided.entry(tag.0).or_default().insert(path.to_owned());
         if open {
             return self.open.entry(tag.0).or_default().insert(path.to_owned());
+        }
+        if self.picker.as_ref().is_some_and(|p| p.tag == tag && p.path == path) {
+            self.picker = None;
         }
         let changed = self.open.get_mut(&tag.0).is_some_and(|s| s.remove(path));
         self.open.retain(|_, s| !s.is_empty());
@@ -137,6 +150,9 @@ impl Shown {
     /// Fold every list of `tag` at or under the element with `prefix`
     /// (`""` for the root, `parts[1].` for an element).
     pub fn fold_under(&mut self, tag: TagId, prefix: &str) {
+        if self.picker.as_ref().is_some_and(|p| p.tag == tag && p.path.starts_with(prefix)) {
+            self.picker = None;
+        }
         if let Some(s) = self.open.get_mut(&tag.0) {
             s.retain(|path| !path.starts_with(prefix));
         }

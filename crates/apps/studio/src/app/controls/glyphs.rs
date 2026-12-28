@@ -22,7 +22,7 @@ pub fn missing(sets: &Sets, set: usize, unit: usize) -> bool {
 pub fn picture(sets: &Sets, set: usize, unit: usize, font: Option<&GameGlyphs>, menu: bool) -> Result<Picture, String> {
     let &(code, button) = BUTTON_UNITS.get(unit).ok_or("Choose a button in the grid.")?;
     // The usual menu and HUD sizes when the disc is not open. See
-    // docs/platform/input/button-icons.md, "How they are stored".
+    // docs/platform/input/button-icons.md, "The retail glyphs".
     let retail = font.and_then(|f| f.cell_picture(code));
     let height = retail.as_ref().map(|p| p.height as u16).unwrap_or(if matches!(unit, 6 | 7 | 14..=17) { 19 } else { 18 });
     let custom = match set.checked_sub(BUTTONS.len()) {

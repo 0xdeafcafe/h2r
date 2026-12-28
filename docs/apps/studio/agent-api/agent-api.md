@@ -956,7 +956,7 @@ Moved to [agent-api-media.md](agent-api-media.md#voices).
 | `sandbox.library.bind {asset,name?}` | Sets a mix in the same package on `package:arena` or a variant or type such as `item:arena:0`. Omit name to clear. Returns the asset and name or null. |
 | `sandbox.library.selected {package?,map_variant?,game_type?}` | Returns the applicable `id` or null. Variant precedes type, then package. Without arguments uses the current selection. |
 | `hud.weapons {}` | Returns installed `weapons` with `game,path,name,review`. Use the full path as `weapon`. |
-| `hud.design {game?,view?,weapon?,panel?,piece?,state?,out?}` | Opens the selected view and optionally writes the selected HUD to a PNG outside Git. Use a returned panel name and piece ID, a unique widget name or `shield`. |
+| `hud.design {game?,view?,weapon?,panel?,piece?,state?,size?,width?,position?,playback?,at?,out?}` | Opens the selected view and optionally writes the selected HUD to a PNG outside Git. Use a returned panel name and piece ID, a unique widget name or `shield`. |
 | `hud.design.set {piece?,field,value}` | Sets a field from the HUD editor tables. Supply its value as a string, for example `{"field":"x0","value":"-4"}`. |
 | `hud.design.picture {fit?,png?,reset?}` | Edits the held weapon. A PNG path selects a local picture. Reset restores the model fitting. |
 | `hud.design.copy {to,whole?}` | Copies the look or, with `whole:true`, the whole selected piece to the matching piece in another game. |
@@ -969,7 +969,21 @@ Use `multiplayer` or `campaign` for mode. The six row keys are
 The [Play settings](agent-api-pairing.md) accept the same sandbox ID.
 The game keys are `halo1`, `halo2` and `halo3`. Views are `design`,
 `weapons` and `compare`. Design calls other than close return the view,
-game, panel and panels, piece and pieces, weapon, fit, state, undo and redo.
+game, panel and panels, piece and pieces, weapon, fit, sampled state, undo,
+redo, window size, width, position and playback.
+
+| Field | Values |
+|---|---|
+| `size` | `480p`, `720p`, `1080p`, `21:9`, `phone`, `browser`, `headset` or `own`. The shape uses 480 lines before splitting the screen. |
+| `width` | Whole pixels from 640 to 1600. Supplying a width selects `own`. The result gives the full window width. |
+| `position` | `edges` or `centred`. At 4:3 they coincide. |
+| `playback` | `hit` starts two hits over 2 seconds. `recharge` starts empty and reaches full shield at 1.6 seconds. Use `pause`, `resume` or `stop`. The result gives `clip` (null at rest), `playing`, `at` and `duration`. |
+| `at` | Seconds into the current or requested clip. Seeking holds that frame, including in the PNG. Omit when resuming or stopping. |
+
+All three previews use the same playhead. The last frame stays visible.
+Stop returns to the manual inputs. A capture can hold the shield halfway
+through its refill with `hud.design {"size":"21:9","position":"centred","playback":"recharge","at":0.95}`.
+Use `hud.design {"playback":"stop"}` to leave the example.
 
 A fit patch accepts `source` (`model`, `game` or `own`), `turn` in degrees
 from -180 to 180, `size` from 1 to 100 percent, `place:[x,y]` in pixels,

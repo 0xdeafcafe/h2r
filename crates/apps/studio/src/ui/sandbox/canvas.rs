@@ -644,7 +644,7 @@ pub(super) fn render(
     session: &mut HudSession,
     path: &std::path::Path,
 ) -> Result<(), String> {
-    let state = &app.hud.state;
+    let state = &super::playback::state(app);
     let mut shot = Shape::of(app, state.mode)
         .draw(session, state, false)
         .ok_or("No HUD to draw")?;
@@ -675,7 +675,7 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
         passive(ui, room, None, SCREEN, NO_HUD);
         return;
     }
-    let state = cx.app.hud.state.clone();
+    let state = super::playback::state(cx.app);
     let shape = Shape::of(cx.app, state.mode);
     let before = !weapons
         && cx.focused
@@ -741,6 +741,10 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
             let mut pick = cx.app.sandbox_design.pick;
             doc.view.snaps = !cx.app.sandbox_design.free_drag;
             let hits = draw_flat(ui, room, doc, texture, pick);
+            if doc.view.drags() || hits.iter().any(|hit| matches!(hit, Hit::Put { .. })) {
+                // Keep the frame still until placement has finished.
+                cx.app.sandbox_design.playback.playing = false;
+            }
             if !hits.is_empty() {
                 crate::perf::keep_drawing("HUD placement");
             }
@@ -887,7 +891,11 @@ mod tests {
                 .into_iter()
                 .find(|p| p.label.ends_with("###sandbox-hud-design-bitmap:0"))
                 .unwrap();
-            (item.min, pick, session.history().count())
+            (
+                [item.rect[0], item.rect[1]],
+                pick,
+                session.history().count(),
+            )
         };
         let (start, _, _) = frame(&mut h);
         let down = [start[0] + 8.0, start[1] + 5.0];

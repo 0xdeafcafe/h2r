@@ -16,7 +16,7 @@
 //! - A bar marks a changed element; **Changed** lists only those.
 //! - Shift- and Cmd-click pick elements for the list's commands; Up and
 //!   Down select, Cmd+Up and Cmd+Down go to the first and the last,
-//!   Alt+Up and Alt+Down move the selected element.
+//!   Alt+Up and Shift+Alt+Down move the selected element.
 //! - A number, choice or text cell is typed into in place (Enter sets it).
 //!
 //! [`View`] is the table's state per list, kept with the form's
@@ -65,7 +65,7 @@ pub enum Opens {
     Empty,
     /// The element's rows, no list of one.
     Element,
-    /// A row an element, and the rows of the one selected.
+    /// A choice of entries and the fields of the one selected.
     List,
 }
 
@@ -799,12 +799,13 @@ impl Cx<'_, '_> {
                     menu::open_below(ui, &menu, false);
                 }
                 if let Some(_menu) = menu::popup(ui, &menu) {
-                    self.element_menu(bar, i);
+                    self.element_menu(bar, i, shown);
                     // The popup writes its mode and comparison directly.
                     // Keep them when saving this frame's sort and filter.
                     let stored = self.st.settings.form.table(tag, &r.path);
                     view.compare = stored.compare;
                     view.table = stored.table;
+                    view.sort = stored.sort;
                 }
             }
             if let Some(paint) = paint {

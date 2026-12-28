@@ -8,6 +8,7 @@ mod save;
 pub(crate) use save::save;
 pub(crate) mod mixer;
 pub(crate) mod pieces;
+pub(crate) mod playback;
 mod tools;
 pub(crate) mod weapons;
 
@@ -32,6 +33,7 @@ pub(crate) enum Mode {
 
 #[derive(Default)]
 pub(crate) struct Desk {
+    pub(crate) playback: playback::Playback,
     pub(crate) mode: Mode,
     pub(crate) game: usize,
     pub(crate) pick: Option<WidgetKey>,
@@ -101,6 +103,9 @@ fn enter(app: &mut App, mode: Mode) {
         app.sandbox_design.return_to = app.front_doc();
         app.open_single(Doc::Hud);
     }
+    if mode == Mode::Mixer {
+        app.sandbox_design.playback = Default::default();
+    }
     app.sandbox_design.mode = mode;
     let (name, left, right) = match mode {
         Mode::Mixer => ("sandbox", "mixes", "mix-properties"),
@@ -113,6 +118,7 @@ fn enter(app: &mut App, mode: Mode) {
     layout.show(right, Place::Right);
 }
 pub(crate) fn exit(app: &mut App) {
+    app.sandbox_design.playback = Default::default();
     app.sandbox_design.mode = Mode::Off;
     if let Some(doc) = app.sandbox_design.return_to.take() {
         app.dispatch(crate::app::Action::FocusDoc(doc));
@@ -510,6 +516,11 @@ impl Screen for Sandbox {
         }
     }
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        let play = &mut cx.app.sandbox_design.playback;
+        if play.playing {
+            play.advance(cx.ui.io().delta_time().min(0.1));
+            crate::perf::keep_drawing("HUD playback");
+        }
         match cx.app.sandbox_design.mode {
             Mode::Mixer => mixer::document(cx),
             Mode::Compare => compare::document(cx),
