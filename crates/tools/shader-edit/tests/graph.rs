@@ -405,6 +405,29 @@ fn only_what_the_surface_reads_is_in_the_text() {
 }
 
 #[test]
+fn metal_keeps_its_start_and_edits_tiling_and_tint_without_recompiling() {
+    let graph = Template::Metal.graph();
+    let node = |name| graph.nodes.iter().find(|n| n.title() == name).unwrap().id;
+    let (dirt, paint) = (node("Dirt"), node("Paint"));
+    let mut doc = Document::open(graph).unwrap();
+    doc.apply(&Op::Settings { node: dirt, kind: texture("test/dirt") }).unwrap();
+    let before = doc.graph().clone();
+    let edits = [
+        Op::Value { node: dirt, input: "tiling".into(), value: Value::Uv([5.0, 3.0]) },
+        Op::Value { node: paint, input: "amount".into(), value: Value::Number(0.4) },
+        Op::Rename { name: "Chassis".into() },
+    ];
+    doc.apply_all(&edits, None).unwrap();
+    let saved = serde_json::to_string(doc.graph()).unwrap();
+    let read: Graph = serde_json::from_str(&saved).unwrap();
+    assert_eq!(read.template, Some(Template::Metal));
+    assert_ne!(before.values(), read.values());
+    assert_eq!(before.compile().unwrap(), read.compile().unwrap());
+    assert!(doc.undo());
+    assert_eq!(*doc.graph(), before);
+}
+
+#[test]
 fn a_picture_not_chosen_yet_binds_nothing() {
     let (program, _) = check(&Template::Metal.graph(), "metal");
     assert!(program.pictures.is_empty());

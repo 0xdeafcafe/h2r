@@ -136,7 +136,12 @@ for our renderer and has nothing of the Xbox in it.
 
 `Kind::all` lists them for a menu, with `label`, `about`, `inputs` and
 `outputs`. `Template::ALL` has seven graphs to start from: glow strip,
-metal, glass, energy shield, hologram, water and skin.
+metal, glass, energy shield, hologram, water and skin. The optional
+`template` field keeps the chosen start through edits, renaming and saving.
+Metal blends two pictures with a Mask before Paint and tints the reflection
+by the viewing angle. Texture multiplies its coordinates by `tiling` (one
+on each axis by default). Tint mixes from the original colour to the
+multiplied colour as `amount` goes from zero to one.
 
 ### Types
 

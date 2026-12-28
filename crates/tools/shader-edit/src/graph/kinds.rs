@@ -398,7 +398,7 @@ impl Kind {
             Self::Texture { .. } => about(
                 "Texture",
                 "A picture on the model",
-                const { &[UV] },
+                const { &[UV, pair("tiling", "Tiling", [1.0, 1.0])] },
                 const {
                     &[
                         out("colour", "Colour", Type::Colour),
@@ -435,6 +435,7 @@ impl Kind {
                     &[
                         colour("colour", "Colour", WHITE),
                         colour("tint", "Tint", WHITE),
+                        number("amount", "Amount", 1.0),
                     ]
                 },
                 COLOUR,
@@ -529,9 +530,9 @@ impl Kind {
                 "One colour over another, where the mask is white",
                 const {
                     &[
-                        colour("under", "Under", BLACK),
-                        colour("over", "Over", WHITE),
-                        number("mask", "Mask", 0.5),
+                        colour("under", "Colour", BLACK),
+                        colour("over", "Over it", WHITE),
+                        number("mask", "Amount", 0.5),
                     ]
                 },
                 COLOUR,

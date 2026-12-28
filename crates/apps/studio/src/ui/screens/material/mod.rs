@@ -223,7 +223,10 @@ impl Material {
                     names.push("Empty");
                     let tip = Tip::new("Start over from", "Puts one of the starts in its place. Undo brings this one back");
                     let width = if above { size::FORM_INLINE_MIN } else { size::MATERIAL_SCOPE };
-                    if let Some(n) = Combo::new("material-from", tip, "Choose…", width).bar().choose(ui, &names, usize::MAX) {
+                    let start = sheet.graph.template;
+                    let on = Template::ALL.iter().position(|t| Some(*t) == start).unwrap_or(Template::ALL.len());
+                    let label = if start.is_none() && !sheet.graph.wires.is_empty() { "Custom" } else { names[on] };
+                    if let Some(n) = Combo::new("material-from", tip, label, width).bar().choose(ui, &names, on) {
                         cx.actions.push(sheet::edit(id, vec![Op::Start { template: Template::ALL.get(n).copied() }]));
                         sheet.view.fit(false);
                     }

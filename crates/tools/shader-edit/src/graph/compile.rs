@@ -261,7 +261,7 @@ impl Writer<'_> {
             }
             Kind::Number | Kind::Colour => g("value"),
             Kind::Texture { picture, repeat } => {
-                let uv = g("uv");
+                let uv = format!("{} * {}", g("uv"), g("tiling"));
                 self.sample(picture, *repeat, &uv, "vec4<f32>(1.0)")?
             }
             Kind::Normal { picture, repeat } => {
@@ -275,7 +275,12 @@ impl Writer<'_> {
                     self.sample(picture, true, &format!("{uv} * {tiling}"), "vec4<f32>(0.5)")?;
                 format!("{colour} * mix(vec3<f32>(1.0), 2.0 * {texel}.rgb, {amount})")
             }
-            Kind::Tint => format!("{} * {}", g("colour"), g("tint")),
+            Kind::Tint => format!(
+                "{} * mix(vec3<f32>(1.0), {}, clamp({}, 0.0, 1.0))",
+                g("colour"),
+                g("tint"),
+                g("amount")
+            ),
             Kind::Glow => format!("{} * {}", g("colour"), g("brightness")),
             Kind::Fresnel => {
                 format!(
