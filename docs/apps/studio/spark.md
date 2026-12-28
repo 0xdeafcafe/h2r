@@ -6,48 +6,98 @@ somebody through it one step at a time, with his beam on the real control.
 
 | Part | Where |
 |---|---|
-| How he moves, his eye, the beam, the stand-in ball | `crates/tools/spark-motion` |
+| How he moves, where he and his box go, the beam | `crates/tools/spark-motion` |
+| How he looks, the stand-in ball, the layer he floats on | `crates/tools/spark-portrait` |
 | All his words, the hints, the ready-made walks, when a hint may come | `crates/tools/spark-guide` |
 | What he says now, the walk under way, the person's choices | `crates/apps/studio/src/app/spark.rs` |
 | His model, read from the person's Halo 1 | `crates/apps/studio/src/app/spark_model.rs` |
-| His place, his box and its buttons | `crates/apps/studio/src/ui/spark.rs` |
+| His box and its buttons, when he is drawn | `crates/apps/studio/src/ui/spark.rs` |
 | His picture and the beam on the window | `crates/apps/studio/src/ui/kit/spark.rs` |
+| The frames in which only he is drawn | `Win::float` in `crates/apps/studio/src/main.rs` |
 | What is on screen | `crates/apps/studio/src/ui/kit/pointed.rs` |
 
 ## His model
 
 `App::spark_model` reads the render model `characters\monitor\monitor` and
-its base maps from the Halo 1 that is open, else one ick found, else
+its skin, its multipurpose map and its reflection cube from the Halo 1 that is open, else one ick found, else
 `$H1_ISO` or `$H1_MAP_DIR`, on a thread of its own the first time he is
 drawn. The levels looked in are c10, c20, c40, d20 and d40. It stays in
 memory: no model, texture or picture of him is written, bundled or sent.
 
-It is drawn on a clear picture by `scenario_edit::native_view::preview::Ghost`
-and only when he has turned. The light in his eye is drawn over it, so it can
-narrow, flicker and go red. The model's reflection and glow maps are not used.
-
 With no Halo 1, or none that has him, he is a plain ball with an eye made of
-numbers (`spark_motion::monitor::ball`), and Settings says why.
+numbers (`spark_portrait::ball`), and Settings says why.
+
+## How he looks
+
+`spark_portrait::Portrait` draws him, lit, on a clear picture.
+
+| Part | What it is |
+|---|---|
+| Key light | Warm white from over the left shoulder; his underside is nearly black |
+| Rim | Cold blue on the edge away from the key |
+| Metal | The red of his multipurpose map mirrors his own reflection cube, a soft window and a glint |
+| Sockets | Dark: what lies deep in him or faces inwards gets little light |
+| Lights on him | The green of the multipurpose map |
+| Eye | A small white core, one crisp ring, and a glow that ends before his shell. It narrows as he thinks and is red when something is wrong |
+| Shadow | A soft dark round behind him. It goes against the float |
+
+The numbers are in `body.wgsl` and `finish.wgsl`. He is drawn at twice the
+display's own pixels with four samples each and made small, and his picture
+lies on whole pixels: what is less than a pixel of a move is in the picture.
 
 ## How he moves
 
 `spark_motion::Body` takes where he should be, what he looks at and his mood,
 and gives a pose. It has no clock and no chance in it: the same steps give the
-same pose. He bobs and drifts, leans into turns, and flies to his place.
+same pose. He leans into turns and flies to his place. He floats for as long as
+he is there: slow waves whose lengths do not divide, up to 4.6 points up and
+down, and now and then a look round.
 
 - He looks at the control he means, else at the pointer when it is near, else
   at the person.
-- He moves at 30 frames a second at most (`perf::keep_slow`), and only in a
-  window that is in front. He settles and then asks for no frames.
+- He moves only in a window that is in front. Behind another, or put away, he
+  stops as he is.
 - The system's Reduce Motion holds him still.
-- `ui.spark` in the profiler is what he costs a frame.
+
+### What the float costs
+
+Dear ImGui builds and draws the whole window or nothing. So the window keeps
+its last picture without him (`spark_portrait::layer::Layer`), and while
+nothing else moves only he is drawn over it.
+
+| Window | Whole frames a second | Him alone |
+|---|---|---|
+| At rest, in front | 10, as without him | up to 30 (`perf::keep_floating`, `Next::Float`) |
+| Input, or something moves | full rate | none: he is drawn into each frame |
+| Behind, minimised, or Reduce Motion | 10 | none |
+
+One of him alone copies the kept picture to the window and draws his small
+picture. No interface is built. The kept picture takes four bytes a pixel of
+the window, and is let go when he is not there. The whole window is drawn at
+full rate while he comes in sight and while his light goes out, each under
+half a second. `ui.spark` in the profiler is what he costs a whole frame, and
+`ui.spark.float` what one of him alone costs.
+
+## Where he is
+
+`spark_motion::place::stand` puts him, his box and his light together.
+
+- He is whole, inside the page, and clear of the status bar, on his way there
+  too.
+- His box is on the side of him away from what he means, so that his light
+  does not cross it. Where the corner does not do, both go up the page or to
+  its other side.
+- He stays where he is while that place still does.
+- In a page too small for all three his light stays in, and the line round the
+  control says which it is.
 
 ## The beam
 
 `spark_motion::beam::shine` gives a soft blue cone, a bright core that
 shimmers, motes that drift in it and a pool where it lands. The outline round
 the control is the link colour. It is worked out each frame from where the
-control is, so it follows one that moves or scrolls. Before he points, the
+control is, so it follows one that moves or scrolls, and goes out only once he
+is in his place. Before he points, the
 page, pane or fold it is in is brought to the front.
 
 ## Hints

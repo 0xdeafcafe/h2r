@@ -10,6 +10,8 @@ const BLUE: [f32; 3] = [0.30, 0.66, 1.0];
 const CORE: [f32; 3] = [0.84, 0.95, 1.0];
 const PARTS: usize = 10;
 const MOTES: usize = 9;
+/// How far the pool of light reaches round what it lands on.
+pub const POOL: f32 = 16.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mote {
@@ -28,6 +30,14 @@ fn faded([r, g, b]: [f32; 3], a: f32) -> [f32; 4] {
     [r, g, b, a.clamp(0.0, 1.0)]
 }
 
+/// Half as wide as the light is where it lands: as the control is, seen
+/// along `way`.
+pub fn lands(way: [f32; 2], on: Rect) -> f32 {
+    let long = way[0].hypot(way[1]).max(1.0);
+    let [w, h] = [on[2] - on[0], on[3] - on[1]];
+    ((w * way[1].abs() + h * way[0].abs()) / long * 0.5).clamp(7.0, 60.0)
+}
+
 /// The light from `from` onto `on`, `time` seconds in, `out` 0 to 1 of the
 /// way there. `still` keeps the shimmer and the motes from moving.
 pub fn shine(from: [f32; 2], on: Rect, time: f32, out: f32, still: bool) -> Beam {
@@ -42,9 +52,7 @@ pub fn shine(from: [f32; 2], on: Rect, time: f32, out: f32, still: bool) -> Beam
     let time = if still { 0.0 } else { time };
     let dir = [way[0] / long, way[1] / long];
     let side = [-dir[1], dir[0]];
-    // As wide where it lands as the control is, seen along the light.
-    let [w, h] = [on[2] - on[0], on[3] - on[1]];
-    let lands = ((w * side[0].abs() + h * side[1].abs()) * 0.5).clamp(7.0, 60.0);
+    let lands = lands(way, on);
     let at = |t: f32, off: f32| [from[0] + way[0] * t + side[0] * off, from[1] + way[1] * t + side[1] * off];
     let half = |t: f32| mix(1.5, lands, t);
     let shimmer = |t: f32| 1.0 + 0.16 * (t * 9.0 - time * 1.9).sin() + 0.08 * (t * 23.0 + time * 1.1).sin();
@@ -81,7 +89,7 @@ pub fn shine(from: [f32; 2], on: Rect, time: f32, out: f32, still: bool) -> Beam
 /// The light round what it lands on: brightest at the edge of the control,
 /// none on its words.
 fn pool([l, t, r, b]: Rect, bright: f32, out: &mut Vec<Shape>) {
-    let wide = 16.0;
+    let wide = POOL;
     let [near, far] = [faded(BLUE, 0.30 * bright), faded(BLUE, 0.0)];
     let inner = [[l, t], [r, t], [r, b], [l, b]];
     let outer = [[l - wide, t - wide], [r + wide, t - wide], [r + wide, b + wide], [l - wide, b + wide]];

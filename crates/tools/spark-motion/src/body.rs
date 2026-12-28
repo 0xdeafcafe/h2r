@@ -7,10 +7,12 @@ pub const FRAME: f32 = 1.0 / 30.0;
 const STEP: f32 = 1.0 / 120.0;
 /// The longest a single call moves him: after a stall he does not race.
 const LONGEST: f32 = 0.25;
-/// How long he goes on hanging about with nothing to do.
-const RESTLESS: f32 = 6.0;
-/// How long the last of the swing takes to die down.
-const SETTLE: f32 = 1.5;
+/// He may look round once in each stretch of this many seconds.
+const GLANCES: f64 = 9.0;
+/// How long one look round takes.
+const GLANCE: f32 = 2.6;
+/// How far his float takes him from his place, right and down, in points.
+pub const FLOAT: [f32; 2] = [2.6, 4.6];
 
 /// What his eye says.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -35,6 +37,8 @@ pub struct Want {
     pub mood: Mood,
     /// The system's Reduce Motion: he is where he belongs, and still.
     pub still: bool,
+    /// His window is behind another, or put away: he stops as he is.
+    pub away: bool,
 }
 
 /// How he is now.
@@ -51,6 +55,9 @@ pub struct Pose {
     pub open: f32,
     /// How red it is, 0 to 1.
     pub red: f32,
+    /// How far the float has him from his place: his shadow goes the other
+    /// way.
+    pub float: [f32; 2],
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -72,7 +79,7 @@ impl Spring {
     }
 }
 
-/// His springs, and how long ago something last happened.
+/// His springs.
 #[derive(Clone, Debug, Default)]
 pub struct Body {
     at: [Spring; 2],
@@ -82,11 +89,11 @@ pub struct Body {
     glow: Spring,
     open: Spring,
     red: Spring,
-    /// How much he bobs, 0 at rest.
+    /// How much he floats: none as he comes, and none held still.
     sway: Spring,
-    time: f32,
+    /// In double: he hangs there all day, and a step must not get lost.
+    time: f64,
     left: f32,
-    quiet: f32,
     want: Option<Want>,
 }
 
@@ -94,20 +101,12 @@ impl Body {
     /// Go on by `dt` seconds towards `want`, and say how he is.
     pub fn step(&mut self, want: Want, dt: f32) -> Pose {
         let first = self.want.is_none();
-        let changed = self.want.is_none_or(|was| {
-            let far = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() + (a[1] - b[1]).abs() > 0.5;
-            far(was.at, want.at) || was.mood != want.mood || was.still != want.still || match (was.look, want.look) {
-                (Some(a), Some(b)) => far(a, b),
-                (None, None) => false,
-                _ => true,
-            }
-        });
-        if changed || want.mood == Mood::Speaking || want.mood == Mood::Thinking {
-            self.quiet = 0.0;
-        }
         self.want = Some(want);
         if first || want.still {
             self.rest_at(&want);
+            return self.pose();
+        }
+        if want.away {
             return self.pose();
         }
         self.left += dt.clamp(0.0, LONGEST);
@@ -118,14 +117,20 @@ impl Body {
         self.pose()
     }
 
-    /// Something happened near him: he is awake again.
-    pub fn wake(&mut self) {
-        self.quiet = 0.0;
+    /// Whether he floats, and wants another picture of himself. He never
+    /// stops of his own accord.
+    pub fn moves(&self) -> bool {
+        self.want.is_some_and(|w| !w.still && !w.away)
     }
 
-    /// Whether he is still moving, and wants another frame.
-    pub fn moves(&self) -> bool {
-        self.want.is_some_and(|w| !w.still) && self.quiet < RESTLESS + SETTLE
+    /// Go on by `dt` with nothing new asked.
+    pub fn drift(&mut self, dt: f32) -> Option<Pose> {
+        self.want.map(|want| self.step(want, dt))
+    }
+
+    /// How long he has been there, in seconds: the clock of his beam.
+    pub fn time(&self) -> f32 {
+        (self.time % 3600.0) as f32
     }
 
     /// Let him come in from `from`, instead of being there at once.
@@ -136,7 +141,6 @@ impl Body {
             self.at[0].put(from[0]);
             self.at[1].put(from[1]);
         }
-        self.quiet = 0.0;
     }
 
     fn aims(&self, want: &Want) -> [f32; 2] {
@@ -169,8 +173,7 @@ impl Body {
     }
 
     fn once(&mut self, want: &Want) {
-        self.time += STEP;
-        self.quiet += STEP;
+        self.time += f64::from(STEP);
         self.at[0].step(want.at[0], 5.0, 0.9);
         self.at[1].step(want.at[1], 5.0, 0.9);
         let [yaw, pitch] = self.aims(want);
@@ -182,25 +185,50 @@ impl Body {
         self.glow.step(glow, 9.0, 0.9);
         self.open.step(open, 9.0, 0.9);
         self.red.step(red, 6.0, 1.0);
-        self.sway.step(if self.quiet < RESTLESS { 1.0 } else { 0.0 }, 4.0, 1.0);
+        self.sway.step(1.0, 2.0, 1.0);
+    }
+
+    /// A look round, to one side and back: not each time, and never twice
+    /// alike.
+    fn glance(&self) -> [f32; 2] {
+        let turn = (self.time / GLANCES).floor();
+        let any = |n: f64| ((turn * 12.9898 + n * 78.233).sin() * 43_758.545).rem_euclid(1.0) as f32;
+        if turn < 1.0 || any(0.0) < 0.35 {
+            return [0.0; 2];
+        }
+        let from = any(1.0) * (GLANCES as f32 - GLANCE);
+        let t = ((self.time - turn * GLANCES) as f32 - from) / GLANCE;
+        if !(0.0..=1.0).contains(&t) {
+            return [0.0; 2];
+        }
+        // There quickly, a moment's stay, and back.
+        let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+        let out = ease((t / 0.22).min(1.0)) * ease(((1.0 - t) / 0.30).min(1.0));
+        let side = if any(2.0) < 0.5 { -1.0 } else { 1.0 };
+        [side * (0.28 + 0.30 * any(3.0)) * out, (any(4.0) - 0.5) * 0.36 * out]
     }
 
     fn pose(&self) -> Pose {
-        let (t, sway) = (self.time, self.sway.x.clamp(0.0, 1.0));
+        let sway = self.sway.x.clamp(0.0, 1.0);
+        let wave = |speed: f64, from: f64| (self.time * speed + from).sin() as f32;
         let speaking = self.want.is_some_and(|w| w.mood == Mood::Speaking && !w.still);
-        // Three slow waves that do not meet again for minutes.
-        let flicker = (t * 23.0).sin() * 0.5 + (t * 37.3).sin() * 0.3 + (t * 11.9).sin() * 0.2;
+        let flicker = wave(23.0, 0.0) * 0.5 + wave(37.3, 0.0) * 0.3 + wave(11.9, 0.0) * 0.2;
+        // Slow waves whose lengths do not divide: the sum does not come
+        // round again for minutes.
+        let float = [
+            sway * (1.7 * wave(0.47, 0.0) + 0.9 * wave(0.79, 0.0)),
+            sway * (2.7 * wave(1.31, 0.0) + 1.3 * wave(0.83, 0.0) + 0.6 * wave(2.17, 0.0)),
+        ];
+        let round = if self.want.is_some_and(|w| w.look.is_none()) { self.glance() } else { [0.0; 2] };
         Pose {
-            at: [
-                self.at[0].x + 1.6 * sway * (t * 0.71).sin(),
-                self.at[1].x + 3.2 * sway * (t * 1.7).sin(),
-            ],
-            yaw: self.yaw.x + 0.07 * sway * (t * 0.53).sin(),
-            pitch: self.pitch.x,
-            roll: self.roll.x + 0.045 * sway * (t * 1.13).sin(),
+            at: [self.at[0].x + float[0], self.at[1].x + float[1]],
+            yaw: self.yaw.x + sway * (0.08 * wave(0.37, 0.0) + 0.05 * wave(0.61, 0.0) + round[0]),
+            pitch: self.pitch.x + sway * (0.05 * wave(0.73, 0.0) + 0.03 * wave(1.31, 0.9) + round[1]),
+            roll: self.roll.x + sway * (0.055 * wave(0.67, 0.0) + 0.03 * wave(1.07, 0.0)),
             glow: (self.glow.x + flicker * if speaking { 0.2 } else { 0.05 * sway }).clamp(0.0, 1.3),
             open: self.open.x.clamp(0.0, 1.0),
             red: self.red.x.clamp(0.0, 1.0),
+            float,
         }
     }
 }
@@ -210,7 +238,7 @@ mod tests {
     use super::*;
 
     fn want(at: [f32; 2]) -> Want {
-        Want { at, look: None, mood: Mood::Calm, still: false }
+        Want { at, look: None, mood: Mood::Calm, still: false, away: false }
     }
 
     #[test]
@@ -257,20 +285,65 @@ mod tests {
         assert!(pose.yaw < -0.8, "{pose:?}");
     }
 
+    /// How far his place goes, up and down, in two seconds of frames.
+    fn travel(b: &mut Body, want: Want) -> f32 {
+        let all: Vec<f32> = (0..60).map(|_| b.step(want, FRAME).at[1]).collect();
+        all.iter().fold(f32::MIN, |a, b| a.max(*b)) - all.iter().fold(f32::MAX, |a, b| a.min(*b))
+    }
+
     #[test]
-    fn he_settles_and_wakes() {
+    fn he_floats_for_as_long_as_he_is_there() {
         let mut b = Body::default();
-        for _ in 0..30 * 9 {
-            b.step(want([10.0, 10.0]), FRAME);
+        let here = want([10.0, 10.0]);
+        for _ in 0..30 * 60 {
+            b.step(here, FRAME);
         }
-        assert!(!b.moves(), "he never stops");
-        b.wake();
         assert!(b.moves());
-        let talks = Want { mood: Mood::Speaking, ..want([10.0, 10.0]) };
-        for _ in 0..30 * 9 {
-            b.step(talks, FRAME);
+        assert!(travel(&mut b, here) > 1.5, "he hangs still after a minute");
+        // And after a week of it, where a float would lose the step.
+        b.time = 7.0 * 24.0 * 3600.0;
+        assert!(travel(&mut b, here) > 1.5, "he hangs still after a week");
+    }
+
+    #[test]
+    fn the_float_is_small_slow_and_never_a_loop() {
+        let mut b = Body::default();
+        let here = want([10.0, 10.0]);
+        let path: Vec<Pose> = (0..30 * 180).map(|_| b.step(here, FRAME)).collect();
+        for pair in path.windows(2) {
+            let step = (pair[1].at[1] - pair[0].at[1]).abs();
+            assert!(step < 0.3, "he jerks by {step} points");
+            assert!((pair[1].yaw - pair[0].yaw).abs() < 0.08, "he jerks round");
         }
-        assert!(b.moves(), "he stopped in the middle of a word");
+        for pose in &path {
+            assert!(pose.float[0].abs() <= FLOAT[0] && pose.float[1].abs() <= FLOAT[1], "{:?}", pose.float);
+            assert!((pose.at[1] - 10.0 - pose.float[1]).abs() < 1e-3);
+        }
+        // Moved along by any length up to a minute, the path does not lie on
+        // itself.
+        let tail = &path[30 * 5..];
+        for by in 30..30 * 60 {
+            let off = tail.iter().zip(&tail[by..]).map(|(a, b)| (a.at[1] - b.at[1]).abs()).fold(0.0, f32::max);
+            assert!(off > 0.6, "it comes round after {} s", by as f32 / 30.0);
+        }
+        let looks = path.iter().filter(|p| p.yaw.abs() > 0.25).count();
+        assert!((60..30 * 60).contains(&looks), "{looks} frames of looking round");
+    }
+
+    #[test]
+    fn he_stops_where_he_is_when_his_window_is_behind() {
+        let mut b = Body::default();
+        let here = want([10.0, 10.0]);
+        for _ in 0..200 {
+            b.step(here, FRAME);
+        }
+        let last = b.step(here, FRAME);
+        let away = Want { away: true, ..here };
+        assert_eq!(b.step(away, FRAME), last);
+        assert_eq!(b.step(away, 5.0), last);
+        assert!(!b.moves());
+        b.step(here, FRAME);
+        assert!(b.moves());
     }
 
     #[test]

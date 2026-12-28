@@ -2,7 +2,7 @@
 //! drawn (docs/apps/studio/spark.md, "His model"). It is kept in memory
 //! alone: nothing of it is written, bundled or sent. With no Halo 1 here,
 //! or none that has him, the reason is kept for Settings and he is the ball
-//! of `spark_motion::monitor`.
+//! of `spark_portrait::ball`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,14 +10,10 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use h1_assets::models::h1;
 use h1_map::bitmap::Bitmap;
+use spark_portrait::{Him, METAL, Rgba, Vertex};
 use h1_map::{Group, H1Map, TagId as H1Tag};
-use h1_view::art::{self, H1Blend};
+use h1_view::art::{self, H1Blend, H1Picture};
 use h1_view::view::H1Source;
-use native_render::gpu::Image;
-use native_render::model::{Model, ModelDraw, ModelVertex, NodeMatrix};
-use native_render::world::Aabb;
-use scenario_edit::native_view::NativeModel;
-use scenario_edit::native_view::preview::Piece;
 
 use super::App;
 
@@ -26,18 +22,12 @@ const LEVELS: [&str; 5] = ["c10", "c20", "c40", "d20", "d40"];
 /// His render model's tag: the end of its path.
 const TAG: &str = "characters\\monitor\\monitor";
 
-pub(crate) struct Monitor {
-    pub piece: Arc<Piece>,
-    /// The middle he turns about: his root bone.
-    pub middle: [f32; 3],
-}
-
 #[derive(Default)]
 enum State {
     #[default]
     Unread,
-    Reading(Receiver<Result<Monitor, String>>),
-    Read(Result<Arc<Monitor>, String>),
+    Reading(Receiver<Result<Him, String>>),
+    Read(Result<Arc<Him>, String>),
 }
 
 #[derive(Default)]
@@ -55,13 +45,18 @@ impl Slot {
             _ => None,
         }
     }
+
+    /// He is being read: who he is will be known in a moment.
+    pub(crate) fn reads(&self) -> bool {
+        matches!(self.state, State::Reading(_))
+    }
 }
 
 impl App {
     /// His model once it is read. The first call begins to read it, beside
     /// the frames; another Halo 1 opened since is read in its place only
     /// when there was none.
-    pub(crate) fn spark_model(&mut self) -> Option<Arc<Monitor>> {
+    pub(crate) fn spark_model(&mut self) -> Option<Arc<Him>> {
         let has = matches!(self.spark.model.state, State::Reading(_) | State::Read(Ok(_)));
         if !has {
             let from = self.spark_halo1();
@@ -114,7 +109,7 @@ fn begin(from: Option<&Path>) -> State {
     }
 }
 
-fn read(from: &Path) -> Result<Monitor, String> {
+fn read(from: &Path) -> Result<Him, String> {
     let source = H1Source::open(from).map_err(|e| format!("{} did not open: {e:#}", from.display()))?;
     let names = source.map_names();
     let mut why = "This Halo 1 has none of the levels he is in".to_owned();
@@ -128,89 +123,61 @@ fn read(from: &Path) -> Result<Monitor, String> {
     Err(why)
 }
 
-fn monitor(map: &H1Map) -> Result<Monitor, String> {
+fn monitor(map: &H1Map) -> Result<Him, String> {
     let is = |g: Group| g == Group::new(b"mode") || g == Group::new(b"mod2");
     let tag = map.tags().iter().find(|t| is(t.group) && t.name.to_ascii_lowercase().ends_with(TAG))
         .ok_or("he is not in this level")?;
     map.tag_data(tag).map_err(|e| e.to_string())?;
     let read = h1::Model::read(map, tag.data_address).map_err(|e| e.to_string())?;
     let middle = read.nodes.first().map_or([0.0; 3], |n| n.translation);
-    let (model, looks) = whole(map, &read)?;
-    let mut native = NativeModel::of_model(map::TagId(0), model);
-    let mut untextured = Vec::new();
-    for (material, base) in looks {
-        match base.and_then(|base| picture(map, base)) {
-            Some(image) => native = native.with_base(material, image),
-            None => untextured.push(material),
-        }
-    }
-    let piece = Piece {
-        model: native,
-        mode: map::TagId(0),
-        untextured,
-        picked: Vec::new(),
-        left_off: Vec::new(),
-        skeleton: Vec::new(),
-        node_names: Vec::new(),
-    };
-    Ok(Monitor { piece: Arc::new(piece), middle })
+    let (shader, vertices, indices) = whole(map, &read)?;
+    let base = art::shader_look(map, shader).and_then(|l| l.base).and_then(|base| flat(map, base)).ok_or("his skin does not read")?;
+    let [sorts, cube] = art::mirror_maps(map, shader).ok_or("his shader has no mirror")?;
+    let sorts = flat(map, sorts).ok_or("the map of what shines on him does not read")?;
+    let cube = map.tag(cube).ok().and_then(|tag| Bitmap::read(map, tag).ok()).and_then(|b| art::cube(map, &b));
+    let room = cube.ok_or("what he mirrors does not read")?.map(rgba);
+    Ok(Him { vertices, indices, middle, base, sorts, room, mirror: METAL })
 }
 
-fn picture(map: &H1Map, base: H1Tag) -> Option<Image> {
-    let bitmap = Bitmap::read(map, map.tag(base).ok()?).ok()?;
-    let read = art::picture(map, &bitmap, 0)?;
-    Some(Image::from_rgba(read.width, read.height, read.rgba, Vec::new()))
+fn rgba(picture: H1Picture) -> Rgba {
+    Rgba { size: [picture.width, picture.height], bytes: picture.rgba }
 }
 
-/// The best detail of each region's first look as one stiff model, and the
-/// base map of each material. His see-through parts are left out: the light
-/// in his eye is drawn over him.
-fn whole(map: &H1Map, read: &h1::Model) -> Result<(Model, Vec<(u16, Option<H1Tag>)>), String> {
-    let mut out = Model { inverse_binds: vec![NodeMatrix::IDENTITY], ..Model::default() };
-    let mut looks: Vec<(u16, Option<H1Tag>)> = Vec::new();
+fn flat(map: &H1Map, tag: H1Tag) -> Option<Rgba> {
+    let bitmap = Bitmap::read(map, map.tag(tag).ok()?).ok()?;
+    art::picture(map, &bitmap, 0).map(rgba)
+}
+
+/// The best detail of each region's first look as one stiff model, and its
+/// shader: the one most of him has. His see-through parts are left out, for
+/// the light in his eye is drawn anew.
+fn whole(map: &H1Map, read: &h1::Model) -> Result<(H1Tag, Vec<Vertex>, Vec<u32>), String> {
     let mut parts = Vec::new();
     for region in &read.regions {
         let best = region.permutations.first().and_then(|p| p.lods.iter().rev().find_map(|&n| usize::try_from(n).ok()));
         let Some(geometry) = best.and_then(|n| read.geometries.get(n)) else { continue };
-        parts.extend(&geometry.parts);
-    }
-    parts.sort_by_key(|p| p.shader);
-    for part in parts {
-        let Some((material, shader)) = u16::try_from(part.shader).ok().and_then(|m| Some((m, read.shaders.get(usize::from(m))?))) else {
-            continue;
-        };
-        let look = art::shader_look(map, shader.tag);
-        if look.is_some_and(|l| l.blend == H1Blend::Translucent) {
-            continue;
-        }
-        let first = out.vertices.len() as u32;
-        let count = part.vertices.len();
-        out.vertices.extend(part.vertices.iter().map(|v| ModelVertex {
-            position: v.position,
-            uv: v.texcoord,
-            normal: v.normal,
-            nodes: [0; 4],
-            weights: [1.0, 0.0, 0.0, 0.0],
+        parts.extend(geometry.parts.iter().filter_map(|part| {
+            let shader = read.shaders.get(usize::try_from(part.shader).ok()?)?.tag;
+            let solid = art::shader_look(map, shader).is_none_or(|l| l.blend != H1Blend::Translucent);
+            solid.then_some((shader, part))
         }));
-        let from = out.indices.len();
+    }
+    let shader = parts.iter().max_by_key(|(_, part)| part.vertices.len()).ok_or("his model has nothing to draw")?.0;
+    let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+    for (_, part) in parts.iter().filter(|(of, _)| *of == shader) {
+        let first = vertices.len() as u32;
+        let count = part.vertices.len();
+        vertices.extend(part.vertices.iter().map(|v| Vertex { position: v.position, normal: v.normal, uv: v.texcoord }));
         for triangle in h1::strip_triangles(&part.strip) {
             if triangle.iter().all(|&i| usize::from(i) < count) {
-                out.indices.extend(triangle.map(|i| first + u32::from(i)));
+                indices.extend(triangle.map(|i| first + u32::from(i)));
             }
         }
-        out.draws.push(ModelDraw { material, first_index: from as u32, index_count: (out.indices.len() - from) as u32 });
-        if !looks.iter().any(|(m, _)| *m == material) {
-            looks.push((material, look.and_then(|l| l.base)));
-        }
     }
-    if out.indices.is_empty() {
+    if indices.is_empty() {
         return Err("his model has nothing to draw".to_owned());
     }
-    let ends = |pick: fn(f32, f32) -> f32, from: f32| {
-        out.vertices.iter().fold([from; 3], |at, v| std::array::from_fn(|i| pick(at[i], v.position[i])))
-    };
-    out.bounds = Some(Aabb { min: ends(f32::min, f32::INFINITY), max: ends(f32::max, f32::NEG_INFINITY) });
-    Ok((out, looks))
+    Ok((shader, vertices, indices))
 }
 
 #[cfg(test)]
@@ -228,10 +195,13 @@ mod tests {
     #[ignore = "needs a Halo 1 disc: H1_ISO or H1_MAP_DIR"]
     fn he_is_read_from_the_disc() {
         let him = read(&h1_view::view::default_source().expect("a Halo 1 disc")).unwrap();
-        let model = &him.piece.model.model;
-        assert!(model.indices.len() > 300, "{} indices", model.indices.len());
-        assert!(him.piece.untextured.is_empty(), "{:?} have no picture", him.piece.untextured);
-        let (min, max) = him.piece.bounds().unwrap();
-        assert!((0..3).all(|i| max[i] - min[i] < 0.4), "he is not a small ball: {min:?} {max:?}");
+        assert!(him.indices.len() > 300, "{} indices", him.indices.len());
+        let far = him.vertices.iter().map(|v| (0..3).map(|i| (v.position[i] - him.middle[i]).powi(2)).sum::<f32>().sqrt());
+        let far = far.fold(0.0, f32::max);
+        assert!((0.08..0.16).contains(&far), "he reaches {far} from his middle");
+        // Some of him is a mirror, and some of him shines.
+        let most = |c: usize| him.sorts.bytes.iter().skip(c).step_by(4).max().copied();
+        assert!(most(0) > Some(150) && most(1) > Some(150), "{:?} {:?}", most(0), most(1));
+        assert!(him.room.iter().all(|face| face.size == him.room[0].size && face.size[0] == face.size[1]));
     }
 }

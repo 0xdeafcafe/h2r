@@ -1,0 +1,226 @@
+//! Where he hangs and where his box lies: whole, inside the page, clear of
+//! the status bar, and so that his light reaches what it means without
+//! crossing the box.
+
+use crate::beam::{self, POOL, Rect};
+use crate::{FLOAT, Pose};
+
+/// How far he and his box keep from the page's edges.
+pub const CORNER: f32 = 14.0;
+/// How wide a box may be beside him in `room`.
+pub fn widest(room: Rect, tall: f32) -> f32 {
+    room[2] - room[0] - 2.0 * CORNER - GAP - 2.0 * reach(tall)[0]
+}
+
+/// Between him and his box.
+const GAP: f32 = 12.0;
+/// How far up the next place is that is tried.
+const UP: f32 = 48.0;
+/// He reaches this many halves of his height from his middle, however he is
+/// turned.
+const ROUND: f32 = 1.08;
+
+/// His middle and his box.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stand {
+    pub at: [f32; 2],
+    /// Left, top, right, bottom. None while he says nothing.
+    pub words: Option<Rect>,
+    /// His light has a free way to what he means.
+    pub clear: bool,
+    pick: usize,
+}
+
+/// The part of `page` that is in a window of `window` points with a status
+/// bar `status` points tall at its foot.
+pub fn room(page: Rect, window: [f32; 2], status: f32) -> Rect {
+    [page[0].max(0.0), page[1].max(0.0), page[2].min(window[0]), page[3].min(window[1] - status)]
+}
+
+/// Half the square that holds him, `tall` points tall, wherever the float
+/// has him.
+fn reach(tall: f32) -> [f32; 2] {
+    FLOAT.map(|f| tall * 0.5 * ROUND + f)
+}
+
+/// Where he hangs in `room`, with a box of `words` points while he talks,
+/// `on` what he means. `was` keeps him where he is while that still does.
+/// None where the room does not hold him.
+pub fn stand(room: Rect, tall: f32, words: Option<[f32; 2]>, on: Option<Rect>, was: Option<&Stand>) -> Option<Stand> {
+    let [rx, ry] = reach(tall);
+    let [l, t, r, b] = [room[0] + CORNER, room[1] + CORNER, room[2] - CORNER, room[3] - CORNER];
+    if r - l < 2.0 * rx || b - t < 2.0 * ry {
+        return None;
+    }
+    let corner = [r - rx, b - ry];
+    let Some([w, h]) = words else {
+        return Some(Stand { at: corner, words: None, clear: true, pick: 0 });
+    };
+    let row = h.max(2.0 * ry);
+    let rows = (((b - t - row) / UP).floor().max(0.0) as usize + 1).min(40);
+    // Four a row: him right or left of his box at the right edge, and the
+    // same at the left edge.
+    let one = |pick: usize| {
+        let foot = b - (pick / 4) as f32 * UP;
+        let whole = w + GAP + 2.0 * rx;
+        let left = if pick % 4 < 2 { r - whole } else { l };
+        let (him, his) = if pick.is_multiple_of(2) { (left + w + GAP + rx, left) } else { (left + rx, left + GAP + 2.0 * rx) };
+        let at = [him, foot - ry];
+        let words = [his, foot - h, his + w, foot];
+        let fits = words[0] >= l && words[2] <= r && words[1] >= t;
+        let clear = fits && on.is_none_or(|on| {
+            let lit = [on[0] - POOL, on[1] - POOL, on[2] + POOL, on[3] + POOL];
+            !meet(lit, words) && !meet(lit, [at[0] - rx, at[1] - ry, at[0] + rx, at[1] + ry]) && lights(at, tall, on, words)
+        });
+        Stand { at, words: Some(words), clear, pick }
+    };
+    let kept = was.filter(|w| w.words.is_some() && w.pick < rows * 4).map(|w| one(w.pick));
+    let mut all = kept.into_iter().chain((0..rows * 4).map(one));
+    let found = all.find(|s| s.clear);
+    Some(found.unwrap_or_else(|| {
+        let mut words = one(0);
+        // Too small a room for the box and the light: the box stays in it.
+        if let Some(rect) = &mut words.words {
+            *rect = [rect[0].max(l), rect[1].max(t), rect[2], rect[3]];
+        }
+        words
+    }))
+}
+
+/// Whether the light from him at `at` onto `on` keeps off `words`, wherever
+/// on him his eye is.
+pub fn lights(at: [f32; 2], tall: f32, on: Rect, words: Rect) -> bool {
+    let to = [(on[0] + on[2]) * 0.5, (on[1] + on[3]) * 0.5];
+    let way = [to[0] - at[0], to[1] - at[1]];
+    let long = way[0].hypot(way[1]);
+    if long < 1.0 {
+        return false;
+    }
+    let side = [-way[1] / long, way[0] / long];
+    let ends = [(at, tall * 0.5), (to, beam::lands(way, on))];
+    let [near, far] = ends.map(|(p, half)| [-half, half].map(|o| [p[0] + side[0] * o, p[1] + side[1] * o]));
+    let cone = [near[0], near[1], far[1], far[0]];
+    let rect = [[words[0], words[1]], [words[2], words[1]], [words[2], words[3]], [words[0], words[3]]];
+    // Two shapes without hollows are apart where some side of one parts them.
+    let parts = |a: &[[f32; 2]; 4], b: &[[f32; 2]; 4]| (0..4).any(|i| {
+        let (p, q) = (a[i], a[(i + 1) % 4]);
+        let n = [q[1] - p[1], p[0] - q[0]];
+        let ends = |s: &[[f32; 2]; 4]| s.iter().map(|v| v[0] * n[0] + v[1] * n[1]).fold([f32::MAX, f32::MIN], |e, d| [e[0].min(d), e[1].max(d)]);
+        let (a, b) = (ends(a), ends(b));
+        a[1] < b[0] || b[1] < a[0]
+    });
+    parts(&cone, &rect) || parts(&rect, &cone)
+}
+
+fn meet(a: Rect, b: Rect) -> bool {
+    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+}
+
+/// Keep him whole in `room` on his way from place to place.
+pub fn hold(pose: &mut Pose, room: Rect, tall: f32) {
+    let r = tall * 0.5 * ROUND;
+    for axis in 0..2 {
+        let [from, to] = [room[axis] + r, room[axis + 2] - r];
+        if from < to {
+            pose.at[axis] = pose.at[axis].clamp(from, to);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Body, FRAME, Mood, Want};
+
+    const STATUS: f32 = 24.0;
+    const TALL: f32 = 84.0;
+    const WORDS: [f32; 2] = [320.0, 128.0];
+
+    /// Windows of every shape, with and without a pane at the right.
+    fn rooms() -> impl Iterator<Item = ([f32; 2], Rect)> {
+        let sizes = (3..=26).flat_map(|w| (2..=16).map(move |h| [w as f32 * 100.0 + 7.0, h as f32 * 100.0 + 3.0]));
+        sizes.flat_map(|window| {
+            // A page that says it goes under the bar and past the edge too.
+            [[0.0, 90.0, window[0], window[1]], [220.0, 90.0, window[0] - 300.0, window[1] - 50.0], [0.0, 60.0, window[0] + 40.0, window[1] + 40.0]]
+                .map(|page| (window, room(page, window, STATUS)))
+        })
+    }
+
+    fn inside([l, t, r, b]: Rect, window: [f32; 2]) -> bool {
+        l >= 0.0 && t >= 0.0 && r <= window[0] && b <= window[1] - STATUS
+    }
+
+    #[test]
+    fn he_is_whole_and_off_the_status_bar_in_every_window() {
+        let mut stood = 0;
+        for (window, room) in rooms() {
+            for (tall, words) in [(60.0, None), (TALL, Some(WORDS))] {
+                let Some(stand) = stand(room, tall, words, None, None) else { continue };
+                stood += 1;
+                let [x, y] = reach(tall);
+                let [cx, cy] = stand.at;
+                assert!(inside([cx - x, cy - y, cx + x, cy + y], window) || words.is_some_and(|w| room[2] - room[0] < w[0] + 200.0), "{window:?} {stand:?}");
+                // As he flies in, and for a while after.
+                let mut body = Body::default();
+                let want = Want { at: stand.at, look: None, mood: Mood::Calm, still: false, away: false };
+                body.enter([cx + 300.0, cy + 300.0], want);
+                for _ in 0..90 {
+                    let mut pose = body.step(want, FRAME);
+                    hold(&mut pose, room, tall);
+                    let half = tall * 0.5 * ROUND;
+                    assert!(inside([pose.at[0] - half, pose.at[1] - half, pose.at[0] + half, pose.at[1] + half], window), "{window:?} {pose:?}");
+                }
+            }
+        }
+        assert!(stood > 1000, "{stood}");
+    }
+
+    #[test]
+    fn his_light_never_crosses_his_box() {
+        let (mut all, mut lit) = (0, 0);
+        for (window, room) in rooms().filter(|(_, r)| r[2] - r[0] > 560.0 && r[3] - r[1] > 330.0) {
+            for i in 0..12 {
+                for j in 0..9 {
+                    let at = [window[0] * i as f32 / 12.0, (window[1] - 40.0) * j as f32 / 9.0];
+                    let on = [at[0], at[1], at[0] + 90.0, at[1] + 24.0];
+                    let stand = stand(room, TALL, Some(WORDS), Some(on), None).unwrap();
+                    let words = stand.words.unwrap();
+                    assert!(inside(words, window), "{window:?} {stand:?}");
+                    all += 1;
+                    if !stand.clear {
+                        continue;
+                    }
+                    lit += 1;
+                    // The light as it is really drawn, not only its outline.
+                    let beam = beam::shine(stand.at, on, 1.0, 1.0, true);
+                    for [x, y] in beam.shapes.iter().flat_map(|s| s.points) {
+                        // Its soft edge may touch, its body may not.
+                        let near = 0.6 * beam::lands([on[0] - stand.at[0], on[1] - stand.at[1]], on);
+                        let deep = [words[0] + near, words[1] + near, words[2] - near, words[3] - near];
+                        assert!(!(x > deep[0] && x < deep[2] && y > deep[1] && y < deep[3]), "{window:?} {on:?} {stand:?}");
+                    }
+                    assert!(!meet(words, on));
+                }
+            }
+        }
+        assert!(lit as f32 > 0.99 * all as f32, "he found a place for {lit} of {all}");
+    }
+
+    #[test]
+    fn he_stays_put_while_his_place_still_does() {
+        let room = [0.0, 90.0, 1440.0, 876.0];
+        let on = [300.0, 300.0, 380.0, 324.0];
+        let first = stand(room, TALL, Some(WORDS), Some(on), None).unwrap();
+        let scrolled = on.map(|v| v + 3.0);
+        let next = stand(room, TALL, Some([WORDS[0], 131.0]), Some(scrolled), Some(&first)).unwrap();
+        assert_eq!(first.at, next.at);
+    }
+
+    #[test]
+    fn a_light_through_the_box_is_seen() {
+        // The capture that was wrong: his box between him and Home's rows.
+        let words = [1066.0, 576.0, 1248.0, 776.0];
+        assert!(!lights([1400.0, 870.0], 64.0, [860.0, 380.0, 900.0, 400.0], words));
+        assert!(lights([1400.0, 870.0], 64.0, [1390.0, 100.0, 1410.0, 120.0], words));
+    }
+}

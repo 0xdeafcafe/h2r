@@ -2,19 +2,25 @@
 //! is drawn, his box and its buttons. What he says and points at is
 //! `app::spark`; his shape and his light are `kit::spark`.
 
+use std::time::Instant;
+
 use dear_imgui_rs::{Key, MouseButton, PopupQueryFlags, StyleVar, Ui, WindowFlags};
 use spark_guide::lines::{self, Act};
 use spark_guide::look::Control;
 use spark_guide::pace::{Busy, Speaks};
-use spark_motion::{Body, FRAME, Want};
+use spark_motion::beam::Rect;
+use spark_motion::place::{self, Stand};
+use spark_motion::{Body, FRAME, Pose, Want};
+use spark_portrait::Size;
+use spark_portrait::layer::Put;
 
 use super::Studio;
 use super::kit::anchored::{self, Anchor, Host};
 use super::kit::button::{Button, Tone};
 use super::kit::field::{self, TextField};
-use super::kit::layout::{self, Area};
+use super::kit::layout;
 use super::kit::tips::{Bound, Tip};
-use super::kit::tokens::{self as t, space};
+use super::kit::tokens::{self as t, size, space};
 use super::kit::{bar, menu, pointed, prose, spark as monitor};
 use super::shell::Go;
 use crate::app::shortcuts::Command;
@@ -24,9 +30,13 @@ use crate::app::{Action, App};
 
 /// The row that asks him, in Help and on its key.
 pub(crate) const ASK: &str = "ask-spark";
-/// How wide his box is, and how far he keeps from the page's corner.
+/// How wide his words may run, and what is round them in his box.
 const BOX: f32 = 296.0;
-const CORNER: f32 = 14.0;
+const PAD: [f32; 2] = [12.0, 10.0];
+/// How tall his box is taken to be before it was drawn once.
+const BOX_TALL: f32 = 120.0;
+/// How fast he comes in sight, a second.
+const COMES: f32 = 4.0;
 const MENU: &str = "##spark-menu";
 /// How long he flickers with what he said, a letter.
 const LETTER: f32 = 0.035;
@@ -44,15 +54,33 @@ pub(super) struct SparkUi {
     /// The control his light goes to, and how far out it is.
     on: Option<String>,
     out: f32,
-    time: f32,
     left: f32,
     here: bool,
+    /// How much of him is to be seen: he comes up out of nothing.
+    seen: f32,
+    /// Where he and his box are, and how tall that box is.
+    stand: Option<Stand>,
+    words_tall: f32,
+    /// The page he keeps to, and how large he is drawn in it.
+    room: Rect,
+    size: Option<Size>,
+    /// The window draws him itself ([`Studio::floats_spark`]).
+    floats: bool,
+    /// When he last moved with no frame built, and how far that took him.
+    drifted: Option<Instant>,
+    ahead: f32,
     /// His own menu is open.
     menu: bool,
     /// The page the step under way was opened on, so that it is asked once.
     opened: String,
-    /// Where the pointer was: he wakes when it comes near.
-    pointer: [f32; 2],
+}
+
+impl SparkUi {
+    /// Him where the springs have him, whole on the page.
+    fn held(&self, mut pose: Pose, tall: f32) -> Pose {
+        place::hold(&mut pose, self.room, tall);
+        pose
+    }
 }
 
 /// What [`App::open_page`] calls the page a screen is.
@@ -119,7 +147,48 @@ impl Studio {
             self.spark.here = false;
             return;
         };
+        let ([l, top], [r, b]) = room.corners();
+        let room = place::room([l, top, r, b], ui.io().display_size(), size::STATUS);
         self.spark_himself(ui, app, gpu, room, busy);
+    }
+
+    /// The window draws him over its own picture with [`Self::spark_put`],
+    /// and between two frames with [`Self::spark_drift`]. Else he is in the
+    /// interface's picture.
+    pub fn floats_spark(&mut self) {
+        self.spark.floats = true;
+    }
+
+    /// He is there, drawn by the window, and not held still.
+    pub fn spark_floats(&self) -> bool {
+        self.spark.here && self.spark.floats && self.spark.body.moves()
+    }
+
+    /// Him in the frame just built, where the window draws him.
+    pub fn spark_put(&self) -> Option<Put<'_>> {
+        let w = &self.spark;
+        if !w.here || !w.floats {
+            return None;
+        }
+        w.portrait.put(w.seen)
+    }
+
+    /// Him a moment after the last frame, with nothing else built. None
+    /// while he is not there or does not move.
+    pub fn spark_drift(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Put<'_>> {
+        if !self.spark_floats() {
+            return None;
+        }
+        let w = &mut self.spark;
+        let size = w.size?;
+        let now = Instant::now();
+        let dt = w.drifted.replace(now).map_or(FRAME, |was| (now - was).as_secs_f32().min(0.1));
+        w.ahead += dt;
+        w.seen = (w.seen + dt * COMES).min(1.0);
+        let pose = w.body.drift(dt)?;
+        let pose = w.held(pose, size.tall);
+        w.portrait.again(device, queue, &pose, size);
+        w.portrait.put(w.seen)
     }
 
     /// Bring what the step is about to the front: its page, its pane, and
@@ -150,67 +219,105 @@ impl Studio {
         }
     }
 
-    fn spark_himself(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, room: Area, busy: Busy) {
+    fn spark_himself(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, room: Rect, busy: Busy) {
         let still = host_shell::look().reduced_motion;
         let dt = ui.io().delta_time();
         let talks = app.spark.talk.is_some();
         let tall = monitor::TALL[usize::from(!talks)];
-        let (_, corner) = room.corners();
-        let home = [corner[0] - CORNER - tall * 0.5, corner[1] - CORNER - tall * 0.5];
-        let pointer = ui.io().mouse_pos();
+        let him = app.spark_model();
+        if him.is_none() && app.spark.model.reads() && !talks {
+            // Not the ball for a second and then himself.
+            self.spark.here = false;
+            return;
+        }
 
         let w = &mut self.spark;
         let (words, _) = app.spark.words();
         if w.said != words {
             w.speaks = if words.is_empty() { 0.0 } else { (words.chars().count() as f32 * LETTER).min(5.0) };
             w.said = words;
-            w.body.wake();
         }
         w.speaks = (w.speaks - dt).max(0.0);
         let points = app.spark.choices().points;
         let meant = app.spark.meant().filter(|c| !c.hidden && points).cloned();
-        if w.on != meant.as_ref().map(|c| c.id.clone()) {
-            w.on = meant.as_ref().map(|c| c.id.clone());
-            w.out = 0.0;
+        let on = meant.as_ref().map(|c| c.rect);
+
+        // He, his box and his light each have a place of their own.
+        let wide = BOX.min(place::widest(room, tall) - 2.0 * PAD[0]);
+        if w.words_tall == 0.0 {
+            w.words_tall = BOX_TALL;
         }
-        w.out = if meant.is_none() { 0.0 } else if still { 1.0 } else { (w.out + dt * REACH).min(1.0) };
+        let words = (talks && wide >= 160.0).then_some([wide + 2.0 * PAD[0], w.words_tall]);
+        let Some(stand) = place::stand(room, tall, words, on, w.stand.as_ref()) else {
+            w.here = false;
+            return;
+        };
+        w.stand = Some(stand);
+        w.room = room;
+        let home = stand.at;
 
         // What he means, else the person while they ask him, else the
         // pointer when it is near enough to matter.
+        let pointer = ui.io().mouse_pos();
         let near = (pointer[0] - home[0]).hypot(pointer[1] - home[1]) < 520.0;
-        if near && (pointer[0] - w.pointer[0]).abs() + (pointer[1] - w.pointer[1]).abs() > 2.0 {
-            w.body.wake();
-        }
-        w.pointer = pointer;
-        let look = match &meant {
-            Some(c) => Some([(c.rect[0] + c.rect[2]) * 0.5, (c.rect[1] + c.rect[3]) * 0.5]),
+        let look = match on {
+            Some(c) => Some([(c[0] + c[2]) * 0.5, (c[1] + c[3]) * 0.5]),
             None if app.spark.talk == Some(Talk::Ask) => None,
             None => near.then_some(pointer),
         };
-        let want = Want { at: home, look, mood: app.spark.mood(w.speaks > 0.0), still };
+        let want = Want { at: home, look, mood: app.spark.mood(w.speaks > 0.0), still, away: busy.away };
         if !std::mem::replace(&mut w.here, true) {
-            // He comes in from below the corner.
-            w.body.enter([home[0] + 30.0, corner[1] + tall], want);
+            // He comes up into his place, out of nothing.
+            w.body.enter([home[0], home[1] + 12.0], want);
+            w.seen = 0.0;
         }
-        // Frames can come faster than he moves: he takes whole ones.
-        w.left += dt;
+        w.seen = if still || busy.away { 1.0 } else { (w.seen + dt * COMES).min(1.0) };
+        // Frames can come faster than he moves: he takes whole ones. What
+        // he went since the last one is not gone again.
+        w.left += (dt - std::mem::take(&mut w.ahead)).max(0.0);
+        w.drifted = Some(Instant::now());
         let steps = if w.left >= FRAME || still { std::mem::take(&mut w.left) } else { 0.0 };
-        w.time += steps;
         let pose = w.body.step(want, steps);
-        let (time, out) = (w.time, w.out);
-        // At most 30 a second, and only in a window that is in front.
-        if !busy.away && !still && (w.body.moves() || meant.is_some() || w.speaks > 0.0) {
-            crate::perf::keep_slow();
-        }
+        let pose = w.held(pose, tall);
 
-        if let Some(control) = &meant {
-            monitor::shine(&pose, tall, control.rect, time, out, still);
+        // His light goes out once he is there, and never through his box.
+        let there = (pose.at[0] - home[0]).hypot(pose.at[1] - home[1]) < 24.0;
+        let free = on.is_some_and(|on| stand.clear && there && stand.words.is_none_or(|words| place::lights(pose.at, tall, on, words)));
+        let id = meant.as_ref().map(|c| c.id.clone());
+        if w.on != id {
+            (w.on, w.out) = (id, 0.0);
         }
-        let picture = app.spark_model().and_then(|him| self.spark.portrait.picture(gpu, &him, &pose));
-        monitor::draw(&pose, tall, picture);
+        w.out = match free {
+            false => 0.0,
+            true if still => 1.0,
+            true => (w.out + dt * REACH).min(1.0),
+        };
+        if w.body.moves() {
+            // He alone, at most 30 times a second. The whole window only
+            // while his light goes out, under half a second.
+            crate::perf::keep_floating();
+            if free && w.out < 1.0 || w.seen < 1.0 {
+                crate::perf::keep_animating("spark");
+            }
+        }
+        if let Some(on) = on {
+            if w.out > 0.0 {
+                monitor::shine(&pose, tall, on, w.body.time(), w.out, still);
+            }
+            // With no free way for his light, the line alone says which.
+            if w.out >= 1.0 || !stand.clear {
+                monitor::outline(on);
+            }
+        }
+        let size = Size { tall, scale: ui.io().display_framebuffer_scale()[0].max(1.0) };
+        w.size = Some(size);
+        w.portrait.draw(gpu, him, &pose, size);
+        if !w.floats {
+            w.portrait.paint(gpu, w.seen);
+        }
         self.spark_press(ui, app, home, tall);
-        if talks {
-            self.spark_box(ui, app, room, tall);
+        if let Some(words) = stand.words {
+            self.spark_box(ui, app, words, room);
         }
     }
 
@@ -253,19 +360,21 @@ impl Studio {
         }
     }
 
-    fn spark_box(&mut self, ui: &Ui, app: &mut App, room: Area, tall: f32) {
-        let (a, _) = room.corners();
-        let host = Host::rect([a[0], a[1], room.width(), room.height()]);
-        let width = BOX.min(room.width() - tall - 5.0 * CORNER);
-        if width < 160.0 {
-            return;
-        }
+    /// His box, where `place` has put it.
+    fn spark_box(&mut self, ui: &Ui, app: &mut App, [l, top, r, b]: Rect, room: Rect) {
+        let host = Host::rect([l, top, r - l, b - top]);
+        let width = r - l - 2.0 * PAD[0];
         let flags = WindowFlags::NO_DECORATION | WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_FOCUS_ON_APPEARING;
-        let _pad = ui.push_style_var(StyleVar::WindowPadding([12.0, 10.0]));
+        let _pad = ui.push_style_var(StyleVar::WindowPadding(PAD));
         let _face = crate::theme::Around::default()
             .colour(dear_imgui_rs::StyleColor::WindowBg, t::POPUP)
             .colour(dear_imgui_rs::StyleColor::Border, t::LINE);
-        anchored::anchored_window(ui, "##spark-box", host, Anchor::BottomRight, [2.0 * CORNER + tall, CORNER], flags).build(|| {
+        let mut tall = self.spark.words_tall;
+        // As wide as it was given: what is in it is laid out by hand, and
+        // the window would shrink to its buttons and cut the words off.
+        let sized = anchored::anchored_window(ui, "##spark-box", host, Anchor::TopLeft, [0.0, 0.0], flags)
+            .size_constraints([r - l, 1.0], [r - l, (room[3] - room[1]).max(1.0)]);
+        sized.build(|| {
             layout::column_wide(ui, width, |column| {
                 column.gap(space::WORD);
                 if app.spark.talk == Some(Talk::Ask) {
@@ -286,7 +395,13 @@ impl Studio {
                 }
                 column.put(|_| buttons(ui, app));
             });
+            tall = ui.window_size()[1];
         });
+        if (tall - self.spark.words_tall).abs() > 0.5 {
+            // Its foot belongs beside his: placed again at once.
+            self.spark.words_tall = tall;
+            crate::perf::keep_drawing("spark");
+        }
         // Escape is one press that puts him away, from his field too.
         if ui.is_key_pressed(Key::Escape) && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP) {
             app.spark.hush();
@@ -409,3 +524,60 @@ fn buttons(ui: &Ui, app: &mut App) {
     });
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::headless::Headless;
+
+    const WORDS: &str = "**Carry on** opens the level you had last, where you left it, in a few seconds. All of what you changed is there.";
+
+    fn page(window: [f32; 2]) -> (Headless, App) {
+        let mut app = App::default();
+        app.no_window = true;
+        app.spark.says(WORDS);
+        (Headless::blind(window).unwrap(), app)
+    }
+
+    #[test]
+    fn his_words_have_room_and_he_is_off_the_status_bar() {
+        for window in [[1440.0, 900.0], [1000.0, 640.0], [1920.0, 1200.0]] {
+            let (mut h, mut app) = page(window);
+            for _ in 0..40 {
+                h.frame(&mut app, FRAME).unwrap();
+                if !h.studio.spark.here {
+                    continue;
+                }
+                let r = monitor::TALL[0] * 0.5;
+                let [x, y] = h.studio.spark.stand.unwrap().at;
+                assert!(x + r < window[0] && y + r < window[1] - size::STATUS, "{window:?} {x} {y}");
+            }
+            let stand = h.studio.spark.stand.unwrap();
+            let placed = stand.words.unwrap();
+            let shown = h.scene.windows.iter().find(|w| w.name.contains("spark-box")).expect("his box").rect;
+            assert!((0..4).all(|i| (placed[i] - shown[i]).abs() < 1.5), "{window:?}: placed {placed:?}, shown {shown:?}");
+            assert_eq!(shown[2] - shown[0], BOX + 2.0 * PAD[0], "his words are cut off");
+        }
+    }
+
+    #[test]
+    fn he_floats_on_after_a_minute_and_stops_behind_another_window() {
+        let (mut h, mut app) = page([1440.0, 900.0]);
+        h.studio.floats_spark();
+        for _ in 0..260 {
+            h.frame(&mut app, 0.25).unwrap();
+        }
+        let still = host_shell::look().reduced_motion;
+        assert_eq!(h.studio.spark.body.moves(), !still);
+        assert!(h.studio.spark_put().is_some(), "the window has nothing to draw");
+        let (device, queue) = h.card();
+        assert_eq!(h.studio.spark_drift(&device, &queue).is_some(), !still);
+        // The window goes behind another.
+        app.no_window = false;
+        app.notices.front(false);
+        h.frame(&mut app, 0.25).unwrap();
+        assert!(!h.studio.spark.body.moves());
+        assert!(h.studio.spark_drift(&device, &queue).is_none());
+        assert!(h.studio.spark_put().is_some(), "he is gone from a window that is only behind");
+    }
+}

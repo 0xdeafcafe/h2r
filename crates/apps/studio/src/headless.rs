@@ -75,6 +75,12 @@ impl Headless {
         Self::on(gpu, size, 1.0)
     }
 
+    /// What it draws with.
+    #[cfg(test)]
+    pub(crate) fn card(&self) -> (wgpu::Device, wgpu::Queue) {
+        (self.device.clone(), self.queue.clone())
+    }
+
     /// The same on the device of `gpu`.
     pub(crate) fn on(gpu: gfx::GfxContext, size: [f32; 2], scale: f32) -> Result<Self> {
         // The tests never find the user's running game (its socket in the
