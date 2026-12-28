@@ -293,7 +293,7 @@ mod tests {
         let entry = entry_of(&item);
         assert_eq!((entry.key.as_str(), entry.who, entry.stands, entry.at), ("review:4", Who::Assistant, Stands::Waiting, 10_000));
         item.state = State::Discarded;
-        assert_eq!(entry_of(&item).unwrap().stands, Stands::Undone);
+        assert_eq!(entry_of(&item).stands, Stands::Undone);
         item.state = State::Accepted;
         assert_eq!(entry_of(&item).stands, Stands::Kept);
     }

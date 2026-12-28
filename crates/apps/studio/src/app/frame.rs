@@ -902,9 +902,6 @@ pub enum Drawer {
     Problems,
     /// Studio tasks and their saved output.
     Jobs,
-    Patches,
-    /// The work agents left for the owner's verdict (`ui/review.rs`).
-    Review,
 }
 
 impl Drawer {

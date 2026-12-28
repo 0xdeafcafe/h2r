@@ -166,11 +166,11 @@ fn a_box_puts_the_two_package_files_in_the_next_commit_and_takes_them_out() {
         for (name, value) in [("user.name", "Test Author"), ("user.email", "test@example.com")] {
             assert!(Command::new("git").current_dir(&root).args(["config", name, value]).status().unwrap().success());
         }
-        history_command(app, m::HISTORY_STAGE, json!({}));
-        history_command(app, m::HISTORY_COMMIT, json!({"message": "Start"}));
+        history_command(app, studio_proto::method::HISTORY_STAGE, json!({}));
+        history_command(app, studio_proto::method::HISTORY_COMMIT, json!({"message": "Start"}));
         std::fs::write(root.join("new.yaml"), "a: 1\n").unwrap();
         std::fs::write(root.join("notes.yaml"), "b: 2\n").unwrap();
-        history_command(app, m::HISTORY_STATUS, json!({}));
+        history_command(app, studio_proto::method::HISTORY_STATUS, json!({}));
         frames(h, app, 3);
 
         let sides = |app: &App| {
