@@ -449,7 +449,7 @@ fn properties(
         b if OBJECT_BLOCKS.contains(&b) => {
             match appears_in(ui, state, target, now.games.unwrap_or(GameSet::ALL), listed) {
                 Some(Ask::Set(next)) => set(Property::Games((next != GameSet::ALL).then_some(next))),
-                Some(Ask::Open(page)) => actions.push(Action::OpenPage(page)),
+                Some(Ask::Open(page)) => actions.push(Action::Go(crate::app::shell::Dest::Key(page))),
                 None => {}
             }
         }

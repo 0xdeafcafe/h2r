@@ -20,7 +20,7 @@ impl App {
     /// The parts of the model of `tag`, as its usual look has them. While
     /// their bytes are on their way the refusal is
     /// [`super::art_reads::READING`].
-    pub(crate) fn model_parts(&self, tag: TagId) -> Result<Parts, String> {
+    pub(crate) fn parts_of(&self, tag: TagId) -> Result<Parts, String> {
         self.disc().read(("model parts", u64::from(tag.0)), || self.read_parts(tag))
     }
 

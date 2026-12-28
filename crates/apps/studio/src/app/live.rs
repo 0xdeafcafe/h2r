@@ -213,7 +213,7 @@ impl Fanout {
         // game and its source has a reload there.
         let (ready, kept): (Vec<Change>, Vec<Change>) =
             std::mem::take(&mut self.held).into_iter().partition(|c| {
-                c.host.and_then(Host::method).is_some()
+                c.host.and_then(reload_method).is_some()
                     && matches!(route(c, self.target).last(), Some((_, Route::HostReload(_))))
             });
         self.held = kept;

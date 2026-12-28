@@ -32,6 +32,14 @@ pub(crate) struct PieceModels {
 }
 
 impl App {
+    /// Half the longer side of piece `id`'s model across the floor, once it
+    /// is read.
+    pub(crate) fn piece_reach(&self, id: &str) -> Option<f32> {
+        let (_, model) = self.piece_models.models.iter().find(|(of, _)| of.eq_ignore_ascii_case(id))?;
+        let (min, max) = model.as_ref().ok()?.bounds()?;
+        Some(0.5 * (max[0] - min[0]).max(max[1] - min[1]))
+    }
+
     /// The model of piece `id` (`tag:<group>:<path>`), read from the disc the
     /// first time it is wanted.
     pub(crate) fn piece_model(&mut self, id: &str) -> Model {

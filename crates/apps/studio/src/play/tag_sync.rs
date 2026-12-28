@@ -150,7 +150,7 @@ fn see_documents(app: &mut App) {
 /// Puts the held Host changes in Pending, as rows of class `host`, and
 /// takes out the rows of those that went.
 fn publish_held(app: &mut App) {
-    let rows = app.live.held_rows(|c| match c.host.and_then(Host::method) {
+    let rows = app.live.held_rows(|c| match c.host.and_then(crate::app::live::reload_method) {
         None => Host::NO_RELOAD,
         Some(_) => "reloaded in the game once the pairing is in Edit",
     });

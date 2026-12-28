@@ -40,7 +40,7 @@ impl PlantsWait {
 
 impl App {
     /// Once a frame: the brush has what is picked, as the level has it now.
-    pub(crate) fn paint_along(&mut self) {
+    pub(crate) fn brush_along(&mut self) {
         if self.session.is_open() && self.world_tool() == WorldTool::Paint && self.paints_things() {
             self.paint_pieces();
         }

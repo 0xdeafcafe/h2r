@@ -147,6 +147,11 @@ impl Index {
         }
     }
 
+    /// Every name that is used, by its string ID, with its uses.
+    pub fn all(&self) -> impl Iterator<Item = (u32, &[Use])> {
+        self.uses.iter().map(|(&value, uses)| (value, uses.as_slice()))
+    }
+
     /// Whether both read the same fields and found the same uses.
     pub fn same(&self, other: &Self) -> bool {
         self.uses == other.uses && self.reads == other.reads
@@ -337,7 +342,8 @@ impl Walk<'_> {
     }
 }
 
-fn word(b: &[u8]) -> u32 {
+/// The string ID in the bytes `b` of a field.
+pub fn word(b: &[u8]) -> u32 {
     b.iter().rev().fold(0, |v, &x| (v << 8) | u32::from(x))
 }
 

@@ -140,7 +140,7 @@ pub(crate) mod in_hands;
 pub mod imports_titles;
 pub mod index_links;
 pub mod interact;
-mod kept;
+pub(crate) mod kept;
 pub(crate) mod into_package;
 pub mod kinds;
 pub mod day_rows;

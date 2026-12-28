@@ -369,8 +369,8 @@ impl Editor {
     }
 
     /// The picture `id` of the disc, or why there is none.
-    pub fn picture_came(&mut self, id: String, got: Result<tag_pictures::Picture, String>) {
-        self.app.picture_came(id, got);
+    pub fn disc_picture_came(&mut self, id: String, got: Result<tag_pictures::Picture, String>) {
+        self.app.disc_picture_came(id, got);
     }
 
     pub fn structure_export_off(&self) -> Option<&'static str> {
@@ -1060,7 +1060,7 @@ impl Editor {
         }
         self.app.read_tables();
         self.app.poll_mixes();
-        self.app.paint_along();
+        self.app.brush_along();
         self.app.poll_reads();
         self.app.poll_building();
         self.app.poll_every_map();

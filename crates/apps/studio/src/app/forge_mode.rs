@@ -110,16 +110,16 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         | Action::FacePoint(_)
         | Action::EditSelection { .. }
         | Action::GestureScale(_)
-        | Action::MovePlacement { .. }
         | Action::PlaceAt(..)
         | Action::PlacePiece(..)
         | Action::PlaceLabelAt { .. }
-        | Action::PlaceMapTextAt(_)
         | Action::Delete
         | Action::Duplicate
         | Action::Add(_)
         | Action::DeleteEntry(..)
         | Action::DuplicateEntry(..) => PLACEMENTS,
+        #[cfg(feature = "native")]
+        Action::MovePlacement { .. } | Action::PlaceMapTextAt(_) => PLACEMENTS,
         #[cfg(feature = "native")]
         Action::RepairProblem(_) | Action::FixBsps(_) | Action::FixLeftOutFlags => PLACEMENTS,
         Action::VolumeGesture(_)
@@ -852,7 +852,7 @@ impl App {
     /// showed and leaves the scenario and the variant document as they are.
     pub fn forge_mode_set(&mut self, on: bool) -> Result<(), String> {
         if !on {
-            let was_front = self.tabs.front() == Some(Doc::Forge);
+            let was_front = self.front_doc() == Some(Doc::Forge);
             if let Some(preview) = self.forge_mode.preview.take() {
                 self.session.take_back(*preview).map_err(|why| why.to_string())?;
             }

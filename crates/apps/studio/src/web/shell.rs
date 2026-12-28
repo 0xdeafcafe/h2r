@@ -647,7 +647,7 @@ impl WebStudio {
             Incoming::ValuesDone(why) => self.editor.values_done(why),
             Incoming::PalettesReading { map, done, of } => self.editor.palettes_reading(map, done, of),
             Incoming::Palettes { got, unkept } => self.editor.palettes_came(got, unkept),
-            Incoming::Picture { id, got } => self.editor.picture_came(id, got),
+            Incoming::Picture { id, got } => self.editor.disc_picture_came(id, got),
             Incoming::Building { doing, done, of } => self.editor.map_building(doing, done, of),
             Incoming::Built(got) => self.editor.map_built(got),
             Incoming::Packing { doing, done, of } => self.editor.package_building(doing, done, of),

@@ -215,7 +215,7 @@ impl Editor {
         });
     }
 
-    pub fn picture_came(&mut self, id: String, got: Result<tag_pictures::Picture, String>) {
+    pub fn disc_picture_came(&mut self, id: String, got: Result<tag_pictures::Picture, String>) {
         self.said.push(match got {
             Ok(picture) => (Tone::Info, format!("{id}: {} by {}", picture.width, picture.height)),
             Err(why) => (Tone::Bad, format!("{id}: {why}")),

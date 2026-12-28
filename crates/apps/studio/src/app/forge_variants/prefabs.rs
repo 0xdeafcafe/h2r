@@ -63,10 +63,11 @@ impl App {
         forge_doc::validate(&doc, &Limits::default()).map_err(|e| e.to_string())?;
         open.undo.push(std::mem::replace(&mut open.doc, doc));
         open.redo.clear();
+        let now = open.json();
         if driving {
             self.forge_propose_batch(batch.ops);
         }
-        Ok(open.json())
+        Ok(now)
     }
 
     pub fn forge_piece_place(&mut self, name: &str, at: [f32; 3]) -> Result<Value, String> {

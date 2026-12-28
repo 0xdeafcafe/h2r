@@ -569,7 +569,7 @@ impl App {
         #[cfg(feature = "native")]
         let parts = pieces::parts(self, from)?;
         #[cfg(not(feature = "native"))]
-        let parts = self.model_parts(from)?;
+        let parts = self.parts_of(from)?;
         // One made of a file here is as its file is.
         let of_the_disc = match self.model_of(from).and_then(|h| doc.brought_as(h)) {
             Some(made) => ::content::disc_mark::holds(&made.glb),

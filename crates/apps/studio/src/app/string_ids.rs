@@ -342,9 +342,8 @@ fn built(doc: &TagDoc, index: &Index, from: &[String]) -> Option<Warning> {
         })
     };
     let mut names: Vec<(&str, &[Use])> = index
-        .uses
-        .iter()
-        .filter_map(|(&v, uses)| Some((doc.string(v)?, uses.as_slice())))
+        .all()
+        .filter_map(|(v, uses)| Some((doc.string(v)?, uses)))
         .filter(|(s, _)| from.iter().any(|f| s != f && f.len() > 2 && parts(s, f)) && !from.iter().any(|f| f == s))
         .collect();
     names.sort_unstable_by_key(|(s, _)| *s);

@@ -133,12 +133,12 @@ impl App {
         }
         match serde_json::to_string(&asks) {
             Ok(text) => self.start.ask(start::Ask::Pictures(text)),
-            Err(why) => asks.into_iter().for_each(|ask| self.picture_came(ask.id, Err(why.to_string()))),
+            Err(why) => asks.into_iter().for_each(|ask| self.disc_picture_came(ask.id, Err(why.to_string()))),
         }
     }
 
     /// The worker drew `id`, or says why there is none.
-    pub(crate) fn picture_came(&mut self, id: String, got: Result<Picture, String>) {
+    pub(crate) fn disc_picture_came(&mut self, id: String, got: Result<Picture, String>) {
         let whole = got.and_then(|p| {
             let room = u64::from(p.width) * u64::from(p.height) * 4;
             if room > 0 && room == p.rgba.len() as u64 { Ok(p) } else { Err("it did not come whole".to_owned()) }
@@ -224,11 +224,11 @@ mod tests {
     fn a_picture_nobody_waits_for_or_that_is_cut_short_is_not_shown() {
         let mut app = App::new();
         let picture = || Picture { width: 2, height: 1, rgba: vec![9; 8] };
-        app.picture_came("game:sound".into(), Ok(picture()));
+        app.disc_picture_came("game:sound".into(), Ok(picture()));
         assert!(app.object_thumbnails.came.is_empty(), "it is of a disc that is closed");
         for (id, got) in [("game:sound", Ok(picture())), ("game:voice", Ok(Picture { width: 3, ..picture() })), ("game:hud", Err("cut".into()))] {
             app.object_thumbnails.waits.insert(id.into());
-            app.picture_came(id.into(), got);
+            app.disc_picture_came(id.into(), got);
         }
         let came = |id: &str| app.object_thumbnails.came[id].is_some();
         assert_eq!([came("game:sound"), came("game:voice"), came("game:hud")], [true, false, false]);
