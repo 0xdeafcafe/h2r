@@ -136,7 +136,7 @@ impl Library {
 
     fn head(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
         let ui = cx.ui;
-        let search = size::LIST_SIDE_MIN.min(width / 3.0);
+        let search = size::SKYBOX_SEARCH.min(width / 3.0);
         bar::pane_tools(ui, width, search, |end| match end {
             bar::End::Left => bar::action_group_spaced(ui, space::WORD, |row| {
                 if let Some(kind) = row.item(tabs::switch_width(ui, &KINDS), |ui| tabs::switch(ui, "sky-library-kind", &KINDS, self.kind)) {

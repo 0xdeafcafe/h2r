@@ -25,7 +25,7 @@ use crate::ui::kit::{bar, feedback, menu, tabs};
 use crate::ui::shell::Cx;
 
 /// How tall the pane starts.
-pub(super) const HIGH: f32 = size::RIGHT.0;
+pub(super) const HIGH: f32 = size::CINEMATIC_TIMELINE;
 /// How tall a curve is while every curve shows.
 const CURVE: f32 = 44.0;
 /// The time on the ruler with nothing on it, in ticks.
@@ -214,6 +214,10 @@ fn nothing(app: &App) -> Option<&'static str> {
 }
 
 impl Tracks {
+    pub(super) fn with_editor_ruler() -> Self {
+        Self { span: Span::editor_ruler(size::LEFT.0), ..Self::default() }
+    }
+
     /// The rows there are now.
     pub(super) fn sheet(&self, app: &App) -> Result<Sheet, String> {
         let tool = &app.cinematics;

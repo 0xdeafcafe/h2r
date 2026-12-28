@@ -22,7 +22,7 @@ use crate::fields::colour::STRONGEST;
 use crate::play::engine::Lighting;
 use crate::theme;
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::card::{Card, SMALL, SMALL_PICTURE};
+use crate::ui::kit::card::{Card, SMALL};
 use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::Number;
@@ -117,14 +117,14 @@ fn hour_of(now: f32) -> Option<usize> {
 }
 
 /// A deck with the same number of columns on each line, including its last.
-fn grid<const COLUMNS: usize>(ui: &Ui, cards: usize, mut draw: impl FnMut(usize, Area)) {
+fn grid<const COLUMNS: usize>(ui: &Ui, cards: usize, height: f32, mut draw: impl FnMut(usize, Area)) {
     let gap = space::icon();
     let pad = Pad { bottom: space::edge(), ..Pad::sides(space::edge(), gap) };
     layout::column(ui, |column| column.inset(pad, |column| {
         column.gap(gap);
         for line in 0..cards.div_ceil(COLUMNS) {
             column.put(|width| {
-                layout::across(ui, [width, SMALL[1]], &[Len::REST; COLUMNS], gap, |n, cell| {
+                layout::across(ui, [width, height], &[Len::REST; COLUMNS], gap, |n, cell| {
                     let card = line * COLUMNS + n;
                     if card < cards {
                         draw(card, cell);
@@ -245,7 +245,7 @@ impl Volume {
         layout::column(ui, |column| column.inset(Pad::sides(space::edge(), gap), |column| {
             column.put(|width| {
                 let cells = [Len::REST; 2];
-                let [picture_w, picture_h] = SMALL_PICTURE;
+                let [picture_w, picture_h] = size::SKY_PICTURE;
                 let card_w = layout::solve(&cells, width, gap)[0].1;
                 let tall = (card_w * picture_h / picture_w).round().max(1.0);
                 let caption = size::row();
@@ -283,21 +283,21 @@ impl Volume {
         let ui = cx.ui;
         let on = clouds_style::matching(&seen.now);
         let (mut look, mut pressed) = (None, None);
-        grid::<3>(ui, STYLES.len(), |n, cell| {
+        grid::<3>(ui, STYLES.len(), Card::swatch_height(size::SKY_PICTURE[1]), |n, cell| {
             let style = &STYLES[n];
             let layer = clouds_style::styled(&seen.now, style);
             let id = format!("clouds-ready-{}", style.name);
             let picture = self.pictures.show(cx.gpu, &id, &layer, seen.light, false);
             let card = Card {
                 id: &id,
-                tip: Tip::new(style.label, style.about),
+                tip: Tip::new(style.label, style.about).note(style.looks),
                 note: style.looks,
                 picture,
                 icon: Icon::Volume,
                 selected: on == Some(style.name),
                 off: seen.stays,
             };
-            let hit = card.small(ui, cell.width(), "");
+            let hit = card.swatch(ui, [cell.width(), size::SKY_PICTURE[1]]);
             if hit.hovered && seen.stays.is_none() {
                 look = Some(layer);
             }
@@ -318,7 +318,7 @@ impl Volume {
         let on = hour_of(super::hour(cx.app));
         let mut go = None;
         let layer = seen.now;
-        grid::<4>(ui, HOURS.len(), |n, cell| {
+        grid::<4>(ui, HOURS.len(), SMALL[1], |n, cell| {
             let (hour, name) = HOURS[n];
             let light = daylight(cx.app, Some(hour), &layer);
             let (id, clock) = (format!("clouds-hour-{n}"), env::clock(hour));

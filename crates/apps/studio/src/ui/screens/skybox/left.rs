@@ -22,7 +22,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::field;
 use crate::ui::screens::world::land;
-use crate::ui::screens::world::sky::dials::Dials;
+use crate::ui::screens::world::sky::{Sky as SkyInspector, dials::Dials};
 use crate::ui::screens::world::sky::layers::{self, List};
 use crate::ui::shell::Cx;
 
@@ -74,7 +74,7 @@ impl Left {
         self.focused.is_some_and(|frame| ui.frame_count() - frame <= 1)
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, open: &mut Open) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, open: &mut Open, air: Option<&mut SkyInspector>) {
         let Some(sky) = cx.app.level_sky().cloned() else {
             return made_with(cx, open);
         };
@@ -94,7 +94,11 @@ impl Left {
             told(cx.app, done);
             edit(cx.app, &ops);
             let runs = cx.app.pairing.environment.playing();
-            body.put(|_| self.behind(cx, &Dials::new(&sky, hour, runs)));
+            let dials = Dials::new(&sky, hour, runs);
+            body.put(|_| self.behind(cx, &dials));
+            if let Some(air) = air {
+                body.put(|_| air.draw_skybox_air(cx, &dials));
+            }
         });
     }
 
@@ -163,7 +167,7 @@ impl Left {
         let colours: Vec<[f32; 3]> = (0..COLOURS).map(|n| gradient.colour(90.0 - n as f32 * 90.0 / (COLOURS - 1) as f32, hour)).collect();
         let picked = marks.iter().position(|m| *m == self.mark).unwrap_or(0);
         let hit = column(ui, |body| body.inset(Pad::sides(space::EDGE, space::GROUP), |strip| {
-            strip.put(|width| Upright { id: "skybox-colours", stops: &stops, colours: &colours, ends: [90.0, 0.0], high: size::LEVEL_CARD, picked }.show(ui, width))
+            strip.put(|width| Upright { id: "skybox-colours", stops: &stops, colours: &colours, ends: [90.0, 0.0], high: size::SKYBOX_RAMP, picked }.show(ui, width))
         }));
         self.focused = hit.focused.then(|| ui.frame_count());
         if let Some(n) = hit.picked {

@@ -11,10 +11,11 @@ use crate::app::Action;
 use crate::app::films::{self, Films, Item, Key, Kind};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
-use crate::ui::kit::card::{CHOICE, Card, picture};
+use crate::ui::kit::card::{Card, PicturedChoice};
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
+use crate::ui::kit::row::Rows;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::{focus, form, keys, menu, rename};
@@ -24,7 +25,7 @@ use crate::ui::shell::Cx;
 const LIST: &str = "##captures-list";
 const FIND_ID: &str = "captures-near-find";
 const REFRESH: &str = "captures-near-refresh";
-const THUMB_WIDTH: f32 = size::VALUE_ROW_NUMBER;
+const CAPTURE: PicturedChoice = PicturedChoice::Recent;
 const HEADS: [(&str, Kind); 3] = [
     ("captures-near-films", Kind::Films),
     ("captures-near-shots", Kind::Shots),
@@ -64,7 +65,9 @@ impl Nearby {
         let list = pane.rest();
         let mut result = (None, None);
         list.scroll(ui, LIST, |column| {
-            result = column.put(|_| self.rows(cx, &groups, changed, here.as_ref(), follow.as_ref()));
+            result = column.put(|_| Rows::default().within(ui, || {
+                self.rows(cx, &groups, changed, here.as_ref(), follow.as_ref())
+            }));
         });
         let (ask, ringed) = result;
         self.focus = None;
@@ -72,7 +75,7 @@ impl Nearby {
             let shown: Vec<_> = groups.iter().zip(self.folded).filter(|(_, folded)| !folded)
                 .flat_map(|(keys, _)| keys).collect();
             if let Some(at) = shown.iter().position(|shown| *shown == key)
-                && let Some(to) = crate::ui::interact::list_step(ui, Some(at), shown.len(), (list.height() / CHOICE) as usize)
+                && let Some(to) = crate::ui::interact::list_step(ui, Some(at), shown.len(), (list.height() / CAPTURE.height()) as usize)
                 && to != at
             {
                 let key = shown[to].clone();
@@ -140,7 +143,7 @@ impl Nearby {
             if !expanded {
                 continue;
             }
-            let mut clip = ListClipper::new(keys.len()).items_height(CHOICE).begin(ui);
+            let mut clip = ListClipper::new(keys.len()).items_height(CAPTURE.height()).begin(ui);
             for key in [follow, self.focus.as_ref(), self.ringed.as_ref()].into_iter().flatten() {
                 if let Some(at) = keys.iter().position(|k| k == key) {
                     clip.include_item_by_index(at);
@@ -185,9 +188,11 @@ impl Nearby {
     ) -> Option<Ask> {
         let ui = cx.ui;
         let width = ui.content_region_avail()[0].max(1.0);
-        let visible = ui.is_rect_visible_with_size([width, CHOICE]);
+        let room = [width, CAPTURE.height()];
+        let visible = ui.is_rect_visible_with_size(room);
         let picture = visible.then(|| thing.picture(cx)).flatten();
-        let (name, note) = caption(cx.app, thing);
+        let (name, note, trail) = caption(cx.app, thing);
+        let detail = if note.is_empty() { trail.clone() } else { format!("{note} · {trail}") };
         let id = row_id(key);
         let selected = cx.app.films.is_picked(key) || (cx.app.films.selected().is_none() && here == Some(key));
         let move_focus = cx.focused && self.focus.as_ref() == Some(key);
@@ -197,18 +202,14 @@ impl Nearby {
         let does = thing.wrong().unwrap_or("Return opens it. Double-click to play a film or clip.");
         let card = Card {
             id: &id,
-            tip: Tip::new(&name, does).note(&note).picture(picture.map(|p| p.0)),
+            tip: Tip::new(&name, does).note(&detail).picture(picture.map(|p| p.0)),
             note: &note,
             picture: picture.map(|p| p.0),
             icon: thing.icon(),
             selected,
             off: None,
         };
-        let on = card.drawn(ui, width, THUMB_WIDTH, |centre, room| {
-            let min = [0, 1].map(|i| (centre[i] - room[i] * 0.5).round());
-            let max = [0, 1].map(|i| min[i] + room[i]);
-            picture::preview(ui, &crate::theme::paint(), min, max, picture, card.icon);
-        });
+        let on = card.pictured_with_trail(ui, room, CAPTURE, picture, &trail);
         if (follow == Some(key) || move_focus) && !visible {
             ui.set_scroll_here_y(0.5);
         }
@@ -250,7 +251,7 @@ impl Nearby {
     }
 }
 
-fn caption(app: &crate::app::App, thing: &Thing) -> (String, String) {
+fn caption(app: &crate::app::App, thing: &Thing) -> (String, String, String) {
     match thing {
         Thing::Film(film) => {
             let date = films::day_heading(film.started_ms, films::now_ms());
@@ -260,25 +261,23 @@ fn caption(app: &crate::app::App, thing: &Thing) -> (String, String) {
                 let (.., hour, minute) = films::local_time(film.started_ms);
                 format!("{date}, {hour:02}:{minute:02}")
             };
-            (film_title(app, film), format!("{when} · {}", thing.tag()))
+            (film_title(app, film), when, thing.tag())
         }
         Thing::Shot(shot) => {
             let name = shot.path.file_stem().and_then(|s| s.to_str())
                 .map_or_else(|| thing.name(app), films::title_words);
-            let mut note = shot.meta.map.as_ref().map_or_else(String::new, |map| super::level(app, map));
-            if shot.taken_ms != 0 {
+            let note = shot.meta.map.as_ref().map_or_else(String::new, |map| super::level(app, map));
+            let trail = if shot.taken_ms != 0 {
                 let (.., hour, minute) = films::local_time(shot.taken_ms);
-                if !note.is_empty() { note.push_str(" · "); }
-                note.push_str(&format!("{hour:02}:{minute:02}"));
-            }
-            (name, note)
+                format!("{hour:02}:{minute:02}")
+            } else {
+                thing.tag()
+            };
+            (name, note, trail)
         }
         Thing::Clip(clip, film) => {
-            let length = thing.tag();
-            let note = film.as_ref().map_or_else(|| length.clone(), |film| {
-                format!("{} · {length}", film_title(app, film))
-            });
-            (clip.title(), note)
+            let note = film.as_ref().map_or_else(String::new, |film| film_title(app, film));
+            (clip.title(), note, thing.tag())
         }
     }
 }

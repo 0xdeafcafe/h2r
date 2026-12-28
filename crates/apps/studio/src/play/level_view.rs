@@ -1109,8 +1109,8 @@ impl LevelView {
     }
 
     /// Once a frame: the process follows the open level. `size` is the
-    /// World's pane in pixels and `h2` the game's program.
-    fn step(&mut self, app: &mut App, size: Option<[u32; 2]>, h2: impl FnOnce() -> Option<PathBuf>, now: Instant) {
+    /// World's pane in pixels. `find` looks for the installed renderer.
+    fn step(&mut self, app: &mut App, size: Option<[u32; 2]>, find: impl FnOnce() -> Option<PathBuf>, now: Instant) {
         if !self.enabled {
             return;
         }
@@ -1134,13 +1134,13 @@ impl LevelView {
             if self.gave_up.is_some() || self.due.is_some_and(|at| now < at) {
                 return;
             }
-            let exe = std::env::current_exe().ok();
             let rebuilt = app.rebuild.run_instead(Part::Renderer).filter(|p| p.is_file()).map(Path::to_path_buf);
-            let Some(program) = rebuilt.or_else(|| find_beside(exe.as_deref(), h2().as_deref())) else {
+            let Some(program) = rebuilt.or_else(find) else {
+                let why = missing();
                 if !std::mem::replace(&mut self.missing_said, true) {
-                    app.notice(missing());
+                    app.notice(why.clone());
                 }
-                self.gave_up = Some((world, missing()));
+                self.gave_up = Some((world, why));
                 return;
             };
             self.starts += 1;
@@ -1298,7 +1298,11 @@ impl Play {
         if app.creatures_go(now) {
             crate::perf::keep_animating("creatures");
         }
-        view.step(app, self.world_size, || launch::find_h2(named.as_deref()), now);
+        view.step(app, self.world_size, || {
+            let exe = std::env::current_exe().ok();
+            let h2 = launch::find_h2_from(named.as_deref(), exe.as_deref());
+            find_beside(exe.as_deref(), h2.as_deref())
+        }, now);
         // The running game has the creatures of its own copy.
         let by_game = self.picture_shown(app) && !app.areas.rendered.needs_drawing() && !self.upkeep.renderer_stays() && !app.run_takes_the_world();
         view.run_seen = !by_game;

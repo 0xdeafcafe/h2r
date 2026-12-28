@@ -15,7 +15,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{self, Table};
 use crate::ui::kit::timeline::{self, Clock, Hit, Span, Timeline, Track, Wave, ink};
 use crate::ui::kit::tips::{self, Bound, Tip};
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::waveform::Band;
 use crate::ui::kit::{bar, words};
 use crate::ui::shell::Cx;
@@ -26,6 +26,14 @@ pub(super) fn take_name(bank: &Bank, (r, p): Take) -> String {
     match bank.info.ranges[r][p].name.as_deref() {
         Some(name) => format!("{n}  {}", disc::leaf(name)),
         None => format!("Take {n}"),
+    }
+}
+
+pub(super) fn played(skip: f32) -> String {
+    if skip == 0.0 {
+        "As often as the others".to_owned()
+    } else {
+        format!("{:.1}% skipped", skip * 100.0)
     }
 }
 
@@ -45,7 +53,7 @@ pub(super) fn takes(cx: &mut Cx<'_, '_>, bank: &Bank, id: Option<TagId>, st: &mu
     let mouth = full && bank.rows.iter().any(|r| r.mouth_ticks.is_some());
     let mut columns = vec![("Take", 1.5), ("Wave", 1.7), ("Length", 0.9)];
     if full {
-        columns.extend([("LUFS", 0.7), ("Peak", 0.7), ("Gain", 0.7)]);
+        columns.extend([("Loudness", 0.9), ("Loudest", 0.9), ("Volume", 0.8), ("Played", 1.0)]);
     }
     if mouth { columns.push(("Mouth", 0.9)); }
     let Some(table) = Table::data(ui, "##sound-takes", columns.len(), cx.room) else { return };
@@ -53,8 +61,8 @@ pub(super) fn takes(cx: &mut Cx<'_, '_>, bank: &Bank, id: Option<TagId>, st: &mu
     for (name, weight) in &columns {
         table.column(*name, Some(TableColumnWidth::Stretch(*weight)));
     }
-    table.head(&(2..columns.len()).collect::<Vec<_>>());
-    let height = size::WAVE_TRACK;
+    table.head(if full { &[2, 3, 4, 5] } else { &[2] });
+    let height = size::SOUND_TAKE_ROW;
     for (n, r) in bank.rows.iter().enumerate() {
         let pick = (r.range, r.permutation);
         let name = take_name(bank, pick);
@@ -73,21 +81,37 @@ pub(super) fn takes(cx: &mut Cx<'_, '_>, bank: &Bank, id: Option<TagId>, st: &mu
             words::warning(ui, "Can't play");
             tips::says(ui, why);
         } else {
-            Band::Preview.show(ui, &bank.thumbnails[n], [ui.content_region_avail()[0].max(1.0), height - 4.0]);
+            Band::Preview.show(ui, &bank.thumbnails[n], [ui.content_region_avail()[0].max(1.0), height - space::FIELD]);
         }
-        let cell = |text: &str| {
+        let number = |text: &str| {
             table.next_cell();
             ui.align_text_to_frame_padding();
             row::cell_right(ui, text);
         };
-        cell(&c.length);
+        number(&c.length);
         if full {
-            cell(if r.levels.is_ok() { &c.loudness } else { "" });
-            cell(if c.clipped.is_some() { "Clipped" } else { &c.peak });
+            if r.levels.is_ok() {
+                number(&format!("{} LUFS", c.loudness));
+            } else {
+                number("");
+            }
+            if c.clipped.is_some() {
+                number("Clipped");
+            } else if c.peak.is_empty() {
+                number("");
+            } else {
+                number(&format!("{} dB", c.peak));
+            }
             if let Some(tip) = c.clipped.or(c.peak_tip) { tips::says(ui, tip); }
-            cell(&format!("{:+} dB", bank.info.ranges[pick.0][pick.1].gain_db));
+            let info = &bank.info.ranges[pick.0][pick.1];
+            number(&format!("{:+} dB", info.gain_db));
+            table.next_cell();
+            let how = played(info.skip_fraction);
+            let label = if info.skip_fraction == 0.0 { "Equally" } else { how.as_str() };
+            words::body(ui, label);
+            tips::says(ui, &how);
         }
-        if mouth { cell(c.mouth.as_deref().unwrap_or("")); }
+        if mouth { number(c.mouth.as_deref().unwrap_or("")); }
     }
 }
 

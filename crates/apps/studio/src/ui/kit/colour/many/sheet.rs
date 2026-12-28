@@ -32,7 +32,6 @@ const COLOUR: [f32; 2] = [196.0, 24.0];
 /// What it was, and what it is to be.
 const PAIR: [f32; 2] = [20.0, 28.0];
 const PAIR_H: f32 = 18.0;
-const SEARCH_W: f32 = 180.0;
 const TEXTURE_SEARCH_W: f32 = 160.0;
 const CATEGORY_MENU_W: f32 = 104.0;
 const CATEGORIES: [(Option<Stuff>, &str, &str); 6] = [
@@ -96,7 +95,7 @@ impl Open {
 
     /// Whose, how near to which colour, and by name.
     fn finder(&mut self, ui: &Ui, w: f32) {
-        bar::pane_tools(ui, w, SEARCH_W, |end| match end {
+        bar::pane_tools(ui, w, size::SHELF_SEARCH, |end| match end {
             bar::End::Left => {
                 if self.scopes.len() > 1 {
                     self.scopes(ui);
@@ -107,7 +106,7 @@ impl Open {
             bar::End::Right => {
                 let hint = "Search colours";
                 let tip = Tip::new(hint, "Shows the ones whose name, part or tag has these words");
-                search(ui, "colour-many-find", tip, hint, &mut self.typed, SEARCH_W);
+                search(ui, "colour-many-find", tip, hint, &mut self.typed, size::SHELF_SEARCH);
             }
         });
     }

@@ -11,7 +11,7 @@ use crate::app::App;
 use crate::app::changes_rows::RowKey;
 use crate::app::changes_view::Held;
 use crate::app::past::{Hold, Kind};
-use crate::ui::kit::card::Shot;
+use crate::ui::kit::card::{Shot, ShotSize};
 use crate::ui::kit::tabs;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::layout::{self, Area, Pad};
@@ -24,8 +24,6 @@ use crate::ui::screens::history::{icon, upload};
 use crate::ui::screens::package::kinds;
 use crate::ui::shell::Cx;
 
-/// A card, and the room between two of them.
-const CARD: f32 = crate::ui::kit::card::CARD[0];
 /// Before the key of an uploaded picture.
 const FACES: &str = "changes-face/";
 
@@ -238,18 +236,9 @@ impl Cards {
         let ui = cx.ui;
         let gap = space::word();
         let mut ask = None;
-        self.across = 1;
-        let mut first_row = None;
         layout::column(ui, |column| column.inset(Pad::all(gap), |column| {
             column.put(|width| {
-                let card = CARD.min(width);
-                let tall = Shot::pick_height(card);
-                let sizes = vec![[card, tall]; all.len()];
-                layout::flow(ui, width, [gap; 2], &sizes, |at, tile| {
-                    let ([_, top], _) = tile.corners();
-                    if *first_row.get_or_insert(top) == top {
-                        self.across = at + 1;
-                    }
+                self.across = super::parts::shelf(ui, width, all.len(), |at, tile| {
                     let n = all[at];
                     if self.go && front == Some(n) {
                         sight.bring(ui, tile.height());
@@ -278,7 +267,7 @@ impl Cards {
         let icon = hold.item.as_deref().map_or_else(|| icon(thing.kind), |kind| kinds::words_of(kind).1);
         let picked = hold.keys.iter().any(|k| cx.app.changes_page.is_picked(k));
         let id = format!("changes-card-{n}");
-        let on = Shot { id: &id, tip, note: &note, picture, icon, off: None }.pick(ui, width, picked, &tag);
+        let on = Shot { id: &id, tip, note: &note, picture, icon, off: None }.pick_as(ui, width, picked, &tag, ShotSize::Shelf);
         if command::carry_rows(cx, &on, &hold.keys, &thing.name, icon, picture.map(|(texture, _)| texture)) {
             return None;
         }

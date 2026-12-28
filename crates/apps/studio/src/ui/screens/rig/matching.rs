@@ -33,11 +33,9 @@ use crate::ui::pose::short_name;
 use crate::ui::shell::{Cell, Cx};
 
 /// How wide the table starts, and the least it and the picture take.
-const TABLE_W: f32 = size::DIALOG_REPORT;
+const TABLE_W: f32 = size::RIG_MATCH_COLUMNS[0] + size::RIG_MATCH_COLUMNS[1] + size::RIG_MATCH_COLUMNS[2];
 const TABLE_LEAST: f32 = size::RIGHT.0;
 const PICTURE_LEAST: f32 = size::LEFT.0;
-const FROM_W: f32 = size::LEFT.1[0];
-const TO_W: f32 = size::FORM_LABEL_W;
 
 /// His bones, as the tree lets them be carried.
 const HIS: &str = "rig-his-bones";
@@ -252,7 +250,11 @@ impl Table {
             let to = format!("To the {}", short_name(&c.name));
             let from = format!("From {}", now.open.file());
             let width = room[0].min(TABLE_W) / TABLE_W;
-            let columns = [(from.as_str(), FROM_W * width), (to.as_str(), TO_W * width), ("Because", 0.0)].map(|(title, width)| Column { title, width, right: false });
+            let columns = [
+                (from.as_str(), size::RIG_MATCH_COLUMNS[0] * width),
+                (to.as_str(), size::RIG_MATCH_COLUMNS[1] * width),
+                ("Because", 0.0),
+            ].map(|(title, width)| Column { title, width, right: false });
             pane.top(size::BAND, |_| row::table_head(ui, "rig-match-head", &columns, None));
             pane.rest().scroll(ui, "##rig-match-rows", |column| {
                 column.put(|_| self.rows(ui, cx.app, &now, &columns, cx.focused, moved));

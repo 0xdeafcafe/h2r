@@ -45,13 +45,13 @@ What a package changes of Halo 2 is another question. That is on
 
 | Part | What it is |
 |---|---|
-| The list | Everything, the newest first, in a 304-point pane. Search and three filters stand above it: what, who and which package |
+| The list | Everything, the newest first, in a 332-point pane. Search and three filters stand above it: what, who and which package |
 | The words | What the entry did, as a sentence. The label beside them renames it |
 | The line under them | Who, when, how many edits, which package, and what took it back |
 | The cards | One for each thing the entry changed, when there are more than one |
 | The picture | The subject named in the comparison bar fills the document width |
-| The values | Aligned pairs below the picture, with **Restore value** where that value can be restored separately |
-| The strip of time | Saved entries from left to right. Blue marks the selection and gold marks save points. Drag to look back. Now has its own mark |
+| The values | Aligned pairs in 24-point rows below the picture, in two columns when there is room. Each separately restorable value has a **Restore value** action |
+| The strip of time | A 44-point ruler in the 60-point footer. It shows saved entries from left to right. Blue marks the selection and gold marks save points. Drag to look back. Now has its own mark |
 
 The picture gets the room. The cards go first when there is little, and the
 values take four rows until **Show all**. There is no bar of tools and no

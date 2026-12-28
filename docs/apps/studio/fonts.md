@@ -59,11 +59,11 @@ line in `font_table.txt`, or the one of the same name when the source changes.
 
 | Part | What it does |
 |---|---|
-| **Fonts**, on the left | Each font by its file name, the engine font ids that use it, and a line drawn in it. A font with few letters shows its own first characters. A press opens one; Up and Down go to the one beside |
+| **Fonts**, on the left | Each 56-point row puts the file name and the engine font IDs above a line drawn in that font. A font with few letters shows its own first characters. A press opens one; Up and Down go to the one beside |
 | **Sheet** | Every character, or those a search finds, at 1 to 8 points a pixel (the wheel with Cmd, a pinch, `+` and `-`). A press picks one; a double press or Return shows it large |
-| **Glyph** | Paint the picked character beside a narrow sheet of the same font. Search and selection carry between the sheets. Each keeps its own zoom. The narrow sheet folds away when space runs out and can also be closed from its title |
+| **Glyph** | Paint the picked character beside a sheet of the same font, up to 352 points wide. At 2× its cells are at least 44 points high. Search and selection carry between the sheets. Each keeps its own zoom. The narrow sheet folds away when space runs out and can also be closed from its title |
 | **On screen** | Your line in the middle of a 640 by 480 screen, fitted or at its own size |
-| **Your line**, under the page | A line typed by hand, drawn as the game lays it out at 1×, 2× or 3×, how many of the screen's 640 pixels it takes, and where the screen ends when it is longer |
+| **Your line**, under the page | A 156-point drawer for a line typed by hand. It draws the line as the game lays it out at 1×, 2× or 3×, measures it against the screen’s 640 pixels and marks the edge when the line is longer |
 | **Properties**, on the right | The picked character's numbers and its kerning, each a number to drag or type, marked when it is not as the font was read, with a press on the mark putting it back. The record index follows the character. **The font** has the name, line height, counts and **Saves to**. Its menu gives the individual metrics, source and game slots |
 | **Import**, on the right | A font file, which characters, their size and slant; **Import** draws them over the ones there, **Slant them** leans the ones the font has |
 

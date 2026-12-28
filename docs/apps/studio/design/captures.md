@@ -65,8 +65,10 @@ moved, trimmed and deleted with no game running. **Watch** starts the film's
 own game. Kills, camera controls, speed and **Take a picture** need playback.
 The frame fits the available space at its own aspect ratio.
 
-The left pane groups films, screenshots and clips in picture rows. Search and refresh work
-without closing the film. **All captures** or B returns to the gallery.
+The left pane groups films, screenshots and clips in picture rows. Films and clips
+show their duration at the right. Screenshots show the time they were taken when it
+is known. Search and refresh work without closing the film. **All captures** or B
+returns to the gallery.
 Picking a clip keeps its bounds in Properties beside the game's details,
 players and other clips. **Start here** and **End here** mark a new clip.
 The file's reveal row also has a menu to request deletion.

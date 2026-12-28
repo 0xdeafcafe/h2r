@@ -9,7 +9,8 @@ use crate::app::App;
 use crate::app::changes_rows::RowKey;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::Touch;
-use crate::ui::kit::layout::{Area, Len, Pad, Stick};
+use crate::ui::kit::card::{self, PicturedChoice, Shot, ShotSize};
+use crate::ui::kit::layout::{self, Area, Len, Pad, Stick};
 use crate::ui::kit::{icon, words};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::tips::{self, Tip};
@@ -115,6 +116,17 @@ impl Sight {
     }
 }
 
+/// The package shelf has six columns when there is room, even with a filtered
+/// result. Give every row the same widths as the first.
+pub(in crate::ui::screens) fn shelf(ui: &Ui, width: f32, count: usize, draw: impl FnMut(usize, Area)) -> usize {
+    let gap = space::word();
+    let across = layout::tile_columns(width, card::CARD[0], gap, 6);
+    let wide = ((width - gap * (across - 1) as f32) / across as f32).floor();
+    let tile = [wide, Shot::pick_height_as(wide, ShotSize::Shelf)];
+    layout::flow(ui, width, [gap; 2], &vec![tile; count], draw);
+    across
+}
+
 /// One level's thumbnail, name and coverage in a package inspector.
 pub(in crate::ui::screens) fn level(
     cx: &mut Cx<'_, '_>, width: f32, atlas_key: &str, map: &str,
@@ -124,34 +136,36 @@ pub(in crate::ui::screens) fn level(
     let art = cx.app.campaign_level_picture("halo2", map);
     let picture = art.as_ref().and_then(|art| {
         cx.studio.map_list.picture(cx.gpu, atlas_key, art)
-            .map(|texture| (texture, [art.width as f32, art.height as f32]))
+            .map(|texture| (texture, [art.width, art.height]))
     });
     let name = cx.app.name_of_map(map);
     let tip = Tip::new(&name, status).note(detail).picture(picture.map(|(texture, _)| texture));
-    let columns = [Len::Is(size::VALUE_ROW_NUMBER), Len::REST, Len::Is(size::ICON)];
-    Area::here(ui, [width, size::DIALOG_FOOT]).draw(ui, |row| {
+    let [picture_w, picture_h] = size::RECENT_PICTURE;
+    let columns = [Len::Is(picture_w), Len::REST, Len::Is(size::ICON)];
+    Area::here(ui, [width, PicturedChoice::Recent.height()]).draw(ui, |row| {
         let cells = row.pad(Pad::sides(space::edge(), 0.0)).columns(&columns, space::edge());
         let [shot, words_here, badge] = cells.as_slice() else { return };
-        shot.stick(Stick::Centre, [shot.width(), size::WAVE_TRACK]).draw(ui, |photo| {
-            if let Some((texture, pixels)) = picture {
-                let (a, b) = photo.corners();
-                crate::ui::kit::card::picture::fitted(ui, texture, pixels, [a, photo.size()], f32::INFINITY, crate::theme::IMAGE);
-                crate::ui::kit::touch::line(&crate::theme::paint(), a, b, crate::ui::kit::tokens::LINE);
-            } else {
-                let (at, _) = photo.stick(Stick::Centre, [size::ICON; 2]).corners();
-                icon::draw(ui, icon::Icon::Level, at);
-            }
+        shot.stick(Stick::Centre, [shot.width(), picture_h]).draw(ui, |photo| {
+            let (a, b) = photo.corners();
+            let dl = crate::theme::paint();
+            card::picture::preview(ui, &dl, a, b, picture, icon::Icon::Level);
+            crate::ui::kit::touch::line(&dl, a, b, crate::ui::kit::tokens::LINE);
         });
-        words_here.stick(Stick::Left, [words_here.width(), size::WAVE_TRACK]).draw(ui, |words_here| {
-            words::body(ui, words::fit(ui, &name, words_here.width()));
+        let [title, caption] = words_here.two_lines();
+        title.draw(ui, |line| {
+            words::body(ui, words::fit(ui, &name, line.width()));
             tips::last(ui, &tip);
-            words::caption_label(ui, &words::fit(ui, status, words_here.width()));
+        });
+        caption.draw(ui, |line| {
+            words::caption_label(ui, &words::fit(ui, status, line.width()));
             tips::last(ui, &tip);
         });
         if let Some(mark) = mark {
             let (at, _) = badge.stick(Stick::Centre, [size::ICON; 2]).corners();
             icon::draw(ui, mark.icon(), at);
         }
+        let ([x, _], [_, bottom]) = row.corners();
+        crate::ui::kit::bar::bottom_border([x, bottom], row.width());
     });
 }
 

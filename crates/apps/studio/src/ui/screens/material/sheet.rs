@@ -661,7 +661,7 @@ impl Sheet {
         let pad = Pad::all(space::EDGE);
         let safe = area.pad(pad);
         let width = size::MATERIAL_REPAIR.min(safe.width());
-        let inner = width - pad.left - pad.right;
+        let inner = safe.stick(Stick::TopLeft, [width, safe.height()]).pad(pad).width();
         if inner < 1.0 {
             return;
         }

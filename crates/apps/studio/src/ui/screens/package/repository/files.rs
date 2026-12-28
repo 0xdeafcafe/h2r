@@ -294,7 +294,7 @@ impl Files {
         }
         let mut dock = Dock::new(ui, Area::here(ui, room));
         let words = format!("{}: {} in, {} out", d.path, counted(d.added as usize, "line"), d.removed);
-        dock.top(size::row(), |area| {
+        dock.top(size::MESSAGE_ROW, |area| {
             area.pad(Pad::sides(space::edge(), 0.0)).draw(ui, |area| feedback::message(ui, Level::Info, &words, area.width()));
         });
         dock.fill(|area| {

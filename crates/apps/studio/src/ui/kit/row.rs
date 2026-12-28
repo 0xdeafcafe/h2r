@@ -103,8 +103,9 @@ pub(crate) struct Row<'a> {
     cutout: Option<(TextureId, [f32; 2])>,
     enlarge: bool,
     picture_slot: bool,
+    picture_size: Option<[f32; 2]>,
     tick: Option<bool>,
-    swatch: Option<[f32; 4]>,
+    swatch: Option<([f32; 4], [f32; 2])>,
     of: &'a str,
     note: &'a str,
     depth: usize,
@@ -175,6 +176,12 @@ impl<'a> Row<'a> {
         self
     }
 
+    /// A wider thumbnail in a row whose pitch is chosen separately.
+    pub(crate) fn picture_in(mut self, picture: Option<TextureId>, size: [f32; 2]) -> Self {
+        self.picture_size = Some(size);
+        self.picture(picture)
+    }
+
     /// An object silhouette occupies one row square, without a frame or
     /// backing. Its kind's icon takes the same place until it is ready.
     pub(crate) fn cutout(mut self, picture: Option<(TextureId, [f32; 2])>) -> Self {
@@ -197,8 +204,12 @@ impl<'a> Row<'a> {
     }
 
     /// A box of a colour, as the screen shows it, before its name.
-    pub(crate) fn swatch(mut self, ink: [f32; 3]) -> Self {
-        self.swatch = Some([ink[0], ink[1], ink[2], 1.0]);
+    pub(crate) fn swatch(self, ink: [f32; 3]) -> Self {
+        self.swatch_in(ink, [size::ICON; 2])
+    }
+
+    pub(crate) fn swatch_in(mut self, [r, g, b]: [f32; 3], picture: [f32; 2]) -> Self {
+        self.swatch = Some(([r, g, b, 1.0], picture));
         self
     }
 
@@ -325,6 +336,8 @@ impl<'a> Row<'a> {
             && self.swatch.is_none() && self.tick.is_none() && self.open.is_none();
         if photo {
             grid.name = grid.icon + size::OPEN_PICTURE[0] + space::WORD;
+        } else if let Some([wide, _]) = self.swatch.map(|(_, picture)| picture).or(self.picture_size) {
+            grid.name += wide - size::ICON;
         } else if plain {
             grid.name = x + space::edge();
         }
@@ -396,11 +409,14 @@ impl<'a> Row<'a> {
             let tick_x = if leading_tick { grid.arrow } else { grid.icon };
             super::button::tick_face(&dl, [mid(tick_x, size::ICON, size::CHECK), mid(y, height, size::CHECK)], ticked, tick_ink);
         }
-        let art = if photo && self.picture.is_some() { size::OPEN_PICTURE } else { [size::ICON; 2] };
-        let slot = if photo { size::OPEN_PICTURE[0] } else { size::ICON };
+        let art = self.swatch.map_or_else(
+            || if photo && self.picture.is_some() { size::OPEN_PICTURE } else { self.picture_size.filter(|_| self.picture.is_some()).unwrap_or([size::ICON; 2]) },
+            |(_, picture)| picture,
+        );
+        let slot = if photo { size::OPEN_PICTURE[0] } else { self.picture_size.map_or(art[0], |size| size[0]) };
         let a = [mid(grid.icon, slot, art[0]), mid(y, height, art[1])];
         let b_icon = [a[0] + art[0], a[1] + art[1]];
-        if let Some(ink) = self.swatch {
+        if let Some((ink, _)) = self.swatch {
             super::touch::fill_value(&dl, a, b_icon, theme::faded(ink, icon_alpha));
             line(&dl, a, b_icon, t::LINE);
         } else if let Some((picture, pixels)) = self.cutout {
@@ -880,13 +896,14 @@ pub(crate) enum TableRow {
     Dense,
     Standard,
     Binding,
+    Trace,
 }
 
 impl TableRow {
     pub(crate) fn height(self) -> f32 {
         match self {
             Self::Dense => size::row(),
-            Self::Standard | Self::Binding => size::TABLE_ROW,
+            Self::Standard | Self::Binding | Self::Trace => size::TABLE_ROW,
         }
     }
 
@@ -897,9 +914,45 @@ impl TableRow {
         self.show_with(ui, id, None, columns, cells, selected, focused, off)
     }
 
+    /// A step in a job's trace. The time and result keep their own ink and
+    /// the row's rule runs below them.
+    pub(crate) fn step(ui: &Ui, id: &str, name: &str, elapsed: &str, icon: Icon, detail: &str) -> Touch {
+        let detail_width = ui.calc_text_size(detail)[0].ceil() + 2.0 * space::edge();
+        let columns = [
+            Column { title: "Time", width: size::OUTPUT_STEP_TIME + space::edge(), right: false },
+            Column { title: "", width: size::CHECK + space::edge(), right: false },
+            Column { title: "Step", width: 0.0, right: false },
+            Column { title: "Result", width: detail_width, right: true },
+        ];
+        let tip = Tip::new(name, "Opens this step in the log");
+        let hit = Self::Trace.drawn(ui, id, &tip, &columns, false, false, |n, at, w, ink| {
+            let h = Self::Trace.height();
+            match n {
+                0 => cell(ui, &columns[n], at, w, h, t::DIM, elapsed),
+                1 if w >= size::CHECK + space::edge() => {
+                    icon::on_face(ui, icon, [at[0] + space::edge(), mid(at[1], h, size::CHECK)], size::CHECK, 1.0, false);
+                }
+                2 => cell(ui, &columns[n], at, w, h, ink, name),
+                3 => cell(ui, &columns[n], at, w, h, t::DIM, detail),
+                _ => {}
+            }
+        });
+        crate::ui::interact::copy_row(ui, &[elapsed, name]);
+        hit
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn show_with(
         self, ui: &Ui, id: &str, icon: Option<Icon>, columns: &[Column<'_>], cells: &[&str],
+        selected: bool, focused: bool, off: Option<&str>,
+    ) -> Touch {
+        self.show_with_icons(ui, id, [icon, None], columns, cells, selected, focused, off)
+    }
+
+    /// The first icon sits in the list gutter. The last sits beside the status.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn show_with_icons(
+        self, ui: &Ui, id: &str, [icon, status]: [Option<Icon>; 2], columns: &[Column<'_>], cells: &[&str],
         selected: bool, focused: bool, off: Option<&str>,
     ) -> Touch {
         let _alpha = off.map(|_| ui.push_style_var(StyleVar::DisabledAlpha(1.0)));
@@ -917,6 +970,13 @@ impl TableRow {
                     icon::on_face(ui, icon, [grid.icon, mid(y, height, size::ICON)], size::ICON, alpha, ink == t::ON_SELECTED);
                 }
                 text(ui, &theme::paint(), grid.name, y, height, x + w - space::icon() - grid.name, ink, words);
+            } else if let Some(status) = status.filter(|_| n + 1 == columns.len() && w >= 2.0 * size::ICON + 2.0 * space::edge() + space::icon()) {
+                let dl = theme::paint();
+                let left = x + space::edge();
+                let after = size::ICON + space::icon();
+                let alpha = if ink == t::DISABLED { DISABLED_ICON } else { 1.0 };
+                icon::draw_on(ui, &dl, status, [left, mid(y, height, size::ICON)], size::ICON, alpha);
+                cell(ui, &columns[n], [x + after, y], w - after, height, ink, words);
             } else if self == Self::Binding && n == 1 && !words.is_empty() {
                 use super::keys::cap;
                 let left = x + space::edge();
@@ -957,9 +1017,13 @@ impl TableRow {
         for (n, (cx, cw)) in places.into_iter().enumerate().filter(|(_, (_, cw))| *cw > 0.0) {
             let at = [on.min[0] + cx, on.min[1]];
             draw(n, at, cw, ink);
-            if n + 1 < columns.len() && cx + cw < w {
+            if self != Self::Trace && n + 1 < columns.len() && cx + cw < w {
                 table_rule(&dl, at, cw, height, CELL_LINE);
             }
+        }
+        if self == Self::Trace {
+            let [x, y] = on.max;
+            fill(&dl, [on.min[0], y - 1.0], [x, y], CELL_LINE);
         }
         on.ring(ui, &dl, lit);
         on

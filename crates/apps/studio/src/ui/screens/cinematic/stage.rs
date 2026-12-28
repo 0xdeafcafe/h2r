@@ -18,7 +18,7 @@ use crate::app::cinematics::{See, camera_at, lanes, lens_at, line, sheet, timeli
 use crate::app::{Action, App, CinematicAction};
 use crate::camera::Controller;
 use crate::theme;
-use crate::ui::kit::layout::{Area, Pad, Stick};
+use crate::ui::kit::layout::{Area, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -295,16 +295,21 @@ impl Stage {
         if start {
             return;
         }
+        let strip = stage.pad(Pad::all(space::EDGE)).stick(Stick::Bottom, [stage.width(), size::CHIP]);
+        let halves = strip.columns(&[Len::REST; 2], space::WORD);
         if let Some((name, facts)) = chip(cx.app) {
-            bar::facts(ui, [x + space::WORD, y + h - space::WORD], w * 0.5 - space::WORD, &name, &facts);
+            let ([left, _], [_, bottom]) = halves[0].corners();
+            bar::facts(ui, [left, bottom], halves[0].width(), &name, &facts);
         }
         if through.is_some() {
             let words = match hand(cx.app) {
                 Ok(()) => "Looking through the camera. Drag to move it.".to_owned(),
                 Err(why) => format!("Looking through the camera. {why}."),
             };
-            let wide = (ui.calc_text_size(&words)[0].ceil() + 2.0 * space::WORD).min(w * 0.5 - space::WORD);
-            bar::facts(ui, [x + w - space::WORD - wide, y + h - space::WORD], wide, &words, "");
+            let wide = ui.calc_text_size(&words)[0].ceil() + 2.0 * space::WORD;
+            let chip = halves[1].stick(Stick::BottomRight, [wide, size::CHIP]);
+            let ([left, _], [_, bottom]) = chip.corners();
+            bar::facts(ui, [left, bottom], chip.width(), &words, "");
         }
     }
 

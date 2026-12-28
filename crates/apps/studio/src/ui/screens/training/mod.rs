@@ -446,9 +446,9 @@ impl Screen for Training {
         match app.training.view {
             View::Train => vec![
                 Pane::new("runs", "Runs", Icon::Graph, Place::Left),
-                Pane::new("values", "Numbers", Icon::Curve, Place::Right),
-                Pane::new("setup", "Setup", Icon::Settings, Place::Right),
-                Pane::new("compare", "Test match", Icon::Players, Place::Foot),
+                Pane::new("values", "Numbers", Icon::Curve, Place::Right).size(size::TRAINING_NUMBERS),
+                Pane::new("setup", "Setup", Icon::Settings, Place::Right).size(size::TRAINING_NUMBERS),
+                Pane::new("compare", "Compare", Icon::Players, Place::Foot).size(size::TRAINING_MATCH),
             ],
             View::Playtest => vec![Pane::new("matches", "Setup", Icon::Settings, Place::Right).size(size::EMPTY_WIDTH)],
             View::Superbounce => vec![
@@ -473,6 +473,10 @@ impl Screen for Training {
             "spartans" => (!app.sim.spartans.is_empty()).then(|| app.sim.spartans.len().to_string()),
             _ => None,
         }
+    }
+
+    fn pane_title(&self, _app: &App, id: &str) -> Option<String> {
+        (id == "compare").then(|| "Test match".into())
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {

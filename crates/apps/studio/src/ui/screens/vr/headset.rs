@@ -19,18 +19,17 @@ use crate::ui::chain_row::{self, LevelPicker};
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tool, toggle};
 use crate::ui::kit::chart::{Bar, Chart, Rule};
-use crate::ui::kit::device::Model;
+use crate::ui::kit::device::{DeviceRow, DeviceRowDetails, Model, ROW_HEIGHT};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, ink, size, space};
-use crate::ui::kit::{bar, live, row, touch};
+use crate::ui::kit::{bar, live, row};
 use crate::ui::screens::devices;
 use crate::ui::shell::Cx;
 
 const LINK_H: f32 = size::CHIP * 2.0;
-const HEADSET_ROW: f32 = size::ROW * 3.0 + space::GROUP;
 const NO_TEST: &str = "Start a VR test first";
 const UNSAID: &str = "not reported";
 /// Recordings there is room for.
@@ -96,7 +95,8 @@ fn route(s: &VrStreamStatus) -> Option<&'static str> {
     let said = s.perf.transport.route.as_deref()?.to_ascii_lowercase();
     Some(match said.as_str() {
         r if r.contains("usb") || r.contains("adb") => "USB",
-        r if r.contains("lan") || r.contains("wifi") || r.contains("wi-fi") || r.contains("tcp") => "the network",
+        r if r.contains("wifi") || r.contains("wi-fi") => "Wi-Fi",
+        r if r.contains("lan") || r.contains("tcp") => "the network",
         _ => "a way it does not name",
     })
 }
@@ -192,7 +192,7 @@ impl Headset {
 /// its page. It is as tall with none, so one that comes moves nothing.
 fn head(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    let head = Area::here(ui, [ui.content_region_avail()[0], HEADSET_ROW]);
+    let head = Area::here(ui, [ui.content_region_avail()[0], ROW_HEIGHT]);
     let device = cx.app.devices.headset();
     let (code, here) = device.map_or(("", false), |d| (d.code.as_str(), d.reach.here()));
     let play = &cx.studio.play.play;
@@ -208,31 +208,31 @@ fn head(cx: &mut Cx<'_, '_>) {
         (Some(_), None) => "Streaming".into(),
         _ => state,
     };
-    let active = here || linked.is_some();
-    let open = head.draw(ui, |area| {
-        let row = area.pad(Pad::sides(space::edge(), 0.0));
-        let side = area.pad(Pad::all(space::edge())).height();
-        let parts = row.columns(&[Len::Is(side), Len::REST, Len::Is(size::TOOL)], space::edge());
-        let plate = parts[0].stick(Stick::Centre, [side; 2]);
-        if !plate.is_empty() {
-            Model::new(Kind::Quest, code).plate(ui, &cx.studio.fonts, plate.corners().0, plate.size(), if here { 1.0 } else { 0.6 });
-        }
-        let words = parts[1];
-        let lines = [(name, t::TEXT), (model, t::DIM), (state.as_str(), if active { t::OK } else { t::DIM })];
-        let rows = lines.into_iter().filter(|(text, _)| !text.is_empty());
-        let count = rows.clone().count();
-        let labels = words.stick(Stick::Left, [words.width(), size::ROW * count as f32]);
-        let bands = labels.rows(&[Len::Is(size::ROW); 3][..count], 0.0);
-        for ((words, ink), band) in rows.zip(bands) {
-            let ([x, y], _) = band.corners();
-            touch::text(ui, &crate::theme::paint(), x, y, band.height(), band.width(), ink, words);
-        }
-        let tool = parts[2].pad(Pad::sides(0.0, space::edge()));
-        tool.stick(Stick::TopRight, [size::TOOL; 2]).draw(ui, |_| {
+    let row = DeviceRow {
+        id: "vr-headset-device",
+        tip: Tip::new(name, "Show the headset, its files and setup"),
+        picture: Some(Model::new(Kind::Quest, code)),
+        status: &state,
+        selected: false,
+        away: !here,
+        progress: None,
+    };
+    let mut dock = Dock::new(ui, head);
+    let tool_open = dock.right(Len::Is(size::TOOL + space::edge()), |area| {
+        area.inset(Stick::TopLeft, [size::TOOL; 2], Pad::sides(0.0, space::edge())).draw(ui, |_| {
             Tool::new("vr-its-page", Icon::Device, "Open Devices", "Show the headset, its files and setup").key(Bound::Own("D")).show(ui)
         }).unwrap_or(false)
     }).unwrap_or(false);
-    if open {
+    let row_open = dock.fill(|area| {
+        let details = DeviceRowDetails {
+            width: area.width(),
+            model: Some(model),
+            status_ink: (here || linked.is_some()).then_some(t::OK),
+        };
+        let hit = row.show_in(ui, &cx.studio.fonts, cx.focused, details);
+        hit.clicked || hit.return_pressed(ui)
+    }).unwrap_or(false);
+    if row_open || tool_open {
         devices(cx);
     }
 }
@@ -602,6 +602,8 @@ mod tests {
         assert_eq!(route(&s), Some("USB"));
         s.perf.transport.route = Some("lan".into());
         assert_eq!(route(&s), Some("the network"));
+        s.perf.transport.route = Some("wi-fi".into());
+        assert_eq!(route(&s), Some("Wi-Fi"));
     }
 
     #[test]

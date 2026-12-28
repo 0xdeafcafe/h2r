@@ -75,7 +75,8 @@ fn layout([w, h]: [f32; 2], frame: Frame) -> Layout {
     let width = frame.width().min(w - margin).max(1.0);
     let head = frame.title_height();
     let foot = frame.footer_height();
-    Layout { width, head, body_max: (h - margin - head - foot).max(1.0), foot }
+    let height = frame.fixed_height().map_or(h - margin, |height| height.min(h - margin));
+    Layout { width, head, body_max: (height - head - foot).max(1.0), foot }
 }
 
 fn list_height(rows: usize, editing: bool) -> f32 {
@@ -116,6 +117,12 @@ impl<'a> Dialog<'a> {
 
     pub(crate) fn preview(mut self) -> Self {
         if self.frame != Frame::Open { self.frame = Frame::Preview; }
+        self
+    }
+
+    /// A gallery with a live detail pane and enough room for three pictures.
+    pub(crate) fn sky_picker(mut self) -> Self {
+        self.frame = Frame::SkyPicker;
         self
     }
 
@@ -174,7 +181,9 @@ impl<'a> Dialog<'a> {
         let [w, h] = viewport.work_size();
         let bounds = layout([w, h], self.frame);
         let width = bounds.width;
-        popup_anchor::next_window_bounds([width, 0.0], [width, bounds.head + bounds.body_max + bounds.foot]);
+        let tall = bounds.head + bounds.body_max + bounds.foot;
+        let least = self.frame.fixed_height().map_or(0.0, |_| tall);
+        popup_anchor::next_window_bounds([width, least], [width, tall]);
         // SAFETY: next-window request on the current UI thread.
         unsafe {
             sys::igSetNextWindowPos(
@@ -231,7 +240,7 @@ fn head(ui: &Ui, title: &str, close_id: &str, bounds: &Layout, frame: Frame) -> 
         let [top, bottom] = frame.title_fill();
         dl.add_rect_down([x, y], [x + w, y + h], theme::ink(top), theme::ink(bottom));
         let _font = words::push_bold(ui);
-        text(ui, &dl, x + inset, y, h, (w - inset - side - space::edge()).max(0.0), t::TEXT, title);
+        text(ui, &dl, x + inset, y, h, (w - inset - side - space::edge()).max(0.0), if frame == Frame::SkyPicker { t::ON_SELECTED } else { t::TEXT }, title);
     }
     let top = mid(y, h, side);
     ui.set_cursor_screen_pos([x + w - side - frame.close_inset(), top]);
@@ -281,7 +290,7 @@ impl Body<'_> {
     pub(crate) fn body_named<T: Default>(&self, id: &str, draw: impl FnOnce() -> T) -> T {
         let ui = self.ui;
         let w = self.bounds.width;
-        let pad = size::dialog_inset();
+        let pad = self.frame.body_inset();
         let mut result = T::default();
         popup_anchor::next_window_bounds([w, 0.0], [w, self.bounds.body_max]);
         let flags = ChildFlags::NAV_FLATTENED | ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_AUTO_RESIZE | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
@@ -665,12 +674,16 @@ impl Body<'_> {
         let [x, y] = ui.cursor_screen_pos();
         let open = self.frame == Frame::Open;
         let border = size::dialog_border();
-        let (gap, preferred, max_height, inset) = if open {
+        let sky = self.frame == Frame::SkyPicker;
+        let (gap, preferred, max_height, inset) = if sky {
+            let height = self.bounds.body_max - ui.cursor_pos()[1] - space::edge();
+            (size::PANE_GAP, size::SKY_PICKER_DETAIL, height.max(1.0), border)
+        } else if open {
             (size::dialog_column(), OPEN_PREVIEW, size::DIALOG_KIND_ROW * OPEN_VISIBLE_ROWS + 2.0 * border, border)
         } else {
             (size::PANE_GAP, size::dialog_preview(), size::dialog_row() * 12.0, 2.0 * border)
         };
-        let height = self.preview_height().min(max_height);
+        let height = if sky { max_height } else { self.preview_height().min(max_height) };
         let w = (self.width() - gap).max(2.0);
         let usual = preferred.min(w * 0.5);
         let ends = [usual.min(w * 0.35), (w - usual).max(usual)];

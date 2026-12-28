@@ -67,8 +67,8 @@ const PREVIEW_CONTROL: f32 = size::MODEL_PREVIEW_CONTROL;
 
 /// Show, the divider, the light switch and selector, and Run when it has a clock.
 fn preview_tools_width(run: bool) -> f32 {
-    let gap = space::icon();
-    let divider = bar::strip_rule_width() + 2.0 * gap;
+    let gap = bar::next_width();
+    let divider = bar::gap_width();
     2.0 * PREVIEW_CONTROL + divider + size::TOOL + gap
         + if run { size::TOOL + gap } else { 0.0 }
 }
@@ -842,12 +842,6 @@ impl Screen for Model {
         let room = cx.room[0];
         let bench = self.bench(cx.app);
         let run = self.view.swing().is_some();
-        let right = if bench == Bench::Wrap {
-            let tools = 3.0 + f32::from(u8::from(run));
-            lay::Lay::ENDS_W + tools * size::TOOL + (tools - 1.0) * bar::NEXT
-        } else {
-            preview_tools_width(run)
-        };
         let draw = |end| match end {
             bar::End::Left => {
                 let alone = f.setup.target.alone();
@@ -877,8 +871,13 @@ impl Screen for Model {
             bar::End::Right => self.view_tools(cx, f, bench),
         };
         if bench == Bench::Wrap {
-            bar::ends(ui, room, right, draw);
+            bar::document_tools(|| {
+                let tools = 3.0 + f32::from(u8::from(run));
+                let right = lay::Lay::ends_width() + tools * size::TOOL + (tools - 1.0) * bar::next_width();
+                bar::ends(ui, room, right, draw);
+            });
         } else {
+            let right = preview_tools_width(run);
             let mut draw = draw;
             bar::tools(ui, "model-tools-more", room, right, |end, _| draw(end));
         }

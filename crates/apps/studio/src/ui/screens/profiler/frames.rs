@@ -9,7 +9,7 @@ use perf_recording::costs::{Beside, Kind, Lane};
 use perf_recording::Recording;
 
 use super::{ms, paint_words, words_row};
-use crate::app::profiler::{Jump, Shown, Told, View};
+use crate::app::profiler::{Jump, Line, Shown, Told, View};
 use crate::app::{Action, App};
 use crate::ui::interact;
 use crate::ui::kit::chart::{self, Bar, Chart, Rule};
@@ -19,7 +19,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Span, Timeline, Track};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, ink, size, space};
-use crate::ui::kit::{bar, feedback, row, tabs};
+use crate::ui::kit::{bar, feedback, row, tabs, words};
 use crate::ui::shell::Cx;
 
 const KINDS: [(&str, &str); 6] = [
@@ -69,29 +69,40 @@ fn strip(r: &Recording, told: &Rc<Told>) -> Strip {
     }
 }
 
-/// A recording in one line.
-fn facts(told: &Told, name: &str) -> String {
-    let Some(s) = &told.spread else { return String::new() };
-    let change = told.was.as_ref().map(|before| format!("    {:+.2} ms", s.mean - before.mean)).unwrap_or_default();
-    format!("{name}    {:.0} fps    Mean {:.2} ms{change}", s.fps(), s.mean)
+fn summary(ui: &Ui, area: Area, told: &Told, name: &str) {
+    let inner = area.pad(Pad::sides(space::EDGE, 0.0));
+    let mut dock = Dock::new(ui, inner);
+    dock.gap(space::WORD);
+    {
+        let _bold = words::push_bold(ui);
+        let name_w = ui.calc_text_size(name)[0].ceil();
+        let width = Len::Part { share: 0.45, least: 0.0, most: name_w };
+        paint_words(ui, dock.cut(Edge::Left, width), name, t::TEXT);
+    }
+    if let Some(spread) = &told.spread {
+        let mut say = |label: &str, colour| {
+            let width = ui.calc_text_size(label)[0].ceil();
+            paint_words(ui, dock.cut(Edge::Left, Len::Is(width)), label, colour);
+        };
+        say(&format!("{:.0} fps", spread.fps()), t::TEXT);
+        say(&format!("Mean {:.2} ms", spread.mean), t::DIM);
+        if let Some(before) = &told.was {
+            let change = spread.mean - before.mean;
+            say(&format!("{change:+.2} ms"), change_ink(change));
+        }
+    }
+    let over = format!("Over {} ms", ms(told.key.line.ms()));
+    let labels = [("Game", t::INFO), (over.as_str(), t::GOLD), ("Hitch", t::ERROR)];
+    dock.fill(|area| chart::legend(ui, area.width(), area.height(), &labels));
 }
 
-fn summary(ui: &Ui, area: Area, told: &Told, name: &str) {
-    let text = facts(told, name);
-    let over = format!("Over {} ms", ms(told.key.line.ms()));
-    let labels = [("Game", t::LINK), (over.as_str(), t::GOLD), ("Hitch", t::ERROR)];
-    let widths = labels.map(|(label, _)| ui.calc_text_size(label)[0].ceil());
-    let key_width = widths.iter().sum::<f32>() + (labels.len() - 1) as f32 * space::EDGE;
-    let inner = area.pad(Pad::sides(space::EDGE, 0.0));
-    if inner.width() < ui.calc_text_size(&text)[0] + key_width + space::EDGE {
-        return paint_words(ui, inner, &text, t::TEXT);
-    }
-    let mut dock = Dock::new(ui, inner);
-    dock.gap(space::EDGE);
-    let key = dock.cut(Edge::Right, Len::Is(key_width));
-    paint_words(ui, dock.rest(), &text, t::TEXT);
-    for (cell, (label, colour)) in key.columns(&widths.map(Len::Is), space::EDGE).into_iter().zip(labels) {
-        paint_words(ui, cell, label, colour);
+fn change_ink(change: f64) -> [f32; 4] {
+    if change > 0.0 {
+        t::GOLD
+    } else if change < 0.0 {
+        t::OK
+    } else {
+        t::TEXT
     }
 }
 
@@ -224,10 +235,12 @@ impl Frames {
         let has_pick = cx.app.profiler.picked.is_some();
         let ui = cx.ui;
         let Some(strip) = &self.strip else { return };
-        let (line, other) = (told.key.line, if told.key.line.fps() == 120 { 60 } else { 120 });
-        let first = format!("{} fps, {} ms", line.fps(), ms(line.ms()));
-        let second = format!("{other} fps, {} ms", ms(1000.0 / f64::from(other)));
-        let rules = [Rule { at: line.ms() as f32, name: &first }, Rule { at: 1000.0 / other as f32, name: &second }];
+        let line = told.key.line;
+        // The first guide is the threshold for gold. The other rates are reference points.
+        let mut rates = Line::ALL;
+        rates.sort_by_key(|rate| (*rate != line, rate.fps()));
+        let names = rates.map(|rate| format!("{} fps, {} ms", rate.fps(), ms(rate.ms())));
+        let rules: [Rule<'_>; Line::ALL.len()] = std::array::from_fn(|i| Rule { at: rates[i].ms() as f32, name: &names[i] });
         let detail = told.spread.map(|s| format!(" {} over {} ms. Longest {} ms.", told.over, ms(line.ms()), ms(s.max))).unwrap_or_default();
         let does = format!("How long each frame took, the newest at the right. Gold is over the line, red is a hitch. Press one to see what ran in it.{detail}");
         let chart = Chart {
@@ -236,17 +249,17 @@ impl Frames {
             does: &does,
             bars: &strip.frames,
             rules: &rules,
-            top: told.top as f32,
-            colour: t::LINK,
+            top: told.top.max(Line::Thirty.ms()) as f32,
+            colour: t::INFO,
             picks: true,
         };
         let strip_size = if has_pick {
-            Len::Part { share: 0.35, least: size::BAND, most: size::LIST_SIDE_MIN }
+            Len::Part { share: 0.35, least: size::BAND, most: size::FRAME_CHART }
         } else {
             Len::Part { share: 0.49, least: size::BAND, most: f32::MAX }
         };
         dock.cut(Edge::Top, strip_size).draw(ui, |area| {
-            let hit = chart.show(ui, area.size(), cx.app.profiler.picked);
+            let hit = chart.show_numbered(ui, area.size(), cx.app.profiler.picked);
             chart.picked_time(ui, &hit, cx.app.profiler.picked);
             if let Some(n) = hit.picked.filter(|_| ui.is_mouse_down(MouseButton::Left)) {
                 cx.app.profiler.pick(Some(n));
@@ -261,18 +274,21 @@ impl Frames {
         if strip.gpu.is_empty() {
             return;
         }
+        let gpu_guide = Rule { at: Line::OneTwenty.ms() as f32, name: "120 fps, 8.3 ms" };
+        let gpu_rules = [rules[0], gpu_guide];
+        let rules = if line == Line::OneTwenty { &gpu_rules[..1] } else { &gpu_rules[..] };
         let chart = Chart {
             id: "profiler-gpu",
             name: "GPU frames",
             does: "How long the GPU took over each picture it timed",
             bars: &strip.gpu,
-            rules: &rules[..1],
-            top: (told.top as f32).min(told.gpu.map_or(f32::MAX, |s| (s.max * 1.2) as f32)).max(1.0),
+            rules,
+            top: (told.top as f32).min(told.gpu.map_or(f32::MAX, |s| (s.max * 1.2) as f32)).max(gpu_guide.at * 1.1),
             colour: t::OK,
             picks: false,
         };
         dock.cut(Edge::Top, Len::Part { share: 0.20, least: size::BAND, most: size::LEVEL_PICTURE })
-            .draw(ui, |area| chart.show(ui, area.size(), None));
+            .draw(ui, |area| chart.show_numbered(ui, area.size(), None));
     }
 
     /// The picked frame, by thread.
@@ -301,7 +317,7 @@ impl Frames {
             takes: None,
             off: None,
         };
-        dock.top(size::FACT_LABEL[1], |area| {
+        dock.top(size::PROFILER_THREADS, |area| {
             if area.height() < size::RULER + size::TRACK {
                 return;
             }
@@ -357,7 +373,7 @@ impl Frames {
         };
         let reference = reference.as_deref().unwrap_or("Reference");
         let comparing = told.key.against.is_some();
-        let all = [(label, 0.0), ("Of", 0.0), ("Mean, ms", size::LABEL_W), ("Longest, ms", size::DIALOG_LABEL), (reference, size::LABEL_W), ("Change", size::LABEL_W), ("Difference in ms", size::LEVEL_CARD)];
+        let all = [(label, 0.0), ("Of", 0.0), ("Mean, ms", size::MEAN_COLUMN), ("Longest, ms", size::DIALOG_LABEL), (reference, size::MEAN_COLUMN), ("Change", size::CHANGE_COLUMN), ("Difference in ms", size::DIFFERENCE_COLUMN)];
         let wide = all[2..].iter().map(|(_, width)| width).sum::<f32>() + size::FORM_VALUE_MIN;
         let visible = [0, 2, 4, 5, 6, 3].into_iter()
             .filter(|&n| n <= 3 || (comparing && (n != 6 || cx.room[0] >= wide))).collect::<Vec<_>>();
@@ -392,11 +408,12 @@ impl Frames {
         let mine = (c.name.clone(), c.of.clone());
         let detail = format!("{} · {}", c.name, c.of);
         let tip = Tip::new(cells[0], "Double-click for the longest frame. Shift F10 opens actions.").note(&detail);
-        let on = row::drawn_row(ui, &id, &tip, columns, self.cost.as_ref() == Some(&mine), cx.focused, |n, at, width, colour| {
-            if visible[n] == 6 {
-                row::difference(at, width, b.change(), maximum, colour);
-            } else {
-                row::cell(ui, &columns[n], at, width, size::row(), colour, cells[n]);
+        let selected = self.cost.as_ref() == Some(&mine);
+        let on = row::TableRow::Dense.drawn(ui, &id, &tip, columns, selected, cx.focused, |n, at, width, colour| {
+            match visible[n] {
+                6 => row::difference(at, width, b.change(), maximum, colour),
+                5 if !selected => row::cell(ui, &columns[n], at, width, size::row(), b.change().map_or(colour, change_ink), cells[n]),
+                _ => row::cell(ui, &columns[n], at, width, size::row(), colour, cells[n]),
             }
         });
         interact::copy_row(ui, &cells);

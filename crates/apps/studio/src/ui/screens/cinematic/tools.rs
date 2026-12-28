@@ -16,7 +16,7 @@ use crate::ui::screens::world::view;
 use crate::ui::shell::Cx;
 
 const ADD: &str = "##cine-bar-add-list";
-const LENS_W: f32 = size::VALUE_ROW_INLINE;
+const LENS_W: f32 = size::CINEMATIC_LENS;
 /// The widest and the narrowest a shot sees, degrees.
 pub(super) const LENS: [f32; 2] = [5.0, 120.0];
 const SEE: [(&str, &str); 3] = [

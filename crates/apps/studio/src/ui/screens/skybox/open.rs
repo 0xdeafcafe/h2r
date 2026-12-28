@@ -19,7 +19,7 @@ use crate::app::sky_shelf::{Looked, Place, picture_of};
 use crate::app::{App, pools};
 use crate::ui::kit::dialog::{Body, Dialog, Foot, PreviewPane};
 use crate::ui::kit::button::{self, Button, Tone};
-use crate::ui::kit::card::Shot;
+use crate::ui::kit::card::{Shot, ShotSize};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field;
@@ -178,7 +178,7 @@ impl Open {
             self.name = None;
         }
         let mut opened = (opening || ui.is_popup_open(POPUP)) && !self.leave && !drag::carrying();
-        Dialog::new(POPUP).title("Open one of the game's skies").close_id("skybox-open-close").preview()
+        Dialog::new(POPUP).title("Open one of the game's skies").close_id("skybox-open-close").sky_picker()
             .show(ui, &mut opened, |d| self.window(cx, d));
         (self.leave, cx.app.sky_screen.window) = (false, opened);
         if !opened {
@@ -194,7 +194,10 @@ impl Open {
         }
         let (looked, does) = d.body(|| {
             let places = cx.app.sky_places();
-            self.head(ui, places.len(), &mut cx.app.sky_shelf.hour);
+            column(ui, |body| {
+                let height = if d.width() < size::EMPTY_WIDTH + size::FORM_LABEL_W { size::SKY_PICKER_TOOLBAR + size::FIELD } else { size::SKY_PICKER_TOOLBAR };
+                body.band(height, |_| self.head(ui, places.len(), &mut cx.app.sky_shelf.hour));
+            });
             let mut side = self.side;
             let mut does = None;
             let mut looked = None;
@@ -317,7 +320,7 @@ impl Open {
         let mut does = None;
         column(ui, |body| body.inset(Pad::all(size::dialog_column()), |grid| grid.put(|width| {
             let wide = card_width(width);
-            let cards = vec![[wide, Shot::pick_height(wide)]; shown.len()];
+            let cards = vec![[wide, Shot::pick_height_as(wide, ShotSize::SkyPicker)]; shown.len()];
             flow(ui, width, [size::dialog_column(); 2], &cards, |n, cell| {
             let place = shown[n];
             // Its picture is read when it is first in view.
@@ -331,7 +334,7 @@ impl Open {
             let tip = Tip::new(&place.name, "Shows what its sky is made of. A double click uses it for this level").key(Bound::Focused("Return"));
             let shot = Shot { id: &id, tip, note: &note, picture, icon: Icon::Level, off: None };
             // One of the cards is a stop for Tab; the arrows go to the others.
-            let draw = || shot.pick(ui, cell.width(), selected, "");
+            let draw = || shot.pick_as(ui, cell.width(), selected, "", ShotSize::SkyPicker);
             let on = if n == stop { draw() } else { past_tab(ui, draw) };
             if selected && stop != current {
                 ui.set_scroll_here_y(0.5);
@@ -408,7 +411,7 @@ impl Open {
     fn made_of(&mut self, cx: &mut Cx<'_, '_>, looked: &Looked) {
         let ui = cx.ui;
         column(ui, |body| {
-            body.band(size::FORM_LABEL_W, |area| self.preview(cx, looked, area));
+            body.band(size::SKY_PICKER_OUTSIDE, |area| self.preview(cx, looked, area));
             body.put(|_| self.parts(cx, looked));
         });
     }
@@ -466,7 +469,7 @@ impl Open {
             let picture = tile.and_then(|t| cx.studio.map_list.picture(cx.gpu, &format!("sky-looked-{}-{}", looked.map, layer.id), t));
             let name = pools::words(&layer.id);
             let id = format!("skybox-open-piece-{at}");
-            let row = Row::new(&id, &name).tick(!self.without.contains(&at)).picture(picture).icon(layers::icon(&layer.kind)).list();
+            let row = Row::new(&id, &name).tick(!self.without.contains(&at)).picture_in(picture, size::SKY_PICKER_PIECE).icon(layers::icon(&layer.kind)).list().pitch(size::TABLE_ROW);
             let row = row.note(&note).does("Ticked, it comes along. Drag it out of the window to put only this in the sky");
             let hit = if nth == 0 { row.show(ui) } else { past_tab(ui, || row.show(ui)) };
             if hit.clicked && !entered && !self.without.remove(&at) {

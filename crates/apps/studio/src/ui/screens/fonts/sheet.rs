@@ -34,7 +34,6 @@ const COLUMNS: usize = 16;
 /// Between two characters.
 const GAP: f32 = size::DIALOG_BORDER;
 const INSET_COLUMNS: usize = 9;
-const INSET_ROW_AT_2X: f32 = size::WAVE_TRACK;
 
 pub(super) struct Sheet {
     pub(super) zoom: usize,
@@ -76,7 +75,7 @@ impl Laid {
     fn inset(mut self, width: f32, points: f32) -> Self {
         self.across = self.across.min(INSET_COLUMNS);
         self.pitch[0] = self.pitch[0].max((width - GAP) / self.across as f32);
-        self.pitch[1] = self.pitch[1].max(INSET_ROW_AT_2X * points / POINTS[1] + GAP);
+        self.pitch[1] = self.pitch[1].max(size::FONT_SAMPLE * points / POINTS[1] + GAP);
         self
     }
 
@@ -340,7 +339,7 @@ mod tests {
         assert_eq!(Laid::new([200, 15], 8.0, 100.0, 3).across, 1, "one, however narrow");
         let inset = Laid::new([16, 16], 2.0, 339.0, 90).inset(339.0, 2.0);
         assert_eq!((inset.across, inset.rows()), (9, 10));
-        assert_eq!(inset.pitch[1], INSET_ROW_AT_2X + GAP);
+        assert_eq!(inset.pitch[1], size::FONT_SAMPLE + GAP);
         assert_eq!(inset.image, [32.0, 32.0]);
     }
 

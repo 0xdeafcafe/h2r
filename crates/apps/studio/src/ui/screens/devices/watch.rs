@@ -11,7 +11,7 @@ use crate::app::map_pack::Picture;
 use crate::devices::{Ask, Board, Device, Level, Live, View};
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tool};
-use crate::ui::kit::chart::{Bar, Chart, ChartHit, Rule};
+use crate::ui::kit::chart::{self, Bar, Chart, ChartHit, Rule};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field;
 use crate::ui::kit::form;
@@ -27,13 +27,10 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
-/// Height of the two histories below the picture.
-const CHART: f32 = size::DIALOG_FOOT;
-/// The search keeps its place at the right of the log's filter.
-const LOG_ACTIONS: f32 = size::SCREEN_STRIP[1];
 /// A frame at 60 a second, and at 30.
 const SIXTY: f32 = 1000.0 / 60.0;
 const THIRTY: f32 = 1000.0 / 30.0;
+const FRAME_THRESHOLDS: [(&str, [f32; 4]); 2] = [("Over 16.7 ms", t::GOLD), ("Over 33.3 ms", t::ERROR)];
 
 pub(super) struct State {
     find: String,
@@ -129,7 +126,7 @@ impl Devices {
         let limit = live.memory_most.map_or_else(String::new, |limit| format!("{limit:.0} MB limit"));
         let title = if limit.is_empty() { "Memory".to_owned() } else { format!("Memory  ·  {limit}") };
         let frame = start::SECTION + size::LEVEL_CARD;
-        let memory = start::SECTION + size::SCREEN_THUMB[1];
+        let memory = start::SECTION + size::MEMORY_PLOT;
         let summary = if ms.is_empty() { 0.0 } else { size::PANE_TOOLS };
         let height = frame + memory + size::ROW + summary;
         let mut dock = Dock::new(ui, area.stick(Stick::Top, [area.width(), height]));
@@ -138,7 +135,7 @@ impl Devices {
         let plots = dock.rest();
         let parts = [Len::Rest { weight: frame, least: 0.0 }, Len::Rest { weight: memory, least: 0.0 }];
         let charts = [
-            ("device-frame-history", "Frame time  ·  Last 2 minutes", "Over 16.7 ms   Over 33.3 ms"),
+            ("device-frame-history", "Frame time  ·  Last 2 minutes", ""),
             ("device-memory-history", title.as_str(), mb.as_str()),
         ];
         for (n, (plot, (id, title, note))) in plots.rows(&parts, 0.0).into_iter().zip(charts).enumerate() {
@@ -196,7 +193,9 @@ impl Devices {
                 facts::kv(ui, "Limit", &amount(limit));
                 if let Some((used, max)) = used.zip(limit) {
                     facts::kv(ui, "Room left", &amount(Some((max - used).max(0.0))));
-                    feedback::progress(ui, width, Some((used / max).clamp(0.0, 1.0)));
+                    let portion = (used / max).clamp(0.0, 1.0);
+                    let ink = if portion >= 0.9 { t::GOLD } else { t::OK };
+                    feedback::progress_labelled(ui, [width, size::DEVICE_MEMORY_METER], Some(portion), ink, "");
                 }
             });
         }
@@ -259,7 +258,7 @@ impl Devices {
         let area = Area::here(ui, ui.content_region_avail());
         let mut dock = Dock::new(ui, area);
         let charts = area.width() >= size::FORM_W && area.height() > size::LEVEL_CARD + size::ROW;
-        let reserve = if charts { start::SECTION + CHART } else { size::ROW * 2.0 };
+        let reserve = if charts { start::SECTION + size::DEVICE_CHART } else { size::ROW * 2.0 };
         let footer = dock.cut(Edge::Bottom, Len::Is(reserve));
         self.picture(cx, live, dock.rest(), Some(&device.name));
         if charts {
@@ -411,8 +410,8 @@ impl Devices {
         let mut take = self.watch.pick.keys(ui, cx.focused);
         let mut lines = None;
         dock.top(size::PANE_TOOLS, |bar| {
-            let tools = LOG_ACTIONS.min((bar.width() - tabs::switch_width(ui, &levels) - space::edge()).max(size::TOOL));
-            let search_w = (tools - size::TOOL - bar::NEXT).max(1.0);
+            let tools = size::LOG_ACTIONS.min((bar.width() - tabs::switch_width(ui, &levels) - space::edge()).max(size::TOOL));
+            let search_w = (tools - size::TOOL).max(1.0);
             bar::pane_bar(ui, "device-log-tools", bar.width(), tools, |end, _| match end {
                 End::Left => {
                     if let Some(to) = tabs::switch(ui, "device-log-level", &levels, on) {
@@ -492,7 +491,16 @@ fn times(ui: &Ui, live: &Live, area: Area) {
 #[allow(clippy::too_many_arguments)]
 fn history_section(ui: &Ui, area: Area, live: &Live, memory: bool, title: &str, note: &str, selected: Option<u64>, picks: bool) -> Option<ChartHit> {
     let mut dock = Dock::new(ui, area);
-    dock.top(start::SECTION, |head| start::section_note(ui, title, note, head.width()));
+    dock.top(start::SECTION, |head| {
+        if picks && !memory {
+            let width = chart::legend_width(ui, &FRAME_THRESHOLDS).min(head.width() * 0.5);
+            start::section(ui, title, head.width(), [width, size::ROW], || {
+                chart::legend(ui, width, size::ROW, &FRAME_THRESHOLDS);
+            });
+        } else {
+            start::section_note(ui, title, note, head.width());
+        }
+    });
     dock.fill(|plot| history(ui, live, memory, plot.size(), selected, picks))
 }
 

@@ -13,7 +13,7 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
-const WIDE: f32 = size::EMPTY_WIDTH;
+const WIDE: f32 = size::START_CHOICES;
 pub(super) const TIMELINE: f32 = size::SCREEN_STRIP[1];
 
 /// What a card starts with. The last brings in a camera from a file.

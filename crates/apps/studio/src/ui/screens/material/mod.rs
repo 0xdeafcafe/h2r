@@ -41,8 +41,6 @@ use crate::ui::kit::touch::still;
 use crate::ui::kit::{bar, pane, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
-/// The shell gives document tools the shared four-point spacing.
-const DOCUMENT_JOIN: f32 = space::ICON;
 
 /// What is in front.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,8 +200,7 @@ impl Material {
         let above = self.preview_above_graph;
         let away = form.then_some("Show the graph first");
         const VIEWS: [(&str, &str); 2] = [("Graph", "The material as nodes joined by lines"), ("Form", "Every node's values, one under another")];
-        let preview_tools = bar::strip_rule_width() + 2.0 * DOCUMENT_JOIN + size::TOOL
-            + if above { size::TOOL + preview::LIGHT_W + 2.0 * DOCUMENT_JOIN } else { 0.0 };
+        let preview_tools = bar::gap_width() + size::TOOL + if above { preview::INLINE_TOOLS + 2.0 * bar::next_width() } else { 0.0 };
         bar::tools(ui, "material-tools-more", cx.room[0], tabs::switch_width(ui, &VIEWS) + preview_tools, |end, _| match end {
             bar::End::Left => {
                 sheet.add_tool(ui, away);
@@ -260,9 +257,9 @@ impl Material {
             ("Form", "Its pictures, colours and numbers"),
         ];
         const IDS: [&str; 2] = ["material-view-1", "material-view-0"];
-        let reach = ui.calc_text_size(tag::reach::WORDS)[0].ceil() + size::MATERIAL_SCOPE + 2.0 * DOCUMENT_JOIN;
+        let reach = ui.calc_text_size(tag::reach::WORDS)[0].ceil() + size::MATERIAL_SCOPE + 2.0 * bar::next_width();
         let views = tabs::switch_width(ui, &VIEWS);
-        let show_scope = cx.room[0] >= reach + views + size::TOOL + 2.0 * DOCUMENT_JOIN;
+        let show_scope = cx.room[0] >= reach + views + size::TOOL + 2.0 * bar::next_width();
         let wide = views + if show_scope { reach } else { 0.0 };
         bar::tools(ui, "material-tag-tools-more", cx.room[0], wide, |end, _| match end {
             bar::End::Left => {

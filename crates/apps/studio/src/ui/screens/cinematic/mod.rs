@@ -104,7 +104,6 @@ pub(in crate::ui) fn has_keys(app: &App) -> bool {
     shows(app) && game::on_level(app) && !matches!(interact::focused(), Some(Panel::Outliner | Panel::TagData | Panel::Library))
 }
 
-#[derive(Default)]
 pub(super) struct Cinematic {
     tree: tree::Tree,
     tracks: tracks::Tracks,
@@ -113,6 +112,19 @@ pub(super) struct Cinematic {
     start: start::Start,
     /// A script draft was open last frame.
     draft: bool,
+}
+
+impl Default for Cinematic {
+    fn default() -> Self {
+        Self {
+            tree: tree::Tree::default(),
+            tracks: tracks::Tracks::with_editor_ruler(),
+            stage: stage::Stage::default(),
+            side: side::Side::default(),
+            start: start::Start::default(),
+            draft: false,
+        }
+    }
 }
 
 /// Whether the game plays a cinematic, or stands at a moment of one.

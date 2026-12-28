@@ -314,23 +314,23 @@ impl Screen for Devices {
         let adding = self.adding || app.devices.adds;
         if adding || app.devices.shown().is_none() {
             if adding && app.devices.board.set_up.is_some() {
-                panes.push(Pane::new("checks", "Setup checks", Icon::Device, Place::Right));
-                panes.push(Pane::new("setup-log", "Output", Icon::Console, Place::Foot).size(size::SCREEN_THUMB[1]));
+                panes.push(Pane::new("checks", "Setup checks", Icon::Device, Place::Right).size(size::DEVICE_INSPECTOR));
+                panes.push(Pane::new("setup-log", "Output", Icon::Console, Place::Foot).size(size::DEVICE_OUTPUT));
             } else if app.devices.has_machine() {
-                panes.push(Pane::new("connect", "Connection", Icon::Link, Place::Right));
+                panes.push(Pane::new("connect", "Connection", Icon::Link, Place::Right).size(size::DEVICE_INSPECTOR));
             }
         } else {
             if performance {
-                panes.push(Pane::new("last", "Last picture", Icon::Play, Place::Right));
+                panes.push(Pane::new("last", "Last picture", Icon::Play, Place::Right).size(size::DEVICE_INSPECTOR));
                 panes.push(Pane::new("memory", "Memory", Icon::Device, Place::Below).size(size::DIALOG_REPORT));
             }
             let place = if performance { Place::Below } else { Place::Right };
-            let extent = if performance { size::DIALOG_REPORT } else { size::RIGHT.0 };
-            panes.push(Pane::new("running", "What is on it", Icon::Play, place).size(extent));
+            let extent = if performance { size::DIALOG_REPORT } else { size::DEVICE_INSPECTOR };
+            panes.push(Pane::new("running", "Contents", Icon::Play, place).size(extent));
             panes.push(Pane::new("crashes", "Crashes", Icon::Warning, place).size(extent));
         }
         if !adding && app.devices.shown().is_some_and(|d| self.watching(app, d) || performance || app.devices.board.live(&d.id).is_some()) {
-            let height = if performance { size::RIGHT.0 } else { size::SCREEN_STRIP[1] };
+            let height = if performance { size::DEVICE_LOG } else { size::DEVICE_GAME_LOG };
             panes.push(Pane::new("game-log", "Game log", Icon::Console, Place::Foot).size(height));
         }
         if app.device_build.state != State::Idle {
@@ -348,6 +348,10 @@ impl Screen for Devices {
             Place::Foot => Some("game-log"),
             Place::Below => Some("memory"),
         }
+    }
+
+    fn pane_title(&self, _: &App, id: &str) -> Option<String> {
+        (id == "running").then(|| "What is on it".to_owned())
     }
 
     fn note(&self, app: &App, id: &str) -> Option<String> {

@@ -62,9 +62,10 @@ impl Levels {
         levels.sort_by_cached_key(|l| (!l.current, l.name.to_lowercase()));
         let off = cx.app.test_level_off();
         let width = ui.content_region_avail()[0];
+        let format = card::PicturedChoice::TestLevel;
         for level in levels {
             let id = format!("rules-level-{}", level.map);
-            let picture = if ui.is_rect_visible([width, card::CHOICE]) {
+            let picture = if ui.is_rect_visible([width, format.height()]) {
                 level.picture.as_ref().and_then(|pic| {
                     let texture = cx.studio.map_list.picture(cx.gpu, &id, pic)?;
                     Some((texture, [pic.width, pic.height]))
@@ -85,12 +86,7 @@ impl Levels {
                 selected: level.current,
                 off,
             };
-            let hit = match picture {
-                Some(picture) => card.drawn(ui, width, size::VALUE_ROW_INLINE, |[x, y], [w, h]| {
-                    card::cover(ui, picture, [x - 0.5 * w, y - 0.5 * h], [x + 0.5 * w, y + 0.5 * h], [0.5; 2]);
-                }),
-                None => card.choice(ui, width),
-            };
+            let hit = card.pictured(ui, [width, format.height()], format, picture);
             if hit.clicked && !level.current && off.is_none() {
                 level.open(cx.app, cx.actions);
             }

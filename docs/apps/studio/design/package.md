@@ -15,7 +15,7 @@ Switch: none.
  With the game        |                      |                      |                   Actions
                       +----------------------+----------------------+
                       Subject                      Move to   Take out
-                      Changes
+                      Changes in <package>
                       All | Levels | Textures | Scripts       As a list
                       [Picture] [Picture] [Picture] [Picture]
 ```
@@ -23,8 +23,9 @@ Switch: none.
 ## What it changes
 
 What is different from Halo 2 with the package on. A card for each thing, with
-its picture as the package makes it. Filter the dock below the comparison by
-kind. The figures count subjects in the current search. Kinds include levels,
+its picture as the package makes it. The dock below the comparison shows
+the package name in its heading. Filter it by kind. The figures count subjects
+in the current search. Kinds include levels,
 skies, objects, models, textures, menus and HUD, sounds, scripts, words,
 values, other files. Two changes of one tag are one card. The corner of a card
 says how its changes stand when the game doesn't get them all.
@@ -198,7 +199,8 @@ check as Levels. A stop disables sending. The shelf below the listing opens as
 pictures when the package is ready and as a table when sharing is blocked.
 Switch between them to see the same selection of kinds. The table shows each
 file's own findings, keyed by source and manifest index even when filtered or
-sorted. Right-click a file to open it or take it out.
+sorted. A red error mark identifies a blocked file. Right-click a file to open it
+or take it out.
 
 | It says | Button |
 |---|---|

@@ -278,10 +278,33 @@ pub(crate) mod size {
     pub(crate) const OBJECT_CLOCK: f32 = 84.0;
     pub(crate) const OBJECT_BACKDROP: f32 = 82.0;
     pub(crate) const AI_PROMPT: f32 = 132.0;
+    pub(crate) const AI_RESULTS: f32 = 116.0;
+    pub(crate) const AI_RESULT: [f32; 2] = [132.0, 84.0];
     pub(crate) const MAKE_PACKAGE_STRIP: f32 = 120.0;
     pub(crate) const PACKAGE_THUMB: [f32; 2] = [76.0, 76.0];
     pub(crate) const SURFACE_PICTURE: [f32; 2] = [64.0, 48.0];
     pub(crate) const SKY_PICTURE: [f32; 2] = [88.0, 44.0];
+    pub(crate) const SKY_HOUR_PICTURE: [f32; 2] = [64.0, 36.0];
+    pub(crate) const SKYBOX_LEFT: f32 = 260.0;
+    pub(crate) const SKYBOX_INSET: [f32; 2] = [248.0, 180.0];
+    pub(crate) const SKYBOX_RAMP: f32 = 172.0;
+    pub(crate) const SKYBOX_SHELF: f32 = 156.0;
+    pub(crate) const SKYBOX_SEARCH: f32 = 150.0;
+    pub(crate) const SKYBOX_DAY: f32 = 224.0;
+    pub(crate) const SKYBOX_DAY_NAMES: f32 = 184.0;
+    pub(crate) const SKYBOX_DAY_COMPACT: f32 = 116.0;
+    pub(crate) const SKYBOX_GROUND: f32 = 156.0;
+    pub(crate) const SKY_PICKER: [f32; 2] = [1040.0, 680.0];
+    pub(crate) const SKY_PICKER_DETAIL: f32 = 360.0;
+    pub(crate) const SKY_PICKER_TOOLBAR: f32 = 40.0;
+    pub(crate) const SKY_PICKER_PICTURE: f32 = 142.0;
+    pub(crate) const SKY_PICKER_OUTSIDE: f32 = 208.0;
+    pub(crate) const SKY_PICKER_PIECE: [f32; 2] = [28.0, 18.0];
+    pub(crate) const FOG_DAY: f32 = 116.0;
+    pub(crate) const FOG_PRESET: [f32; 2] = [88.0, 56.0];
+    pub(crate) const FOG_SWATCH: [f32; 2] = [28.0, 14.0];
+    pub(crate) const FOG_PAINT: f32 = 56.0;
+    pub(crate) const LEVEL_COLOURS_FOOT: f32 = 240.0;
     pub(crate) const WATER_PICTURE: [f32; 2] = [88.0, 52.0];
     pub(crate) const PLACE_PICTURE: f32 = 68.0;
 
@@ -291,6 +314,7 @@ pub(crate) mod size {
     pub(crate) const SETTINGS_FORM: f32 = 612.0;
     pub(crate) const HISTORY_PANE: f32 = 332.0;
     pub(crate) const HISTORY_FILTERS: [f32; 3] = [100.0, 88.0, 138.0];
+    pub(crate) const HISTORY_VALUE_NAME: f32 = 136.0;
     pub(crate) const PACKAGE_SHELF: f32 = 192.0;
     pub(crate) const SHELF_SEARCH: f32 = 180.0;
     pub(crate) const PACKAGE_DESCRIPTION: f32 = 52.0;
@@ -299,10 +323,13 @@ pub(crate) mod size {
     pub(crate) const RECENT_PICTURE: [f32; 2] = [68.0, 40.0];
     pub(crate) const CAPTURES_PANE: f32 = 264.0;
     pub(crate) const FILM_PLAYER: f32 = 128.0;
+    pub(crate) const FILM_TEAM: f32 = 84.0;
     pub(crate) const FILM_SCORE: f32 = 48.0;
     pub(crate) const FILM_TIMELINE: f32 = 150.0;
     pub(crate) const CAPTURE_ORDER: f32 = 104.0;
     pub(crate) const CAPTURE_CARD: f32 = 196.0;
+    pub(crate) const EXTRACT_TAGS: f32 = 280.0;
+    pub(crate) const EXTRACT_KIND: f32 = 112.0;
     pub(crate) const FILE_ROLE: f32 = 152.0;
     pub(crate) const UPSCALE_PANE: f32 = 320.0;
     pub(crate) const UPSCALE_SIZE: f32 = 86.0;
@@ -366,24 +393,45 @@ pub(crate) mod size {
     pub(crate) const ASSISTANT_PANE: f32 = 396.0;
     pub(crate) const ASSISTANT_SCOPE: f32 = 180.0;
     pub(crate) const DEVICE_CHART: f32 = 52.0;
+    /// Full device list dock above Connection.
+    pub(crate) const DEVICE_LIST_HEIGHT: f32 = 424.0;
+    pub(crate) const DEVICE_INSPECTOR: f32 = 300.0;
+    pub(crate) const DEVICE_SETUP_PLATE: f32 = 64.0;
+    pub(crate) const DEVICE_MEMORY_METER: f32 = 8.0;
+    pub(crate) const DEVICE_GAME_LOG: f32 = 218.0;
     pub(crate) const LOG_ACTIONS: f32 = 216.0;
     pub(crate) const DEVICE_OUTPUT: f32 = 134.0;
     pub(crate) const MEMORY_PLOT: f32 = 136.0;
     pub(crate) const DEVICE_LOG: f32 = 298.0;
     pub(crate) const VR_REFRESH: f32 = 172.0;
     pub(crate) const VR_GRIP: f32 = 370.0;
+    pub(crate) const VR_INSPECTOR: f32 = 300.0;
+    pub(crate) const VR_LATE: f32 = 226.0;
+    pub(crate) const VR_FRAME_TIMELINE: f32 = 136.0;
+    pub(crate) const VR_LATE_COLUMNS: [f32; 6] = [92.0, 120.0, 108.0, 108.0, 112.0, 120.0];
     pub(crate) const TRAINING_PLOT: f32 = 284.0;
+    pub(crate) const STEP_PLOT_INSETS: [f32; 4] = [56.0, 12.0, 24.0, 44.0];
     pub(crate) const TRAINING_MATCH: f32 = 204.0;
+    pub(crate) const TRAINING_NUMBERS: f32 = 300.0;
     pub(crate) const TRAINING_LEVEL: [f32; 2] = [220.0, 116.0];
+    pub(crate) const TRAINING_STEPS: [f32; 7] = [70.0, 108.0, 106.0, 96.0, 96.0, 150.0, 0.0];
+    pub(crate) const TRAINING_MATCH_SLOTS: [f32; 2] = [176.0, 152.0];
+    pub(crate) const TRAINING_MATCH_SCORES: [f32; 7] = [0.0, 108.0, 104.0, 104.0, 112.0, 104.0, 116.0];
+    pub(crate) const TRAINING_SETTINGS: [f32; 3] = [0.0, 76.0, 72.0];
+    pub(crate) const TRAINING_STEP_SCORES: [f32; 3] = [0.0, 70.0, 84.0];
     pub(crate) const PROFILER_RECORDINGS: f32 = 488.0;
     pub(crate) const PROFILER_MEMORY: f32 = 76.0;
+    pub(crate) const PROFILER_AGAINST: f32 = 172.0;
+    pub(crate) const PROFILER_THREADS: f32 = 136.0;
     pub(crate) const FRAME_CHART: f32 = 144.0;
     pub(crate) const COSTS_PANE: f32 = 264.0;
     pub(crate) const MEAN_COLUMN: f32 = 108.0;
     pub(crate) const CHANGE_COLUMN: f32 = 104.0;
     pub(crate) const DIFFERENCE_COLUMN: f32 = 172.0;
+    pub(crate) const GAME_INSPECTOR: f32 = 300.0;
     pub(crate) const RUNNING_MEMORY: f32 = 206.0;
     pub(crate) const RUNNING_ARRAY: f32 = 176.0;
+    pub(crate) const RUNNING_OBJECT_COLUMNS: [f32; 2] = [132.0, 228.0];
 
     // Model, material and tag inspectors.
     pub(crate) const MODEL_PREVIEW_CONTROL: f32 = 68.0;
@@ -413,13 +461,26 @@ pub(crate) mod size {
     pub(crate) const MATERIAL_FOOT: f32 = 448.0;
     pub(crate) const MATERIAL_SCOPE: f32 = 104.0;
     pub(crate) const MATERIAL_PREVIEW: f32 = 292.0;
+    pub(crate) const MATERIAL_BALL: f32 = 352.0;
     pub(crate) const MATERIAL_PICTURE: [f32; 2] = [96.0, 64.0];
     pub(crate) const MATERIAL_REPAIR: f32 = 232.0;
     pub(crate) const MATERIAL_PROBLEMS: f32 = 156.0;
 
+    pub(crate) const EFFECT_TIMELINE: f32 = 264.0;
+    pub(crate) const EFFECT_TIMELINE_EMPTY: f32 = 184.0;
+    pub(crate) const EFFECT_TIMELINE_LIVE: f32 = 280.0;
+    pub(crate) const EFFECT_TRACK_NAMES: f32 = 240.0;
+    pub(crate) const EFFECT_CURVE_TRACK: f32 = 56.0;
+
     /// A tree's or a list's row, and a level of its indent.
     pub(crate) const ROW: f32 = 20.0;
     pub(crate) const TABLE_ROW: f32 = 24.0;
+    /// Output's drawer, job list, filter and lightmap preview.
+    pub(crate) const OUTPUT_PANE: f32 = 280.0;
+    pub(crate) const OUTPUT_JOBS: f32 = 228.0;
+    pub(crate) const OUTPUT_FILTER: f32 = 128.0;
+    pub(crate) const OUTPUT_PREVIEW: f32 = 300.0;
+    pub(crate) const OUTPUT_STEP_TIME: f32 = 44.0;
     /// Minimum band for an inline status or refusal, including its icon.
     pub(crate) const MESSAGE_ROW: f32 = 24.0;
     pub(crate) const TWO_LINE_ROW: f32 = 44.0;
@@ -455,6 +516,9 @@ pub(crate) mod size {
     pub(crate) const DIAL_ENTRY: f32 = 96.0;
     /// Widest line in an empty preview.
     pub(crate) const EMPTY_WIDTH: f32 = 360.0;
+    /// Full-size pictures in the screen cursor editor.
+    pub(crate) const CURSOR_CANVAS: f32 = 352.0;
+    pub(crate) const CURSOR_PREVIEW: [f32; 2] = [472.0, 354.0];
     /// A cluster's size marker.
     pub(crate) const SIZE_CELL: [f32; 2] = [40.0, 30.0];
     pub(crate) const COMBO_MIN: f32 = 96.0;
@@ -532,6 +596,17 @@ pub(crate) mod size {
     pub(crate) const STATUS: f32 = 24.0;
     /// A checkbox's box.
     pub(crate) const CHECK: f32 = 14.0;
+    /// Empty editor actions and the audio and motion panes (docs/apps/studio/design).
+    pub(crate) const START_CHOICES: f32 = 400.0;
+    pub(crate) const SOUND_TAKES: f32 = 220.0;
+    pub(crate) const SOUND_TAKE_ROW: f32 = 36.0;
+    pub(crate) const MUSIC_TIMELINE: f32 = 248.0;
+    pub(crate) const MUSIC_WAVE_ROW: f32 = 34.0;
+    pub(crate) const CINEMATIC_TIMELINE: f32 = 328.0;
+    pub(crate) const CINEMATIC_LENS: f32 = 64.0;
+    pub(crate) const RIG_MATCH_COLUMNS: [f32; 3] = [196.0, 204.0, 204.0];
+    pub(crate) const POSE_CARD: [f32; 2] = [100.0, 72.0];
+
     /// The timeline: its ruler, a track and a track with a waveform.
     pub(crate) const RULER: f32 = 20.0;
     pub(crate) const TRACK: f32 = 20.0;
@@ -575,12 +650,15 @@ pub(crate) mod space {
     pub(crate) const WRAP_GRID: f32 = 6.0;
     pub(crate) const MOVE_GAP: f32 = 6.0;
     pub(crate) const GUIDE_COLUMNS: f32 = 32.0;
+    pub(crate) const HISTORY_VALUES_GAP: f32 = 24.0;
     pub(crate) const CHEVRON_MARK: f32 = 6.0;
     pub(crate) const FIELD_LAUNCHER_TRAIL: f32 = 32.0;
     pub(crate) const FIELD_LAUNCHER_ARROW: f32 = 19.0;
     pub(crate) const FACT_ROW: f32 = 2.5;
     pub(crate) const LEVEL_CARD_INSET: f32 = 12.0;
     pub(crate) const LEVEL_CARD_GAP: f32 = 12.0;
+    /// Between the hot-spot canvas and the live menu.
+    pub(crate) const CURSOR_PICTURES: f32 = 24.0;
 
     /// Between an icon and its word.
     pub(crate) const ICON: f32 = 4.0;

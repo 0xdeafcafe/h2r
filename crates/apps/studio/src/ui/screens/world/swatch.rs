@@ -9,7 +9,7 @@ use dear_imgui_rs::{TextureId, Ui};
 use super::land;
 use crate::app::map_pack::Picture;
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::card::{Card, SMALL, SMALL_PICTURE, picture::preview};
+use crate::ui::kit::card::{Card, SMALL, picture::preview};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Len, Pad};
 use crate::ui::kit::{form, tile};
@@ -42,10 +42,20 @@ pub(in crate::ui::screens) fn cards(ui: &Ui, cards: &[Card<'_>]) -> Option<usize
 
 /// The same: the one that was pressed, and the one under the pointer.
 pub(super) fn cards_over(ui: &Ui, cards: &[Card<'_>]) -> [Option<usize>; 2] {
+    card_grid(ui, cards, SMALL, space::ICON, |card, wide| card.small(ui, wide, ""))
+}
+
+pub(super) fn picture_cards(ui: &Ui, cards: &[Card<'_>], [width, height]: [f32; 2]) -> [Option<usize>; 2] {
+    card_grid(ui, cards, [width, Card::swatch_height(height)], space::WORD, |card, wide| card.swatch(ui, [wide, height]))
+}
+
+fn card_grid(
+    ui: &Ui, cards: &[Card<'_>], tile: [f32; 2], gap: f32, draw: impl Fn(&Card<'_>, f32) -> crate::ui::kit::touch::Touch,
+) -> [Option<usize>; 2] {
     let [mut hit, mut over] = [None; 2];
     layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |body| {
-        body.put(|width| layout::tiles(ui, width, SMALL, space::ICON, cards.len(), |n, slot| {
-            let on = cards[n].small(ui, slot.width(), "");
+        body.put(|width| layout::tiles(ui, width, tile, gap, cards.len(), |n, slot| {
+            let on = draw(&cards[n], slot.width());
             if on.clicked { hit = Some(n); }
             if on.hovered { over = Some(n); }
         }));
@@ -78,12 +88,12 @@ pub(super) fn preset_band(
 
 /// One caption under each preset. Keep the whole picture's aspect ratio.
 pub(super) fn presets(
-    ui: &Ui, tiles: &[tile::Thumb], selected: Option<usize>, height: f32, icon: Icon,
+    ui: &Ui, tiles: &[tile::Thumb], selected: Option<usize>, [wide, height]: [f32; 2], icon: Icon,
     picture: impl Fn(usize) -> Option<TextureId>,
 ) -> Option<usize> {
     layout::column(ui, |column| column.inset(Pad::all(space::EDGE), |body| {
         body.put(|width| {
-            let size = [SMALL_PICTURE[0].min(width), height];
+            let size = [wide.min(width), height];
             tile::thumbnail_grid(ui, tiles, selected, size, |dl, i, a, b| {
                 preview(ui, dl, a, b, picture(i).map(|id| (id, SIZE)), icon);
             })

@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 use dear_imgui_rs::{Key, ListClipper, StyleVar, Ui, WindowHoveredFlags};
 
-use super::super::model::parts::tools;
 use crate::app::anim::player::{Clip, Entry};
 use crate::app::anim::PoseModel;
 use crate::app::art_reads::is_reading;
@@ -17,6 +16,7 @@ use crate::app::pose::{Character, Preset, RigBench};
 use crate::app::pose_hand::ShelfPose;
 use crate::app::{App, frame};
 use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::card::Card;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{TextField, search};
 use crate::ui::kit::icon::Icon;
@@ -185,7 +185,7 @@ impl Poses {
         {
             self.apply(cx, &character, key, item);
         }
-        pane.top(size::PANE_TOOLS, |_| self.tools(cx));
+        pane.top(size::PANE_TOOLS, |head| self.tools(cx, head.width()));
         if self.naming.is_some() {
             pane.top(size::PANE_TOOLS, |area| self.name(cx, area));
         }
@@ -217,20 +217,34 @@ impl Poses {
                 let words = format!("{} could not be matched", frame::plural(self.unmatched.len(), "bone", "bones"));
                 Row::new("poses-unmatched", &words).icon(Icon::Warning).does(&self.unmatched.join(", ")).list().show(ui);
             }
-            let columns = ((width / ITEM_W) as usize).max(1);
-            let cells = vec![Len::REST; columns];
+            let pictures = width >= size::DIALOG_WIDTH;
+            let (cell, least, gap, height) = if pictures {
+                let [card_w, photo] = size::POSE_CARD;
+                (Len::Is(card_w), card_w, space::WORD, Card::swatch_height(photo))
+            } else {
+                (Len::REST, ITEM_W, 0.0, size::row())
+            };
+            let columns = layout::tile_columns(width, least, gap, usize::MAX);
+            let cells = vec![cell; columns];
             let lines = lines(presets, entries, &self.typed, self.folded, columns);
-            for i in ListClipper::new(lines.len()).items_height(size::row()).begin(ui).iter() {
-                match lines[i].as_slice() {
+            let mut remaining = lines.as_slice();
+            while let Some((head, rest)) = remaining.split_first() {
+                let next = rest.iter().position(|row| matches!(row.as_slice(), [Line::Saved | Line::Clips])).unwrap_or(rest.len());
+                remaining = &rest[next..];
+                match head.as_slice() {
                     [Line::Saved] => self.group(ui, 0, "Saved poses", presets.len()),
-                    [Line::Clips] => self.group(ui, 1, "Clip starts", entries.len()),
-                    items => layout::across(ui, [width, size::row()], &cells, 0.0, |n, cell| {
-                        cell.draw(ui, |area| match items.get(n) {
-                            Some(Line::Kept(n)) => self.kept(cx, &character, key, &presets[*n], area.width()),
-                            Some(Line::Clip(n)) => self.clip(cx, &character, key, &entries[*n], area.width()),
+                    [Line::Clips] => self.group(ui, 1, "From the game", entries.len()),
+                    _ => unreachable!("pose shelf rows follow a group"),
+                }
+                let rows = &rest[..next];
+                for i in ListClipper::new(rows.len()).items_height(height).begin(ui).iter() {
+                    layout::across(ui, [width, height], &cells, gap, |n, cell| {
+                        cell.draw(ui, |area| match rows[i].get(n) {
+                            Some(Line::Kept(n)) => self.kept(cx, &character, key, &presets[*n], area.width(), pictures),
+                            Some(Line::Clip(n)) => self.clip(cx, &character, key, &entries[*n], area.width(), pictures),
                             _ => {}
                         });
-                    }),
+                    });
                 }
             }
             if lines.is_empty() && saved.is_ok() && clips.is_ok() {
@@ -250,9 +264,14 @@ impl Poses {
         }
     }
 
-    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+    fn tools(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
         let ui = cx.ui;
-        tools(ui, || {
+        let search_width = size::SHELF_SEARCH.min((width - 3.0 * size::TOOL - space::WORD).max(size::FORM_VALUE_MIN));
+        bar::pane_bar(ui, "rig-poses-tools", width, search_width, |end, room| {
+            if end == bar::End::Right {
+                search(ui, "poses-find", Tip::new("Search poses", "Filters saved poses and clip starts by name"), "Search poses", &mut self.typed, room);
+                return;
+            }
             if Tool::new("poses-add", Icon::Add, "Add", "Saves the working pose under a name").key(Bound::Own("Cmd+S")).show(ui) {
                 self.naming = Some((String::new(), false));
             }
@@ -273,9 +292,6 @@ impl Poses {
             {
                 self.delete(cx.app, name);
             }
-            bar::next(ui);
-            let available = (cx.room[0] - 3.0 * (size::TOOL + bar::NEXT) - 2.0 * space::icon()).max(1.0);
-            search(ui, "poses-find", Tip::new("Search poses", "Filters saved poses and clip starts by name"), "Search poses", &mut self.typed, available.min(size::LEFT.0));
         });
     }
 
@@ -368,15 +384,15 @@ impl Poses {
         ready
     }
 
-    fn kept(&mut self, cx: &mut Cx<'_, '_>, c: &Character, key: (u64, u64), preset: &Preset, width: f32) {
+    fn kept(&mut self, cx: &mut Cx<'_, '_>, c: &Character, key: (u64, u64), preset: &Preset, width: f32, pictures: bool) {
         let item = Item::Saved(preset.name.clone());
         let revision = saved_revision(preset, key);
         let prepared = self.prepared(&item.id(), revision, c, || cx.app.pose_saved_start(preset));
         let source = format!("Saved on {}", short_name(&preset.from));
-        self.row(cx, c, key, item, &preset.name, &source, Icon::Players, width, revision, prepared);
+        self.row(cx, c, key, item, &preset.name, &source, Icon::Players, width, pictures, revision, prepared);
     }
 
-    fn clip(&mut self, cx: &mut Cx<'_, '_>, c: &Character, key: (u64, u64), entry: &Entry, width: f32) {
+    fn clip(&mut self, cx: &mut Cx<'_, '_>, c: &Character, key: (u64, u64), entry: &Entry, width: f32, pictures: bool) {
         let item = Item::Clip(entry.name.clone());
         let revision = clip_revision(cx.app, entry, key);
         let prepared = self.prepared(&item.id(), revision, c, || cx.app.pose_clip_start(&entry.name));
@@ -384,7 +400,7 @@ impl Poses {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn row(&mut self, cx: &mut Cx<'_, '_>, c: &Character, key: (u64, u64), item: Item, name: &str, source: &str, icon: Icon, width: f32, revision: u64, prepared: Result<Rc<Prepared>, String>) {
+    fn row(&mut self, cx: &mut Cx<'_, '_>, c: &Character, key: (u64, u64), item: Item, name: &str, source: &str, icon: Icon, width: f32, pictures: bool, revision: u64, prepared: Result<Rc<Prepared>, String>) {
         let ui = cx.ui;
         let id = item.id();
         let picture = prepared.as_ref().ok().and_then(|p| p.picture.as_ref())
@@ -402,9 +418,18 @@ impl Poses {
             }
             _ => "",
         };
-        let hit = Row::new(&id, name).icon(icon).picture(picture).note(note).list()
-            .selected(self.selected.as_ref() == Some(&item), cx.focused).does(&does).show_width(ui, width);
-        if hit.at.hovered {
+        let selected = self.selected.as_ref() == Some(&item);
+        let (hit, opened) = if pictures {
+            let tip = Tip::new(name, &does).note(note);
+            let hit = Card { id: &id, tip, note, picture, icon, selected, off: None }
+                .swatch(ui, [width, size::POSE_CARD[1]]);
+            (hit, hit.clicked)
+        } else {
+            let row = Row::new(&id, name).icon(icon).picture(picture).note(note).list()
+                .selected(selected, cx.focused).does(&does).show_width(ui, width);
+            (row.at, row.clicked || row.opened)
+        };
+        if hit.hovered {
             self.hovered = Some(item.clone());
             if ui.is_key_pressed(Key::Escape) {
                 self.skip_hover = Some(item.clone());
@@ -414,7 +439,7 @@ impl Poses {
                 && let Ok(prepared) = &prepared
                 && (prepared.start.has_keys() || prepared.start.unmatched.is_empty())
             {
-                self.hover = Some(Hover { frame: ui.frame_count(), row: hit.at, revision, name: name.to_owned(), prepared: prepared.clone() });
+                self.hover = Some(Hover { frame: ui.frame_count(), row: hit, revision, name: name.to_owned(), prepared: prepared.clone() });
             }
         }
         if prepared.as_ref().is_ok_and(|p| p.start.has_keys() || p.start.unmatched.is_empty()) {
@@ -422,7 +447,7 @@ impl Poses {
                 Item::Saved(name) => (SAVED, name),
                 Item::Clip(name) => (CLIPS, name),
             };
-            drag::carry(ui, &hit.at, || Carried {
+            drag::carry(ui, &hit, || Carried {
                 what: Cargo::Entry { of: of.to_owned(), key: raw.clone() },
                 name: name.to_owned(),
                 icon,
@@ -430,11 +455,11 @@ impl Poses {
                 count: 1,
             });
         }
-        if !drag::carrying() && (hit.clicked || hit.opened || hit.at.return_pressed(ui)) {
+        if !drag::carrying() && (opened || hit.return_pressed(ui)) {
             self.apply(cx, c, key, item.clone());
         }
         if let Item::Saved(saved) = &item
-            && let Some(_popup) = menu::context(ui, &id, &hit.at)
+            && let Some(_popup) = menu::context(ui, &id, &hit)
         {
             self.hover = None;
             self.skip_hover = Some(item.clone());

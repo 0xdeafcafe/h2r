@@ -84,6 +84,7 @@ pub(crate) enum ShotSize {
     Standard,
     Shelf,
     Object,
+    SkyPicker,
 }
 
 impl ShotSize {
@@ -92,6 +93,7 @@ impl ShotSize {
             Self::Standard => (width * 9.0 / 16.0).round(),
             Self::Shelf => 84.0,
             Self::Object => size::OBJECT_PICTURE[1],
+            Self::SkyPicker => size::SKY_PICKER_PICTURE.min(width * 9.0 / 12.0),
         }
     }
 }
@@ -350,6 +352,13 @@ impl Card<'_> {
     /// A named pictured choice constrained to the caller's cell.
     #[allow(dead_code)] // The page supplies the picture dimensions and cell.
     pub(crate) fn pictured(&self, ui: &Ui, [w, h]: [f32; 2], format: PicturedChoice, shown: Option<Shown>) -> Touch {
+        self.pictured_with_trail(ui, [w, h], format, shown, "")
+    }
+
+    /// A pictured choice with a passive value at the end of the row.
+    pub(crate) fn pictured_with_trail(
+        &self, ui: &Ui, [w, h]: [f32; 2], format: PicturedChoice, shown: Option<Shown>, trail: &str,
+    ) -> Touch {
         let h = h.min(format.height());
         if w <= 0.0 || h <= 0.0 { return Touch::default(); }
         let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
@@ -368,7 +377,7 @@ impl Card<'_> {
             thumb_edge(&dl, a, b, self.selected);
             left = b[0] + space::word();
         }
-        self.lines(ui, &on, left);
+        self.lines_in(ui, &on, left, trail);
         on.ring(ui, &dl, false);
         on
     }
@@ -419,10 +428,22 @@ impl Card<'_> {
 
     /// Its name and its note, one over the other, from `x`.
     fn lines(&self, ui: &Ui, on: &Touch, x: f32) {
+        self.lines_in(ui, on, x, "");
+    }
+
+    fn lines_in(&self, ui: &Ui, on: &Touch, x: f32, trail: &str) {
         let dl = theme::paint();
         let _clip = dl.clip(on.min, on.max);
-        let room = on.max[0] - x - space::WORD;
+        let end = on.max[0] - space::WORD;
+        let mut room = end - x;
         let h = on.max[1] - on.min[1];
+        if !trail.is_empty() {
+            let width = ui.calc_text_size(trail)[0].ceil();
+            if width + space::WORD <= room * 0.5 {
+                text(ui, &dl, end - width, on.min[1], h, width, t::TEXT, trail);
+                room -= width + space::WORD;
+            }
+        }
         let pitch = if self.note.is_empty() || h < NAME_LINE + CAPTION_LINE { NAME_LINE } else { NAME_LINE + CAPTION_LINE };
         let y = mid(on.min[1], h, pitch);
         text(ui, &dl, x, y, NAME_LINE, room, t::TEXT, self.tip.name);
@@ -458,6 +479,11 @@ impl Card<'_> {
         self.small_with(ui, width.min(BUILDING_PICTURE[0]), BUILDING_PICTURE[1], "", true)
     }
 
+    /// How much vertical room to keep for a swatch and its caption.
+    pub(crate) const fn swatch_height(photo: f32) -> f32 {
+        photo + CAPTION_LINE + 2.0 * CAPTION_PAD
+    }
+
     /// One cropped picture with a single caption. The host chooses the
     /// picture size, including a narrower last column if space is tight.
     pub(crate) fn swatch(&self, ui: &Ui, [width, photo]: [f32; 2]) -> Touch {
@@ -465,10 +491,10 @@ impl Card<'_> {
     }
 
     fn small_with(&self, ui: &Ui, width: f32, photo: f32, nothing: &str, two_lines: bool) -> Touch {
-        let caption = if two_lines { PICK_WORDS } else { NAME_LINE + 2.0 * CAPTION_PAD };
+        let height = if two_lines { photo + PICK_WORDS } else { Self::swatch_height(photo) };
         if width <= 0.0 { return Touch::default(); }
         let off = crate::ui::kit::touch::disabled::off(ui, self.off);
-        let on = touch(ui, &label(self.tip.name, self.id), [width, photo + caption], &self.tip.key(Bound::Focused("Return")));
+        let on = touch(ui, &label(self.tip.name, self.id), [width, height], &self.tip.key(Bound::Focused("Return")));
         super::focus::row(ui);
         let dl = theme::paint();
         if self.selected {
@@ -486,7 +512,8 @@ impl Card<'_> {
         if two_lines {
             card_caption(ui, &dl, &on, foot[1], CAPTION_PAD, self.tip.name, self.note);
         } else {
-            text(ui, &dl, on.min[0], foot[1] + CAPTION_PAD, NAME_LINE, width, t::LABEL, self.tip.name);
+            let _small = super::words::push_caption(ui);
+            text(ui, &dl, on.min[0], foot[1] + CAPTION_PAD, CAPTION_LINE, width, t::LABEL, self.tip.name);
         }
         on.ring(ui, &dl, false);
         drop(off);

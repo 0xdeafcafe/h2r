@@ -50,14 +50,15 @@ The names come from the passes that read each slot
 | Dot | 10, with 20 by 20 to hit |
 | Dot grid | 16; nodes snap to 8 |
 | Between columns when sorted | 60 |
-| Preview strip above the graph | Up to 292 high |
+| Docked preview | 316 high in the reference layout, including its title and tools |
+| Preview strip above the graph | Up to 292 high, with a ball view up to 352 wide beside the object |
 | Properties below a docked preview | Starts at 448 high |
 | Preview tools | Subject 132, Retail 68, Room 84 |
 | Edit scope | 104 wide |
 | Node picker | 260 wide |
 | Pictures in use | 96 by 64, with a caption beneath |
 | Picture repair card | Up to 232 wide |
-| Problems pane | Starts at 156 high |
+| Problems pane | Starts at 156 high, with 330 for the finding and 190 for its location at the reference width |
 
 ## Joining
 

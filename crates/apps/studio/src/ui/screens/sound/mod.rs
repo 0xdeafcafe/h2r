@@ -422,7 +422,7 @@ impl Sound {
             #[cfg(not(feature = "native"))]
             let off = Some(crate::app::mixes::NOT_HERE);
             let height = size::ROW + 4.0 * (CHOICE + space::WORD);
-            area.pad(Pad::all(space::EDGE)).stick(Stick::Centre, [size::EMPTY_WIDTH, height])
+            area.pad(Pad::all(space::EDGE)).stick(Stick::Centre, [size::START_CHOICES, height])
                 .scroll(ui, "##sound-start", |column| {
                     column.gap(space::WORD);
                     column.put(|_| words::bold_text(ui, &cx.studio.fonts(), "What should it sound like?"));

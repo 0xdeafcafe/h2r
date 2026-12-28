@@ -68,8 +68,21 @@ impl Changes {
         bar::ends(ui, width, right, |end| match end {
             bar::End::Left => {
                 if let Some(n) = cx.app.changes_front() {
+                    let held = cx.app.changes_held();
                     let thing = &cx.app.past.holds.things()[n].thing;
-                    bar::said(ui, &crate::ui::kit::words::fit(ui, &thing.name, width - right - 2.0 * space::edge()));
+                    let subject = cx.app.changes_page.lead().and_then(|key| held.saved(key));
+                    let words = if let Some((part, saved)) = subject {
+                        let label = saved.row.label.as_deref().filter(|label| *label != part.name.as_str());
+                        let field = match saved.lines.as_slice() {
+                            [line] if Some(line.words.as_str()) != label => Some(line.words.as_str()),
+                            _ => None,
+                        };
+                        let context = label.into_iter().chain(field).filter(|words| !words.is_empty()).collect::<Vec<_>>().join(" / ");
+                        if context.is_empty() { part.name.clone() } else { format!("{} · {context}", part.name) }
+                    } else {
+                        thing.name.clone()
+                    };
+                    bar::said(ui, &crate::ui::kit::words::fit(ui, &words, width - right - 2.0 * space::edge()));
                 }
             }
             bar::End::Right => {

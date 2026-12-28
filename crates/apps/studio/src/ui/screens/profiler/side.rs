@@ -54,7 +54,7 @@ impl Default for Side {
 
 /// A name and what it is, on a line.
 fn fact(ui: &Ui, id: &str, name: &str, value: &str, does: &str) {
-    row::Row::new(&format!("profiler-fact-{id}"), name).list().note(value).does(does).show(ui);
+    row::Row::new(&format!("profiler-fact-{id}"), name).list().pitch(size::PROPERTY).note(value).does(does).show(ui);
 }
 
 pub(super) fn legible(name: &str) -> String {
@@ -135,7 +135,7 @@ fn strip_hitches(ui: &Ui, app: &mut App, open: &mut bool, focused: bool) {
             let does = format!("Shows this frame in the strip. A usual frame took {} ms", ms(h.usual_ms));
             let picked = app.profiler.picked == Some(frame.number);
             let tip = Tip::new(&name, &does);
-            let hit = row::drawn_row(ui, &id, &tip, &columns, picked, focused, |n, at, width, colour| {
+            let hit = row::TableRow::Dense.drawn(ui, &id, &tip, &columns, picked, focused, |n, at, width, colour| {
                 row::cell(ui, &columns[n], at, width, size::row(), colour, cells[n]);
             });
             if hit.clicked {
@@ -258,7 +258,7 @@ impl Side {
             return self.recordings(cx, area);
         }
         let mut default = Dock::new(ui, area);
-        default.gap(size::PANE_GAP).cut(Edge::Top, Len::Is(size::LEFT.1[1]));
+        default.gap(size::PANE_GAP).cut(Edge::Top, Len::Is(size::PROFILER_RECORDINGS - size::PANE_TITLE));
         let least = (size::BAND + size::row()).min(limit);
         let usual = default.rest().height().clamp(least, limit);
         let mut height = self.beside_height.unwrap_or(usual).clamp(least, limit);
@@ -561,7 +561,7 @@ impl Side {
             if let Some(table) = row::Table::data(ui, "##profiler-processes", 3, [0.0; 2]) {
                 table.column(label, Some(dear_imgui_rs::TableColumnWidth::Stretch(1.0)));
                 table.column("Core", Some(dear_imgui_rs::TableColumnWidth::Fixed(size::VALUE_ROW_INLINE)));
-                table.column("Memory", Some(dear_imgui_rs::TableColumnWidth::Fixed(size::VALUE_ROW_NUMBER)));
+                table.column("Memory", Some(dear_imgui_rs::TableColumnWidth::Fixed(size::PROFILER_MEMORY)));
                 table.head(&[1, 2]);
                 for p in processes {
                     table.row(size::row());

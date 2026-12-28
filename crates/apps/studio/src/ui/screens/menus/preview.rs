@@ -113,9 +113,9 @@ impl Field {
         match self {
             Self::Size => size::SCREEN_THUMB[1],
             Self::Width => size::VALUE_ROW_NUMBER,
-            Self::Players => size::LABEL_W,
+            Self::Players => size::MENU_SPLIT,
             Self::Position => tabs::switch_width(ui, &POSITIONS),
-            Self::Language => size::FORM_INLINE_MIN,
+            Self::Language => size::LANGUAGE_FIELD,
             Self::Words => tabs::switch_width(ui, &WORDS),
         }
     }

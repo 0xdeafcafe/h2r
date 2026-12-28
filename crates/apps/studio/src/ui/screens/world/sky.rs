@@ -193,7 +193,7 @@ impl Default for Sky {
             held: false,
             own: Default::default(),
             volume: Default::default(),
-            day_rows: Default::default(),
+            day_rows: Rows::sky(),
             keyframes: false,
             sun_angles: None,
             #[cfg(feature = "native")]
@@ -208,6 +208,7 @@ impl Sky {
     pub(in crate::ui::screens) fn beside_the_list() -> Self {
         let mut sky = Self { beside: true, ..Self::default() };
         sky.open[Part::Looks as usize] = true;
+        sky.open[Part::Fog as usize] = false;
         sky
     }
 
@@ -299,11 +300,13 @@ impl Sky {
             self.settings(cx, dials.as_ref());
         } else {
             let note = if self.open[Part::Skies as usize] { None } else { sky.as_ref().and_then(|sky| self.skies.named(sky)) };
-            if self.band(ui, Part::Skies, "sky-skies", "Skies", note.as_deref().unwrap_or("")) {
+            let skies = if sky.is_some() { "Skies" } else { "Sky" };
+            if self.band(ui, Part::Skies, "sky-skies", skies, note.as_deref().unwrap_or("")) {
                 self.skies(cx, sky.as_ref());
                 self.sky_tag(cx);
             }
-            if self.band(ui, Part::Day, "sky-day", "The day", "") {
+            let day = if sky.is_some() { "The day" } else { "Day" };
+            if self.band(ui, Part::Day, "sky-day", day, "") {
                 self.day(cx, dials.as_ref(), now, runs);
             }
             if let Some(dials) = &dials {
@@ -342,6 +345,17 @@ impl Sky {
             }
             _ => shown(cx.ui, "sky-source-tag", Tip::new("Tag", "The level has several sky tags"), "Several skies"),
         }
+    }
+
+    pub(in crate::ui::screens) fn draw_skybox_air(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>) {
+        let count = dials.sky.layers.iter().filter(|layer| matches!(layer.kind, Kind::Clouds(_))).count();
+        if count > 0 {
+            let note = if count == 1 { "1 layer".to_owned() } else { format!("{count} layers") };
+            if self.band(cx.ui, Part::Clouds, "sky-clouds", "Clouds", &note) {
+                self.clouds(cx, Some(dials));
+            }
+        }
+        self.fog(cx, Some(dials));
     }
 
     /// The fog of a level of the disc is edited in the Fog tool.
@@ -391,7 +405,8 @@ impl Sky {
 
     fn weather(&mut self, cx: &mut Cx<'_, '_>, dials: Option<&Dials<'_>>) {
         let note = if dials.is_none() { "none" } else { "" };
-        if self.band(cx.ui, Part::Weather, "sky-weather", "Weather", note) {
+        let title = if dials.is_some() { "Weather" } else { "Lightning and weather" };
+        if self.band(cx.ui, Part::Weather, "sky-weather", title, note) {
             if let Some(dials) = dials {
                 let asked = air::weather(cx, dials);
                 self.edit(cx, &asked);
