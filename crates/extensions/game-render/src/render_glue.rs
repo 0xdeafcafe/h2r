@@ -71,7 +71,8 @@ pub fn install_game(
     loading_screen: bool,
     profile: film::RenderHooks,
 ) -> anyhow::Result<Installed> {
-    // The browser presents from its page callback and runs no loading worker.
+    // The page draws the loading screen from its own callback, between steps
+    // (`crate::loading_host::Host`).
     #[cfg(target_arch = "wasm32")]
     let _ = loading_screen;
     anyhow::ensure!(
@@ -113,7 +114,7 @@ pub fn install_game(
     #[cfg(not(target_arch = "wasm32"))]
     {
         if loading_screen {
-            crate::loading_host::spawn(|frame| FRAMES.get().is_some_and(|frames| frames.publish(frame).is_ok()));
+            crate::loading_host::spawn(publish_host);
         }
     }
     if profile == film::RenderHooks::Gpu {
@@ -153,6 +154,13 @@ pub fn take_page_frames() -> Option<native_render::PageFrames> {
 /// Where sealed frames go: the frame owner's mailbox.
 #[cfg(feature = "gpu")]
 static FRAMES: std::sync::OnceLock<frame_scene::mailbox::Publisher<native_render::Frame>> = std::sync::OnceLock::new();
+
+/// A frame the host made itself (`crate::loading_host::Host`), to the frame
+/// owner in the place of one it has not taken. False with no owner.
+#[cfg(feature = "gpu")]
+pub fn publish_host(frame: native_render::Frame) -> bool {
+    FRAMES.get().is_some_and(|frames| frames.publish(frame).is_ok())
+}
 
 /// Where captures go: the frame owner's thread.
 #[cfg(feature = "gpu")]

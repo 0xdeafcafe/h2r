@@ -143,6 +143,9 @@ guest sealed   the next sealed frame replaces it; the loop sees it and rests
    passed (the guest's own step, measured between its last two draws),
    the sweep starts when the fade does, and `row_phase`, `Frame::new` and
    `screen::draw` build the overlay (not the first frame).
+   The browser has no such thread: `PageDraw::between` asks the same
+   `loading_host::Host` between two steps
+   ([web-runtime.md](../../../apps/web-runtime/web-runtime.md#the-frame)).
 4. The overlay goes out as a frame of its own scene with no view, cut from
    the guest's (nothing blends toward it), whose one op is the same
    `OverlayPass` the guest's loading draw places, in the rasterizer's

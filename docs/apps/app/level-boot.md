@@ -312,6 +312,10 @@ through the [host shell](app.md). It can draw while the guest loads, and
 holds the picture through activation, the first ordinary menu render
 and the render worker's frames in flight.
 
+In the browser the page's presenter shows the same black
+(`web_runtime::services::draw::returning`), between the machine's steps and
+over the frames the game makes until the hand-back.
+
 The next successful guest
 present takes over. A host pause here holds the picture until the
 guest resumes presenting.

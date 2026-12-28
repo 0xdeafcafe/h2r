@@ -884,6 +884,8 @@ mod enabled {
         #[cfg(feature = "draw")]
         if let Some(view) = view {
             game::plan::register_view(&mut features, Some(&settings), view).map_err(|e| format!("feature plan: {e:#}"))?;
+            features.add(&game::return_to_menu::ReturnToMenu(Arc::new(draw::returning)))
+                .map_err(|e| format!("feature plan: {e}"))?;
         }
         #[cfg(not(feature = "draw"))]
         let _ = view;
@@ -1196,6 +1198,7 @@ mod enabled {
     #[cfg(feature = "draw")]
     pub mod draw {
         use std::cell::RefCell;
+        use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::{Arc, Mutex};
 
         use game::render_glue::Installed;
@@ -1213,6 +1216,15 @@ mod enabled {
         }
 
         static VIEW: Mutex<Option<View>> = Mutex::new(None);
+
+        /// The game is on its way from a match to the main menu
+        /// (`game::return_to_menu`): the canvas is black until the menu's own
+        /// frames.
+        static RETURNING: AtomicBool = AtomicBool::new(false);
+
+        pub(super) fn returning(on: bool) {
+            RETURNING.store(on, Ordering::Relaxed);
+        }
 
         /// The settings store's Graphics rows over the page's options
         /// (`render_glue::graphics_rows`), once `install` has the store.
@@ -1291,7 +1303,8 @@ mod enabled {
         ///   display frames between scenes, which the page draws through
         ///   `PageFrames` (uncapped in the browser, [`browser_frame_rate`]).
         /// - `loading_screen: true`, as a played window; the host's loading
-        ///   screen thread is native only, so the page draws none.
+        ///   screen thread is native only, and [`PageDraw`] draws the same
+        ///   frames between steps.
         /// - profile: `run_plan::compiled_render_hooks()`, which is
         ///   `film::RenderHooks::Gpu` in the `gpu` build `draw` turns on,
         ///   as boot passes it with no film: every native stage's glue.
@@ -1330,6 +1343,8 @@ mod enabled {
             let draw = PageDraw {
                 #[cfg(target_arch = "wasm32")]
                 frames,
+                #[cfg(target_arch = "wasm32")]
+                own: OwnFrames::default(),
                 _installed: installed,
                 drawn: 0,
             };
@@ -1348,10 +1363,50 @@ mod enabled {
         pub struct PageDraw {
             #[cfg(target_arch = "wasm32")]
             frames: native_render::PageFrames,
+            #[cfg(target_arch = "wasm32")]
+            own: OwnFrames,
             /// The renderer's install (its UI layout, the native owner's
             /// thread), kept for the machine's life.
             _installed: Installed,
             drawn: u64,
+        }
+
+        /// What the page draws while the game draws nothing, the native
+        /// window's two loading pictures: the loading screen moving on
+        /// through a level's load (`game::loading_host`), and black on the way
+        /// back to the menu ([`RETURNING`]).
+        #[cfg(target_arch = "wasm32")]
+        #[derive(Default)]
+        struct OwnFrames {
+            host: game::loading_host::Host,
+            /// When the loading screen was last asked for.
+            looked: Option<timeline::host_clock::Instant>,
+            /// The canvas is black already.
+            black: bool,
+        }
+
+        #[cfg(target_arch = "wasm32")]
+        impl OwnFrames {
+            /// The one due between two steps.
+            fn between(&mut self) -> Option<native_render::Frame> {
+                if RETURNING.load(Ordering::Relaxed) {
+                    return if std::mem::replace(&mut self.black, true) { None } else { self.host.black() };
+                }
+                self.black = false;
+                let now = timeline::host_clock::Instant::now();
+                if self.looked.is_some_and(|at| now.saturating_duration_since(at) < game::loading_host::POLL) {
+                    return None;
+                }
+                self.looked = Some(now);
+                self.host.loading()
+            }
+
+            /// The one that takes the place of the frame the game just made:
+            /// black, for the match's last frames and the menu's unready ones.
+            fn over(&mut self) -> Option<native_render::Frame> {
+                self.black = RETURNING.load(Ordering::Relaxed);
+                self.black.then(|| self.host.black()).flatten()
+            }
         }
 
         impl PageDraw {
@@ -1377,18 +1432,24 @@ mod enabled {
             #[cfg(target_arch = "wasm32")]
             fn present(&mut self, _frame: Presented) {
                 self.follow_view();
+                if let Some(frame) = self.own.over() {
+                    game::render_glue::publish_host(frame);
+                }
                 if self.frames.frame() {
                     self.drawn += 1;
                 }
             }
 
-            /// The display frame between ticks that is due now
+            /// The page's own frame when one is due ([`OwnFrames`]), or else
+            /// the display frame between ticks that is due now
             /// (`native_render::PageFrames::idle`, the owner's loop on the
             /// page's clock).
             #[cfg(target_arch = "wasm32")]
             fn between(&mut self) -> bool {
                 self.follow_view();
-                let drawn = self.frames.idle(timeline::host_clock::Instant::now());
+                let own = self.own.between().is_some_and(game::render_glue::publish_host);
+                // Between ticks of the match there is nothing to show over black.
+                let drawn = if own { self.frames.frame() } else { !self.own.black && self.frames.idle(timeline::host_clock::Instant::now()) };
                 self.drawn += u64::from(drawn);
                 drawn
             }

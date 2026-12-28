@@ -8,9 +8,10 @@
 //! a frame holding only that overlay to the frame owner's mailbox. The
 //! next sealed guest frame replaces it. The loop reads no guest memory and
 //! writes none, and nothing it draws reaches the sim.
-
-// The page has no thread to run it on (`spawn`).
-#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+//!
+//! The browser's page has no thread for the loop: it asks [`Host`] for the
+//! frame that is due between two steps (`web_runtime::services::draw`), and
+//! for the black one of the return to the menu.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -94,8 +95,8 @@ impl Loop {
     }
 }
 
-/// A frame of one scene with no view and `overlay` as its only op.
-fn host_frame(builder: &mut SceneBuilder, n: u64, overlay: Overlay, assets: Arc<Mutex<OverlayAssets>>) -> Option<native_render::Frame> {
+/// A frame of one scene with no view over black, `drawn` its only op.
+fn host_frame(builder: &mut SceneBuilder, n: u64, drawn: Option<(Overlay, Arc<Mutex<OverlayAssets>>)>) -> Option<native_render::Frame> {
     let id = SceneId { map_epoch: render_bridge::native_map_work::generation(), frame: (1 << 62) + n, tick: 0 };
     builder.begin(id);
     builder.set_clear_colour([0.0, 0.0, 0.0, 1.0]).ok()?;
@@ -104,7 +105,7 @@ fn host_frame(builder: &mut SceneBuilder, n: u64, overlay: Overlay, assets: Arc<
     let scene = builder.seal(Stamp { published: Some(timeline::host_clock::Instant::now()), ticks_run: 0, menu: false })?;
     Some(native_render::Frame {
         scene,
-        ops: vec![crate::hud_overlay::screen_stage(Arc::new(overlay), assets)],
+        ops: drawn.map(|(overlay, assets)| crate::hud_overlay::screen_stage(Arc::new(overlay), assets)).into_iter().collect(),
         present: gfx::present_camera::Present::Guest { image: None, reference: false },
         readback: None,
         observe: None,
@@ -113,35 +114,63 @@ fn host_frame(builder: &mut SceneBuilder, n: u64, overlay: Overlay, assets: Arc<
     })
 }
 
-/// The loop: looks every [`POLL`] and publishes through `publish`, which
-/// says whether the frame owner is still there.
-fn run(publish: impl Fn(native_render::Frame) -> bool) {
-    let mut state = Loop::default();
-    let mut builder = SceneBuilder::new(FreeList::default());
-    let mut n = 0u64;
-    loop {
-        std::thread::sleep(POLL);
+/// The frames the host makes while the guest makes none.
+pub struct Host {
+    state: Loop,
+    builder: SceneBuilder,
+    n: u64,
+}
+
+impl Default for Host {
+    fn default() -> Self {
+        Self { state: Loop::default(), builder: SceneBuilder::new(FreeList::default()), n: 0 }
+    }
+}
+
+impl Host {
+    /// The loading screen as it is now, or `None` to leave the screen as it is
+    /// ([`Loop::plan`]).
+    pub fn loading(&mut self) -> Option<native_render::Frame> {
         let progress = load_progress::snapshot();
-        let planned = state.plan(&progress, quiet_for(), host::kept(), timeline::host_clock::Instant::now());
-        let Some(planned) = planned else { continue };
-        let overlay = match planned {
+        let planned = self.state.plan(&progress, quiet_for(), host::kept(), timeline::host_clock::Instant::now());
+        let overlay = match planned? {
             Ok(overlay) if !overlay.is_empty() => overlay,
-            Ok(_) => continue,
+            Ok(_) => return None,
             Err(why) => {
                 render_bridge::gap::once(format_args!("loading host: the overlay refused the pass: {why}"));
-                continue;
+                return None;
             }
         };
         let Some(assets) = assets() else {
             render_bridge::gap::once("loading host: the guest's loading draw kept no assets");
-            continue;
+            return None;
         };
         if !crate::hud_overlay::images_ready(&overlay, &assets) {
             render_bridge::gap::once("loading host: a bitmap image the screen names is not decoded");
-            continue;
+            return None;
         }
-        n += 1;
-        let Some(frame) = host_frame(&mut builder, n, overlay, assets) else { continue };
+        self.frame(Some((overlay, assets)))
+    }
+
+    /// Opaque black, what the console shows between a game and the menu.
+    pub fn black(&mut self) -> Option<native_render::Frame> {
+        self.frame(None)
+    }
+
+    fn frame(&mut self, drawn: Option<(Overlay, Arc<Mutex<OverlayAssets>>)>) -> Option<native_render::Frame> {
+        self.n += 1;
+        host_frame(&mut self.builder, self.n, drawn)
+    }
+}
+
+/// The loop: looks every [`POLL`] and publishes through `publish`, which
+/// says whether the frame owner is still there.
+#[cfg(not(target_arch = "wasm32"))]
+fn run(publish: impl Fn(native_render::Frame) -> bool) {
+    let mut host = Host::default();
+    loop {
+        std::thread::sleep(POLL);
+        let Some(frame) = host.loading() else { continue };
         if !publish(frame) {
             return;
         }
@@ -198,6 +227,15 @@ mod tests {
         assert!(l.plan(&loading(0.5), Duration::from_millis(40), Some((1, kept(t0))), t0).is_none(), "a guest frame just sealed");
         assert!(l.plan(&loading(0.5), long, None, t0).is_none(), "no loading screen kept");
         assert!(l.plan(&loading(0.5), QUIET, Some((1, kept(t0))), t0).is_some(), "quiet for the interval");
+    }
+
+    #[test]
+    fn the_black_frame_draws_nothing_over_an_opaque_clear() {
+        let mut host = Host::default();
+        let (first, second) = (host.black().unwrap(), host.black().unwrap());
+        assert!(first.ops.is_empty());
+        assert_eq!(first.scene.clear_colour, Some([0.0, 0.0, 0.0, 1.0]));
+        assert_ne!(first.scene.id.frame, second.scene.id.frame);
     }
 
     #[test]

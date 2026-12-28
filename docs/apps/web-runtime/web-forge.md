@@ -179,7 +179,6 @@ the game never sees that press: the browser keeps it.
 
 | Feature | Why |
 |---|---|
-
 | Firefight with another game's cast | the rebuild (`test_maps`) and its recipes are `crates/apps/boot`'s |
 | Theater and films of each game | `theater: None` in the shared plan; recording, playback and Theater's screens are set up in `boot` and use threads and files |
 | Joining a game on a map the visitor has not got | no `MapGate`: it uses `std::fs` and downloads whole maps while it waits |
@@ -187,7 +186,7 @@ the game never sees that press: the browser keeps it.
 | System Link, QoS probes | a page has no UDP; Live's tunnel and WebRTC stand in |
 | Telemetry | its socket needs a header a browser cannot send |
 | The attract movie when the menu idles | `install_from_disc` plays the disc's movies and makes no `Attract` |
-| The picture while a level loads or a match ends | drawn by the desktop window's own thread (`loading_host`, `return_to_menu`) |
+| The loading screen moving on inside one long step | the page draws between steps ([web-runtime.md](web-runtime.md#the-frame)); the desktop's thread draws during one |
 | Superbounce ghosts, bots' checked spots and walking data, kept | written with `std::fs`, which keeps nothing in a page |
 | A headset, pad speakers and lights, Steam pads | native devices |
 

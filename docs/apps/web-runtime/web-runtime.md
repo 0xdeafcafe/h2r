@@ -484,6 +484,15 @@ frame between the last two ticks when one is due, with each view's
 camera blended ([frame-scene.md](../../engine/frame-scene/frame-scene.md),
 section 7).
 
+Two pictures are the page's own (`services::draw::OwnFrames`), where the
+desktop's window draws them from its own thread. While a level loads and the
+game has made no frame for 100 ms, `h2rt_draw` draws the loading screen moving
+on (`game::loading_host::Host`,
+[native-map-load.md](../../engine/native-render/world/native-map-load.md)). From
+the moment a match ends for the menu until the menu's own frames are ready, the
+canvas is black (`game::return_to_menu`). Both are drawn between steps, so a
+step that loads for long without returning holds the last picture.
+
 The loop's rate is the Frame Rate row (`graphics.fps`) read
 from the plan's settings store (`render_glue::frame_rate`, as natively).
 The browser starts the row at uncapped (`services::browser_frame_rate`)
