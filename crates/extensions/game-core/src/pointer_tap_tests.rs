@@ -413,3 +413,68 @@ fn a_rebound_widget_cannot_confirm_the_wrong_row() {
     m.put_u32(row_at(2) + 0x70, rows[2].0);
     assert_eq!(r.pulse(&m), A);
 }
+
+#[test]
+fn the_stationary_quest_hit_lights_and_presses_the_same_row() {
+    // Same panel run as pad_test.c::menu_aim, including five-decimal wire UV.
+    let (mut m, _) = fixture();
+    let mut r = rig(FULL);
+    let dot = PointerInput { pos: Some([0.5, 0.41667]), panel: true, ..Default::default() };
+    r.feed(dot);
+    assert_eq!(r.pulse(&m), DOWN, "first hover needs no movement");
+    focus(&mut m, row_at(1));
+    r.feed(dot);
+    assert_eq!(r.read(&m), 0);
+    let lit = ui_audit::pointed(&m).unwrap().row;
+    assert_eq!(lit, Some(1));
+    r.feed(PointerInput { primary_edge: Some(true), ..dot });
+    assert_eq!(r.pulse(&m), A);
+    assert_eq!(ui_audit::pointed(&m).unwrap().row, lit);
+    // Stick input clears the ray. A new acquisition starts a fresh walk.
+    let absent = PointerInput { panel: true, ..Default::default() };
+    r.feed(absent);
+    assert_eq!(r.read(&m), 0);
+    focus(&mut m, row_at(2));
+    r.feed(absent);
+    assert_eq!(r.read(&m), 0);
+    r.feed(dot);
+    assert_eq!(r.read(&m), UP);
+    r.feed(absent);
+    assert_eq!(r.read(&m), 0, "losing the ray stops the walk");
+}
+
+#[test]
+fn the_moved_main_menu_label_owns_the_hit() {
+    let (mut m, _) = fixture();
+    m.put_u32(LIST_AT, crate::ui_kit::main_menu::VTABLE);
+    let label = 0xb000;
+    widget(&mut m, label, ui_audit::TEXT, row_at(2));
+    place(&mut m, label, [50, -100, 22, 100]);
+    let pick = |y| hit(&m, [0.5, y / 480.0], FULL).map(|u| u.row);
+    assert_eq!(pick(200.0), Some(Some(2)));
+    assert_eq!(pick(240.0), None, "the old container cannot steal a hit");
+}
+
+#[test]
+fn a_shared_keyboard_or_dialog_blocks_the_list_beneath_it() {
+    let (mut m, _) = fixture();
+    let mut r = rig(FULL);
+    r.read(&m);
+    widget(&mut m, DIALOG, 0, 0);
+    widget(&mut m, DIALOG_BUTTON, BUTTON, DIALOG);
+    m.put_u16(DIALOG + 0x70, 0xa7);
+    place(&mut m, DIALOG_BUTTON, [20, -50, -20, 50]);
+    let pull = PointerInput { panel: true, primary_edge: Some(true), ..on(320.0, 240.0) };
+    for window in [2, 0] {
+        channel(&mut m, window, ui_watch::SHARED, DIALOG, DIALOG_BUTTON);
+        assert!(ui_audit::target(&m).is_none(), "audit still sees two receivers");
+        assert!(hit(&m, [0.5, 0.4], FULL).is_none());
+        assert_eq!(hit(&m, [0.5, 0.5], FULL).unwrap().widget, DIALOG_BUTTON);
+        r.feed(pull);
+        assert_eq!(r.read(&m), 0, "no press carried from the previous screen");
+        r.feed(pull);
+        assert_eq!(r.pulse(&m), A);
+        channel(&mut m, window, ui_watch::SHARED, 0, 0);
+        r.read(&m);
+    }
+}

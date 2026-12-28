@@ -503,9 +503,15 @@ pub(crate) fn drive(
 ) -> [HandSample; HANDS] {
     // An omitted extent keeps the current shape during tracking recovery.
     let aspect = if extent[1] > 0 { extent[0] as f32 / extent[1] as f32 } else { 0.0 };
-    state().get_or_insert_with(MenuPanel::default).step_posted(
-        screen, epoch, head, aspect, hands, triggers, &vr_tuning::get().menu, clock(), posted,
-    )
+    let menu = vr_tuning::get().menu;
+    let mut guard = state();
+    let result = guard.get_or_insert_with(MenuPanel::default).step_posted(
+        screen, epoch, head, aspect, hands, triggers, &menu, clock(), posted,
+    );
+    crate::pointer_cursor::set_panel_hand(
+        (screen == Some(Screen::Menu)).then_some(MenuPanel::dominant(&menu) as u8),
+    );
+    result
 }
 
 /// The panel in force; `None` with nothing to show.
@@ -516,6 +522,7 @@ pub fn current() -> Option<Panel> {
 /// Drops the panel (the headset stopped or went away).
 pub fn reset() {
     *state() = None;
+    crate::pointer_cursor::set_panel_hand(None);
 }
 
 /// The `x-h2-panel` answer header line the headset draws the panel from:

@@ -8,7 +8,7 @@
 //! nothing; the OS cursor is hidden while a menu is up, so the art is how the
 //! pointer is seen.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed};
 
 use guest_layout::memory::GuestMemory;
 use live_telemetry::layout;
@@ -39,6 +39,19 @@ pub(crate) fn receiver_changed() {
 
 pub fn receiver_generation() -> u32 {
     RECEIVER.load(Relaxed)
+}
+
+// While the Quest owns the menu, an absent ray means no hover. In
+// particular, do not fall back to a stationary mouse on the Mac.
+static PANEL_HAND: AtomicU8 = AtomicU8::new(u8::MAX);
+
+pub fn set_panel_hand(hand: Option<u8>) {
+    PANEL_HAND.store(hand.unwrap_or(u8::MAX), Relaxed);
+}
+
+pub(crate) fn panel_hand() -> Option<u8> {
+    let h = PANEL_HAND.load(Relaxed);
+    (h < 2).then_some(h)
 }
 
 /// The species of the model byte: Elite takes covenant art, anything else
@@ -88,7 +101,7 @@ impl native_render::cursor::CursorSource for GameCursor {
         use input::pointer::{self, Button};
         // The same display ops are replayed into both streamed eyes.
         // Leave menu_up() intact so Pause still selects a flat draw.
-        if !pointer::menu_up() || native_render::immersive::sample_projection().is_some() {
+        if !pointer::menu_up() || panel_hand().is_some() {
             return None;
         }
         let id = pointer::active();
