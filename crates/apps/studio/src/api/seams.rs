@@ -207,6 +207,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::water::WaterApi));
     // The level's own sky and water (app::environment::level_sky, level_water).
     api.register(Box::new(super::level_sky::LevelSkyApi));
+    // One pick for the whole look of the level (app::mood).
+    api.register(Box::new(super::level_mood::LevelMoodApi));
     api.register(Box::new(super::skybox::SkyboxApi));
     api.register(Box::new(super::skybox_list::SkyboxListApi));
     api.register(Box::new(super::skybox_place::SkyboxPlaceApi));

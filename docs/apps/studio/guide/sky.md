@@ -11,6 +11,7 @@ Choose the hour, the weather, what is in the sky, the mist on the ground and the
 ## What is where
 
 - **Sky**: The sky tool's pane: the day, the weather, the sun, the moon and the clouds
+- **Mood**: One pick for the whole look, with twelve to pick from
 - **Weather**: Clear, rain, a storm, snow, ash and more, each by its picture
 - **Fog**: How far one sees, and every mist of the level in a list
 - **Light**: The level's lamps and how they shine

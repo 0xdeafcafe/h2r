@@ -965,6 +965,10 @@ impl<'a, 'g> Walk<'a, 'g> {
         // planet across it cuts the glare as it cuts the light
         // (`day_cycle::Light::seen`, `sky_bodies::eclipse`).
         look.glare *= crate::sun_live::noted_light().map_or(1.0, |l| l.seen.clamp(0.0, 1.0));
+        // The map's own contrast and strength of colour, under Dynamic only.
+        if self.options.lighting == crate::lighting::Lighting::Dynamic {
+            look = look.graded(crate::glamour::level_grade());
+        }
         let passes = self.targets.glamour(self.gpu.device).record(
             self.gpu.device,
             &mut self.encoder,

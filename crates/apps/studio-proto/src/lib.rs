@@ -1188,6 +1188,13 @@ pub mod method {
     pub const LEVEL_SKY_DROP: &str = "level_sky.drop";
     pub const LEVEL_SKY_PICTURE: &str = "level_sky.picture";
     pub const LEVEL_SKY_UNDO: &str = "level_sky.undo";
+    // One pick for the whole look of the level (api/level_mood.rs;
+    // docs/apps/studio/level-mood.md).
+    pub const LEVEL_MOOD_LIST: &str = "level_mood.list";
+    pub const LEVEL_MOOD_STATE: &str = "level_mood.state";
+    pub const LEVEL_MOOD_SET: &str = "level_mood.set";
+    pub const LEVEL_MOOD_WORDS: &str = "level_mood.words";
+    pub const LEVEL_MOOD_ADJUST: &str = "level_mood.adjust";
     // Its pieces, and the game's own skies (api/skybox.rs;
     // docs/apps/studio/design/skybox.md).
     pub const SKYBOX_LIBRARY: &str = "skybox.library";

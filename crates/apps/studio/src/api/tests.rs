@@ -128,6 +128,7 @@ mod palettes_tests;
 mod place_bring_tests;
 mod place_tests;
 mod colour_tests;
+mod level_mood_tests;
 mod level_sky_tests;
 mod fog_tests;
 mod level_water_tests;
@@ -450,6 +451,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // A sky of the level's own, and a picture to give it
         // (api/tests/level_sky_tests.rs).
         m::LEVEL_SKY_DO | m::LEVEL_SKY_DROP | m::LEVEL_SKY_UNDO | m::LEVEL_SKY_PICTURE => level_sky_tests::setup(api, app, t),
+        // A mood to change by hand (api/tests/level_mood_tests.rs).
+        m::LEVEL_MOOD_ADJUST => c(m::LEVEL_MOOD_SET, json!({"mood": "moody"})),
         // A mist to put in order.
         m::FOG_ORDER => {
             fog_tests::setup(app);

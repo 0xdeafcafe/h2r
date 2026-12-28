@@ -16,6 +16,7 @@
 //! - [`art`]: the pictures a sky names, for its bodies and its ring.
 //! - [`panorama`]: a sky as one picture: read, mended at its seam and poles,
 //!   painted on, or drawn from layers.
+//! - [`wash`]: one tint, temperature and brightness over a whole sky.
 //! - [`light`]: the light a sky gives the map, so the two match.
 //! - [`air`]: the fog of the air, rain, snow and wind.
 //! - [`mist`]: mist over a level, and all of its fog as an eye sees it
@@ -48,6 +49,7 @@ pub mod panorama;
 pub mod piece;
 pub mod presets;
 pub mod turn;
+pub mod wash;
 
 pub use air::{
     Air, Area, Beyond, Fall, Falls, Fog, Frame, Lightning, Low, Ramp, Ramps, Shape, Sight, Standing, Strike, Tint,
@@ -65,6 +67,7 @@ pub use mist::{Plane, Sheets, Veil, Veils};
 pub use now::Now;
 pub use panorama::{Found, Overlay, Panorama, Patch, Stroke};
 pub use piece::{Cut, GameCut, Held, Piece, Stands};
+pub use wash::Wash;
 
 /// A number that may change over the day, keyed by the hour.
 pub type Number = key_curves::Keyed<f32>;

@@ -28,6 +28,7 @@ pub(crate) mod level_water;
 #[cfg(feature = "native")]
 pub mod shadows;
 pub mod night;
+pub(in crate::app) mod grade;
 mod own_light;
 
 use std::path::PathBuf;
@@ -969,6 +970,7 @@ fn put(app: &mut App) -> Sent {
     // The map's sky: the original, or the 3D sky and its bodies.
     night::put(e, &mut sent, &doc.night);
     own_light::put(e, &mut sent, doc.own_light);
+    grade::put(e, &mut sent, doc.grade);
     #[cfg(feature = "native")]
     {
         super::sky3d::put(&doc);
@@ -990,6 +992,7 @@ pub fn overridden(app: &App) -> bool {
         || any_dial_set()
         || !d.night.is_empty()
         || d.exposure != Default::default()
+        || d.grade != Default::default()
         || d.kind == CycleKind::Cycle
         || d.hour.is_some()
         || d.sun.is_some()
@@ -1021,6 +1024,7 @@ pub fn reset_to_game(app: &mut App) {
     doc.clouds.clear();
     doc.night.clear();
     doc.exposure = Default::default();
+    doc.grade = Default::default();
     env.take(doc);
     env.said = Some("Reset to the game's own light".into());
     // A sky of the level's own is its light, not a setting over it.

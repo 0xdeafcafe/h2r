@@ -8049,6 +8049,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "level-mood"
+version = "0.1.0"
+dependencies = [
+ "key-curves",
+ "sky-edit",
+ "sky-weather",
+ "water-edit",
+]
+
+[[package]]
 name = "level-objects"
 version = "0.1.0"
 dependencies = [
@@ -13892,6 +13902,7 @@ dependencies = [
  "level-frame",
  "level-light",
  "level-mist",
+ "level-mood",
  "level-objects",
  "level-packs",
  "level-palettes",

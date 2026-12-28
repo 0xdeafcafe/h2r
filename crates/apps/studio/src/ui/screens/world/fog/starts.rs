@@ -73,7 +73,7 @@ impl Starts {
             .collect();
         let [wide, high] = size::FOG_PRESET;
         // A visible scrollbar still leaves three cards across the default pane.
-        swatch::picture_cards(cx.ui, &cards, [wide - space::GROUP, high]).map(|n| Some(fogs::NAMES[n?]))
+        crate::ui::kit::picks::cards(cx.ui, &cards, [wide - space::GROUP, high]).map(|n| Some(fogs::NAMES[n?]))
     }
 }
 

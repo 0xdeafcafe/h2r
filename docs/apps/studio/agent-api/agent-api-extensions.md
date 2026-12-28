@@ -1099,6 +1099,11 @@ The sky and the water the open level has of its own ([water-and-sky.md](../water
 | `level_sky.start {preset?, look?}` | gives the level a sky, from a preset or plain; or a ready-made look: a sky with its clouds, and mist, as one undo step ([the looks](../design/skybox.md#ready-made-looks)) |
 | `level_sky.do {ops}` | 1 to 64 changes as one undo step: all go in or none |
 | `level_sky.weather {weather?, amount?, hour?, words?, locked?}` | a weather in one undo step: clouds, sun, sky light, fog, wind, rain, snow or ash, lightning, sound and hour ([weather in one pick](../sky-weather.md)). `words` such as "raining at dusk" say it instead; answers what the level `is`, the `rows` that changed and `notes` with the words it did not know |
+| `level_mood.list {}` | `moods`, twelve looks for a whole level, and the `rows` one sets, each with how an original Xbox has it ([moods](../level-mood.md)) |
+| `level_mood.state {}` | the `mood` the level has, null for none, how `strong`, the `mix`, and each of the `rows`: what it `says`, whether it is `locked` or was `changed` by hand, and why it is `off` |
+| `level_mood.set {mood?, strong?, mix?, share?, locked?}` | a mood in one undo step: hour, sun, sky light, clouds, fog, weather, wind, water, sound and picture. The level keeps its own sky. `mood: null` takes it off; without `mood` the one there is takes the other values |
+| `level_mood.words {words}` | the same by words, such as "moody at dusk with a rough sea" |
+| `level_mood.adjust {tint?, temperature?, brightness?, contrast?, colour?}` | how the mood treats the level's own sky and its picture, by hand |
 | `level_sky.picture {file}` | puts a PNG or JPEG in the package and answers the `name` the sky calls it by |
 | `level_sky.drop {}` | takes the sky away; its pictures stay |
 | `level_sky.undo {redo?}` | the last change of the sky, the water or the light |

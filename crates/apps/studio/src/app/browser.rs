@@ -397,6 +397,8 @@ pub mod ui_flow;
 pub mod ui_screens;
 pub mod water;
 pub mod water_of;
+/// The whole look of a level in one pick.
+pub mod mood;
 /// Weather in one pick.
 pub mod weather;
 pub(crate) mod word_match;
@@ -806,6 +808,8 @@ pub struct App {
     looks: looks::Looks,
     /// What the Weather tab has that is no part of the level.
     weather: weather::Desk,
+    /// What the Mood tab has that is no part of the level.
+    mood: mood::Desk,
     sky_scene: sky_scene::State,
     /// The Skybox screen, and its shelf of the game's skies.
     pub sky_screen: sky_screen::State,
@@ -1041,6 +1045,7 @@ impl App {
             water_of: kept::Kept::named(water_of::FILE),
             looks: Default::default(),
             weather: Default::default(),
+            mood: Default::default(),
             sky_scene: Default::default(),
             sky_screen: Default::default(),
             sky_shelf: Default::default(),

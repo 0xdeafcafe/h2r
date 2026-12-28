@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 pub mod environment;
 pub mod exposure;
 pub mod far;
+pub mod grade;
 pub mod night;
 pub mod own_light;
 pub mod preset;

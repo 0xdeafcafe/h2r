@@ -1,0 +1,330 @@
+//! The Mood tab (docs/apps/studio/level-mood.md, "The tab"): one pick for the
+//! whole look of the level, how strong it is, a second one mixed in, and a row
+//! for each thing it set.
+
+use level_mood::{Ask, Mood, Row, USUAL, USUAL_SHARE, Xbox};
+use sky_light::grade;
+
+use super::{Part, Sky};
+use crate::app::map_pack::Picture;
+use crate::app::mood::{Done, PICK_FIRST, RowNow};
+use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::card::Card;
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::field::{Combo, Number};
+use crate::ui::kit::form;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::picks::{self, RowDid, Words};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::size;
+use crate::ui::screens::world::properties::shown;
+use crate::ui::screens::world::{land, swatch};
+use crate::ui::shell::Cx;
+
+/// A card's picture, at twice its size.
+const PICTURE: [u32; 2] = [128, 80];
+
+/// What the tab has that is no part of the level.
+pub(super) struct Desk {
+    words: String,
+    /// What the last pick said of itself.
+    notes: Vec<String>,
+    /// A number of it is being dragged.
+    dragged: bool,
+    cards: swatch::Made<()>,
+}
+
+impl Default for Desk {
+    fn default() -> Self {
+        Self { words: String::new(), notes: Vec::new(), dragged: false, cards: swatch::Made::new("sky-mood-") }
+    }
+}
+
+impl Desk {
+    fn did(&mut self, done: Result<Done, String>) -> Result<(), String> {
+        self.notes = done?.notes;
+        Ok(())
+    }
+
+    /// Whether a number that moved begins a drag.
+    fn begins(&mut self) -> bool {
+        !std::mem::replace(&mut self.dragged, true)
+    }
+}
+
+/// The rows a mood leaves alone, under the lock at the top of the pane.
+pub(super) fn locks(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let count = cx.app.mood_locked().len();
+    let does = if count == 0 { "Pick what the next mood leaves as it is" } else { "Some of these stay as they are when a mood is picked" };
+    let tool = Tool::new("sky-mood-locks", Icon::Lock, "Lock", does).on(count > 0).more();
+    let app = &mut *cx.app;
+    form::popup_under(ui, "sky-mood-locks", &tool, || {
+        for row in Row::ALL {
+            let mut on = app.mood_locked().contains(&row);
+            if land::tick(ui, &format!("sky-mood-locks-{}", row.key()), row.label(), "Stays as it is", "A mood that is picked leaves it alone", &mut on) {
+                app.mood_lock(row, on);
+            }
+        }
+    });
+}
+
+/// What a row is, for its tooltip.
+fn about(row: Row) -> &'static str {
+    match row {
+        Row::Hour => "The time of day, and how high the sun stands. The Weather tab has the whole day",
+        Row::Tint => "What the level's own sky is coloured by. White leaves it as it is",
+        Row::Temperature => "How warm or cold the level's own sky is",
+        Row::Brightness => "How bright the level's own sky is",
+        Row::Clouds => "How much of the sky they cover. The Clouds tab has the rest of them",
+        Row::Sun => "How strong the sun is, or the moon at night. The Sky tab has the rest of it",
+        Row::Light => "How much light the sky gives beside the sun: it is what shade is lit by",
+        Row::Fog => "Where fog begins, where it is thickest and how much it hides there. The Air tab has the rest of it",
+        Row::Falls => "What comes down, and lightning. The Weather tab has the rest of it",
+        Row::Wind => "How hard it blows. The Air tab has the rest of it",
+        Row::Water => "How the level's own water looks. The Water tool has the rest of it",
+        Row::Sound => "What is heard everywhere",
+        Row::Picture => "How bright the picture is drawn, in stops: one more is twice the light",
+        Row::Contrast => "How far darks and brights are apart. It is seen in the game, not in this picture",
+        Row::Colour => "How strong colours are. It is seen in the game, not in this picture",
+    }
+}
+
+impl Sky {
+    pub(super) fn mood_tab(&mut self, cx: &mut Cx<'_, '_>) {
+        if !cx.ui.is_any_item_active() {
+            self.mood.dragged = false;
+        }
+        let off = cx.app.mood_off();
+        let off = off.as_deref();
+        self.mood_words(cx, off);
+        self.moods(cx, off);
+        let now = cx.app.mood_now();
+        self.how_strong(cx, off, now);
+        for note in &self.mood.notes {
+            land::say(cx.ui, Level::Info, note);
+        }
+        self.mixed(cx, off, now);
+        self.what_the_mood_set(cx, now);
+        self.on_xbox(cx);
+    }
+
+    fn mood_words(&mut self, cx: &mut Cx<'_, '_>, off: Option<&str>) {
+        let words = Words {
+            id: "sky-mood",
+            tip: Tip::new("Say the mood", "A mood, and an hour, a weather or a water with it: \u{201c}moody at dusk with a rough sea\u{201d}"),
+            hint: "moody at dusk with a rough sea",
+            does: "Gives the level what the words ask for",
+            off,
+            empty: "Say a mood first",
+        };
+        if words.show(cx.ui, &mut self.mood.words) {
+            let done = cx.app.mood_words(&self.mood.words);
+            let done = self.mood.did(done);
+            self.told(done);
+        }
+    }
+
+    /// The cards. The one under the pointer is in the level's picture until it
+    /// leaves; a press gives it to the level.
+    fn moods(&mut self, cx: &mut Cx<'_, '_>, off: Option<&str>) {
+        let on = cx.app.mood_now().map(|ask| ask.mood);
+        // Each has a valley looked at under it: one a frame.
+        let mut drawn = false;
+        let mut pictures = Vec::new();
+        for mood in Mood::ALL {
+            let made = self.mood.cards.has(mood.key(), &());
+            pictures.push(if made || !drawn { self.mood.cards.show(cx, mood.key(), &(), |()| picture(mood)) } else { None });
+            drawn |= !made;
+        }
+        if drawn {
+            crate::perf::keep_drawing("pictures of the moods");
+        }
+        let ids = Mood::ALL.map(|mood| format!("sky-mood-{}", mood.key()));
+        let cards: Vec<Card<'_>> = Mood::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(n, mood)| Card {
+                id: &ids[n],
+                tip: Tip::new(mood.name(), mood.about()).note("The level's picture has it while you point at it. A press gives it to the level, and one Undo takes all of it back"),
+                note: "",
+                picture: pictures[n],
+                icon: Icon::Sky,
+                selected: on == Some(mood),
+                off,
+            })
+            .collect();
+        let [pressed, over] = picks::cards(cx.ui, &cards, size::WEATHER_PICTURE);
+        if off.is_some() {
+            return;
+        }
+        if let Some(n) = over {
+            cx.app.mood_show(Mood::ALL[n]);
+        }
+        if let Some(n) = pressed {
+            let strong = cx.app.mood_now().map_or(USUAL, |ask| ask.strong);
+            let done = cx.app.mood_set(Ask { strong, ..Ask::of(Mood::ALL[n]) });
+            let done = self.mood.did(done);
+            self.told(done);
+        }
+    }
+
+    fn how_strong(&mut self, cx: &mut Cx<'_, '_>, off: Option<&str>, now: Option<Ask>) {
+        let ui = cx.ui;
+        let off = off.or(now.is_none().then_some(PICK_FIRST));
+        let mut strong = (now.map_or(USUAL, |ask| ask.strong) * 100.0).round();
+        let tip = Tip::new("How strong", "How far the level goes from how it was to the whole mood");
+        let mut moved = false;
+        land::property(ui, "sky-mood-strong", tip, None, |w| {
+            moved = Number::new("sky-mood-strong", tip, w).ends([1.0, 100.0]).step(0.5, 0).unit("%").off(off).show(ui, &mut strong);
+        });
+        if moved {
+            let begin = self.mood.begins();
+            let done = cx.app.mood_strong(strong / 100.0, begin);
+            let done = self.mood.did(done);
+            self.told(done);
+        }
+    }
+
+    fn mixed(&mut self, cx: &mut Cx<'_, '_>, off: Option<&str>, now: Option<Ask>) {
+        let ui = cx.ui;
+        let mix = now.and_then(|ask| ask.mix);
+        let note = mix.map_or_else(String::new, |(mood, share)| format!("{:.0}% {}", share * 100.0, mood.name()));
+        if !self.band(ui, Part::Mix, "sky-mood-mix", "Mix in another", &note) {
+            return;
+        }
+        let off = off.or(now.is_none().then_some(PICK_FIRST));
+        let mut names = vec!["None"];
+        names.extend(Mood::ALL.map(Mood::name));
+        let on = mix.and_then(|(mood, _)| Mood::ALL.iter().position(|m| *m == mood)).map_or(0, |n| n + 1);
+        let tip = Tip::new("Mood", "A second mood, blended into the one that is picked");
+        let mut picked = None;
+        land::property(ui, "sky-mood-other", tip, None, |w| picked = Combo::new("sky-mood-other", tip, names[on], w).off(off).choose(ui, &names, on));
+        if let Some(n) = picked.filter(|n| *n != on) {
+            let share = mix.map_or(USUAL_SHARE, |(_, share)| share);
+            let other = n.checked_sub(1).map(|n| (Mood::ALL[n], share));
+            let done = cx.app.mood_mix(other, true);
+            let done = self.mood.did(done);
+            self.told(done);
+            return;
+        }
+        let Some((mood, share)) = mix else { return };
+        let mut much = (share * 100.0).round();
+        let tip = Tip::new("How much of it", "What of the two is the second one's. The clouds' kind, the sound and what cannot be blended come from the larger share");
+        let mut moved = false;
+        land::property(ui, "sky-mood-share", tip, None, |w| {
+            moved = Number::new("sky-mood-share", tip, w).ends([0.0, 100.0]).step(0.5, 0).unit("%").off(off).show(ui, &mut much);
+        });
+        if moved {
+            let begin = self.mood.begins();
+            let done = cx.app.mood_mix(Some((mood, much / 100.0)), begin);
+            let done = self.mood.did(done);
+            self.told(done);
+        }
+    }
+
+    /// Everything the mood set. Each can be locked, and the mood's own put back.
+    fn what_the_mood_set(&mut self, cx: &mut Cx<'_, '_>, now: Option<Ask>) {
+        let ui = cx.ui;
+        let title = now.map_or_else(|| "What it sets".to_owned(), |ask| format!("What {} set", ask.mood.name()));
+        let note = if now.is_some() { Row::ALL.len().to_string() } else { String::new() };
+        if !self.band(ui, Part::MoodSet, "sky-mood-set-rows", &title, &note) {
+            return;
+        }
+        if now.is_none() {
+            land::say(ui, Level::Info, "Pick a mood above, and everything it sets is here for you to change");
+            return;
+        }
+        for row in cx.app.mood_rows() {
+            let did = self.mood_row(cx, &row);
+            if did.lock {
+                cx.app.mood_lock(row.row, !row.locked);
+            }
+            if did.back {
+                let done = cx.app.mood_back(row.row);
+                let done = self.mood.did(done);
+                self.told(done);
+            }
+        }
+        let mut off = false;
+        land::acts(ui, |w| off = Button::new("sky-mood-none", "Take the mood off", "The level is as it was before any mood. What you changed by hand stays").width(w).show(ui));
+        if off {
+            let done = cx.app.mood_clear();
+            let done = self.mood.did(done);
+            self.told(done);
+        }
+    }
+
+    fn mood_row(&mut self, cx: &mut Cx<'_, '_>, now: &RowNow) -> RowDid {
+        let ui = cx.ui;
+        let row = now.row;
+        let id = format!("sky-mood-row-{}", row.key());
+        let tip = Tip::new(row.label(), about(row));
+        let shown = picks::Row { id: &id, tip, changed: now.changed, locked: now.locked, off: now.off };
+        let mut wash = cx.app.mood_wash_now();
+        let mut picture = cx.app.pairing.environment.draft.grade;
+        let mut moved = false;
+        let mut number = |value: &mut f32, ends: [f32; 2], unit: &'static str| {
+            shown.show(ui, |w| moved = Number::new(&id, tip, w).ends(ends).step(0.5, 0).unit(unit).off(now.off).show(ui, value))
+        };
+        let percent = |ends: [f32; 2]| ends.map(|v| v * 100.0);
+        let did = match row {
+            Row::Temperature => number(&mut wash.warmth, [-100.0, 100.0], ""),
+            Row::Brightness => {
+                let mut much = wash.bright * 100.0;
+                let did = number(&mut much, [5.0, 300.0], "%");
+                wash.bright = much / 100.0;
+                did
+            }
+            Row::Contrast => {
+                let mut much = picture.contrast * 100.0;
+                let did = number(&mut much, percent(grade::CONTRAST), "%");
+                picture.contrast = much / 100.0;
+                did
+            }
+            Row::Colour => {
+                let mut much = picture.colour * 100.0;
+                let did = number(&mut much, percent(grade::COLOUR), "%");
+                picture.colour = much / 100.0;
+                did
+            }
+            Row::Tint => shown.show(ui, |w| moved = swatch::colour_in(ui, &id, tip, &mut wash.tint, w, 2.0, now.off)),
+            _ => shown.say(ui, &now.says),
+        };
+        if moved {
+            let begin = self.mood.begins();
+            let done = match row {
+                Row::Contrast | Row::Colour => cx.app.mood_grade(picture, begin),
+                _ => cx.app.mood_wash(wash, begin),
+            };
+            self.told(done);
+        }
+        did
+    }
+
+    /// What of a mood an original Xbox has when the level is exported.
+    fn on_xbox(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let of = |how: Xbox| Row::ALL.into_iter().filter(|row| row.on_xbox() == how).map(Row::label).collect::<Vec<_>>();
+        let all = Row::ALL.len();
+        let note = format!("{} of {all} go across", all - of(Xbox::LeftOut).len());
+        if !self.band(ui, Part::Xbox, "sky-mood-xbox", "Original Xbox", &note) {
+            return;
+        }
+        for (id, name, how, does) in [
+            ("sky-mood-xbox-same", "The same", Xbox::Same, "An original Xbox has these as they are here"),
+            ("sky-mood-xbox-way", "Another way", Xbox::AnotherWay, "It has these in the light that is baked into the level, as clouds that stand, and as Halo 2's own flat sheets of rain and snow"),
+            ("sky-mood-xbox-out", "Left out", Xbox::LeftOut, "It has nothing to draw or play these with"),
+        ] {
+            shown(ui, id, Tip::new(name, does), &of(how).join(", "));
+        }
+    }
+}
+
+/// The mood over a small valley, lit by its own sun and sky.
+fn picture(mood: Mood) -> Picture {
+    let [width, height] = PICTURE;
+    let (w, h) = (width as usize, height as usize);
+    let rgba = level_mood::card(mood, w, h).unwrap_or_else(|_| vec![0; w * h * 4]);
+    Picture { width, height, rgba }
+}

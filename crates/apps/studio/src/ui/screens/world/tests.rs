@@ -645,6 +645,8 @@ fn a_level_gets_a_sky_a_day_and_fog_from_the_pane_and_undo_takes_each_back() {
     // High enough for the whole pane to be there without scrolling.
     world_of([1440.0, 2800.0], "world-sky", |h, app| {
         press(h, app, "strip-world>##sky");
+        assert_eq!(app.sky_list.tab, SkyTab::Mood, "the whole look comes first");
+        sky_tab(h, app, SkyTab::Weather);
         for part in ["pane-world-sky>###sky-weather-rain", "pane-world-sky>##sky-day-line", "pane-world-sky>###sky-hour", "tools-world>##sky-run"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
@@ -1673,6 +1675,7 @@ fn a_decal_is_picked_at_the_right_and_goes_down_where_the_picture_is_pressed() {
 fn the_sky_before_is_in_the_picture_while_the_button_is_down() {
     world_of([1440.0, 2800.0], "world-sky-before", |h, app| {
         press(h, app, "strip-world>##sky");
+        sky_tab(h, app, SkyTab::Weather);
         press(h, app, "pane-world-sky>###sky-weather-rain");
         press(h, app, "pane-world-sky>###sky-weather-storm");
         let storm = app.level_sky().cloned();
@@ -1686,9 +1689,36 @@ fn the_sky_before_is_in_the_picture_while_the_button_is_down() {
 }
 
 #[test]
+fn a_mood_card_sets_the_whole_look_in_one_step_and_the_level_names_it() {
+    world_of([1440.0, 2800.0], "world-mood", |h, app| {
+        press(h, app, "strip-world>##sky");
+        let grade = app.pairing.environment.draft.grade;
+        press(h, app, "pane-world-sky>###sky-mood-golden-hour");
+        assert_eq!(app.mood_said().as_deref(), Some("Golden hour"));
+        let golden = app.level_sky().cloned();
+        for part in ["###sky-mood-strong", "###sky-mood-row-fog", "###sky-mood-row-temperature", "###sky-mood-none"] {
+            assert!(h.scene.find(&format!("{SKY}>{part}")).is_ok(), "{part}");
+        }
+        press(h, app, "pane-world-sky>##sky-mood-row-wind-lock");
+        assert_eq!(app.mood_locked(), [level_mood::Row::Wind]);
+        // A card that is pointed at is only looked at.
+        h.step(app, &Step::Move("pane-world-sky>###sky-mood-winter".into())).unwrap();
+        frames(h, app, 2);
+        assert_eq!(app.level_sky().cloned(), golden);
+        press(h, app, "pane-world-sky>###sky-mood-big-storm");
+        assert_eq!(app.level_sky().unwrap().wind.speed, golden.as_ref().unwrap().wind.speed, "a locked row stays");
+        press(h, app, "pane-world-sky>###sky-undo");
+        assert_eq!((app.level_sky().cloned(), app.mood_said().as_deref()), (golden, Some("Golden hour")));
+        press(h, app, "pane-world-sky>###sky-undo");
+        assert_eq!((app.level_sky(), app.mood_said(), app.pairing.environment.draft.grade), (None, None, grade));
+    });
+}
+
+#[test]
 fn a_weather_card_sets_all_of_the_sky_in_one_step_and_a_locked_row_stays() {
     world_of([1440.0, 2800.0], "world-weather", |h, app| {
         press(h, app, "strip-world>##sky");
+        sky_tab(h, app, SkyTab::Weather);
         press(h, app, "pane-world-sky>###sky-weather-rain");
         let rain = app.level_sky().cloned().expect("the level has a sky of its own");
         assert_eq!(app.weather_now().unwrap().weather, sky_weather::Weather::Rain);

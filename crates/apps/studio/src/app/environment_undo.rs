@@ -82,6 +82,8 @@ pub struct ManyBefore {
     /// The clouds with depth, all of them.
     clouds: Option<clouds::Layer>,
     tags: Vec<TagBytes>,
+    /// The mood the level has, and what of it no other part keeps.
+    mood: Option<Box<super::mood::Before>>,
     /// What was changed, for the status line.
     what: &'static str,
 }
@@ -94,6 +96,7 @@ impl ManyBefore {
         self.placed = self.placed.take().or(later.placed);
         self.fog = self.fog.take().or(later.fog);
         self.clouds = self.clouds.take().or(later.clouds);
+        self.mood = self.mood.take().or(later.mood);
         for write in later.tags {
             let same = |b: &TagBytes| (b.0, b.1, b.2.len()) == (write.0, write.1, write.2.len());
             if !self.tags.iter().any(same) {
@@ -502,7 +505,7 @@ impl App {
             self.push_tag_patches();
         }
         let what = "the level's colours";
-        let before = ManyBefore { run, sky: sky_was, water: water_was, placed: None, fog: None, clouds: None, tags: tags_were, what };
+        let before = ManyBefore { run, sky: sky_was, water: water_was, placed: None, fog: None, clouds: None, mood: None, tags: tags_were, what };
         if before.sky.is_some() || before.water.is_some() || !before.tags.is_empty() {
             note_many(self, before);
         }
@@ -532,7 +535,7 @@ impl App {
         };
         if water_was.is_some() || placed_was.is_some() {
             let what = "the level's water";
-            note_many(self, ManyBefore { run, sky: None, water: water_was, placed: placed_was, fog: None, clouds: None, tags: Vec::new(), what });
+            note_many(self, ManyBefore { run, sky: None, water: water_was, placed: placed_was, fog: None, clouds: None, mood: None, tags: Vec::new(), what });
         }
         Ok(())
     }
@@ -553,7 +556,7 @@ impl App {
         };
         if sky_was.is_some() || fog_was.is_some() {
             let what = "the level's fog";
-            note_many(self, ManyBefore { run, sky: sky_was, water: None, placed: None, fog: fog_was, clouds: None, tags: Vec::new(), what });
+            note_many(self, ManyBefore { run, sky: sky_was, water: None, placed: None, fog: fog_was, clouds: None, mood: None, tags: Vec::new(), what });
         }
         Ok(())
     }
@@ -582,9 +585,15 @@ impl App {
         };
         let fog_was = Some(fog_was).filter(|was| self.session.fog() != Some(was));
         if sky_was.is_some() || fog_was.is_some() || clouds_was.is_some() {
-            note_many(self, ManyBefore { run, sky: sky_was, water: None, placed: None, fog: fog_was, clouds: clouds_was, tags: Vec::new(), what });
+            note_many(self, ManyBefore { run, sky: sky_was, water: None, placed: None, fog: fog_was, clouds: clouds_was, mood: None, tags: Vec::new(), what });
         }
         Ok(())
+    }
+
+    /// Notes that the level had another mood, as part of the change `run`.
+    pub(super) fn level_mood_noted(&mut self, run: u64, what: &'static str, before: super::mood::Before) {
+        let mood = Some(Box::new(before));
+        note_many(self, ManyBefore { run, sky: None, water: None, placed: None, fog: None, clouds: None, mood, tags: Vec::new(), what });
     }
 
     /// Takes the change `run` back and forgets it. Whether it was the newest
@@ -653,7 +662,7 @@ impl App {
             Step::LevelClouds(before) => Step::LevelClouds(env::level_clouds::swap(self, before)),
             Step::LevelSky(before) => Step::LevelSky(before.put_back(self)?),
             Step::LevelWater(before) => Step::LevelWater(before.put_back(self)),
-            Step::LevelColours(ManyBefore { run, sky, water, placed, fog, clouds, tags, what }) => {
+            Step::LevelColours(ManyBefore { run, sky, water, placed, fog, clouds, mood, tags, what }) => {
                 // The parts that can be refused go first. No step has tags and
                 // one of the others.
                 let placed = placed.map(|before| self.desk_mut().water_swap(*before)).transpose()?.map(Box::new);
@@ -663,13 +672,21 @@ impl App {
                     self.push_tag_patches();
                 }
                 let fog = fog.map(|before| self.session.swap_fog(before)).transpose().map_err(|e| e.to_string())?;
+                // The sky puts back all of the draft, some of which is the
+                // mood's: that is read before it and put back after it.
+                let mood_now = mood.is_some().then(|| Box::new(super::mood::Before::now(self)));
+                let sky = sky.map(|before| before.put_back(self)).transpose()?;
+                if let Some(before) = mood {
+                    before.put_back(self);
+                }
                 Step::LevelColours(ManyBefore {
                     run,
-                    sky: sky.map(|before| before.put_back(self)).transpose()?,
+                    sky,
                     water: water.map(|before| before.put_back(self)),
                     placed,
                     fog,
                     clouds,
+                    mood: mood_now,
                     tags,
                     what,
                 })

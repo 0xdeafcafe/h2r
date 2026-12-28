@@ -312,6 +312,11 @@ impl Own {
         &self.sky_tags
     }
 
+    #[cfg(test)]
+    pub(in crate::app) fn has_a_sky_tag(&mut self) {
+        self.sky_tags = vec![r"sky\test\test".into()];
+    }
+
     /// The sky's light is in the level's own sky tag once the game has it.
     pub(super) fn tag_has_light(&self) -> bool {
         self.made.is_none() && self.tag_power > 0.0

@@ -90,6 +90,18 @@ With Reflections Full it also copies the scene and marches as before; with Glamo
 
 The translated programs' other terms (the lightmap's indirect page, fog, local lights) and the materials themselves are untouched; glass glints also bloom because they are bright.
 
+## A map's own contrast and colour
+
+A map may have a contrast and a strength of colour of its own (`sky_light::grade::Grade`: contrast 0 to 0.5, colour 0.5 to 1.3), which take the place of `Look::contrast` and `Look::saturation` (`Look::graded`). A mood sets them ([level-mood.md](../../../apps/studio/level-mood.md)).
+
+| | |
+|---|---|
+| Saved | `grade` in the map's environment file (`EnvDoc::grade`), put in force at the map load by `sky_light_package`; a map with none goes back to 0 and 1 |
+| Live | the `grade.contrast` and `grade.colour` params, in force once both are set and in range |
+| Where | Dynamic lighting with Glamour on. Retail lighting is drawn without, and so is an original Xbox |
+
+The defaults are the look's own, so a map that sets none is drawn the same (`a_map_that_sets_no_grade_is_drawn_as_it_was`).
+
 ## Tuning
 
 `Look::GLAMOUR` holds every constant (threshold, knee, gains, shoulder, contrast, saturation, glare strength, tint and radius, the sharpen's strength (0 until [`Look::with`] turns it on), the sun and glass boosts, the cavity's crease, ridge, radius and reach, the shadow depth and cap, the contact scale); `glamour::tests::the_look_is_a_mild_grade` bounds them. A look with `crease` and `ridge` at 0 draws no cavity.
