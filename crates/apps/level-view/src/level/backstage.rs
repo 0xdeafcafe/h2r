@@ -1,4 +1,4 @@
-slot.end || slot.rest//! Where a level is drawn before anyone sees it: a thread of its own, so
+//! Where a level is drawn before anyone sees it: a thread of its own, so
 //! that what a first frame costs (the renderer, the sun's shadow maps, the
 //! programs that compile as they are met) is never paid by the frame on show
 //! (docs/apps/studio/level-view.md, "The order of the pictures").

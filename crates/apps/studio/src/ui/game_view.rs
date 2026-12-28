@@ -24,7 +24,7 @@ use scenario_edit::geometry::Camera;
 use crate::app::App;
 use crate::play::camera::Mode;
 use crate::play::input::{Frame, PadSample};
-use crate::play::picture::{Frame as PictureFrame, Picture, State, Stats, SurfaceFrame, SurfacePair};
+use crate::play::picture::{Frame as PictureFrame, OwnFrame, Picture, State, Stats, SurfaceFrame, SurfacePair};
 use crate::play::possession;
 use crate::theme;
 use crate::ui::kit::{card::picture, feedback::{self, PictureNotice}, layout::{Area, Stick}, tips, touch};
@@ -48,12 +48,21 @@ struct SurfaceTextures {
     _textures: [wgpu::Texture; 3],
 }
 
+/// The texture of a level ick drew itself, which its renderer keeps: only
+/// its id is this panel's.
+struct OwnTexture {
+    serial: u64,
+    texture: wgpu::Texture,
+    id: ExternalTextureId,
+}
+
 /// The picture's UI-only state.
 #[derive(Default)]
 pub struct GameViewUi {
     wait: FrameWait,
     texture: Option<Texture>,
     surface: Option<SurfaceTextures>,
+    own: Option<OwnTexture>,
     /// What the last frame said about the feed.
     pub line: String,
     /// The frame (`rev`, size) the texture holds.
@@ -71,18 +80,7 @@ pub(super) fn pane(ui: &Ui) -> ([f32; 2], [u32; 2]) {
     (room, std::array::from_fn(|i| (room[i] * scale[i]).round() as u32))
 }
 
-/// Draw the entire frame for the player's HUD. The editor camera can
-/// fill the pane, including when its frame has a margin for prediction.
-fn picture_layout(room: [f32; 2], frame: [u32; 2], scale: f32, whole: bool) -> ([f32; 2], [f32; 4]) {
-    use crate::play::pane_size;
-    if whole {
-        (pane_size::letterbox(room, frame), pane_size::WHOLE)
-    } else {
-        (room, pane_size::crop(room, frame, scale))
-    }
-}
-
-/// Keep a fitted game frame centred, or use the whole pane for a crop.
+/// Keep a fitted game frame centred, or use the whole pane.
 pub(super) fn fitted_area(pane: Area, size: [f32; 2]) -> Area {
     if size == pane.size() {
         pane
@@ -122,6 +120,12 @@ impl GameViewUi {
             let _ = gpu.renderer.unregister_external_texture(old.id);
             self.uploaded = None;
         }
+        if self.own.as_ref().is_some_and(|t| Some(t.serial) != serial)
+            && let Some(old) = self.own.take()
+        {
+            let _ = gpu.renderer.unregister_external_texture(old.id);
+            self.uploaded = None;
+        }
     }
 
     /// Draws the picture, or its loading or failure state.
@@ -141,7 +145,6 @@ impl GameViewUi {
         let pane = Area::here(ui, room);
         let screen = app.xbox_picture();
         let pane_px = screen.unwrap_or(pane_px);
-        let whole = screen.is_some() || app.pairing.view.mode() == Mode::Player || app.pairing.input.captured();
         let still = intentionally_still(app, play);
         let Some(picture) = app.pairing.picture.as_mut() else {
             self.line.clear();
@@ -175,51 +178,24 @@ impl GameViewUi {
             // What drew the frame: copied out, so the frame's borrow of the
             // picture ends here.
             let drawn_cam = frame.camera;
-            let number = frame.number;
             // Ask for the pane's pixels even while fitting an old frame.
             // The bars change as frames arrive, without feeding back into
-            // the resize request or cutting off the HUD.
+            // the resize request or cutting off the HUD. A frame of another
+            // shape is shown whole: it is never stretched and never cut.
             use crate::play::pane_size;
-            let wide = !whole && app.pairing.view.drawn().is_some() && pane_size::overscan(app);
-            let aspect = room[0] / room[1];
-            let half_y = (app.session.camera().fov_y * 0.5).tan();
-            let fit = &mut app.pairing.pane;
-            let (wanted, scale) = if wide {
-                if let Some(camera) = drawn_cam {
-                    fit.margin.observe(number, camera, now, half_y, aspect);
-                }
-                // A resize and a new lens can arrive in either order. The
-                // frame's own lens determines the crop through both changes.
-                let scale = drawn_cam.map_or(fit.margin.scale(), |c| pane_size::drawn_scale(c.fov, half_y));
-                (pane_size::padded(pane_px, fit.margin.scale()), scale)
-            } else {
-                fit.margin = Default::default();
-                (pane_px, 1.)
-            };
-            fit.want(Some(wanted), now);
-            let (size, crop) = picture_layout(room, [w, h], scale, whole);
-            fit.rect = wide.then_some(crop);
-            app.frame.world.drawn = Some(pane_size::Drawn::cropped(pane_px, [w, h], crop));
+            app.pairing.pane.want(Some(pane_px), now);
+            let size = pane_size::letterbox(room, [w, h]);
+            app.frame.world.drawn = Some(pane_size::Drawn::cropped(pane_px, [w, h], pane_size::WHOLE));
             if size != room {
                 let (min, max) = pane.corners();
                 picture::frame(ui, [min, max], theme::PICTURE_BACKING, None);
             }
             let view = fitted_area(pane, size);
-            // The editor camera moves in Studio at once: until the game's
-            // frame of the new pose comes, the newest frame is redrawn as
-            // seen from it (`play::predict`).
-            let prediction = predicted(app, drawn_cam, [w, h]);
-            let warp = prediction
-                .as_ref()
-                .and_then(|(drawn, now, _, _)| crate::play::predict::warp(drawn, now, w as f32 / h.max(1) as f32, crop));
-            if warp.is_some() {
-                app.pairing.live_camera.predicted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            }
             if view.draw(ui, |view| {
                 let (origin, _) = view.corners();
                 let size = view.size();
                 let aspect = size[0] / size[1];
-                draw_picture(ui, texture, view, crop, warp.as_deref(), picture_tip(app, true));
+                draw_picture(ui, texture, view, pane_size::WHOLE, picture_tip(app, true));
                 let hovered = ui.is_item_hovered();
                 let mouse = ui.io().mouse_pos();
                 let uv = if hovered {
@@ -227,12 +203,9 @@ impl GameViewUi {
                 } else {
                     [0.5, 0.5]
                 };
-                // A warped frame is seen from the camera now: the overlays and
-                // the tools draw and pick with it.
-                let camera = match (&warp, &prediction) {
-                    (Some(_), Some((_, _, pose, seen))) => Some(picture_camera(*pose, Some(*seen), [w, h], crop)),
-                    _ => app.pairing.view.drawn().map(|pose| picture_camera(pose, drawn_cam, [w, h], crop)),
-                };
+                // The overlays and the tools draw and pick with the camera
+                // the frame was drawn from.
+                let camera = app.pairing.view.drawn().map(|pose| picture_camera(pose, drawn_cam, [w, h], pane_size::WHOLE));
                 let pointer = camera.map(|camera| Pointer::at(camera, uv, aspect))
                     .or_else(|| sampled_pointer(app, stats.tick, uv, aspect).ok());
                 app.tool_options.shown = Some(crate::viewport::placing::ViewportSample {
@@ -265,10 +238,10 @@ impl GameViewUi {
         }
     }
 
-    /// The open level's picture from the renderer's own process
-    /// (`play::level_view`), edited in as the game's is: the same tools and
-    /// overlays, over the camera its frame was drawn from. Returns the size
-    /// drawn once there is a frame.
+    /// The open level's picture, drawn by ick for this very frame from the
+    /// session's camera as it is now (`play::level_view`), with the tools and
+    /// the overlays over the same camera. What they do to the camera is the
+    /// next frame's. Returns the size drawn once there is a frame.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_level(
         &mut self,
@@ -283,7 +256,10 @@ impl GameViewUi {
         use crate::play::pane_size;
         let (size, pane_px) = pane(ui);
         let view = Area::here(ui, size);
-        // The VR page's lenses are out of it a frame or two after the page.
+        let camera = *app.session.camera();
+        app.pairing.level_view.draw_from(&camera, pane_px, Instant::now());
+        // The VR page's lenses are out of a rebuilt renderer's a frame or two
+        // after the page.
         let picture = app.pairing.level_view.picture().filter(|_| app.pairing.level_view.by_camera())?;
         let texture = self.upload(picture, gpu)?;
         let frame = picture.frame()?;
@@ -292,26 +268,15 @@ impl GameViewUi {
         app.frame.world.drawn = Some(pane_size::Drawn::cropped(pane_px, [w, h], crop));
         let (origin, _) = view.corners();
         let aspect = size[0] / size[1];
-        // The camera moves here at once and the process's next frame
-        // follows: until it comes the last one is seen from the new camera.
-        let prediction = seen_from_now(app, drawn_cam, [w, h]);
-        let warp = prediction
-            .as_ref()
-            .and_then(|(drawn, now, _, _)| crate::play::predict::warp(drawn, now, w as f32 / h.max(1) as f32, crop));
         view.draw(ui, |view| {
-            draw_picture(ui, texture, view, crop, warp.as_deref(), picture_tip(app, false));
+            draw_picture(ui, texture, view, crop, picture_tip(app, false));
             if app.pairing.input.captured() {
                 viewport.hide_surface();
                 return Some(size);
             }
             let hovered = ui.is_item_hovered();
-            let camera = match (&warp, &prediction) {
-                (Some(_), Some((_, _, pose, seen))) => picture_camera(*pose, Some(*seen), [w, h], crop),
-                _ => {
-                    let Some(pose) = crate::play::camera::Pose::of(app.session.camera(), aspect) else { return Some(size) };
-                    picture_camera(pose, drawn_cam, [w, h], crop)
-                }
-            };
+            let Some(pose) = crate::play::camera::Pose::of(app.session.camera(), aspect) else { return Some(size) };
+            let camera = picture_camera(pose, drawn_cam, [w, h], crop);
             let mouse = ui.io().mouse_pos();
             let uv = if hovered {
                 [(mouse[0] - origin[0]) / size[0], (mouse[1] - origin[1]) / size[1]]
@@ -408,6 +373,9 @@ impl GameViewUi {
         if let Some(surface) = &frame.surface {
             return self.surface_texture(picture, frame, surface, gpu);
         }
+        if let Some(own) = &frame.own {
+            return self.own_texture(picture, frame, own, gpu);
+        }
         if self.texture.as_ref().is_none_or(|t| t.size != size) {
             let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("game picture"),
@@ -470,6 +438,40 @@ impl GameViewUi {
         }
         self.uploaded = Some((t.rev, [size.0, size.1]));
         self.last = Some(t.id.texture_id());
+        self.last
+    }
+
+    /// The texture of a level ick drew itself, sampled as it is: the frame in
+    /// it was submitted before the one that shows it.
+    fn own_texture(
+        &mut self,
+        picture: &Picture,
+        frame: &PictureFrame,
+        own: &OwnFrame,
+        gpu: &mut Gpu<'_>,
+    ) -> Option<TextureId> {
+        if own.ctx.device != *gpu.device {
+            // Drawn before the window had this device: the next is on it.
+            return None;
+        }
+        if self.own.as_ref().is_none_or(|had| had.texture != own.texture) {
+            let view = own.texture.create_view(&Default::default());
+            let id = match self.own.as_ref().map(|had| had.id) {
+                Some(id) => gpu.renderer.update_external_texture(id, &view).map(|()| id),
+                None => gpu.renderer.register_external_texture(&view),
+            };
+            match id {
+                Ok(id) => self.own = Some(OwnTexture { serial: picture.serial(), texture: own.texture.clone(), id }),
+                Err(e) => {
+                    eprintln!("the level's texture: {e}");
+                    return None;
+                }
+            }
+        }
+        let own = self.own.as_mut()?;
+        own.serial = picture.serial();
+        self.uploaded = Some((frame.rev, [frame.width, frame.height]));
+        self.last = Some(own.id.texture_id());
         self.last
     }
 
@@ -552,37 +554,6 @@ fn surface_textures(_: &SurfacePair, _: &wgpu::Device) -> Result<[wgpu::Texture;
     Err("no surface can be shared on this system".into())
 }
 
-/// The frame drawn from the game's camera and the editor camera now, when
-/// the World shows a pose Studio sent (Free cam, no captured input) and the
-/// frame says what drew it: what `play::predict` warps between, with the
-/// pose now and the camera now in the frame's terms. The lens is the
-/// frame's: only the eye and the view are predicted (a lens change waits
-/// for the game's frame), so a frame of the pose now is drawn as it is.
-fn predicted(
-    app: &App,
-    drawn: Option<agent_proto::picture::PictureCamera>,
-    frame: [u32; 2],
-) -> Option<Prediction> {
-    let live = app.pairing.view.mode() == Mode::Editor && app.pairing.view.drawn().is_some() && !app.pairing.input.captured();
-    if live { seen_from_now(app, drawn, frame) } else { None }
-}
-
-/// The frame's view and the camera's now, with the pose now and the camera
-/// now in the frame's terms.
-type Prediction = (crate::play::predict::View, crate::play::predict::View, crate::play::camera::Pose, agent_proto::picture::PictureCamera);
-
-/// [`predicted`] for a frame the editor's camera drew.
-fn seen_from_now(app: &App, drawn: Option<agent_proto::picture::PictureCamera>, frame: [u32; 2]) -> Option<Prediction> {
-    use crate::play::predict::View;
-    let aspect = frame[0].max(1) as f32 / frame[1].max(1) as f32;
-    let pose = crate::play::camera::Pose::of(app.session.camera(), aspect)?;
-    let now = pose.camera(aspect);
-    let exact = now.exact?;
-    let drawn = drawn?;
-    let seen = agent_proto::picture::PictureCamera { position: exact.eye, forward: exact.forward, up: exact.up, ..drawn };
-    Some((View::of_picture(&drawn)?, View::of_picture(&seen)?, pose, seen))
-}
-
 /// Only a press that would actually take the controls should offer to play.
 fn click_plays(app: &App) -> bool {
     app.pairing.view.mode() == Mode::Player
@@ -612,35 +583,13 @@ pub(super) fn picture_tip(app: &App, feeds_game: bool) -> tips::Tip<'static> {
     }
 }
 
-/// The game's picture filling `size` at `origin`: the frame's part `uv`
-/// (`pane_size::cover`), as one item the pointer hovers. With a `warp`
-/// (`play::predict::warp`) the pane is drawn as a grid of cells, each
-/// sampling the frame where the camera now sees it; a cell the frame
-/// cannot show is left dark.
-pub(super) fn draw_picture(ui: &Ui, texture: TextureId, area: Area, uv: [f32; 4], warp: Option<&[Option<[f32; 2]>]>, tip: tips::Tip<'_>) {
-    use crate::play::predict::GRID;
+/// A picture filling `area`: the frame's part `uv` (`pane_size::cover`), as
+/// one item the pointer hovers.
+pub(super) fn draw_picture(ui: &Ui, texture: TextureId, area: Area, uv: [f32; 4], tip: tips::Tip<'_>) {
     let size = area.size();
     let (origin, end) = area.corners();
     touch::aside(ui, || touch::touch(ui, "##game-view-picture", size, &tip));
-    let Some(grid) = warp.filter(|g| g.len() == (GRID + 1) * (GRID + 1)) else {
-        picture::part(ui, texture, [origin, end], [[uv[0], uv[1]], [uv[2], uv[3]]], theme::IMAGE);
-        return;
-    };
-    picture::frame(ui, [origin, end], theme::PICTURE_BACKING, None);
-    let list = ui.get_window_draw_list();
-    let _clip = list.push_clip_rect(origin, end, true);
-    let at = |i: usize, j: usize| [origin[0] + size[0] * i as f32 / GRID as f32, origin[1] + size[1] * j as f32 / GRID as f32];
-    for j in 0..GRID {
-        for i in 0..GRID {
-            let corner = |x: usize, y: usize| grid[y * (GRID + 1) + x];
-            let (Some(a), Some(b), Some(c), Some(d)) = (corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)) else {
-                continue;
-            };
-            // Past the frame's edge its edge is stretched, never wrapped.
-            let [a, b, c, d] = [a, b, c, d].map(|p| [p[0].clamp(0.0, 1.0), p[1].clamp(0.0, 1.0)]);
-            list.add_image_quad(texture, at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1), a, b, c, d, theme::IMAGE);
-        }
-    }
+    picture::part(ui, texture, [origin, end], [[uv[0], uv[1]], [uv[2], uv[3]]], theme::IMAGE);
 }
 
 /// The keys the captured panel reads, by the W3C `code` the game's bindings

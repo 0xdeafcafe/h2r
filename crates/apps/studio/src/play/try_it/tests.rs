@@ -131,7 +131,7 @@ fn a_visible_trial_needs_a_picture_after_setup() {
     play.world_cut.observe(&at, false);
     let picture = |present| Picture::still(Frame {
         camera: None, width: 1, height: 1, rgba: vec![255; 4],
-        number: present, tick: None, present, rev: present, surface: None,
+        number: present, tick: None, present, rev: present, surface: None, own: None,
     });
     let now = Instant::now();
     play.trying.on.as_mut().unwrap().queue = VecDeque::from([Step::Keys]);

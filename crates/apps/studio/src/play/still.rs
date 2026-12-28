@@ -77,6 +77,7 @@ mod tests {
             present: 1,
             rev: 1,
             surface: None,
+            own: None,
         };
         let out = keep(&frame, Some("lockout".into()), &dir).unwrap();
         let shot = read_shot(&out, &dir).unwrap();

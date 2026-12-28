@@ -171,6 +171,13 @@ impl Desk {
         progress.ready && (progress.moves || progress.runs || !self.settling.is_settled())
     }
 
+    /// Nothing is asked of it and nothing of it settles: what moves is the
+    /// rain, or mist.
+    pub fn only_drifts(&self) -> bool {
+        let progress = self.progress();
+        progress.moves && !progress.runs && self.settling.is_settled()
+    }
+
     /// When to look again with nothing new asked for, if somebody looks.
     pub fn wake(&self, looked_at: bool) -> Option<Instant> {
         let progress = self.progress();
