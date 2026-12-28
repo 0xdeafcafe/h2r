@@ -247,7 +247,7 @@ fn kind_icon(key: &str) -> Icon {
         "goals" => Icon::Flag,
         "equipment" | "crates" => Icon::Crate,
         "machines" => Icon::Door,
-        "blockout" => Icon::Building,
+        "blockout" => Icon::Room,
         "prefabs" => Icon::Package,
         "" => Icon::Layers,
         _ => Icon::Mesh,

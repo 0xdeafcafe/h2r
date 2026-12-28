@@ -202,6 +202,8 @@ pub struct Studio {
     native_entries: Vec<native_menu::Entry>,
     /// The system menu's picks for the frame under way.
     native_picks: Vec<native_menu::Pick>,
+    /// When the system's menu bar last heard every command's state.
+    native_synced: f64,
     fonts: Fonts,
     pub viewport: ViewportView,
     /// The pointer is over the World's picture, whether or not there is one
@@ -408,6 +410,7 @@ impl Studio {
             native_menu: false,
             native_entries: Vec::new(),
             native_picks: Vec::new(),
+            native_synced: f64::NEG_INFINITY,
             fonts,
             viewport: ViewportView::new(),
             over_level: false,
