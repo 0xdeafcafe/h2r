@@ -299,8 +299,8 @@ fn a_dropped_source_file_becomes_the_item_of_its_kind() {
     assert_eq!((v["kind"].clone(), v["package"].clone()), (json!("sound"), json!("mine")));
     let sound = v["tag"].as_str().unwrap().to_owned();
     assert!(sound.starts_with("sounds\\"), "{sound}");
-    // A sound opens its source tab.
-    assert!(v["front"].as_str().is_some_and(|d| d.starts_with("item:mine:")), "{v}");
+    // The drop opens the same Sound document as opening the package item.
+    assert!(v["front"].as_str().is_some_and(|d| d.starts_with("mix:")), "{v}");
     // With no package the edit target takes it.
     call(&mut api, &mut app, m::PACKAGE_TARGET, json!({"id": "mine"}));
     let v = call(&mut api, &mut app, m::ASSET_DROP, json!({"file": file("pic.png")}));

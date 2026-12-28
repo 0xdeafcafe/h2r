@@ -11,6 +11,9 @@
 //! and `model.damage.*` work on too. Every edit is one step of Undo. A thing
 //! with no model yet has the ways to start one there ([`blank`]).
 
+#[cfg(feature = "native")]
+pub(super) mod source;
+
 mod blank;
 mod bring;
 #[cfg_attr(not(feature = "native"), path = "no_build.rs")]

@@ -97,6 +97,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),
+        Box::new(model::source::SourceModel::default()),
         Box::new(rig::Rig::default()),
         Box::new(profiler::Profiler::default()),
         Box::new(running::Running::default()),

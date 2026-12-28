@@ -538,8 +538,8 @@ the variant and brings the Game panel forward; a save reloads it.
 The Browser's **...** menu has **Import sound...**, which opens the WAV
 on a track in the Sound document, and **Add model...**,
 which takes a primitive model
-YAML and the atlas PNG it names beside it, and opens a wireframe of the
-source mesh. Both ask for the destination tag path and use the edit
+YAML and the atlas PNG it names beside it, and opens the authored mesh in an orbiting Model stage with shaded and
+wireframe views. Both ask for the destination tag path and use the edit
 target. The package source tabs show authored inputs before a map
 contains the built tags.
 

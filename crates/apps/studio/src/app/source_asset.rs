@@ -26,7 +26,7 @@ pub(crate) fn group_ref(text: &str) -> Option<TagKey> {
 pub(crate) enum SourceView {
     Tag(String),
     #[cfg(feature = "native")]
-    Model(content_kit::mesh::Mesh),
+    Model(std::sync::Arc<content_kit::mesh::Mesh>),
     /// A picture, by its PNG in the package (`app::own_picture`).
     Picture(String),
     #[cfg(feature = "native")]
@@ -75,7 +75,7 @@ pub(crate) fn source_asset(data: &Path, package: &str, index: usize) -> Option<S
         #[cfg(feature = "native")]
         ItemKind::Model => {
             let source = content_kit::source::parse(std::str::from_utf8(bytes).ok()?).ok()?;
-            SourceView::Model(content_kit::mesh::build(&source).ok()?)
+            SourceView::Model(std::sync::Arc::new(content_kit::mesh::build(&source).ok()?))
         }
         ItemKind::Bitmap => {
             ::workspace::decode_png(bytes).ok()?;
