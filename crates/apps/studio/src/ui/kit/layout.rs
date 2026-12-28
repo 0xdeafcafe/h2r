@@ -423,6 +423,20 @@ impl Column<'_> {
         }
     }
 
+    /// Equal-width tiles of natural height. The last row keeps the same
+    /// columns. Each row advances by the tallest card and the column gap.
+    pub(crate) fn cards(&mut self, least: f32, gap: f32, count: usize, mut body: impl FnMut(usize, &mut Column<'_>)) {
+        let across = tile_columns(self.width, least, gap, count);
+        let parts = vec![Len::REST; across];
+        for first in (0..count).step_by(across) {
+            self.beside(&parts, gap, |n, cell| {
+                if first + n < count {
+                    body(first + n, cell);
+                }
+            });
+        }
+    }
+
     /// The gap goes before each thing but the first.
     fn next(&mut self) {
         if std::mem::replace(&mut self.any, true) {
@@ -599,6 +613,14 @@ mod tests {
         let [short, rest] = Area::new([0.0; 2], [20.0, 10.0]).two_lines();
         assert_eq!(short.height(), 10.0);
         assert!(rest.is_empty());
+    }
+
+    #[test]
+    fn cards_use_whole_columns_and_keep_a_short_last_row_aligned() {
+        assert_eq!(tile_columns(300.0, 96.0, 6.0, 7), 3);
+        assert_eq!(tile_columns(299.0, 96.0, 6.0, 7), 2);
+        assert_eq!(tile_columns(300.0, 96.0, 6.0, 2), 2);
+        assert_eq!(tile_columns(0.0, 96.0, 6.0, 0), 1);
     }
 
     #[test]

@@ -125,6 +125,11 @@ pub(crate) struct Columns {
 }
 
 impl Columns {
+    /// The pitch for a clipper or a page of keyboard navigation.
+    pub(crate) fn row_height(&self) -> f32 {
+        if self.shows_levels() { WIDE_ROW } else { COMPACT_ROW }
+    }
+
     /// For all the rows in a list of the given width. Measure action
     /// labels that exceed the space normally reserved for them.
     pub(crate) fn of(ui: &Ui, rows: &[Thing<'_>], width: f32) -> Self {
@@ -226,7 +231,7 @@ impl Thing<'_> {
         let [x, y] = ui.cursor_screen_pos();
         let grid = columns.grid(x, width);
         let wide = columns.shows_levels();
-        let height = if wide { WIDE_ROW } else { COMPACT_ROW };
+        let height = columns.row_height();
         super::audit::row(ui, self.id, grid, y, height);
         let action = self.act.map(|(words, does)| (words, does, ui.calc_text_size(words)[0].ceil().min(columns.act)));
         let body = action.filter(|a| a.2 > 0.0).map_or(width, |a| grid.end - a.2 - x);
@@ -507,6 +512,7 @@ mod tests {
     fn compact_rows_keep_the_action_and_share_a_column_for_name_and_state() {
         let columns = Columns::fitted(560.0, 45.0, false);
         assert!(!columns.shows_levels() && !columns.shows_size());
+        assert_eq!(columns.row_height(), 40.0);
         assert_eq!(columns.act, COMPACT_ACTION);
         assert!(columns.name > MIN_NAME);
         assert!(!Columns::fitted(800.0, 45.0, true).shows_levels());
@@ -522,6 +528,7 @@ mod tests {
         for width in [WIDE_TABLE_MIN, 720.0, 1124.0] {
             let columns = Columns::fitted(width, 60.0, false);
             assert!(columns.shows_levels() && columns.shows_size());
+            assert_eq!(columns.row_height(), 36.0);
             assert_eq!(columns.act, WIDE_ACTION);
             assert_eq!(columns.size, SIZE_CELL);
             let grid = columns.grid(120.0, width);
