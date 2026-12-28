@@ -45,6 +45,7 @@ fn page_of(size: [f32; 2], name: &str, test: impl FnOnce(&mut Headless, &mut App
     std::fs::write(&file, Wave { channels: 1, rate: RATE, pcm }.to_wav()).unwrap();
     let id = app.mix_open(&file).unwrap();
     app.mix_finish(id).unwrap();
+    app.frame.panes.edit("sound-edit").show(PROPERTIES, Place::Right);
     frames(&mut h, &mut app, 4);
     test(&mut h, &mut app, id);
 }
@@ -73,7 +74,9 @@ fn undo(h: &mut Headless, app: &mut App) {
 #[test]
 fn the_page_has_its_tools_its_tracks_and_its_pane() {
     page("sound-parts", |h, app, id| {
-        for part in ["win:screen-sound", "win:pane-sound-properties", "tools-sound>###sound-bring", "tools-sound>##sound-play", "pane-sound-properties>###sound-into", "pane-sound-properties>###sound-in-game"] {
+        for part in ["win:screen-sound-edit", "win:pane-sound-edit-properties", "tools-sound-edit>###sound-page-edit",
+            "tools-sound-edit>###sound-page-record", "tools-sound-edit>###sound-page-game", "screen-sound-edit>##sound-play",
+            "win:pane-sound-edit-effects", "pane-sound-edit-properties>###sound-into"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
         let clip = format!("screen-sound>###sound-clip-{}", clips(app, id)[0].id);
@@ -87,7 +90,7 @@ fn a_blank_track_name_keeps_the_saved_name_and_the_field() {
     page("sound-track-rename", |h, app, id| {
         let name = |app: &App| app.mixes.get(id).unwrap().project().tracks[0].name.clone();
         let saved = name(app);
-        press(h, app, "pane-sound-properties>##sound-track-name");
+        press(h, app, "pane-sound-edit-properties>##sound-track-name");
         key(h, app, Key::Home);
         h.hold(Key::ModShift, true);
         key(h, app, Key::End);
@@ -110,8 +113,8 @@ fn a_new_sound_asks_for_one() {
         for id in ["sound-import", "sound-library", "sound-mic", "sound-voice"] {
             assert!(h.scene.find(&format!("screen-sound>###{id}")).is_ok(), "{id}");
         }
-        assert!(h.scene.find("win:pane-sound-takes").is_ok());
-        assert!(h.scene.find("pane-sound-properties>###sound-whole-even").is_ok(), "its place and its finish can be set first");
+        assert!(h.scene.find("win:pane-sound-edit-takes").is_ok());
+        assert!(h.scene.find("pane-sound-edit-properties>###sound-whole-even").is_ok(), "its place and its finish can be set first");
     });
 }
 
@@ -195,7 +198,7 @@ fn a_volume_point_goes_at_the_playhead_with_a_key_and_is_set_at_the_right() {
         app.mix_seek(id, 1000, false).unwrap();
         key(h, app, Key::P);
         assert_eq!(clips(app, id)[0].volume.points().iter().map(|p| (p.at, p.db)).collect::<Vec<_>>(), [(1000, 0.0)]);
-        for part in ["pane-sound-properties>##sound-point-level", "pane-sound-properties>##sound-point-at"] {
+        for part in ["pane-sound-edit-properties>##sound-point-level", "pane-sound-edit-properties>##sound-point-at"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
         // Now the track's own.
@@ -204,7 +207,7 @@ fn a_volume_point_goes_at_the_playhead_with_a_key_and_is_set_at_the_right() {
         let track = app.mixes.get(id).unwrap().project().tracks[0].volume.clone();
         assert_eq!(track.points().len(), 1);
         key(h, app, Key::V);
-        assert!(h.scene.find("pane-sound-properties>##sound-point-level").is_err(), "no line is on show");
+        assert!(h.scene.find("pane-sound-edit-properties>##sound-point-level").is_err(), "no line is on show");
     });
 }
 
@@ -213,7 +216,7 @@ fn a_track_shows_its_spectrogram_and_is_cut_on_it() {
     page("sound-spectrogram", |h, app, id| {
         let track = app.mixes.get(id).unwrap().project().tracks[0].id;
         let on = |app: &App| app.mixes.get(id).unwrap().look.spectrograms.contains(&track);
-        press(h, app, &format!("screen-sound>##sound-switch-{track}"));
+        press(h, app, &format!("screen-sound-edit>###sound-track-{track}-view-2"));
         assert!(on(app), "the switch beside its name");
         for _ in 0..200 {
             frames(h, app, 1);
@@ -231,13 +234,13 @@ fn a_track_shows_its_spectrogram_and_is_cut_on_it() {
 #[test]
 fn the_part_that_goes_round_has_its_join_drawn_and_heard_with_a_key() {
     page("sound-round", |h, app, id| {
-        assert!(h.scene.find("pane-sound-properties>###sound-loop-hear").is_err(), "nothing goes round yet");
+        assert!(h.scene.find("pane-sound-edit-properties>###sound-loop-hear").is_err(), "nothing goes round yet");
         key(h, app, Key::J);
         assert!(!app.mix_joining(id));
         app.mix_edit(id, Edit::Repeat(Some(Loop { from: 6400, to: 12_800 })), None).unwrap();
         app.mix_finish(id).unwrap();
         frames(h, app, 3);
-        assert!(h.scene.find("pane-sound-properties>###sound-loop-hear").is_ok());
+        assert!(h.scene.find("pane-sound-edit-properties>###sound-loop-hear").is_ok());
         let parts = app.mixes.get_mut(id).unwrap().parts().unwrap();
         assert_eq!((parts.start.as_ref().map(Wave::frames), parts.body.frames()), (Some(6400), 6400));
         // Both ends are at the same place in the tone, 128 of its half waves
@@ -253,18 +256,23 @@ fn the_part_that_goes_round_has_its_join_drawn_and_heard_with_a_key() {
 #[test]
 fn record_wants_a_window_and_then_a_take_is_begun_and_ended_by_a_press() {
     page("sound-record", |h, app, id| {
-        press(h, app, "tools-sound>##sound-record");
+        press(h, app, "tools-sound-edit>###sound-record");
         assert!(app.mix_recorder(id).is_none(), "a script is no person");
+        press(h, app, "tools-sound-edit>###sound-page-record");
+        assert!(app.mix_recorder(id).is_none(), "visiting Record keeps the microphone closed");
         let heard = crate::app::mixes::record_tests::on(app, id);
         frames(h, app, 3);
-        for part in ["###sound-input-level", "###sound-take", "###sound-deaf"] {
-            assert!(h.scene.find(&format!("pane-sound-properties>{part}")).is_ok(), "{part}");
-        }
-        press(h, app, "pane-sound-properties>###sound-take");
+        press(h, app, "screen-sound-record>###record-take");
         assert!(app.mix_recorder(id).unwrap().is_taking());
-        heard.lock().unwrap().extend([0.3; 4410]);
+        let count = app.mix_recorder(id).unwrap().count_in();
+        let rate = crate::app::mixes::record_tests::RATE;
+        {
+            let mut heard = heard.lock().unwrap();
+            heard.extend(std::iter::repeat_n(0.0, (count * f64::from(rate)).round() as usize));
+            heard.extend([0.3; 4410]);
+        }
         frames(h, app, 2);
-        press(h, app, "tools-sound>##sound-record");
+        press(h, app, "screen-sound-record>###record-take");
         assert!(!app.mix_recorder(id).unwrap().is_taking());
         let clips = clips(app, id);
         assert_eq!(clips.iter().map(|c| (c.take, c.len)).collect::<Vec<_>>(), [(false, u64::from(RATE)), (true, 2205)]);
@@ -276,7 +284,7 @@ fn record_wants_a_window_and_then_a_take_is_begun_and_ended_by_a_press() {
 #[test]
 fn a_new_sound_is_offered_one_more_take_once_it_is_saved() {
     page_of([1440.0, 2600.0], "sound-takes", |h, app, id| {
-        let take = "pane-sound-properties>###sound-into-take";
+        let take = "pane-sound-edit-properties>###sound-into-take";
         assert!(h.scene.find(take).is_err());
         assert_eq!(app.mixes.get(id).unwrap().package(), None, "it is of no package to start a level with");
         app.mix_save(id, None).unwrap();
@@ -284,10 +292,10 @@ fn a_new_sound_is_offered_one_more_take_once_it_is_saved() {
         assert!(h.scene.find(take).is_ok());
         assert_eq!(app.mix_takes(id).count, 1);
         assert_eq!(app.mixes.get(id).unwrap().package(), Some("scratch"));
-        assert!(h.scene.find("pane-sound-properties>###sound-in-level").is_ok());
+        assert!(h.scene.find("pane-sound-edit-properties>###sound-in-level").is_ok());
 
         // Its first take stays, and one that is added is taken out again.
-        let out = "pane-sound-properties>###sound-into-take-out";
+        let out = "pane-sound-edit-properties>###sound-into-take-out";
         assert!(h.scene.find(out).is_err());
         let target = app.mixes.get(id).unwrap().project().target.clone().unwrap();
         app.mix_edit(id, Edit::Target(Some(Target { permutation: 1, ..target.clone() })), None).unwrap();
@@ -306,7 +314,7 @@ fn a_new_sound_is_offered_one_more_take_once_it_is_saved() {
 fn a_marked_loop_makes_a_new_looping_sound_with_a_tick() {
     // As tall as all of the pane.
     page_of([1440.0, 2600.0], "sound-new-loop", |h, app, id| {
-        let (tick, track) = ("pane-sound-properties>###sound-into-loops", "pane-sound-properties>###sound-into-round");
+        let (tick, track) = ("pane-sound-edit-properties>###sound-into-loops", "pane-sound-edit-properties>###sound-into-round");
         assert!(h.scene.find(tick).is_err(), "nothing goes round yet");
         app.mix_edit(id, Edit::Repeat(Some(Loop { from: 6400, to: 12_800 })), None).unwrap();
         frames(h, app, 3);
@@ -322,9 +330,9 @@ fn a_marked_loop_makes_a_new_looping_sound_with_a_tick() {
         let detail = Target { looping: Some(Looping::detail(0)), ..target(app) };
         app.mix_edit(id, Edit::Target(Some(detail.clone())), None).unwrap();
         frames(h, app, 3);
-        let out = "pane-sound-properties>###sound-into-remove";
+        let out = "pane-sound-edit-properties>###sound-into-remove";
         for part in ["###sound-into-soonest", "###sound-into-latest", "###sound-into-when"] {
-            assert!(h.scene.find(&format!("pane-sound-properties>{part}")).is_ok(), "{part}");
+            assert!(h.scene.find(&format!("pane-sound-edit-properties>{part}")).is_ok(), "{part}");
         }
         assert!(h.scene.find(out).is_err(), "nothing is saved there yet");
         app.mix_save(id, None).unwrap();
@@ -343,13 +351,13 @@ fn a_marked_loop_makes_a_new_looping_sound_with_a_tick() {
 fn a_change_that_asks_for_a_number_is_put_back_whole() {
     page("sound-ask", |h, app, id| {
         let evened = |app: &App| clips(app, id)[0].effects.slots.iter().any(|s| s.effect == Effect::NormalisePeak { dbfs: EVEN });
-        press(h, app, "tools-sound>###sound-change");
+        press(h, app, "tools-sound-edit>###sound-change");
         press(h, app, "###menu-sound-even");
         assert!(evened(app), "evened out as the panel opens");
         press(h, app, "###sound-asked-back");
         assert!(!evened(app));
         assert!(h.scene.find("###sound-asked-back").is_err(), "and the panel is gone");
-        press(h, app, "tools-sound>###sound-change");
+        press(h, app, "tools-sound-edit>###sound-change");
         press(h, app, "###menu-sound-even");
         press(h, app, "###sound-asked-keep");
         assert!(evened(app));
@@ -364,13 +372,13 @@ fn an_effect_is_added_turned_off_and_taken_away_at_the_right() {
         let clip = clips(app, id)[0].id;
         app.mixes.get_mut(id).unwrap().picked = vec![clip];
         frames(h, app, 3);
-        press(h, app, "pane-sound-properties>###sound-fx-clip-add");
+        press(h, app, "pane-sound-edit-properties>###sound-fx-clip-add");
         press(h, app, "###menu-sound-fx-reverse");
         let slots = |app: &App| clips(app, id)[0].effects.slots.clone();
         assert_eq!(slots(app).iter().map(|s| (s.on, s.effect.clone())).collect::<Vec<_>>(), [(true, Effect::Reverse)]);
-        press(h, app, "pane-sound-properties>###sound-fx-clip-0-on");
+        press(h, app, "pane-sound-edit-properties>###sound-fx-clip-0-on");
         assert!(!slots(app)[0].on);
-        press(h, app, "pane-sound-properties>###sound-fx-clip-0-gone");
+        press(h, app, "pane-sound-edit-properties>###sound-fx-clip-0-gone");
         assert!(slots(app).is_empty());
     });
 }
@@ -393,7 +401,7 @@ fn a_sound_too_loud_for_a_file_is_brought_down_from_the_status_bar() {
 #[test]
 fn a_distance_is_a_way_to_look_and_no_change() {
     page("sound-away", |h, app, id| {
-        press(h, app, "pane-sound-properties>Close up###sound-away");
+        press(h, app, "pane-sound-edit-properties>Close up###sound-away");
         let mix = app.mixes.get(id).unwrap();
         assert_eq!((mix.away, mix.is_changed()), (Some(10.0), false));
     });
