@@ -28,8 +28,6 @@ use crate::ui::screens::parts::{fact, open_tag, opens, says, words_in};
 use crate::ui::shell::Cx;
 
 const ICONS: &str = "##string-icons-list";
-/// The box the words are typed in.
-const WORDS_H: f32 = size::DIALOG_FOOT;
 /// Lines of them shown as the game draws them.
 const DRAWN: usize = 6;
 
@@ -220,7 +218,7 @@ impl Strings {
             if opens(ui, "string-words", "Words", &format!("{long} of {MOST}"), &mut self.bands.words) {
                 layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |inner| {
                     inner.gap(space::GROUP);
-                    let changed = inner.band(WORDS_H, |slot| {
+                    let changed = inner.band(size::WORDS_FIELD, |slot| {
                         if std::mem::take(&mut self.field.next) {
                             ui.set_keyboard_focus_here();
                         }

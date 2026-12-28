@@ -27,7 +27,6 @@ use crate::ui::kit::when::{Tick, WHEN, When};
 use crate::ui::shell::Cx;
 
 const CARD: f32 = size::SCREEN_THUMB[1];
-const MOMENTS: f32 = size::FACT_LABEL[1];
 /// The most edits a mark of the strip grows with.
 const MOST: usize = 12;
 
@@ -257,7 +256,7 @@ impl History {
         let buttons: Vec<_> = verbs.iter().map(|verb| [verb.control().natural(ui), size::dialog_button_height()]).collect();
         let actions = buttons.iter().map(|size| size[0]).sum::<f32>() + space::word() * buttons.len().saturating_sub(1) as f32;
         let summary = under(entry, cx.app.past.now_ms());
-        let height = size::field() + size::ICON;
+        let height = size::field() + size::BODY_LINE;
         if !buttons.is_empty() && width >= actions + size::LIST_SIDE_MIN + space::edge() {
             layout::across(ui, [width, height], &[Len::REST, Len::Is(actions)], space::edge(), |n, cell| {
                 if n == 0 {
@@ -282,9 +281,9 @@ impl History {
     fn heading(&mut self, ui: &Ui, entry: &Entry, summary: &str, width: f32) {
         layout::column_wide(ui, width, |column| {
             column.band(size::field(), |area| self.title(ui, entry, area));
-            column.band(size::ICON, |area| {
+            column.band(size::BODY_LINE, |area| {
                 let (at, _) = area.corners();
-                text(ui, &theme::paint(), at[0], at[1], area.height(), area.width(), t::LABEL, summary);
+                text(ui, &theme::paint(), at[0], at[1], area.height(), area.width(), t::DIM, summary);
             });
         });
     }
@@ -549,32 +548,36 @@ impl History {
     /// The timeline and the actions beside it.
     fn when(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
+        let point = Button::new("history-point", "Save point…", "Saves everything and gives this moment a name to go back to")
+            .icon(Icon::Flag).key(Bound::Panel(POINT_KEY));
+        let off = cx.app.past.trying().map(|_| "You are trying something already");
+        let aside = Button::new("history-try", "Try something", "Saves everything and marks this moment. You keep what follows, or drop it all at once")
+            .icon(Icon::Duplicate).off(off);
+        let actions = point.natural(ui).max(aside.natural(ui));
+        area.paint(t::PANE);
+        bar::bottom_border(area.corners().0, area.width());
         area.pad(Pad::sides(space::edge(), space::icon())).draw(ui, |area| {
-            layout::across(ui, area.size(), &[Len::Is(MOMENTS), Len::REST], space::edge(), |n, cell| {
+            let parts = [Len::Part { share: 0.5, least: 0.0, most: actions }, Len::REST];
+            layout::across(ui, area.size(), &parts, space::edge(), |n, cell| {
                 if n == 0 {
-                    self.moments(cx, cell.width());
+                    let high = 2.0 * size::button() + space::icon();
+                    cell.stick(Stick::Left, [cell.width(), high]).draw(ui, |cell| {
+                        layout::column_wide(ui, cell.width(), |column| {
+                            column.gap(space::icon());
+                            column.put(|width| {
+                                if point.width(width).show(ui) {
+                                    self.asks.push(Ask::Point(String::new()));
+                                }
+                            });
+                            column.put(|width| {
+                                if aside.width(width).show(ui) {
+                                    self.asks.push(Ask::Try);
+                                }
+                            });
+                        });
+                    });
                 } else {
                     self.timeline(cx, cell.width());
-                }
-            });
-        });
-    }
-
-    fn moments(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
-        let ui = cx.ui;
-        let point = Button::new("history-point", "Save point…", "Saves everything and gives this moment a name to go back to");
-        let aside = Button::new("history-try", "Try something", "Saves everything and marks this moment. You keep what follows, or drop it all at once");
-        let off = cx.app.past.trying().map(|_| "You are trying something already");
-        layout::column_wide(ui, width, |column| {
-            column.gap(space::icon());
-            column.put(|width| {
-                if point.icon(Icon::Flag).width(width).key(Bound::Panel(POINT_KEY)).show(ui) {
-                    self.asks.push(Ask::Point(String::new()));
-                }
-            });
-            column.put(|width| {
-                if aside.icon(Icon::Duplicate).width(width).off(off).show(ui) {
-                    self.asks.push(Ask::Try);
                 }
             });
         });

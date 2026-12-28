@@ -54,7 +54,8 @@ has one. Missing sizes show **Waiting**. The comparison uploads only
 tiles visible in a strip or in the loupe. It leaves the paint layers alone.
 
 The Queue shows the pack's completed and total pictures and lists the
-frames from the disc check. Search by picture or level. Click a frame
+frames from the disc check, with each frame’s status at the right of its row.
+Search by picture or level. Click a frame
 from the open level or press Return to compare it. Open the corresponding
 level first for pictures on another map. The context menu offers Open,
 Leave out or Include again, and a fresh check for skipped or interrupted

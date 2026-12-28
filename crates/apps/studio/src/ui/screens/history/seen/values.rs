@@ -6,7 +6,9 @@ use super::{PICTURE, Seen, VALUES, columns as groups, has_picture};
 use crate::app::past::{Thing, Value};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::field::Shown;
+use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::layout::{self, Len, Pad, Stick};
+use crate::ui::kit::row::TableRow;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::aside;
@@ -21,7 +23,7 @@ impl Seen {
             return 0.0;
         }
         if self.values_shut {
-            return size::BAND + space::GROUP;
+            return size::BAND;
         }
         let shown = if self.all { thing.values.len() } else { thing.values.len().min(VALUES) };
         let rows = shown.div_ceil(groups(wide));
@@ -36,7 +38,7 @@ impl Seen {
     /// Show one row per value, returning the original index of a restore press.
     pub(in crate::ui::screens) fn history_values(&mut self, ui: &Ui, thing: &Thing, room: [f32; 2], sides: [&str; 2]) -> Option<usize> {
         let action = ui.calc_text_size(RESTORE)[0].ceil();
-        self.value_columns(ui, thing, room, VALUES, row_height(), |n, area| {
+        self.value_columns(ui, thing, room, VALUES, [row_height(), space::HISTORY_VALUES_GAP], |n, area| {
             let value = &thing.values[n];
             let id = format!("history-value-{n}");
             let does = format!("Puts {} back to {}", value.name, nothing(&value.was));
@@ -45,17 +47,23 @@ impl Seen {
             let mut back = false;
             area.pad(Pad::sides(space::edge(), 0.0)).draw(ui, |area| {
                 let lengths = [
-                    Len::Part { share: 0.30, least: 0.0, most: size::FACT_LABEL[1] },
-                    Len::Part { share: 0.19, least: 0.0, most: size::VALUE_ROW_INLINE },
+                    Len::Part { share: 0.30, least: 0.0, most: size::HISTORY_VALUE_NAME },
+                    Len::Part { share: 0.19, least: 0.0, most: size::NUMBER_WELL },
+                    Len::Is(size::CAPTION_LINE),
                     Len::REST,
                     Len::Part { share: 0.3, least: 0.0, most: action },
                 ];
                 layout::across(ui, area.size(), &lengths, space::word(), |column, cell| {
-                    if column == 3 {
+                    if column == 4 {
                         cell.stick(Stick::Left, [cell.width(), size::button()]).draw(ui, |cell| {
                             back = restore.width(cell.width()).show(ui);
                         });
+                    } else if column == 2 {
+                        let side = size::CAPTION_LINE.min(cell.width());
+                        let (at, _) = cell.stick(Stick::Centre, [side; 2]).corners();
+                        icon::draw_at(ui, Icon::Forward, at, side, if value.undone { 0.5 } else { 1.0 });
                     } else {
+                        let column = if column == 3 { 2 } else { column };
                         let (text, ink) = cells(value)[column];
                         let id = format!("history-value-{n}-cell-{column}");
                         let name = match column {
@@ -76,12 +84,12 @@ impl Seen {
 }
 
 fn row_height() -> f32 {
-    size::form_row().max(size::field()).max(size::button())
+    TableRow::Standard.height().max(size::field()).max(size::button())
 }
 
 fn cells(value: &Value) -> [(&str, [f32; 4]); 3] {
     [
-        (&value.name, t::LABEL),
+        (&value.name, t::TEXT),
         (nothing(&value.was), t::DIM),
         (nothing(&value.is), if value.undone { t::DIM } else { t::TEXT }),
     ]

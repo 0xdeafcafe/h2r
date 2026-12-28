@@ -82,7 +82,7 @@ fn shows_count(h: &Headless, expected: &str) -> bool {
 #[test]
 fn the_tick_and_keyboard_toggle_picks_and_arrows_only_move_focus() {
     page("extract-list-picks", |h, app, sound, scenario| {
-        let target = format!("{}@{},{}", row(sound), row_inset() + size::CHECK * 0.5, size::row() * 0.5);
+        let target = format!("{}@{},{}", row(sound), row_inset() + size::CHECK * 0.5, size::TABLE_ROW * 0.5);
         step(h, app, Step::Click(target, Button::Left));
         assert_eq!(app.extract.picked, [sound]);
         assert!(!shows_count(h, "1 picked outside this filter"));

@@ -22,7 +22,6 @@ use crate::ui::screens::changes::parts::Sight;
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::Cx;
 
-const KIND_W: f32 = size::DIALOG_LABEL;
 const FIND: &str = "Find tags";
 
 fn kind_name(kind: Kind) -> &'static str {
@@ -231,7 +230,7 @@ impl List {
         let mut boxed = None;
         let mut focused_tag = None;
         let focus_on = self.focus.take();
-        let row_h = size::row();
+        let row_h = size::TABLE_ROW;
         Rows::default().scroll(ui, "##extract-tags", area.size(), || {
             let sight = Sight::of(ui);
             let origin = Area::here(ui, area.size()).corners().0;
@@ -287,6 +286,7 @@ impl List {
                     let place = if self.repeated.contains(&item.tag) { folder(&item.name) } else { "" };
                     let hit = Row::new(&id, leaf(&item.name))
                         .list()
+                        .pitch(row_h)
                         .tick(checked)
                         .icon(icon(kind))
                         .of(place)
@@ -336,7 +336,7 @@ impl List {
 
 fn filters(cx: &mut Cx<'_, '_>, width: f32, find: bool) {
     let ui = cx.ui;
-    bar::pane_bar(ui, "extract-filters", width, KIND_W, |end, room| match end {
+    bar::pane_bar(ui, "extract-filters", width, size::EXTRACT_KIND, |end, room| match end {
         bar::End::Left => {
             bar::centred(ui, size::SEARCH, || {
                 let tip = Tip::new(FIND, "Searches tag and folder names").key(Bound::Own("F"));
@@ -360,7 +360,7 @@ fn filters(cx: &mut Cx<'_, '_>, width: f32, find: bool) {
             };
             let shown = words.get(on).copied().unwrap_or("Selected kinds");
             let tip = Tip::new("Kind", "Choose a kind, or cycle through the kinds with K").key(Bound::Own("K"));
-            if let Some(n) = Combo::new("extract-kind", tip, shown, KIND_W).bar().choose(ui, &words, on) {
+            if let Some(n) = Combo::new("extract-kind", tip, shown, size::EXTRACT_KIND).bar().choose(ui, &words, on) {
                 *kinds = n.checked_sub(1).map(|n| Kind::ALL[n]).into_iter().collect();
             }
         }

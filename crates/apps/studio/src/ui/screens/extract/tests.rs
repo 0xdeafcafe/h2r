@@ -72,7 +72,7 @@ fn the_empty_preview_finds_tags_and_keeps_the_destination_actions_together() {
         let path = bounds("##extract-out");
         let choose = bounds("###extract-pick-folder");
         let show = bounds("###extract-show-folder");
-        assert_eq!(tags[2] - tags[0], size::LEFT.0 + 2.0 * size::row());
+        assert_eq!(tags[2] - tags[0], size::EXTRACT_TAGS);
         assert!(path[2] - path[0] > (properties[2] - properties[0]) * 0.8);
         assert!(choose[2] <= show[0] && choose[1] == show[1] && path[3] <= choose[1]);
         press(h, app, &format!("{DOC}###extract-no-pick"));
@@ -109,7 +109,7 @@ fn a_tag_is_picked_and_written_and_its_files_are_listed() {
         assert_eq!(app.extract_result_root(), Some(t.0.join("out").as_path()));
         assert!(has(h, &format!("{DOC}###extract-written-root")));
         assert!(has(h, &format!("{DOC}###extract-file-0-0")));
-        let arrow = format!("{DOC}###extract-line-0@{},{}", crate::ui::kit::row::row_inset() + size::ICON * 0.5, size::row() * 0.5);
+        let arrow = format!("{DOC}###extract-line-0@{},{}", crate::ui::kit::row::row_inset() + size::ICON * 0.5, size::BAND * 0.5);
         press(h, app, &arrow);
         assert!(!has(h, &format!("{DOC}###extract-file-0-0")), "fold the result");
         press(h, app, &arrow);

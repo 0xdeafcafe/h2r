@@ -293,6 +293,7 @@ pub(crate) mod size {
     pub(crate) const SETTINGS_FORM: f32 = 612.0;
     pub(crate) const HISTORY_PANE: f32 = 332.0;
     pub(crate) const HISTORY_FILTERS: [f32; 3] = [100.0, 88.0, 138.0];
+    pub(crate) const HISTORY_VALUE_NAME: f32 = 136.0;
     pub(crate) const PACKAGE_SHELF: f32 = 192.0;
     pub(crate) const SHELF_SEARCH: f32 = 180.0;
     pub(crate) const PACKAGE_DESCRIPTION: f32 = 52.0;
@@ -301,10 +302,13 @@ pub(crate) mod size {
     pub(crate) const RECENT_PICTURE: [f32; 2] = [68.0, 40.0];
     pub(crate) const CAPTURES_PANE: f32 = 264.0;
     pub(crate) const FILM_PLAYER: f32 = 128.0;
+    pub(crate) const FILM_TEAM: f32 = 84.0;
     pub(crate) const FILM_SCORE: f32 = 48.0;
     pub(crate) const FILM_TIMELINE: f32 = 150.0;
     pub(crate) const CAPTURE_ORDER: f32 = 104.0;
     pub(crate) const CAPTURE_CARD: f32 = 196.0;
+    pub(crate) const EXTRACT_TAGS: f32 = 280.0;
+    pub(crate) const EXTRACT_KIND: f32 = 112.0;
     pub(crate) const FILE_ROLE: f32 = 152.0;
     pub(crate) const UPSCALE_PANE: f32 = 320.0;
     pub(crate) const UPSCALE_SIZE: f32 = 86.0;
@@ -587,6 +591,7 @@ pub(crate) mod space {
     pub(crate) const WRAP_GRID: f32 = 6.0;
     pub(crate) const MOVE_GAP: f32 = 6.0;
     pub(crate) const GUIDE_COLUMNS: f32 = 32.0;
+    pub(crate) const HISTORY_VALUES_GAP: f32 = 24.0;
     pub(crate) const CHEVRON_MARK: f32 = 6.0;
     pub(crate) const FIELD_LAUNCHER_TRAIL: f32 = 32.0;
     pub(crate) const FIELD_LAUNCHER_ARROW: f32 = 19.0;

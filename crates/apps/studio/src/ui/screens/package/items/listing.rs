@@ -6,7 +6,7 @@ use super::super::share;
 use super::{Cards, grouped, is, levels, name, open, take_out};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Area, Dock, Len};
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{self, Tip};
 use crate::ui::kit::tokens::size;
@@ -43,7 +43,12 @@ impl<'a> File<'a> {
         let id = format!("share-file-{}", self.index);
         let selected = cx.app.package_document.picked_item.as_deref().is_some_and(|s| self.item["asset"] == s);
         let cells = self.cells.each_ref().map(String::as_str);
-        let on = row::table_row_with(ui, &id, Some(self.icon), cols, &cells, selected, cx.focused, None);
+        let status = match cells[3] {
+            "Original game file" | "Blocked" => Some(Icon::Error),
+            "Note" => Some(Icon::Info),
+            _ => None,
+        };
+        let on = row::TableRow::Standard.show_with_icons(ui, &id, [Some(self.icon), status], cols, &cells, selected, cx.focused, None);
         let path = self.item["source"].as_str().unwrap_or_default();
         let why = self.reason.as_deref().unwrap_or(cells[3]);
         let detail = format!("{} on {}. {why}", cells[1], cells[2]);
@@ -109,15 +114,13 @@ impl Cards {
             pane.rest().scroll(ui, "##sharing-pictures", |column| column.put(|_| self.draw(cx, read)));
             return;
         }
-        let widths = layout::solve(&[
-            Len::Part { share: 0.34, least: 0.0, most: size::DIALOG_CAP },
-            Len::Part { share: 0.18, least: 0.0, most: size::SCREEN_THUMB[1] },
-            Len::Part { share: 0.18, least: 0.0, most: size::SCREEN_THUMB[1] },
-        ], cx.room[0], 0.0);
+        let [item, kind, levels] = size::SHARING_COLUMNS;
+        // Keep the status readable when the pane is docked at the side.
+        let scale = (cx.room[0] / (item + kind + 2.0 * levels)).clamp(0.0, 1.0);
         let columns = [
-            row::Column { title: "Item", width: widths[0].1, right: false },
-            row::Column { title: "Kind", width: widths[1].1, right: false },
-            row::Column { title: "Levels", width: widths[2].1, right: false },
+            row::Column { title: "Item", width: (item * scale).floor(), right: false },
+            row::Column { title: "Kind", width: (kind * scale).floor(), right: false },
+            row::Column { title: "Levels", width: (levels * scale).floor(), right: false },
             row::Column { title: "Sharing", width: 0.0, right: false },
         ];
         if let Some(Some(by)) = pane.top(size::BAND, |_| row::table_head(ui, "share-head", &columns, list.sorted)) {

@@ -38,7 +38,6 @@ use crate::ui::shell::{Cell, Cx, Pane, Place, Screen, Status};
 use crate::viewport::Gpu;
 
 const LIST: &str = "list";
-const LIST_W: f32 = size::RIGHT.0;
 
 /// The keys, as `app::shortcuts` names them.
 const KEEP_KEY: &str = "Keep what waits, or save what is not saved";
@@ -365,7 +364,7 @@ impl Screen for History {
         if app.past.book.as_ref().is_none_or(|b| b.entries().is_empty()) {
             return Vec::new();
         }
-        vec![Pane::new(LIST, "History", Icon::Clock, Place::Left).size(LIST_W)]
+        vec![Pane::new(LIST, "History", Icon::Clock, Place::Left).size(size::HISTORY_PANE)]
     }
 
     fn note(&self, app: &App, id: &str) -> Option<String> {
