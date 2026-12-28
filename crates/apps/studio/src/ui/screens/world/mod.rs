@@ -599,7 +599,7 @@ impl Screen for World {
             }
         }
         #[cfg(feature = "native")]
-        let foot = self.colours.over(cx, area);
+        let foot = self.colours.over(cx, area.corners().0, area.size());
         #[cfg(not(feature = "native"))]
         let foot = false;
         let (min, max) = area.corners();

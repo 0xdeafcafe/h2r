@@ -33,7 +33,7 @@ impl Default for Colours {
     fn default() -> Self {
         let day = [0.0, 6.5, 12.0, 18.5].into_iter().zip(sample::DAY_TIMES);
         let fog = [0.0, 120.0, 400.0].into_iter().zip(sample::FOG);
-        let glow = (0..=3).map(|key| key as f32 / 3.0).zip(sample::GLOW);
+        let glow = (0..=3).map(|key| f64::from(key) / 3.0).zip(sample::GLOW);
         let white = Keyed::Fixed([1.0; 3]);
         Self {
             armour: sample::ARMOUR,

@@ -304,7 +304,7 @@ impl List {
                         take = Some(if ui.io().key_shift() { Pick::To(item.tag) } else { Pick::One(item.tag) });
                     }
                     if let Some(_menu) = menu::context(ui, &id, &hit.at) {
-                        take = row_menu(ui, item, kind, checked).or(take);
+                        take = row_menu(ui, item, kind, checked).or(take.take());
                     }
                 }
             }

@@ -208,7 +208,7 @@ impl Library {
             if on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && self.swaps.is_none() {
                 asked = Some(Ask::Add(new()));
             } else if on.clicked {
-                asked = asked.or(Some(if self.swaps.is_some() { Ask::Swap(*n) } else { Ask::Pick(key.clone()) }));
+                asked = asked.take().or(Some(if self.swaps.is_some() { Ask::Swap(*n) } else { Ask::Pick(key.clone()) }));
             }
             if let Some(_menu) = menu::context(ui, &id, &on) {
                 if MenuRow::new("sky-piece-add", "Add").does("Where it stands in its own sky").icon(Icon::Add).show(ui) {
@@ -254,7 +254,7 @@ impl Library {
             if on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
                 asked = Some(Ask::Add(New::Own(name.clone())));
             } else if on.clicked {
-                asked = asked.or_else(|| Some(Ask::Pick(name.clone())));
+                asked = asked.take().or_else(|| Some(Ask::Pick(name.clone())));
             }
         });
         asked
