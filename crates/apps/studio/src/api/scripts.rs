@@ -20,11 +20,13 @@ use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
 use super::game_script::{commands, editor_params};
-use super::params::block_name;
+use super::params::{block_name, replace_text, text_byte};
 use super::scenario::refused;
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 use crate::app::script_edit::{Refusal, Report};
+use crate::app::scripts::nav::code::{Language, Problem};
+use crate::app::scripts::nav::{Draft, Key as DraftKey};
 use crate::app::scripts::names::Names;
 use crate::app::scripts::{Entry, Link, LinkKind, Loaded, Target};
 use crate::app::{Action, ScriptAction};
@@ -64,6 +66,27 @@ const METHODS: &[MethodDef] = &[
         r#"{"name?":"string"}"#,
         r#"{"name":"string","item":"script|global","kind":"string","type":"string","source":"string","links":"[{span:[start,end],kind,name,target,why?}]"}"#,
         r#"{"name":"main"}"#,
+    ),
+    def(
+        m::SCRIPT_TEXT,
+        "Read the live text in the Scripts tab for a definition (default: the one shown), with its draft state and language problems",
+        r#"{"name?":"string"}"#,
+        r#"{"name":"string","item":"script|global","text":"string","dirty":"boolean","conflict":"boolean","problems":"[{line,col,span:[start,end],severity,message}]"}"#,
+        r#"{"name":"main"}"#,
+    ),
+    def(
+        m::SCRIPT_REPLACE,
+        "Replace a range in a Scripts tab draft in one undo step. start and end are zero-based UTF-8 byte offsets, end exclusive. was, if given, must be the current text in that range. The edit stays in the draft until compiled",
+        r#"{"name?":"string","start":"integer","end":"integer","source":"string","was?":"string"}"#,
+        r#"{"name":"string","item":"script|global","changed":"boolean","dirty":"boolean"}"#,
+        r#"{"name":"main","start":0,"end":0,"source":"; Main script\n"}"#,
+    ),
+    def(
+        m::SCRIPT_AT,
+        "Language information at a place in the live draft (default: the definition shown). line and UTF-16 col count from one. Answers the hover, signature, completions and problems at the caret",
+        r#"{"name?":"string","line":"integer","col":"integer"}"#,
+        r#"{"hover":"string (markdown)|null","signature":"string|null","completions":"[{label,detail}]","problems":"[{line,col,span:[start,end],severity,message}]"}"#,
+        r#"{"name":"main","line":2,"col":3}"#,
     ),
     def(
         m::SCRIPT_FOLLOW,
@@ -212,6 +235,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 "links": e.links.iter().map(|k| link_json(app, l, k)).collect::<Vec<_>>(),
             }))
         }
+        m::SCRIPT_TEXT | m::SCRIPT_REPLACE | m::SCRIPT_AT => code_text(app, method, p),
         m::SCRIPT_FOLLOW => {
             let item = pick(app, p.opt_str("name")?)?;
             let index = p.usize("link")?;
@@ -311,6 +335,72 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         ),
         _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
     }
+}
+
+/// Reads the draft as it appears when the Scripts page next reconciles it
+/// with the level. Analysis uses the page's language service and context.
+fn code_text(app: &mut App, method: &str, p: &P) -> Reply {
+    let item = pick(app, p.opt_str("name")?)?;
+    let l = loaded(app)?;
+    let e = l.entry(item).ok_or_else(|| err(code::REFUSED, "The definition is gone"))?;
+    let key = DraftKey::of(&l.map, e);
+    let base = e.source.source.as_str();
+    let drafts = app.scripts.drafts.borrow();
+    let draft = drafts.get(&key).filter(|draft| draft.changed() && !app.script_draft_saved(draft));
+    let text = draft.map_or(base, |draft| draft.text.as_str());
+
+    if method == m::SCRIPT_REPLACE {
+        let edit = replace_text(text, p, p.str("source")?)?;
+        let changed = edit.is_some();
+        let mut dirty = text != base;
+        drop(drafts);
+        if let Some(edit) = edit {
+            let mut drafts = app.scripts.drafts.borrow_mut();
+            let draft = drafts.entry(key).or_insert_with(|| Draft::new(base));
+            let saved = app.script_draft_saved(draft);
+            draft.follow(base, saved);
+            draft.apply(edit);
+            dirty = draft.unsaved(Some(base));
+        }
+        let result = json!({"name": e.source.name, "item": item_kind(item), "changed": changed, "dirty": dirty});
+        if changed {
+            app.scripts.selected = Some(item);
+        }
+        return Ok(result);
+    }
+
+    let at = (method == m::SCRIPT_AT).then(|| text_byte(text, p)).transpose()?;
+    let language = Language::new(crate::app::external::context(l, app.session.scenario()));
+    let ahead = language.declarations(l, &key);
+    let source = language.source(&ahead, text);
+    let analysis = source.analyse();
+    if let Some(at) = at {
+        let completions: Vec<Value> = source.completions(at).into_iter()
+            .map(|c| json!({"label": c.label, "detail": c.detail}))
+            .collect();
+        let problems: Vec<Value> = analysis.problems.iter()
+            .filter(|d| (d.start..=d.end).contains(&at))
+            .map(problem_json)
+            .collect();
+        return Ok(json!({
+            "hover": source.hover(at),
+            "signature": source.signature(at),
+            "completions": completions,
+            "problems": problems,
+        }));
+    }
+    Ok(json!({
+        "name": e.source.name,
+        "item": item_kind(item),
+        "text": text,
+        "dirty": text != base,
+        "conflict": draft.is_some_and(|d| text != base && d.base != base),
+        "problems": analysis.problems.iter().map(problem_json).collect::<Vec<_>>(),
+    }))
+}
+
+fn problem_json(p: &Problem) -> Value {
+    json!({"line": p.line, "col": p.column, "span": [p.start, p.end], "severity": p.severity, "message": p.message})
 }
 
 /// `script.compile`.

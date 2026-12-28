@@ -6,6 +6,7 @@ use serde_json::Value;
 use studio_proto::code;
 
 use super::err;
+use crate::app::rules_edit::{self, Edit};
 pub use crate::app::tag_api::block_name;
 
 /// A call's params (always an object by the time a method sees them).
@@ -101,6 +102,44 @@ impl P<'_> {
         }
         Ok((kind, index))
     }
+}
+
+/// A checked replacement in a source document. The optional old text
+/// guards a caller's read against a newer edit in the same range.
+pub(super) fn replace_text(text: &str, p: &P, source: &str) -> Result<Option<Edit>, RpcError> {
+    let byte = |key: &str| {
+        let n = p.u64(key)?;
+        usize::try_from(n).map_err(|_| err(code::INVALID_PARAMS, format!("{key}: byte offset is too large")))
+    };
+    let start = byte("start")?;
+    let end = byte("end")?;
+    let old = text.get(start..end).ok_or_else(|| {
+        err(code::INVALID_PARAMS, "start and end must be ordered UTF-8 byte boundaries in the text")
+    })?;
+    if source.contains('\0') {
+        return Err(err(code::INVALID_PARAMS, "source cannot contain a NUL character"));
+    }
+    if p.opt_str("was")?.is_some_and(|was| was != old) {
+        return Err(err(code::REFUSED, "The text in the range has changed. Read the script again"));
+    }
+    if source == old {
+        return Ok(None);
+    }
+    let mut text = text.to_owned();
+    text.replace_range(start..end, source);
+    Ok(Some(Edit::to(text, start + source.len())))
+}
+
+/// The byte at a one-based line and UTF-16 column, clamped to text boundaries.
+pub(super) fn text_byte(text: &str, p: &P) -> Result<usize, RpcError> {
+    let from_one = |k: &str| {
+        let n = p.u64(k)?;
+        u32::try_from(n).ok().and_then(|n| n.checked_sub(1)).ok_or_else(|| {
+            err(code::INVALID_PARAMS, format!("{k}: expected 1 or more, not {n}"))
+        })
+    };
+    let position = ::rules::ide::Position { line: from_one("line")?, character: from_one("col")? };
+    Ok(rules_edit::byte_at(text, position))
 }
 
 /// `[x, y, z]` of finite numbers.

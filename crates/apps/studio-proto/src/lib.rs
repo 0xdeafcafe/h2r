@@ -1549,6 +1549,9 @@ pub mod method {
 
     pub const SCRIPT_LIST: &str = "script.list";
     pub const SCRIPT_SOURCE: &str = "script.source";
+    pub const SCRIPT_TEXT: &str = "script.text";
+    pub const SCRIPT_REPLACE: &str = "script.replace";
+    pub const SCRIPT_AT: &str = "script.at";
     pub const SCRIPT_FOLLOW: &str = "script.follow";
     pub const SCRIPT_USES: &str = "script.uses";
     pub const SCRIPT_BUILTINS: &str = "script.builtins";
