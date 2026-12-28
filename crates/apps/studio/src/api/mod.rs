@@ -916,7 +916,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_OPEN,
-        "Open `address` on a fresh chain (one link) and show its bench; with `follow` it is one hop instead: a link added after the bench in front (an address already on the chain up to the cursor only updates its `tab` and `selection`). `tab` is `primary` or, on a tag, data, bytes, live, changes. The scope of the link's edits is `scope` (`level`: the open level only, `repository`: every map), else the bench in front's, else the open level's when the hop starts at Here. REFUSED for an address not in the tree (an address of a kind the Index does not hold yet is taken as is); needs the Index (NOT_YET while it builds)",
+        "Open `address` on a fresh chain (one link) and show its bench; with `follow` it is one hop instead: a link added after the bench in front (an address already on the chain up to the cursor only updates its `tab` and `selection`). `tab` is `primary` or, on a tag, data, bytes, live, changes. The scope of the link's edits is `scope` (`level`: the open level only, `repository`: every map), else the bench in front's, else the open level's when the hop starts at Here. REFUSED for an address not in the tree (an address of a kind the Index does not hold yet is taken as is). A tag of the open level opens at once; any other needs the Index (NOT_YET while it builds)",
         r#"{"address":"string","follow?":"boolean","tab?":"string","selection?":"string","scope?":"level|repository"}"#,
         r#"{"hopped":"boolean","cursor":"integer","link":"{index,address,chip,tab,selection,scope}"}"#,
         r#"{"address":"tag:weap:objects\\weapons\\rifle"}"#,

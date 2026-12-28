@@ -103,6 +103,8 @@ voice, and with a face track that names no pose.
 (`app::faces::Act`). They work on the sound in front: `lips.view {tag}` puts
 one there. Shapes are in
 [agent-api-methods-assets.md](agent-api/agent-api-methods-assets.md).
+`tour.face` puts an invented take on the line in front of an isolated serve:
+nobody is filmed. It is kept as any take is.
 
 ## Keyboard
 
