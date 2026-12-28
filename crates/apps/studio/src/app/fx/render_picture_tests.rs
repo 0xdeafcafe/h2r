@@ -77,6 +77,7 @@ fn a_particle_alone_is_a_strip_of_one_life() {
 fn an_effect_with_no_systems_says_so() {
     let e = Effect { locations: Vec::new(), loop_start_event: -1, looping_sound: TagId::NULL, events: Vec::new() };
     assert_eq!(first_burst(&e), None);
+    assert_eq!(peak_burst(&e), None);
     let plan = plan(&Subject::Effect(e), None, Orbit::default(), [480, 320]);
     assert!(plan.draws.is_empty());
     assert_eq!(plan.time, 0.0);

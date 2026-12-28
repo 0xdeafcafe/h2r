@@ -1748,7 +1748,12 @@ impl SharedPane for Level {
     }
 
     fn beside(&self, app: &App, page: Page) -> bool {
-        matches!(page, Page::World | Page::Cinematics | Page::Sky) && app.session.is_open()
+        if !app.session.is_open() {
+            return false;
+        }
+        matches!(page, Page::World | Page::Cinematics | Page::Sky)
+            || matches!(page, Page::Tag | Page::Doc(crate::app::Doc::Tag(_)))
+                && app.drawn_link().is_some_and(|link| crate::app::frame::tab_of(&link.address, &link.lens) == "effect")
     }
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
