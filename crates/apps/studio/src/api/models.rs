@@ -115,6 +115,12 @@ const BACKGROUND: [f64; 3] = [0.10, 0.11, 0.13];
 /// Below this much free tag memory a check warns.
 const TAG_MEMORY_WARN: u32 = 64 << 10;
 
+/// `bytes` as a person reads them: two places under a tenth of a megabyte.
+fn megabytes(bytes: u32) -> String {
+    let mb = f64::from(bytes) / f64::from(1 << 20);
+    if mb < 0.1 { format!("{mb:.2}") } else { format!("{mb:.1}") }
+}
+
 /// `weap +0x2b0`: the weapon's HUD.
 const WEAP_HUD: usize = 0x2b0;
 /// `weap +0x2d0`: the barrels, 0xec each, the marker name at `+0x30`.
@@ -892,18 +898,21 @@ impl Open {
                 "tag_memory",
                 "error",
                 format!(
-                    "{}{after}: tag memory {used} B is over the map type's {limit} B by {} B",
+                    "{}{after}: tags take {} MB, {} MB more than this kind of level has room for",
                     self.name,
-                    used - limit
+                    megabytes(used),
+                    megabytes(used - limit)
                 ),
             ),
             Some((used, limit)) => checks::Finding::new(
                 "tag_memory",
                 if limit - used < TAG_MEMORY_WARN { "warning" } else { "note" },
                 format!(
-                    "{}{after}: tag memory {used} B of {limit} B, {} B free",
+                    "{}{after}: tags take {} MB of {} MB, {} MB free",
                     self.name,
-                    limit - used
+                    megabytes(used),
+                    megabytes(limit),
+                    megabytes(limit - used)
                 ),
             ),
         }

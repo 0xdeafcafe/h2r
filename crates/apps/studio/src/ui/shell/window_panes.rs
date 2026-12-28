@@ -69,7 +69,7 @@ impl Studio {
     /// The count after its name.
     pub(super) fn window_pane_note(&mut self, app: &mut App, pane: WindowPane) -> Option<String> {
         let count = match pane {
-            Drawer::Problems => app.problems.of(None).count(),
+            Drawer::Problems => app.problems.badge(app.problems_here()).0,
             Drawer::Changes => changes::count(self, app),
             Drawer::Review => review::pending(app),
             Drawer::Jobs | Drawer::Console | Drawer::Chat => 0,

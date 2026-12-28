@@ -1249,17 +1249,16 @@ impl Tree<'_> {
         let Some(scenario) = app.session.scenario() else { return };
         let labels = scenario.flag_labels();
         let found: Vec<_> = LabelKind::ALL.into_iter().filter(|k| !self.finding() || outliner::matches(self.find, "Bot ground", k.title(), 0)).collect();
-        // A search finds it by its name alone; there is always the build,
-        // which the browser does not have.
-        let build = usize::from(cfg!(feature = "native"));
         let group = Group {
             key: "bot-ground",
             icon: Icon::Bot,
             words: "Bot ground",
             does: "Where bots walk, hold and attack in the game types with no carrier",
-            count: labels.len() + build,
-            // Each goal has its row, with a way to place one.
-            found: found.len().max(if self.finding() { 0 } else { 1 }),
+            // The goals placed; a search counts the kinds it finds.
+            count: if self.finding() { LabelKind::ALL.len() } else { labels.len() },
+            // Each kind has its row, with a way to place one, so the group
+            // opens in a level with none placed.
+            found: if self.finding() { found.len() } else { labels.len().max(1) },
             unread: false,
             shown: None,
         };
