@@ -106,11 +106,12 @@ impl Studio {
         if let Some(n) = picked.filter(|n| *n != on) {
             show(app, views[n].2);
         }
-        self.tags.drawn.top = top;
-        self.tags.drawn.bottom = top + height;
+        self.tags.drawn = tags::SheetDrawn { top, bottom: top + height, first_row: None };
         let Some(t) = entry else {
             ui.set_cursor_screen_pos([x, y]);
-            words::muted(ui, key.path.rsplit('\\').next().unwrap_or(&key.path));
+            let name = key.path.rsplit('\\').next().unwrap_or(&key.path);
+            words::muted(ui, words::fit_middle(ui, name, (right - x - space::WORD).max(1.0)));
+            crate::ui::kit::tips::says(ui, &key.path);
             return;
         };
         let w = ((right - x) * 0.45).clamp(44.0, 200.0);

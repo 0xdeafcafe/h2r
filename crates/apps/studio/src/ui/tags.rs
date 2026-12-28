@@ -113,14 +113,12 @@ pub struct SheetDrawn {
     pub top: f32,
     /// The head's bottom edge.
     pub bottom: f32,
-    /// The write chip's rectangle (`[x0, y0, x1, y1]`) and its words.
-    pub chip: Option<([f32; 4], String)>,
     /// The top of the form's first row, or of the first hit of a search.
     pub first_row: Option<f32>,
 }
 
 impl TagsUi {
-    /// A scope picked in the head's scope menu: the link in front takes `scope`, and the
+    /// A scope picked in the document bar. The link in front takes `scope`, and the
     /// tag keeps it for the package while the map is open.
     pub(in crate::ui) fn set_scope(&mut self, app: &mut App, key: &TagKey, scope: Scope) {
         let address = Address::tag(key);
@@ -132,7 +130,7 @@ impl TagsUi {
         self.scopes.insert((key.clone(), app.patch_package(None)), scope);
     }
 
-    /// A scope chosen for this tag before (the head's scope menu)
+    /// A scope chosen for this tag before
     /// comes back with the tag's link: reopened, it edits where it did.
     fn keep_scope(&self, app: &mut App, key: &TagKey) {
         let package = app.patch_package(None);

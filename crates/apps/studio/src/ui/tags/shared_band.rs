@@ -33,7 +33,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, t: &TagEntry, actions: &mut Vec<Actio
         }
         None => None,
     };
-    let names = ask.others.iter().map(|name| name.rsplit('\\').next().unwrap_or(name)).collect::<Vec<_>>();
+    // Two tags in different folders can have the same leaf. Keep enough
+    // of their names to tell which other tags an edit would change.
+    let leaf = |name: &String| name.rsplit('\\').next().unwrap_or(name).to_owned();
+    let mut names: Vec<_> = ask.others.iter().map(leaf).collect();
+    if names.iter().enumerate().any(|(i, name)| names[..i].contains(name)) {
+        names.clone_from(&ask.others);
+    }
     let with = if names.is_empty() { "another tag".into() } else { names.join(", ") };
     let question = format!("{} shares data with {with}. Editing it changes every tag that uses those bytes.", subject(&ask.action));
     let mut open = true;
