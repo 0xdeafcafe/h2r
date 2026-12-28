@@ -74,8 +74,9 @@ pick ──► Options ──► App::extract_plan_item ──► files it would
    structure result. The files of tags already written stay in place.
    **Written** counts files and keeps the run's folder above the results.
    The result counts tags and files at the right of the toolbar, or above the files in a narrow window.
-   Each tag's band opens to its relative folders, file names and roles, or a reason
-   it failed. Point to a file for the full path and press to reveal it.
+   Each tag's band opens to its relative folders and their files, or a reason
+   it failed. File roles line up before the reveal buttons. Point to a file for
+   the full path and press to reveal it.
    Changing Destination leaves these results and their folder intact.
    `extract.run` with `show: true` opens Written with the same picks and options.
 4. **Paths.** A tag writes under its own path in the output folder:

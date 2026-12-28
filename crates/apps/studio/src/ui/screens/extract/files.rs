@@ -241,7 +241,7 @@ impl Files {
         } else if !self.result_in_tools {
             document.top(size::BAND, |area| head(ui, area, &result(rows).1, None));
         }
-        let reveal_folder = document.top(size::row(), |area| destination(ui, area, out)).unwrap_or_default();
+        let reveal_folder = document.top(size::TABLE_ROW, |area| destination(ui, area, out)).unwrap_or_default();
         if reveal_folder {
             return Some(Does::Reveal);
         }
@@ -259,7 +259,7 @@ impl Files {
 fn destination(ui: &Ui, area: Area, out: &Path) -> bool {
     let full = out.to_string_lossy();
     let show = host_shell::words::show_in_manager();
-    let root = Row::new("extract-written-root", &full).list().icon(Icon::Folder)
+    let root = Row::new("extract-written-root", &full).list().pitch(size::TABLE_ROW).icon(Icon::Folder)
         .does(&full).note("Show folder").trail(Icon::FolderOpen, show, "Opens the folder this run wrote into").show_width(ui, area.width());
     root.clicked || root.trail
 }
@@ -303,7 +303,7 @@ fn draw(
         for (n, l) in lines.iter().enumerate() {
             let parts = !l.files.is_empty() || !l.notes.is_empty() || l.error.is_some();
             let mut is = parts && (made != toggled.contains(l.id));
-            let height = if made { size::BAND } else { size::row() };
+            let height = if made { size::BAND } else { size::TABLE_ROW };
             if sight.has(ui, height) {
                 let id = format!("extract-line-{n}");
                 let (toggled_row, action) = if made {
@@ -318,7 +318,7 @@ fn draw(
                     (flipped, action)
                 } else {
                     let look = if l.error.is_some() { Icon::Error } else { icon(l.kind) };
-                    let hit = Row::new(&id, short_name(l.id)).tree(0, parts.then_some(is)).icon(look).note(&l.note)
+                    let hit = Row::new(&id, short_name(l.id)).tree(0, parts.then_some(is)).pitch(height).icon(look).note(&l.note)
                         .selected(false, focused).does(l.id).trail(trail.0, trail.1, trail.2).show(ui);
                     let flipped = hit.clicked || hit.fold.is_some();
                     if flipped {
@@ -342,17 +342,17 @@ fn draw(
             let mut previous = None;
             for (m, file) in l.files.iter().enumerate() {
                 let folder = file.parent().unwrap_or(out);
-                if previous != Some(folder) && folder != out && sight.has(ui, size::row()) {
-                    let relative = under(out, folder);
+                if previous != Some(folder) && folder != out && sight.has(ui, size::TABLE_ROW) {
+                    let relative = format!("{}{}", under(out, folder), std::path::MAIN_SEPARATOR);
                     let full = folder.to_string_lossy();
                     let at = Row::new(&format!("extract-dir-{n}-{m}"), &relative).tree(1, None)
-                        .icon(Icon::Folder).dim(!made).does(&full).show(ui);
+                        .pitch(size::TABLE_ROW).icon(Icon::Folder).dim(true).does(&full).show(ui);
                     if made && at.clicked {
                         asked = Some(Hit::File(folder.to_owned()));
                     }
                 }
                 previous = Some(folder);
-                if !sight.has(ui, size::row()) {
+                if !sight.has(ui, size::TABLE_ROW) {
                     continue;
                 }
                 let id = format!("extract-file-{n}-{m}");
@@ -364,7 +364,9 @@ fn draw(
                     Some("png" | "dds") => Icon::Picture,
                     _ => icon(l.kind),
                 };
-                let mut row = Row::new(&id, leaf).tree(1, None).icon(image).note(&role).selected(false, focused).does(&full);
+                let depth = if folder == out { 1 } else { 2 };
+                let mut row = Row::new(&id, leaf).tree(depth, None).pitch(size::TABLE_ROW).icon(image)
+                    .role(&role, size::FILE_ROLE).selected(false, focused).does(&full);
                 if made {
                     row = row.trail(Icon::FolderOpen, host_shell::words::show_in_manager(), "Reveals this file");
                 }
@@ -376,11 +378,12 @@ fn draw(
             let said = l.error.map(|e| (Level::Error, e));
             let notes = l.notes.iter().map(|n| (Level::Info, n.as_str()));
             for (m, (level, words)) in said.into_iter().chain(notes).enumerate() {
-                if sight.has(ui, size::row()) {
+                if sight.has(ui, size::TABLE_ROW) {
                     let look = if level == Level::Error { Icon::Error } else { Icon::Info };
                     let summary = if level == Level::Error { failure(words) } else { words };
                     Row::new(&format!("extract-note-{n}-{m}"), summary)
                         .tree(1, None)
+                        .pitch(size::TABLE_ROW)
                         .icon(look)
                         .selected(false, focused)
                         .does(words)

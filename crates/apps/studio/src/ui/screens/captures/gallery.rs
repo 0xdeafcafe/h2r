@@ -12,7 +12,7 @@ use crate::app::App;
 use crate::app::films::{Key, Kind, Sort, now_ms};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::card::Shot;
+use crate::ui::kit::card::{Shot, ShotSize};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::form;
@@ -29,13 +29,10 @@ use crate::ui::shell::Cx;
 
 mod nearby;
 
-/// The narrowest a picture stands, and the room between two.
-const LEAST: f32 = size::LEFT.1[0];
+/// The room between two pictures.
 const GAP: f32 = space::LEVEL_CARD_GAP;
 /// How many levels and players are listed before the rest is asked for.
 const FEW: usize = 12;
-const FIND_W: f32 = size::LEVEL_CARD;
-const SORT_W: f32 = size::LABEL_W;
 /// What each kind is, in the order of `Kind::ALL`.
 const KINDS: [&str; 4] = [
     "Films and screenshots",
@@ -168,12 +165,12 @@ impl Gallery {
             _ => None,
         };
         let wide = gallery.pad(Pad::all(GAP)).width();
-        self.across = (((wide + GAP) / (LEAST + GAP)) as usize).max(1);
+        self.across = (((wide + GAP) / (size::CAPTURE_CARD + GAP)) as usize).max(1);
         let groups = std::mem::take(&mut self.groups);
         let mut first = 0;
         let mut found = Vec::new();
         let mut ask = None;
-        let card_height = Shot::pick_height(self.card_width(wide));
+        let card_height = Shot::pick_height_as(self.card_width(wide), ShotSize::Shelf);
         for (head, keys) in &groups {
             if self.head(ui, head, keys.len()) {
                 let rows = keys.len().div_ceil(self.across) as f32;
@@ -234,7 +231,7 @@ impl Gallery {
         let body = grid.pad(Pad::all(GAP));
         let across = self.across;
         let one = self.card_width(body.width());
-        let card_height = Shot::pick_height(one);
+        let card_height = Shot::pick_height_as(one, ShotSize::Shelf);
         let high = card_height + GAP;
         let origin = body.corners().0;
         let top = ui.window_pos()[1];
@@ -303,7 +300,7 @@ impl Gallery {
         let id = format!("captures-item-{n}");
         let shot = Shot { id: &id, tip: Tip::new(&name, does).note(&line).key(Bound::Own("Return")), note: &line, picture, icon: thing.icon(), off: None };
         let picked = cx.app.films.is_picked(key);
-        let on = shot.pick(ui, wide, picked, &thing.tag());
+        let on = shot.pick_as(ui, wide, picked, &thing.tag(), ShotSize::Shelf);
         if swept {
             return None;
         }
@@ -365,7 +362,7 @@ impl Gallery {
     /// The kinds and the order, and the search at the right.
     pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        bar::tools(ui, "captures-more", cx.room[0], FIND_W + bar::NEXT + size::TOOL, |end, _| match end {
+        bar::tools(ui, "captures-more", cx.room[0], size::SHELF_SEARCH + bar::NEXT + size::TOOL, |end, _| match end {
             bar::End::Left => {
                 let films = &mut cx.app.films;
                 let words = Kind::ALL.map(|k| format!("{} {}", k.name(), films.count(k)));
@@ -378,7 +375,7 @@ impl Gallery {
                 bar::word(ui, "Order");
                 let names = Sort::ALL.map(Sort::name);
                 let on = Sort::ALL.iter().position(|s| *s == films.sort).unwrap_or(0);
-                if let Some(n) = Combo::new("captures-order", Tip::new("Order", SORTS), names[on], SORT_W).bar().choose(ui, &names, on) {
+                if let Some(n) = Combo::new("captures-order", Tip::new("Order", SORTS), names[on], size::CAPTURE_ORDER).bar().choose(ui, &names, on) {
                     films.sort = Sort::ALL[n];
                     self.go = true;
                 }
@@ -386,7 +383,7 @@ impl Gallery {
             bar::End::Right => {
                 bar::centred(ui, size::SEARCH, || {
                     let tip = Tip::new(FIND, "By level, player, game type, variant, date, file or clip");
-                    search(ui, "captures-find", tip, FIND, &mut cx.app.films.search, FIND_W);
+                    search(ui, "captures-find", tip, FIND, &mut cx.app.films.search, size::SHELF_SEARCH);
                 });
                 bar::next(ui);
                 let reading = cx.app.films.scanning().then_some("It is reading them");

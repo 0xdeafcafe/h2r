@@ -33,7 +33,6 @@ use crate::ui::shell::{Cell, Cx};
 
 const MENU: &str = "##captures-line-menu";
 const SPEED_W: f32 = size::VALUE_ROW_INLINE;
-const WHO_W: f32 = size::FACT_LABEL[1];
 /// The numbers of the timeline's two tracks.
 const KILLS: u32 = 1;
 const CLIPS: u32 = 2;
@@ -87,7 +86,6 @@ struct Hand {
     sent: Option<Instant>,
 }
 
-#[derive(Default)]
 pub(super) struct Film {
     /// The film the rest is of.
     of: std::path::PathBuf,
@@ -103,6 +101,20 @@ pub(super) struct Film {
     on: Option<Key>,
 }
 
+impl Default for Film {
+    fn default() -> Self {
+        Self {
+            of: std::path::PathBuf::new(),
+            span: Span::film(),
+            mark: None,
+            aim: None,
+            held: None,
+            hand: Hand::default(),
+            on: None,
+        }
+    }
+}
+
 /// The part marked when `now` becomes its start (`end` 0) or its end (1).
 fn marked(was: Option<[f32; 2]>, now: f32, end: usize, length: f32) -> [f32; 2] {
     let [from, to] = was.unwrap_or([0.0, length]);
@@ -114,7 +126,7 @@ fn marked(was: Option<[f32; 2]>, now: f32, end: usize, length: f32) -> [f32; 2] 
 
 /// `1`, `0.25`: a speed as it is written.
 fn speed_words(speed: f64) -> String {
-    format!("{speed}\u{d7}")
+    format!("{speed} \u{d7}")
 }
 
 impl Film {
@@ -413,7 +425,9 @@ impl Film {
         let at = names.iter().position(|n| who.as_deref() == Some(*n)).unwrap_or(0);
         let off = if names.is_empty() { Some("The film does not say who played") } else { (!live).then_some(NOT_PLAYING) };
         let tip = Tip::new("Who is watched", "The player the camera follows, or looks through");
-        if let Some(n) = Combo::new("captures-who", tip, names.get(at).copied().unwrap_or("Nobody"), WHO_W).bar().off(off).choose(ui, &names, at) {
+        if let Some(n) = Combo::new("captures-who", tip, names.get(at).copied().unwrap_or("Nobody"), size::FILM_PLAYER)
+            .bar().off(off).choose(ui, &names, at)
+        {
             let mode = if mode == CameraMode::FirstPerson { mode } else { CameraMode::Follow };
             self.camera(cx.app, f, mode, Some(names[n].to_owned()));
         }
@@ -662,6 +676,7 @@ impl Film {
         if let Some(reached) = state.speed_reached.filter(|r| *r + 0.05 < state.speed) {
             cells.push(Cell { id: "speed", words: format!("Runs at {reached:.1}\u{d7}"), does: "The speed this machine reaches, under the one asked for", acts: false });
         }
+        cells.push(Cell { id: "film-session", words: "Film running".into(), does: "The game has this film open", acts: false });
         cells
     }
 
@@ -783,6 +798,6 @@ mod tests {
             assert_eq!(now.tick(now.secs(tick)), tick);
         }
         assert_eq!(now.tick(f32::MAX), 100_000);
-        assert_eq!(speed_words(0.25), "0.25\u{d7}");
+        assert_eq!(speed_words(0.25), "0.25 \u{d7}");
     }
 }
