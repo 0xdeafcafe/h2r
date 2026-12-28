@@ -58,7 +58,7 @@ fn a_wide_picture_keeps_its_shape_in_the_square_row_icon() {
     let preview = pictures[0].preview().unwrap();
     assert_eq!(preview.size, [16, 8]);
     let icon = &preview.thumbnail;
-    assert_eq!(icon.width, icon.height);
+    assert_eq!([icon.width, icon.height], crate::ui::kit::tokens::size::PACKAGE_THUMB.map(|side| (side * 2.0) as u32));
     let filled = icon.rgba.chunks_exact(4).filter(|pixel| pixel[3] != 0).count();
     assert_eq!(filled * 2, (icon.width * icon.height) as usize);
 }

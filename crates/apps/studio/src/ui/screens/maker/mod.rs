@@ -52,7 +52,7 @@ fn start_choice(ui: &dear_imgui_rs::Ui, selected: Way, width: f32) -> Option<Way
     let words = STARTS.map(|(_, _, name, does)| (name, does));
     if tabs::switch_width(ui, &words) <= width {
         let ids = STARTS.map(|(_, id, ..)| id);
-        return tabs::named(ui, "maker-view", &ids, &words, at).map(|n| STARTS[n].0);
+        return bar::centred(ui, size::field(), || tabs::named(ui, "maker-view", &ids, &words, at)).map(|n| STARTS[n].0);
     }
 
     let current = words[at].0;
@@ -320,10 +320,14 @@ impl Screen for Maker {
         if app.maker.ui.route == Route::File {
             let package = app.staged_package();
             if app.package_set().listed.iter().any(|entry| entry.id == package && entry.dir.is_some()) {
-                panes.push(Pane::new(PICTURES, "Pictures", Icon::Picture, Place::Foot).size(shelf::HEIGHT));
+                panes.push(Pane::new(PICTURES, "Pictures", Icon::Picture, Place::Foot).size(size::MAKE_PACKAGE_STRIP));
             }
         }
         panes
+    }
+
+    fn pane_title(&self, app: &App, id: &str) -> Option<String> {
+        (id == PICTURES).then(|| format!("Pictures in {}", shelf::package_name(app)))
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {

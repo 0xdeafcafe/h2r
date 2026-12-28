@@ -10,19 +10,16 @@ use self::pictures::{Destination, PackagePicture};
 use crate::app::{Action, App};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Button;
-use crate::ui::kit::card::{CHOICE, Card, picture};
+use crate::ui::kit::card::{Card, PicturedChoice};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::across;
 use crate::ui::kit::words;
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::Cx;
 
-/// Leave room for the pane title, picture cards and horizontal scroll bar.
-pub(super) const HEIGHT: f32 = size::FORM_INLINE_MIN;
 const CARD_W: f32 = size::LEFT.0;
 const TEXTURES: &str = "maker-shelf/";
 const OPEN_PACKAGE: &str = "maker-shelf-package";
@@ -53,8 +50,7 @@ impl Shelf {
         }
 
         let ui = cx.ui;
-        let body = Area::here(ui, cx.room).pad(Pad::all(space::edge()));
-        let strip = body.stick(Stick::Left, [body.width(), body.height().min(CHOICE + size::ICON)]);
+        let strip = Area::here(ui, cx.room).pad(Pad::sides(space::icon(), 0.0));
         let mut layout = Dock::new(ui, strip);
         let destination = self.destination.as_ref();
         let does = destination.map_or_else(|| "Shows the destination package".to_owned(), |to| {
@@ -91,16 +87,17 @@ impl Shelf {
 
         let child = format!("##maker-shelf-{}", self.package);
         let mut asked = None;
-        layout.fill(|area| across(ui, &child, area.size(), || {
+        layout.rest().scroll_across(ui, &child, || {
+            let height = ui.content_region_avail()[1].min(PicturedChoice::Package.height()).max(1.0);
             for (at, picture) in pictures.iter().enumerate() {
                 if at > 0 {
                     bar::next(ui);
                 }
-                if let Some(action) = picture_card(cx, picture) {
+                if let Some(action) = picture_card(cx, picture, height) {
                     asked = Some((at, action));
                 }
             }
-        }));
+        });
         if let Some((at, action)) = asked {
             let picture = &pictures[at];
             let (done, why) = match action {
@@ -126,11 +123,11 @@ enum Ask {
     Blank,
 }
 
-fn picture_card(cx: &mut Cx<'_, '_>, picture: &PackagePicture) -> Option<Ask> {
+fn picture_card(cx: &mut Cx<'_, '_>, picture: &PackagePicture, height: f32) -> Option<Ask> {
     let ui = cx.ui;
-    let (min, max) = Area::here(ui, [CARD_W, CHOICE]).corners();
+    let size = [CARD_W, height];
     let id = format!("maker-shelf-picture-{}", picture.index);
-    let visible = ui.is_rect_visible_ex(min, max);
+    let visible = ui.is_rect_visible(size);
     if visible {
         picture.read_preview();
     }
@@ -159,16 +156,8 @@ fn picture_card(cx: &mut Cx<'_, '_>, picture: &PackagePicture) -> Option<Ask> {
         selected: false,
         off,
     };
-    let hit = card.drawn(ui, CARD_W, size::VALUE_ROW_NUMBER, |centre, room| {
-        let min = [0, 1].map(|i| (centre[i] - room[i] * 0.5).round());
-        let max = [0, 1].map(|i| min[i] + room[i]);
-        let dl = crate::theme::paint();
-        if let (Some(texture), Some(preview)) = (texture, preview) {
-            picture::fitted(ui, texture, [preview.thumbnail.width as f32, preview.thumbnail.height as f32], [min, room], f32::INFINITY, crate::theme::IMAGE);
-        } else {
-            picture::preview(ui, &dl, min, max, None, Icon::Picture);
-        }
-    });
+    let shown = texture.zip(preview).map(|(texture, p)| (texture, [p.thumbnail.width, p.thumbnail.height]));
+    let hit = card.pictured(ui, size, PicturedChoice::Package, shown);
     if let Some(_menu) = menu::context(ui, &id, &hit) {
         if MenuRow::new("maker-shelf-open", "Open")
             .icon(Icon::Open)

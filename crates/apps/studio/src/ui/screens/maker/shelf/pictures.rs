@@ -12,7 +12,7 @@ use crate::app::map_pack::Picture;
 use crate::app::new_asset::{AssetKind, KINDS, keep_tag, name_from};
 use crate::app::pixels::tag_text;
 use crate::app::{App, tag_api};
-use crate::ui::kit::card::SMALL_PICTURE;
+use crate::ui::kit::tokens::size;
 use crate::ui::screens::parts::leaf;
 use crate::ui::screens::picture::kind_of;
 
@@ -80,7 +80,7 @@ impl PackagePicture {
             let image = image::RgbaImage::from_raw(size[0], size[1], png.rgba)?;
             // The shelf and tooltip share a square thumbnail that holds
             // the whole image, including images wider or taller than it.
-            let [width, height] = [(2.0 * SMALL_PICTURE[0]) as u32; 2];
+            let [width, height] = size::PACKAGE_THUMB.map(|side| (2.0 * side) as u32);
             let fitted = image::DynamicImage::ImageRgba8(image).thumbnail(width, height).into_rgba8();
             let mut backing = image::RgbaImage::new(width, height);
             let x = i64::from((width - fitted.width()) / 2);

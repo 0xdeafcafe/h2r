@@ -10,7 +10,7 @@ use crate::app::voices::ANNOUNCER;
 use crate::app::{Action, App, Doc};
 use crate::asset_maker::Route as MakerRoute;
 use crate::ui::interact;
-use crate::ui::kit::card::{Card, picture};
+use crate::ui::kit::card::{Card, PicturedChoice};
 use crate::ui::kit::field::Search;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
@@ -255,11 +255,8 @@ fn recent(cx: &mut Cx<'_, '_>, folded: &mut BTreeSet<&'static str>, width: f32) 
             off: None,
             selected: false,
         };
-        let hit = card.drawn(ui, width, size::VALUE_ROW_NUMBER, |centre, room| {
-            let min = [0, 1].map(|i| (centre[i] - room[i] * 0.5).round());
-            let max = [0, 1].map(|i| min[i] + room[i]);
-            picture::preview(ui, &crate::theme::paint(), min, max, preview, icon);
-        });
+        let recent = PicturedChoice::Recent;
+        let hit = card.pictured(ui, [width, recent.height()], recent, preview);
         if hit.clicked || hit.return_pressed(ui) {
             cx.actions.push(Action::FocusDoc(doc));
         }
