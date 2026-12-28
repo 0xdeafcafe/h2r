@@ -49,7 +49,11 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Some(what @ ("say" | "act" | "again" | "check" | "lesson" | "teach")) => {
+        #[cfg(all(feature = "cpu", feature = "wgpu"))]
+        Some("probe") if args.last().is_some_and(|a| a == "cpu") => {
+            on::<burn::backend::NdArray>("probe", &args[1..args.len() - 1])
+        }
+        Some(what @ ("say" | "act" | "again" | "check" | "lesson" | "teach" | "probe")) => {
             #[cfg(feature = "wgpu")]
             return on::<burn::backend::Wgpu>(what, &args[1..]);
             #[cfg(all(feature = "cpu", not(feature = "wgpu")))]
@@ -110,6 +114,28 @@ fn on<B: Backend>(what: &str, args: &[String]) -> Result<()> {
             let paths = paths.collect::<Result<Vec<_>>>()?;
             let long = act::teach::lesson(&ears, &paths, out.as_ref())?;
             println!("{} lines, {long:.1} minutes", paths.len());
+        }
+        // What is wrong with teaching: BASE LESSON FRAMES slopes LOSS, or
+        // BASE LESSON FRAMES overfit LOSSES STEPS RATE. A last word of cpu
+        // does it there.
+        ("probe", [base, lesson, most, how @ ..]) => {
+            use act::teach::probe;
+            type Slopes<B> = burn::backend::Autodiff<B>;
+            let (base, lesson, most) = (base.as_ref(), lesson.as_ref(), most.parse()?);
+            let mut on = |row: String| println!("{row}");
+            match how {
+                [what, loss] if what == "slopes" => {
+                    probe::slopes::<Slopes<B>>(base, lesson, most, loss, &device, &mut on)?;
+                }
+                [what, losses, steps, rate] if what == "overfit" => {
+                    let losses: Vec<&str> = losses.split(',').collect();
+                    let (steps, rate) = (steps.parse()?, rate.parse()?);
+                    probe::overfit::<Slopes<B>>(
+                        base, lesson, most, &losses, steps, rate, &device, &mut on,
+                    )?;
+                }
+                _ => bail!("expected slopes LOSS, or overfit LOSSES STEPS RATE"),
+            }
         }
         ("teach", [base, lesson, out, steps, rest @ ..]) => {
             let minutes: Option<f32> = rest.first().map(|m| m.parse()).transpose()?;

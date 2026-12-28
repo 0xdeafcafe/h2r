@@ -10,6 +10,8 @@ default = ["cpu"]
 cpu = ["burn/ndarray"]
 wgpu = ["burn/wgpu"]
 metal = ["wgpu", "burn/metal"]
+# Kernels made of several steps, and the fastest of each kind by trial.
+quick = ["wgpu", "burn/fusion", "burn/autotune"]
 
 [dependencies]
 anyhow = "1"

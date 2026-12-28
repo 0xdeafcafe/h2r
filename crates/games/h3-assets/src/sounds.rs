@@ -284,8 +284,17 @@ pub fn h2_scale(s: &Sound) -> [u8; 0x14] {
 /// joined, [`Sound::permutation_bytes`]).
 pub fn convert(
     s: &Sound,
-    mut bytes_of: impl FnMut(&Permutation) -> Result<Vec<u8>>,
+    bytes_of: impl FnMut(&Permutation) -> Result<Vec<u8>>,
 ) -> Result<SoundOut> {
+    from_pcm(s, decode(s, bytes_of)?)
+}
+
+/// Every permutation of `s` as the disc holds it, by pitch range. `bytes_of`
+/// is as for [`convert`].
+pub fn decode(
+    s: &Sound,
+    mut bytes_of: impl FnMut(&Permutation) -> Result<Vec<u8>>,
+) -> Result<Vec<Vec<xma::Pcm>>> {
     // The campaign Grunt jump has a segment, but every permutation
     // explicitly names a null chunk. There are no take boundaries to
     // read. Do not infer them from the segment or skip a partial table.
@@ -355,7 +364,7 @@ pub fn convert(
         }
         pcm.push(perms);
     }
-    from_pcm(s, pcm)
+    Ok(pcm)
 }
 
 /// The Halo 2 sound of `s` from its decoded permutations (`pcm[range][k]`).
@@ -826,6 +835,16 @@ impl SoundSource {
     /// Stable across maps when metadata and resolved sample data match.
     pub fn fingerprint(&self, converter: u32) -> InputsHash {
         sound_fingerprint(&self.sound, &self.resource, converter)
+    }
+
+    /// What the gestalt says of it.
+    pub fn sound(&self) -> &Sound {
+        &self.sound
+    }
+
+    /// Every permutation as the disc holds it, by pitch range ([`decode`]).
+    pub fn pcm(&self) -> Result<Vec<Vec<xma::Pcm>>> {
+        decode(&self.sound, |p| Ok(self.sound.permutation_bytes(&self.resource, p)?))
     }
 
     /// Decode, mix and encode, then pack the Halo 2 tag with its H1SD

@@ -2,6 +2,8 @@
 //! the voice learns to make each line again from what is said and its tune,
 //! and nine networks learn to tell the result from the recording. Where it is
 //! is kept as it goes, and the same call goes on from there.
+pub mod probe;
+
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
@@ -12,7 +14,7 @@ use std::{
 
 use ::audio::resample::resample_clean;
 use anyhow::{Context, Result, ensure};
-use burn::tensor::{Tensor, TensorData, backend::AutodiffBackend, backend::Backend};
+use burn::tensor::{Int, Tensor, TensorData, backend::AutodiffBackend, backend::Backend};
 use safetensors::{Dtype, SafeTensors, tensor::TensorView};
 
 use super::{Ears, HOP, RATE, chance::Chance, clean, content, judge, make, middle, spectrum};
@@ -336,17 +338,14 @@ pub fn teach<B: AutodiffBackend>(
         }
         let batch = &batches[step % many];
         let mut chance = Chance(plan.seed ^ (step as u64 + 1).wrapping_mul(0x2545_f491_4f6c_dd1d));
+        let ready = Ready::new(&lines, &sizes, batch, &mut chance, device);
         let losses = one_step(
-            &lines,
-            &sizes,
-            batch,
+            &ready,
             &hears,
             &mut voice,
             &mut against,
             step + 1,
             RATE_AT_FIRST * SLOWER.powi(now as i32),
-            &mut chance,
-            device,
         )?;
         step += 1;
         let took = began.elapsed();
@@ -365,80 +364,114 @@ pub fn teach<B: AutodiffBackend>(
     Ok(step)
 }
 
-#[expect(clippy::too_many_arguments, reason = "one step of one loop")]
+/// A batch on the device: all that a step takes.
+struct Ready<B: Backend> {
+    said: Tensor<B, 3>,
+    tune: Tensor<B, 1, Int>,
+    /// The spectrum of each line, and the sound and the sine of its part.
+    real: Tensor<B, 3>,
+    wave: Tensor<B, 3>,
+    sine: Tensor<B, 3>,
+    noise: Tensor<B, 3>,
+    parts: Vec<Range<usize>>,
+}
+impl<B: Backend> Ready<B> {
+    fn new(
+        lines: &[Line],
+        sizes: &[Vec<f32>],
+        batch: &Batch,
+        chance: &mut Chance,
+        device: &B::Device,
+    ) -> Self {
+        let (b, n) = (batch.lines.len(), batch.frames);
+        let parts: Vec<Range<usize>> = (0..b)
+            .map(|_| {
+                let from = chance.below(n - PART + 1);
+                from..from + PART
+            })
+            .collect();
+        let (mut said, mut tune, mut real, mut wave, mut sine) =
+            (vec![], vec![], vec![], vec![], vec![]);
+        for ((i, from), part) in batch.lines.iter().zip(&parts) {
+            let line = &lines[*i];
+            for t in *from..from + n {
+                said.extend_from_slice(&line.said[t / 2 * content::WIDE..][..content::WIDE]);
+                tune.push(make::step(line.hz[t]));
+            }
+            // By size and then by moment, as the convolutions take them.
+            let rows = &sizes[*i][from * spectrum::SIZES..][..n * spectrum::SIZES];
+            real.extend(
+                (0..spectrum::SIZES)
+                    .flat_map(|s| (0..n).map(move |t| rows[t * spectrum::SIZES + s])),
+            );
+            let at = from + part.start;
+            wave.extend_from_slice(&line.wave[at * HOP..][..PART * HOP]);
+            sine.extend(make::sine(
+                &line.hz[at..at + PART],
+                &chance.normal(PART * HOP),
+            ));
+        }
+        let up = |v: Vec<f32>, shape: [usize; 3]| {
+            Tensor::<B, 3>::from_data(TensorData::new(v, shape), device)
+        };
+        Self {
+            said: up(said, [b, n, content::WIDE]),
+            tune: Tensor::from_data(TensorData::new(tune, [b * n]), device),
+            real: up(real, [b, spectrum::SIZES, n]),
+            wave: up(wave, [b, 1, PART * HOP]),
+            sine: up(sine, [b, 1, PART * HOP]),
+            noise: up(chance.normal(b * make::WIDE * n), [b, make::WIDE, n]),
+            parts,
+        }
+    }
+    fn make(&self, voice: &Leaves<B>) -> Result<make::Taught<B>> {
+        Ok(make::Make::load(voice, true)?.teach(
+            self.said.clone(),
+            self.tune.clone(),
+            self.real.clone(),
+            self.noise.clone(),
+            self.sine.clone(),
+            &self.parts,
+        ))
+    }
+    fn mel(&self, hears: &spectrum::Judge<B>, sound: Tensor<B, 3>) -> Tensor<B, 1> {
+        let part = |(i, r): (usize, &Range<usize>)| {
+            self.real
+                .clone()
+                .narrow(0, i, 1)
+                .narrow(2, r.start, r.len())
+        };
+        let real = Tensor::cat(self.parts.iter().enumerate().map(part).collect(), 0);
+        (hears.mels(real) - hears.mels(hears.sizes(sound)))
+            .abs()
+            .mean()
+            * MEL
+    }
+}
+
+/// The nets that judge learn first, with nothing going back to the voice, and
+/// then the voice against what they are by then.
 fn one_step<B: AutodiffBackend>(
-    lines: &[Line],
-    sizes: &[Vec<f32>],
-    batch: &Batch,
+    ready: &Ready<B>,
     hears: &spectrum::Judge<B>,
     voice: &mut Side<B>,
     against: &mut Side<B>,
     step: usize,
     rate: f64,
-    chance: &mut Chance,
-    device: &B::Device,
 ) -> Result<[f32; 5]> {
-    let (b, n) = (batch.lines.len(), batch.frames);
-    let parts: Vec<Range<usize>> = (0..b)
-        .map(|_| {
-            let from = chance.below(n - PART + 1);
-            from..from + PART
-        })
-        .collect();
-    let (mut said, mut tune, mut real, mut wave, mut sine) =
-        (vec![], vec![], vec![], vec![], vec![]);
-    for ((i, from), part) in batch.lines.iter().zip(&parts) {
-        let line = &lines[*i];
-        for t in *from..from + n {
-            said.extend_from_slice(&line.said[t / 2 * content::WIDE..][..content::WIDE]);
-            tune.push(make::step(line.hz[t]));
-        }
-        // By size and then by moment, as the convolutions take them.
-        let rows = &sizes[*i][from * spectrum::SIZES..][..n * spectrum::SIZES];
-        real.extend(
-            (0..spectrum::SIZES).flat_map(|s| (0..n).map(move |t| rows[t * spectrum::SIZES + s])),
-        );
-        let at = from + part.start;
-        wave.extend_from_slice(&line.wave[at * HOP..][..PART * HOP]);
-        sine.extend(make::sine(
-            &line.hz[at..at + PART],
-            &chance.normal(PART * HOP),
-        ));
-    }
-    let up = |v: Vec<f32>, shape: [usize; 3]| {
-        Tensor::<B, 3>::from_data(TensorData::new(v, shape), device)
-    };
-    let real = up(real, [b, spectrum::SIZES, n]);
-    let wave = up(wave, [b, 1, PART * HOP]);
-    let net = make::Make::load(&voice.leaves, true)?;
-    let made = net.teach(
-        up(said, [b, n, content::WIDE]),
-        Tensor::from_data(TensorData::new(tune, [b * n]), device),
-        real.clone(),
-        up(chance.normal(b * make::WIDE * n), [b, make::WIDE, n]),
-        up(sine, [b, 1, PART * HOP]),
-        &parts,
-    );
-    // First what tells the two apart, with nothing going back to the voice.
+    let made = ready.make(&voice.leaves)?;
     let judges = judge::Against::load(&against.leaves)?;
     let caught = judge::caught(
-        &judges.apply(&wave),
+        &judges.apply(&ready.wave),
         &judges.apply(&made.sound.clone().detach()),
     );
     let first = caught.clone().detach();
     against.learn(&caught.backward(), step, rate);
-    // Then the voice, with what tells them apart as it is now.
     let judges = judge::Against::load(&against.still())?;
-    let (theirs, ours) = (judges.apply(&wave), judges.apply(&made.sound));
+    let (theirs, ours) = (judges.apply(&ready.wave), judges.apply(&made.sound));
     let fooled = judge::fooled(&ours);
     let unlike = judge::unlike(&theirs, &ours);
-    let part =
-        |(i, r): (usize, &Range<usize>)| real.clone().narrow(0, i, 1).narrow(2, r.start, PART);
-    let real = Tensor::cat(parts.iter().enumerate().map(part).collect(), 0);
-    let mel = (hears.mels(real) - hears.mels(hears.sizes(made.sound)))
-        .abs()
-        .mean()
-        * MEL;
+    let mel = ready.mel(hears, made.sound);
     let told = Tensor::cat(
         vec![
             first,
