@@ -1649,6 +1649,35 @@
     "height": 900
   },
   {
+    "id": "mocap-3-clean",
+    "area": "audiovisual",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["pose.open",{"character":"bipd:objects\\characters\\marine\\marine"}],
+      ["tour.mocap",{"step":"clean_up"}],
+      ["mocap.do",{"do":"view","view":"side"}]
+    ],
+    "capture": {"pose":{"home_tab":false,"lights":true}},
+    "level": "03a_oldmombasa",
+    "reference": {"theme":"dark","gaps":["The drawing has a person in the picture. A stand-in take has bones alone."]},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "mocap-4-game",
+    "area": "audiovisual",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["pose.open",{"character":"bipd:objects\\characters\\marine\\marine"}],
+      ["tour.mocap",{"step":"put_in"}]
+    ],
+    "capture": {"pose":{"home_tab":false,"lights":true}},
+    "level": "03a_oldmombasa",
+    "reference": {"theme":"dark","gaps":[]},
+    "width": 1440,
+    "height": 900
+  },
+  {
     "id": "running-game",
     "area": "game",
     "calls": [

@@ -83,6 +83,8 @@ const OTHER_KINDS: &[&str] = &[
     "tool",
     // The Pose page (docs/apps/studio/pose-studio.md).
     "pose",
+    // Motion capture (docs/apps/studio/mocap.md).
+    "mocap",
     // The Extract tool (docs/apps/studio/extract.md).
     "extract",
 ];

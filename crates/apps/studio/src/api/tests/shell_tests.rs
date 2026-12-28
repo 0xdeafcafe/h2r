@@ -1164,7 +1164,7 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     let mut api = Api::new();
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     let links = [
-        "games", "session", "rendering", "objects", "devices", "pose", "extract", "vr", "strings", "fonts", "controls", "films",
+        "games", "session", "rendering", "objects", "devices", "pose", "mocap", "extract", "vr", "strings", "fonts", "controls", "films",
         "guide", "history", "make",
     ];
     let documents = ["ui", "hud", "playlists", "rules", "skulls", "campaigns", "game-content"];

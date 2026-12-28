@@ -733,6 +733,7 @@ impl Studio {
         // Make's script runs tick with its page shut; the tools draw on
         // their pages (`tool_pages`).
         screens::maker::tick(app);
+        app.mocap_tick(ui.io().delta_time());
         self.modals(ui, app, &mut actions, gpu);
         about::window(ui, app, &self.fonts);
         rebuild::compare(ui, app, &mut self.rebuild, gpu);
@@ -943,6 +944,9 @@ impl Studio {
         }
         if screens::lips::has_keys(app) {
             return Context::Lips;
+        }
+        if screens::mocap::has_keys(app) {
+            return Context::Mocap;
         }
         if screens::picture::has_keys(app) {
             return Context::Picture;
@@ -1422,7 +1426,7 @@ impl Studio {
             && app.surface() == Surface::Scene
             && !matches!(
                 context,
-                Context::Cinematic | Context::Skybox | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Picture | Context::Fonts | Context::Controls | Context::Fog
+                Context::Cinematic | Context::Skybox | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Mocap | Context::Picture | Context::Fonts | Context::Controls | Context::Fog
             )
             && self.viewport.hovered()
         {

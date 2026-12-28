@@ -880,6 +880,9 @@ impl App {
         if self.make_picture_drop(&path) {
             return;
         }
+        if self.mocap_file_drop(&path) {
+            return;
+        }
         if let Some(action) = super::films::opens(&path) {
             self.dispatch(action);
         } else if self.picture_drop(&path) {

@@ -97,6 +97,8 @@ pub enum Context {
     Clip,
     /// The Lips screen: a line, its words and the mouth that says them.
     Lips,
+    /// Motion capture: the camera, the takes and what is made of them.
+    Mocap,
     /// A picture.
     Picture,
     /// The Fonts page: a font's sheet, a character of it and a line in it.
@@ -121,7 +123,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 53] = [
+    pub const ALL: [Context; 54] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -166,6 +168,7 @@ impl Context {
         Context::Voice,
         Context::Clip,
         Context::Lips,
+        Context::Mocap,
         Context::Picture,
         Context::Fonts,
         Context::Controls,
@@ -218,6 +221,7 @@ impl Context {
             | Context::Voice
             | Context::Clip
             | Context::Lips
+            | Context::Mocap
             | Context::Picture
             | Context::Fonts
             | Context::Controls
@@ -297,6 +301,7 @@ impl Context {
             Context::Voice => "voice",
             Context::Clip => "clip",
             Context::Lips => "lips",
+            Context::Mocap => "mocap",
             Context::Picture => "picture",
             Context::Fonts => "fonts",
             Context::Controls => "controls",
@@ -356,6 +361,7 @@ impl Context {
             Context::Voice => "Voice",
             Context::Clip => "Clip",
             Context::Lips => "Lips",
+            Context::Mocap => "Motion capture",
             Context::Picture => "Picture",
             Context::Fonts => "Fonts",
             Context::Controls => "Cursors and buttons",
@@ -1422,6 +1428,20 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("F"), X::Lips, "Show all of it"),
     panel(key("Delete"), X::Lips, "Take away the keys picked"),
     panel(key("Escape"), X::Lips, "Let go of the keys, the shape, then the word"),
+    // Motion capture (`ui::screens::mocap`).
+    panel(key("1"), X::Mocap, "You and the character side by side"),
+    panel(key("2"), X::Mocap, "The character over you"),
+    panel(key("3"), X::Mocap, "You large, the character small"),
+    panel(key("4"), X::Mocap, "The character large, you small"),
+    over(panel(key("Space"), X::Mocap, "Record, stop, or play the take")),
+    panel(key("Escape"), X::Mocap, "Throw the recording away"),
+    panel(key("Home"), X::Mocap, "To the start of the take"),
+    panel(key("End"), X::Mocap, "To the end of the take"),
+    panel(key(","), X::Mocap, "A frame back"),
+    panel(key("."), X::Mocap, "A frame on"),
+    panel(key("G"), X::Mocap, "The next part the camera guessed"),
+    panel(key("B"), X::Mocap, "Show the bones"),
+    panel(key("M"), X::Mocap, "Left is right, as in a mirror"),
     // A picture (`ui::screens::picture`).
     panel(key("Tab"), X::Picture, "Upscale: focus a divider, queue item or pack control"),
     panel(key("Left"), X::Picture, "Upscale: move the sample or divider left"),

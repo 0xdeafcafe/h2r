@@ -108,6 +108,7 @@ impl App {
             EditOwner::Cinematic => own(self.cinematic_steps(undo), most),
             EditOwner::Model => self.map_steps(undo, true, most),
             EditOwner::Vr => own(self.vr_desk.steps(undo), most),
+            EditOwner::Mocap => own(self.mocap.edits.names(undo), most),
             EditOwner::Strings if self.map_text.front => own(self.map_text.steps(undo), most),
             EditOwner::Strings => own(self.string_drafts.steps(undo), most),
             EditOwner::PackageHud => match self.package_hud_front() {

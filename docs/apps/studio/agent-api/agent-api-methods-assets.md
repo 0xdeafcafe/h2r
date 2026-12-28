@@ -253,6 +253,20 @@ Notes on some:
   copy of the sound's mouths. A sound that can have none is
   `REFUSED` with the [reason](../lips.md#a-line-without-a-mouth). `lips.lines {find?, limit?}` lists the level's
   dialogue: `{tag, name, scene, who, seconds, text}`.
+- **Motion capture.** `mocap.view {}` answers what the page shows
+  ([mocap.md](../mocap.md)): the `step`, how the pictures stand (`view`), the
+  `cameras` and what is read (`from`, `looking`), the `state` of a recording
+  with its `seconds` and `frames`, what is seen of the person now (`sees`),
+  the `takes`, the `clean` settings of the `take` in front and the `clip` it
+  becomes: its `frames`, `guesses` and `plants`. `working` is true while a
+  change is worked out. `mocap.do {do, ...}` does what a press does: `open
+  {name?}`, `rename {name}`, `step {step}`, `cameras`, `camera {id}`, `look
+  {on}`, `video {file}`, `record`, `stop`, `discard`, `take {take}`, `best
+  {take}`, `remove {take}`, `clean {set}`, `height {height}`, `over {clip}`,
+  `put`, `view {view}`. What would turn the camera on is `REFUSED`: `look
+  {on: true}`, and `record` while it is off. A video is read while the window
+  draws. Times are seconds from the start of the take. `tour.mocap {step?}`
+  puts an invented take on the page of an isolated serve.
 - **Lipsync.** `lipsync.read` gives a voiced permutation's mouth curve as
   `keys` (`[{tick, value}]`: the fewest points whose lines redraw it
   within `tolerance`, default 0.02), the `shapes` each tick draws as

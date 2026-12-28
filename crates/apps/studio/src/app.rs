@@ -32,6 +32,7 @@ pub mod stage_light;
 pub mod audition;
 pub mod sound_mouth;
 pub mod lips;
+pub mod mocap;
 pub mod lipsync;
 pub mod lipsync_face;
 pub mod lsnd;
@@ -850,6 +851,10 @@ pub enum Action {
     /// front (`App::save_action`).
     SaveFont,
     SavePose,
+    /// The take of Motion capture, as a clip in the package.
+    SaveMocap,
+    /// Motion capture with nothing recorded yet.
+    NewMocap,
     /// Save the cursors, headset pointer settings and button sets together.
     SaveControls,
     /// The VR page's Save: the holds, scopes, pacing and buttons changed.
@@ -1446,6 +1451,8 @@ pub struct App {
     pub(crate) mixes: mixes::Mixes,
     /// The Lips screen's line and what is in hand on it.
     pub(crate) lips: lips::Bench,
+    /// Motion capture: the camera, the takes and what is made of them.
+    pub(crate) mocap: mocap::Bench,
     /// Pictures and models the art screens are waiting for.
     pub(crate) art_reads: art_reads::ArtReads,
     /// What the objects in the editors' pictures are lit by.
@@ -1876,6 +1883,7 @@ impl App {
             picture_maker_row: Default::default(),
             mixes: mixes::Mixes::default(),
             lips: lips::Bench::default(),
+            mocap: mocap::Bench::default(),
             art_reads: art_reads::ArtReads::default(),
             object_lights: object_lights::ObjectLights::default(),
             object_clock: object_clock::Clock::default(),
@@ -2805,6 +2813,8 @@ impl App {
             Action::SavePose => {
                 self.save_pose();
             }
+            Action::SaveMocap => self.mocap_save(),
+            Action::NewMocap => self.mocap_new(),
             Action::SaveControls => {
                 if let Err(why) = self.controls_save() {
                     self.error(why);

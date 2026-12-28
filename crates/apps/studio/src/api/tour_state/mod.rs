@@ -15,6 +15,8 @@ mod game;
 mod games;
 mod home;
 mod jobs;
+#[cfg(feature = "native")]
+mod mocap;
 mod pictures;
 mod reading;
 mod vr;
@@ -479,18 +481,27 @@ impl StandIns {
 
 impl Provider for StandIns {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![def(
+        #[cfg_attr(not(feature = "native"), allow(unused_mut))]
+        let mut all = vec![def(
             METHOD,
             "Select stand-in data for isolated headless captures. Choices supply the pages’ ordinary device, game, recording, job, catalogue, picture and conversation state. Dirty makes one unsaved edit in the isolated level. Clear removes the stand-ins.",
             r#"{"game?":"none|running|paused|playing|drive","memory?":"process|data-arrays|on-the-gpu","drive_frame?":"PNG inside the isolated data root","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","getting_ready?":"none|reading|failed","dirty?":"world","assistant?":"none|settings|conversation","assistant_scene?":"boolean","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|compact|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
             r#"{"stand_in":"boolean","game":"none|running|paused|playing|drive"}"#,
             r#"{"game":"running"}"#,
-        ), rig::METHOD]
+        ), rig::METHOD];
+        // A page has no camera to read a body from.
+        #[cfg(feature = "native")]
+        all.push(mocap::METHOD);
+        all
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         if method == rig::METHOD.name {
             return Some(rig::open(app, params));
+        }
+        #[cfg(feature = "native")]
+        if method == mocap::METHOD.name {
+            return Some(mocap::open(app, params));
         }
         (method == METHOD).then(|| self.set(app, Request::parse(params)?))
     }
@@ -813,7 +824,7 @@ mod tests {
 
     #[test]
     fn tour_stand_in_methods_are_reserved_for_isolated_serve() {
-        for name in [METHOD, rig::METHOD.name] {
+        for name in [METHOD, rig::METHOD.name, mocap::METHOD.name] {
             assert!(!super::super::Api::new().methods().iter().any(|d| d.name == name));
             assert!(super::super::Api::isolated().methods().iter().any(|d| d.name == name));
         }

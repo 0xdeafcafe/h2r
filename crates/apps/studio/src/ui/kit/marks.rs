@@ -190,6 +190,15 @@ impl Over {
         }
     }
 
+    /// Joints whose place is a guess: a ring each.
+    pub(crate) fn guessed(&self, joints: &[[f32; 2]]) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        for j in joints {
+            dl.add_circle(self.at(*j), 2.0 * JOINT, theme::ink(t::STAGE_GOLD)).thickness(BONE).build();
+        }
+    }
+
     /// A character's bones, each a long diamond with a ring where it turns:
     /// filled when it is `moved`. `picked` is in the accent, and `near`,
     /// which the pointer is by, is bright.

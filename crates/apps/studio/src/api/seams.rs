@@ -254,6 +254,10 @@ pub fn register(api: &mut Api) {
     // The Lips screen: a line's words and the mouth that says them
     // (docs/apps/studio/lips.md).
     api.register(Box::new(super::lips::Lips));
+    // Motion capture: the takes, and the clip one becomes
+    // (docs/apps/studio/mocap.md).
+    #[cfg(feature = "native")]
+    api.register(Box::new(super::mocap::Mocap));
     api.register(Box::new(super::tags::TagGraph));
     // The Recordings tool (read): recording.list and recording.read.
     api.register(Box::new(super::recordings::Recordings));

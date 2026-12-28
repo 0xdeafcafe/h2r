@@ -380,4 +380,12 @@ icons! {
         r##"<path fill='#d0d0d0' d='M12.500 2H15v12h-2.500zM2 2v12L11.500 8z'/>"##
     Grenade "A grenade."
         r##"<path fill='#d0d0d0' d='M5 1h6l3 5-1.5.8L10 3H9v2H5z'/><circle cx='3.5' cy='3' r='1.8' fill='none' stroke='#d0d0d0' stroke-width='1.2'/><path fill='#7cc36e' d='M5 5h4l3 3v4l-3 3H5l-3-3V8z'/><path fill='#2d2d30' d='M5 7h1v6H5zM8 7h1v6H8zM3 9h8v1H3z'/>"##
+    ViewSide "You and the character side by side."
+        r##"<path fill='#d9d2c4' d='M1 2h7v12H1z'/><path fill='#15181c' d='M8 2h7v12H8z'/><path fill='none' stroke='#d0d0d0' d='M.5 2.500h15v11H.5zM8 2v12'/><g fill='#2f86c9'><g transform='translate(4.4 9.5) scale(0.95)'><circle cx='0' cy='-3' r='1.7'/><path d='M-3 3V1.500C-3-.3-1.800-.9 0-.9S3-.3 3 1.500V3z'/></g></g><g fill='#8fbf5a'><g transform='translate(11.6 9.5) scale(0.95)'><circle cx='0' cy='-3' r='1.7'/><path d='M-3 3V1.500C-3-.3-1.800-.9 0-.9S3-.3 3 1.500V3z'/></g></g>"##
+    ViewOver "The character over you."
+        r##"<path fill='#d9d2c4' d='M1 2h14v12H1z'/><path fill='none' stroke='#d0d0d0' d='M.5 2.500h15v11H.5z'/><g fill='#2f86c9'><g transform='translate(6.4 9.5) scale(1.35)'><circle cx='0' cy='-3' r='1.7'/><path d='M-3 3V1.500C-3-.3-1.800-.9 0-.9S3-.3 3 1.500V3z'/></g></g><g fill='#5f8f2c' fill-opacity='.85'><g transform='translate(9.4 9.5) scale(1.35)'><circle cx='0' cy='-3' r='1.7'/><path d='M-3 3V1.500C-3-.3-1.800-.9 0-.9S3-.3 3 1.500V3z'/></g></g>"##
+    ViewYou "You large, the character small."
+        r##"<path fill='#d9d2c4' d='M1 2h14v12H1z'/><path fill='none' stroke='#d0d0d0' d='M.5 2.500h15v11H.5z'/><g fill='#2f86c9'><g transform='translate(5.4 9.5) scale(1.35)'><circle cx='0' cy='-3' r='1.7'/><path d='M-3 3V1.500C-3-.3-1.800-.9 0-.9S3-.3 3 1.500V3z'/></g></g><path fill='#15181c' stroke='#d0d0d0' d='M9.500 8.500h6v5h-6z'/><g fill='#8fbf5a'><g transform='translate(12.5 11.6) scale(0.6)'><circle cx='0' cy='-3' r='1.7'/><path d='M-3 3V1.500C-3-.3-1.800-.9 0-.9S3-.3 3 1.500V3z'/></g></g>"##
+    ViewCharacter "The character large, you small."
+        r##"<path fill='#15181c' d='M1 2h14v12H1z'/><path fill='none' stroke='#d0d0d0' d='M.5 2.500h15v11H.5z'/><g fill='#8fbf5a'><g transform='translate(5.4 9.5) scale(1.35)'><circle cx='0' cy='-3' r='1.7'/><path d='M-3 3V1.500C-3-.3-1.800-.9 0-.9S3-.3 3 1.500V3z'/></g></g><path fill='#d9d2c4' stroke='#d0d0d0' d='M9.500 8.500h6v5h-6z'/><g fill='#2f86c9'><g transform='translate(12.5 11.6) scale(0.6)'><circle cx='0' cy='-3' r='1.7'/><path d='M-3 3V1.500C-3-.3-1.800-.9 0-.9S3-.3 3 1.500V3z'/></g></g>"##
 }
