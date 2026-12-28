@@ -217,14 +217,16 @@ pub(super) const CARD_H: f32 = LINE * 2.0 + CAPTION * 2.0 + space::ICON;
 const CAPTION: f32 = size::HOME_TOPIC_CAPTION;
 const PHOTO: [f32; 2] = size::HOME_TOPIC_PICTURE;
 
-/// What of a card is not its words: the edges, the picture and the gaps.
-const BESIDE_WORDS: f32 = 2.0 * BORDER + space::ICON + space::EDGE + PHOTO[0] + space::WORD;
+/// What of a card is not its words or its picture: the edges and the gaps.
+const BESIDE_WORDS: f32 = 2.0 * BORDER + space::ICON + space::EDGE + space::WORD;
 
-/// How many cards stand side by side: five as drawn, or as many as leave
-/// each the room its words need, which `holds` answers.
-pub(super) fn across_count(width: f32, holds: impl Fn(f32) -> bool) -> usize {
-    let words = |n: usize| ((width - space::ICON * (n - 1) as f32) / n as f32).floor() - BESIDE_WORDS;
-    (2..=5).rev().find(|&n| holds(words(n))).unwrap_or(1)
+/// How many cards stand side by side, and how wide their pictures are: five
+/// as drawn, or as many as leave each the room its words need, which `holds`
+/// answers. A square picture goes before a card does.
+pub(super) fn across_count(width: f32, holds: impl Fn(f32) -> bool) -> (usize, f32) {
+    let beside = |n: usize| ((width - space::ICON * (n - 1) as f32) / n as f32).floor() - BESIDE_WORDS;
+    let sizes = (2..=5).rev().flat_map(|n| PHOTO.map(|photo| (n, photo)));
+    sizes.into_iter().find(|&(n, photo)| holds(beside(n) - photo)).unwrap_or((1, PHOTO[0]))
 }
 
 fn about(topic: &Topic) -> &'static str {
@@ -247,7 +249,7 @@ pub(super) fn topics(ui: &Ui, col: &mut Column<'_>, mut picture: impl FnMut(&str
     let mut hit = None;
     col.inset(Pad::all(space::EDGE), |inner| {
         inner.gap(space::ICON);
-        let count = across_count(inner.width(), |room| words_fit(ui, room));
+        let (count, photo_w) = across_count(inner.width(), |room| words_fit(ui, room));
         for row in TOPICS.chunks(count) {
             inner.put(|w| {
                 // A last row with fewer keeps the width of those above it.
@@ -255,7 +257,7 @@ pub(super) fn topics(ui: &Ui, col: &mut Column<'_>, mut picture: impl FnMut(&str
                     let Some(topic) = row.get(i) else { return };
                     let level = if topic.id == "game-type" { "midship" } else { topic.picture() };
                     let photo = (!level.is_empty()).then(|| picture(level)).flatten();
-                    if topic_card(ui, a, topic, photo) {
+                    if topic_card(ui, a, topic, photo_w, photo) {
                         hit = Some(topic)
                     }
                 })
@@ -265,7 +267,7 @@ pub(super) fn topics(ui: &Ui, col: &mut Column<'_>, mut picture: impl FnMut(&str
     hit
 }
 
-fn topic_card(ui: &Ui, area: Area, topic: &Topic, photo: Option<Shown>) -> bool {
+fn topic_card(ui: &Ui, area: Area, topic: &Topic, photo_w: f32, photo: Option<Shown>) -> bool {
     let id = format!("home-topic-{}", topic.id);
     let about = about(topic);
     let tip = Tip::new(topic.name, topic.line).note(about).key(Bound::Focused("Return"));
@@ -274,8 +276,8 @@ fn topic_card(ui: &Ui, area: Area, topic: &Topic, photo: Option<Shown>) -> bool 
     area.paint(on.ease(t::PANE, t::WINDOW, t::BUTTON_PRESS));
     line(&theme::paint(), on.min, on.max, on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT));
     let inside = area.pad(Pad { left: BORDER + space::ICON, right: BORDER + space::EDGE, ..Pad::default() });
-    let cells = inside.columns(&[Len::Is(PHOTO[0]), Len::REST], space::WORD);
-    let frame = cells[0].stick(Stick::Centre, PHOTO);
+    let cells = inside.columns(&[Len::Is(photo_w), Len::REST], space::WORD);
+    let frame = cells[0].stick(Stick::Centre, [photo_w, PHOTO[1]]);
     let icon = guide::icon(topic.page);
     if matches!(topic.id, "model" | "sound" | "voice" | "hud") && !frame.is_empty() {
         start::picture(ui, &theme::paint(), frame.corners().0, frame.size(), photo, icon);
