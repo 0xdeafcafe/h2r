@@ -107,7 +107,7 @@ Notes on some:
   Scalar values follow
   `tag.read`. The rows use the open or browsed tag document and include
   its pending edits (`api/tag_fields.rs`).
-- **The field panel.** `tag.view {tag?, path?, field?, search?,
+- **The field panel.** `tag.view {tag?, path?, field?, search?, find_pick?,
   changed?, unnamed?, show_as?, tab?, view?, compare?, aside_folded?}` drives the Tags tool's panel and
   returns what it shows. `tag` selects a tag in the Tags tool. `path`,
   a list element (`parts[1]`, or by offset `+0x8[1]`), shows that
@@ -116,7 +116,9 @@ Notes on some:
   navigation (as `nav.go`), which opens its lists and its Unnamed
   fields group; on its own it is shown from the root, and it clears the
   filters. `search` sets the toolbar's **Find a field** (empty
-  clears it) and `changed` sets the **Changed** chip; with either on, the
+  clears it). `find_pick` selects a **Names** result by its exact caption
+  or schema pattern. The form goes to that result and keeps the query.
+  `changed` sets the **Changed** chip; with either on, the
   hit list replaces the rows, as `tag.find` describes. `unnamed` sets
   the **Unnamed** chip. `compare` (`off`, `saved`, `disc`) sets the
   toolbar's **Compare**: a row whose value differs from that layer shows
@@ -128,7 +130,7 @@ Notes on some:
   the layout, as Alt+Cmd+0 sets it.
   With no params it only reads. The result
   is `{tag, tabs, tab, view, default_tab, scope, state, read_only, path,
-  breadcrumbs, field, search, changed, unnamed, rows, unnamed_hidden,
+  breadcrumbs, field, search, find_pick, changed, unnamed, rows, unnamed_hidden,
   header, aside_folded, compare, location}`. `tabs` lists the views in
   shortcut order as `[{id, label, mark}]`. The kind view and `data` (Form)
   come first, with the default first of the two. A tag without a kind

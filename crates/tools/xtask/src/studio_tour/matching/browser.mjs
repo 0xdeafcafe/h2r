@@ -212,11 +212,11 @@ function union(a, b) {
 
 const tidy = words => words.replace(/\s+/gu, " ").trim();
 
-function measure(snapshot, size) {
+function measure(snapshot, viewport) {
   const { strings } = snapshot;
   const { nodes, layout, textBoxes } = snapshot.documents[0];
-  const [w, h] = size;
-  const viewport = [0, 0, w, h];
+  const [left, top, right, bottom] = viewport;
+  const size = [right - left, bottom - top];
   const string = index => strings[index] ?? "";
   const styleAt = (index, key) => string(layout.styles[index]?.[styles.indexOf(key)]);
   const names = nodes.nodeName.map(name => string(name).toLowerCase());
@@ -489,13 +489,14 @@ function measure(snapshot, size) {
   const popups = [];
   let lights = false;
   let menu = null;
-  let game = "none";
+  let game = null;
+  let options = null;
   let selection = null;
   let focused_pane = null;
   for (const [n, role] of roles.entries()) {
     if (!shown(n)) continue;
     if (has(n, "lights")) lights = true;
-    if (role === "popup") popups.push(tidy(wordsAt(n)).slice(0, 60));
+    if (role === "popup" || role === "dialog") popups.push(tidy(wordsAt(n)).slice(0, 60));
     if (has(n, "tabs")) {
       for (const tab of elements[n].filter(child => roles[child] === "tab" && shown(child))) {
         const label = tidy(wordsAt(tab));
@@ -506,16 +507,18 @@ function measure(snapshot, size) {
       const header = elements[n].find(child => has(child, "pt") && shown(child));
       if (header !== undefined) {
         const title = tidy(wordsAt(header, true));
-        panes.push({ title });
+        panes.push({ title, rect: shown(n) });
         if (has(header, "o")) focused_pane = title;
       }
     }
     if (role === "menu") {
+      options = has(n, "alt");
       const active = elements[n].find(child => has(child, "o") && shown(child));
       if (active !== undefined) menu = tidy(wordsAt(active));
     }
     if (role === "status") {
       const status = tidy(wordsAt(n));
+      game = "none";
       if (has(n, "play")) game = "playing";
       else if (/Game running\b/i.test(status)) game = "running";
       if (/\b\d+ selected\b/i.test(status)) selection = { kind: "placement" };
@@ -527,15 +530,18 @@ function measure(snapshot, size) {
       selection = { kind: "placement", block: "netgame_equipment" };
     }
   }
-  return { size, text, boxes, structures, state: { tabs, panes, selection, menu, game, focused_pane, lights, popups } };
+  for (const item of [...text, ...boxes, ...structures, ...panes]) {
+    item.rect = item.rect.map((value, i) => value - (i % 2 ? top : left));
+  }
+  return { size, text, boxes, structures, state: { tabs, panes, selection, menu, game, focused_pane, lights, popups, options } };
 }
 
-async function takeDrawing(browser, { drawing, png, measure: output, size, theme }) {
+async function takeDrawing(browser, { drawing, png, measure: output, size, theme, crop }) {
   const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" });
   try {
     const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
     const send = (method, params) => browser.send(method, params, sessionId);
-    const [width, height] = size;
+    const [width, height] = crop?.viewport ?? size;
     await send("Page.enable");
     await send("Page.setLifecycleEventsEnabled", { enabled: true });
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
@@ -569,11 +575,32 @@ async function takeDrawing(browser, { drawing, png, measure: output, size, theme
       includeBlendedBackgroundColors: true,
       includeTextColorOpacities: true,
     });
-    const geometry = measure(snapshot, size);
+    let viewport = [0, 0, width, height];
+    let clip;
+    if (crop) {
+      const bounds = await send("Runtime.evaluate", {
+        expression: `(() => {
+          const element = document.querySelectorAll(${JSON.stringify(crop.selector)})[${crop.index}];
+          if (!element) throw new Error("Missing drawing crop element");
+          const r = element.getBoundingClientRect();
+          return [Math.floor(r.left), Math.floor(r.top), Math.ceil(r.right), Math.ceil(r.bottom)];
+        })()`,
+        returnByValue: true,
+      });
+      if (bounds.exceptionDetails) throw new Error(bounds.result.description ?? "Could not locate crop");
+      viewport = bounds.result.value;
+      const [x, y, right, bottom] = viewport;
+      if (x < 0 || y < 0 || right <= x || bottom <= y || right - x > 4096 || bottom - y > 4096) {
+        throw new Error(`Invalid crop bounds for ${crop.selector}[${crop.index}]`);
+      }
+      clip = { x, y, width: right - x, height: bottom - y, scale: 1 };
+    }
+    const geometry = measure(snapshot, viewport);
     const { data } = await send("Page.captureScreenshot", {
       format: "png",
       fromSurface: true,
-      captureBeyondViewport: false,
+      captureBeyondViewport: Boolean(clip),
+      clip,
       optimizeForSpeed: true,
     });
     await writeFile(png, Buffer.from(data, "base64"));

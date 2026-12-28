@@ -10,13 +10,13 @@ use crate::app::voices::ANNOUNCER;
 use crate::app::{Action, App, Doc};
 use crate::asset_maker::Route as MakerRoute;
 use crate::ui::interact;
+use crate::ui::kit::card::{Card, picture};
 use crate::ui::kit::field::Search;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::row::Row;
-use crate::ui::kit::card::Card;
-use crate::ui::kit::layout::{Area, Dock, Pad, Stick};
-use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::{focus, start, words};
 use crate::ui::screens::game_type;
 use crate::ui::screens::parts::facts::band;
@@ -81,14 +81,10 @@ impl Routes {
     /// Kind selection only changes the view. A command requires its own press.
     pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) -> Option<Start> {
         let ui = cx.ui;
-        let mut search = (false, false);
-        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
-        dock.top(size::PANE_TOOLS, |bar| {
-            bar.pad(Pad::sides(space::EDGE, 0.0)).stick(Stick::Centre, [bar.width(), size::SEARCH]).draw(ui, |slot| {
-                search = Search::new("maker-kind-search", "Find a kind", slot.width()).show(ui, &mut self.find, &mut false);
-            });
-        });
-        let (changed, typing) = search;
+        let mut layout = Dock::new(ui, Area::here(ui, cx.room));
+        let (changed, typing) = layout.top(size::SEARCH, |bar| {
+            Search::new("maker-kind-search", "Find a kind", bar.width()).show(ui, &mut self.find, &mut false)
+        }).unwrap_or_default();
         let was_typing = std::mem::replace(&mut self.finding, typing);
         let shown = matching(&self.find);
         if changed {
@@ -113,7 +109,7 @@ impl Routes {
             MakerRoute::Other => self.kind.map_or("picture", |kind| kind.id),
             _ => "picture",
         };
-        dock.rest().scroll(ui, "##maker-kinds", |column| column.put(|width| {
+        layout.rest().scroll(ui, "##maker-kinds", |column| column.put(|width| {
             if shown.is_empty() {
                 words::note(ui, "No kinds match this search.", None);
             }
@@ -134,18 +130,19 @@ impl Routes {
                 };
                 let card = Card {
                     id: &format!("maker-kind-{}", kind.id),
-                    tip: Tip::new(kind.name, "Shows the starting points for this kind").note(kind.input),
+                    tip: Tip::new(kind.name, "Shows the starting points for this kind").note(kind.input).key(Bound::Focused("Return")),
                     note: kind.input,
                     picture: None,
                     icon: kind.icon,
                     selected,
                     off: None,
                 };
-                if card.choice(ui, width).clicked {
+                let hit = card.choice(ui, width);
+                if hit.clicked || hit.return_pressed(ui) {
                     chose = Some(kind);
                 }
             }
-            recent(cx, &mut self.folded);
+            recent(cx, &mut self.folded, width);
         }));
 
         chose.map(|kind| {
@@ -219,7 +216,7 @@ fn recent_docs(app: &App) -> impl Iterator<Item = Doc> + '_ {
         .filter(move |doc| seen.insert(*doc) && app.tabs().iter().any(|tab| tab.doc == *doc))
 }
 
-fn recent(cx: &mut Cx<'_, '_>, folded: &mut BTreeSet<&'static str>) {
+fn recent(cx: &mut Cx<'_, '_>, folded: &mut BTreeSet<&'static str>, width: f32) {
     let ui = cx.ui;
     let mut docs = recent_docs(cx.app).peekable();
     if docs.peek().is_none() || !band(ui, folded, "maker-recent", "Recent", "") {
@@ -238,10 +235,32 @@ fn recent(cx: &mut Cx<'_, '_>, folded: &mut BTreeSet<&'static str>) {
             Doc::Tag(id) => cx.app.tags.tag(id).map_or(Icon::Label, |tag| crate::ui::tags::class::icon(tag.group)),
             _ => Icon::Clock,
         };
-        let hit = Row::new(&format!("maker-recent-{doc:?}"), &cx.app.doc_title(doc))
-            .list().icon(icon).does("Returns to this open document").show(ui);
-        focus::row(ui);
-        if hit.clicked || hit.opened {
+        let title = cx.app.doc_title(doc);
+        let package = cx.app.own_picture(doc).map(|p| p.package);
+        let note = package.as_deref().map_or_else(String::new, |id| {
+            cx.app.local_packages().into_iter().find(|(key, _)| key == id)
+                .map_or_else(|| crate::app::patch_store::package_label(id).to_owned(), |(_, name)| name)
+        });
+        let preview = (doc == Doc::Map).then(|| cx.app.loaded_map()).flatten().and_then(|map| {
+            let pic = cx.app.halo2_card(map)?.picture.clone()?;
+            let tex = cx.studio.map_list.picture(cx.gpu, &format!("maker-recent-map-{map}"), &pic)?;
+            Some((tex, [pic.width, pic.height]))
+        });
+        let card = Card {
+            id: &format!("maker-recent-{doc:?}"),
+            tip: Tip::new(&title, "Returns to this open document").note(&note).key(Bound::Focused("Return")),
+            note: &note,
+            picture: preview.map(|p| p.0),
+            icon,
+            off: None,
+            selected: false,
+        };
+        let hit = card.drawn(ui, width, size::VALUE_ROW_NUMBER, |centre, room| {
+            let min = [0, 1].map(|i| (centre[i] - room[i] * 0.5).round());
+            let max = [0, 1].map(|i| min[i] + room[i]);
+            picture::preview(ui, &crate::theme::paint(), min, max, preview, icon);
+        });
+        if hit.clicked || hit.return_pressed(ui) {
             cx.actions.push(Action::FocusDoc(doc));
         }
     }

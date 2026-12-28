@@ -57,6 +57,7 @@ pub(super) struct Studio {
     scratch: tempfile::TempDir,
     socket: PathBuf,
     program: PathBuf,
+    disc: PathBuf,
 }
 
 pub(super) struct CallError {
@@ -120,6 +121,7 @@ impl Studio {
             scratch,
             socket,
             program: options.studio.clone(),
+            disc: options.disc.clone(),
         };
         studio
             .ready()
@@ -171,6 +173,10 @@ impl Studio {
                 rpc: None,
             })
         })
+    }
+
+    pub(super) fn disc_dir(&self) -> Option<&str> {
+        self.disc.parent()?.to_str()
     }
 
     /// Use the built binary's client so framing, socket selection and RPC

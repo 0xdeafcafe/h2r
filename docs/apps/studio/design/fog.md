@@ -325,7 +325,7 @@ that a level takes one.
 | `fog.fill {at, near?}` | fills a low place |
 | `fog.brush {dabs, size?, name?, thin?, near?}` | paints mist, or paints it away |
 | `fog.order {name, row}` | puts a mist at another place in the list |
-| `fog.view {view}` | how much of the fog the picture has: `all`, `game` or `off` |
+| `fog.view {view?, way?}` | sets how much fog the picture has (`all`, `game` or `off`) or which toolbar action is in hand (`air`, `box`, `round`, `draw` or `hollow`) |
 
 Each is one step of Undo (`doc.undo`; `level_sky.undo` for the air of a map
 made here by itself), but for `fog.view`, which changes no document. With the
