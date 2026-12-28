@@ -254,21 +254,6 @@ fn home_is_first_until_it_is_closed_in_each_state() {
     found.done();
 }
 
-/// Scrolls `page` until `target` is in the window it is in, as the wheel does.
-fn into_sight(h: &mut Headless, app: &mut App, page: &str, target: &str) {
-    for _ in 0..40 {
-        let ([_, a, _, b], _) = h.scene.find(target).unwrap();
-        let held = h.scene.items.iter().find(|i| i.label.ends_with(target)).unwrap().window.clone();
-        let [_, top, _, foot] = h.scene.windows.iter().find(|w| w.name == held).unwrap().inner;
-        if a >= top && b <= foot {
-            return;
-        }
-        h.step(app, &Step::Move(format!("win:{page}"))).unwrap();
-        h.step(app, &Step::Wheel(if a < top { 1.0 } else { -1.0 })).unwrap();
-    }
-    panic!("{target} never came into sight");
-}
-
 /// The same Home at both widths, with and without a conversion failure.
 /// The repair button must leave any old search behind and show the cause.
 /// With no disc the page asks for one, with the repair beside it.
@@ -304,7 +289,7 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
         assert!(h.scene.find(target).is_ok());
         // With the Library beside it a narrow Home has the column under its
         // middle, and it is scrolled to.
-        into_sight(&mut h, &mut app, "home-page", target);
+        h.into_sight(&mut app, "home-page", target);
         h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(app.imports_visible());

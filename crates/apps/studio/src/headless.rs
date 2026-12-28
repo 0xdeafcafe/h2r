@@ -427,6 +427,23 @@ impl Headless {
         self.ctx.io_mut().add_mouse_button_event(b, down);
     }
 
+    /// Turns the wheel over `pane` until `target` shows whole in the window
+    /// that has it, as a person does before a press on it.
+    #[cfg(test)]
+    pub(crate) fn into_sight(&mut self, app: &mut App, pane: &str, target: &str) {
+        for _ in 0..40 {
+            let (rect, _) = self.scene.find(target).unwrap();
+            let held = &self.scene.items.iter().find(|i| i.rect == rect).unwrap().window;
+            let [_, top, _, foot] = self.scene.windows.iter().find(|w| w.name == *held).unwrap().inner;
+            if rect[1] >= top && rect[3] <= foot {
+                return;
+            }
+            self.step(app, &Step::Move(format!("win:{pane}"))).unwrap();
+            self.step(app, &Step::Wheel(if rect[1] < top { 1.0 } else { -1.0 })).unwrap();
+        }
+        panic!("{target} never came into sight");
+    }
+
     /// Puts the mouse at `at` with the left button `down`, for the next
     /// frame: a test that draws with [`Self::draw`] clicks a widget by
     /// moving there, pressing and releasing over three frames.
