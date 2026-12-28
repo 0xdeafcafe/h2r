@@ -30,6 +30,7 @@ default = ["native", "decline"]
 # test-engine: the item hooks the headless screenshots aim input with.
 # Native only: dear-imgui-rs refuses it on wasm32.
 native = [
+    "dep:mesh-recipe", "dep:asset-flow",
     "dep:texture-upscale",
     "dear-imgui-rs/test-engine", "dear-imgui-rs/system-clipboard",
     "dep:mem-watch", "dep:pollster", "dep:png", "dep:portable-pty",
@@ -111,6 +112,8 @@ web = [
 ]
 
 [dependencies]
+mesh-recipe = { path = "../../tools/mesh-recipe", optional = true }
+asset-flow = { path = "../../tools/asset-flow", optional = true }
 texture-upscale = { path = "../../tools/texture-upscale", optional = true }
 resvg = { version = "0.45.1", default-features = false }
 # Terminal Decline v0.4.0, pinned together with its vte fork in the workspace root.

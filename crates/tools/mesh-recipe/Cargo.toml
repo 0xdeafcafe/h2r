@@ -1,0 +1,22 @@
+[package]
+name = "mesh-recipe"
+description = "Editable solid recipes for Studio models, checked and painted from four views"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["tools/mesh-recipe/recipe.md"]
+status = "in progress"
+
+[dependencies]
+asset-flow = { path = "../asset-flow" }
+mesh-edit = { path = "../mesh-edit" }
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[lints]
+workspace = true
