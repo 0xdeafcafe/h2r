@@ -334,6 +334,9 @@ pub mod hud;
 pub mod hud_doc;
 #[cfg(feature = "web-screens")]
 pub mod hud_kit;
+#[cfg(feature = "web-screens")]
+#[path = "browser/hud_level.rs"]
+mod hud_level;
 pub mod notices;
 #[cfg(feature = "web-screens")]
 pub mod package_hud;

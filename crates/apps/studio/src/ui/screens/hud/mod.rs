@@ -358,31 +358,31 @@ impl Hud {
             cx.actions.push(Action::Menus(MenusAction::Apart(!cx.app.menus.apart)));
         }
         if matches!(f.front, Front::Hud(_)) && ui.is_key_pressed_with_repeat(Key::H, false) {
-            Self::backdrop(cx.app);
+            Self::flip_chequer(cx.app);
         }
         if !list && (ui.is_key_pressed_with_repeat(Key::Delete, false) || ui.is_key_pressed_with_repeat(Key::Backspace, false)) {
             self.desk.copy(cx, f, true);
         }
     }
 
-    fn backdrop(app: &mut App) {
-        if let Err(why) = app.hud_backdrop(!app.board.backdrop_on()) {
-            app.info(why);
-        }
+    fn flip_chequer(app: &mut App) {
+        app.hud_chequer(!app.board.chequer());
     }
 
     fn backdrop_tool(ui: &dear_imgui_rs::Ui, app: &mut App) {
         let on = app.board.backdrop_on();
         let tip = if on {
-            "Use the plain background again"
+            "Return to the level render"
         } else {
             "Briefly hide the game's HUD to take a still for Now. The picture is cropped to fit"
         };
         let detail = app.board.backdrop_detail().map(|why| format!("{tip}\n{why}"));
         if Tool::new("hud-backdrop", Icon::Camera, "Game backdrop", detail.as_deref().unwrap_or(tip))
-            .key(Bound::Own("H")).switch(on).off(app.backdrop_off()).show(ui)
+            .switch(on).off(app.backdrop_off()).show(ui)
         {
-            Self::backdrop(app);
+            if let Err(why) = app.hud_backdrop(!on) {
+                app.info(why);
+            }
         }
     }
 
@@ -408,6 +408,13 @@ impl Hud {
             cx.actions.push(Action::Menus(MenusAction::Apart(!apart)));
         }
         if matches!(f.front, Front::Hud(_)) {
+            bar::next(ui);
+            let chequer = cx.app.board.chequer();
+            if Tool::new("hud-chequer", Icon::Grid, "Chequer background", "Switch between the level render and a chequer behind the HUD")
+                .key(Bound::Own("H")).switch(chequer).show(ui)
+            {
+                Self::flip_chequer(cx.app);
+            }
             bar::next(ui);
             Self::backdrop_tool(ui, cx.app);
         }
@@ -853,6 +860,45 @@ fn where_is(front: &Front, app: &App, p: &Piece) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chequer_is_an_explicit_hud_background_choice() {
+        placement::with_panel(|h, app| {
+            use crate::script::Step;
+            assert!(!app.board.chequer());
+            h.scene.find("##hud-chequer").unwrap();
+            h.step(app, &Step::Key(Key::H, 1)).unwrap();
+            assert!(app.board.chequer());
+            assert!(!app.board.backdrop_on());
+            h.step(app, &Step::Key(Key::H, 1)).unwrap();
+            assert!(!app.board.chequer());
+        });
+    }
+
+    #[test]
+    fn a_level_still_shows_behind_now_before_and_every_shape() {
+        use crate::app::map_pack::Picture;
+        use std::sync::Arc;
+
+        placement::with_panel(|_, app| {
+            let front = app.flat_front().unwrap();
+            let colour = [90, 51, 26, 255];
+            let still = Arc::new(Picture { width: 1, height: 1, rgba: colour.to_vec() });
+            for before in [false, true] {
+                let picture = app.hud_on_still(&front, [640, 480], still.clone(), before).unwrap();
+                assert_eq!(&picture.rgba[..4], &colour);
+                assert!(picture.rgba.chunks_exact(4).any(|pixel| pixel != &colour));
+            }
+            app.shapes.on = true;
+            let sheet = app.flat_shapes(&front).unwrap();
+            let picture = app.hud_sheet_on_still(&sheet, still).unwrap();
+            for cell in &sheet.cells {
+                let [x, y, ..] = cell.whole.map(|value| value as usize);
+                let start = 4 * (y * picture.width as usize + x);
+                assert_eq!(&picture.rgba[start..start + 4], &colour, "{}", cell.name);
+            }
+        });
+    }
 
     #[test]
     fn the_camera_switch_only_asks_for_a_picture_of_this_level() {

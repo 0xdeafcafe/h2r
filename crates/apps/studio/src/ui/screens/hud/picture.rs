@@ -57,6 +57,7 @@ pub(super) struct Canvas {
     dragging: bool,
     /// Parts of the menu's 3D scene are still to come.
     waits: bool,
+    backdrop_note: Option<String>,
     /// The words that are typed over the picture.
     typing: typing::Typing,
 }
@@ -156,7 +157,7 @@ impl Canvas {
 
     /// Every shape at once. The piece picked is taken hold of in the cell
     /// it was pressed in, whose shape is then the one shown.
-    fn sheet(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, sheet: &Sheet) {
+    fn sheet(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, sheet: &Arc<Sheet>) {
         let now = cx.app.flat_mode(&f.front);
         let home = sheet.cell(self.window, now).unwrap_or(0);
         let named = |cell: usize, spot: usize| {
@@ -200,7 +201,11 @@ impl Canvas {
             Some(sheet.cells[home].spots.iter().find(|s| s.piece.id == *first)?.moved())
         });
         let wrongs = over::wrongs(&marks, &f.checks);
-        let picture = cx.app.hud_on_game(&f.front, [sheet.picture.width, sheet.picture.height]);
+        let picture = if self.every && matches!(&f.front, Front::Hud(_)) {
+            self.level_ground(cx).and_then(|source| cx.app.hud_sheet_on_still(sheet, source))
+        } else {
+            self.over_still(cx, &f.front, [sheet.picture.width, sheet.picture.height], Show::Now)
+        };
         let flat = Flat {
             id: SHEET,
             picture: cx.studio.map_list.picture(cx.gpu, SHEET, picture.as_ref().unwrap_or(&sheet.picture)),
@@ -235,7 +240,7 @@ impl Canvas {
 
     /// Our own drawing `show`, on the GPU.
     fn ours(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, show: Show) -> Option<TextureId> {
-        if show == Show::Now && let Some(picture) = cx.app.hud_on_game(&f.front, SIZE.map(|v| v as u32)) {
+        if let Some(picture) = self.over_still(cx, &f.front, SIZE.map(|v| v as u32), show) {
             return cx.studio.map_list.picture(cx.gpu, KEY, &picture);
         }
         let before = show == Show::Before;
@@ -262,6 +267,23 @@ impl Canvas {
         cx.studio.map_list.picture(cx.gpu, KEY, picture)
     }
 
+    fn over_still(&mut self, cx: &mut Cx<'_, '_>, front: &Front, size: [u32; 2], show: Show) -> Option<Arc<Picture>> {
+        if !matches!(front, Front::Hud(_)) {
+            return None;
+        }
+        if show == Show::Now && let Some(game) = cx.app.hud_on_game(front, size) {
+            return Some(game);
+        }
+        let source = self.level_ground(cx)?;
+        cx.app.hud_on_still(front, size, source, show == Show::Before)
+    }
+
+    fn level_ground(&mut self, cx: &mut Cx<'_, '_>) -> Option<Arc<Picture>> {
+        let (source, note) = cx.app.hud_design_ground(cx.gpu);
+        self.backdrop_note = note;
+        source
+    }
+
     fn drawn(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, show: Show) -> Drawn {
         if !show.of_game() {
             let picture = self.ours(cx, f, show);
@@ -282,6 +304,7 @@ impl Canvas {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
         let ui = cx.ui;
         let corner = ui.cursor_screen_pos();
+        self.backdrop_note = None;
         // One part of a menu's 3D scene a frame, so the window keeps moving.
         self.waits = f.front.is_menu() && cx.app.menu_scene_step() != Step::Done;
         if self.waits {
@@ -542,7 +565,13 @@ impl Canvas {
         let say = |level: Option<Level>, words: &str| on_glass(cx.ui, "hud-says", at, level, &[(words, t::TEXT)]);
         let hud = f.front.is_hud();
         match show {
-            Show::Before => say(None, "Before any edit"),
+            Show::Before => {
+                if let Some(note) = &self.backdrop_note {
+                    say(None, &format!("Before any edit · {note}"));
+                } else {
+                    say(None, "Before any edit");
+                }
+            }
             Show::Now if self.every && matches!(f.front, Front::Menu(_)) => {
                 say(None, "The game draws the background out to the edges. It is not drawn here");
             }
@@ -556,6 +585,8 @@ impl Canvas {
                     say(None, READING);
                 } else if matches!(f.front, Front::Hud(_)) && !self.every && cx.app.board.backdrop_pending() {
                     say(None, "Taking a picture without the game's HUD");
+                } else if let Some(note) = &self.backdrop_note {
+                    say(None, note);
                 } else if no_fonts {
                     say(Some(Level::Warning), if hud { "The disc's fonts were not found: texts are boxes" } else { "Drawn without the disc: its pictures and fonts are stand-ins" });
                 }
