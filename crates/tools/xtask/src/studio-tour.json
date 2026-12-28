@@ -2162,10 +2162,12 @@
     "id": "strings",
     "area": "audiovisual",
     "level": "coagulation",
+    "page": "strings",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["package.target",{"id":"canyon-night"}],
       ["menus.set",{"view":"screens","screen":"hud:ui\\hud\\masterchief","query":"pick up","size":"720p","players":1,"language":"en","words":"text","centred":false,"string_index":0}],
+      ["shell.open",{"page":"strings"}],
       ["strings.set",{"stage":true,"language":"en","text":"Hold  to pick up the battle rifle","package":"canyon-night"}],
       ["tour.stand_in",{"game":"running"}]
     ],

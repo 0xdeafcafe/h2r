@@ -840,6 +840,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::SHADER_GRAPH_UNDO
         | m::SHADER_GRAPH_TIDY
         | m::SHADER_GRAPH_COPY
+        | "shader.graph.select"
         | m::SHADER_GRAPH_COMPILE
         | m::SHADER_GRAPH_RENDER
         | m::SHADER_GRAPH_SAVE

@@ -404,6 +404,11 @@ mod tests {
         assert_eq!(live.query.selected.as_deref(), Some(SELECTED));
         assert_eq!(live.objects.table.unwrap().value.rows.len(), 8);
         assert_eq!(live.objects.pools.unwrap().value.len(), 5);
-        assert_eq!(crate::play::render_passes::rows(&passes()).len(), 10);
+        let passes = crate::play::render_passes::rows(&passes());
+        let ids: Vec<_> = passes.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids, [
+            "passes", "pass.sky", "pass.structure", "pass.objects", "pass.shadows",
+            "pass.water", "pass.fog", "pass.particles", "pass.bloom", "pass.motion_blur", "pass.hud",
+        ]);
     }
 }
