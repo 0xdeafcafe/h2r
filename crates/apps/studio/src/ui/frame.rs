@@ -15,7 +15,7 @@ use crate::app::shell::{Body, Page};
 use crate::app::shortcuts::Command;
 use crate::app::{Action, App, Doc, Surface};
 use crate::theme;
-use crate::ui::kit::{bar, feedback, form::header, menu::MenuRow, row::{Row, Table}, tips};
+use crate::ui::kit::{bar, feedback, form::header, menu::MenuRow, row::Row, tips};
 use crate::viewport::Gpu;
 
 pub(crate) mod docking;
@@ -228,20 +228,15 @@ pub(in crate::ui) fn live_rows(ui: &Ui, app: &mut App, a: &Address) {
         words::muted(ui, "No live objects");
         return;
     }
-    let Some(table) = Table::data(ui, "##live-objects", 3, [0.0; 2]) else { return };
-    for name in ["Kind", "Tag", "Position"] {
-        table.column(name, None);
-    }
-    table.head(&[]);
-    for o in objects.iter().take(64) {
-        table.row(0.0);
-        table.next_cell();
-        words::body(ui, o["kind"].as_str().unwrap_or(""));
-        table.next_cell();
-        words::body(ui, o["tag"].as_str().unwrap_or(""));
-        table.next_cell();
-        let at: Vec<String> = o["position"].as_array().map(|p| p.iter().map(|n| format!("{:.1}", n.as_f64().unwrap_or(0.0))).collect()).unwrap_or_default();
-        words::body(ui, at.join(", "));
+    // The full table belongs to Running game. Carry the exact definition
+    // and select the hit, even on a later page.
+    let first = &objects[0];
+    let filter = if matches!(a, Address::Tag { .. }) { first["tag_handle"].as_str() } else { None };
+    if crate::ui::kit::button::Tool::new("live-open", crate::ui::kit::icon::Icon::Show,
+        "Show in Running game", "Open the matching objects and follow the first one in Properties")
+        .show(ui)
+    {
+        super::inspect::show_objects(app, first["address"].as_str(), filter);
     }
 }
 
@@ -292,9 +287,6 @@ pub(super) fn view_does(label: &str) -> &'static str {
         "Place" => "Where it stands in the level, and its values there",
         "Face" => "The surface picked in the running game",
         "VR" => "The headset's session with the running game",
-        "Session" => "The running game: its level, its time and its players",
-        "Render" => "The steps the game draws its picture in, each on or off",
-        "Objects" => "Every object in the running game, and how much room is left for more",
         "Timeline" => "The cutscene, with what happens at each moment",
         "Wave" => "The sound's shape, to hear and cut it",
         "Music" => "The looping sound's tracks and when each plays",
@@ -401,9 +393,7 @@ pub(super) fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
             vec![("primary", "Face")]
         }
         Address::Other { kind, rest } if kind == "game" && rest == "vr" => vec![("primary", "VR")],
-        Address::Other { kind, .. } if kind == "game" => {
-            vec![("primary", "Session"), ("passes", "Render"), ("live", "Objects")]
-        }
+        Address::Other { kind, .. } if kind == "game" => Vec::new(),
         Address::Other { kind, .. } if kind == "cine" => vec![("primary", "Timeline"), ("live", "Live")],
         Address::Other { kind, .. } if kind == "hud" || kind == "screen" => {
             vec![("primary", t.destination), ("live", "Live"), ("changes", "Changes")]
@@ -465,6 +455,7 @@ impl Studio {
         top: f32,
         actions: &mut Vec<Action>,
     ) {
+        super::inspect::follow_object(app);
         self.turn_to_half(ui, app);
         app.sync_bench();
         self.library.follow(app);
@@ -829,15 +820,6 @@ impl Studio {
             {
                 super::inspect::face_window(ui, app, r, rest)
             }
-            (Address::Other { kind, .. }, "passes") if kind == "game" => {
-                let window = pinned(ui.window(&self.keys.render_passes), r, WindowFlags::empty());
-                window.build(|| super::render_passes::draw(ui, app, &mut self.play.play));
-            }
-
-            (Address::Other { kind, .. }, "primary") if kind == "game" => {
-                let window = pinned(ui.window(&self.keys.bench), r, WindowFlags::empty());
-                window.build(|| super::bench::draw(ui, app));
-            }
             (Address::Other { kind, rest }, _) if kind == "reference" => {
                 let window = pinned(ui.window("Card###bench-reference"), r, WindowFlags::empty());
                 window.build(|| self.reference.draw(ui, app, gpu, &self.fonts, rest));
@@ -951,7 +933,8 @@ mod place_tests {
     fn vr_has_its_own_views_without_session_tabs() {
         let game = |rest: &str| super::Address::Other { kind: "game".into(), rest: rest.into() };
         assert_eq!(super::lenses(&game("vr")), [("primary", "VR")]);
-        assert_eq!(super::lenses(&game("session")).len(), 3);
+        assert!(super::lenses(&game("session")).is_empty());
+        assert!(super::lenses(&game("object/0xe0000002")).is_empty());
     }
 
     #[test]

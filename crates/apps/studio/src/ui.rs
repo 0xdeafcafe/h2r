@@ -89,8 +89,6 @@ mod play_setup;
 mod cinematic_drafts;
 /// The menu over a camera point or a mark of a cinematic in the picture.
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;
-pub mod render_passes;
-pub mod bench;
 
 pub(crate) mod toast;
 
@@ -98,7 +96,6 @@ pub(crate) mod toast;
 pub fn tell_back(note: &str) {
     toast::stay(note);
 }
-pub mod engine;
 pub mod problems;
 pub mod review;
 mod change_set;
@@ -876,6 +873,9 @@ impl Studio {
         }
         if app.front_page() == Page::Link(LinkPage::Profiler) {
             return Context::Profiler;
+        }
+        if matches!(app.front_page(), Page::Link(LinkPage::Session | LinkPage::Rendering | LinkPage::Objects)) {
+            return Context::Running;
         }
         if screens::games::has_keys(app) {
             return Context::Games;

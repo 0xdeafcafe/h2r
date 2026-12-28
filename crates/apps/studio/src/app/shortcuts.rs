@@ -48,6 +48,8 @@ pub enum Context {
     Devices,
     /// Profiling a running game or a saved recording.
     Profiler,
+    /// The running game's objects, drawing passes and session.
+    Running,
     /// The Cinematic screen, its timeline and its picture.
     Cinematic,
     /// The Skybox screen: the sky's pieces, its paint and its day.
@@ -98,13 +100,14 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 36] = [
+    pub const ALL: [Context; 37] = [
         Context::Global,
         Context::Home,
         Context::Guide,
         Context::Games,
         Context::Devices,
         Context::Profiler,
+        Context::Running,
         Context::Scene,
         Context::Viewport,
         Context::Fog,
@@ -153,6 +156,7 @@ impl Context {
             | Context::Games
             | Context::Devices
             | Context::Profiler
+            | Context::Running
             | Context::Cinematic
             | Context::Skybox
             | Context::Sound
@@ -214,6 +218,7 @@ impl Context {
             Context::Games => "games",
             Context::Devices => "devices",
             Context::Profiler => "profiler",
+            Context::Running => "running",
             Context::Cinematic => "cinematic",
             Context::Skybox => "skybox",
             Context::Sound => "sound",
@@ -256,6 +261,7 @@ impl Context {
             Context::Games => "Games",
             Context::Devices => "Devices",
             Context::Profiler => "Profiler",
+            Context::Running => "Running game",
             Context::Cinematic => "Cinematic",
             Context::Skybox => "Skybox",
             Context::Sound => "Sound",
@@ -881,6 +887,26 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Right"), X::Devices, "Next sample on the focused chart"),
     panel(key("Escape"), X::Devices, "Follow the latest reading"),
     panel(shift("F10"), X::Devices, "Open the actions for a device, file, log line or crash report"),
+    // The Running game screen (`ui::screens::running`).
+    panel(key("1"), X::Running, "Show objects"),
+    panel(key("2"), X::Running, "Show drawing passes"),
+    panel(key("3"), X::Running, "Open the Session pane"),
+    panel(key("H"), X::Running, "Hold or resume live readings"),
+    panel(key("F"), X::Running, "Find objects by kind or tag name"),
+    panel(key(","), X::Running, "Previous page of objects"),
+    panel(key("."), X::Running, "Next page of objects"),
+    panel(key("Up"), X::Running, "Previous object or drawing pass"),
+    panel(key("Down"), X::Running, "Next object or drawing pass"),
+    panel(key("J"), X::Running, "Show the selected object in the World"),
+    panel(key("T"), X::Running, "Open the selected object’s tag"),
+    panel(key("C"), X::Running, "Copy the selected object or pass ID"),
+    panel(key("O"), X::Running, "Leave out the selected pass or draw it again"),
+    panel(key("S"), X::Running, "Draw the selected pass alone or draw all passes"),
+    panel(key("R"), X::Running, "Draw all passes again"),
+    panel(key("Y"), X::Running, "Undo the last change to drawing passes"),
+    panel(key("Enter"), X::Running, "Show the focused object in the World or switch the focused pass on or off"),
+    panel(shift("F10"), X::Running, "Open the actions for an object or drawing pass"),
+    panel(key("Escape"), X::Running, "Clear the selection"),
     // The Profiler screen (`ui::screens::profiler`).
     panel(key("Y"), X::Profiler, "Undo the last recording edit while Recordings has focus"),
     panel(key("Enter"), X::Profiler, "Open the focused recording or a cost’s longest frame"),
@@ -1478,6 +1504,12 @@ mod tests {
         }
         let field = here(X::Devices, Typing::Field, |_, _| true);
         assert!(!has(&field, X::Devices, "A") && !has(&field, X::Devices, "P"));
+        let running = here(X::Running, Typing::No, |_, _| true);
+        for key in ["1", "2", "3", "H", "F", ",", ".", "Up", "Down", "J", "T", "C", "O", "S", "R", "Y", "Enter", "Shift+F10", "Esc"] {
+            assert!(has(&running, X::Running, key), "{key} is missing from Running game");
+        }
+        let search = here(X::Running, Typing::Field, |_, _| true);
+        assert!(!search.iter().any(|(place, _)| *place == X::Running));
         let profiler = here(X::Profiler, Typing::No, |_, _| true);
         for key in ["R", "H", "K", "G", "A", "L", "S", "D", "O", "J", "C", "1", "2", "3", ",", ".", "Esc", "Left", "Right", "Home", "End", "Shift+F10", "F2", "Del", "Backspace"] {
             assert!(has(&profiler, X::Profiler, key), "{key} is missing from Profiler");

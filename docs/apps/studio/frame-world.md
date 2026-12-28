@@ -324,7 +324,8 @@ and terrain, is a design: [blockout.md](blockout.md).
 ## The game (Engine bench)
 
 `play/engine.rs` holds what the paired game answered and
-`ui/engine.rs` shows it in the Bench window (`ui/bench.rs`), beside Render passes, which keeps the pass tree:
+[Running game](design/running-game.md) shows it in `ui/screens/running/`.
+Objects has a compact list of pass groups. Rendering shows the full tree.
 
 | Rows | Read from the game | Shown |
 |---|---|---|
@@ -333,9 +334,9 @@ and terrain, is a design: [blockout.md](blockout.md).
 
 The rows are the game's answers, not Studio's measures, so they are the
 numbers `h2 agent render.passes` and `h2 agent profile.capture` print. They
-are read about every two seconds while the bench is drawn or `bench.engine`
+are read about every two seconds while Timing is drawn or `bench.engine`
 is read, and the agent API's switches wait for the link's next frame.
-The bench shows the phases the capture names. Process memory, the data
+Timing shows the phases the capture names. Process memory, the data
 arrays and GPU memory are on the running game's screen (below); sim rows need a game
 method whose shape is not fixed yet.
 

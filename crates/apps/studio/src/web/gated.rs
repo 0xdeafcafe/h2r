@@ -144,9 +144,9 @@ pub const GATED: &[Gated] = &[
         instead: "open Game > Inspect > Profiler in the desktop app to record a game, inspect a slow frame and compare recordings",
     },
     Gated {
-        name: "What a running game is doing",
-        why: "its session, its objects, its physics and its times come from a game that h2studio started",
-        instead: "none",
+        name: "Running game",
+        why: "the browser cannot read live objects, drawing passes or memory use from a game",
+        instead: "open Game > Inspect > Running game in the desktop app to inspect a session, find an object or check drawing passes and memory use",
     },
     Gated {
         name: "Matches and missions run with no picture, and bots that are trained",
@@ -239,7 +239,7 @@ pub const GATED: &[Gated] = &[
 /// the browser has, and for the component kit, which is for whoever builds ick.
 pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
     find(match page {
-        LinkPage::Session | LinkPage::Rendering | LinkPage::Objects => "What a running game is doing",
+        LinkPage::Session | LinkPage::Rendering | LinkPage::Objects => "Running game",
         LinkPage::Profiler => "Profiler",
         LinkPage::Vr => "VR",
         LinkPage::Devices => "Devices",

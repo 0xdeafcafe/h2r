@@ -13,6 +13,63 @@ use crate::play::inspect::{Ask, SPEEDS, STEPS};
 use crate::theme;
 use crate::ui::kit::{bar::{ActionGroup, action_group}, button::inline::chip_width, tabs, words};
 
+/// The stream calls a hit by its salted datum. The query service calls a
+/// player by index and everything else by kind and full datum.
+fn query_id(app: &App, rest: &str) -> Option<String> {
+    use crate::app::places;
+    use agent_proto::{Kind, ObjectId};
+    let o = places::find_object(app, rest)?;
+    let id = if let Some(player) = places::shown(app)?.players.iter().find(|p| p.unit == Some(o.id)) {
+        ObjectId { kind: Kind::Player, key: u32::from(player.index) }
+    } else {
+        let kind = match o.kind {
+            0 if o.body <= 0.0 => Kind::Body,
+            0 => Kind::Actor,
+            1 => Kind::Vehicle,
+            7 => Kind::Machine,
+            t => Kind::of_object_type(t)?,
+        };
+        ObjectId { kind, key: o.id }
+    };
+    Some(id.to_string())
+}
+
+/// Convert the destination in place so Back still goes to the pick's source.
+/// A new selection made in the table then survives the next frame.
+pub(super) fn follow_object(app: &mut App) {
+    let Some(i) = app.frame.chain.cursor else { return };
+    let Some(link) = app.frame.chain.links.get(i) else { return };
+    let Address::Other { kind, rest } = &link.address else { return };
+    if kind != "game" || !(rest.starts_with("object/") || rest.is_empty()) {
+        return;
+    }
+    let id = query_id(app, rest);
+    let pass = link.lens == "passes";
+    let hit = !rest.is_empty();
+    let link = &mut app.frame.chain.links[i];
+    link.address = Address::Other {
+        kind: "game".into(),
+        rest: if pass { "rendering" } else { "objects" }.into(),
+    };
+    link.lens = "primary".into();
+    if hit {
+        if id.is_none() {
+            app.info("That object is no longer in the live list");
+        }
+        app.pairing.engine_live.select(id);
+    }
+}
+
+/// A tag or placement's Game view opens the same table as a World pick.
+pub(super) fn show_objects(app: &mut App, address: Option<&str>, filter: Option<&str>) {
+    let id = address.and_then(|s| s.strip_prefix("game:")).and_then(|rest| query_id(app, rest));
+    let live = &mut app.pairing.engine_live;
+    live.set_filter(filter.unwrap_or_default());
+    live.set_offset(0);
+    live.select(id);
+    app.hop_to(Address::Other { kind: "game".into(), rest: "objects".into() }, "primary");
+}
+
 fn v3(v: [f32; 3]) -> String {
     format!("{:.2} {:.2} {:.2}", v[0], v[1], v[2])
 }
