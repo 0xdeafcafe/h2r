@@ -85,6 +85,9 @@ pub struct Bench {
     pub(crate) lead: Option<usize>,
     pub(crate) keys: BTreeSet<KeyAt>,
     pub(crate) view: View,
+    /// Another clip came in front: he is framed again if he is not where the
+    /// one before had him.
+    pub(crate) put: bool,
     pub(crate) hands: Hands,
     /// Only what is picked has tracks.
     pub(crate) only: bool,
@@ -154,6 +157,7 @@ impl Default for Bench {
             lead: None,
             keys: BTreeSet::new(),
             view: View::default(),
+            put: false,
             hands: Hands::default(),
             only: false,
             only_missing_overlays: false,
@@ -585,6 +589,7 @@ impl App {
         };
         let under = self.clip_base();
         let bench = &mut self.anim.bench;
+        bench.put |= bench.clip != clip;
         bench.clip = clip;
         bench.base = if overlay { bench.base.or(under) } else { None };
         bench.head.frame = 0.0;
