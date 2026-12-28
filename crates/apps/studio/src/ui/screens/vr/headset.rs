@@ -30,7 +30,7 @@ use crate::ui::shell::Cx;
 
 const LINK_H: f32 = 48.0;
 /// The side of the headset's picture.
-const PICTURE: f32 = 56.0;
+const PICTURE: f32 = 3.0 * size::ROW - 2.0 * space::ICON;
 const NO_TEST: &str = "Start a VR test first";
 const UNSAID: &str = "not reported";
 /// Recordings there is room for.
@@ -46,7 +46,7 @@ pub(super) struct Headset {
 
 impl Default for Headset {
     fn default() -> Self {
-        Self { picker: LevelPicker::default(), open: [true, false, false, false, false], asked: None, pose: false }
+        Self { picker: LevelPicker::default(), open: [true, false, true, false, false], asked: None, pose: false }
     }
 }
 
@@ -129,13 +129,16 @@ impl Headset {
         let Self { picker, open, .. } = self;
         let [state, link, scene, apps, game] = open;
         touch::scroll(ui, "##vr-headset", room, || {
-            part(ui, "vr-state", "Headset", "", state, || steps(cx, status.as_ref()));
+            head(cx);
+            part(ui, "vr-state", "Tracking", "", state, || steps(cx, status.as_ref()));
             let there = status.as_ref().filter(|s| route(s).is_some());
             let p95 = cx.studio.play.play.vr.perf.series(Metric::OneWayP95);
             let limit = cx.app.vr_desk.pacing.now.link_limit_ms;
-            let good = if there.is_some() { quality(late_seconds(&p95, limit)) } else { "no headset yet".into() };
-            let none = VrStreamStatus::default();
-            part(ui, "vr-link", "Link", &good, link, || link_facts(cx, there.unwrap_or(&none), &p95, limit));
+            let good = if there.is_some() { quality(late_seconds(&p95, limit)) } else { String::new() };
+            part(ui, "vr-link", "Link", &good, link, || match there {
+                Some(s) => link_facts(cx, s, &p95, limit),
+                None => note(ui, "Start a VR test and connect a headset to see the stream rate and delays."),
+            });
             part(ui, "vr-scene", "Scene", "", scene, || scene_row(cx, picker));
             part(ui, "vr-apps", "Quest apps", "", apps, || quest(cx));
             part(ui, "vr-game", "The game", "", game, || numbers(cx, status.as_ref()));
@@ -194,15 +197,24 @@ fn head(cx: &mut Cx<'_, '_>) {
     let (code, here) = device.map_or(("", false), |d| (d.code.as_str(), d.reach.here()));
     let at = [x + space::EDGE, y + space::ICON];
     Model::new(Kind::Quest, code).plate(ui, &cx.studio.fonts, at, [PICTURE; 2], if here { 1.0 } else { 0.6 });
-    let (name, what) = match device {
-        Some(d) => (d.name.clone(), format!("{}. {}", told::model(d), told::reach(d.reach))),
-        None => ("No headset found".to_owned(), "Look on USB, or see how one is set up".to_owned()),
+    let play = &cx.studio.play.play;
+    let linked = play.is_paired() && play.vr.status.as_ref().is_some_and(|s| s.on && route(s).is_some());
+    let (name, model, state) = match device {
+        Some(d) => (d.name.as_str(), if d.name == d.model { "" } else { d.model.as_str() }, told::reach(d.reach)),
+        None if linked => ("Headset", "", "Streaming".to_owned()),
+        None => ("No headset", "", "Set up in Devices".to_owned()),
     };
     let left = at[0] + PICTURE + space::EDGE;
     let tool = x + w - space::EDGE - size::TOOL;
     let (dl, room) = (crate::theme::paint(), (tool - space::ICON - left).max(1.0));
-    touch::text(ui, &dl, left, at[1], size::ROW, room, t::TEXT, &name);
-    touch::text(ui, &dl, left, at[1] + size::ROW, size::ROW, room, t::DIM, &what);
+    touch::text(ui, &dl, left, at[1], size::ROW, room, t::TEXT, name);
+    let mut y = at[1] + size::ROW;
+    if !model.is_empty() {
+        touch::text(ui, &dl, left, y, size::ROW, room, t::DIM, model);
+        y += size::ROW - space::ICON;
+    }
+    let active = here || (device.is_none() && linked);
+    touch::text(ui, &dl, left, y, size::ROW, room, if active { t::OK } else { t::DIM }, &state);
     ui.set_cursor_screen_pos([tool, at[1]]);
     if Tool::new("vr-its-page", Icon::Device, "Open Devices", "Show the headset, its files and setup")
         .key(Bound::Own("D")).show(ui)
@@ -222,7 +234,7 @@ pub(super) fn devices(cx: &mut Cx<'_, '_>) {
     devices::open(cx.app);
 }
 
-/// The weapon picker shares its column with the actual headset status.
+/// The weapon picker and measurements share their column with the headset.
 /// The service reports one held pose, never a tracking bit per hand.
 pub(super) fn brief(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
@@ -238,19 +250,33 @@ pub(super) fn brief(cx: &mut Cx<'_, '_>) {
         (None, _) if status.is_some() => "Waiting for a headset".into(),
         _ => "No stream".into(),
     };
+    row::group(ui, "Tracking");
+    let pose = if status.is_some_and(|s| s.pose_held) { "Pose received" } else { "No pose" };
+    fact(ui, "tracking", "Head and hands", pose, "The game can also hold a test pose. It gives no separate reading per hand");
+    row::group(ui, "Link");
     fact(ui, "connection", "Connection", &link, "Route and refresh rate reported by the headset");
-    let pose = match status {
-        Some(s) if s.pose_held => "Pose received",
-        Some(_) => "No pose",
-        None => "Unavailable",
-    };
-    fact(ui, "tracking", "Tracking", pose, "The game can also hold a test pose. It gives no separate reading per hand");
+    if let Some(s) = status.filter(|_| path.is_some()) {
+        let p = &s.perf;
+        if let Some(rate) = p.encoding.actual_mbps {
+            fact(ui, "rate", "Rate", &format!("{rate:.0} Mbit/s"), "Measured stream rate");
+        }
+        for (id, name, value, tip) in [
+            ("way", "On the way", p.wire.one_way_ms.p50, "Median time for a frame to reach the headset"),
+            ("photon", "Head to panel", p.wire.pose_to_photon_ms.p50, "Median time from head movement to display"),
+            ("clock", "Round trip", p.wire.clock_rtt_ms, "Time to exchange clock readings"),
+        ] {
+            if let Some(value) = value {
+                fact(ui, id, name, &format!("{} ms", ms(Some(value))), tip);
+            }
+        }
+    }
+    let streaming = status.is_some();
+    stream_buttons(cx, streaming);
     cx.room[1] = (cx.room[1] - (ui.cursor_screen_pos()[1] - start)).max(1.0);
 }
 
 /// Found, streamed to, paired: each with how it stands.
 fn steps(cx: &mut Cx<'_, '_>, status: Option<&VrStreamStatus>) {
-    head(cx);
     let ui = cx.ui;
     let play = &cx.studio.play.play;
     let mark = |on: bool| if on { Icon::Done } else { Icon::Clock };
@@ -266,33 +292,41 @@ fn steps(cx: &mut Cx<'_, '_>, status: Option<&VrStreamStatus>) {
         None => "not checked".to_owned(),
     };
     let why = quest.and_then(|(_, r)| r.as_ref().err()).map_or("A headset on the network cannot be looked for: it finds the game", String::as_str);
-    line("found", found, "Found", &value, why);
+    line("found", found, "USB check", &value, why);
     let value = status.map_or_else(|| "off".to_owned(), |s| s.port.map_or_else(|| "on".to_owned(), |p| format!("port {p}")));
     line("stream", status.is_some(), "Streaming", &value, "The game draws both eyes and waits for a headset to take them");
     let on = status.and_then(route);
-    line("paired", on.is_some(), "Paired", &on.map_or_else(|| "no headset takes it".to_owned(), |r| format!("over {r}")), "A headset takes the stream and sends its head and hands");
+    line("paired", on.is_some(), "Connection", on.unwrap_or("Not connected"), "The headset receives the stream and sends tracking data");
     let held = status.is_some_and(|s| s.pose_held);
-    line("pose", held, "Head and hands", if held { "come in" } else { "none" }, "The game draws where the head is. A test pose counts too");
+    line("pose", held, "Head and hands", if held { "Pose received" } else { "No pose" }, "The game draws where the head is. A test pose counts too");
     let mut said = Vec::new();
     if !play.vr.usb.is_empty() {
         said.push((Level::Info, plain_words(&play.vr.usb)));
     }
     said.extend(quest.and_then(|(_, r)| r.as_ref().err()).map(|why| (Level::Warning, crate::plain::told(why))));
     live::note(ui, "vr-usb", &said);
+    stream_buttons(cx, status.is_some());
+}
 
+fn stream_buttons(cx: &mut Cx<'_, '_>, streaming: bool) {
+    let (ui, play) = (cx.ui, &cx.studio.play.play);
     let (busy, lab) = (play.vr.quest.busy(), play.over_lab());
     let check = Request::Vr(VrOp::CheckQuest);
     let no_check = if busy { Some("Waiting for USB") } else { lab.then_some("The game is on another Mac, and this looks at this one's USB") };
-    let network = Request::Vr(VrOp::Enable { lan: true });
-    let no_network = if status.is_some() { Some("It streams already. Turn it off first".to_owned()) } else { why_not(cx, &network) };
+    let (name, tip, stream) = if streaming {
+        ("Stop stream", "Stop sending pictures to the headset", Request::Vr(VrOp::Disable))
+    } else {
+        ("Use network", "Stream both eyes to a headset on this network", Request::Vr(VrOp::Enable { lan: true }))
+    };
+    let off = why_not(cx, &stream);
     let mut asked = None;
     buttons(ui, || {
         if Button::new("vr-check", "Look on USB", "Looks at the Quest on this Mac's USB, and changes nothing on it").off(no_check).show(ui) {
             asked = Some(check);
         }
         bar::next(ui);
-        if Button::new("vr-network", "Stream over the network", "Draws both eyes and waits for a headset on the same network").off(no_network.as_deref()).show(ui) {
-            asked = Some(network);
+        if Button::new("vr-network", name, tip).off(off.as_deref()).show(ui) {
+            asked = Some(stream);
         }
     });
     if let Some(what) = asked {
@@ -300,8 +334,7 @@ fn steps(cx: &mut Cx<'_, '_>, status: Option<&VrStreamStatus>) {
     }
 }
 
-/// What the link does, second by second. Its lines and its strips stand
-/// with no headset too.
+/// What the link does, second by second, once a headset is connected.
 fn link_facts(cx: &mut Cx<'_, '_>, s: &VrStreamStatus, p95: &[Option<f32>], limit: f32) {
     let ui = cx.ui;
     let p = &s.perf;

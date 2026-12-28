@@ -58,7 +58,7 @@ struct Open {
 
 impl Default for Open {
     fn default() -> Self {
-        Self { pacing: true, stand_in: false, edges: true }
+        Self { pacing: true, stand_in: true, edges: true }
     }
 }
 
@@ -252,13 +252,25 @@ impl Frames {
             self.strip = None;
             self.picked = None;
             let frames = &cx.app.vr_desk.frames;
-            let hint = match (&frames.trouble, frames.paired()) {
-                (Some(why), _) => crate::plain::told(why),
-                (None, false) => "Start a VR test or open a saved measurement".into(),
-                (None, true) if frames.measuring() => "The stand-in is starting".into(),
-                (None, true) => "Connect a headset or measure with the stand-in".into(),
-            };
-            feedback::empty(ui, "vr-no-frames", Icon::Measure, "No eye frames yet", &hint, None, room);
+            if let Some(why) = &frames.trouble {
+                feedback::empty(ui, "vr-no-frames", Icon::Warning, "Can't read the frames", &crate::plain::told(why), None, room);
+            } else if frames.measuring() || frames.active {
+                feedback::empty(ui, "vr-no-frames", Icon::Clock, "Waiting for frames", "The graph starts with the first two pictures.", None, room);
+            } else if let Some(entry) = frames.runs.list().first() {
+                let action = ("Open latest measurement", "Show the most recent saved frames");
+                if feedback::empty(ui, "vr-no-frames", Icon::Measure, "No live frames", &entry.head.name, Some(action), room) {
+                    let id = entry.id.clone();
+                    show(cx, Shown::Kept(id));
+                }
+            } else if !frames.paired() {
+                super::picture::idle(cx);
+            } else {
+                let hint = "Connect a headset or use the settings in Measurements to simulate one.";
+                let action = ("Measure", "Record frames with a simulated headset", Bound::Own("M"));
+                if feedback::empty_keyed(ui, "vr-no-frames", Icon::Measure, "No live frames", hint, Some(action), room) {
+                    super::run(cx, Does::Measure);
+                }
+            }
             return;
         }
         let told = cx.app.vr_desk.frames.told();
@@ -394,6 +406,7 @@ impl Frames {
         let mut delete = None;
         touch::scroll(ui, "##vr-kept", room, || {
             let frames = &cx.app.vr_desk.frames;
+            row::group(ui, "Watching");
             let live = match (frames.active, frames.paired()) {
                 (true, _) => "live",
                 (false, true) => "no stream",
@@ -403,6 +416,7 @@ impl Frames {
             if row.note(live).does("Its newest eye frames").show(ui).clicked {
                 show(cx, Shown::Live);
             }
+            row::group(ui, "Kept");
             for e in &list {
                 self.entry(cx, e, &mut delete);
             }
@@ -531,11 +545,10 @@ pub(super) fn pacing_rows(cx: &mut Cx<'_, '_>) {
 type Pretend = fn(&mut VrStreamMeasureParams) -> &mut f32;
 
 /// What the stand-in is told to be: id, name, what it does, unit, ends.
-const PRETEND: [(&str, &str, &str, &str, [f32; 2], Pretend); 6] = [
-    ("seconds", "For", "How long it takes frames", "s", VrStreamMeasureParams::SECONDS, |p| &mut p.seconds),
+const PRETEND: [(&str, &str, &str, &str, [f32; 2], Pretend); 5] = [
     ("refresh", "Panel", "How often its panel would refresh, and how many head positions it sends a second", "Hz", VrStreamMeasureParams::REFRESH, |p| &mut p.refresh_hz),
     ("link", "On the way", "How long every frame is said to be on the way", "ms", [0.0, VrStreamMeasureParams::HELD_MS], |p| &mut p.link_ms),
-    ("mbps", "The way carries", "How fast bytes are said to cross. 0 is as fast as they come", "Mbit/s", [0.0, 10_000.0], |p| &mut p.link_mbps),
+    ("mbps", "Bandwidth", "Simulated link speed. Set to 0 for no limit", "Mbit/s", [0.0, 10_000.0], |p| &mut p.link_mbps),
     ("decode", "In the decoder", "How long the decoder is said to take for a frame", "ms", [0.0, VrStreamMeasureParams::HELD_MS], |p| &mut p.decode_ms),
     ("turn", "Head turns", "How far the head turns to each side. A still picture is easier to encode than a moving one", "\u{b0}", [0.0, VrStreamMeasureParams::TURN], |p| &mut p.turn_deg),
 ];
@@ -551,7 +564,7 @@ fn motion_row(cx: &mut Cx<'_, '_>, busy: Option<&'static str>) -> Option<&'stati
     let shown = frames.motion.as_ref().map_or(own, |m| m.name.as_str()).to_owned();
     let on = names.iter().position(|n| *n == shown).unwrap_or(0);
     let none = busy.or(kept.is_empty().then_some("The game has kept no motion: the Motion pane says how"));
-    let tip = Tip::new("Head moves as", "The same motion each time, so that two measurements differ only by what was set");
+    let tip = Tip::new("Head motion", "Use the same motion each time to compare settings");
     let mut to = None;
     let property = Property { id: "vr-ask-motion", tip, value: &shown, fixed: true, off: none, ..Property::default() };
     let _ = property.show(ui, |w, _| to = Combo::new("vr-ask-motion", tip, &shown, w).off(none).choose(ui, &names, on));
@@ -566,6 +579,23 @@ pub(super) fn measure_rows(cx: &mut Cx<'_, '_>) {
     let left = cx.app.vr_desk.frames.left(Instant::now());
     let busy = left.map(|_| "It is measuring");
     let played = motion_row(cx, busy);
+    let length = Num {
+        id: "vr-ask-seconds", name: "Length", does: "How long to record frames",
+        unit: "s", ends: VrStreamMeasureParams::SECONDS, off: busy, ..Num::default()
+    };
+    if let Some(value) = length.show(ui, cx.app.vr_desk.frames.ask.seconds) {
+        cx.app.vr_desk.frames.ask.seconds = value;
+    }
+    let none = (!cx.app.vr_desk.frames.paired()).then_some("Start a VR test to measure frames");
+    let words = left.map_or_else(|| "Measure".to_owned(), |l| format!("Stop, {:.0} s left", l.as_secs_f32().ceil()));
+    let mut asked = false;
+    buttons(ui, || asked = Button::new("vr-measure-run", &words, "Measure drawing and encoding without a headset and save the result").key(Bound::Own("M")).off(none).show(ui));
+    if asked {
+        run(cx, Does::Measure);
+    }
+    if !crate::ui::kit::disclosure::fold(ui, "Simulation settings###vr-simulation", false) {
+        return;
+    }
     for (id, name, does, unit, ends, of) in PRETEND {
         let mut to = cx.app.vr_desk.frames.ask;
         let place = of(&mut to);
@@ -576,19 +606,12 @@ pub(super) fn measure_rows(cx: &mut Cx<'_, '_>) {
             cx.app.vr_desk.frames.ask = to;
         }
     }
-    for (n, name) in ["Eye, wide", "Eye, high"].into_iter().enumerate() {
+    for (n, name) in ["Eye width", "Eye height"].into_iter().enumerate() {
         let eye = cx.app.vr_desk.frames.ask.eye[n];
         let row = Num { id: &format!("vr-ask-eye-{n}"), name, does: "The pixels an eye of the headset asks for", unit: "px", ends: VrStreamMeasureParams::EYE, off: busy, ..Num::default() };
         if let Some(v) = row.show(ui, eye as f32) {
             cx.app.vr_desk.frames.ask.eye[n] = v.round() as u32;
         }
-    }
-    let none = (!cx.app.vr_desk.frames.paired()).then_some("No game is running to measure: start a VR test");
-    let words = left.map_or_else(|| "Measure".to_owned(), |l| format!("Stop, {:.0} s left", l.as_secs_f32().ceil()));
-    let mut asked = false;
-    buttons(ui, || asked = Button::new("vr-measure-run", &words, "Measure drawing and encoding without a headset and save the result").key(Bound::Own("M")).off(none).show(ui));
-    if asked {
-        run(cx, Does::Measure);
     }
     note(ui, "The stand-in measures drawing and encoding on the Mac. It simulates transit, decoding and display.");
 }

@@ -8,18 +8,16 @@ Tests: `ui::screens::vr`, `app::vr_desk`, `api::vr_desk`, `api::vr_look`, `play:
 Switch: none.
 
 ```text
- [Look|Weapons|Controls|Speed] | start stream | the view's own tools
-+-------------------------------------------+-----------------------+
-|                                           | Headset               |
-|        left eye     |     right eye       |  how far it has come  |
-|                     |                     | Comfort               |
-|      .-- menu --.   |   .-- menu --.      |  Start from [Seated]  |
-|      '----------'   |   '----------'      |  Turning  Walking     |
-|          (L)   (R)==|=     (L)   (R)==    |  Height               |
-|                                           | Menu and HUD          |
-+-------------------------------------------+-----------------------+
-| Drag to look. Up and Down walk ...                  Not saved: .. |
-+-------------------------------------------------------------------+
+                 [Look|Weapons|Controls|Speed] | start stream | view tools
++---------------+--------------------------------------+-------------------+
+| Headset       |      left eye     |     right eye    | Comfort           |
+|  Tracking     |                   |                  |  Start from       |
+|  Link         |   .-- menu --.    |   .-- menu --.   |  Movement         |
+|  Scene        |   '----------'    |   '----------'   |  Height           |
+|  Quest apps   |     (L)   (R)==   |    (L)   (R)==   |                   |
++---------------+--------------------------------------+-------------------+
+| Drag to look. Up and Down walk ...                         Not saved: .. |
++--------------------------------------------------------------------------+
 ```
 
 It is Game > Inspect > VR. **Look**, **Weapons** and **Controls** work with no
@@ -32,7 +30,7 @@ open document stays as it is.
 | Look | **Headset**, **Comfort** |
 | Weapons | **Weapons** with headset status, **Grip**, **Hold** |
 | Controls | **Headset**, **Controls** |
-| Speed | **Measurements**, **Comfort**, **Late pictures** |
+| Speed | **Measurements** with headset status, **Comfort**, **Late pictures** |
 
 **Menu and HUD**, **Motion**, **Picture** and **Stream** stand behind them as
 tabs. The toolbar's arrow opens controls that do not fit. In Weapons, Give
@@ -43,6 +41,7 @@ it to the player, Fit in the headset and Fit stay at the right.
 The open level at a player's height, drawn through two lenses of the size the
 tuning's `bench` has (`level.eyes`, [level-view.md](../level-view.md)). The
 width of an eye's view there is a guess and not a headset's own number.
+With no level open, **Choose a level** opens Home.
 
 | Do | Does |
 |---|---|
@@ -82,7 +81,8 @@ Every row changes the picture at once and is a step of Undo.
 As shipped, walking goes where the head looks. A seated player needs no mode of
 their own: Menu held down makes the head's place the standing one, which **Sit** and then **Centre** show.
 
-**Menu and HUD → Menu → Pointing** groups the trigger's press and
+**Follow and cutscenes** groups the menu's follow angle, delay and cutscene
+screen size and distance. **Menu and HUD → Menu → Pointing** groups the trigger's press and
 release thresholds. Release stays below press. **Size** (Z) opens
 **Controls → Headset** to edit the package's cursor size. Smoothing,
 direct tracking speed, hold during a squeeze, the stick threshold and
@@ -200,6 +200,10 @@ page says so. So it does when 72 Hz is only taken for the panel's rate.
 
 ### Measuring
 
+When there are no live frames, **Open latest measurement** opens the most
+recent saved run. **Measure without a headset** shows head motion and length.
+**Simulation settings** has the display, network, decoder and turn settings.
+
 **Measure** runs the game's stand-in for a headset (`vr.stream.measure`). The
 drawing, the encoder and the socket are real. The way, the decoder and the panel
 are pretended, with the numbers given.
@@ -232,7 +236,9 @@ Then it says how far it has come: found on USB, the stream on, a headset
 taking it, and its head and hands coming in. **Look on USB** changes nothing on
 the headset. **Scene** is what a test opens. **Quest apps** has what is
 installed ([Quest apps on USB](../vr-editor.md#quest-apps-on-usb)). **Motion**
-keeps the last minutes and replays a recording.
+keeps the last minutes and replays a recording. Weapons and Speed keep
+tracking and link readings above their lists. **Use network** starts a
+network stream. **Stop stream** ends an active stream.
 
 ## Not in it yet
 

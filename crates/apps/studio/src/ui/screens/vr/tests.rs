@@ -51,8 +51,12 @@ fn the_page_stands_with_its_panes_and_no_game() {
         }
         assert!(h.scene.find(&format!("{TOOLS}##vr-start")).is_ok(), "a test can be started");
         assert!(h.scene.find(&format!("{TOOLS}##vr-stop")).is_err(), "nothing runs to stop");
+        assert!(h.scene.find("pane-vr-headset>###vr-scene-choose").is_ok());
+        assert!(h.scene.find("pane-vr-comfort>###vr-dial-lift_cm-name").is_ok());
         press(h, app, &format!("{TOOLS}##vr-stream"));
         assert!(!h.studio.play.play.vr.on(), "no stream without a game");
+        press(h, app, "screen-vr>###vr-look-none");
+        assert!(app.home_front(), "the empty preview leads to the level list");
     });
 }
 
@@ -112,6 +116,9 @@ fn the_views_have_keys_and_bring_their_panes() {
         assert!(h.scene.find("pane-vr-hold>###vr-ways-1").is_ok());
         assert!(h.scene.find("win:pane-vr-grip").is_ok());
         assert!(h.scene.find("pane-vr-weapons>###vr-fact-connection").is_ok());
+        assert!(h.scene.find("pane-vr-weapons>###vr-check").is_ok());
+        assert!(h.scene.find("pane-vr-hold>###vr-position-0").is_ok());
+        assert!(h.scene.find("pane-vr-hold>###vr-dial-hud_width_deg-name").is_ok());
         assert!(h.scene.find("pane-vr-hold>###vr-fact-hand-confirmed").is_ok());
         key(h, app, Key::Key3);
         assert_eq!(app.vr_desk.view, View::Controls);
@@ -119,6 +126,11 @@ fn the_views_have_keys_and_bring_their_panes() {
         key(h, app, Key::Key4);
         assert_eq!(app.vr_desk.view, View::Speed);
         assert!(h.scene.find("win:pane-vr-late").is_ok());
+        assert!(h.scene.find("pane-vr-kept>###vr-check").is_ok());
+        assert!(h.scene.find("pane-vr-kept>###vr-ask-seconds-name").is_ok());
+        assert!(h.scene.find("pane-vr-kept>###vr-ask-refresh-name").is_err());
+        press(h, app, "pane-vr-kept>###vr-simulation");
+        assert!(h.scene.find("pane-vr-kept>###vr-ask-refresh-name").is_ok());
         assert!(h.scene.find(&format!("{PAGE}##vr-gaps")).is_ok());
         press(h, app, &format!("{TOOLS}###vr-view-0"));
         assert_eq!((app.vr_desk.view, app.vr_desk.see), (View::Look, See::Here), "it needs no game");
@@ -170,10 +182,26 @@ fn pointing_links_to_headset_without_changing_tuning() {
 #[test]
 fn a_starting_set_is_a_step_and_shows_as_not_saved() {
     page("vr-starts", |h, app| {
+        let y = |id| h.scene.find(&format!("pane-vr-comfort>###vr-from-{id}")).unwrap().0[1];
+        assert_eq!(y("shipped"), y("quick"), "all four presets fit the standard pane");
+        press(h, app, "pane-vr-comfort>###vr-from-seated");
         press(h, app, "pane-vr-comfort>###vr-from-seated");
         assert_eq!(app.vr_desk.unsaved(), ["comfort, menus and HUD"]);
         assert_eq!(app.vr_desk.step(true).as_deref(), Some("Start from Seated"));
         assert!(!app.vr_desk.dirty());
+    });
+}
+
+#[test]
+fn speed_can_open_saved_frames_before_starting_a_game() {
+    page("vr-open-latest", |h, app| {
+        app.vr_desk.frames.follow(Some(2));
+        app.vr_desk.frames.follow(None);
+        key(h, app, Key::Key4);
+        press(h, app, "screen-vr>###vr-no-frames");
+        assert_eq!(app.vr_desk.frames.shown, Shown::Kept("1".into()));
+        assert!(h.scene.find("screen-vr>##vr-gaps").is_ok());
+        assert!(!h.studio.play.play.is_paired());
     });
 }
 

@@ -84,7 +84,7 @@ impl Default for Gun {
     fn default() -> Self {
         Self {
             drawn: [None, None], grip: None, eye: [0.0, LOOKS_DOWN], plane: Default::default(),
-            find: String::new(), listed: None, fit_sections: [false; 4], open: Open::default(),
+            find: String::new(), listed: None, fit_sections: [true, true, true, false], open: Open::default(),
         }
     }
 }
@@ -100,7 +100,7 @@ struct Open {
 
 impl Default for Open {
     fn default() -> Self {
-        Self { points: true, more: true, scope: false, reach: false, groups: [true, true, false, false], lacks: false }
+        Self { points: true, more: false, scope: false, reach: false, groups: [true, true, false, false], lacks: false }
     }
 }
 

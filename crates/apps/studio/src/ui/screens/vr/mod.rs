@@ -55,11 +55,11 @@ const VIEWS: [(&str, &str); 4] = [
     ("Look", "The open level through a headset, with comfort, the menu and the HUD (1)"),
     ("Weapons", "A weapon in the hands and its scope, moved by dragging (2)"),
     ("Controls", "What each button of the controllers does (3)"),
-    ("Speed", "Whether it is smooth, and whose fault it is when it is not (4)"),
+    ("Speed", "Find what delays frames in the VR stream (4)"),
 ];
 
 const SEES: [(&str, &str); 5] = [
-    ("Here", "The open level through a headset that is not there. No game. E goes to the next"),
+    ("Here", "Preview the open level without a headset. E cycles through views"),
     ("Eye", "What the left eye of the running game has. E goes to the next"),
     ("Both", "Both eyes of the running game, side by side. E goes to the next"),
     ("Body", "The player from outside, hands and gun. E goes to the next"),
@@ -986,7 +986,8 @@ impl Screen for Vr {
             cells.push(Cell { id: "unsaved", words: format!("Not saved: {}", unsaved.join(", ")), does: "Changed since content/vr was saved. Save writes it", acts: false });
         }
         let hint = match (desk.view, f.picked) {
-            (View::Look, _) if desk.see == See::Here => "Drag to look. Up and Down walk, Left and Right turn, with Shift they step aside. Drag a hand, with Shift to turn it, scroll to reach out.",
+            (View::Look, _) if desk.see == See::Here && !app.session.is_open() => "Choose a level to preview it, or select Weapons to adjust a grip.",
+            (View::Look, _) if desk.see == See::Here => "Drag to look. Up and Down walk. Left and Right turn, or sidestep with Shift. Drag a hand to move it or hold Shift to turn it.",
             (View::Look, _) if desk.see == See::Body => "Drag to walk round the player, scroll to come closer.",
             (View::Look, _) => "Scroll to look closer. E goes to the next picture.",
             (View::Weapons, _) if desk.fitting.on => "In the headset: hold the left trigger and move the gun, X puts the left hand where it is, Y takes a step back.",
