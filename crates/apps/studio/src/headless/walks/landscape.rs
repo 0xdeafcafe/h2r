@@ -873,8 +873,9 @@ fn bake_one_area() -> Result<()> {
         w.step("unbaked-level", |w| ground_view(w, WorldTool::Light));
         let baseline = w.last.clone();
         w.step("bake-fast", |w| {
+            action(w, LIGHT, "###light-bake-settings")?;
             action(w, LIGHT, "###light-tier")?;
-            w.click("###light-tier-0")?;
+            w.click("###menu-light-tier-0")?;
             ensure!(w.app.light_bake.pick_tier == 0, "Fast bake was not selected");
             action(w, LIGHT, "###light-bake-area")?;
             w.until("offline light bake", |w| w.app.light_bake.last().is_some() && !w.app.light_bake.queue.active())?;
@@ -883,15 +884,18 @@ fn bake_one_area() -> Result<()> {
             ensure!(status.state == "success", "{status:?}");
             let bundles = w.app.lightmaps_on_disk(MAP);
             ensure!(bundles.len() == 1 && bundles[0].bsp == 0 && bundles[0].bytes > 0, "no baked bundle for Area 1");
-            w.reveal(LIGHT, "###light-area-0")?;
+            w.reveal(LIGHT, "###light-area-preview")?;
             clear_pointer(w)
         });
         w.step("baked-live-picture", |w| w.compare_global(&baseline, w.view()?, true));
         w.step("repeat-bake-with-return", |w| {
             let first = w.app.light_bake.last().context("no first bake")?.job;
-            action(w, LIGHT, "###light-tier")?;
-            w.key(Key::Escape)?;
-            w.key(Key::Tab)?;
+            // From Bake settings, move back past Bake the level to Bake this area.
+            action(w, LIGHT, "###light-bake-settings")?;
+            w.h.hold(Key::ModShift, true);
+            let focus = w.input(Step::Key(Key::Tab, 2));
+            w.h.hold(Key::ModShift, false);
+            focus?;
             w.key(Key::Enter)?;
             w.until("keyboard bake", |w| {
                 w.app.light_bake.last().is_some_and(|job| job.job != first) && !w.app.light_bake.queue.active()
@@ -906,6 +910,7 @@ fn bake_one_area() -> Result<()> {
         });
         let bundles = w.app.lightmaps_on_disk(MAP);
         w.step("compare-lights-with-key", |w| {
+            action(w, LIGHT, "###light-more")?;
             action(w, LIGHT, "###light-compare")?;
             let on = w.app.pairing.light_tools.on_b;
             w.key(Key::Backslash)?;
@@ -921,7 +926,8 @@ fn bake_one_area() -> Result<()> {
         w.step("bake-reopened", |w| {
             ensure!(!bundles.is_empty() && w.app.lightmaps_on_disk(MAP) == bundles, "the saved bake did not reopen");
             ground_view(w, WorldTool::Light)?;
-            w.reveal(LIGHT, "###light-area-0")
+            action(w, LIGHT, "###light-bake-settings")?;
+            w.reveal(LIGHT, "###light-area-preview")
         });
         w.step("baked-picture", |w| w.compare_global(&baseline, w.view()?, true));
         w.step("game", |w| {
