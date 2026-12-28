@@ -200,6 +200,39 @@ fn a_map_made_here_keeps_its_ground_where_a_build_reads_it() {
 }
 
 #[test]
+fn undo_stops_where_the_level_was_made() {
+    let t = Temp::new("terrain-made");
+    let mut app = level_app(&t.0);
+    let raise = |x: f32| vec![Op::Stroke(Stroke::new(Brush::Raise { by: 2.0 }, vec![[x, 0.0]], 6.0))];
+    let new = Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: vec![Step::new("Ground", raise(0.0)), Step::new("Look", raise(8.0))], pools: Vec::new() };
+    let new = new.as_made();
+    let text = new.text().unwrap();
+    assert_eq!(text.matches("\"made\":true").count(), 2, "{text}");
+    assert_eq!(Recipe::parse(&text).unwrap(), new);
+
+    app.desk_mut().terrain_lay(new).unwrap();
+    opened(&mut app);
+    let was = height(&app, [0.0, 0.0]);
+    assert!(was > 1.0);
+    app.dispatch(Action::Undo);
+    assert_eq!((height(&app, [0.0, 0.0]), steps(&app).len()), (was, 2), "nobody did anything yet");
+    hill(&mut app, 3.0);
+    let recipe = app.terrain.sheet().unwrap().recipe().clone();
+    assert_eq!(recipe.steps.iter().map(|s| s.made).collect::<Vec<_>>(), [true, true, false]);
+
+    // Opened again, what a person did is still theirs to undo, and a build of
+    // the map from its own ground leaves it so.
+    app.desk_mut().terrain_lay(recipe.as_made()).unwrap();
+    opened(&mut app);
+    for _ in 0..3 {
+        app.dispatch(Action::Undo);
+    }
+    assert_eq!((height(&app, [0.0, 0.0]), steps(&app)), (was, vec!["Ground".to_owned(), "Look".to_owned()]));
+    app.dispatch(Action::Redo);
+    assert_eq!(steps(&app).len(), 3);
+}
+
+#[test]
 fn control_digs_and_shift_smooths() {
     let t = Temp::new("terrain-held");
     let mut app = on_ground(&t);

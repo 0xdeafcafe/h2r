@@ -1041,8 +1041,9 @@ fn write_over(built: &Built, data_root: &Path, again: bool) -> Result<Written> {
     crate::fog::keep_built(&sources, fog.as_ref())?;
     // A map built from its template has none of the placements the last had.
     crate::plants::write(&sources, None)?;
-    crate::ground::keep(&sources, built.land.as_ref()).map_err(io)?;
-    crate::ground::keep_built(&sources, built.land.as_ref()).map_err(io)?;
+    let land = built.land.clone().map(crate::ground::Recipe::as_made);
+    crate::ground::keep(&sources, land.as_ref()).map_err(io)?;
+    crate::ground::keep_built(&sources, land.as_ref()).map_err(io)?;
     // Nor are the structures that stood in it ([`write_again`] keeps them).
     remove_if_there(&sources.join(structure_pack::placed::FILE)).map_err(io)?;
     Ok(Written {
