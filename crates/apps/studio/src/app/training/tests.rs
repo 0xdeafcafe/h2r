@@ -235,9 +235,9 @@ fn a_clanker_is_saved_read_and_played_against_the_game_s_own() {
     // Read again it is the same, and it can be played with.
     let model = app.training.model("clanker-rusty-nails").unwrap().clone();
     assert_eq!((model.step, model.params.clone()), (1, app.training.open.as_ref().unwrap().run.steps[0].params.clone()));
-    let (a, b) = (app.training_player("clanker-rusty-nails").unwrap(), app.training_player("easy").unwrap());
+    assert_eq!(app.training_player("clanker-rusty-nails").unwrap(), model.player());
     assert!(app.training_player("nobody").is_err());
-    app.training_versus(a, b, 2).unwrap();
+    app.training_versus(["clanker-rusty-nails".into(), "easy".into()], 2).unwrap();
     turns(&mut app, now, 5);
     let v = app.training.versus.as_ref().unwrap();
     assert_eq!((v.state.clone(), v.done, v.total), (State::Done, 4, 4));

@@ -110,6 +110,32 @@ fn a_hold_says_why_and_what_a_step_found_is_kept_and_compared() {
 }
 
 #[test]
+fn a_test_uses_the_step_update_and_freezes_the_original_match() {
+    let mut b = Bench::new();
+    b.call(m::TRAIN_START, json!({}));
+    let play = json!({"a":"step:2","b":"easy","rounds":2});
+    assert!(b.refused(m::TRAIN_COMPARE, play.clone()).contains("Pause"));
+    let now = turns(&mut b.app, Instant::now(), 80);
+    let at = b.call(m::TRAIN_STEP, json!({"step":2,"show":true}));
+    b.call(m::TRAIN_SETUP, json!({"maps":["midship"],"seed":17}));
+    let started = b.call(m::TRAIN_COMPARE, play.clone());
+    assert_eq!(started["setup"]["learner"]["params"], at["params"]);
+    assert_eq!(started["setup"]["maps"], json!(["lockout"]));
+    assert_eq!(started["total"], 4);
+    b.call(m::TRAIN_STEP, json!({"step":1,"show":true}));
+    b.call(m::TRAIN_SETUP, json!({"minutes":8}));
+    turns(&mut b.app, now, 8);
+    let end = b.call(m::TRAIN_COMPARE, json!({}));
+    assert_eq!(end["a"]["name"], "Step 2");
+    assert_eq!(end["setup"], started["setup"]);
+    assert_eq!(end["state"], "done");
+    assert_eq!(b.call(m::TRAIN_COMPARE, play)["seeds"], started["seeds"]);
+    b.call(m::TRAIN_UNDO, json!({}));
+    assert_eq!(b.app.training.form.minutes, form().minutes);
+    assert!(b.app.training.models().is_empty());
+}
+
+#[test]
 fn a_round_is_watched_worked_and_closed() {
     let mut b = Bench::new();
     b.refused(m::TRAIN_WATCH, json!({"play": true}));

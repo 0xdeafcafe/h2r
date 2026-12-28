@@ -886,6 +886,14 @@ impl Studio {
                 View::Speed => Context::VrSpeed,
             };
         }
+        if app.front_page() == Page::Link(LinkPage::Training) {
+            use crate::app::training::View;
+            return match app.training.view {
+                View::Train => Context::Training,
+                View::Playtest => Context::Playtest,
+                View::Superbounce => Context::Superbounce,
+            };
+        }
         if screens::games::has_keys(app) {
             return Context::Games;
         }

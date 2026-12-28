@@ -4,17 +4,19 @@
 use dear_imgui_rs::{Key, Ui};
 use sim_bench::clanker::{Run, Scored, Step};
 
-use super::{paid, percent};
+use super::{Does, paid, percent};
 use crate::app::frame::plural;
 use crate::app::training::{State, Training, TrainingAction, act};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::plot::{Level as Line, Plot, Point};
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::plot::{Legend, Level as Line, Plot, Point};
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, feedback, row, tabs, touch};
 use crate::ui::shell::Cx;
 
 /// How tall the plot is, as a share of the document, and its ends.
-const PLOT: (f32, f32, f32) = (0.45, 150.0, 420.0);
+const PLOT: (f32, f32, f32) = (0.6, 112.0, 420.0);
 
 /// What the line is of.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,8 +27,8 @@ enum Measure {
 }
 
 const MEASURES: [(&str, &str); 2] = [
-    ("Reward", "What each step's clanker was paid for its rounds, less what its rival would have been"),
-    ("Wins", "How many rounds in 100 each step's clanker won"),
+    ("Reward", "The starting bot's average reward above its opponent's, using the run's weights"),
+    ("Wins", "The share of rounds the starting bot won. A draw counts as half a win"),
 ];
 
 impl Measure {
@@ -50,6 +52,9 @@ impl Measure {
 #[derive(Default)]
 pub(super) struct Steps {
     measure: Measure,
+    sorted: Option<(usize, bool)>,
+    shown: Option<(String, u32)>,
+    pub(super) action: Option<(u32, Does)>,
 }
 
 /// How the run is, in a line.
@@ -57,30 +62,38 @@ pub(super) fn said(training: &Training) -> (feedback::Level, String) {
     use feedback::Level;
     let run = training.open.as_ref().map(|o| &o.run);
     let of = run.map_or(0, |r| r.setup.steps);
-    let now = run.and_then(|r| r.doing.as_ref()).map_or(1, |d| d.n);
     let finished = run.map_or(0, |r| r.steps.len());
+    let now = run.and_then(|r| r.doing.as_ref()).map_or((finished as u32 + 1).min(of), |d| d.n);
     match &training.state {
         State::Idle => (Level::Info, "No run is open".into()),
         State::Playing => {
-            let rounds = training.progress().map(|(done, all)| format!(": {done} of {} played", plural(all, "round", "rounds"))).unwrap_or_default();
-            (Level::Info, format!("Step {now} of {of}{rounds}, {} at once", training.at_once()))
+            let rounds = training.progress().map(|(done, all)| format!("  ·  {done} of {} played", plural(all, "round", "rounds"))).unwrap_or_default();
+            (Level::Info, format!("Step {now} of {of}{rounds}"))
         }
         State::Held(why) => (Level::Warning, format!("Waiting. {why}")),
         State::Paused => (Level::Info, format!("Paused in step {now} of {of}")),
-        State::Stopped => (Level::Info, format!("Stopped after {} of {of}", plural(finished, "step", "steps"))),
-        State::Done => (Level::Done, format!("Done: all {} played", plural(finished, "step", "steps"))),
+        State::Stopped => (Level::Info, format!("Stopped after {finished} of {of} steps")),
+        State::Done => {
+            let rounds = run
+                .into_iter()
+                .flat_map(|r| &r.steps)
+                .flat_map(|s| std::iter::once(&s.start).chain(&s.tries))
+                .map(|score| score.played.len())
+                .sum::<usize>();
+            let mut words = format!("{} complete", plural(finished, "step", "steps"));
+            if rounds > 0 {
+                words.push_str(&format!("  ·  {}", plural(rounds, "round", "rounds")));
+            }
+            (Level::Done, words)
+        }
         State::Failed(why) => (Level::Error, why.clone()),
     }
 }
 
-/// A step's clanker in words, for its dot.
+/// The score measures the bot *before* this step's update.
 fn step_words(measure: Measure, s: &Step) -> String {
-    let off = s.start.within.filter(|_| measure == Measure::Reward).map(|w| format!(", {w:.2} either way")).unwrap_or_default();
-    let tries = match s.better {
-        0 => "none of its tries beat it".to_owned(),
-        n => format!("{} beat it", plural(n, "try", "tries")),
-    };
-    format!("Step {}: {}{off}, {tries}", s.n, measure.words(measure.of(&s.start)))
+    let off = s.start.within.filter(|_| measure == Measure::Reward).map(|w| format!(" ±{w:.2}")).unwrap_or_default();
+    format!("Step {}  ·  {}{off}", s.n, measure.words(measure.of(&s.start)))
 }
 
 impl Steps {
@@ -97,9 +110,11 @@ impl Steps {
         };
         let [x, y] = ui.cursor_screen_pos();
         let (level, words) = said(training);
+        let run = &open.run;
+        let words = format!("{}  ·  {words}", run.name);
         ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
         feedback::message(ui, level, &words, w - 2.0 * space::EDGE);
-        let mut top = y + space::ICON + size::ROW + space::ICON;
+        let mut top = y + space::ICON + size::row() + space::ICON;
         if training.state.active() {
             ui.set_cursor_screen_pos([x, top]);
             let done = training.progress().map(|(done, all)| done as f32 / all.max(1) as f32);
@@ -107,40 +122,45 @@ impl Steps {
             top += space::ICON;
         }
         touch::end_at(ui, [x, top]);
-        let run = &open.run;
         let left = (h - (top - y)).max(1.0);
         if run.steps.is_empty() {
-            let hint = format!("A step is {}: the clanker and its tries play the same ones", plural(run.setup.rounds_a_step(), "round", "rounds"));
+            let hint = format!("The starting bot and its tries play {} in total per step", plural(run.setup.rounds_a_step(), "round", "rounds"));
             feedback::empty(ui, "training-first", Icon::Clock, "No step is finished yet", &hint, None, [w, left]);
             return;
         }
         let picked = training.shown().and_then(|s| run.steps.iter().position(|r| r.n == s.n));
-        self.head(ui, w, run, picked);
-        let tall = (left * PLOT.0).clamp(PLOT.1, PLOT.2).min(left);
-        let mut to = self.plot(ui, run, picked, [w, tall]);
-        let used = ui.cursor_screen_pos()[1] - y;
-        to = table(ui, run, picked, cx.focused, [w, (h - used).max(1.0)]).or(to);
+        self.head(ui, w, run);
+        let body = left - size::PANE_TOOLS;
+        let tall = (body * PLOT.0).clamp(PLOT.1, PLOT.2).min((body - size::BAND - 2.0 * size::row()).max(1.0));
+        let mut to = if tall >= 64.0 { self.plot(ui, run, picked, [w, tall]) } else { None };
         if cx.focused && super::free(ui) {
             to = along(ui, run.steps.len(), picked).or(to);
         }
+        let used = ui.cursor_screen_pos()[1] - y;
+        to = self.table(ui, training, to.or(picked), cx.focused, [w, (h - used).max(1.0)]).or(to);
         if let Some(n) = to.and_then(|at| run.steps.get(at)).map(|s| s.n) {
-            // The newest is followed until another is picked.
-            let newest = run.steps.last().is_some_and(|s| s.n == n);
-            cx.actions.push(act(TrainingAction::Step((!newest).then_some(n))));
+            // Explicit picks stay put while training continues. Esc follows the latest.
+            cx.actions.push(act(TrainingAction::Step(Some(n))));
         }
     }
 
-    /// What is drawn, at the left, and the step it is at, at the right.
-    fn head(&mut self, ui: &Ui, w: f32, run: &Run, picked: Option<usize>) {
-        let words = picked.and_then(|n| run.steps.get(n)).map(|s| step_words(self.measure, s)).unwrap_or_default();
-        let room = ui.calc_text_size(&words)[0].ceil() + space::EDGE;
-        bar::pane_tools(ui, w, room, |end| match end {
+    fn head(&mut self, ui: &Ui, w: f32, run: &Run) {
+        let band = self.measure == Measure::Reward && run.steps.iter().any(|s| s.start.within.is_some());
+        let legend = Legend {
+            line: "Start of step",
+            band: band.then_some("Uncertainty"),
+            others: run.steps.iter().any(|s| !s.tries.is_empty()).then_some("Tries"),
+        };
+        let width = legend.width(ui);
+        let fits = width + tabs::switch_width(ui, &MEASURES) + 2.0 * space::EDGE <= w;
+        bar::pane_tools(ui, w, if fits { width } else { 0.0 }, |end| match end {
             bar::End::Left => {
                 if let Some(n) = tabs::switch(ui, "training-measure", &MEASURES, self.measure as usize) {
                     self.measure = Measure::ALL[n];
                 }
             }
-            bar::End::Right => bar::said(ui, &words),
+            bar::End::Right if fits => legend.show(ui),
+            bar::End::Right => {}
         });
     }
 
@@ -159,7 +179,7 @@ impl Steps {
         let plot = Plot {
             id: "training-plot",
             name: MEASURES[measure as usize].0,
-            does: "The clanker as each step began. The dots are the step's tries",
+            does: "Drag to pick a step. The line shows the starting bot and the small dots show its tries",
             points: &points,
             others: &others,
             level: Some(Line { at: even, name: "Even" }),
@@ -168,7 +188,7 @@ impl Steps {
             said: &|n| run.steps.get(n).map(|s| step_words(measure, s)).unwrap_or_default(),
             feet: [&first, &last],
         };
-        plot.show(ui, room, picked).picked
+        plot.show_steps(ui, room, picked).picked
     }
 }
 
@@ -178,27 +198,174 @@ fn along(ui: &Ui, count: usize, on: Option<usize>) -> Option<usize> {
     let on = on.unwrap_or(last);
     [(Key::LeftArrow, on.saturating_sub(1)), (Key::RightArrow, (on + 1).min(last)), (Key::Home, 0), (Key::End, last)]
         .into_iter()
-        .find(|(key, to)| ui.is_key_pressed(*key) && *to != on)
+        .find(|(key, _)| ui.is_key_pressed(*key))
         .map(|(_, to)| to)
 }
 
-/// The steps, the newest first: the place of the one pressed.
-fn table(ui: &Ui, run: &Run, picked: Option<usize>, focused: bool, [w, h]: [f32; 2]) -> Option<usize> {
-    let columns = [("Step", 56.0), ("Reward", 88.0), ("Either way", 88.0), ("Won", 72.0), ("Rounds", 72.0), ("Tries that beat it", 0.0)]
-        .map(|(title, width)| row::Column { title, width, right: width > 0.0 });
-    let _ = row::table_head(ui, "training-steps", &columns, None);
-    let mut to = None;
-    touch::scroll(ui, "##training-steps", [w, (h - size::BAND).max(1.0)], || {
-        for (n, s) in run.steps.iter().enumerate().rev() {
-            let within = s.start.within.map_or_else(String::new, |v| format!("{v:.2}"));
-            let better = if s.better == 0 { "None".to_owned() } else { format!("{} of {}", s.better, s.tries.len()) };
-            let words = [s.n.to_string(), paid(s.start.reward), within, percent(s.start.win), s.start.played.len().to_string(), better];
-            let cells = words.each_ref().map(String::as_str);
-            let on = row::table_row(ui, &format!("training-step-{}", s.n), &columns, &cells, picked == Some(n), focused, None);
-            if on.clicked {
-                to = Some(n);
+/// The default order is newest first. Sorting only changes the rows, never
+/// the indices shared with the plot.
+fn order(steps: &[Step], sorted: Option<(usize, bool)>, in_test: impl Fn(&Step) -> bool) -> Vec<usize> {
+    let mut rows: Vec<_> = (0..steps.len()).rev().collect();
+    if let Some((column, down)) = sorted {
+        rows.sort_by(|&a, &b| {
+            let (a, b) = (&steps[a], &steps[b]);
+            let ord = match column {
+                1 => a.start.reward.total_cmp(&b.start.reward),
+                2 => a.start.within.partial_cmp(&b.start.within).unwrap_or(std::cmp::Ordering::Equal),
+                3 => a.start.win.total_cmp(&b.start.win),
+                4 => a.start.played.len().cmp(&b.start.played.len()),
+                5 => a.better.cmp(&b.better),
+                6 => in_test(a).cmp(&in_test(b)),
+                _ => a.n.cmp(&b.n),
+            };
+            if down { ord.reverse() } else { ord }
+        });
+    }
+    rows
+}
+
+impl Steps {
+    fn table(&mut self, ui: &Ui, training: &Training, picked: Option<usize>, focused: bool, [w, h]: [f32; 2]) -> Option<usize> {
+        let open = training.open.as_ref()?;
+        let steps = &open.run.steps;
+        let in_test = |s: &Step| training.versus.as_ref().is_some_and(|v| v.includes(&open.id, s.n));
+        // Reserve the last column for the result of the update even in a
+        // narrow document. The full scores remain in each row's tooltip.
+        let fields = [
+            ("Step", 62.0, 0.0),
+            ("Reward", 88.0, 0.0),
+            ("Either way", 104.0, 390.0),
+            ("Won", 72.0, 465.0),
+            ("Rounds", 84.0, 660.0),
+            ("Tries ahead", 110.0, 575.0),
+            ("After the step", 0.0, 0.0),
+        ];
+        let visible: Vec<_> = (0..fields.len()).filter(|&i| w >= fields[i].2).collect();
+        let columns: Vec<_> = visible
+            .iter()
+            .map(|&i| {
+                let (title, width, _) = fields[i];
+                row::Column { title, width, right: width > 0.0 }
+            })
+            .collect();
+        let sorted = self.sorted.and_then(|(by, down)| visible.iter().position(|&i| i == by).map(|i| (i, down)));
+        if sorted.is_none() {
+            self.sorted = None;
+        }
+        let change = row::table_head(ui, "training-steps", &columns, sorted);
+        if let Some(i) = change {
+            row::sort_by(&mut self.sorted, visible[i]);
+        }
+        let rows = order(steps, self.sorted, in_test);
+        let mut to = None;
+        if focused && super::free(ui) && let Some(at) = rows.iter().position(|&i| Some(i) == picked) {
+            if ui.is_key_pressed(Key::UpArrow) && at > 0 {
+                to = Some(rows[at - 1]);
+            } else if ui.is_key_pressed(Key::DownArrow) {
+                to = rows.get(at + 1).copied();
             }
         }
-    });
-    to
+        let current = to.or(picked);
+        let shown = current.map(|i| (open.id.clone(), steps[i].n));
+        let reveal = change.is_some() || self.shown != shown;
+        self.shown = shown;
+        touch::scroll(ui, "##training-steps", [w, (h - size::BAND).max(1.0)], || {
+            for i in rows {
+                let s = &steps[i];
+                let id = format!("training-step-{}", s.n);
+                let name = format!("Step {}", s.n);
+                let within = s.start.within.map_or_else(String::new, |v| format!("±{v:.2}"));
+                let better = format!("{} of {}", s.better, s.tries.len());
+                let after = if in_test(s) { "In test match" } else { "" };
+                let words = [s.n.to_string(), paid(s.start.reward), within, percent(s.start.win), s.start.played.len().to_string(), better, after.into()];
+                let info = format!("At the start, reward {} {} and {} won over {} rounds. {} tries beat it.", words[1], words[2], words[3], words[4], words[5]);
+                let tip = Tip::new(&name, "Pick to see the numbers after the step or drag to a test slot").note(&info);
+                let selected = current == Some(i);
+                let hit = row::drawn_row(ui, &id, &tip, &columns, selected, focused, |n, at, width, ink| {
+                    row::cell(ui, &columns[n], at, width, size::row(), ink, &words[visible[n]]);
+                });
+                super::drag_player(ui, &hit, &format!("step:{}", s.n), &name);
+                crate::ui::interact::copy_row(ui, &words.each_ref().map(String::as_str));
+                if selected && reveal && !ui.is_item_visible() {
+                    ui.set_scroll_here_y(0.5);
+                }
+                let asked = hit.asks_menu(ui);
+                if hit.clicked || asked {
+                    to = Some(i);
+                }
+                if let Some(_menu) = menu::context_at(ui, &id, hit.rect(), asked) {
+                    menu::group(ui, &name);
+                    if let Some(does) = step_menu(ui, training, s.n) {
+                        self.action = Some((s.n, does));
+                    }
+                }
+            }
+        });
+        to
+    }
+}
+
+fn step_menu(ui: &Ui, training: &Training, step: u32) -> Option<Does> {
+    let no_round = training.rounds(step).is_empty().then_some("No round was kept for this step");
+    let actions = [
+        ("training-step-test", "Test", "Puts the bot after this step in Test match", Icon::Players, "C", Does::Compare, None),
+        ("training-step-keep", "Keep", "Give the bot after this step a name in Numbers", Icon::Save, "K", Does::Save, None),
+        ("training-step-watch", "Watch a round", "Shows a round from the best try in the World", Icon::Film, "W", Does::Watch, no_round),
+    ];
+    actions.into_iter().find_map(|(id, name, tip, icon, key, action, off)| {
+        MenuRow::new(id, name).does(tip).icon(icon).key(Bound::Own(key)).off(off).show(ui).then_some(action)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::Action;
+    use crate::app::training::tests::{Fake, app, turns};
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step as Input};
+
+    #[test]
+    fn the_plot_and_sorted_table_refer_to_the_same_steps() {
+        let steps = [0.1, 0.8, 0.3]
+            .into_iter()
+            .enumerate()
+            .map(|(i, reward)| Step {
+                n: i as u32 + 1,
+                start: Scored { reward, within: Some(0.12), ..Scored::default() },
+                ..Step::default()
+            })
+            .collect::<Vec<_>>();
+        let in_test = |s: &Step| s.n == 1;
+        assert_eq!(order(&steps, None, in_test), [2, 1, 0]);
+        assert_eq!(order(&steps, Some((1, true)), in_test), [1, 2, 0]);
+        assert_eq!(order(&steps, Some((6, true)), in_test), [0, 2, 1]);
+        assert!(step_words(Measure::Reward, &steps[1]).ends_with("+0.80 ±0.12"));
+        assert!(!step_words(Measure::Wins, &steps[1]).contains('±'));
+    }
+
+    #[test]
+    fn dragging_the_line_picks_steps_and_the_menu_targets_its_row() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path(), Fake::new().0);
+        app.dispatch(Action::OpenPage("training".into()));
+        h.frames(&mut app, 4).unwrap();
+        app.training_start().unwrap();
+        app.training.gate = crate::app::training::Gate::Free;
+        turns(&mut app, std::time::Instant::now(), 90);
+        h.frames(&mut app, 3).unwrap();
+        let (rect, [x, y]) = h.scene.find("screen-training>##training-plot").unwrap();
+        for (at, down, expected) in [(x, false, None), (x, true, Some(2)), (rect[0] + 8.0, true, Some(1)), (x, false, Some(1))] {
+            h.mouse([at, y], down);
+            h.frames(&mut app, 2).unwrap();
+            assert_eq!(app.training.step, expected);
+        }
+        h.step(&mut app, &Input::Click("###training-step-2".into(), Button::Right)).unwrap();
+        assert_eq!(app.training.step, Some(2));
+        for item in ["test", "keep", "watch"] {
+            assert!(h.scene.find(&format!("###menu-training-step-{item}")).is_ok());
+        }
+    }
 }

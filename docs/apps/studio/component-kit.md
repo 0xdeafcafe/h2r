@@ -844,7 +844,9 @@ and playhead over the same bounds.
 
 One measure against steps or time, as a line with round values at its left. Code:
 `crates/apps/studio/src/ui/kit/plot.rs`. The page keeps which point is picked;
-Left, Right, Home and End go along it.
+Left, Right, Home and End go along it. `Plot::show_steps` numbers the steps,
+labels the selected sample and scrubs while held. `plot::Legend` identifies
+the line, uncertainty band and extra samples when present.
 
 | Mark | Means |
 |---|---|

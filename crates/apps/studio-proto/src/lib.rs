@@ -868,6 +868,7 @@ pub mod method {
     pub const TRAIN_OPEN: &str = "train.open";
     pub const TRAIN_WATCH: &str = "train.watch";
     pub const TRAIN_SAVE: &str = "train.save";
+    pub const TRAIN_UNDO: &str = "train.undo";
     pub const TRAIN_MODELS: &str = "train.models";
     pub const TRAIN_COMPARE: &str = "train.compare";
     pub const TRAIN_PLAY: &str = "train.play";

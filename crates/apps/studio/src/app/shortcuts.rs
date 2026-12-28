@@ -52,6 +52,10 @@ pub enum Context {
     VrWeapons,
     VrControls,
     VrSpeed,
+    /// The three views of Bots and training.
+    Training,
+    Playtest,
+    Superbounce,
     /// Profiling a running game or a saved recording.
     Profiler,
     /// The running game's objects, drawing passes and session.
@@ -106,7 +110,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 42] = [
+    pub const ALL: [Context; 45] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -117,6 +121,9 @@ impl Context {
         Context::VrWeapons,
         Context::VrControls,
         Context::VrSpeed,
+        Context::Training,
+        Context::Playtest,
+        Context::Superbounce,
         Context::Profiler,
         Context::Running,
         Context::Scene,
@@ -168,6 +175,9 @@ impl Context {
             | Context::Games
             | Context::Devices
             | Context::Vr
+            | Context::Training
+            | Context::Playtest
+            | Context::Superbounce
             | Context::Profiler
             | Context::Running
             | Context::Cinematic
@@ -235,6 +245,9 @@ impl Context {
             Context::VrWeapons => "vr-weapons",
             Context::VrControls => "vr-controls",
             Context::VrSpeed => "vr-speed",
+            Context::Training => "training",
+            Context::Playtest => "playtest",
+            Context::Superbounce => "superbounce",
             Context::Profiler => "profiler",
             Context::Running => "running",
             Context::Cinematic => "cinematic",
@@ -283,6 +296,9 @@ impl Context {
             Context::VrWeapons => "VR · Weapons",
             Context::VrControls => "VR · Controls",
             Context::VrSpeed => "VR · Speed",
+            Context::Training => "Training",
+            Context::Playtest => "Playtest",
+            Context::Superbounce => "Superbounce",
             Context::Profiler => "Profiler",
             Context::Running => "Running game",
             Context::Cinematic => "Cinematic",
@@ -988,6 +1004,32 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("F2"), X::VrSpeed, "Rename the focused measurement"),
     panel(key("Delete"), X::VrSpeed, "Delete the focused measurement"),
     panel(key("Backspace"), X::VrSpeed, "Delete the focused measurement"),
+    // Bots and training (`ui::screens::training`).
+    panel(key("P"), X::Training, "Start, pause or resume training"),
+    panel(key("X"), X::Training, "Stop training at the last finished step"),
+    panel(key("N"), X::Training, "Start a new run with the settings in Setup"),
+    panel(key("C"), X::Training, "Put the selected step in a test slot"),
+    panel(key("B"), X::Training, "Play or stop the test match"),
+    panel(key("W"), X::Training, "Watch a round from the selected step’s best try"),
+    panel(key("G"), X::Training, "Put the selected bot in the running game"),
+    panel(key("K"), X::Training, "Focus Name in Numbers"),
+    typed(panel(key("Enter"), X::Training, "Keep the selected step’s bot when editing Name")),
+    panel(key("Y"), X::Training, "Undo the last Keep or Setup change"),
+    panel(key("Left"), X::Training, "Previous step on the graph"),
+    panel(key("Right"), X::Training, "Next step on the graph"),
+    panel(key("Up"), X::Training, "Select the step above in the table"),
+    panel(key("Down"), X::Training, "Select the step below in the table"),
+    panel(key("Home"), X::Training, "First step"),
+    panel(key("End"), X::Training, "Latest finished step"),
+    panel(key("Escape"), X::Training, "Follow the latest step"),
+    panel(shift("F10"), X::Training, "Open the menu for the focused run, step or kept bot"),
+    panel(key("P"), X::Playtest, "Play test matches on the open level"),
+    panel(key("X"), X::Playtest, "Stop the test matches"),
+    panel(key("W"), X::Playtest, "Show match results in the World"),
+    panel(key("P"), X::Superbounce, "Try the level’s superbounce spots"),
+    panel(key("X"), X::Superbounce, "Stop trying spots"),
+    panel(key("K"), X::Superbounce, "Save which spots worked and which failed"),
+    over(panel(key("Space"), X::Superbounce, "Play or pause the best flight")),
     // The Running game screen (`ui::screens::running`).
     panel(key("1"), X::Running, "Show objects"),
     panel(key("2"), X::Running, "Show drawing passes"),
@@ -1654,6 +1696,25 @@ mod tests {
             let typing = here(view, Typing::Field, |_, _| true);
             assert!(!typing.iter().any(|(place, _)| place.within(X::Vr)));
         }
+    }
+
+    #[test]
+    fn training_keys_follow_the_view_and_leave_text_fields_alone() {
+        for (view, keys) in [
+            (X::Training, &["P", "X", "N", "C", "B", "W", "G", "K", "Enter", "Y", "Left", "Right", "Up", "Down", "Home", "End", "Esc", "Shift+F10"][..]),
+            (X::Playtest, &["P", "X", "W"][..]),
+            (X::Superbounce, &["P", "X", "K", "Space"][..]),
+        ] {
+            let sheet = here(view, Typing::No, |_, _| true);
+            assert_eq!(sheet.iter().map(|(place, _)| *place).collect::<Vec<_>>(), [view, X::Global]);
+            for &key in keys {
+                assert!(sheet[0].1.iter().any(|(chord, _)| chord == key), "{view:?} lacks {key}");
+            }
+            let typing = here(view, Typing::Field, |_, _| true);
+            assert!(!typing.iter().any(|(place, _)| *place == view));
+        }
+        assert_eq!(resolve(X::Superbounce, key("Space")), None);
+        assert_eq!(resolve(X::Playtest, key("Space")), Some(C::Peek));
     }
 
     #[test]

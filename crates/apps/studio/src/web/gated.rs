@@ -149,9 +149,9 @@ pub const GATED: &[Gated] = &[
         instead: "open Game > Inspect > Running game in the desktop app to inspect a session, find an object or check drawing passes and memory use",
     },
     Gated {
-        name: "Matches and missions run with no picture, and bots that are trained",
-        why: "each is a game of its own, which a page cannot start",
-        instead: "none",
+        name: "Bots and training",
+        why: "the browser cannot start the games that train bots and test levels",
+        instead: "open Tools > Bots and training in the desktop app to test a step against a kept bot, play matches on a level or try superbounces",
     },
     Gated {
         name: "Devices",
@@ -248,7 +248,7 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::Make => "Make pictures, materials and sounds",
         LinkPage::Git => "A package shared or played, and projects",
         LinkPage::GenerateLightmaps => "New baked light in a level",
-        LinkPage::Training => "Matches and missions run with no picture, and bots that are trained",
+        LinkPage::Training => "Bots and training",
         LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Packages | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
     })
 }
@@ -256,4 +256,17 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
 /// The row of [`GATED`] named `name`.
 pub fn find(name: &str) -> Option<&'static Gated> {
     GATED.iter().find(|g| g.name == name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn training_points_to_the_desktop_tool() {
+        let page = LinkPage::Training;
+        let row = of_page(page).expect("Training needs local games");
+        assert_eq!(row.name, page.title());
+        assert!(row.instead.contains("Tools > Bots and training"));
+    }
 }

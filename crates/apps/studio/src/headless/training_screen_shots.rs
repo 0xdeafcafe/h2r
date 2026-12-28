@@ -24,7 +24,8 @@ fn a_clanker_is_trained_on_its_page() {
     let (fake, _) = Fake::new();
     let mut app = with(dir.path(), fake);
     app.training.form.steps = 24;
-    app.training.form.tries = 5;
+    app.training.form.tries = 6;
+    app.training.form.rounds = 12;
     app.dispatch(Action::OpenPage("training".into()));
     h.frames(&mut app, 4).unwrap();
     assert!(h.scene.find("win:screen-training").is_ok());
@@ -32,10 +33,13 @@ fn a_clanker_is_trained_on_its_page() {
 
     app.training_start().unwrap();
     app.training.gate = Gate::Free;
-    turns(&mut app, Instant::now(), 600);
+    let now = turns(&mut app, Instant::now(), 600);
     assert_eq!(app.training.state, State::Done);
-    app.training_save(Some(12), "Rusty").unwrap();
+    let kept = app.training_save(Some(12), "Copper").unwrap();
     app.dispatch(act(TrainingAction::Step(Some(20))));
+    app.training_versus(["step:20".into(), kept], 12).unwrap();
+    turns(&mut app, now, 12);
+    assert_eq!(app.training.versus.as_ref().unwrap().state, State::Done);
     h.frames(&mut app, 3).unwrap();
     shot(&mut h, &mut app, "run");
 }

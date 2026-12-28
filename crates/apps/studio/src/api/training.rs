@@ -18,7 +18,7 @@ const SETUP_PARAMS: &str = r#"{"maps?":"[map]","game_type?":"string","minutes?":
 const SETUP_RESULT: &str = r#"{"setup":"{maps,game_type,minutes,bots,side,learner,rival,itself,rewards,moves,tries,rounds,steps,seed}","name":"string","at_once":"number","rounds_a_step":"number","problems":"[string]: what stops it from being started","choices":"{maps: [{map,name}], game_types: [string], rewards: [{reward,name,does}], moves: [{move,name,does,part,min,max}]}"}"#;
 const STATUS_RESULT: &str = r#"{"state":"idle|playing|held|paused|stopped|done|failed","why":"string|null","run":"string|null","name":"string|null","step":"number|null","steps":"number","of":"number","rounds":"{done,of}|null","rounds_an_hour":"number|null","curve":"[{step,reward,within,win}]","moved":"{number: [began, now]}","compare":"object|null: as train.compare answers","watching":"{step,round,map,at,long,playing,speed}|null"}"#;
 const STEP_RESULT: &str = r#"{"step":"number","start":"{id,reward,within,win,seeds,planned,mine,theirs,params}: the clanker as it began","tries":"[the same]: the best first","better":"number: tries that beat it","params":"{number: value}: the clanker as the step left it","rounds":"[string]: those that can be watched"}"#;
-const COMPARE_RESULT: &str = r#"{"state":"idle|playing|held|stopped|done|failed","why":"string|null","a":"{name,skill,clanker}","b":"{name,skill,clanker}","done":"number","total":"number","result":"{reward,within,win,seeds,planned,mine,theirs}|null: a's against b"}"#;
+const COMPARE_RESULT: &str = r#"{"state":"idle|playing|held|stopped|done|failed","why":"string|null","a":"{name,skill,clanker}","b":"{name,skill,clanker}","players":"[a,b]","run":"string|null","setup":"object","seeds":"[number]","done":"number","total":"number","result":"{reward,within,win,seeds,planned,mine,theirs}|null: a's against b"}"#;
 
 pub struct TrainingApi;
 
@@ -92,6 +92,7 @@ impl Provider for TrainingApi {
                 r#"{"clanker":"string","folder":"string"}"#,
                 r#"{"name":"Rusty"}"#,
             ),
+            def(m::TRAIN_UNDO, "Undo the last change to Setup or Keep. The saved files stay aside.", "{}", r#"{"step":"string"}"#, "{}"),
             def(
                 m::TRAIN_MODELS,
                 "The saved clankers on this machine, the newest first.",
@@ -101,8 +102,8 @@ impl Provider for TrainingApi {
             ),
             def(
                 m::TRAIN_COMPARE,
-                "Plays two clankers against each other from both sides, on the maps train.setup names, or reads how that is going. A skill stands for the game's own bot. Refused while a run trains.",
-                r#"{"a?":"skill|saved clanker","b?":"skill|saved clanker","rounds?":"seeds a map, 12 with none","stop?":"boolean"}"#,
+                "Reads a test match or plays both sides. Use a skill, a kept bot id, or step:N for the bot after step N of the open run. A step uses its run's maps, rules and rewards. Otherwise the match uses Setup. Pause training first.",
+                r#"{"a?":"skill|saved clanker|step:N","b?":"skill|saved clanker|step:N","rounds?":"seeds a map, 12 with none","stop?":"boolean"}"#,
                 COMPARE_RESULT,
                 r#"{"a":"clanker-rusty","b":"heroic","rounds":2}"#,
             ),
@@ -130,6 +131,11 @@ impl Provider for TrainingApi {
             m::TRAIN_OPEN => p.str("run").and_then(|id| app.training_open(id).map_err(refused)).map(|()| status(app)),
             m::TRAIN_WATCH => watch(app, &p),
             m::TRAIN_SAVE => save(app, &p),
+            m::TRAIN_UNDO => {
+                let step = app.training.undo_name().ok_or_else(|| refused("Nothing to undo in Training"))?;
+                app.training.undo().map_err(refused)?;
+                Ok(json!({"step": step}))
+            }
             m::TRAIN_MODELS => Ok(models(&mut app.training)),
             m::TRAIN_COMPARE => compare(app, &p),
             m::TRAIN_PLAY => play(app, &p),
@@ -196,11 +202,8 @@ fn setup(app: &mut App, p: &P<'_>) -> Reply {
     }
     let name = p.opt_str("name")?.map(str::to_owned);
     // All of it was read: now it is set.
-    app.training.form = form;
-    app.training.parallel = at_once;
-    if let Some(name) = name {
-        app.training.name = name;
-    }
+    let name = name.unwrap_or_else(|| app.training.name.clone());
+    app.training.edit_setup(form, name, at_once);
     let maps: Vec<Value> = app.training_maps().into_iter().map(|(map, name)| json!({"map": map, "name": name})).collect();
     let form = &app.training.form;
     Ok(json!({
@@ -268,7 +271,13 @@ fn step(app: &mut App, p: &P<'_>) -> Reply {
         "rounds": app.training.rounds(n).into_iter().map(|(id, _)| id).collect::<Vec<_>>(),
     });
     if p.bool("show")? {
+        app.training.view = crate::app::training::View::Train;
         app.training.step = Some(n);
+        let panes = app.frame.panes.edit("training");
+        use crate::app::panes::Place;
+        for (pane, home) in [("compare", Place::Below), ("values", Place::Right)] {
+            panes.show(pane, panes.moved.get(pane).copied().unwrap_or(home));
+        }
     }
     Ok(answer)
 }
@@ -374,6 +383,7 @@ fn compared(t: &Training) -> Value {
     let Some(v) = &t.versus else { return Value::Null };
     json!({
         "state": v.state.name(), "why": v.state.why(), "a": player(&v.a), "b": player(&v.b), "done": v.done, "total": v.total,
+        "players": v.players, "run": v.run, "setup": v.setup, "seeds": v.seeds,
         "result": v.scored.as_ref().map(scored),
     })
 }
@@ -382,11 +392,10 @@ fn compare(app: &mut App, p: &P<'_>) -> Reply {
     if p.bool("stop")? {
         app.training_stop_versus().map_err(refused)?;
     } else if p.has("a") || p.has("b") {
-        let a = app.training_player(p.str("a")?).map_err(invalid)?;
-        let b = app.training_player(p.str("b")?).map_err(invalid)?;
+        let players = [p.str("a")?.to_owned(), p.str("b")?.to_owned()];
         let mut rounds = VERSUS_ROUNDS;
         number(p, "rounds", &mut rounds)?;
-        app.training_versus(a, b, rounds).map_err(refused)?;
+        app.training_versus(players, rounds).map_err(refused)?;
     }
     let now = compared(&app.training);
     Ok(if now.is_null() { json!({"state": "idle", "result": null}) } else { now })
@@ -398,4 +407,3 @@ fn play(app: &mut App, p: &P<'_>) -> Reply {
     app.training_play(p.str("clanker")?, count, team).map_err(refused)?;
     Ok(json!({"asked": true}))
 }
-
