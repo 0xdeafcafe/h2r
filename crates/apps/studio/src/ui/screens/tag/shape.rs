@@ -104,6 +104,8 @@ pub(super) struct ShapeUi {
     serial: u64,
     /// What each ball is called: `120° left`.
     names: Vec<String>,
+    /// What the one drawn whole hangs from.
+    hangs: String,
     /// What is said at the foot of the picture.
     note: String,
     held: Option<Held>,
@@ -301,6 +303,7 @@ impl ShapeUi {
             let shape = self.shapes.drawn[grab.item].shape;
             if grab.grip == Grip::Middle { "Offset".to_owned() } else { format!("{} {}", shape.said(grab.grip), shape.word(grab.grip)) }
         }));
+        self.hangs = self.strong().map(|d| format!("It hangs from {}", d.from)).unwrap_or_default();
         self.note.clear();
         let open = self.from.and_then(|from| from.entry).is_some();
         if self.show != Show::Nothing {
@@ -323,7 +326,7 @@ impl ShapeUi {
         let mut out = [None; BALLS];
         for (n, (grab, name)) in self.drawing.grabs.iter().zip(&self.names).enumerate().take(BALLS) {
             let middle = grab.to.map_or(grab.at, |to| std::array::from_fn(|i| (grab.at[i] + to[i]) * 0.5));
-            out[n] = lens.ball(ui, label(grab.grip), middle, grab.r, &Tip::new(name, off.unwrap_or(DOES)));
+            out[n] = lens.ball(ui, label(grab.grip), middle, grab.r, &Tip::new(name, off.unwrap_or(DOES)).note(&self.hangs));
         }
         lens.back(ui);
         out
