@@ -30,7 +30,7 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::shell::Cx;
 
 const COMPACT_ROWS: usize = 2;
-const SORT_WIDTH: f32 = 88.0;
+const SORT_WIDTH: f32 = size::MODEL_OPTION;
 const INSPECTOR_GRID_PAD: Pad = Pad::sides(space::WORD + space::FIELD, space::EDGE);
 const EVEN_OUT: &str = "Makes what is picked as sharp as usual here, or every piece when nothing is, and packs them all again. The new places show as outlines first";
 const JOIN: &str = "Lays the smaller piece along the larger where they are one edge of the model, with its paint. The edge it goes to is lit, dashed";

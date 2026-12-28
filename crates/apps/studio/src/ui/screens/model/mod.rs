@@ -63,7 +63,7 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 const ID: &str = crate::fields::model_view::ID;
 /// What the places of the panes are kept as while the Wrap bench is on.
 const WRAP_PAGE: &str = "model-wrap";
-const PREVIEW_CONTROL: f32 = 68.0;
+const PREVIEW_CONTROL: f32 = size::MODEL_PREVIEW_CONTROL;
 
 /// Show, the divider, the light switch and selector, and Run when it has a clock.
 fn preview_tools_width(run: bool) -> f32 {

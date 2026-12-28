@@ -35,7 +35,7 @@ use crate::ui::tags::class;
 use crate::app::{Action, App, Doc};
 
 pub(super) const PART_W: f32 = size::LOOKS_PART;
-pub(super) const HEALTH_W: f32 = 88.0;
+pub(super) const HEALTH_W: f32 = size::MODEL_OPTION;
 const LOOK_W: f32 = size::FORM_INLINE_MIN;
 const LOOK_ENDS: [f32; 2] = [size::DIALOG_BUTTON[0], size::LEFT.0];
 const COMPARE_W: f32 = size::LABEL_W;

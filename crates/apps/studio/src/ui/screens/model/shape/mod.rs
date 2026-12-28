@@ -61,7 +61,7 @@ const ABOUT: [(&str, &str); 3] = [
     ("Its foot", "The middle of what is picked, at its lowest"),
     ("The model", "Where the model stands: nought"),
 ];
-const OPTION_W: f32 = 88.0;
+const OPTION_W: f32 = size::MODEL_OPTION;
 
 /// The part in hand this frame.
 struct Now {

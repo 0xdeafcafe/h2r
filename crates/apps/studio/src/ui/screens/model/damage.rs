@@ -31,7 +31,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
 
-const PART_W: f32 = 112.0;
+const PART_W: f32 = size::DAMAGE_PART;
 const HEALTH_W: f32 = size::COMBO_MIN;
 const STATE_W: [f32; 5] = [
     size::COMBO_MIN,
