@@ -99,6 +99,11 @@ thread_local! {
 }
 
 impl Index {
+    /// Every name that is used, by its string ID, with its uses.
+    pub fn all(&self) -> impl Iterator<Item = (u32, &[Use])> {
+        self.uses.iter().map(|(&value, uses)| (value, uses.as_slice()))
+    }
+
     fn build(doc: &TagDoc) -> Self {
         #[cfg(any(test, feature = "counts"))]
         SCANS.with(|n| n.set(n.get() + 1));
@@ -145,11 +150,6 @@ impl Index {
                 return index;
             }
         }
-    }
-
-    /// Every name that is used, by its string ID, with its uses.
-    pub fn all(&self) -> impl Iterator<Item = (u32, &[Use])> {
-        self.uses.iter().map(|(&value, uses)| (value, uses.as_slice()))
     }
 
     /// Whether both read the same fields and found the same uses.
