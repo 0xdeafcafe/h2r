@@ -774,6 +774,10 @@ mod tests {
         app.frame.world_beside = Some(false);
         app.dispatch(Action::OpenAsset { asset: format!("tag:{LSND}"), map: None });
         let Some(crate::app::Doc::Tag(id)) = app.front_doc() else { panic!("no looping sound") };
+        // Start and Loop share one recording in the fixture. Read it before
+        // aiming so the loading row cannot move the timeline mid-click.
+        let sound = app.lsnd_read(id).unwrap().tracks[0].pieces[0];
+        app.sound_clip(sound, 0, 0).unwrap();
         let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
         h.frames(&mut app, 4).unwrap();
         let press = |h: &mut Headless, app: &mut App, item: &str| {
@@ -781,7 +785,7 @@ mod tests {
             h.frames(app, 3).unwrap();
         };
         press(&mut h, &mut app, "##music-mute-2");
-        assert_eq!(app.lsnd_remix(id).unwrap().mute, [true]);
+        assert_eq!(app.lsnd_remix(id).expect("Mute starts a rehearsal remix").mute, [true]);
         press(&mut h, &mut app, "##music-undo");
         assert!(app.lsnd_remix(id).unwrap().mute.is_empty());
         press(&mut h, &mut app, "##music-redo");
