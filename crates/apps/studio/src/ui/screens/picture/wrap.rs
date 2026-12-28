@@ -19,6 +19,7 @@ use crate::app::art_reads::Got;
 use crate::app::bitmap_preview::{Marked, Met, Skin, Subject, User};
 use crate::app::model_view::Orbit;
 use crate::app::object_picture::ObjectPicture;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::easel::Mark;
@@ -35,7 +36,6 @@ const KEY: &str = "picture-wrap";
 /// How near and how far it is looked at from, as in the Preview pane.
 const FAR: [f32; 2] = [0.05, 5.0];
 /// The least the thing has.
-const LEAST: f32 = 80.0;
 /// How far apart, in points, a straight line finds the thing again, and how
 /// many times at most.
 const APART: f32 = 3.0;
@@ -328,20 +328,20 @@ impl Wrap {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], hand: &mut Hand, sheet: &Sheet, bands: &Bands, how: &How<'_>) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
+        let mut page = Dock::new(ui, Area::here(ui, room));
         let got = cx.app.bitmap_skin();
         let tag = cx.app.pixels.tag.clone().unwrap_or_default();
         let known = cx.app.bitmap_preview_users_known(&tag);
         let users = if known { cx.app.bitmap_users(&tag).unwrap_or_default() } else { Vec::new() };
         let now = known.then(|| cx.app.bitmap_preview_subject(&users));
-        if self.plain {
-            self.head(cx, room[0], now.as_ref(), &users);
-        } else {
-            self.tools(cx, room[0], sheet);
-        }
-        let stage = [room[0], (room[1] - size::PANE_TOOLS).max(LEAST)];
-        ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
-        self.stage(cx, stage, got, hand, sheet, bands, how);
+        page.top(size::PANE_TOOLS, |head| {
+            if self.plain {
+                self.head(cx, head.width(), now.as_ref(), &users);
+            } else {
+                self.tools(cx, head.width(), sheet);
+            }
+        });
+        page.fill(|stage| self.stage(cx, stage.size(), got, hand, sheet, bands, how));
     }
 
     /// How long what moves by itself on the thing takes to come round.
