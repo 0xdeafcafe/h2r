@@ -54,13 +54,17 @@ fn main() -> Result<()> {
 /// How far each take is from the recording it keeps the timing of.
 fn differ(real: &Path, takes: &[String]) -> Result<()> {
     let known = audio::read(real)?;
-    println!("mel\tlow\tmiddle\thigh\tpitch\tvoiced\tlate\tfile");
+    println!("mel dB\tby thirds\tcolour dB\ttune, was and is\tpitch\tvoiced\tlate\tfile");
     for take in takes {
         let a = Apart::of(&known, &audio::read(Path::new(take))?);
-        let [low, middle, high] = a.thirds;
+        let three = |x: [f32; 3]| x.map(|v| format!("{v:.1}")).join(" ");
         println!(
-            "{:.2} dB\t{low:.2}\t{middle:.2}\t{high:.2}\t{:.2} semitones\t{:.0}%\t{:.1} ms\t{take}",
+            "{:.2}\t{}\t{}\t{:.1} {:.1}\t{:.2}\t{:.0}%\t{:.1} ms\t{take}",
             a.mel,
+            three(a.thirds),
+            three(a.colour),
+            a.tune[0],
+            a.tune[1],
             a.pitch,
             a.voiced * 100.,
             a.late as f32 / 24.

@@ -1,6 +1,7 @@
-//! How far a take is from the recording it should be, moment by moment. Both
-//! are laid on the same clock, so this is for a take that keeps the
-//! recording's timing: decoded again, filled in or converted. All of it is
+//! How far a take is from the recording it should be. The numbers that go
+//! moment by moment lay both on the same clock, so they are for a take that
+//! keeps the recording's timing: decoded again, filled in or converted. The
+//! colour and the tune are of the whole, and fit any take of the same words. All of it is
 //! plain arithmetic (README.md, "How far it is from the recording").
 use crate::{audio, measure};
 
@@ -17,6 +18,12 @@ pub struct Apart {
     pub mel: f32,
     /// The same distance for each third of the bands, low to high.
     pub thirds: [f32; 3],
+    /// How much more of each third the take has on the whole than the
+    /// recording, in dB, each at its own loudness.
+    pub colour: [f32; 3],
+    /// How far the tune of each goes from low to high, the tenth at either
+    /// end left out, in semitones: the recording's, then the take's.
+    pub tune: [f32; 2],
     /// The middle difference in pitch where both have one, in semitones.
     pub pitch: f32,
     /// The share of what the recording voices that the take voices too.
@@ -79,11 +86,37 @@ impl Apart {
             .map(|(a, b)| 12. * (b / a).log2().abs())
             .collect();
         steps.sort_by(f32::total_cmp);
+        // The mean of each band where each of them sounds by itself.
+        let whole = |m: &[f32]| {
+            let top = m.chunks(MELS).map(loud).fold(f32::MIN, f32::max);
+            let on: Vec<&[f32]> = m
+                .chunks(MELS)
+                .filter(|x| (top - loud(x)) * NEPER_DB < 30.)
+                .collect();
+            let mean = |c: usize| on.iter().map(|x| x[c]).sum::<f32>() / on.len().max(1) as f32;
+            let bands: Vec<f32> = (0..MELS).map(mean).collect();
+            let level = loud(&bands);
+            [(0, 33), (33, 66), (66, MELS)].map(|(from, to)| {
+                let part = &bands[from..to];
+                (part.iter().sum::<f32>() / part.len() as f32 - level) * NEPER_DB
+            })
+        };
+        let (was, is) = (whole(&a), whole(&b));
+        let tune = |pitches: &[f32]| {
+            let mut on: Vec<f32> = pitches.iter().copied().filter(|p| *p > 0.).collect();
+            on.sort_by(f32::total_cmp);
+            let at = |share: f32| on.get((on.len() as f32 * share) as usize);
+            at(0.9)
+                .zip(at(0.1))
+                .map_or(0., |(h, l)| 12. * (h / l).log2())
+        };
         let voiced = p.iter().filter(|a| **a > 0.).count().max(1);
         Self {
             late,
             mel: part(0, MELS),
             thirds: [part(0, 33), part(33, 66), part(66, MELS)],
+            colour: std::array::from_fn(|i| is[i] - was[i]),
+            tune: [tune(&p), tune(&q)],
             pitch: steps.get(steps.len() / 2).copied().unwrap_or(f32::NAN),
             voiced: steps.len() as f32 / voiced as f32,
         }
@@ -118,6 +151,8 @@ mod tests {
         assert_eq!(apart.late, 480);
         assert!(apart.mel < 0.5, "{apart:?}");
         assert!(apart.pitch < 0.05 && apart.voiced > 0.95, "{apart:?}");
+        assert!(apart.colour.iter().all(|c| c.abs() < 0.5), "{apart:?}");
+        assert!(apart.tune.iter().all(|t| *t < 0.2), "{apart:?}");
     }
 
     #[test]

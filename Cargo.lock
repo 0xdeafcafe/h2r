@@ -15263,6 +15263,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "voice-as"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "burn",
+ "hound",
+ "safetensors",
+ "serde_json",
+]
+
+[[package]]
 name = "voice-f5"
 version = "0.1.0"
 dependencies = [
