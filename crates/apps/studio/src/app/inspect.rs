@@ -354,6 +354,8 @@ pub fn explain(level: &LevelSoup, f: &FaceAddr, hit: Option<&Value>) -> Result<E
 #[derive(Debug, Default)]
 pub struct Cache {
     rev: Option<u64>,
+    /// The level the last pick was on.
+    map: Option<String>,
     soups: BTreeMap<(u16, Option<u16>), Arc<LevelSoup>>,
     pub faces: BTreeMap<String, Result<Explained, String>>,
 }
@@ -401,14 +403,24 @@ impl App {
 
     fn inspect_sync(&mut self) {
         let rev = Some(self.session.world_rev());
-        if self.inspect_cache.rev != rev {
-            self.inspect_cache = Cache { rev, ..Cache::default() };
+        if self.inspect_cache.rev == rev {
+            return;
         }
+        let map = self.session.map_name().map(str::to_owned);
+        // The same address in another level is another face.
+        if self.inspect_cache.map.is_some() && self.inspect_cache.map != map {
+            let state = &mut self.pairing.inspect;
+            (state.landed, state.sample, state.point, state.focus_face) = (None, None, None, None);
+            state.rail.clear();
+            state.hits.clear();
+        }
+        self.inspect_cache = Cache { rev, map, ..Cache::default() };
     }
 
     /// A pick's answer: the chain hops to its nearest hit, the rest are the
     /// rail's rows.
     pub fn land_pick(&mut self, answer: &Value, at: [f32; 2], shift: bool) {
+        self.inspect_sync();
         let landed = landing(answer, at, shift);
         let state = &mut self.pairing.inspect;
         state.rail = landed.rail;

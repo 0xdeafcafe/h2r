@@ -83,3 +83,16 @@ fn what_is_tried_in_a_level_needs_the_disc_that_has_it() {
     attempt(&mut app, "level");
     assert_eq!(app.practice().things, None, "nothing was made for it");
 }
+
+/// A level that has just landed still had the tags of the level before, whose
+/// ids are other things in it: "A sound" tried a shader pass of Zanzibar.
+#[test]
+fn a_try_looks_among_the_tags_of_the_level_that_landed() {
+    use crate::app::{TagDoc, shell::Doc, tag_tests};
+    let t = Temp::new("practice-tags");
+    let (mut app, ..) = tag_tests::opened_with_registry(&t.0, tag_tests::map(), tag_tests::registry());
+    // As it is until something asks for them.
+    app.tags = TagDoc::new(tag_tests::registry());
+    app.try_there(Tries::Tag(*b"weap", &[""])).unwrap();
+    assert_eq!(app.front_doc(), Some(Doc::Tag(tag_tests::weap_id())));
+}

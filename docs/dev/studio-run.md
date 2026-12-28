@@ -43,6 +43,7 @@ flowchart TD
 | Tags | `copies.go` | takes, mends and keeps the copies of the `--tags` folder |
 | Run | `run.go` | the order, resets, what a feature needs, crashes, pictures |
 | Page | `page.go`, `page.html`, `pictures.go` | totals, failures first, each picture beside its drawing, marks |
+| Made-up files | `madeup.go`, `made-up/` | what a step opens that only a game would leave |
 | Check | `catalogue.go`, `book.go` | the methods and params read from the source, the features from the book |
 
 A call refused because a level is still being read is asked again inside its own
@@ -78,6 +79,11 @@ Paths are `.a.b`, `[0]`, `[-1]`, `[key=value]`, `[key~words]`, `.#` (how many)
 and `.` (the whole answer). `$O`, `$DATA`, `$DISC`, `$H2_DISC`, `$AREA` and
 `$GAME` (the game's socket) are always there. The lines before the first
 `feature` are done again after every reset.
+
+`$O/frames.csv` is a made-up table of 60 frames, one of them a hitch. A data
+folder the runner makes has two made-up recordings of the game, `1` and `2`,
+the second with slower physics. They are in `scripts/studio-run/made-up` and
+compiled in (`madeup.go`).
 
 ## Interfaces
 

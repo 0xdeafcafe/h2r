@@ -460,7 +460,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GUIDE_TRY,
-        "Try it, as the guide's button does: make the Practice package if there is none, have saves go to it, open the level the topic is tried in, then its editor. id is a topic's (guide.read tries.id: level, building, sky, model, colour, sound, voice, cinematic, hud or game-type). A level that loads in the background lands after the answer (source.status). REFUSED without the level's disc, while a level is opening, or with unsaved changes while saves go to another package",
+        "Try it, as the guide's button does: make the Practice package if there is none, have saves go to it, open the level the topic is tried in, then its editor. id is a topic's (guide.read tries.id: level, building, sky, model, colour, sound, voice, cinematic, hud or game-type) or its page's (make-sound). A level that loads in the background lands after the answer (source.status). REFUSED without the level's disc, while a level is opening, or with unsaved changes while saves go to another package",
         r#"{"id":"string"}"#,
         r#"{"trying":"string (its name)","saves_to":"string (a package id)"}"#,
         r#"{"id":"level"}"#,

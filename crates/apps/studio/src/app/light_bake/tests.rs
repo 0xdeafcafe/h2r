@@ -143,14 +143,23 @@ fn a_failed_bake_says_why_and_asks_no_reload() {
 #[test]
 fn a_running_bake_refuses_a_second_and_cancels() {
     let t = tempfile::tempdir().unwrap();
-    let mut app = app_with(t.path(), "echo 'lightmaps: ascension BSP 0: baking at standard'\nsleep 30");
+    let body = "echo 'plan: 3.2s' >&2\necho 'lightmaps: ascension BSP 0: baking at standard'\nsleep 30";
+    let mut app = app_with(t.path(), body);
     let id = app.light_bake_start(ask(Bsps::One(0))).unwrap();
     let again = app.light_bake_start(ask(Bsps::One(1))).unwrap_err();
     assert!(again.contains("is running"), "{again}");
     assert!(app.light_bake_cancel(id + 100).is_err(), "not a bake of this session");
+    for _ in 0..400 {
+        app.poll_jobs();
+        if !app.light_bake_status(id).unwrap().bsps.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
     app.light_bake_cancel(id).unwrap();
     let s = wait(&mut app, id);
     assert_eq!((s.state.as_str(), s.failed), ("stopped", true));
+    assert_eq!(s.error.as_deref(), Some("cancelled"), "not the last it said of how far it was");
     assert!(s.seconds < 30.0);
     assert!(app.light_bake_start(ask(Bsps::One(1))).is_ok(), "a new bake once it stopped");
 }

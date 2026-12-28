@@ -91,3 +91,15 @@ fn explaining_a_face_names_its_neighbours_and_the_findings_on_it() {
     let gone = explain(&level, &FaceAddr { triangle: 5, ..f }, None).unwrap_err();
     assert!(gone.contains("no such triangle"), "{gone}");
 }
+
+#[test]
+fn a_picked_face_is_let_go_when_another_level_opens() {
+    let mut app = App::new();
+    let face = FaceAddr { bsp: 0, area: Area::Cluster(4), part: 1, triangle: 0 }.address();
+    app.pairing.inspect.landed = Some(face.clone());
+    app.inspect_sync();
+    assert_eq!(app.pairing.inspect.landed, Some(face), "the first level read keeps it");
+    (app.inspect_cache.map, app.inspect_cache.rev) = (Some("lockout".into()), None);
+    app.inspect_sync();
+    assert!(app.pairing.inspect.landed.is_none() && app.pairing.inspect.rail.is_empty());
+}

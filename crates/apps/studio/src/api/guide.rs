@@ -18,14 +18,15 @@ pub(super) fn call(app: &mut App, method: &str, p: &P<'_>) -> Reply {
         },
         m::GUIDE_TRY => {
             let id = p.str("id")?;
-            let topic = guide::topic(id).ok_or_else(|| {
+            // The topic by its own id, or by its page's: `sound` or `make-sound`.
+            let topic = guide::topic(id).or_else(|| guide::topic_of(id)).ok_or_else(|| {
                 let all: Vec<&str> = guide::TOPICS.iter().map(|t| t.id).collect();
                 err(code::INVALID_PARAMS, format!("id {id:?}: one of {}", all.join(", ")))
             })?;
             if let Some(why) = app.try_off(topic) {
                 return Err(err(code::REFUSED, why));
             }
-            app.dispatch(Action::TryIt { id: id.to_owned(), landed: false });
+            app.dispatch(Action::TryIt { id: topic.id.to_owned(), landed: false });
             Ok(json!({"trying": topic.name, "saves_to": app.patch_package(None)}))
         }
         m::GUIDE_PRACTICE => {
@@ -103,6 +104,8 @@ mod tests {
         app.set_data_root(t.0.join("data"));
         let why = call(&mut app, m::GUIDE_TRY, json!({"id": "sound"})).unwrap_err();
         assert!(why.code == code::REFUSED && why.message.contains("disc"), "{}", why.message);
+        // Its page's id names it too.
+        assert_eq!(call(&mut app, m::GUIDE_TRY, json!({"id": "make-sound"})).unwrap_err().message, why.message);
         assert!(call(&mut app, m::GUIDE_PRACTICE, json!({})).unwrap()["things"].is_null());
         assert_eq!(call(&mut app, m::GUIDE_TRY, json!({"id": "nothing"})).unwrap_err().code, code::INVALID_PARAMS);
         assert_eq!(call(&mut app, m::GUIDE_PRACTICE, json!({"act": "burn"})).unwrap_err().code, code::INVALID_PARAMS);
