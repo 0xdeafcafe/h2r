@@ -10,10 +10,11 @@ use crate::app::rules_edit::{self, Replacement, Resolve, outline};
 use crate::app::{App, Doc};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::field::{TextField, search};
+use crate::ui::kit::layout::{self, Area, Len, Stick};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, mid, scroll};
+use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{bar, menu};
 use crate::ui::shell::Cx;
 
@@ -21,9 +22,8 @@ const REPLACE: &str = "Unsaved script###rules-replace";
 const NEW: &str = "New game type script###rules-new-dialog";
 const NAMES: &str = "##rules-symbols";
 /// The lists' widths, and the lines of a script New shows.
-const NAMES_W: f32 = 420.0;
+const NAMES_W: f32 = size::FORM_W;
 const SHOWN: usize = 200;
-const RENAME_W: f32 = 220.0;
 
 /// The question New, Open, a starter pick or Game content waits on when
 /// the script has unsaved edits (`App::rules_replace`): Save, Discard or
@@ -213,45 +213,50 @@ impl Names {
     }
 }
 
-/// The ground of a band over the text, `w` wide; the cursor is where its
-/// first part sits.
-fn band(ui: &Ui, w: f32) -> [f32; 2] {
-    let at = ui.cursor_screen_pos();
-    bar::ground(ui, w, size::PANE_TOOLS);
-    at
-}
-
-/// What a name is changed to (F2), while it is asked. How tall it is.
-pub(super) fn rename_band(cx: &mut Cx<'_, '_>) -> f32 {
+/// What a name is changed to (F2), while it is asked.
+pub(super) fn rename_band(cx: &mut Cx<'_, '_>, area: Area) {
     let ui = cx.ui;
     let typing = cx.app.rules.typing;
-    let Some(ren) = &mut cx.app.rules.renaming else { return 0.0 };
-    let [x, y] = band(ui, cx.room[0]);
-    bar::word(ui, &format!("Rename {} to", ren.old));
-    let at = ui.cursor_screen_pos()[0];
-    ui.set_cursor_screen_pos([at, mid(y, size::PANE_TOOLS, size::FIELD)]);
-    if std::mem::take(&mut ren.focus) {
-        ui.set_keyboard_focus_here();
-    }
+    let Some(ren) = &mut cx.app.rules.renaming else { return };
+    area.paint(t::WINDOW);
+    let title = format!("Rename {} to", ren.old);
+    let go = Button::new("rules-rename-go", "Rename", "Changes the name and every use of it").tone(Tone::Primary).beside_field();
+    let cancel = Button::new("rules-rename-cancel", "Cancel", "Leaves the name as it is").beside_field();
     let tip = Tip::new("The new name", "Changes the name and every use of it").key(Bound::Own("Return"));
-    let hit = bar::action_group_spaced(ui, space::word(), |row| {
-        let finished = row.item(RENAME_W, |ui| {
-            if TextField::new("rules-rename", tip, "", RENAME_W).show(ui, &mut ren.name) {
-                ren.problem = None;
+    let parts = [
+        Len::Part { share: 0.24, least: 0.0, most: ui.calc_text_size(&title)[0] + 2.0 * space::ICON },
+        Len::Part { share: 0.34, least: size::COMBO_MIN, most: size::LEFT.0 },
+        Len::Is(go.natural(ui)),
+        Len::Is(cancel.natural(ui)),
+        Len::REST,
+    ];
+    let mut hit = [false; 2];
+    layout::across(ui, area.size(), &parts, space::WORD, |n, cell| {
+        let line = cell.stick(Stick::Left, [cell.width(), size::FIELD]);
+        match n {
+            0 => bar::said(ui, &crate::ui::kit::words::fit(ui, &title, cell.width())),
+            1 => {
+                line.draw(ui, |line| {
+                    if std::mem::take(&mut ren.focus) {
+                        ui.set_keyboard_focus_here();
+                    }
+                    if TextField::new("rules-rename", tip, "", line.width()).show(ui, &mut ren.name) {
+                        ren.problem = None;
+                    }
+                    let finished = crate::ui::kit::rename::finish(ui, false);
+                    hit[0] |= finished == Some(true);
+                    hit[1] |= finished == Some(false) || (!typing && crate::ui::interact::edit_escape(ui));
+                });
             }
-            crate::ui::kit::rename::finish(ui, false)
-        });
-        let entered = finished == Some(true);
-        let left = finished == Some(false) || (!typing && crate::ui::interact::edit_escape(ui));
-        let go = row.show(Button::new("rules-rename-go", "Rename", "Changes the name and every use of it").tone(Tone::Primary).beside_field());
-        let cancel = row.show(Button::new("rules-rename-cancel", "Cancel", "Leaves the name as it is").beside_field());
-        [entered || go, left || cancel]
+            2 => hit[0] |= line.draw(ui, |line| go.width(line.width()).show(ui)).unwrap_or(false),
+            3 => hit[1] |= line.draw(ui, |line| cancel.width(line.width()).show(ui)).unwrap_or(false),
+            _ => {
+                if let Some(why) = &ren.problem {
+                    crate::ui::kit::rename::reason(ui, cell.corners().0, cell.width(), why);
+                }
+            }
+        }
     });
-    if let Some(why) = &ren.problem {
-        let from = ui.item_rect_max()[0] + space::WORD;
-        crate::ui::kit::rename::reason(ui, [from, y], x + cx.room[0] - from, why);
-    }
-    end_at(ui, [x, y + size::PANE_TOOLS]);
     if hit[1] {
         cx.app.rules.renaming = None;
         cx.app.rules.want_cursor = Some(cx.app.rules.cursor);
@@ -264,38 +269,37 @@ pub(super) fn rename_band(cx: &mut Cx<'_, '_>) -> f32 {
             crate::perf::keep_drawing("rules rename refusal");
         }
     }
-    size::PANE_TOOLS
 }
 
 /// The question when the file changed on disk while the script has unsaved
-/// edits. How tall it is.
-pub(super) fn conflict_band(cx: &mut Cx<'_, '_>) -> f32 {
-    if cx.app.rules.conflict.is_none() {
-        return 0.0;
-    }
-    let ui = cx.ui;
-    let [x, y] = band(ui, cx.room[0]);
+/// edits.
+pub(super) fn conflict_band(cx: &mut Cx<'_, '_>, area: Area) {
     let buttons = [
         ("rules-keep", "Keep mine", "Keeps the text here: the next save writes over the file", Tone::Plain),
         ("rules-take", "Take the file's", "Puts the file's text here and lets the changes go", Tone::Danger),
     ];
-    let mut hit = [false; 2];
-    ui.set_cursor_screen_pos([x, mid(y, size::PANE_TOOLS, size::field())]);
-    bar::action_group_spaced(ui, space::word(), |row| {
-        for (n, (id, words, does, tone)) in buttons.into_iter().enumerate() {
-            hit[n] = row.show(Button::new(id, words, does).tone(tone).beside_field());
-        }
-    });
-    let text_left = ui.item_rect_max()[0] + space::word();
-    ui.set_cursor_screen_pos([text_left, mid(y, size::PANE_TOOLS, size::TOOL)]);
-    bar::word(ui, "The file changed on disk, and this script has unsaved changes");
-    end_at(ui, [x, y + size::PANE_TOOLS]);
+    let buttons = buttons.map(|(id, words, does, tone)| Button::new(id, words, does).tone(tone).beside_field());
+    let hit = conflict_controls(cx.ui, area, buttons, "The file changed on disk, and this script has unsaved changes");
     if hit[0] {
         cx.app.rules.keep_mine();
     } else if hit[1] && cx.app.rules.take_conflict() {
         cx.app.rules_took_from_disk();
     }
-    size::PANE_TOOLS
+}
+
+/// Two ways to settle a document conflict, with the reason in the remaining room.
+pub(in crate::ui::screens) fn conflict_controls(ui: &Ui, area: Area, buttons: [Button<'_>; 2], words: &str) -> [bool; 2] {
+    area.paint(t::WINDOW);
+    let parts = [Len::Is(buttons[0].natural(ui)), Len::Is(buttons[1].natural(ui)), Len::REST];
+    let mut hit = [false; 2];
+    layout::across(ui, area.size(), &parts, space::WORD, |n, cell| {
+        if let Some(button) = buttons.get(n) {
+            hit[n] = cell.stick(Stick::Left, [cell.width(), size::FIELD]).draw(ui, |line| button.width(line.width()).show(ui)).unwrap_or(false);
+        } else {
+            bar::said(ui, &crate::ui::kit::words::fit(ui, words, cell.width()));
+        }
+    });
+    hit
 }
 
 #[cfg(test)]

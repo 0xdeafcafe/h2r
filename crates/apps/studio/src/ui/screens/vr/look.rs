@@ -8,18 +8,19 @@ use std::time::Instant;
 use dear_imgui_rs::{Key, Ui};
 use level_view::wire::Eye;
 
-use super::{Does, bar, holding};
+use super::{Does, bar, holding, picture_label};
 use crate::app::App;
 use crate::app::vr_desk::wear::{M, Part, Shows, Sticks, Wear, dragged, seen};
 use crate::app::vr_desk::{VrDesk, dials};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Stick};
 use crate::ui::kit::marks::Over;
 use crate::ui::kit::pad::{self, Does as PadDoes};
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens as t;
-use crate::ui::kit::{button, feedback, focus, start, tabs, touch};
+use crate::ui::kit::{button, feedback, focus, tabs};
 use crate::ui::shell::Cx;
 
 type V3 = [f32; 3];
@@ -245,24 +246,20 @@ impl Look {
         }
     }
 
-    pub(super) fn fitting(&mut self, cx: &mut Cx<'_, '_>) {
-        let ui = cx.ui;
-        let name = if cx.app.vr_desk.wear.head_m < -0.2 { "Stand-in · Seated" } else { "Stand-in · Standing" };
+    pub(super) fn hands_switch(&mut self, ui: &Ui) {
         let mut hands = !self.hide_hands;
         let tip = Tip::new("Hands", "Show the stand-in's hands and arms. Hiding them keeps the pose").key(Bound::Own("K"));
-        let width = button::switch_width(ui, tip.name);
-        let room = cx.room[0] - 2.0 * start::INSET - t::space::WORD;
-        let name = if room >= width + start::title_width(ui, name) { name } else { "Stand-in" };
-        if room >= width + start::title_width(ui, name) {
-            if start::section(ui, name, cx.room[0], [width, t::size::button()], || {
-                button::toggle(ui, "vr-fit-hands", &tip, &mut hands, false, None)
-            }) {
-                self.toggle_hands();
-            }
-        } else {
-            start::section(ui, name, cx.room[0], [0.0; 2], || {});
+        if button::check(ui, "vr-fit-hands", &tip, &mut hands, false, None) {
+            self.toggle_hands();
         }
+    }
+
+    pub(super) fn fitting(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let area = Area::here(ui, cx.room);
+        let position = if cx.app.vr_desk.wear.head_m < -0.2 { "Seated" } else { "Standing" };
         self.stage(cx, true);
+        picture_label(ui, area, "Stand-in", position);
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
@@ -291,9 +288,10 @@ impl Look {
         let count = eyes.len() as f32;
         let shape = Wear::shape(&tuning);
         let one = (room[0] / count).min(room[1] * shape).floor().max(1.0);
-        let size = [one * count, (one / shape).floor().max(1.0)];
-        let [x, y] = ui.cursor_screen_pos();
-        let corner = [x + ((room[0] - size[0]) * 0.5).floor(), y + ((room[1] - size[1]) * 0.5).floor()];
+        let picture = Area::here(ui, room).stick(Stick::Centre, [one * count, (one / shape).floor().max(1.0)]);
+        let size = picture.size();
+        let (corner, end) = picture.corners();
+        let one = size[0] / count;
         let scale = ui.io().display_framebuffer_scale();
         // The eyes are as wide as each other to the pixel.
         let per_eye = [(one * scale[0]).round().max(16.0) as u32, (size[1] * scale[1]).round().max(16.0) as u32];
@@ -324,15 +322,14 @@ impl Look {
             None => "Drawing the level",
         };
 
-        ui.set_cursor_screen_pos(corner);
         let id = if fitting { "vr-fit-desk" } else { "vr-look" };
         let tip = Tip::new("Stand-in", "Drag to look, drag a hand to move it, scroll to reach or hold Shift to turn it. The arrows walk and turn in a level")
             .note(failed.as_deref().unwrap_or_default());
         let stage = Stage { id, tip, picture: texture, icon: if failed.is_some() { Icon::Warning } else { Icon::Headset }, words, busy: open && texture.is_none() && failed.is_none() };
-        let hit = stage.show_as(ui, size, &[], None);
+        let Some(hit) = picture.draw(ui, |area| stage.show_as(ui, area.size(), &[], None)) else { return };
         let focused = !fitting || focus::owns(ui, hit.touch.id);
         let fly = if focused {
-            pad::fly(ui, id, [corner, [corner[0] + size[0], corner[1] + size[1]]], PadDoes { slides: true, picked: None })
+            pad::fly(ui, id, [corner, end], PadDoes { slides: true, picked: None })
         } else {
             pad::Fly::default()
         };
@@ -386,8 +383,6 @@ impl Look {
             let (name, words) = facts(desk);
             Over::new(corner, size).facts(ui, &name, &words);
         }
-        touch::end_at(ui, [x, y + room[1]]);
-
         let keys = cx.focused && focused && super::free(ui) && !ui.io().key_ctrl() && !ui.io().key_super() && !ui.io().key_alt();
         if open {
             self.walk(cx.app, ui, sticks(ui, keys, &fly));

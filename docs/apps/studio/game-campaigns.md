@@ -21,7 +21,7 @@ one nearest to opening decides:
 
 | State | Meaning | Marked | Action offered |
 |---|---|---|---|
-| ready | it opens | nothing | **Open its level** |
+| ready | it opens | nothing | **Show in editor** |
 | importing | its source is being imported (`campaign::IMPORTING`) | **Importing** | none: it opens when the import ends |
 | needs import | its source is not imported yet | **Needs import** | **Games** |
 | unsupported | its source is one Studio cannot open, for the catalogue's reason | **Can't open** | none |
@@ -49,22 +49,24 @@ With no mission the page offers **Add a mission**. With no campaign level
 to add either, it has a card for each way to get some.
 
 The numbered line shows difficulty bars and the mission's skulls.
-Pick a mission to see its larger level picture, start and ending volume.
+Pick a mission to expand its picture, start location and ending volume
+in the mission order.
 **Show start in level** frames the numbered starting location when that
 Halo 2 level is open and the location has a position.
 
-**Properties** holds the campaign name and folder, play action, difficulty,
-player limit and searchable skulls. A reset mark returns a setting to the
-player's or level's choice. **Choose a set** copies the selected skull keys
+The toolbar holds the campaign name and mission count. The **Mission** pane
+holds the difficulty, player limit, level, searchable skulls and campaign
+folder. A reset mark returns a setting to the player's or level's choice.
+**Choose a set** copies the selected skull keys
 in one undo step. The saved set can change independently. For a level that
 cannot open, the play button explains why and offers the relevant source
 action below.
-**Open its level** opens the level the mission is played in; once it is
+**Show in editor** opens the level the mission is played in; once it is
 open the button is **Start the mission**, which starts the
 editor's own game on it with the settings above
 ([Play from Studio](#play-from-studio)).
 
-**Take out** keeps the whole mission: **Put it back** and `campaign.edit`'s
+**Take out** keeps the whole mission. **Put back** and `campaign.edit`'s
 `undo_remove` put it back in its place with its settings and the
 selection it had (`CampaignEditor::removed`). Edit > Undo and Redo while
 the page is in front take the campaign's own history

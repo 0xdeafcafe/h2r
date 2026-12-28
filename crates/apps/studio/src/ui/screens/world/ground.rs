@@ -21,7 +21,6 @@ use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tile::{self, Tile};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::shell::{Cx, Pane, Place, Status};
 #[cfg(not(feature = "native"))]
 use crate::web::start::Ask;
@@ -40,15 +39,16 @@ const MORE_TOOLS: [ShapeTool; 7] = [
 ];
 
 pub(super) struct Ground {
-    /// Which of the pane's parts are open: the tool's, the whole ground's,
-    /// the water's, the checks, the built map's.
-    open: [bool; 5],
+    /// Tool, whole ground, water level and checks.
+    open: [bool; 4],
+    wear_options: bool,
+    built_open: bool,
     water: Draft<Option<f32>>,
 }
 
 impl Default for Ground {
     fn default() -> Self {
-        Self { open: [true, true, true, true, false], water: Draft::default() }
+        Self { open: [true; 4], wear_options: false, built_open: false, water: Draft::default() }
     }
 }
 
@@ -355,20 +355,22 @@ fn again(cx: &mut Cx<'_, '_>) {
 }
 
 /// New ground and weather over all of it, and how far that is.
-fn whole(cx: &mut Cx<'_, '_>) {
+fn whole(cx: &mut Cx<'_, '_>, wear_options: bool) {
     let ui = cx.ui;
     let mut w = cx.app.terrain.ways;
     land_ways(ui, &mut w, ["ground-style", "ground-seed", "ground-rise"]);
     weather(ui, &mut w, ["ground-rain", "ground-settle"]);
-    let tip = Tip::new("How long", "How many steps Wear it down goes on for. You see each, and can stop at any");
-    land::number(ui, "ground-long", tip, Ways::default().long, &mut w.long, |n| n.step(0.5, 0).ends([1.0, 400.0]).unit("steps"));
+    if wear_options {
+        let tip = Tip::new("How long", "How many steps Wear it down goes on for. You see each, and can stop at any");
+        land::number(ui, "ground-long", tip, Ways::default().long, &mut w.long, |n| n.step(0.5, 0).ends([1.0, 400.0]).unit("steps"));
+    }
     cx.app.terrain.ways = w;
 
     if let Some((name, done, of)) = cx.app.terrain.running() {
         land::say(ui, Level::Info, &format!("{name}, step {done} of {of}"));
         land::progress(ui, Some(done as f32 / of.max(1) as f32));
         land::action_row(ui, |room, buttons| {
-            let half = ((room - space::word()) * 0.5).floor();
+            let half = land::half(room);
             if buttons.show(Button::new("ground-stop-run", "Stop here", "Keeps what is done so far, as one step of Undo").width(half)) {
                 cx.app.desk_mut().terrain_stop();
             }
@@ -381,7 +383,7 @@ fn whole(cx: &mut Cx<'_, '_>) {
     }
     let mut asked = Ok(());
     land::action_row(ui, |room, buttons| {
-        let half = ((room - space::word()) * 0.5).floor();
+        let half = land::half(room);
         if buttons.show(Button::new("ground-wear", "Wear it down", "Lets rain and falling earth shape the whole ground").width(half)) {
             asked = cx.app.desk_mut().terrain_wear();
         }
@@ -595,10 +597,7 @@ impl Ground {
                 || water_edit::Level::default().look,
                 |waters| waters.level.look.clone(),
             );
-            let mut title = look;
-            if let Some(first) = title.get_mut(..1) {
-                first.make_ascii_uppercase();
-            }
+            let title = super::water::card_words(&look);
             let tip = Tip::new("Look", "Opens the water's look for all low ground");
             let mut edit = false;
             land::property(ui, "ground-water-look", tip, None, |width| {
@@ -649,20 +648,31 @@ impl Ground {
             options(ui, tool, &mut cx.app.terrain.ways, here);
             again(cx);
         }
-        form::band(ui, "ground-whole", "Whole ground", "", &mut self.open[1]);
+        let mut wear_pressed = false;
+        form::band_with(ui, "ground-whole", "Whole ground", "", &mut self.open[1], size::TOOL, || {
+            wear_pressed = Tool::new("ground-wear-options", Icon::More, "Wear settings", "Shows how long to wear down the ground")
+                .switch(self.wear_options).show(ui);
+        });
+        if wear_pressed {
+            self.wear_options = !self.open[1] || !self.wear_options;
+            self.open[1] = true;
+        }
         if self.open[1] {
-            whole(cx);
+            whole(cx, self.wear_options);
         }
         form::band(ui, "ground-water-band", "Water level", "", &mut self.open[2]);
         if self.open[2] {
             self.water(cx);
         }
-        form::band(ui, "ground-checks", "Checks", "", &mut self.open[3]);
+        form::band_with(ui, "ground-checks", "Checks", "", &mut self.open[3], size::TOOL, || {
+            if Tool::new("#ground-built", Icon::More, "In the built map", "Shows the build status and actions").switch(self.built_open).show(ui) {
+                self.built_open = !self.built_open;
+            }
+        });
         if self.open[3] {
             checks(ui, cx.app);
         }
-        form::band(ui, "ground-built", "In the built map", "", &mut self.open[4]);
-        if self.open[4] {
+        if self.built_open {
             built(cx);
         }
     }
@@ -703,7 +713,7 @@ impl Hand for Ground {
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
-        scroll(ui, "##ground-pane", room, || self.draw(cx));
+        land::inspector(ui, "##ground-pane", room, || self.draw(cx));
     }
 
     fn facts(&self, app: &App) -> Option<(String, String)> {

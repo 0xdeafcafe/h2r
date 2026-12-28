@@ -1105,7 +1105,7 @@ mod tests {
                 h.scene
                     .items
                     .iter()
-                    .any(|i| { i.window == "##status-row" && i.label.starts_with("No game running") }),
+                    .any(|i| { i.window == "##status-row" && i.label.starts_with("Game not running") }),
                 "game link missing in {tool:?}",
             );
             // No map is open, so F5 reaches Play and reports the missing map.
@@ -1627,15 +1627,20 @@ mod tests {
             "##pane-problems",
             "##pane-jobs",
             "##pane-patches",
+            "##pane-changes",
             "##pane-review",
+            "##review-drawer-queue",
             "##pane-assistant",
+            "##pane-chat",
             "##assistant-list",
             "##assistant-said",
+            "##assistant-composer",
             "##assistant-connect",
             "##pane-console",
             "##problems",
             "##problem-rows",
             "##output-list",
+            "##output-steps",
             "##output-task",
             "##job-lines",
             "##waiting",

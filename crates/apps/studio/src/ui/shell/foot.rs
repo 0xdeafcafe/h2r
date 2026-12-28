@@ -36,6 +36,7 @@ enum Does {
     /// It says there is no document, and is not pressed.
     Nothing,
     Game,
+    Profiler,
     RecoverDraft,
     Restart(Restart),
     /// The Devices page, at the device this names.
@@ -153,6 +154,17 @@ impl Studio {
                 ..Cell::new(Does::RecoverDraft, "tag-recovery", "Recovered draft", "Restore or discard unsaved tag edits for this level")
             });
         }
+        let playing = app.pairing.input.captured();
+        if playing {
+            let player = agent_proto::pad::PadParams::default().player + 1;
+            cells.push(Cell { acts: false, ..Cell::new(Does::Nothing, "status-controller", format!("Controller {player}"), "The game's controller port for Studio's captured input") });
+            if let Some(fps) = app.picture_fps().filter(|fps| fps.is_finite()) {
+                if !said.cells.iter().any(|cell| cell.id == "world-fps") {
+                    cells.push(Cell::new(Does::Profiler, "world-fps", format!("{fps:.0} fps"), "The rate the game picture arrives at. Opens the Profiler"));
+                }
+                cells.push(Cell { acts: false, ..Cell::new(Does::Nothing, "status-picture-interval", format!("{:.1} ms", 1000.0 / fps), "The average time between pictures at the displayed rate") });
+            }
+        }
         let view = self.play.play.displayed_link(app);
         let mut state = view.in_short(self.play.play.rest(app), |map| app.name_of_map(map));
         if let Some(more) = view.issue_summary() {
@@ -167,7 +179,6 @@ impl Studio {
             },
             ..Cell::new(Does::Game, "link-pill", crate::ui::kit::words::fit(ui, &one_line(&state), if compact { 132.0 } else { WORDS_MAX }), view.why.as_deref().map_or_else(|| does.to_owned(), |why| plain::shown(why).into_owned()))
         });
-        let playing = app.pairing.input.captured();
         // Every information line is already in the log. Connection details
         // belong there, with the short connection state in the game cell.
         let hint = if let Some(step) = self.held_step() {
@@ -180,7 +191,7 @@ impl Studio {
         } else if let Some(hint) = self.hint.as_deref().filter(|s| !s.is_empty()) {
             host_shell::words::say(hint).into_owned()
         } else if let Some(map) = app.session.map_name().filter(|_| playing) {
-            format!("Playing {}. {}", app.name_of_map(map), self.played_as(app))
+            format!("Playing {}. {}.", app.name_of_map(map), self.played_as(app))
         } else if !said.hint.is_empty() {
             host_shell::words::say(&said.hint).into_owned()
         } else {
@@ -216,6 +227,7 @@ impl Studio {
                 app.error_seen();
             }
             Some(Does::Dismiss) => app.error_seen(),
+            Some(Does::Profiler) => app.open_tool_page(crate::app::shell::LinkPage::Profiler),
             Some(Does::Screen(n)) => self.chrome.pressed = Some(said.cells[n].id),
             Some(Does::Device) => {
                 app.devices.picked = edited.map(|(id, _)| id);

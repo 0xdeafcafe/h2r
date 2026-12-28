@@ -12,9 +12,9 @@ use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, TextField};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Len, Pad};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::{talk, words};
 use crate::ui::shell::Cx;
 
@@ -29,38 +29,35 @@ pub(super) struct Connect {
 }
 
 impl Connect {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: Area) {
         let ui = cx.ui;
-        let width = room[0] - 2.0 * space::EDGE - 10.0;
-        scroll(ui, "##assistant-connect", room, || {
-            let [x, y] = ui.cursor_screen_pos();
-            let x = x + space::EDGE;
-            ui.set_cursor_screen_pos([x, y + space::WORD]);
-            let about = "Choose who answers new conversations. Sign in with the program itself. Your sign-in stays there.";
-            words::paragraph(ui, about, t::DIM, width);
-            if !self.wrong.is_empty() {
-                self.down(cx, x);
-                feedback::explain(ui, Level::Error, &self.wrong, width);
-            }
-            for choice in Choice::ALL {
-                self.down(cx, x);
-                self.one(cx, choice, width);
-            }
-            self.down(cx, x);
-            let mut on = cx.app.assistant.settings().on_ick;
-            let tip = Tip::new("Work on ick itself", "It works in ick's own source folder instead of the package's. Leave it off to make maps");
-            if button::toggle(ui, "assistant-on-ick", &tip, &mut on, false, None) {
-                cx.app.assistant_settings(|s| s.on_ick = on);
-            }
-            self.down(cx, x);
-            let does = "Opens the settings, where you add skills and tools of your own";
-            if Button::new("assistant-extras", "Skills and tools", does).show(ui)
-                && let Err(why) = cx.app.open_page("settings")
-            {
-                self.wrong = why;
-            }
-            let [_, y] = ui.cursor_screen_pos();
-            end_at(ui, [x, y + space::WORD]);
+        room.scroll(ui, "##assistant-connect", |column| {
+            column.inset(Pad::all(space::EDGE), |body| {
+                body.gap(space::WORD);
+                let about = "Choose who answers new conversations. Sign in with the program itself. Your sign-in stays there.";
+                body.put(|width| words::paragraph(ui, about, t::DIM, width));
+                if !self.wrong.is_empty() {
+                    body.put(|width| feedback::explain(ui, Level::Error, &self.wrong, width));
+                }
+                for choice in Choice::ALL {
+                    body.put(|width| self.one(cx, choice, width));
+                }
+                body.put(|_| {
+                    let mut on = cx.app.assistant.settings().on_ick;
+                    let tip = Tip::new("Work on ick itself", "It works in ick's own source folder instead of the package's. Leave it off to make maps");
+                    if button::toggle(ui, "assistant-on-ick", &tip, &mut on, false, None) {
+                        cx.app.assistant_settings(|s| s.on_ick = on);
+                    }
+                });
+                body.put(|_| {
+                    let does = "Opens the settings, where you add skills and tools of your own";
+                    if Button::new("assistant-extras", "Skills and tools", does).show(ui)
+                        && let Err(why) = cx.app.open_page("settings")
+                    {
+                        self.wrong = why;
+                    }
+                });
+            });
         });
     }
 
@@ -69,11 +66,6 @@ impl Connect {
         self.keys.clear();
         self.models.clear();
         self.wrong.clear();
-    }
-
-    fn down(&self, cx: &Cx<'_, '_>, x: f32) {
-        let [_, y] = cx.ui.cursor_screen_pos();
-        cx.ui.set_cursor_screen_pos([x, y + space::WORD]);
     }
 
     fn one(&mut self, cx: &mut Cx<'_, '_>, choice: Choice, width: f32) {
@@ -142,17 +134,24 @@ impl Connect {
         let off = host_shell::can(host_shell::Offer::Vault).err();
         let hint = "Optional API key";
         let tip = Tip::new("API key", "Your API account pays for replies. ick keeps this key only in the Keychain");
-        let button = Button::new("save", "Save", "").natural(ui).max(size::DIALOG_BUTTON[0] * 0.6);
-        let [x, y] = ui.cursor_screen_pos();
-        let field_width = (width - button - space::icon()).max(1.0);
-        let save = bar::action_group_spaced(ui, space::icon(), |row| {
-            let returned = row.item(field_width, |ui| {
-                TextField::new(&of("key"), tip, hint, field_width).secret().off(off).show(ui, typed);
-                field::returned(ui)
+        let save_id = of("key-in");
+        let button = Button::new(&save_id, "Save", "Puts the key in the Keychain and uses it from now on");
+        let mut save = false;
+        layout::column_wide(ui, width, |column| {
+            column.put(|width| {
+                let height = size::field().max(size::button());
+                let cells = [Len::REST, Len::Is(button.natural(ui))];
+                layout::across(ui, [width, height], &cells, space::ICON, |n, cell| {
+                    if n == 0 {
+                        TextField::new(&of("key"), tip, hint, cell.width()).secret().off(off).show(ui, typed);
+                        save = field::returned(ui) && off.is_none() && !typed.trim().is_empty();
+                    } else {
+                        let none = off.or(typed.trim().is_empty().then_some("Type or paste a key first"));
+                        save |= button.width(cell.width()).off(none).show(ui);
+                    }
+                });
             });
-            let none = off.or(typed.trim().is_empty().then_some("Type or paste a key first"));
-            row.show(Button::new(&of("key-in"), "Save", "Puts the key in the Keychain and uses it from now on").width(button).off(none))
-                || (returned && none.is_none())
+            column.space(space::ICON);
         });
         if save {
             self.wrong = match cx.app.assistant_key(choice.runs, &std::mem::take(typed)) {
@@ -160,7 +159,6 @@ impl Connect {
                 Err(why) => why,
             };
         }
-        end_at(ui, [x, y + size::BUTTON + space::ICON]);
     }
 
     fn model(&mut self, cx: &mut Cx<'_, '_>, choice: Choice, now: &str, width: f32) {

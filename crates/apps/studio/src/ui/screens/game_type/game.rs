@@ -12,14 +12,13 @@ use crate::ui::kit::button::{Button, toggle};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::shell::Cx;
 
 const MODES: [ReloadMode; 3] = [ReloadMode::Auto, ReloadMode::InPlace, ReloadMode::Restart];
-const MODE_W: f32 = 104.0;
 /// How many of the calls the game refused are listed, the newest first.
 const REFUSALS: usize = 20;
 
@@ -111,33 +110,36 @@ fn facts(s: &State, here: Option<&str>) -> Vec<Fact> {
     list
 }
 
-fn tools(cx: &mut Cx<'_, '_>) {
+fn tools(cx: &mut Cx<'_, '_>, area: Area) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    bar::ground(ui, cx.room[0], size::PANE_TOOLS);
-    let why = off(cx.app);
-    let go = Button::new("rules-game-reload", "Reload into the game", "Puts the script in the running game, or starts ick's own with it");
-    if bar::centred(ui, size::FIELD, || go.icon(Icon::Play).key(Bound::Panel("Reload the script into the game")).beside_field().off(why.as_deref()).show(ui)) {
-        reload(cx.app);
-    }
-    bar::gap(ui);
-    bar::word(ui, "How");
-    let r = &mut cx.app.rules;
-    let on = MODES.iter().position(|m| *m == r.mode).unwrap_or(0);
-    let tip = Tip::new("How it is reloaded", "Auto keeps the scores and the players when it can, and restarts the game when it cannot. In place never restarts, Restart always does");
-    if let Some(n) = Combo::new("rules-game-mode", tip, mode_words(r.mode), MODE_W).bar().choose(ui, &MODES.map(mode_words), on) {
-        r.mode = MODES[n];
-    }
-    bar::gap(ui);
-    let tip = Tip::new("Reload on save", "Each save puts the script in the running game as well");
-    bar::centred(ui, size::FIELD, || toggle(ui, "rules-game-on-save", &tip, &mut r.reload_on_save, false, None));
-    end_at(ui, [x, y + size::PANE_TOOLS]);
+    bar::pane_bar(ui, "rules-game-tools", area.width(), 0.0, |end, w| {
+        if end != bar::End::Left {
+            return;
+        }
+        let why = off(cx.app);
+        let go = Button::new("rules-game-reload", "Reload into the game", "Puts the script in the running game, or starts ick's own with it");
+        if bar::centred(ui, size::FIELD, || go.icon(Icon::Play).key(Bound::Panel("Reload the script into the game")).beside_field().off(why.as_deref()).show(ui)) {
+            reload(cx.app);
+        }
+        bar::gap(ui);
+        bar::word(ui, "How");
+        let r = &mut cx.app.rules;
+        let on = MODES.iter().position(|m| *m == r.mode).unwrap_or(0);
+        let tip = Tip::new("How it is reloaded", "Auto keeps the scores and the players when it can, and restarts the game when it cannot. In place never restarts, Restart always does");
+        if let Some(n) = Combo::new("rules-game-mode", tip, mode_words(r.mode), size::COMBO_MIN.min(w)).bar().choose(ui, &MODES.map(mode_words), on) {
+            r.mode = MODES[n];
+        }
+        bar::gap(ui);
+        let tip = Tip::new("Reload on save", "Each save puts the script in the running game as well");
+        bar::centred(ui, size::FIELD, || toggle(ui, "rules-game-on-save", &tip, &mut r.reload_on_save, false, None));
+    });
 }
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    tools(cx);
-    let room = [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)];
+    let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+    dock.top(size::PANE_TOOLS, |area| tools(cx, area));
+    let area = dock.rest();
     let last = went(&cx.app.rules.reload);
     let paired = cx.app.game_paired();
     if paired {
@@ -146,14 +148,14 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
         let why = off(cx.app);
         let hint = why.as_deref().unwrap_or("Reload starts ick's own game with the script in it. A game paired in the game link takes it too");
         let act = why.is_none().then_some(("Reload into the game", "Starts ick's own game with the script in it", Bound::Panel("Reload the script into the game")));
-        if feedback::empty_keyed(ui, "rules-game-none", Icon::Play, "No game plays it yet", hint, act, room) {
+        if area.draw(ui, |area| feedback::empty_keyed(ui, "rules-game-none", Icon::Play, "No game plays it yet", hint, act, area.size())).unwrap_or(false) {
             reload(cx.app);
         }
         return;
     }
     let r = &cx.app.rules;
     let here = r.analysis.check.as_ref().and_then(|c| c.hash.as_deref());
-    scroll(ui, "##rules-game", room, || {
+    area.scroll(ui, "##rules-game", |col| col.put(|_| {
         if let Some((level, words, why)) = &last {
             Row::new("rules-last-reload", words).list().icon(level.icon()).does("How the last reload went").show(ui);
             if !why.is_empty() {
@@ -185,7 +187,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
                 Row::new(&format!("rules-refused-{n}"), &words).list().icon(Icon::Warning).note(&note).does("The script went on without it").show(ui);
             }
         }
-    });
+    }));
 }
 
 #[cfg(test)]

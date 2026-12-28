@@ -46,13 +46,11 @@ const PAD: [(Key, Input); 14] = [
 ];
 
 /// The button on the preview bar that starts it.
-pub(super) fn button(cx: &mut Cx<'_, '_>, front: Option<&Front>) {
-    let on = cx.app.menus.walk.on;
+pub(super) fn button(front: Option<&Front>, on: bool) -> Button<'static> {
     let off = (!on && !front.is_some_and(Front::is_menu)).then_some("Pick a menu first: a HUD has no presses");
+    let (words, icon) = if on { ("Stop playing", Icon::Stop) } else { ("Play the menu", Icon::Play) };
     let does = "Goes through the menus in the picture as a player does, with the keys or a controller. No game runs";
-    if Tool::new("menus-walk", Icon::Controller, "Play the menu", does).key(Bound::Own("P")).switch(on).off(off).show(cx.ui) {
-        cx.actions.push(Action::Menus(MenusAction::Play(!on)));
-    }
+    Button::new("menus-walk", words, does).icon(icon).beside_field().key(Bound::Own("P")).off(off)
 }
 
 /// The presses of this frame. The keys are the walk's while the page has

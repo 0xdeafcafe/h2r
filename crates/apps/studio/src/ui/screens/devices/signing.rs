@@ -12,8 +12,9 @@ use crate::device_build::{Action, Target};
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
-use crate::ui::kit::feedback::Level;
+use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, TextField};
+use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{MenuRow, rule};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -126,10 +127,48 @@ impl Signing {
         if target == Target::Xbox {
             self.xbox_group(ui, dialogs);
         } else if target.apple() {
-            self.apple_group(ui, target, dialogs, root);
+            self.apple_group(ui, target, dialogs, root, false);
         } else {
             fact(ui, "device-key", "Signing", "Use the same computer to update an installed game", "Android build tools");
         }
+    }
+
+    pub(super) fn setup(&mut self, ui: &Ui, target: Target, dialogs: bool, root: Option<&PathBuf>) {
+        if target.apple() {
+            let width = (size::LABEL_W + space::WORD + size::FORM_W).min(ui.content_region_avail()[0]);
+            let _room = crate::ui::kit::pane::window::RightRoom::new(ui, (ui.content_region_avail()[0] - width).max(0.0));
+            self.apple_group(ui, target, dialogs, root, true);
+        } else {
+            self.show(ui, target, dialogs, root);
+        }
+    }
+
+    pub(super) fn checks(&mut self, ui: &Ui, dialogs: bool, root: Option<PathBuf>) {
+        self.teams_landed();
+        let message = if self.pending.is_some() {
+            "Looking for teams"
+        } else if !self.requested {
+            "Read the signing teams for this project"
+        } else if self.teams.teams.is_empty() {
+            "No team found in Xcode"
+        } else {
+            "Signing teams found in Xcode"
+        };
+        let off = if !dialogs || root.is_none() {
+            Some("Read teams in the desktop app with the project open")
+        } else {
+            self.pending.is_some().then_some("Looking for teams")
+        };
+        crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |width| {
+            feedback::message(ui, Level::Info, self.teams.note.as_deref().unwrap_or(message), width);
+            crate::ui::kit::words::paragraph(ui, "Add an account in Xcode, then read the teams again. You can also enter a team ID here.", crate::ui::kit::tokens::DIM, width);
+            if Button::new("setup-read-teams", "Read teams again", "Reads team IDs from the Xcode projects")
+                .icon(Icon::Refresh).off(off).show(ui)
+                && let Some(root) = root
+            {
+                self.refresh(root);
+            }
+        });
     }
 
     fn xbox_group(&mut self, ui: &Ui, dialogs: bool) {
@@ -165,7 +204,7 @@ impl Signing {
         self.pending = None;
     }
 
-    fn apple_group(&mut self, ui: &Ui, target: Target, dialogs: bool, root: Option<&PathBuf>) {
+    fn apple_group(&mut self, ui: &Ui, target: Target, dialogs: bool, root: Option<&PathBuf>, setup: bool) {
         if dialogs
             && !self.requested
             && let Some(dir) = root
@@ -196,7 +235,7 @@ impl Signing {
         let mut again = false;
         let does = "The Apple team a build is signed for. With nobody picked, Install uses the project's own team";
         let tip = Tip::new("Signed by", does);
-        prop("device-teams", tip).form(ui, |w, _| {
+        signing_row(ui, prop("device-teams", tip), setup, |w| {
             bar::action_group_spaced(ui, space::icon(), |row| {
                 let width = w - size::field() - space::icon();
                 row.item(width, |ui| Combo::new("device-teams", tip, &shown, width).list(ui, || {
@@ -219,7 +258,7 @@ impl Signing {
         if let Some(value) = draft.as_mut() {
             let tip = Tip::new("Team ID", "Enter the 10 letters and digits of your developer team ID").key(Bound::Focused("Return"));
             let mut enter = false;
-            prop("device-team-id", tip).form(ui, |w, _| {
+            signing_row(ui, prop("device-team-id", tip), setup, |w| {
                 enter = TextField::new("device-team-id", tip, "Team ID", w).on_return().show(ui, value);
             });
             let count = value.chars().count();
@@ -229,9 +268,13 @@ impl Signing {
             } else if valid {
                 "Xcode checks signing when you install."
             } else {
-                "Use the letters and digits from your developer account."
+                "Use the 10 letters and numbers from your developer account."
             };
-            said(ui, None, &format!("{count} of 10 characters. {note}"));
+            if setup {
+                crate::ui::kit::form::layout::field_note(ui, note, size::LABEL_W + space::WORD, None);
+            } else {
+                said(ui, None, &format!("{count} of 10 characters. {note}"));
+            }
             let use_team = Button::new("device-use-team", "Use this team", "Keeps this team ID for the next build and install")
                 .tone(Tone::Primary)
                 .key(Bound::Focused("Return"))
@@ -253,9 +296,9 @@ impl Signing {
         {
             *selected = before;
         }
-        if let Some(note) = &self.teams.note {
+        if !setup && let Some(note) = &self.teams.note {
             said(ui, None, note);
-        } else if draft.is_none() && selected.is_empty() && configured.is_none() && self.pending.is_none() {
+        } else if !setup && draft.is_none() && selected.is_empty() && configured.is_none() && self.pending.is_none() {
             said(ui, Some(Level::Warning), "Install needs a team. Pick one here, or set one in the Xcode project.");
         }
         if again
@@ -264,6 +307,14 @@ impl Signing {
         {
             self.refresh(dir.clone());
         }
+    }
+}
+
+fn signing_row(ui: &Ui, row: Property<'_>, setup: bool, field: impl FnOnce(f32)) {
+    if setup {
+        row.show(ui, |w, _| field(w));
+    } else {
+        row.form(ui, |w, _| field(w));
     }
 }
 

@@ -6,8 +6,8 @@ use hs::Item;
 use crate::app::script_live::Live;
 use crate::app::scripts::{Entry, LinkKind};
 use crate::app::{Action, ScriptAction};
-use crate::ui::kit::{button::Button, card::picture, field, icon::Icon, row::{self, Row}, tips::{Bound, Tip}, touch::scroll};
-use crate::ui::screens::parts::{button, words_in};
+use crate::ui::kit::{bar, button::Button, card, field, icon::Icon, layout::{Area, Pad, Stick}, row::{self, Row}, tips::{Bound, Tip}, tokens::{self as t, size, space}};
+use crate::ui::screens::parts::{button, on_glass, words_in};
 use crate::ui::shell::Cx;
 
 #[derive(Default)]
@@ -29,22 +29,28 @@ fn wake_words(wake: i64, tick: Option<u64>) -> String {
 }
 
 impl Running {
-    fn picture(&self, cx: &mut Cx<'_, '_>, width: f32, height: f32) {
+    fn picture(&self, cx: &mut Cx<'_, '_>) {
         let Some(map) = cx.app.session.map_name().map(str::to_owned) else { return };
         let name = cx.app.name_of_map(&map);
-        let h = (width * 0.56).min(height * 0.29).min(180.0);
-        if h < 54.0 { return; }
-        if self.live.tick.is_some() && !self.live.stale
-            && let Some((id, pixels)) = cx.studio.script_picture(cx.app, cx.gpu)
-        {
-            row::group(cx.ui, &format!("{name} · Game picture"));
-            picture::in_well(cx.ui, h, pixels.map(|n| n as f32), id);
-        } else if let Some(pic) = cx.app.campaign_level_picture("halo2", &map).or_else(|| cx.app.test_level_picture(&map))
-            && let Some(id) = cx.studio.map_list.picture(cx.gpu, &format!("script-level:{map}"), &pic)
-        {
-            row::group(cx.ui, &format!("{name} · Level picture"));
-            picture::in_well(cx.ui, h, [pic.width as f32, pic.height as f32], id);
-        }
+        let live = if self.live.tick.is_some() && !self.live.stale { cx.studio.script_picture(cx.app, cx.gpu) } else { None };
+        let picture = live.or_else(|| {
+            let pic = cx.app.campaign_level_picture("halo2", &map).or_else(|| cx.app.test_level_picture(&map))?;
+            let id = cx.studio.map_list.picture(cx.gpu, &format!("script-level:{map}"), &pic)?;
+            Some((id, [pic.width, pic.height]))
+        });
+        let Some(picture) = picture else { return; };
+        let ui = cx.ui;
+        let width = ui.content_region_avail()[0];
+        Area::here(ui, [width, size::LEVEL_CARD]).draw(ui, |area| {
+            let (top, bottom) = area.corners();
+            card::cover(ui, picture, top, bottom, [0.5; 2]);
+            let glass = area.pad(Pad::all(space::EDGE));
+            let name = crate::ui::kit::words::fit(ui, &name, glass.pad(Pad::sides(space::EDGE, 0.0)).width());
+            if !name.is_empty() {
+                let at = glass.stick(Stick::BottomLeft, [glass.width(), size::TOOL]).corners().0;
+                on_glass(ui, "script-live-level", at, None, &[(&name, t::MARK)]);
+            }
+        });
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
@@ -54,8 +60,8 @@ impl Running {
         let mut ask = false;
         let mut properties = false;
         let room = cx.room;
-        scroll(ui, "##script-running", room, || {
-            self.picture(cx, ui.content_region_avail()[0], room[1]);
+        Area::here(ui, room).scroll(ui, "##script-running", |col| col.put(|_| {
+            self.picture(cx);
             let live = &mut self.live;
             let has = live.tick.is_some() || !live.threads.is_empty() || !live.globals.is_empty();
             let note = if live.stale { format!("Earlier values · {}", live.note) }
@@ -64,8 +70,7 @@ impl Running {
             let detail = live.detail.as_deref().unwrap_or("The game supplies its active script slots and scalar globals");
             let tick = live.tick.map_or_else(String::new, |tick| format!("Tick {tick}"));
             let help = format!("{detail}. Opens the selected definition's properties");
-            let hit = Row::new("script-sample", &note).list().icon(Icon::Clock).note(&tick).does(&help).show(ui);
-            if hit.opened || hit.clicked { properties = true; }
+            let status = Row::new("script-sample", &note).list().icon(Icon::Clock).note(&tick).does(&help);
             if has {
                 let io = ui.io();
                 let key = cx.focused && ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS)
@@ -74,7 +79,16 @@ impl Running {
                 let label = if live.held { "Resume values" } else { "Hold values" };
                 let hold = Button::new("script-hold", label, "Freezes only these readings. The game and picture continue")
                     .key(Bound::Panel("Hold or resume the sampled values"));
-                if button(ui, hold) || key { live.held = !live.held; }
+                let mut pressed = false;
+                let width = ui.content_region_avail()[0];
+                bar::pane_bar(ui, "script-runtime-tools", width, hold.natural(ui), |end, w| match end {
+                    bar::End::Left => {
+                        let hit = bar::centred(ui, size::row(), || status.show_width(ui, w));
+                        properties |= hit.opened || hit.clicked;
+                    }
+                    bar::End::Right => pressed = bar::centred(ui, size::button(), || hold.show(ui)),
+                });
+                if pressed || key { live.held = !live.held; }
                 let width = ui.content_region_avail()[0];
                 field::search(ui, "script-live-find", Tip::new("Find a value", "Matches script and global names"),
                     "Find a script or global", &mut self.find, width);
@@ -84,7 +98,7 @@ impl Running {
                     .map(|e| ((e.source.name.as_str(), matches!(e.source.item, Item::Global(_))), e.source.item)).collect();
                 let selected = cx.app.scripts.selected;
                 let entry = selected.and_then(|item| l.entry(item));
-                row::group(ui, "Script threads");
+                crate::ui::kit::things::group(ui, "Scripts", "", width);
                 let mut threads: Vec<_> = live.threads.iter().filter(|t| t.name.to_lowercase().contains(&find)).collect();
                 threads.sort_by_key(|t| (!used_by(entry, &t.name, LinkKind::Script), t.slot));
                 if threads.is_empty() { words_in(ui, "No matching thread in this sample."); }
@@ -116,11 +130,13 @@ impl Running {
                     if hit.clicked || hit.opened { go = target; }
                 }
             } else {
+                let hit = status.show(ui);
+                properties |= hit.opened || hit.clicked;
                 let info = Button::new("script-properties", "Show references", "Shows what the selected definition uses and what calls it");
                 properties |= button(ui, info);
             }
-            ask = button(ui, Button::new("script-expression", "Expression", "Opens the expression pane. Nothing runs until you ask"));
-        });
+            ask = button(ui, Button::new("script-expression", "Add expression", "Opens the expression pane. Nothing runs until you ask"));
+        }));
         if let Some(item) = go { cx.actions.push(Action::Script(ScriptAction::Select(item))); }
         if ask { cx.show_pane("game"); }
         if properties { cx.show_pane("about"); }

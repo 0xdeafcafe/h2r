@@ -11,19 +11,20 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::field::{Combo, Number, with_button};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Len, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::app::pose_background::Backdrop;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::shell::Cx;
 
-const FROM_W: f32 = 112.0;
+const FROM_W: f32 = size::DIALOG_LABEL;
 /// How wide the light tools are with Brightness in the list.
 pub(super) const LIGHT_TOOLS_W: f32 = size::TOOL + bar::NEXT + FROM_W;
-const BRIGHTNESS_W: f32 = 100.0;
+const BRIGHTNESS_W: f32 = size::LABEL_W;
 pub(super) const LIGHT_TOOLS_WIDE: f32 = LIGHT_TOOLS_W + bar::NEXT + BRIGHTNESS_W;
-const TIME_W: f32 = 84.0;
-pub(super) const BACKDROP_W: f32 = 82.0;
+const TIME_W: f32 = size::DIALOG_MIN_BUTTON;
+pub(super) const BACKDROP_W: f32 = size::DIALOG_BUTTON[0];
 
 pub(super) fn backdrop(cx: &mut Cx<'_, '_>, id: &str, width: f32) -> Option<Backdrop> {
     let labels = ["Grid", "Plain", "Level"];
@@ -57,9 +58,17 @@ pub(super) fn time_tools_w(swing: Option<f64>) -> f32 {
 /// runs, and where it is in a `swing`. Nothing for a picture that stands.
 pub(super) fn time_tools(cx: &mut Cx<'_, '_>, [run, at]: [&str; 2], swing: Option<f64>, key: Bound) {
     let Some(swing) = swing else { return };
-    run_tool(cx, run, key);
-    bar::next(cx.ui);
-    bar::centred(cx.ui, size::FIELD, || time_field(cx, at, TIME_W, swing));
+    let ui = cx.ui;
+    let cells = [Len::Is(size::TOOL), Len::Is(TIME_W)];
+    ui.group(|| layout::across(ui, [time_tools_w(Some(swing)) - bar::GAP, size::TOOL], &cells, bar::NEXT, |n, slot| {
+        if n == 0 {
+            run_tool(cx, run, key);
+        } else {
+            slot.stick(Stick::Centre, [slot.width(), size::field()]).draw(ui, |field| {
+                time_field(cx, at, field.width(), swing);
+            });
+        }
+    }));
     bar::gap(cx.ui);
 }
 
@@ -91,15 +100,21 @@ pub(super) fn time_field(cx: &mut Cx<'_, '_>, id: &str, width: f32, swing: f64) 
 /// when the bar only has room for the compact group.
 pub(super) fn light_tools(cx: &mut Cx<'_, '_>, [on, from]: [&str; 2], keys: [Bound; 2], inline: bool) {
     let ui = cx.ui;
-    if Tool::new(on, Icon::Light, "Light", "Switch between lighting and plain colours").switch(cx.app.lit()).key(keys[0]).show(ui) {
-        cx.actions.push(cx.app.other_light());
-    }
-    bar::next(ui);
-    light_list(cx, from, FROM_W, keys[1], true, !inline);
-    if inline {
-        bar::next(ui);
-        bar::centred(ui, size::FIELD, || brightness(cx, &format!("{from}-brightness"), BRIGHTNESS_W));
-    }
+    let cells = [Len::Is(size::TOOL), Len::Is(FROM_W), Len::Is(BRIGHTNESS_W)];
+    let (width, count) = if inline { (LIGHT_TOOLS_WIDE, 3) } else { (LIGHT_TOOLS_W, 2) };
+    ui.group(|| layout::across(ui, [width, size::TOOL], &cells[..count], bar::NEXT, |n, slot| match n {
+        0 => {
+            if Tool::new(on, Icon::Light, "Light", "Switch between lighting and plain colours").switch(cx.app.lit()).key(keys[0]).show(ui) {
+                cx.actions.push(cx.app.other_light());
+            }
+        }
+        1 => light_list(cx, from, slot.width(), keys[1], true, !inline),
+        _ => {
+            slot.stick(Stick::Centre, [slot.width(), size::field()]).draw(ui, |field| {
+                brightness(cx, &format!("{from}-brightness"), field.width());
+            });
+        }
+    }));
 }
 
 /// The selector in a settings row, beside a Brightness row of its own.

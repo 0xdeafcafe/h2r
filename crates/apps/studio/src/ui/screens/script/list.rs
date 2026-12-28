@@ -11,13 +11,14 @@ use crate::app::scripts::nav::{self, Draft, Filter, Hit, Key as DraftKey};
 use crate::app::scripts::{Entry, Loaded};
 use crate::app::{Action, App, ScriptAction};
 use crate::ui::interact;
-use crate::ui::kit::{feedback, tabs};
-use crate::ui::kit::field::search;
+use crate::ui::kit::{bar, feedback};
+use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
+use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::shell::Cx;
 
 const GROUPING: [(&str, &str); 2] = [
@@ -212,16 +213,33 @@ impl List {
         let app = &*cx.app;
         let Ok(l) = app.scripts_loaded() else { return };
         interact::find_here(ui, interact::Panel::Scripts);
+        let mut dock = Dock::new(ui, Area::here(ui, room));
         let tip = Tip::new("Search the scripts", "Finds names first, then lines of their text").key(Bound::Own("Up, Down, Return"));
-        let changed = search(ui, "scripts-find", tip, "Search names and text", &mut self.find, room[0]);
+        let changed = dock.top(size::SEARCH, |area| search(ui, "scripts-find", tip, "Search names and text", &mut self.find, area.width())).unwrap_or(false);
         let grouped = self.find.trim().is_empty();
-        let mut h = room[1] - size::SEARCH;
         if grouped {
-            if let Some(mode) = tabs::switch(ui, "scripts-group", &GROUPING, usize::from(self.by_kind)) {
+            let current = usize::from(self.by_kind);
+            let mut mode = None;
+            dock.top(size::PANE_TOOLS, |area| bar::pane_bar(ui, "scripts-group-bar", area.width(), 0.0, |end, w| {
+                if end == bar::End::Left {
+                    bar::word(ui, "Group by");
+                    let tip = Tip::new("Group by", "Choose how the script list is grouped");
+                    let width = w.min(size::FACT_LABEL[1]);
+                    bar::centred(ui, size::field(), || {
+                        Combo::new("scripts-group", tip, GROUPING[current].0, width).list(ui, || {
+                            for (i, (words, help)) in GROUPING.into_iter().enumerate() {
+                                if MenuRow::new(&format!("scripts-group-{i}"), words).does(help).check(i == current).show(ui) {
+                                    mode = Some(i);
+                                }
+                            }
+                        });
+                    });
+                }
+            }));
+            if let Some(mode) = mode {
                 self.by_kind = mode == 1;
                 self.follow = app.scripts.selected;
             }
-            h -= size::TOOL;
             if changed {
                 self.follow = app.scripts.selected;
             }
@@ -231,15 +249,14 @@ impl List {
                 self.shut.remove(&Group::of(e, self.by_kind));
             }
         }
-        let [x, y] = ui.cursor_screen_pos();
-        let h = h.max(size::ROW);
+        let area = dock.rest();
         let mut drafts = app.scripts.drafts.borrow_mut();
         let rows = self.rows(l, gone(l, &drafts));
         let mut go = self.keyed(ui, app, &rows, focused);
         self.follow = go.or(self.follow);
         if rows.is_empty() {
             let act = ("Clear the search", "Lists every script and global again");
-            if feedback::empty(ui, "scripts-no-match", Icon::Search, "Nothing has that in it", "", Some(act), [room[0], h]) {
+            if area.draw(ui, |area| feedback::empty(ui, "scripts-no-match", Icon::Search, "Nothing has that in it", "", Some(act), area.size())).unwrap_or(false) {
                 self.find.clear();
                 self.follow = app.scripts.selected;
             }
@@ -247,18 +264,17 @@ impl List {
         }
         let selected = app.scripts.selected;
         let (mut fold, mut drop) = (None, None);
-        scroll(ui, "##scripts-list", [room[0], h], || {
+        area.scroll(ui, "##scripts-list", |col| col.put(|_| {
             if changed && !grouped {
                 ui.set_scroll_y(0.0);
             }
-            if let Some(at) = self.follow.take().and_then(|item| rows.iter().position(|r| matches!(r, At::Def(h, _) if h.item == item))) {
-                let (row, top) = (at as f32 * size::ROW, ui.scroll_y());
-                if row < top || row + size::ROW > top + h {
-                    ui.set_scroll_y((row - h * 0.5).max(0.0));
-                }
+            let reveal = self.follow.take().and_then(|item| rows.iter().position(|r| matches!(r, At::Def(h, _) if h.item == item)));
+            let mut seen = ListClipper::new(rows.len()).items_height(size::ROW).begin(ui);
+            if let Some(at) = reveal {
+                seen.include_item_by_index(at);
             }
-            let seen = ListClipper::new(rows.len()).items_height(size::ROW).begin(ui);
-            for row in seen.iter().filter_map(|n| rows.get(n)) {
+            for n in seen.iter() {
+                let Some(row) = rows.get(n) else { continue };
                 match row {
                     At::Group(n, many, open) => {
                         let words = n.title();
@@ -311,9 +327,11 @@ impl List {
                         }
                     }
                 }
+                if reveal == Some(n) && !ui.is_item_visible() {
+                    ui.set_scroll_here_y(0.5);
+                }
             }
-        });
-        end_at(ui, [x, y + h]);
+        }));
         if let Some(key) = drop {
             drafts.remove(&key);
         }

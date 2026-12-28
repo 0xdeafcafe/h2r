@@ -29,10 +29,10 @@ costs the game a little of what it measures.
 
 | Size | Points |
 |---|---|
-| The frames | 29% of the document with a selection, 49% without |
-| The GPU's frames | 16% of the document |
-| The threads of a picked frame | Remaining document height, scrolls |
-| What took the time | Resizable lower pane, initially 236 |
+| The frames | 35% of the document, capped at 160 with a selection. 49% without a selection |
+| The GPU's frames | Up to 84 |
+| The threads of a picked frame | Up to 124, scrolls |
+| What took the time | Resizable lower pane, initially 252 |
 
 ## Frames
 
@@ -47,18 +47,19 @@ the last 30 seconds.
 | Press a bar of a thread | Names it in the **Frame** pane |
 | Double click a call | Goes to the object it was given |
 | Double click a cost | Goes to its longest frame |
-| Right click a cost | Its longest frame, its object, its tag, Copy |
+| Right click a cost | Its longest frame, sort by owner, its object, its tag, Copy |
 | Press a column's title | Sorts by it. A row with no number stays last |
 
 The game says how long each part of a frame took and not when it began, so the
 bars of a thread stand end to end. The page says so above them. A trace has the
 starts, and its bars are where they ran.
 
-**What took the time** compares means across recordings. A bar extends left
+**What took the time** compares means across recordings. The toolbar names
+the reference recording, and the comparison column uses the same name. A bar extends left
 of zero when the cost fell and right when it rose. Every row uses the same
 scale. A blank comparison means the reference lacks that measurement.
 **Frame** shows a single frame, where the system times include their calls.
-**Live hitches** keeps its own history. **Beside Studio** sits below the
+**Hitches** keeps its own history. **Beside Studio** sits below the
 recording list when process readings are available. Drag the divider to
 resize it or press the heading to fold it. The table shows the last reading
 while the strip is held or a saved recording is open.
@@ -107,7 +108,7 @@ Delete only takes it off the list. Open a local recording before deleting it so
 Undo can restore the recording, reference and selected frame. Undo retains the
 last recording edit.
 
-**Live hitches** keeps the last 200 of the running game by themselves, each with what
+**Hitches** keeps the last 200 of the running game by themselves, each with what
 ran in it, after the strip has moved on and between runs.
 
 **Beside Studio** has what Studio, the game and the level renderer take of a

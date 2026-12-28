@@ -34,10 +34,11 @@ of its own.
 
 ## What a playlist plays
 
-Each rotation row has a level picture, game type, weight and chance.
+Each rotation row has a level picture, the level and game type on separate
+lines, weight and chance.
 A playlist holds 1 to 100 entries. Search the rotation by level or
 game type. Search the slots separately by number or title. Both searches
-leave the chances unchanged. **Also on this level** links to matches on
+leave the chances unchanged. **Other entries on this level** links to matches on
 the same level in other slots of the draft.
 
 Drag the bar or type the number. The scale follows the largest weight in
@@ -66,7 +67,7 @@ not in the list ([the picker](../editor-play.md#playlists)).
 | Description | 127 bytes |
 | Kind | Free for all or teams, ranked or not, or clan matches. Its maps and words stay |
 | Players | The fewest and the most in a match, or teams and the players in each. A match holds 16 |
-| Old playlists | The ones Halo 2 had, with what can't be used here and why |
+| Use an old playlist | The ones Halo 2 had, with what can't be used here and why |
 
 A blank or long title stays in the field with the reason beside it. **Shorten
 it** keeps as much of a long title as fits. A long description stays as typed
@@ -81,7 +82,7 @@ whole.
 
 ## Live
 
-The Changes pane aligns Live and draft values across the whole file.
+The Live pane aligns Live and draft values across the whole file.
 Choose a changed playlist to see its rotation. Compare reads the served
 set without publishing anything.
 

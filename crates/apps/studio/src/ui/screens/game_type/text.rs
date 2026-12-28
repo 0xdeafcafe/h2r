@@ -258,9 +258,9 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<r
             swallow,
             typed: &mut typed,
         };
-        let [x, y] = ui.cursor_pos();
-        ui.set_cursor_pos([x + gutter, y]);
+        ui.indent_by(gutter);
         crate::ui::kit::code::editor(ui, "##rules-text", &mut r.text, [width, height], caret);
+        ui.unindent_by(gutter);
     }
     r.typing = ui.is_item_active();
     interact::document_text(r.typing);
@@ -378,14 +378,11 @@ fn hover(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, byte: usize) {
     }
     ui.tooltip(|| {
         let width = popup_width(ui);
-        {
-            let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-            for (text, colour, _) in &problems {
-                crate::ui::kit::words::coloured(ui, *colour, text);
-            }
-            if problems.iter().any(|p| p.2) {
-                crate::ui::kit::words::muted(ui, "Cmd+. for quick fixes");
-            }
+        for (text, colour, _) in &problems {
+            crate::ui::kit::words::paragraph(ui, text, *colour, width);
+        }
+        if problems.iter().any(|p| p.2) {
+            crate::ui::kit::words::muted(ui, "Cmd+. for quick fixes");
         }
         if !problems.is_empty() && !blocks.is_empty() {
             ui.separator();

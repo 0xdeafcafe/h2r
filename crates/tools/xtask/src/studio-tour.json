@@ -2416,7 +2416,8 @@
     "id": "shell-empty",
     "area": "shell",
     "calls": [
-      ["shell.open",{"page":"home"}],
+      ["shell.open",{"page":"shortcuts"}],
+      ["shell.menu",{"item":"close-page"}],
       ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
       ["tour.stand_in",{"game":"none"}]
     ],
@@ -2425,7 +2426,7 @@
     "reference": {
       "theme": "dark",
       "gaps": [
-        "The drawing has no open document and shows the old empty editing shell with an All levels tag tree, an empty Properties panel and quick command keys. Home is the available empty workspace."
+        "With no content ready, Studio shows the Start page for installation. The empty document uses the actual Library available to this session."
       ]
     },
     "width": 1440,

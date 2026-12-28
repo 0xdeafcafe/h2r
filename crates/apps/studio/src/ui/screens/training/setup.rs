@@ -16,17 +16,14 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, Combo, Number, TextField, search};
 use crate::ui::kit::form::{Property, RowHit};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Pad, column_wide};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::parts::{opens, row, words_in};
 use crate::ui::shell::Cx;
 
-/// The pane's width from which a row has its value beside its name.
-const WIDE: f32 = 560.0;
-/// The list of maps: its width, and the rows seen at once.
-const MAPS_W: f32 = 260.0;
+/// How many rows of the map picker are seen at once.
 const MAPS_ROWS: usize = 14;
 
 const SIDES: [(Side, &str); 3] = [(Side::Both, "Both in turn"), (Side::Red, "Red"), (Side::Blue, "Blue")];
@@ -152,16 +149,17 @@ impl Sheet {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let wide = cx.room[0] >= WIDE;
+        let area = Area::here(ui, cx.room);
         let app = &*cx.app;
         let before = &app.training.form;
         let (mut form, base) = (before.clone(), Setup::default());
         let (mut name, mut parallel) = (app.training.name.clone(), app.training.parallel);
-        scroll(ui, "##training-setup", cx.room, || {
+        area.scroll(ui, "##training-setup", |column| column.put(|width| {
+            let wide = width >= size::RIGHT.1[1];
             if self.choose_maps {
                 ui.set_scroll_y(0.0);
             }
-            ready(ui, app, cx.room[0]);
+            ready(ui, app, width);
             if opens(ui, "training-where", "Match", "", &mut self.open[0]) {
                 let tip = Tip::new("Name", "What the run is called. Empty, it is named for who learns and where");
                 row(ui, wide, &Property { id: "training-name", tip, ..Property::default() }, |w| {
@@ -200,7 +198,7 @@ impl Sheet {
                 at_once(ui, wide, app, &mut parallel);
                 words_in(ui, &how_much(app, &form));
             }
-        });
+        }));
         if name != app.training.name {
             cx.actions.push(act(TrainingAction::Name(name)));
         }
@@ -220,10 +218,11 @@ impl Sheet {
         row(ui, wide, &none, |w| {
             Combo::new("training-maps-value", tip, &said, w).open(std::mem::take(&mut self.choose_maps)).list(ui, || {
                 let all = app.training_maps();
-                search(ui, "training-maps-find", Tip::new("Find a map", "Shows only the maps with these words"), "Find a map", &mut self.find, MAPS_W);
+                search(ui, "training-maps-find", Tip::new("Find a map", "Shows only the maps with these words"), "Find a map", &mut self.find, size::DIALOG_CAP);
                 let typed = self.find.trim().to_lowercase();
                 let found: Vec<_> = all.iter().filter(|(_, name)| name.to_lowercase().contains(&typed)).collect();
-                scroll(ui, "##training-maps-list", [MAPS_W, found.len().clamp(1, MAPS_ROWS) as f32 * size::dialog_row()], || {
+                let area = Area::here(ui, [size::DIALOG_CAP, found.len().clamp(1, MAPS_ROWS) as f32 * size::dialog_row()]);
+                area.scroll(ui, "##training-maps-list", |column| column.put(|_| {
                     if found.is_empty() {
                         menu::group(ui, if all.is_empty() { "The open source has no multiplayer map" } else { "No map by that name" });
                     }
@@ -240,7 +239,7 @@ impl Sheet {
                             }
                         }
                     }
-                });
+                }));
                 menu::rule(ui);
                 if MenuRow::new("training-maps-none", "None").does("Takes every map out").show(ui) {
                     form.maps.clear();
@@ -255,12 +254,13 @@ fn ready(ui: &Ui, app: &App, w: f32) {
     if app.training.open.is_none() && app.training.runs().is_empty() && app.training.form.maps.is_empty() {
         return;
     }
-    for why in app.training.form.problems().iter().take(2) {
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        feedback::explain(ui, Level::Warning, why, w - 2.0 * space::EDGE);
-        end_at(ui, [x, (ui.item_rect_max()[1] + space::ICON).max(y + size::ROW + space::ICON)]);
-    }
+    column_wide(ui, w, |column| {
+        for why in app.training.form.problems().iter().take(2) {
+            column.inset(Pad::sides(space::EDGE, space::GROUP), |note| {
+                note.put(|width| feedback::explain(ui, Level::Warning, why, width));
+            });
+        }
+    });
 }
 
 fn who(ui: &Ui, wide: bool, app: &App, form: &mut Setup, base: &Setup) {

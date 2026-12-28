@@ -3,7 +3,7 @@
 //! added from.
 
 use content::campaign_list::{GAMES, LevelInfo, MAX_LEVELS};
-use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::{many, send};
 #[cfg(feature = "native")]
@@ -14,15 +14,15 @@ use crate::app::game_setup::campaign::{CampaignEdit, LevelState, Pickable, missi
 use crate::app::panel_state::Fix;
 #[cfg(feature = "native")]
 use crate::app::shell::LinkPage;
-use crate::ui::kit::card::{CARD, Card};
+use crate::ui::kit::card::{self, Card, Shown};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Len, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid, scroll};
 use crate::ui::shell::Cx;
 #[cfg(not(feature = "native"))]
 use crate::web::start::Ask;
@@ -30,8 +30,6 @@ use crate::web::start::Ask;
 pub(super) const FULL: &str = "A campaign holds no more missions";
 pub(super) const ADDS: &str = "Adds this level as the last mission";
 const ROWS: &str = "campaign-missions";
-/// From one row to the next.
-const STEP: f32 = size::ROW + 2.0;
 
 pub(super) fn game_name(game: &str) -> &'static str {
     match game {
@@ -77,8 +75,8 @@ impl Source {
     /// icon.
     pub(super) fn says(self) -> (&'static str, &'static str, &'static str, &'static str, Icon) {
         match self {
-            Source::Disc => ("disc", "A disc or a map\u{2026}", "Halo 2's own", "Opens a file dialog for a disc image or a map", Icon::Disc),
-            Source::Folder => ("folder", "A folder\u{2026}", "of maps", "Opens a file dialog for a folder of maps", Icon::FolderOpen),
+            Source::Disc => ("disc", "Add a disc or a map…", "Halo 2 campaign levels", "Opens a file dialog for a disc image or a map", Icon::Disc),
+            Source::Folder => ("folder", "Find a folder of maps…", "Campaign levels in a folder", "Opens a file dialog for a folder of maps", Icon::FolderOpen),
             Source::Games => ("games", "Games", "Halo and Halo 3", "Opens the page that converts the levels of other games", Icon::Download),
         }
     }
@@ -112,30 +110,35 @@ impl Source {
 /// The page with no level to add: where levels come from, in as many rows as
 /// the page's width needs.
 pub(super) fn no_levels(cx: &mut Cx<'_, '_>) {
-    const GAP: f32 = space::WORD;
+    let labels = Source::ALL.map(|from| format!("campaign-from-{}", from.says().0));
+    let cards: Vec<_> = Source::ALL.into_iter().zip(&labels).map(|(from, id)| {
+        let (_, words, note, does, icon) = from.says();
+        Card { id, tip: Tip::new(words, does), note, picture: None, icon, selected: false, off: from.off(cx.studio.dialogs) }
+    }).collect();
+    let head = ("campaign-no-levels", Icon::Flag, "No campaign level is here", "Open some, then put them in the order they are played");
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    let top = (cx.room[1] * 0.35).min(200.0);
-    feedback::empty(ui, "campaign-no-levels", Icon::Flag, "No campaign level is here", "Open some, then put them in the order they are played", None, [cx.room[0], top]);
-    let along = (((cx.room[0] - GAP) / (CARD[0] + GAP)) as usize).clamp(1, Source::ALL.len());
-    let wide = along as f32 * (CARD[0] + GAP) - GAP;
-    let left = x + ((cx.room[0] - wide) * 0.5).max(GAP).floor();
-    for (n, from) in Source::ALL.into_iter().enumerate() {
-        let (row, column) = ((n / along) as f32, (n % along) as f32);
-        let (id, words, note, does, icon) = from.says();
-        ui.set_cursor_screen_pos([left + column * (CARD[0] + GAP), y + top + row * (CARD[1] + GAP)]);
-        let id = format!("campaign-from-{id}");
-        let card = Card { id: &id, tip: Tip::new(words, does), note, picture: None, icon, selected: false, off: from.off(cx.studio.dialogs) };
-        if card.show(ui).clicked {
-            from.go(cx);
-        }
+    if let Some(n) = super::origin_cards(ui, Area::here(ui, cx.room), head, &cards) {
+        Source::ALL[n].go(cx);
     }
-    end_at(ui, [x, y + cx.room[1]]);
 }
 
-fn picture(cx: &mut Cx<'_, '_>, game: &str, map: &str) -> Option<TextureId> {
+pub(super) fn picture(cx: &mut Cx<'_, '_>, game: &str, map: &str) -> Option<Shown> {
     let picture = cx.app.campaign_level_picture(game, map)?;
-    cx.studio.map_list.picture(cx.gpu, &format!("mission:{game}:{map}"), &picture)
+    let texture = cx.studio.map_list.picture(cx.gpu, &format!("mission:{game}:{map}"), &picture)?;
+    Some((texture, [picture.width, picture.height]))
+}
+
+/// A level picture, name and caption in one of the left pane's choices.
+pub(super) fn choice(ui: &Ui, card: &Card<'_>, picture: Option<Shown>, [art_w, art_h]: [f32; 2]) -> crate::ui::kit::touch::Touch {
+    let width = ui.content_region_avail()[0];
+    let wide = art_w.min(width * 0.5);
+    match picture.filter(|_| wide >= size::ICON) {
+        Some(picture) => card.drawn(ui, width, wide, |[x, y], _| {
+            let [half_w, half_h] = [wide * 0.5, art_h * (wide / art_w) * 0.5];
+            card::cover(ui, picture, [x - half_w, y - half_h], [x + half_w, y + half_h], [0.5; 2]);
+        }),
+        None => card.choice(ui, width),
+    }
 }
 
 /// The full settings on hover, including the skulls that did not fit.
@@ -176,30 +179,45 @@ impl Missions {
         }
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, levels: &[Pickable]) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, levels: &[Pickable], mut details: impl FnMut(&mut Cx<'_, '_>, usize, &LevelInfo)) {
         let ui = cx.ui;
-        let missions = cx.app.game_setup.campaign.missions.clone();
-        let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-        let (left, top) = (x + space::EDGE, y + space::EDGE);
-        for (n, m) in missions.iter().enumerate() {
-            ui.set_cursor_screen_pos([left, top + n as f32 * STEP]);
-            self.row(cx, n, m, &mission_state(levels, m), w);
+        let editor = &cx.app.game_setup.campaign;
+        let selected = editor.selected;
+        let missions = editor.missions.clone();
+        let mut spans = Vec::with_capacity(missions.len());
+        layout::column(ui, |column| {
+            for (n, m) in missions.iter().enumerate() {
+                let width = column.width();
+                column.put(|_| {
+                    let top = Area::here(ui, [width, 0.0]).corners().0;
+                    ui.group(|| {
+                        self.row(cx, n, m, &mission_state(levels, m), width);
+                        if selected == Some(n) {
+                            details(cx, n, m);
+                        }
+                    });
+                    spans.push((top, [top[0] + width, ui.item_rect_max()[1]]));
+                });
+            }
+        });
+        if !drag::carrying() {
+            return;
         }
-        let foot = top + missions.len() as f32 * STEP;
         // A drop after the source moves up one place as the source leaves.
         let destination = |slot: usize, from: usize| if slot > from { slot - 1 } else { slot };
-        let dropped = drag::land_between(ui, [left, top - 1.0], [left + w, foot - 1.0], STEP, |c| {
+        let mouse = ui.io().mouse_pos()[1];
+        let Some((n, &(min, max))) = spans.iter().enumerate().find(|(_, (min, max))| min[1] <= mouse && mouse < max[1]) else { return };
+        let slot = n + usize::from(mouse >= (min[1] + max[1]) * 0.5);
+        let dropped = drag::land_between(ui, min, max, max[1] - min[1], |c| {
             let Cargo::Entry { of, key } = &c.what else { return None };
             let from = key.parse::<usize>().ok()?;
             if of != ROWS || from >= missions.len() {
                 return None;
             }
-            let slot = (((ui.io().mouse_pos()[1] - top + 1.0) / STEP).round() as usize).min(missions.len());
             let to = destination(slot, from);
             Some(Ok(if from == to { "Keep in place".into() } else { format!("Move to position {}", to + 1) }))
         });
-        if let Some((slot, Carried { what: Cargo::Entry { key, .. }, .. })) = dropped
+        if let Some((_, Carried { what: Cargo::Entry { key, .. }, .. })) = dropped
             && let Ok(from) = key.parse::<usize>()
         {
             let to = destination(slot, from);
@@ -207,24 +225,23 @@ impl Missions {
                 edit(cx, CampaignEdit::Move { from, to });
             }
         }
-        drag::scroll_near_edge(ui);
-        end_at(ui, [x, foot + space::EDGE]);
     }
 
     fn row(&mut self, cx: &mut Cx<'_, '_>, n: usize, m: &LevelInfo, state: &LevelState, w: f32) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
         let id = format!("mission-{}", m.map);
         let difficulty = m.difficulty.as_deref().map_or_else(|| "Player's choice".to_owned(), super::sentence);
         let bars = m.difficulty.as_deref().and_then(|d| content::campaign_list::DIFFICULTIES.iter().position(|&s| s == d)).map_or(0, |i| i + 1);
         let skulls: Vec<_> = m.skulls.iter().filter_map(|s| content::skull_set::KEYS.iter().position(|&key| key == s.as_str())).collect();
         let note = plays_on(m, &difficulty, &skulls);
         let coins: Vec<_> = skulls.iter().take(5).filter_map(|&i| self.art.get(cx, i)).collect();
-        let picture = picture(cx, game_of(m), &m.map);
+        let picture = picture(cx, game_of(m), &m.map).map(|p| p.0);
         let picked = cx.app.game_setup.campaign.selected == Some(n);
         let word = state_word(state);
-        let state_w = word.map_or(0.0, |word| feedback::state_width(ui, word) + space::WORD);
+        let state_w = word.map_or(0.0, |word| feedback::state_width(ui, word));
+        let state_visible = word.is_some() && state_w + size::FORM_INLINE_MIN + space::WORD <= w;
         let does = "Pick to change the mission, or drag to move it in the order";
+        let note = if let Some(word) = word.filter(|_| !state_visible) { format!("{note} · {word}") } else { note };
         let tip = Tip::new(&m.name, does).note(&note).picture(picture);
         let card = Card { id: &id, tip, note: game_name(game_of(m)), picture, icon: Icon::Level, selected: picked, off: None };
         let row = crate::ui::kit::mission::Mission {
@@ -236,7 +253,19 @@ impl Missions {
             skulls: &coins,
             count: m.skulls.len(),
         };
-        let on = row.show(ui, (w - state_w).max(size::ROW));
+        let mut on = None;
+        let badge = if state_visible { state_w } else { 0.0 };
+        let gap = if state_visible { space::WORD } else { 0.0 };
+        layout::across(ui, [w, size::row()], &[Len::REST, Len::Is(badge)], gap, |column, cell| {
+            if column == 0 {
+                on = Some(row.show(ui, cell.width()));
+            } else if let Some(word) = word {
+                cell.stick(Stick::Centre, [cell.width(), size::field()]).draw(ui, |_| {
+                    feedback::state(ui, &format!("{id}-state"), Some(Level::Warning), &Tip::new(word, &state.why().unwrap_or_default()));
+                });
+            }
+        });
+        let Some(on) = on else { return };
         if picked && std::mem::take(&mut self.reveal) {
             ui.set_scroll_here_y(0.5);
         }
@@ -260,10 +289,6 @@ impl Missions {
         drag::carry(ui, &on, || Carried { what: Cargo::Entry { of: ROWS.into(), key: n.to_string() }, name: m.name.clone(), icon: Icon::Level, picture, count: 1 });
         if let Some(_menu) = menu::context(ui, &id, &on) {
             self.menu(cx, n, m, state);
-        }
-        if let Some(word) = word {
-            ui.set_cursor_screen_pos([x + w - state_w + space::WORD, mid(y, size::ROW, size::FIELD)]);
-            feedback::state(ui, &format!("{id}-state"), Some(Level::Warning), &Tip::new(word, &state.why().unwrap_or_default()));
         }
     }
 
@@ -308,66 +333,64 @@ pub(super) fn has(l: &Pickable, typed: &str) -> bool {
 
 /// The lower half of the campaigns dock. Keep the search in sight while
 /// scrolling the games and the ways to open more levels.
-pub(super) fn add_list(cx: &mut Cx<'_, '_>, levels: &[Pickable], typed: &mut String, focus: bool) {
-    use crate::ui::kit::{row, things, touch};
+pub(super) fn add_list(cx: &mut Cx<'_, '_>, area: Area, levels: &[Pickable], typed: &mut String, focus: bool) {
+    use crate::ui::kit::{row, things};
 
     let ui = cx.ui;
-    let [width, height] = cx.room;
-    things::group(ui, "Add a mission", "", width);
+    let mut dock = Dock::new(ui, area);
+    dock.top(size::BAND, |head| things::group(ui, "Add a mission", "", head.width()));
     if cx.app.game_setup.campaign.missions.len() >= MAX_LEVELS {
-        feedback::empty(ui, "campaign-full", Icon::Flag, FULL, "", None, [width, (height - size::BAND).max(1.0)]);
+        dock.fill(|room| feedback::empty(ui, "campaign-full", Icon::Flag, FULL, "", None, room.size()));
         return;
     }
     let mut picked = None;
-    touch::tight(ui, || {
-        let (changed, mut enter) = find(ui, typed, width, focus);
-        let room = [width, (height - size::BAND - size::SEARCH).max(1.0)];
-        scroll(ui, "##campaign-levels", room, || {
-            if changed {
-                ui.set_scroll_y(0.0);
-            }
-            let mut found = false;
-            for game in GAMES {
-                let mut heading = true;
-                for l in levels.iter().filter(|l| l.game == game && has(l, typed)) {
-                    if heading {
-                        row::group(ui, game_name(game));
-                        heading = false;
-                        found = true;
-                    }
-                    let there = mission_taken(&cx.app.game_setup.campaign.missions, &l.map);
-                    let note = if there { "Added" } else { state_word(&l.state).unwrap_or_default() };
-                    let why = l.state.why().unwrap_or_default();
-                    let id = format!("campaign-level-{}-{}", l.game, l.map);
-                    let card = Card {
-                        id: &id,
-                        tip: Tip::new(&l.name, ADDS).note(&why),
-                        note,
-                        picture: picture(cx, &l.game, &l.map),
-                        icon: Icon::Level,
-                        selected: false,
-                        off: there.then_some("This level is already in the campaign"),
-                    };
-                    let hit = card.compact(ui, ui.content_region_avail()[0]).clicked;
-                    if !there && (hit || enter) {
-                        picked = Some(l);
-                        enter = false;
-                    }
+    let (changed, mut enter) = dock.top(size::SEARCH, |bar| find(ui, typed, bar.width(), focus)).unwrap_or_default();
+    dock.rest().scroll(ui, "##campaign-levels", |_| {
+        if changed {
+            ui.set_scroll_y(0.0);
+        }
+        let mut found = false;
+        for game in GAMES {
+            let mut heading = true;
+            for l in levels.iter().filter(|l| l.game == game && has(l, typed)) {
+                if heading {
+                    row::group(ui, game_name(game));
+                    heading = false;
+                    found = true;
+                }
+                let there = mission_taken(&cx.app.game_setup.campaign.missions, &l.map);
+                let note = if there { "Already in this campaign" } else { state_word(&l.state).unwrap_or("Campaign") };
+                let why = l.state.why().unwrap_or_default();
+                let id = format!("campaign-level-{}-{}", l.game, l.map);
+                let picture = picture(cx, &l.game, &l.map);
+                let card = Card {
+                    id: &id,
+                    tip: Tip::new(&l.name, ADDS).note(&why).picture(picture.map(|p| p.0)),
+                    note,
+                    picture: picture.map(|p| p.0),
+                    icon: Icon::Level,
+                    selected: false,
+                    off: there.then_some("This level is already in the campaign"),
+                };
+                let hit = choice(ui, &card, picture, [size::LEVEL_PICTURE, crate::ui::kit::tile::LAYER]).clicked;
+                if !there && (hit || enter) {
+                    picked = Some(l);
+                    enter = false;
                 }
             }
-            if !found {
-                let words = if levels.is_empty() { "No campaign level is here" } else { "No level by that name" };
-                feedback::empty(ui, "campaign-none", Icon::Search, words, "", None, [ui.content_region_avail()[0], size::row() * 3.0]);
+        }
+        if !found {
+            let words = if levels.is_empty() { "No campaign level is here" } else { "No level by that name" };
+            feedback::empty(ui, "campaign-none", Icon::Search, words, "", None, [ui.content_region_avail()[0], size::row() * 3.0]);
+        }
+        row::group(ui, "More levels");
+        for from in Source::ALL {
+            let (id, words, _, does, icon) = from.says();
+            let id = format!("campaign-more-{id}");
+            if row::Row::new(&id, words).list().icon(icon).does(does).off(from.off(cx.studio.dialogs)).show(ui).clicked {
+                from.go(cx);
             }
-            row::group(ui, "More levels");
-            for from in Source::ALL {
-                let (id, words, _, does, icon) = from.says();
-                let id = format!("campaign-more-{id}");
-                if row::Row::new(&id, words).list().icon(icon).does(does).off(from.off(cx.studio.dialogs)).show(ui).clicked {
-                    from.go(cx);
-                }
-            }
-        });
+        }
     });
     if let Some(l) = picked {
         edit(cx, CampaignEdit::Add { game: l.game.clone(), map: l.map.clone(), name: l.name.clone(), at: None });

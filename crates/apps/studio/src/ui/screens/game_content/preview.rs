@@ -14,7 +14,6 @@ use crate::app::model_damage::plan::{Plan, State};
 use crate::app::model_view::{Orbit, read_variants};
 use crate::app::object_picture::{Floor, ObjectPicture, Shot, Stands, Stood};
 use crate::ui::kit::bar;
-use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::marks::Over;
@@ -47,6 +46,23 @@ impl Preview {
 
     pub(super) fn turn_to(&mut self, id: TagId, degrees: f32) {
         self.cameras.entry(id.0).or_default().yaw = degrees.to_radians();
+    }
+
+    pub(super) fn fit(&mut self, id: TagId) {
+        self.cameras.entry(id.0).or_default().go_to(None);
+    }
+
+    fn read_look(&mut self, app: &App, id: TagId, model: Option<TagId>) -> &mut Look {
+        if self.look.as_ref().is_none_or(|(of, _)| *of != id) {
+            self.look = Some((id, model.and_then(|m| Look::read(app, m)).unwrap_or_default()));
+        }
+        &mut self.look.as_mut().unwrap().1
+    }
+
+    pub(super) fn controls(&mut self, cx: &mut Cx<'_, '_>, id: TagId, model: Option<TagId>) {
+        bar::next(cx.ui);
+        lit_by::light_tools(cx, ["content-lit", "content-light"], [Bound::Panel("Toggle model lighting"), Bound::Panel("Cycle model lights")], false);
+        self.read_look(cx.app, id, model).controls(cx);
     }
 
     /// One visible request per frame, one read at a time. Finish an
@@ -86,24 +102,13 @@ impl Preview {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: TagId, name: &str, model: Option<TagId>) {
         let ui = cx.ui;
-        if self.look.as_ref().is_none_or(|(of, _)| *of != id) {
-            self.look = Some((id, model.and_then(|m| Look::read(cx.app, m)).unwrap_or_default()));
-        }
+        self.read_look(cx.app, id, model);
         let (_, look) = self.look.as_mut().unwrap();
         let orbit = self.cameras.entry(id.0).or_default();
-        let [w, h] = cx.room;
-        let area = [w.max(1.0), (h - size::PANE_TOOLS).max(1.0)];
+        let area = cx.room.map(|n| n.max(1.0));
         let scale = ui.io().display_framebuffer_scale();
         let pixels = [0, 1].map(|i| (area[i] * scale[i]).round().max(1.0) as u32);
         let mut fit = false;
-        bar::pane_bar(ui, "content-view-options", w, 0.0, |end, _| {
-            if let bar::End::Left = end {
-                fit |= Tool::new("content-view-fit", Icon::Fit, "Fit", "Shows the whole model from this angle").key(Bound::Panel("Fit the preview")).show(ui);
-                look.controls(cx);
-                bar::gap(ui);
-                lit_by::light_tools(cx, ["content-lit", "content-light"], [Bound::Panel("Toggle model lighting"), Bound::Panel("Cycle model lights")], false);
-            }
-        });
         let (busy, why) = match self.picture.follow(cx.app, &[id], cx.gpu.ctx) {
             Stands::Reading => (true, None),
             Stands::Ready { fresh } => (!fresh, None),
@@ -151,7 +156,8 @@ impl Preview {
         }
         if picture.is_some() {
             let angle = orbit.yaw.to_degrees().rem_euclid(360.0).round() as u32 % 360;
-            Over::new(hit.touch.min, area).facts(ui, name, &format!("{angle}°"));
+            let look = look.labels.get(look.selected).map_or("Standard", String::as_str);
+            Over::new(hit.touch.min, area).facts(ui, name, &format!("{look}, {angle}°"));
         }
     }
 }
@@ -187,13 +193,13 @@ impl Look {
 
     fn controls(&mut self, cx: &mut Cx<'_, '_>) {
         let Some(model) = self.model else { return };
-        if self.labels.len() <= 1 {
-            return;
-        }
         bar::gap(cx.ui);
         let names: Vec<_> = self.labels.iter().map(String::as_str).collect();
         let tip = Tip::new("Look", "Shows this model's parts in a saved look");
-        if let Some(n) = Combo::new("content-look", tip, names[self.selected], 126.0).bar().choose(cx.ui, &names, self.selected) {
+        bar::said(cx.ui, "Look");
+        bar::next(cx.ui);
+        let look = Combo::new("content-look", tip, names[self.selected], size::DIALOG_LABEL).bar().off((names.len() <= 1).then_some("The model has one look"));
+        if let Some(n) = look.choose(cx.ui, &names, self.selected) {
             self.selected = n;
             self.damage = State::New;
             self.plan = n.checked_sub(1).and_then(|v| Plan::read(cx.app.shown_tags(), model, Some(v)).ok());
@@ -202,15 +208,17 @@ impl Look {
             }).collect();
             self.dress();
         }
-        if self.states.len() > 1 {
-            bar::next(cx.ui);
-            let labels: Vec<_> = self.states.iter().map(|s| s.label()).collect();
-            let at = self.states.iter().position(|&s| s == self.damage).unwrap_or(0);
-            let tip = Tip::new("Damage", "Shows the damaged versions this look defines");
-            if let Some(n) = Combo::new("content-damage", tip, labels[at], 98.0).bar().choose(cx.ui, &labels, at) {
-                self.damage = self.states[n];
-                self.dress();
-            }
+        bar::next(cx.ui);
+        bar::said(cx.ui, "Damage");
+        bar::next(cx.ui);
+        let labels: Vec<_> = self.states.iter().map(|s| if *s == State::New { "None" } else { s.label() }).collect();
+        let at = self.states.iter().position(|&s| s == self.damage).unwrap_or(0);
+        let tip = Tip::new("Damage", "Shows the damaged versions this look defines");
+        let damage = Combo::new("content-damage", tip, labels.get(at).copied().unwrap_or("None"), size::LABEL_W).bar()
+            .off((labels.len() <= 1).then_some("This look has no damage states"));
+        if let Some(n) = damage.choose(cx.ui, &labels, at) {
+            self.damage = self.states[n];
+            self.dress();
         }
     }
 

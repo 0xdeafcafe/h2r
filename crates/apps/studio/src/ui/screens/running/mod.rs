@@ -28,6 +28,7 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{search, seeking};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::{bar, live, tabs};
@@ -39,10 +40,7 @@ const MEMORY: &str = "memory";
 const TIMING: &str = "timing";
 const EDITS: &str = "game-edits";
 const PASSES: &str = "passes";
-const BELOW_H: f32 = size::PANE_TITLE + size::FOOT_TAB + size::PANE_TOOLS + size::BAND + 6.0 * size::PROPERTY;
-const PASS_H: f32 = size::PANE_TITLE + size::FOOT_TAB + 2.0 * size::BAND + 18.0 * size::ROW;
 const FIND: &str = "Find objects";
-const FIND_W: f32 = 220.0;
 /// How long a game may take to answer before the page says it does not.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// After this long with not one word of a game it is no longer said to
@@ -267,10 +265,11 @@ fn lacks(app: &App, which: Which, now: Instant) -> Vec<(Level, String)> {
 
 /// What is said over the page of `which`, in its own place, with another
 /// game to choose once this one has stopped. The room under it.
-fn over(app: &App, which: Which, ui: &Ui, said: &[(Level, String)], room: [f32; 2]) -> ([f32; 2], Option<Does>) {
+fn over(app: &App, which: Which, ui: &Ui, said: &[(Level, String)], area: Area) -> (Area, Option<Does>) {
     let act = hung(app, which, Instant::now()).map(|_| CHOOSE);
-    let chosen = live::note_with(ui, "running-said", said, act);
-    (live::under(room), chosen.then_some(Does::Choose))
+    let mut dock = Dock::new(ui, area);
+    let chosen = dock.top(live::NOTE, |_| live::note_with(ui, "running-said", said, act));
+    (dock.rest(), chosen.filter(|&pressed| pressed).map(|_| Does::Choose))
 }
 
 #[derive(Default)]
@@ -423,18 +422,18 @@ impl Screen for Running {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
-        let memory = Pane::new(MEMORY, "Memory", Icon::Layers, Place::Foot).size(BELOW_H);
-        let timing = Pane::new(TIMING, "Timing", Icon::Clock, Place::Foot).size(BELOW_H);
+        let memory = Pane::new(MEMORY, "Memory", Icon::Layers, Place::Foot).size(size::LEFT.1[0]);
+        let timing = Pane::new(TIMING, "Timing", Icon::Clock, Place::Foot).size(size::LEFT.1[0]);
         let below = if rendering(app.front_page()) { [timing, memory] } else { [memory, timing] };
         let mut panes = vec![
             Pane::new(SESSION, "Session", Icon::Info, Place::Left).key(Bound::Own("3")),
             Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right),
         ];
         if !rendering(app.front_page()) {
-            panes.push(Pane::new(PASSES, "Render passes", Icon::Layers, Place::Below).size(PASS_H));
+            panes.push(Pane::new(PASSES, "Rendering", Icon::Layers, Place::Below).size(size::LEFT.1[1]));
         }
         panes.extend(below);
-        panes.push(Pane::new(EDITS, "Edits for the game", Icon::Undo, Place::Below).size(PASS_H));
+        panes.push(Pane::new(EDITS, "Edits for the game", Icon::Undo, Place::Below).size(size::LEFT.1[1]));
         panes
     }
 
@@ -484,7 +483,8 @@ impl Screen for Running {
         let ui = cx.ui;
         let passes = rendering(cx.page);
         let mut asked = None;
-        bar::tools(ui, "running-more", cx.room[0], if passes { 0.0 } else { FIND_W }, |end, _| match end {
+        let find_width = size::SCREEN_STRIP[1];
+        bar::tools(ui, "running-more", cx.room[0], if passes { 0.0 } else { find_width }, |end, _| match end {
             bar::End::Left => {
                 if let Some(n) = tabs::switch(ui, "running-view", &VIEWS, usize::from(passes)) {
                     asked = Some(Does::View([LinkPage::Objects, LinkPage::Rendering][n]));
@@ -515,7 +515,7 @@ impl Screen for Running {
                 )
                 .key(Bound::Own("F"));
                 let mut changed = false;
-                let mut draw = || changed = search(ui, "running-find", tip, FIND, &mut words, FIND_W);
+                let mut draw = || changed = search(ui, "running-find", tip, FIND, &mut words, find_width);
                 if std::mem::take(&mut self.find) {
                     seeking(draw);
                 } else {
@@ -557,14 +557,12 @@ impl Screen for Running {
             }
             return;
         }
+        let area = Area::here(ui, cx.room);
         let asked = if passes {
-            self.passes.draw(cx)
+            self.passes.draw(cx, area)
         } else {
-            let room = cx.room;
-            let (remaining, command) = self.side.preview(cx);
-            cx.room = remaining;
-            let row = self.objects.draw(cx);
-            cx.room = room;
+            let (remaining, command) = self.side.preview(cx, area);
+            let row = self.objects.draw(cx, remaining);
             command.or(row)
         };
         if let Some(does) = asked {
@@ -617,11 +615,27 @@ impl Screen for Running {
                 acts: false,
             });
         }
+        if !passes {
+            if let Some(table) = live.objects.table.as_ref().map(|read| &read.value) {
+                let shown = table.rows.len();
+                if table.truncated() || table.offset > 0 {
+                    cells.push(Cell {
+                        id: "objects",
+                        words: format!("{shown} of {} objects", table.total),
+                        does: "Objects on this page out of those that match the search",
+                        acts: false,
+                    });
+                }
+            }
+            if let Some(rate) = live.session.as_ref().and_then(|session| session.fps) {
+                cells.push(Cell { id: "rate", words: format!("{rate:.0} fps"), does: "Frames shown a second", acts: false });
+            }
+        }
         let hint = match (passes, live.query.selected.is_some(), self.passes.picked.is_some()) {
             (false, false, _) => {
                 "Press an object to see what the game holds of it. F finds, comma and full stop turn the page."
             }
-            (false, true, _) => "J goes to it in the World, T opens its tag, Esc lets it go.",
+            (false, true, _) => "H holds the readings. Enter goes to the object in the World. T opens its tag.",
             (true, _, false) => "Press a pass to leave it out or draw it alone. R draws them all again.",
             (true, _, true) => "O leaves it out, S draws it alone, Esc lets it go.",
         };

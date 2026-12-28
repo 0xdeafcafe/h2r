@@ -15,18 +15,14 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Pad};
 use crate::ui::kit::row::{Row, group};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::words::paragraph;
-use crate::ui::kit::{bar, touch};
+use crate::ui::kit::bar;
 use crate::ui::screens::parts::{opens, words_in};
 use crate::ui::shell::Cx;
-
-/// The pane's width from which a row has its value beside its name.
-const WIDE: f32 = 560.0;
-/// The list of game types over a result.
-const TYPES_W: f32 = 150.0;
 
 pub(super) struct Matches {
     /// The matches that were played, folded away or not.
@@ -109,7 +105,6 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>) {
 /// What the next run is asked to be.
 pub(super) fn setup(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    let wide = cx.room[0] >= WIDE;
     if cx.app.session.is_open() {
         cx.app.poll_readiness();
     }
@@ -118,7 +113,8 @@ pub(super) fn setup(cx: &mut Cx<'_, '_>) {
         _ => Vec::new(),
     };
     let ask = &mut cx.app.playtest_ask;
-    touch::scroll(ui, "##playtest-setup", cx.room, || {
+    Area::here(ui, cx.room).scroll(ui, "##playtest-setup", |column| column.put(|width| {
+        let wide = width >= size::RIGHT.1[1];
         // None, each type the level is ready for, the script, then the
         // practice.
         let mut words = vec!["Every type it is ready for"];
@@ -155,7 +151,7 @@ pub(super) fn setup(cx: &mut Cx<'_, '_>) {
             ask.films = Films::ALL[n];
         }
         words_in(ui, "The level is played as it is saved, so save your changes first.");
-    });
+    }));
 }
 
 /// How the matches stand, in a line, and how far they are.
@@ -178,7 +174,7 @@ fn said(app: &App) -> (Level, String, Option<f32>) {
 
 impl Matches {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, [w, h]) = (cx.ui, cx.room);
+        let ui = cx.ui;
         if !cx.app.playtest.is_shown() {
             let (words, hint) = if cx.app.session.is_open() {
                 ("No match has been played", "Pick the game type and how many matches in Setup, then Run")
@@ -188,51 +184,51 @@ impl Matches {
             feedback::empty(ui, "playtest-none", Icon::Bot, words, hint, None, cx.room);
             return;
         }
-        let [x, y] = ui.cursor_screen_pos();
+        let mut page = Dock::new(ui, Area::here(ui, cx.room));
         let (level, words, far) = said(cx.app);
-        self.head(cx, w);
-        let mut top = ui.cursor_screen_pos()[1];
-        ui.set_cursor_screen_pos([x + space::EDGE, top + space::ICON]);
-        feedback::message(ui, level, &words, w - 2.0 * space::EDGE);
-        top += size::ROW + 2.0 * space::ICON;
+        page.top(size::PANE_TOOLS, |area| self.head(cx, area.width()));
+        page.top(size::row() + 2.0 * space::GROUP, |area| {
+            area.pad(Pad::sides(space::EDGE, space::GROUP)).draw(ui, |line| feedback::message(ui, level, &words, line.width()));
+        });
         if let Some(far) = far {
-            ui.set_cursor_screen_pos([x, top]);
-            feedback::progress(ui, w, Some(far));
-            top += space::ICON;
+            page.gap(space::GROUP).top(space::GROUP, |area| feedback::progress(ui, area.width(), Some(far)));
         }
-        touch::end_at(ui, [x, top]);
         let shown = &cx.app.playtest;
         let mut watch = None;
-        touch::scroll(ui, "##playtest-result", [w, (h - (top - y)).max(1.0)], || {
+        page.rest().scroll(ui, "##playtest-result", |column| {
             // Its first line is the head's.
             for line in rows(shown).iter().skip(1) {
-                let [x, y] = ui.cursor_screen_pos();
-                ui.set_cursor_screen_pos([x + space::EDGE, y]);
-                let room = (ui.content_region_avail()[0] - space::EDGE).max(1.0);
-                match line.tone {
-                    Tone::Plain => paragraph(ui, &line.text, t::TEXT, room),
-                    Tone::Dim => paragraph(ui, &line.text, t::DIM, room),
-                    Tone::Warn => feedback::explain(ui, Level::Warning, &line.text, room),
-                }
-                touch::end_at(ui, [x, ui.item_rect_max()[1].max(y + size::ROW)]);
+                column.inset(Pad::sides(space::EDGE, 0.0), |inset| inset.put(|width| match line.tone {
+                    Tone::Plain => paragraph(ui, &line.text, t::TEXT, width),
+                    Tone::Dim => paragraph(ui, &line.text, t::DIM, width),
+                    Tone::Warn => feedback::explain(ui, Level::Warning, &line.text, width),
+                }));
             }
-            let Some(run) = shown.current_run() else { return };
-            let now: Vec<&JobId> = run.going().filter(|j| j.game_type == shown.game_type || shown.game_type.is_empty()).collect();
-            if !now.is_empty() {
-                group(ui, "Being played");
-                watch = going_rows(ui, &now).map(|id| (run.id.clone(), id));
-            }
-            let played = run.matches().filter(|(j, ..)| j.game_type == shown.game_type).count();
-            if played > 0 && opens(ui, "playtest-played", "Matches that were played", &played.to_string(), &mut self.played) {
-                watch = played_rows(ui, run, &shown.game_type).map(|id| (run.id.clone(), id)).or(watch.take());
-            }
-            if !run.failed().is_empty() && opens(ui, "playtest-failed", "Matches that failed", &run.failed().len().to_string(), &mut self.failed) {
-                failed_rows(ui, run);
-            }
+            watch = column.put(|_| {
+                let run = shown.current_run()?;
+                self.results(ui, run, &shown.game_type).map(|id| (run.id.clone(), id))
+            });
         });
         if let Some((run, id)) = watch {
             cx.app.playtest_ask.watch(&run, &id);
         }
+    }
+
+    fn results(&mut self, ui: &Ui, run: &Run, game_type: &str) -> Option<String> {
+        let now: Vec<&JobId> = run.going().filter(|j| j.game_type == game_type || game_type.is_empty()).collect();
+        let mut watch = None;
+        if !now.is_empty() {
+            group(ui, "Being played");
+            watch = going_rows(ui, &now);
+        }
+        let played = run.matches().filter(|(j, ..)| j.game_type == game_type).count();
+        if played > 0 && opens(ui, "playtest-played", "Matches that were played", &played.to_string(), &mut self.played) {
+            watch = played_rows(ui, run, game_type).or(watch);
+        }
+        if !run.failed().is_empty() && opens(ui, "playtest-failed", "Matches that failed", &run.failed().len().to_string(), &mut self.failed) {
+            failed_rows(ui, run);
+        }
+        watch
     }
 
     /// Which game type's result is on show, and which run and build it is.
@@ -251,7 +247,7 @@ impl Matches {
                     let more: Vec<&str> = more.iter().map(String::as_str).collect();
                     let tip = Tip::new("Game type", "Whose matches are read here and marked in the World");
                     let shown = on.map_or("", |n| more[n]);
-                    to = Combo::new("playtest-shown", tip, shown, TYPES_W).bar().choose(ui, &more, on.unwrap_or(more.len()));
+                    to = Combo::new("playtest-shown", tip, shown, size::LIST_SIDE_MIN).bar().choose(ui, &more, on.unwrap_or(more.len()));
                 }
             },
             bar::End::Right => bar::said(ui, &words),

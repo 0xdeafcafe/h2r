@@ -19,13 +19,14 @@ model, no account and no sign-in of its own.
 ## The panel
 
 `Shift+Cmd+J`, or **Assistant** in the View menu, brings the pane out beside
-any page (`AssistantPane` on the frame). Press the shortcut in the message
-box to put the pane away and keep the draft. It has three views: the
-conversations, one conversation, and the connections.
+any page (`AssistantPane` on the frame). The **Chat** tab at the foot of the
+window shows the same conversation and draft. Press the shortcut in the
+message box to put the pane away and keep the draft. The pane shows the
+conversation list, one conversation, or Connections.
 
 | Part | What it does |
 |---|---|
-| Text | Markdown: heads, lists, tables, code with a copy button, links that open web pages only (`markdown::page`). A text that comes in lumps shows at an even speed (`said::shows`). |
+| Text | Markdown: heads, lists, tables, code with a copy button, links that open web pages only (`markdown::page`). A text that comes in lumps shows at an even speed (`said::shows`). Right-click the last part of a reply for **Copy the answer**. |
 | The end | Short conversations sit against the input. A longer one follows the newest reply until the reader scrolls up. **Newest** resumes following. |
 | A tool | One plain line (`says::line`). It folds open to what it was given and what came back. |
 | A picture | In the text, and large when it is pressed. It is kept beside the conversation. |
@@ -33,7 +34,7 @@ conversations, one conversation, and the connections.
 | A step only the owner takes | The card gives the reason and the action. Picture generation stays in its editor, where the owner picks the references and presses **Make**. |
 | A question, or a permission | A card with the choices and a field, or **Allow**, **Always here** and **No**. |
 | The owner's message | Pressed, it has **Edit and send again** and **Copy**. |
-| The box | `Return` sends, `Shift+Return` begins a line. What is sent while it works waits above the box, and goes back into it when pressed. |
+| The box | `Return` sends and `Shift+Return` begins a line. Messages sent while it works wait above the box. Press one to take it back. The composer scrolls when the queue or draft needs more room. |
 | **Stop** | `Cmd+.`. Pressed twice, it ends the program. |
 
 **Take back** reverses the step while it is still the newest of its document
@@ -52,7 +53,7 @@ Map textures stay out of automatic picture replies. The owner can still
 export them locally and attach pictures of their own.
 
 The lock beside the model changes the same level preference as Settings.
-**Edit this draft** puts edits on Undo. **Work in a copy** sends them to
+**Edit this draft only** puts edits on Undo. **Work in a copy** sends them to
 Review. An open Agent request names the only edit allowed and takes
 precedence over that preference. The assistant cannot set its own scope.
 If the level or package changes during a reply, the conversation's editing

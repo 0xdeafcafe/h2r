@@ -6,20 +6,20 @@ use hopper_edit::map_variants::levels as every;
 use live_proto::hopper::defaults;
 use variants::GameVariant;
 
-use super::entries::{kind, picture};
-use crate::ui::kit::card::Card;
+use super::entries::{kind, shot};
+use crate::ui::kit::card::{self, Card};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 
-pub(super) const LIST_W: f32 = 320.0;
+pub(super) const LIST_W: f32 = size::RIGHT.0;
 /// Levels and game types seen at once.
-const LEVELS: f32 = 6.5;
+const LEVELS: usize = 7;
 const GAMES: usize = 16;
 
 /// The search at the top of a list that is open, with the keyboard as it
@@ -47,10 +47,10 @@ pub(super) fn levels(cx: &mut Cx<'_, '_>, id: &str, typed: &mut String, on: &[u3
     let enter = find(cx, id, "Find a level", typed);
     let found: Vec<(u32, &str)> = every().filter(|(_, name)| has(name, typed)).collect();
     let mut picked = None;
-    let tall = if found.is_empty() { 80.0 } else { (found.len() as f32).min(LEVELS) * size::row() + size::MENU_ROW };
-    scroll(ui, &format!("##{id}-levels"), [LIST_W, tall], || {
+    let tall = if found.is_empty() { card::SMALL[1] } else { found.len().min(LEVELS) as f32 * size::row() + size::MENU_ROW };
+    Area::here(ui, [LIST_W, tall]).scroll(ui, &format!("##{id}-levels"), |_| {
         if found.is_empty() {
-            feedback::empty(ui, &format!("{id}-none"), Icon::Search, "No level by that name", "", None, [LIST_W, 80.0]);
+            feedback::empty(ui, &format!("{id}-none"), Icon::Search, "No level by that name", "", None, [LIST_W, card::SMALL[1]]);
         }
         let mut last = "";
         for (n, (map, name)) in found.iter().enumerate() {
@@ -61,7 +61,7 @@ pub(super) fn levels(cx: &mut Cx<'_, '_>, id: &str, typed: &mut String, on: &[u3
                 last = group;
             }
             let marked = on.contains(map);
-            let picture = picture(cx, *map);
+            let picture = shot(cx, *map).map(|p| p.0);
             let does = if marked { "It is in there already" } else { "Plays it here" };
             let row = format!("{id}-level-{map}");
             let note = if marked { "In the playlist" } else { "" };
@@ -84,7 +84,7 @@ pub(super) fn games(cx: &mut Cx<'_, '_>, id: &str, typed: &mut String, on: Optio
     let mut picked = None;
     let first = found.iter().position(|(_, c)| c.usable());
     let rows = (found.len() + 2).clamp(3, GAMES);
-    scroll(ui, &format!("##{id}-games"), [LIST_W, rows as f32 * size::dialog_row()], || {
+    Area::here(ui, [LIST_W, rows as f32 * size::dialog_row()]).scroll(ui, &format!("##{id}-games"), |_| {
         if found.is_empty() {
             let hint = "A playlist plays game types made from a script";
             feedback::empty(ui, &format!("{id}-none"), Icon::Search, "No game type by that name", hint, None, [LIST_W, 3.0 * size::dialog_row()]);

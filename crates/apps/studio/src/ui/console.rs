@@ -22,6 +22,9 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use crate::app::{Action, App, frame::Drawer};
 use crate::theme::{self, Fonts, icon};
 use crate::ui::kit::bar::{self, End};
+use crate::ui::kit::field::Combo;
+use crate::ui::kit::menu::MenuRow;
+use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tokens::size;
 
@@ -157,6 +160,11 @@ impl ConsoleUi {
         self.keyboard_active()
     }
 
+    pub(super) fn game_status_hint(&self) -> Option<&'static str> {
+        (self.view == View::Game && self.game.connected())
+            .then_some("Tab completes the name. Return runs it in the game. Up and Down recall earlier commands.")
+    }
+
     /// Draw the Console over `room`: its tabs with the shown one's tools,
     /// then what it shows. `focused`: its pane has the keyboard.
     pub(super) fn console(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts, [w, h]: [f32; 2], focused: bool) {
@@ -173,7 +181,12 @@ impl ConsoleUi {
                 let to = tabs::strip_tabs(ui, "console-view", &words, on);
                 if self.view == View::Game && w > 420.0 {
                     bar::gap(ui);
-                    bar::said(ui, self.game.level());
+                    let tip = Tip::new("Game", "The running game that receives the commands");
+                    Combo::new("console-game", tip, self.game.level(), 160.0).bar().list(ui, || {
+                        if MenuRow::new("console-running-game", "Open Running game").does("Shows the game connection and its controls").show(ui) {
+                            app.open_tool_page(crate::app::shell::LinkPage::Session);
+                        }
+                    });
                 }
                 let Some(to) = to else { return };
                 self.view = VIEWS[to].0;

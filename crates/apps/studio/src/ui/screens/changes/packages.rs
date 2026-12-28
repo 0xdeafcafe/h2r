@@ -13,6 +13,7 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::drag;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -54,8 +55,20 @@ pub(super) fn switch(pack: &Pack) -> (&'static str, &'static str) {
 impl Packages {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, packs: &[Pack], shown: &str) -> Option<Ask> {
         let ui = cx.ui;
-        let [w, h] = cx.room;
-        let [x, y] = ui.cursor_screen_pos();
+        let mut ask = None;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.top(size::PANE_TOOLS, |area| ask = self.tools(cx, area.width(), packs, shown));
+        dock.top(size::SEARCH, |area| {
+            search(ui, "changes-pack-find", Tip::new(FIND, "Lists only the packages with these words in their name"), FIND, &mut self.find, area.width());
+        });
+        dock.fill(|area| {
+            ask = self.list(cx, area.size(), packs, shown).or(ask.take());
+        });
+        ask
+    }
+
+    fn tools(&self, cx: &Cx<'_, '_>, w: f32, packs: &[Pack], shown: &str) -> Option<Ask> {
+        let ui = cx.ui;
         let mut ask = None;
         bar::ground(ui, w, size::PANE_TOOLS);
         bar::pane_tools(ui, w, 2.0 * size::TOOL, |end| match end {
@@ -86,11 +99,13 @@ impl Packages {
                 }
             }
         });
-        ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
-        search(ui, "changes-pack-find", Tip::new(FIND, "Lists only the packages with these words in their name"), FIND, &mut self.find, w);
-        let top = y + size::PANE_TOOLS + size::SEARCH;
-        ui.set_cursor_screen_pos([x, top]);
-        crate::ui::kit::row::Rows::default().actions().scroll(ui, "##changes-packs", [w, (y + h - top).max(1.0)], || {
+        ask
+    }
+
+    fn list(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], packs: &[Pack], shown: &str) -> Option<Ask> {
+        let ui = cx.ui;
+        let mut ask = None;
+        crate::ui::kit::row::Rows::default().actions().scroll(ui, "##changes-packs", room, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let needle = self.find.trim().to_lowercase();
             let fits = |p: &&Pack| p.name.to_lowercase().contains(&needle) || p.id.contains(&needle);
@@ -133,7 +148,7 @@ impl Packages {
         if !pack.fixed {
             row = row.eye(pack.on, words, turns);
         }
-        let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+        let (_, [right, _]) = Area::here(ui, [ui.content_region_avail()[0], size::row()]).corners();
         let hit = row.show(ui);
         if drag::carries(ROW_DRAG) {
             if !ui.is_window_hovered_with_flags(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM) {
