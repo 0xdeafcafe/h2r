@@ -19,10 +19,10 @@ use crate::app::App;
 use crate::app::shell::{LinkPage, Page};
 use crate::asset_maker::{Route, View};
 use crate::ui::interact;
-use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::{Area, Len, Pad, Stick};
 use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -204,21 +204,6 @@ impl Maker {
     }
 }
 
-/// How the last thing asked went, over the page. The room left under it.
-fn says(cx: &Cx<'_, '_>, room: [f32; 2]) -> [f32; 2] {
-    let ui = cx.ui;
-    let Some(said) = &cx.app.maker.ui.said else { return room };
-    let (level, words) = match said {
-        Ok(words) => (Level::Done, words),
-        Err(why) => (Level::Error, why),
-    };
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    feedback::explain(ui, level, words, (room[0] - 2.0 * space::EDGE).max(1.0));
-    end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
-    [room[0], (room[1] - (ui.cursor_screen_pos()[1] - y)).max(1.0)]
-}
-
 impl Screen for Maker {
     fn kept_as(&self, app: &App) -> &'static str {
         if with_references(app) { "picture-ai" } else { self.id() }
@@ -235,18 +220,25 @@ impl Screen for Maker {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         interact::panel(cx.ui, interact::Panel::Page);
         self.keys(cx);
-        let room = if with_references(cx.app) { cx.room } else { says(cx, cx.room) };
-        match cx.app.maker.ui.route {
-            Route::File => {
-                let whole = std::mem::replace(&mut cx.room, room);
-                self.import.draw(cx);
-                cx.room = whole;
+        let ui = cx.ui;
+        if !with_references(cx.app) && let Some(said) = &cx.app.maker.ui.said {
+            match said {
+                Ok(words) => keep::words(cx, Level::Done, words),
+                Err(why) => keep::words(cx, Level::Error, why),
             }
-            Route::Other => self.routes.choices(cx),
-            Route::References => self.references.draw(cx, room),
-            Route::Like => self.like.draw(cx, room),
-            Route::Code => self.code.draw(cx, room),
         }
+        Area::here(ui, ui.content_region_avail()).stick(Stick::TopLeft, cx.room).draw(ui, |body| {
+            let room = body.size();
+            let whole = std::mem::replace(&mut cx.room, room);
+            match cx.app.maker.ui.route {
+                Route::File => { self.import.draw(cx); }
+                Route::Other => self.routes.choices(cx),
+                Route::References => self.references.draw(cx, room),
+                Route::Like => self.like.draw(cx, room),
+                Route::Code => self.code.draw(cx, room),
+            }
+            cx.room = whole;
+        });
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
@@ -260,7 +252,7 @@ impl Screen for Maker {
         if app.maker.ui.route == Route::File {
             let package = app.staged_package();
             if app.package_set().listed.iter().any(|entry| entry.id == package && entry.dir.is_some()) {
-                panes.push(Pane::new(PICTURES, "In this package", Icon::Picture, Place::Foot).size(shelf::HEIGHT));
+                panes.push(Pane::new(PICTURES, "Pictures in this package", Icon::Picture, Place::Foot).size(shelf::HEIGHT));
             }
         }
         panes
@@ -315,15 +307,15 @@ impl Screen for Maker {
             Route::Code => 4,
             Route::Other => return,
         };
+        let toolbar = Area::here(ui, cx.room).pad(Pad::sides(space::icon(), 0.0));
         if cx.app.maker.ui.route == Route::File {
             let width = cx.room[0];
             let zoom = super::picture::import::ZOOM_WIDTH;
-            let available = width - 2.0 * space::icon() - space::WORD;
-            let show_zoom = cx.app.new_asset.staged.is_some() && available >= zoom + size::COMBO_MIN;
+            let available = toolbar.columns(&[Len::REST, Len::Is(zoom)], space::WORD)[0].width();
+            let show_zoom = cx.app.new_asset.staged.is_some() && available >= size::COMBO_MIN;
             let mut picked = None;
-            bar::ends(ui, width, if show_zoom { zoom } else { 0.0 }, |end| match end {
+            bar::tools(ui, "maker-file-tools", width, if show_zoom { zoom } else { 0.0 }, |end, room| match end {
                 bar::End::Left => {
-                    let room = if show_zoom { available - zoom } else { available };
                     picked = tabs::choice(ui, "Start", &STARTS, &TIPS, "maker-view", selected, room.max(1.0));
                 }
                 bar::End::Right if show_zoom => self.import.tools(cx),
@@ -338,7 +330,7 @@ impl Screen for Maker {
             // The preview mode belongs to the picture. Keep the other ways to
             // start within reach without a second row of competing tabs.
             let width = cx.room[0];
-            let menu = size::FORM_LABEL_W.min((width - 2.0 * space::icon()).max(1.0));
+            let menu = size::FORM_LABEL_W.min(toolbar.width());
             let mut picked = None;
             bar::tools(ui, "maker-preview-tools", width, menu, |end, _| match end {
                 bar::End::Left => self.references.tools(cx),
@@ -351,7 +343,7 @@ impl Screen for Maker {
             }
             return;
         }
-        let width = (cx.room[0] - size::LEFT.0).max(size::COMBO_MIN);
+        let width = toolbar.columns(&[Len::REST, Len::Is(size::LEFT.0)], space::WORD)[0].width().max(size::COMBO_MIN);
         if let Some(n) = tabs::choice(ui, "Start", &STARTS, &TIPS, "maker-view", selected, width) {
             self.start(cx.app, n);
         }
@@ -367,7 +359,7 @@ impl Screen for Maker {
         match app.maker.ui.route {
             Route::File => return Status {
                 hint: if app.new_asset.staged.is_some() {
-                    "Drop another file to replace the preview. K saves it and opens it for painting."
+                    "Drop a PNG on the preview to change the source. K keeps the picture and opens it."
                 } else {
                     "Choose Blank to paint, or Words and references to describe a picture."
                 }.into(),

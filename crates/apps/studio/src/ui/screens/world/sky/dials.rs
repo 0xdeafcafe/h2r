@@ -7,6 +7,7 @@ use sky_edit::{Dial, Kind, Op, Sky, Worth};
 use crate::fields::colour::STRONGEST;
 use crate::ui::kit::colour::{Along, Gradient, Kept};
 use crate::ui::kit::field::Number;
+use crate::ui::kit::layout::{self, Len};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::world::keyed::{self, HAS_KEYS, RUNS};
@@ -197,9 +198,14 @@ impl<'a> Dials<'a> {
         let tip = Tip::new(said.name, said.does).note(if keyed { HAS_KEYS } else { "" });
         let (mut worth, mut changed, mut flipped) = (dial.worth, false, false);
         land::property(ui, &id, tip, None, |width| {
-            crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
-                let w = width - size::field() - space::icon();
-                changed = row.item(w, |ui| match &mut worth {
+            let cells = [Len::REST, Len::Is(size::field())];
+            layout::across(ui, [width, size::field()], &cells, space::icon(), |n, slot| {
+                if n == 1 {
+                    flipped = keyed::key(ui, &id, here, keyed, self.runs.then_some(RUNS));
+                    return;
+                }
+                let w = slot.width();
+                changed = match &mut worth {
                     Worth::Number { value, range: [lo, hi], unit: of } => {
                         let (of, step, decimals) = unit(*of);
                         let of = if part == "sun" && field == "strength" { "×" } else { of };
@@ -207,8 +213,7 @@ impl<'a> Dials<'a> {
                         Number::new(&id, tip, w).ends(ends).step(step, decimals).unit(of).off(off).show(ui, value)
                     }
                     Worth::Colour(value) => swatch::colour_in(ui, &id, tip, value, w, STRONGEST, off),
-                });
-                flipped = row.item(size::field(), |ui| keyed::key(ui, &id, here, keyed, self.runs.then_some(RUNS)));
+                };
             });
         });
         if flipped {

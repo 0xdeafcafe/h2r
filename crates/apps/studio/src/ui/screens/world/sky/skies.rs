@@ -5,7 +5,7 @@ use sky_edit::{Kind, Sky, angles, way};
 use super::titled;
 use crate::app::map_pack::Picture;
 use crate::ui::kit::card::Card;
-use crate::ui::kit::form;
+use crate::ui::kit::tile;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::screens::world::swatch;
@@ -33,7 +33,7 @@ fn does(name: &str) -> &'static str {
 pub(in crate::ui::screens) struct Skies {
     all: Vec<(&'static str, Sky)>,
     made: swatch::Made<()>,
-    more_open: bool,
+    pub(super) more_open: bool,
 }
 
 impl Default for Skies {
@@ -50,20 +50,18 @@ impl Skies {
 
     /// The one that was pressed.
     pub(in crate::ui::screens) fn draw(&mut self, cx: &mut Cx<'_, '_>, now: Option<&Sky>) -> Option<&'static str> {
-        self.cards(cx, now, &(0..self.all.len()).collect::<Vec<_>>())
+        self.cards(cx, now, &(0..self.all.len()).collect::<Vec<_>>(), false)
     }
 
     pub(super) fn draw_compact(&mut self, cx: &mut Cx<'_, '_>, now: Option<&Sky>) -> Option<&'static str> {
-        let (first, rest) = card_groups(&self.all, now);
-        let hit = self.cards(cx, now, &first);
-        if rest.is_empty() {
-            return hit;
+        let (mut first, rest) = card_groups(&self.all, now);
+        if self.more_open {
+            first.extend(rest);
         }
-        form::band(cx.ui, "sky-more-presets", "More skies", "", &mut self.more_open);
-        if self.more_open { self.cards(cx, now, &rest).or(hit) } else { hit }
+        self.cards(cx, now, &first, true)
     }
 
-    fn cards(&mut self, cx: &mut Cx<'_, '_>, now: Option<&Sky>, indices: &[usize]) -> Option<&'static str> {
+    fn cards(&mut self, cx: &mut Cx<'_, '_>, now: Option<&Sky>, indices: &[usize], compact: bool) -> Option<&'static str> {
         // A picture has every star and cloud looked at: one per group a frame.
         let mut drawn = false;
         let mut shown = Vec::new();
@@ -76,6 +74,15 @@ impl Skies {
         }
         if drawn {
             crate::perf::keep_drawing("sky pictures");
+        }
+        if compact {
+            let tiles: Vec<_> = shown.iter().zip(indices).map(|((words, id, _), &i)| {
+                let tip = format!("{}. In place of the sky the level has. Undo puts that back", does(self.all[i].0));
+                tile::Thumb::new(id, words, tip)
+            }).collect();
+            let selected = indices.iter().position(|&i| now == Some(&self.all[i].1));
+            let hit = swatch::presets(cx.ui, &tiles, selected, tile::LAYER, Icon::Sky, |i| shown[i].2);
+            return hit.map(|n| self.all[indices[n]].0);
         }
         let cards: Vec<Card<'_>> = shown
             .iter()

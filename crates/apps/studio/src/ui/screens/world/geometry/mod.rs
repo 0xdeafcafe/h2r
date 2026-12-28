@@ -31,6 +31,7 @@ use crate::viewport::GizmoOp;
 
 /// The pane's id.
 const PANE: &str = "geometry";
+const CUT_CHECKS: &str = "geometry-cut-checks";
 const WRAP: &str = "geometry-wrap";
 const STRUCTURE: &str = "geometry-structure";
 
@@ -47,7 +48,7 @@ const PICKS: [(&str, &str); 4] = [
     ("Points", "A click picks a point"),
     ("Edges", "A click picks an edge"),
     ("Faces", "A click picks a face"),
-    ("Piece", "A click picks everything joined to the face under it"),
+    ("Pieces", "A click picks everything joined to the face under it"),
 ];
 const PIECE: usize = 3;
 
@@ -81,7 +82,7 @@ struct Now {
     /// The session's revision a frame ago.
     seen: Option<u64>,
     /// The open BSP, instance scope, mesh revision and write permission.
-    rev: Option<(map::TagId, bool, u64, bool)>,
+    rev: Option<(map::TagId, bool, u64, bool, bool)>,
     /// Why each operation cannot be done, in `BuildOp::ALL`'s order.
     off: [Option<String>; 12],
     /// The rooms that hold a selection.
@@ -95,6 +96,7 @@ struct Now {
     /// Why the level cannot be saved.
     save_off: Option<String>,
     cut_cost: Option<geometry_edit::Fill>,
+    pivot: Option<&'static str>,
 }
 
 #[derive(Default)]
@@ -102,6 +104,7 @@ pub(super) struct Geometry {
     now: Now,
     form: form::Form,
     transform: Option<String>,
+    displayed_cut: Option<u64>,
 }
 
 impl Now {
@@ -124,7 +127,7 @@ impl Now {
             self.health = app.whole_health();
         }
         self.seen = Some(rev);
-        let key = (scope.0, scope.1, rev, app.modeling.allow_unverified);
+        let key = (scope.0, scope.1, rev, app.modeling.allow_unverified, app.bsp.build.piece);
         if self.rev == Some(key) || (moving && self.rev.is_some()) {
             return;
         }
@@ -133,7 +136,15 @@ impl Now {
         let edge = desk.whole_cut_edge(None);
         self.off = BuildOp::ALL.map(|op| desk.whole_build_off(op, edge));
         self.rooms = desk.whole_rooms_selected();
-        self.has_faces = desk.whole_meshes().iter().any(|(_, mesh)| mesh.selection().faces().next().is_some());
+        let meshes = desk.whole_meshes();
+        self.has_faces = meshes.iter().any(|(_, mesh)| mesh.selection().faces().next().is_some());
+        self.pivot = match self.rooms.as_slice() {
+            [room] if self.has_faces && app.bsp.build.piece => meshes.iter()
+                .find(|(t, _)| t.kind == TargetKind::Cluster && t.index == *room)
+                .and_then(|(_, mesh)| mesh.snip_rim().ok())
+                .map(|(foot, _)| if foot.is_empty() { "Middle of the piece" } else { "Middle of the foot" }),
+            _ => None,
+        };
         self.material = app.whole_selected_material();
         self.materials = app.whole_material_faces().into_iter().collect();
         self.materials.sort_by_key(|(index, faces)| (std::cmp::Reverse(*faces), *index));
@@ -282,10 +293,13 @@ impl Hand for Geometry {
         // leaves out, then offers them under the overflow arrow.
         self.picks(cx);
         bar::gap(ui);
-        self.form.tools(cx, &self.now, part);
+        let pieces = part.is_none() && cx.app.bsp.build.piece;
+        if !pieces {
+            self.form.tools(cx, &self.now, part);
+        }
         let was = cx.app.bsp.whole_tools.clone();
         let mut tools = was.clone();
-        bar::gap(ui);
+        if !pieces { bar::gap(ui); }
         if part.is_none_or(|t| t.kind == TargetKind::Cluster) {
             for (n, (tool, id, icon, name, does, keys)) in DRAGS.into_iter().take(if part.is_some() { 2 } else { 3 }).enumerate() {
                 if n > 0 {
@@ -309,6 +323,12 @@ impl Hand for Geometry {
             }
             bar::gap(ui);
         }
+        if pieces {
+            form::make_placed(cx, &self.now);
+            bar::gap(ui);
+            self.form.tools(cx, &self.now, part);
+            bar::gap(ui);
+        }
         if part.is_none() {
             Self::soft(cx, &mut tools);
         }
@@ -317,17 +337,24 @@ impl Hand for Geometry {
         }
     }
 
-    fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        let mut panes = vec![
             Pane::new(PANE, "Geometry", Icon::Mesh, Place::Right).size(size::RIGHT.0),
             Pane::new(STRUCTURE, "Level structure", Icon::Level, Place::Left),
             Pane::new(WRAP, "Wrap", Icon::Picture, Place::Foot).size(2.0 * size::SCREEN_STRIP[0]),
-        ]
+        ];
+        if app.bsp.build.piece && app.surgery.last(&app.modeling.session)
+            .is_some_and(|cut| self.now.status.as_ref().is_some_and(|s| s.tag == cut.room.tag))
+        {
+            panes.push(Pane::new(CUT_CHECKS, "Checks", Icon::Done, Place::Foot).size(size::LEFT.1[0]));
+        }
+        panes
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
-            STRUCTURE => crate::ui::kit::touch::scroll(cx.ui, "##level-structure", cx.room, || crate::ui::Studio::geometry_structure(cx)),
+            CUT_CHECKS => self.form.table(cx, &self.now),
+            STRUCTURE => super::land::inspector(cx.ui, "##level-structure", cx.room, || crate::ui::Studio::geometry_structure(cx)),
             WRAP => {
                 let part = focused(cx.app);
                 let mut wrap = std::mem::take(&mut cx.studio.modeling.uv);
@@ -406,6 +433,13 @@ impl Hand for Geometry {
         crate::ui::Studio::part_transform(cx, part);
         self.transform = cx.studio.modeling.hint();
         self.now.read(cx.app);
+        let cut = cx.app.surgery.last(&cx.app.modeling.session)
+            .filter(|cut| cx.app.bsp.build.piece && self.now.status.as_ref().is_some_and(|s| s.tag == cut.room.tag))
+            .map(|cut| cut.step);
+        if cut.is_some() && self.displayed_cut != cut {
+            cx.show_pane(CUT_CHECKS);
+        }
+        self.displayed_cut = cut;
     }
 }
 
