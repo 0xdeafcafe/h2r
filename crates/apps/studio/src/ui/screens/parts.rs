@@ -111,14 +111,19 @@ pub(super) fn left_out(cx: &mut Cx<'_, '_>, id: &str, corner: [f32; 2], room: [f
     let wide = ui.calc_text_size(&words)[0].ceil() + 2.0 * space::WORD;
     let note = lacks.join(". ");
     let mut pressed = false;
-    ui.set_cursor_screen_pos([corner[0] + room[0] - wide - space::WORD, corner[1] + space::WORD]);
-    still(ui, &format!("##{id}-glass"), [wide, size::TOOL], || {
-        bar::glass(ui, [wide, size::TOOL]);
-        let on = touch(ui, &label(&words, id), [wide, size::TOOL], &Tip::new(&words, "Lists them in Problems").note(&note));
-        let dl = theme::paint();
-        text(ui, &dl, on.min[0] + space::WORD, on.min[1], size::TOOL, wide, on.ease(t::LABEL, t::LINK, t::ACCENT_PRESS), &words);
-        on.ring(ui, &dl, false);
-        pressed = on.clicked;
+    ui.set_cursor_screen_pos(corner);
+    let note_area = Area::here(ui, room).pad(Pad::all(space::WORD)).stick(Stick::TopRight, [wide, size::TOOL]);
+    note_area.draw(ui, |area| {
+        still(ui, &format!("##{id}-glass"), area.size(), || {
+            bar::glass(ui, area.size());
+            let on = touch(ui, &label(&words, id), area.size(), &Tip::new(&words, "Lists them in Problems").note(&note));
+            let dl = theme::paint();
+            let inner = area.pad(Pad::sides(space::WORD, 0.0));
+            let ([x, y], _) = inner.corners();
+            text(ui, &dl, x, y, inner.height(), inner.width(), on.ease(t::LABEL, t::LINK, t::ACCENT_PRESS), &words);
+            on.ring(ui, &dl, false);
+            pressed = on.clicked;
+        });
     });
     // A page has no Problems, and nothing of its pictures is said to lack.
     #[cfg(not(feature = "native"))]
