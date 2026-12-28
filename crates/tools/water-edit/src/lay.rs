@@ -8,6 +8,7 @@ use ground_edit::stamp::turned;
 use serde::Serialize;
 
 use crate::doc::{Body, Level, Shape, Under, Waters, outline};
+use crate::halo::Halo;
 use crate::lake;
 use crate::query::Wet;
 use crate::river::{self, Course};
@@ -59,6 +60,7 @@ pub struct Laid {
     /// The body's id, or [`LEVEL`].
     pub id: String,
     pub look: String,
+    pub of: Halo,
     pub floats: bool,
     /// The height it stands at; `None` for a river, which stands higher
     /// towards its source.
@@ -121,6 +123,7 @@ fn level(ground: &Ground, level: &Level, z: f32) -> Laid {
     Laid {
         id: LEVEL.into(),
         look: level.look.clone(),
+        of: level.of,
         floats: level.floats,
         z: Some(z),
         notes: dry(&grid, level.past > 0.0),
@@ -181,6 +184,7 @@ fn done(body: &Body, z: f32, region: Region, grid: Grid, notes: Vec<Note>) -> La
     Laid {
         id: body.id.clone(),
         look: body.look.clone(),
+        of: body.of,
         floats: body.floats,
         z: Some(z),
         notes,

@@ -7,8 +7,12 @@
 //! document. Its shape map is a ramp ([`ramp`]), so what a corner says of
 //! its waves and foam (water values 6 and 7) is what it gets, and its cube is
 //! the map's own sky when the document has one ([`cube`]).
+//!
+//! A sheet of another game's water ([`Sheet`]'s `look.style`) has that
+//! game's preset in its place ([`flat_look_of`]): flat, with the numbers the
+//! game's water has a use for.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use level_packs::texture_pack::{Curve, Format, Texture};
 use level_packs::water_authored::{self as authored, Appended};
@@ -27,6 +31,8 @@ const PRESET_LENGTH: f32 = 8.0;
 const PRESET_AMPLITUDE: f32 = std::f32::consts::SQRT_2 * 0.1;
 /// Ten times the most its crests rise, the measure foam starts by.
 const PRESET_TOP: f32 = 1.2;
+/// How strong the ripples of a look are where a flat preset is as it came.
+const PRESET_RIPPLES: f32 = 0.5;
 /// The depth over which water fades in at its shore, world units.
 const SHORE: f32 = 0.12;
 /// Of the light of the bed, what is left at a look's `clarity`.
@@ -40,10 +46,8 @@ pub(super) fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, ext
     }
     let mut used: HashSet<u64> = super::surfaces::map_keys(pack);
     used.extend(extra.iter().map(|t| t.key));
-    let mut first = u64::MAX - KEYS + 1;
-    while (0..KEYS).any(|n| used.contains(&(first + n))) {
-        first -= KEYS;
-    }
+    let first = free_keys(&used);
+    used.extend((0..KEYS).map(|n| first + n));
     let Some((mut base, mut textures, _)) = styles::make("halo3", first) else { return };
     if let Some(sky) = &doc.sky {
         match cube(sky) {
@@ -66,12 +70,33 @@ pub(super) fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, ext
         levels: vec![ramp()],
     });
     let mut own = false;
+    let mut flat: BTreeMap<&str, Flat> = BTreeMap::new();
+    for style in doc.sheets.iter().filter_map(|s| s.look.style.as_deref()).filter(|&s| s != "halo3") {
+        if flat.contains_key(style) {
+            continue;
+        }
+        let first = free_keys(&used);
+        let Some((look, mut textures, wave)) = styles::make(style, first) else {
+            done.skipped.push(format!("unknown water style {style:?}: drawn as Halo 3's"));
+            continue;
+        };
+        used.extend((0..KEYS).map(|n| first + n));
+        if let Some(Ok(levels)) = doc.sky.as_ref().map(cube) {
+            wear_sky(&look, &mut textures, doc.sky.as_ref().map_or(0, |sky| sky.side), levels);
+        }
+        flat.insert(style, Flat { look, textures, wave, used: false });
+    }
     for sheet in &doc.sheets {
         let named = sheet.look.material.as_ref().and_then(|m| pack.looks.iter().position(|l| l.name == *m));
         let (at, amplitude) = match named {
             // A material of the level's own has a shape map of its own, so
             // the shares are not read from it: it lies flat, as it is.
             Some(at) => (at, 0.0),
+            None if let Some(preset) = sheet.look.style.as_deref().and_then(|s| flat.get_mut(s)) => {
+                preset.used = true;
+                pack.looks.push(flat_look_of(&preset.look, sheet));
+                (pack.looks.len() - 1, 0.0)
+            }
             None => {
                 own = true;
                 let (look, amplitude) = look_of(&base, sheet);
@@ -84,7 +109,12 @@ pub(super) fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, ext
             continue;
         };
         let mut surface = sheet.surface(look, amplitude);
-        if named.is_none() {
+        let preset = sheet.look.style.as_deref().and_then(|s| flat.get(s)).filter(|_| named.is_none());
+        if let Some(preset) = preset {
+            for v in &mut surface.vertices {
+                v.water = preset.wave;
+            }
+        } else if named.is_none() {
             // The ramp's texels are read at their middles.
             let place = |v: f32| (v * (RAMP - 1) as f32 + 0.5) / RAMP as f32;
             for v in &mut surface.vertices {
@@ -101,6 +131,54 @@ pub(super) fn lay(pack: &mut Pack, doc: &authored::Doc, done: &mut Appended, ext
     if own {
         extra.extend(textures);
     }
+    extra.extend(flat.into_values().filter(|preset| preset.used).flat_map(|preset| preset.textures));
+}
+
+/// Another game's water, for every sheet that has it.
+struct Flat {
+    look: Look,
+    textures: Vec<Texture>,
+    /// The water values of every corner.
+    wave: [f32; 9],
+    used: bool,
+}
+
+/// The first of [`KEYS`] keys in a row that none of `used` is.
+fn free_keys(used: &HashSet<u64>) -> u64 {
+    let mut first = u64::MAX - KEYS + 1;
+    while (0..KEYS).any(|n| used.contains(&(first + n))) {
+        first -= KEYS;
+    }
+    first
+}
+
+/// Puts the map's sky in the cube of a flat preset. All of a flat preset's
+/// cube is sky: its alpha is whole.
+fn wear_sky(look: &Look, textures: &mut [Texture], side: u32, mut levels: Vec<Vec<u8>>) {
+    let environment = &look.maps[map::ENVIRONMENT];
+    let Some(texture) = textures.iter_mut().find(|t| environment.layout != Layout::None && t.key == environment.key) else { return };
+    for texel in levels.iter_mut().flat_map(|level| level.chunks_exact_mut(4)) {
+        texel[3] = 255;
+    }
+    (texture.width, texture.height, texture.levels) = (side, side * 6, levels);
+}
+
+/// Another game's water with the numbers of a sheet it has a use for: how
+/// strong its ripples are, Halo 1's tint, and the way it goes.
+fn flat_look_of(base: &Look, sheet: &Sheet) -> Look {
+    let mut look = base.clone();
+    look.name = format!("sheet:{}", sheet.id);
+    let p = &mut look.params;
+    for at in [q::SLOPE_RANGE, q::SLOPE_RANGE + 1] {
+        p[at] *= sheet.look.ripples / PRESET_RIPPLES;
+    }
+    if sheet.look.style.as_deref() == Some("halo1") {
+        p[q::WATER_COLOR_PURE..q::WATER_COLOR_PURE + 3].copy_from_slice(&sheet.look.colour);
+    }
+    for a in 0..2 {
+        p[q::SLOPE_SCROLL + a] -= sheet.drift[a] * authored::UV_PER_UNIT * base.params[q::SLOPE_XFORM + a];
+    }
+    look
 }
 
 /// How much of the waves along u (red the height, green the chop) and how
@@ -210,6 +288,7 @@ mod tests {
             id: id.into(),
             look: SheetLook {
                 material: material.map(str::to_owned),
+                style: None,
                 colour: [0.02, 0.08, 0.1],
                 clarity: 4.0,
                 waves: [0.24, 8.0, 2.0],
@@ -297,6 +376,7 @@ mod tests {
         let mut lake = sheet("a", None);
         lake.look = SheetLook {
             material: None,
+            style: None,
             colour: [0.012, 0.055, 0.065],
             clarity: 6.657,
             waves: [0.24, 8.0, 2.0],
@@ -333,6 +413,41 @@ mod tests {
             assert_eq!(still.params[at], moving.params[at]);
             assert!(moving.params[at + 1] > still.params[at + 1], "{at}");
         }
+    }
+
+    #[test]
+    fn a_sheet_of_another_game_s_water_is_flat_and_has_that_game_s_maps() {
+        let of = |id: &str, style: &str| {
+            let mut sheet = sheet(id, None);
+            sheet.look.style = Some(style.to_owned());
+            sheet
+        };
+        let sky = Mirror::new(4, &[[1.0, 0.0, 0.0]; 96], None).expect("a mirror");
+        let sheets = vec![of("a", "halo1"), of("b", "halo2"), of("c", "halo3"), of("d", "halo1")];
+        let (after, done, extra) = laid(&authored::Doc { sheets, sky: Some(sky), ..Default::default() });
+        assert_eq!((done.added, done.skipped.len(), after.surfaces.len()), (4, 0, 4));
+        let look = |n: usize| &after.looks[usize::from(after.surfaces[n].look)];
+        for (n, style) in [(0, "halo1"), (1, "halo2")] {
+            let (base, _, wave) = styles::make(style, 0).expect("the preset");
+            assert_eq!(look(n).options, base.options, "{style}");
+            assert!(after.surfaces[n].vertices.iter().all(|v| v.water == wave), "{style} is flat");
+            assert_eq!(look(n).params[q::SLOPE_RANGE], base.params[q::SLOPE_RANGE]);
+            let key = look(n).maps[map::ENVIRONMENT].key;
+            let cube = extra.iter().find(|t| t.key == key).expect("the cube");
+            assert_eq!((cube.width, &cube.levels[0][..4]), (4, &[255, 0, 0, 255][..]), "{style} mirrors the map's sky");
+        }
+        assert_eq!(look(0).params[q::WATER_COLOR_PURE..q::WATER_COLOR_PURE + 3], [0.02, 0.08, 0.1]);
+        assert!(after.surfaces[2].vertices[1].water[0] > 0.0, "and Halo 3's has waves");
+        assert_eq!(look(0).maps, look(3).maps, "two of one game share its maps");
+        let mut keys: Vec<u64> = extra.iter().map(|t| t.key).collect();
+        keys.sort_unstable();
+        assert!(keys.windows(2).all(|w| w[0] != w[1]), "no two textures have a key");
+        for look in &after.looks[1..] {
+            for m in look.maps.iter().filter(|m| m.layout != Layout::None) {
+                assert!(keys.contains(&m.key), "{}: no texture {}", look.name, m.key);
+            }
+        }
+        assert_eq!(Pack::parse(&after.to_bytes().expect("bytes")).expect("a pack"), after);
     }
 
     #[test]

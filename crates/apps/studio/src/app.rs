@@ -208,6 +208,7 @@ pub mod place_tools;
 pub mod plants;
 pub mod rocks;
 pub mod water;
+pub mod water_of;
 /// Weather in one pick.
 pub mod weather;
 pub mod mesh_tool;
@@ -1107,6 +1108,8 @@ pub enum Action {
     /// skies apart, copy, paste, duplicate, take out
     /// (docs/apps/studio/design/skybox.md, "The list").
     Sky(sky_list::SkyAction),
+    /// All water in the level is this Halo's, and what is made next.
+    WaterOf(water_of::Halo),
     /// Copy, cut, paste, duplicate or take out the picked mist
     /// (docs/apps/studio/design/fog.md, "Mist in one place").
     Fog(mist_places::FogAction),
@@ -1627,6 +1630,8 @@ pub struct App {
     pub sky_library: sky_library::SkyLibrary,
     /// What is in the level's sky as a list, and what of it is picked.
     pub sky_list: sky_list::State,
+    /// Whose water is made next ([`water_of`]).
+    water_of: kept::Kept<water_of::Halo>,
     /// The ready-made look that is pointed at (`app::looks`).
     looks: looks::Looks,
     /// What the Weather tab has that is no part of the level.
@@ -1773,6 +1778,7 @@ impl App {
             env_tab: Default::default(),
             sky_library: Default::default(),
             sky_list: Default::default(),
+            water_of: kept::Kept::named(water_of::FILE),
             looks: Default::default(),
             weather: Default::default(),
             my_skies: Default::default(),
@@ -3047,6 +3053,10 @@ impl App {
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
             Action::Creature(a) => self.run_creature(a),
+            Action::WaterOf(of) => match self.water_all_is(of) {
+                Ok(count) => self.info(self.water_all_said(of, count)),
+                Err(why) => self.error(why),
+            },
             Action::Sky(a) => {
                 if let Err(why) = self.sky_act(&a) {
                     self.error(why);

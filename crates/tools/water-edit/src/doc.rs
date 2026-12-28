@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::halo::Halo;
 use crate::look::Look;
 use crate::{Result, bad, within};
 
@@ -56,6 +57,9 @@ impl Default for Under {
 #[serde(default, deny_unknown_fields)]
 pub struct Level {
     pub look: String,
+    /// Which Halo's water it is drawn as.
+    #[serde(skip_serializing_if = "Halo::is_usual")]
+    pub of: Halo,
     /// Whether things float on it.
     pub floats: bool,
     /// The way it drifts, in world units a second.
@@ -70,7 +74,7 @@ pub struct Level {
 
 impl Default for Level {
     fn default() -> Level {
-        Level { look: "sea".into(), floats: true, flow: [0.0; 2], past: 0.0, deep: 8.0, under: Under::default() }
+        Level { look: "sea".into(), of: Halo::default(), floats: true, flow: [0.0; 2], past: 0.0, deep: 8.0, under: Under::default() }
     }
 }
 
@@ -89,6 +93,9 @@ pub struct Body {
     /// Names it: letters, digits, `-` and `_`.
     pub id: String,
     pub look: String,
+    /// Which Halo's water it is drawn as.
+    #[serde(default, skip_serializing_if = "Halo::is_usual")]
+    pub of: Halo,
     pub shape: Shape,
     /// Whether things float on it.
     #[serde(default = "floats")]

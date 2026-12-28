@@ -60,7 +60,7 @@ pub(super) fn draw(waters: &Waters, ground: Option<Arc<Ground>>, fine: bool) -> 
     let each = (whole / laid.pools.all.len().max(1)).clamp(FEWEST, MAX_TRIANGLES / 2);
     let mut out = Vec::new();
     for body in &laid.pools.all {
-        let Some(look) = waters.look(&body.look) else { continue };
+        let Some(look) = waters.look(&body.look).map(|look| body.of.wears(look)) else { continue };
         let mesh = body.mesh(&laid.ground, &look, each).map_err(|e| e.to_string())?;
         if mesh.triangles.is_empty() {
             continue;
@@ -74,6 +74,7 @@ pub(super) fn draw(waters: &Waters, ground: Option<Arc<Ground>>, fine: bool) -> 
             id: body.id.clone(),
             look: SheetLook {
                 material: look.material.clone(),
+                style: (!body.of.is_usual()).then(|| body.of.id().to_owned()),
                 colour: look.colour,
                 clarity: look.clarity,
                 waves: [look.waves.height, look.waves.length, look.waves.speed],

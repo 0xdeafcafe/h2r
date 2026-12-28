@@ -5,6 +5,7 @@ use ground_edit::Ground;
 use crate::{Bend, Body, Pools, Shape, Under, Waters};
 
 mod documents;
+mod halos;
 mod laying;
 mod meshes;
 mod queries;
@@ -33,7 +34,7 @@ fn bowls() -> Ground {
 }
 
 fn body(id: &str, shape: Shape) -> Body {
-    Body { id: id.into(), look: "lake".into(), shape, floats: true, flow: [0.0; 2], deep: 4.0, under: Under::default() }
+    Body { id: id.into(), look: "lake".into(), of: crate::Halo::default(), shape, floats: true, flow: [0.0; 2], deep: 4.0, under: Under::default() }
 }
 
 fn lake(at: [f32; 2], z: f32) -> Body {

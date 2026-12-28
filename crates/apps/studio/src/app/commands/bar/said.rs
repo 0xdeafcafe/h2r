@@ -4,13 +4,13 @@
 use super::{BarEntry, BarTarget};
 use crate::app::Action;
 use crate::app::sky_list::SkyAction;
-use crate::app::water_of::Of;
+use crate::app::water_of::Halo;
 
 /// The row `text` asks for, and whether it comes before what is found: one
 /// word can be the name of something too.
 pub(super) fn row(text: &str) -> Option<(BarEntry, bool)> {
     let first = text.split_whitespace().nth(1).is_some();
-    if let Some(of) = Of::said(text) {
+    if let Some(of) = Halo::said(text) {
         let label = format!("{} water in all of this level", of.name());
         let detail = "What the level has, and what is made after. One step of Undo";
         return Some((BarEntry::new(format!("said:water:{}", of.id()), "command", label, detail, BarTarget::Action(Action::WaterOf(of))), true));

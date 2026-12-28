@@ -565,14 +565,21 @@ impl DeskMut<'_> {
     /// The document is `next`: written to the package first, then one undo
     /// step called `what`, and the game asked to load the world again.
     pub(super) fn water_commit(&mut self, next: Doc, what: String) -> Result<(), String> {
+        let before = self.water_swap(next)?;
+        self.water.steps.push(Step { before, what }, next_on(&self.session.step_clock()));
+        Ok(())
+    }
+
+    /// The document is `next`, written and shown, in no step of Undo of its
+    /// own. Answers the one before.
+    pub(super) fn water_swap(&mut self, next: Doc) -> Result<Doc, String> {
         let (_, map) = self.water_target()?;
         let text = next.to_yaml()?;
         let pkg = self.store.write_water(&map, &text)?;
         let before = std::mem::replace(&mut self.water.doc, next);
-        self.water.steps.push(Step { before, what }, next_on(&self.session.step_clock()));
         self.water.key = Some((pkg, map));
         self.water.reload_outbox = true;
-        Ok(())
+        Ok(before)
     }
 
     /// Lays a surface: `rect` (x0, y0, x1, y1), `height`, `look` (the one
