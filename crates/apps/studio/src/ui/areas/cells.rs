@@ -38,38 +38,50 @@ pub(in crate::ui) fn bsp_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>)
             return;
         }
         app.areas.rendered.pictures.open = true;
-        app.prepare_bsp_map();
+        let current = app.bsp_now();
+        let pictures = &app.areas.rendered.pictures;
+        let view = pictures.frame(current);
         let atlas = app.bsp_atlas();
         let regions: Vec<_> = list.iter().map(|b| {
-            let part = atlas.and_then(|a| a.parts.get(usize::from(b.index)));
+            let layer = pictures.layers.get(usize::from(b.index));
             Region {
                 index: b.index,
                 name: b.plain(),
-                picture: app.bsp_thumbnail(b.index),
-                walls: part.map_or(&[][..], |p| p.walls.as_slice()),
-                anchor: atlas.zip(part).filter(|(_, p)| p.mask.contains(&255))
-                    .map(|(a, p)| a.project(p.eye)),
+                picture: layer.and_then(|l| l.row),
+                layer,
             }
         }).collect();
         let picker = Picker {
             regions: &regions,
-            plan: app.bsp_map_texture(),
-            marker: atlas.map(|a| a.project(app.session.camera().eye())),
+            view,
+            marker: atlas.map(|a| {
+                let camera = app.session.camera();
+                (view.uv(a.project(camera.eye())), camera.forward())
+            }),
             error: app.areas.rendered.pictures.error(),
             current: app.bsp_now(),
             previous: app.areas.rendered.hover,
             follow: app.areas.rendered.follow,
         };
         let choice = picker.show(ui, |xy| app.bsp_hits(xy), |xy| app.bsp_cycle(xy));
+        let following = picker.follow;
+        let next = choice.view.or_else(|| {
+            let i = usize::from(choice.frame?);
+            Some(atlas?.parts.get(i)?.frame)
+        }).unwrap_or(view);
+        if atlas.is_some() {
+            if next != view { crate::perf::keep_drawing("BSP framing"); }
+            app.areas.rendered.pictures.set_frame(current, next);
+        }
         hover = choice.hover;
         if choice.toggle {
-            actions.push(Action::Area(AreaAction::Follow(!picker.follow)));
+            actions.push(Action::Area(AreaAction::Follow(!following)));
         }
         if let Some(index) = choice.pick {
             actions.push(Action::Area(AreaAction::Render(index)));
         }
     });
-    if app.areas.rendered.hover != hover || (app.areas.rendered.pictures.open && app.bsp_map_texture().is_none()) {
+    if app.areas.rendered.hover != hover || (app.areas.rendered.pictures.open && app.areas.rendered.pictures.pending) {
         crate::perf::keep_drawing("BSP preview");
     }
     app.areas.rendered.hover = hover;
