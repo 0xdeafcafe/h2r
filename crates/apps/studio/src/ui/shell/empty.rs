@@ -64,7 +64,9 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     let card_rows = recent.len().div_ceil(cards_wide(width));
     let button_rows = 2_usize.div_ceil(buttons_wide(width));
     let action_h = Quick::Action(Icon::Level).height();
-    let height = Quick::Search.height() + BEFORE_RECENT + HEADING
+    // With nothing to carry on with there is no heading over nothing.
+    let recent_h = if recent.is_empty() { 0.0 } else { BEFORE_RECENT + HEADING };
+    let height = Quick::Search.height() + recent_h
         + card_rows as f32 * card_height(width, cards_wide(width))
         + GAP * card_rows.saturating_sub(1) as f32 + BEFORE_ACTIONS
         + button_rows as f32 * action_h + GAP * button_rows.saturating_sub(1) as f32;
@@ -77,13 +79,15 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
                 cx.studio.palette.open();
             }
         });
-        col.space(BEFORE_RECENT);
-        col.band(HEADING, |heading| {
-            let all = Button::new("empty-home", "Everything recent", "Opens Home's recent work").tone(Tone::Link);
-            if start::quick_heading(ui, heading, if recent.is_empty() { "" } else { "Carry on" }, all) {
-                cx.actions.push(Action::ShowHome);
-            }
-        });
+        if !recent.is_empty() {
+            col.space(BEFORE_RECENT);
+            col.band(HEADING, |heading| {
+                let all = Button::new("empty-home", "Everything recent", "Opens Home's recent work").tone(Tone::Link);
+                if start::quick_heading(ui, heading, "Carry on", all) {
+                    cx.actions.push(Action::ShowHome);
+                }
+            });
+        }
         let across = cards_wide(col.width());
         let cells = vec![Len::REST; across];
         for (line, row) in recent.chunks(across).enumerate() {

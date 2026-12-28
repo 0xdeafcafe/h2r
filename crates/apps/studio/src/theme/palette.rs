@@ -416,8 +416,11 @@ pub(crate) fn icon_art(svg: &str, reverse: bool) -> String {
 pub(crate) fn command_icon_art(svg: &str) -> String {
     let grey = key(super::look_colour(illustration_ink(0xd0d0d0)));
     let cutout = key(super::look_colour(super::CHROME));
+    // The arrow, tick or cross on a disc is cut out of it, or all that shows is the disc.
+    let disc = svg.contains("d='M8 1a7 7");
     recolour_icon(svg, |dark| match dark {
         0x2d2d30 | 0x3f3f46 | 0x1b1b1c | 0x252526 | 0x1e1e1e => cutout,
+        0xffffff if disc => cutout,
         _ => grey,
     })
 }
