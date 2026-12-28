@@ -793,7 +793,7 @@ level, or the map the Tags tool browses.
 | Method | Params | Result |
 |---|---|---|
 | `extract.plan` | `{tags?, query?, kinds?, out?, options?}` | `{out, options, items: [{tag, kind, files, notes}], skipped: [{tag, why}], files}`. Writes nothing |
-| `extract.run` | `extract.plan`'s, and `wait?` (default `true`) | `{out, written: [{tag, kind, files, notes, error}], skipped, files, failed}`: every file is on disk before the answer. `wait: false` starts the window's run instead (a tag a frame, a structure on a thread, progress in the footer's activity) and answers `{out, started}`; `REFUSED` while a run is under way |
+| `extract.run` | `extract.plan`'s, `wait?` (default `true`) and `show?` (default `false`, open Written with this run's selection, options and destination) | `{out, written: [{tag, kind, files, notes, error}], skipped, files, failed}`: every file is on disk before the answer. `wait: false` starts the window's run instead (a tag a frame, a structure on a thread, progress in the footer's activity) and answers `{out, started}`; `REFUSED` while a run is under way |
 
 - **Picking.** `tags` lists names as the Tags tool writes them
   (`snd!:objects\weapons\rifle\fire`), bare paths or ids. Without

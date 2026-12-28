@@ -1,5 +1,5 @@
 //! Properties: the folder the files go in, and the options of the kinds
-//! that are picked, or of every kind while nothing is.
+//! that are picked.
 
 use dear_imgui_rs::Ui;
 
@@ -72,8 +72,7 @@ impl Options {
         let ui = cx.ui;
         let mut asked = None;
         let counts = list.picked(cx.app);
-        let none = counts.iter().all(|n| *n == 0);
-        let has = |kind: Kind| none || counts[kind as usize] > 0;
+        let has = |kind: Kind| counts[kind as usize] > 0;
         let dialogs = cx.studio.dialogs;
         let default = cx.app.extract_default_out().display().to_string();
         let extract = &mut cx.app.extract;
@@ -81,7 +80,7 @@ impl Options {
             if let Some(why) = &extract.note {
                 says(ui, Level::Warning, why);
             }
-            if opens(ui, "extract-folder", "Folder", "", &mut self.folder) {
+            if opens(ui, "extract-folder", "Destination", "Next run", &mut self.folder) {
                 let tip = Tip::new("Files go in", "Each tag has its own path under it. Empty is the folder shown");
                 prop("extract-out-row", tip).show(ui, |w, _| {
                     TextField::new("extract-out", tip, &default, w).show(ui, &mut extract.out);
@@ -94,8 +93,8 @@ impl Options {
                     asked = Some(Does::Choose);
                 }
                 let show = Button::new("extract-show-folder", host_shell::words::show_in_manager(), REVEAL).icon(Icon::FolderOpen);
-                if button(ui, show.key(Bound::Own("R"))) {
-                    asked = Some(Does::Reveal);
+                if button(ui, show) {
+                    asked = Some(Does::RevealDestination);
                 }
             }
             let o = &mut extract.options;

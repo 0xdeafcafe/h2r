@@ -60,6 +60,7 @@ pub enum Context {
     History,
     /// The Make page: pictures like another, and from code.
     Maker,
+    Extract,
     /// The Captures screen: its library, and a screenshot of it.
     Captures,
     /// A film of the Captures screen: its picture and its timeline.
@@ -94,7 +95,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 34] = [
+    pub const ALL: [Context; 35] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -115,6 +116,7 @@ impl Context {
         Context::Versions,
         Context::History,
         Context::Maker,
+        Context::Extract,
         Context::Captures,
         Context::Film,
         Context::Playlists,
@@ -152,6 +154,7 @@ impl Context {
             | Context::Versions
             | Context::History
             | Context::Maker
+            | Context::Extract
             | Context::Captures
             | Context::Film
             | Context::Playlists
@@ -212,6 +215,7 @@ impl Context {
             Context::Versions => "versions",
             Context::History => "history",
             Context::Maker => "make",
+            Context::Extract => "extract",
             Context::Captures => "captures",
             Context::Film => "film",
             Context::Playlists => "playlists",
@@ -252,6 +256,7 @@ impl Context {
             Context::Versions => "Git",
             Context::History => "History",
             Context::Maker => "Make",
+            Context::Extract => "Extract",
             Context::Captures => "Captures",
             Context::Film => "Film",
             Context::Playlists => "Playlists",
@@ -915,6 +920,24 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("K"), X::Maker, "Keep what was made"),
     panel(key("O"), X::Maker, "Open what was made"),
     panel(key("R"), X::Maker, "Compare again, or have the assistant write it"),
+    panel(key("1"), X::Extract, "See the picked tags"),
+    panel(key("2"), X::Extract, "See the files written"),
+    panel(key("F"), X::Extract, "Find a tag to extract"),
+    panel(key("K"), X::Extract, "Next kind of tag"),
+    panel(key("A"), X::Extract, "Pick the tags shown"),
+    panel(key("X"), X::Extract, "Clear the picked tags"),
+    panel(key("Space"), X::Extract, "Pick or release this tag"),
+    panel(key("Up"), X::Extract, "Previous tag"),
+    panel(key("Down"), X::Extract, "Next tag"),
+    panel(shift("Space"), X::Extract, "Pick the range to this tag"),
+    panel(key("Home"), X::Extract, "First visible tag"),
+    panel(key("End"), X::Extract, "Last visible tag"),
+    panel(key("PageUp"), X::Extract, "A page of tags up"),
+    panel(key("PageDown"), X::Extract, "A page of tags down"),
+    panel(key("Delete"), X::Extract, "Remove this tag from Picked"),
+    panel(key("E"), X::Extract, "Extract the picked tags"),
+    panel(key("O"), X::Extract, "Choose the destination"),
+    panel(key("R"), X::Extract, "Show the folder for this view"),
     // The Captures screen (`ui::screens::captures`): the library, and a
     // screenshot that is open.
     panel(key("B"), X::Captures, "Back to all captures"),

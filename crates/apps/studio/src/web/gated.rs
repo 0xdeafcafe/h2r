@@ -165,8 +165,8 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "Tags written out as files",
-        why: "Extract fills a folder with files, and a page may write to none",
-        instead: "a picture, a sound and a screen are downloaded from their own pages",
+        why: "Extract writes the picked tags into a folder on your computer",
+        instead: "use Extract in h2studio for a folder, or download a picture, sound or screen from its own page",
     },
     Gated {
         name: "Make pictures, materials and sounds",

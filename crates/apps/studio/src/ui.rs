@@ -889,6 +889,9 @@ impl Studio {
         if screens::package::has_keys(app) {
             return Context::Package;
         }
+        if app.front_page() == crate::app::shell::Page::Link(crate::app::shell::LinkPage::Extract) {
+            return Context::Extract;
+        }
         if let Some(context) = screens::captures::context(app) {
             return context;
         }

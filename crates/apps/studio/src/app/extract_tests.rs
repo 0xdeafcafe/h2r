@@ -1,4 +1,6 @@
 use super::*;
+use crate::api::sound::tests::sound_map;
+use crate::app::tag_tests;
 
 #[test]
 fn a_tag_path_becomes_folders_under_the_output() {
@@ -6,6 +8,56 @@ fn a_tag_path_becomes_folders_under_the_output() {
     assert_eq!(base_path(out, "objects\\weapons\\rifle\\rifle"), PathBuf::from("/tmp/out/objects/weapons/rifle/rifle"));
     assert_eq!(base_path(out, "..\\a:b\\c"), PathBuf::from("/tmp/out/a_b/c"));
     assert_eq!(with_suffix(Path::new("/x/rifle"), ".glb"), PathBuf::from("/x/rifle.glb"));
+}
+
+fn with_sound(dir: &Path) -> (App, Item) {
+    let (mut app, ..) = tag_tests::app_with_registry(dir, sound_map(), tag_tests::registry());
+    app.audition.headless = true;
+    let item = app.extract_candidates().into_iter().find(|item| item.kind == Kind::Sound).unwrap();
+    (app, item)
+}
+
+#[test]
+fn the_running_and_completed_root_follow_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, item) = with_sound(dir.path());
+    let out = app.extract_out();
+    assert_eq!(app.extract_result_root(), None);
+    assert_eq!(app.extract_start(&[item.tag], out.clone(), Options::default()), Ok(1));
+    assert_eq!(app.extract_result_root(), Some(out.as_path()));
+
+    let next = dir.path().join("next");
+    app.extract.out = next.display().to_string();
+    app.extract_tick();
+    assert_eq!(app.extract_result_root(), Some(out.as_path()));
+    assert_eq!(app.extract.job.as_ref().unwrap().results.len(), 1);
+    app.extract_tick();
+    assert!(app.extract.job.is_none());
+    assert_eq!(app.extract_result_root(), Some(out.as_path()));
+    assert_eq!(app.extract.last[0].error, None);
+    let file = &app.extract.last[0].files[0];
+    assert!(file.starts_with(&out) && file.is_file());
+
+    assert_eq!(app.extract_out(), next);
+    assert!(app.extract_start(&[], next, Options::default()).is_err());
+    assert_eq!(app.extract_result_root(), Some(out.as_path()));
+}
+
+#[test]
+fn a_synchronous_run_keeps_its_own_root_and_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, item) = with_sound(dir.path());
+    let out = dir.path().join("synchronous");
+    let rows = app.extract_now(&[item], &out, &Options::default());
+    assert_eq!(rows[0].error, None);
+    let file = &rows[0].files[0];
+    assert!(file.starts_with(&out) && file.is_file());
+
+    let next = dir.path().join("next");
+    app.extract.out = next.display().to_string();
+    assert_eq!(app.extract_out(), next);
+    assert_eq!(app.extract_result_root(), Some(out.as_path()));
+    assert_eq!(app.extract.last, rows);
 }
 
 #[test]
@@ -21,14 +73,16 @@ fn cancel_drops_the_prepared_tag_and_keeps_finished_results() {
     let item = Item { id: "sbsp:waiting".into(), group: "sbsp".into(), tag: TagId(0), name: "waiting".into(), kind: Kind::Structure };
     let mut app = App::new();
     app.extract.job = Some(Job {
-        out, options: Options::default(), queue: vec![item.clone(), item], next: 1,
+        out: out.clone(), options: Options::default(), queue: vec![item.clone(), item], next: 1,
         results: vec![Written { id: "sbsp:finished".into(), kind: Kind::Structure, files: vec![finished.clone()], notes: Vec::new(), error: None }],
         started: Instant::now(), away: Some(rx),
     });
+    app.extract.out = dir.path().join("next").display().to_string();
     let task = app.activity().into_iter().find(|t| t.key == "extract").unwrap();
     app.cancel_work(&task);
     app.extract_tick();
     assert!(app.extract.job.is_none());
+    assert_eq!(app.extract_result_root(), Some(out.as_path()));
     assert_eq!(app.extract.last[0].files, [finished.clone()]);
     assert_eq!(std::fs::read(finished).unwrap(), b"complete");
     assert!(!waiting.exists());
