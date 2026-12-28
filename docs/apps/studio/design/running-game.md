@@ -45,8 +45,9 @@ picked object and a shot
 
 The **Edits for the game** pane lists what the game holds and what waits
 for it. It opens from the command pane or from an issue about sending
-edits. **Send**, **Reload the map** and **Respawn** apply the edits according
-to what they need. The pane also holds the game's settings, host-only
+edits. **Send**, **Reload level** and **Respawn** apply the edits according
+to what they need. **Reload level** sits at the right of the toolbar. The
+pane also holds the game's settings, host-only
 confirmation and the two choices for a conflict. The unsaved-edits link
 opens the package that gets your saves.
 
