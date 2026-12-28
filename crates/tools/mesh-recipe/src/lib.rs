@@ -50,3 +50,6 @@ pub(crate) struct Face {
     pub points: [[f32; 3]; 3],
     pub material: String,
 }
+
+#[cfg(test)]
+mod tests;
