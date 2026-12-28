@@ -49,6 +49,7 @@ pub(super) enum Game {
     #[default]
     None,
     Running,
+    Paused,
     Playing,
     Drive,
 }
@@ -58,6 +59,7 @@ impl Game {
         match self {
             Self::None => "none",
             Self::Running => "running",
+            Self::Paused => "paused",
             Self::Playing => "playing",
             Self::Drive => "drive",
         }
@@ -469,8 +471,8 @@ impl Provider for StandIns {
         vec![def(
             METHOD,
             "Select stand-in data for isolated headless captures. Choices supply the pages’ ordinary device, game, recording, job, catalogue, picture and conversation state. Dirty makes one unsaved edit in the isolated level. Clear removes the stand-ins.",
-            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","drive_frame?":"PNG inside the isolated data root","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","dirty?":"world","assistant?":"none|settings|conversation","assistant_scene?":"boolean","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|compact|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
-            r#"{"stand_in":"boolean","game":"none|running|playing|drive"}"#,
+            r#"{"game?":"none|running|paused|playing|drive","memory?":"process|data-arrays|on-the-gpu","drive_frame?":"PNG inside the isolated data root","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","dirty?":"world","assistant?":"none|settings|conversation","assistant_scene?":"boolean","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|compact|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
+            r#"{"stand_in":"boolean","game":"none|running|paused|playing|drive"}"#,
             r#"{"game":"running"}"#,
         ), rig::METHOD]
     }
@@ -597,7 +599,8 @@ pub(crate) fn displayed_link(app: &App, shown: Arc<LinkView>) -> Arc<LinkView> {
         tick: Some(game::TICK),
     };
     fixture.tone = LinkTone::View;
-    fixture.text = "Game running".into();
+    fixture.paused = CAPTURE.get().game == Game::Paused;
+    fixture.text = if fixture.paused { "Game paused" } else { "Game running" }.into();
     fixture.can_stop = true;
     fixture.paired = true;
     fixture.why = None;
@@ -621,7 +624,7 @@ pub(super) fn capture(pose: Pose, app: &mut App, draw: impl FnOnce(&mut App) -> 
     let frame =
         frame.map(|(picture, writer, dir)| (app.pairing.picture.replace(picture), writer, dir));
     let readings = (game != Game::None)
-        .then(|| game::Readings::show(app, game == Game::Playing, game == Game::Drive));
+        .then(|| game::Readings::show(app, game));
     let given = (game != Game::None && app.pairing.shown.is_none()).then(|| {
         game::sample(
             game::selected_sample(app),
@@ -708,6 +711,21 @@ mod tests {
     #[test]
     fn tour_stand_in_rejects_mixed_clear() {
         assert!(Request::parse(&json!({"game":"running","clear":true})).is_err());
+    }
+
+    #[test]
+    fn paused_view_only_holds_the_isolated_capture() {
+        let mut app = App::new();
+        let play = crate::play::Play::new();
+        let view = Arc::new(play.link_view(&app));
+        let got = capture(Pose { game: Game::Paused, ..Pose::default() }, &mut app, |app| {
+            let shown = displayed_link(app, view.clone());
+            assert!(shown.paired && shown.paused);
+            assert_eq!(app.pairing.engine_live.session.as_ref().unwrap().paused, Some(true));
+            Ok(json!({"state":{}}))
+        }).unwrap();
+        assert_eq!(got["state"]["game"], "paused");
+        assert!(!displayed_link(&app, view).paired);
     }
 
     #[test]

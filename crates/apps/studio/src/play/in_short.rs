@@ -19,16 +19,20 @@ pub(super) fn passes(why: &str) -> bool {
 }
 
 impl LinkView {
+    /// Held editor copies have no active round to resume.
+    pub(crate) fn session_paused(&self, rest: Rest) -> bool {
+        match rest {
+            Rest::SessionPaused => true,
+            Rest::Unmounted => false,
+            Rest::Playing | Rest::Gone => self.paused,
+        }
+    }
+
     /// The state in short. `rest` is what the own game's simulation does,
     /// `name` a map's name.
     pub(crate) fn in_short(&self, rest: Rest, name: impl Fn(&str) -> String) -> String {
         let coming = if self.own.is_some() { STARTING } else { CONNECTING };
-        let paused = match rest {
-            Rest::SessionPaused => true,
-            // The level's own game holds still while you edit: it runs.
-            Rest::Unmounted => false,
-            Rest::Playing | Rest::Gone => self.paused,
-        };
+        let paused = self.session_paused(rest);
         let running = |phase: Phase| match phase {
             _ if paused => "Game paused",
             Phase::Loading => "Loading the level",

@@ -852,7 +852,7 @@ The method reports `stand_in: true` and the selected game state.
 
 | Field | Values | Fixture |
 | --- | --- | --- |
-| `game` | `none`, `running`, `playing`, `drive` | Running supplies a session, player, object table, selected Warthog, memory and render passes. Playing adds four bots to the sample and Game roster and supplies two game edit receipts. Drive supplies a speed trace, body vitality, engine RPM, gear, steering and wheel contacts to the open Drive trial. |
+| `game` | `none`, `running`, `paused`, `playing`, `drive` | Running supplies a session, player, object table, selected Warthog, memory and render passes. Paused holds the session and tick for the capture. Playing adds four bots to the sample and Game roster and supplies two game edit receipts. Drive supplies a speed trace, body vitality, engine RPM, gear, steering and wheel contacts to the open Drive trial. |
 | `drive_frame` | PNG path in the isolated data root | With `game: drive`, feeds an offscreen model still to the trial’s picture stream. |
 | `memory` | `process`, `data-arrays`, `on-the-gpu` | Selects the Memory pane’s subtab during the capture. |
 | `devices` | `none`, `list`, `setup`, `debug`, `installing` | Feeds the Devices board with an Apple TV, a phone, a headset and an Xbox. The TV can be playing or paused with storage, timings, log and crash data. A display-only Work Mac row sits under Other computers. Setup shows the phone at signing with a partial team ID and the setup log. Installing shows a level partway through transfer. |
