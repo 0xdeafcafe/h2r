@@ -45,7 +45,7 @@ impl fmt::Display for MeshError {
             MeshError::DuplicateFace => write!(f, "a face with these corners exists"),
             MeshError::NothingSelected => write!(f, "nothing selected"),
             MeshError::NotBoundary => write!(f, "edge has the wrong number of faces"),
-            MeshError::NotQuadRing => write!(f, "no quad ring through the edge"),
+            MeshError::NotQuadRing => write!(f, "no ring of four-sided faces runs through the edge. Join the triangles beside it into quads first, or use Divide or Slice"),
             MeshError::LoopMismatch => write!(f, "loops cannot be bridged"),
             MeshError::NoSharedFace => write!(f, "vertices share no face to split"),
             MeshError::Stroke(why) => write!(f, "sculpt: {why}"),
