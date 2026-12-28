@@ -539,12 +539,8 @@ impl Driver {
                     Err(why) => e.say(why, tick),
                 }
             }
-            // The session's game type decides which things the tool aims
-            // at (docs/extensions/forge/forge-map-variants.md, "Game types").
-            let game = GameGlobals::current(m)
-                .ok()
-                .flatten()
-                .and_then(|g| g.options().variant().engine(m).ok());
+            // The placement type drives markers, aiming and the Goals group.
+            let game = game_rules::rules::feature::placement_game(m);
             // The block-out settings of the profile's store, and the ones the
             // player changed on a screen written back to it.
             if let Some(store) = self.store.as_deref() {

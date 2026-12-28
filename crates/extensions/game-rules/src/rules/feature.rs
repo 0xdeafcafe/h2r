@@ -81,6 +81,7 @@ pub const OLDER_WAIT: Duration = Duration::from_millis(500);
 /// The runtime and the tick hook's re-entry guard.
 pub struct Shared {
     runtime: Mutex<Runtime>,
+    pub(super) item_kind: super::item_kind::Named,
     /// Set while the async body runs the tick it answered for.
     pub reentry: AtomicBool,
     /// The last `rules.reload`, for `rules.state`.
@@ -106,6 +107,7 @@ impl Shared {
     pub fn new(runtime: Runtime) -> Self {
         Self {
             runtime: Mutex::new(runtime),
+            item_kind: Default::default(),
             reentry: AtomicBool::new(false),
             last_reload: Mutex::new(None),
             spawn_pick: Mutex::new(None),
@@ -715,6 +717,22 @@ pub fn game_type(m: &dyn GuestMemory) -> Option<::rules::types::Type> {
         .flatten()
         .map(|b| variants::ext::Ext::in_effect(&b).script);
     script.and_then(super::header::script_type)
+}
+
+/// The retail index used to filter Forge placements. Script games use
+/// the same kind as the equipment matcher, including in an edit session
+/// where the script itself is idle.
+pub fn placement_game(m: &dyn GuestMemory) -> Option<i32> {
+    placement_game_for(m, current().as_deref())
+}
+
+pub(super) fn placement_game_for(m: &dyn GuestMemory, shared: Option<&Shared>) -> Option<i32> {
+    if let Some(shared) = shared
+        && let Some(kind) = super::item_kind::kind(m, shared, &shared.item_kind)
+    {
+        return Some(i32::from(kind.engine()));
+    }
+    super::guest::engine_index(m).ok().flatten()
 }
 
 /// The problems the host's start gate blocked the last game on, while the

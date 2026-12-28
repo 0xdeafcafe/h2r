@@ -1898,8 +1898,7 @@ impl Editor {
 
     /// One game tick. `ui_up`: a screen is up over the world, ours or the
     /// game's (`forge_screens::ui_up`). `game`: the session's game type, as
-    /// the variant record's engine index, which decides the things the
-    /// Objects tool aims at.
+    /// the retail engine index used for placements and goals.
     pub fn tick(
         &mut self,
         tick: u32,
