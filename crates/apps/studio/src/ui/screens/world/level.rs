@@ -1122,8 +1122,13 @@ impl Tree<'_> {
         for &i in self.few("squads", &found) {
             let on = matches!(app.encounters.selected, Some(SquadTarget::Squad(s) | SquadTarget::Start(s, _)) if s == i);
             let starts = state.now.squads[i].starts.len();
-            let note = super::squads::structure(app, SquadTarget::Squad(i))
-                .map_or_else(|| starts.to_string(), |name| format!("{name} · {starts}"));
+            // The row has no room for the structure's name and the count, as
+            // it is drawn. The name is the BSP column's, and said on hover.
+            let note = starts.to_string();
+            let does = super::squads::structure(app, SquadTarget::Squad(i)).map_or_else(
+                || "Squad, and how many places it starts from".to_owned(),
+                |name| format!("Squad, and how many places it starts from. In {name}"),
+            );
             let id = format!("squad-{i}");
             let named = Named::Squad(i);
             if self.name_row(named, &id) {
@@ -1136,7 +1141,7 @@ impl Tree<'_> {
                 .note(&note)
                 .tree(2, None)
                 .selected(on, self.focused)
-                .does("Squad, and how many places it starts from")
+                .does(&does)
                 .show(ui);
             self.links.row(ui, at, &id, &names[i], &hit);
             self.land(&id);

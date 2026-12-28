@@ -362,6 +362,19 @@ impl Over {
         );
     }
 
+    /// A number in a disc of `ink` round `disc`, on a stem that stands at
+    /// `foot`. Both in points.
+    pub(crate) fn numbered(&self, ui: &Ui, foot: [f32; 2], disc: [f32; 2], words: &str, ink: [f32; 4]) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        let r = (size::TOOL * 0.5).floor() - 1.0;
+        dl.add_line(foot, disc, theme::ink(t::TEXT)).thickness(BONE).build();
+        dl.add_circle(disc, r, theme::ink(ink)).filled(true).build();
+        dl.add_circle(disc, r, theme::ink(t::TEXT)).filled(false).thickness(EDGE).build();
+        let w = ui.calc_text_size(words)[0];
+        text(ui, &dl, (disc[0] - w * 0.5).round(), disc[1] - r, 2.0 * r, w + 1.0, t::TEXT, words);
+    }
+
     /// What a press on the picture does, at its top left.
     pub(crate) fn hint(&self, ui: &Ui, words: &str) {
         self.chip(

@@ -61,15 +61,19 @@ fn readable(app: &App) -> Option<&EncounterState> {
 }
 
 /// Use the same structure names and current selection as the World bar.
+/// `None` in a level with one, and until it can be told where things stand.
 pub(super) fn structure(app: &App, target: Target) -> Option<String> {
     let bsps = app.areas.rendered.cached().filter(|l| l.len() > 1)?;
+    if !app.bsps_told() {
+        return None;
+    }
     let Some(index) = app.encounter_bsp(target) else { return Some("Unassigned".into()) };
     let name = bsps.iter().find(|b| b.index == index).map(|b| b.plain()).unwrap_or_else(|| format!("BSP {index}"));
     Some(if app.bsp_now() == Some(index) { format!("{name} · Here") } else { name })
 }
 
 fn visible(app: &App, target: Target) -> bool {
-    !app.bsp_only() || app.bsp_now().is_some() && app.encounter_bsp(target) == app.bsp_now()
+    !app.bsp_only() || !app.bsps_told() || app.encounter_bsp(target) == app.bsp_now()
 }
 
 /// Why nothing can be put there of one kind, beside a full map.
@@ -187,7 +191,7 @@ impl Hand for Squads {
                 cells.push(Cell { id: "squad-problems", words: names::count(wrong, "problem"), does, acts: true });
             }
             let count = (0..state.now.squads.len()).map(Target::Squad);
-            let (n, does) = if let Some(bsp) = app.bsp_now() {
+            let (n, does) = if let Some(bsp) = app.bsp_now().filter(|_| app.bsps_told()) {
                 (count.filter(|&target| app.encounter_bsp(target) == Some(bsp)).count(), "How many squads are in this BSP")
             } else {
                 (count.count(), "How many squads are in the level")
@@ -221,15 +225,10 @@ impl Hand for Squads {
             cx.actions.push(Action::Encounter(EncounterAction::Select(target)));
             target
         });
-        // What is picked already says what goes with it.
-        let put = if readable(cx.app).and_then(|state| area_of(state, target)).is_some() {
-            Placing::Position
-        } else if squad_of(target).is_some() {
-            Placing::Start
-        } else {
-            Placing::Squad
-        };
-        cx.actions.push(Action::Encounter(EncounterAction::Arm(Some(put))));
+        // With something to look at a press picks: one meant to look round
+        // must not leave a member behind. A level with nobody yet starts
+        // with its first squad.
+        cx.actions.push(Action::Encounter(EncounterAction::Arm(target.is_none().then_some(Placing::Squad))));
     }
 
     fn put_away(&mut self, cx: &mut Cx<'_, '_>) {
