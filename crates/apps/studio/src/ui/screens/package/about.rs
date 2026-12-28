@@ -45,7 +45,6 @@ const NAME: Line = Line { path: "name", name: "Name", does: "What players see it
 
 const WORDS: [Line; 1] =
     [Line { path: "description", name: "Description", does: "What it does, for whoever is choosing what to install", hint: "", rows: 5 }];
-const LISTING_DESCRIPTION: f32 = size::DIALOG_FOOT;
 
 const CREDIT: [Line; 5] = [
     Line { path: "credit.authors", name: "Made by", does: "Everyone who made it, with a comma between them", hint: "Names", rows: 1 },
@@ -178,7 +177,7 @@ impl About {
             if !self.listing_preview {
                 return;
             }
-            let fields_height = 3.0 * size::form_row() + LISTING_DESCRIPTION + 2.0 * size::form_field();
+            let fields_height = 3.0 * size::form_row() + size::PACKAGE_DESCRIPTION + 2.0 * size::form_field();
             let sections_height = 2.0 * size::BAND + 2.0 * space::GROUP;
             let room = Area::here(ui, [ui.content_region_avail()[0], cx.room[1]]);
             let cover = room.rows(&[Len::at_least(size::LEVEL_PICTURE), Len::Is(fields_height + sections_height)], 0.0)[0];
@@ -323,7 +322,7 @@ impl Fields {
                     InputTextMultilineFlags::empty()
                 };
                 let height = if keep_on_return && line.path == WORDS[0].path {
-                    LISTING_DESCRIPTION
+                    size::PACKAGE_DESCRIPTION
                 } else {
                     line.rows as f32 * size::row()
                 };

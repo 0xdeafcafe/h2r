@@ -16,15 +16,16 @@ use crate::app::{Action, App};
 use crate::app::map_cards::package_picture;
 use crate::app::map_pack::Picture;
 use crate::app::package_doc::method as m;
-use crate::ui::kit::card::{CARD, Card};
+use crate::ui::kit::card::{CARD, Card, Shot, ShotSize, Shown};
 use crate::ui::kit::feedback;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::selection::{self, Drag, Follow, Mode};
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
+use crate::ui::screens::changes::parts::shelf;
 use crate::ui::shell::Cx;
 
 const GAP: f32 = space::WORD;
@@ -155,9 +156,9 @@ impl Pictures {
     }
 
     /// The picture of `item`: its own file, or the level it is for.
-    fn item(&mut self, cx: &mut Cx<'_, '_>, dir: Option<&str>, item: &Value) -> Option<TextureId> {
+    fn item(&mut self, cx: &mut Cx<'_, '_>, dir: Option<&str>, item: &Value) -> Option<Shown> {
         if let (Some(dir), Some(file)) = (dir, picture_file(item)) {
-            return self.file(cx, dir, file).map(|(p, _)| p);
+            return self.file(cx, dir, file);
         }
         if is(item["kind"].as_str()?).group != GROUPS[0] {
             return None;
@@ -166,6 +167,7 @@ impl Pictures {
         let map = map.as_str()?;
         let picture = level_card(cx.app, map)?;
         cx.studio.map_list.picture(cx.gpu, &format!("{PICTURES}level:{map}"), &picture)
+            .map(|texture| (texture, [picture.width, picture.height]))
     }
 }
 
@@ -240,16 +242,22 @@ impl Cards {
                 self.shut.remove(group);
                 let (start, _) = Area::here(ui, [w, 0.0]).corners();
                 let before = (sweep.is_none() && ui.is_mouse_clicked(MouseButton::Left)).then(|| self.picked.clone());
-                let sizes = vec![CARD; rows.len()];
                 layout::column_wide(ui, w, |column| column.inset(Pad::all(GAP), |column| {
-                    column.put(|width| layout::flow(ui, width, [GAP; 2], &sizes, |n, tile| {
-                        let (a, b) = tile.corners();
-                        let (index, item) = rows[n];
-                        if marked.is_some_and(|rect| selection::overlaps(rect, [a, b])) {
-                            hits.push(index);
+                    column.put(|width| {
+                        let draw = |n: usize, tile: Area| {
+                            let (a, b) = tile.corners();
+                            let (index, item) = rows[n];
+                            if marked.is_some_and(|rect| selection::overlaps(rect, [a, b])) {
+                                hits.push(index);
+                            }
+                            self.card(cx, read, index, item, swept, sharing.then_some(tile.width()));
+                        };
+                        if sharing {
+                            shelf(ui, width, rows.len(), draw);
+                        } else {
+                            layout::flow(ui, width, [GAP; 2], &vec![CARD; rows.len()], draw);
                         }
-                        self.card(cx, read, index, item, swept);
-                    }));
+                    });
                 }));
                 let (_, foot) = Area::here(ui, [w, 0.0]).corners();
                 if let Some(before) = before.filter(|_| selection::pressed(ui, [start, foot])) {
@@ -282,7 +290,7 @@ impl Cards {
         }
     }
 
-    fn card(&mut self, cx: &mut Cx<'_, '_>, read: &Value, index: usize, item: &Value, swept: bool) {
+    fn card(&mut self, cx: &mut Cx<'_, '_>, read: &Value, index: usize, item: &Value, swept: bool, shelf_width: Option<f32>) {
         let ui = cx.ui;
         let kind = is(item["kind"].as_str().unwrap_or_default());
         let asset = item["asset"].as_str().unwrap_or_default();
@@ -299,8 +307,13 @@ impl Cards {
         let picked = self.picked.contains(&index) || revealed;
         let picture = self.pictures.item(cx, read["dir"].as_str(), item);
         let icon = if wrong.is_some() { Icon::Warning } else { kind.icon };
-        let card = Card { id: &id, tip: Tip::new(&name, &does).note(path), note, picture, icon, selected: picked, off: None };
-        let on = card.show(ui);
+        let tip = Tip::new(&name, &does).note(path);
+        let on = if let Some(width) = shelf_width {
+            let tip = tip.key(Bound::Focused("Return"));
+            Shot { id: &id, tip, note, picture, icon, off: None }.pick_as(ui, width, picked, "", ShotSize::Shelf)
+        } else {
+            Card { id: &id, tip, note, picture: picture.map(|(texture, _)| texture), icon, selected: picked, off: None }.show(ui)
+        };
         if revealed && std::mem::take(&mut cx.app.package_document.reveal_item) {
             ui.set_scroll_here_y(0.5);
         }

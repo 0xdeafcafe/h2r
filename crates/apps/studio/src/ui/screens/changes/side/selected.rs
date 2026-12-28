@@ -13,7 +13,7 @@ use crate::ui::kit::card::picture;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field;
 use crate::ui::kit::form::Property;
-use crate::ui::kit::layout::{self, Len};
+use crate::ui::kit::layout::{self, Len, Pad};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::{tokens::{self as t, size, space}, words};
 use crate::ui::map_list::MapListUi;
@@ -177,34 +177,40 @@ impl Side {
         }
         let art = self.picture.texture(cx, pack, key, source);
         let _source = ui.push_id("changes-picture-source");
-        let side = size::SCREEN_THUMB[0];
+        let side = size::PACKAGE_PICTURE;
         let mut open = false;
-        layout::across(ui, [ui.content_region_avail()[0], side], &[Len::Is(side), Len::REST], space::edge(), |n, cell| {
-            if n == 0 {
-                if let Some((tex, pixels)) = art {
-                    cell.paint(t::WELL);
-                    let (at, _) = cell.corners();
-                    picture::fitted(ui, tex, pixels.map(|n| n as f32), [at, cell.size()], f32::INFINITY, crate::theme::IMAGE);
-                } else {
-                    crate::ui::kit::feedback::empty(ui, "changes-picture-missing", crate::ui::kit::icon::Icon::Picture, "No picture", "", None, cell.size());
-                }
-                return;
-            }
-            {
-                let _bold = words::push_bold(ui);
-                words::body(ui, words::fit_middle(ui, name, cell.width()));
-            }
-            if let Some((_, [w, h])) = art {
-                words::caption_label(ui, &format!("{} by {}", words::thousands(w as usize), words::thousands(h as usize)));
-                if source.sizes > 1 {
-                    words::caption_label(ui, &format!("{} sizes", source.sizes));
-                }
-            } else {
-                words::paragraph(ui, "The saved picture could not be read.", t::TEXT, cell.width());
-            }
-            open = Button::new("changes-open-picture", "Open picture", "Opens the selected picture in its editor")
-                .tone(Tone::Link).key(Bound::Focused("Return")).show(ui);
-        });
+        layout::column(ui, |column| column.inset(Pad::all(space::edge()), |column| {
+            column.band(side, |area| {
+                let cells = area.columns(&[Len::Is(side), Len::REST], space::word());
+                let [photo, details] = cells.as_slice() else { return };
+                photo.draw(ui, |photo| {
+                    if art.is_some() {
+                        let (a, b) = photo.corners();
+                        let dl = crate::theme::paint();
+                        picture::preview(ui, &dl, a, b, art, crate::ui::kit::icon::Icon::Picture);
+                        crate::ui::kit::touch::line(&dl, a, b, t::LINE);
+                    } else {
+                        crate::ui::kit::feedback::empty(ui, "changes-picture-missing", crate::ui::kit::icon::Icon::Picture, "No picture", "", None, photo.size());
+                    }
+                });
+                details.draw(ui, |details| {
+                    {
+                        let _bold = words::push_bold(ui);
+                        words::body(ui, words::fit_middle(ui, name, details.width()));
+                    }
+                    if let Some((_, [w, h])) = art {
+                        words::caption_label(ui, &format!("{} by {}", words::thousands(w as usize), words::thousands(h as usize)));
+                        if source.sizes > 1 {
+                            words::caption_label(ui, &format!("{} sizes", source.sizes));
+                        }
+                    } else {
+                        words::paragraph(ui, "The saved picture could not be read.", t::TEXT, details.width());
+                    }
+                    open = Button::new("changes-open-picture", "Open picture", "Opens the selected picture in its editor")
+                        .tone(Tone::Link).key(Bound::Focused("Return")).show(ui);
+                });
+            });
+        }));
         open.then(|| Ask::Open(key.clone()))
     }
 

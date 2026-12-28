@@ -40,7 +40,7 @@ const PACKAGES: &str = "packages";
 const PAST: &str = "The package's history";
 /// The paired pane. On a package the document holds the comparison
 /// and this pane holds the changes.
-const COMPARE: &str = "compare";
+pub(super) const COMPARE: &str = "compare";
 const LIST: &str = "Switch between pictures and a list";
 const LEVELS: (&str, &str) = ("Levels", "The levels it reaches, what each gets and what it skips");
 /// The views of a package's own page. Its history is History's.
@@ -367,7 +367,7 @@ impl Changes {
     fn panes_of(&self, view: View) -> Vec<Pane> {
         let mut panes = vec![Pane::new(PACKAGES, "Packages", Icon::Package, Place::Left).size(size::LEFT.0)];
         if view == View::Changes && !self.cards.is_empty() {
-            panes.push(Pane::new(COMPARE, "Changes", Icon::Picture, Place::Foot));
+            panes.push(Pane::new(COMPARE, "Changes", Icon::Picture, Place::Foot).size(size::PACKAGE_SHELF));
         }
         panes
     }
@@ -444,8 +444,8 @@ fn messages(ui: &Ui, said: &[(Level, String)], dock: &mut Dock<'_>) {
     if said.is_empty() {
         return;
     }
-    let rows = vec![Len::Is(size::row()); said.len()];
-    dock.top(size::row() * said.len() as f32 + 2.0 * space::icon(), |area| {
+    let rows = vec![Len::Is(size::MESSAGE_ROW); said.len()];
+    dock.top(size::MESSAGE_ROW * said.len() as f32 + 2.0 * space::icon(), |area| {
         let rows = area.pad(Pad::sides(space::edge(), space::icon())).rows(&rows, 0.0);
         for (area, (level, words)) in rows.into_iter().zip(said) {
             area.draw(ui, |area| feedback::message(ui, *level, words, area.width()));
