@@ -292,6 +292,8 @@ impl Side {
             Kind::Moon(orb) | Kind::Planet(orb) if orb.art.is_some() => "With a picture of yours".to_owned(),
             kind => format!("Painted: {}", kind_name(kind)),
         };
+        let sizes = cx.app.sky_picture_sizes(layer);
+        let note = if sizes.is_empty() { note } else { format!("{note}, {sizes}") };
         let name = pools::words(&layer.id);
         let tip = Tip::new(&name, "Press to look at it").key(Bound::Panel("Look at what is picked"));
         let id = format!("skybox-face-{}", layer.id);

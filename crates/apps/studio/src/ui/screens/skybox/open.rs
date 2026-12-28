@@ -428,7 +428,13 @@ impl Open {
         }
         let inset = area.pad(Pad::all(space::WORD));
         let ([x, _], [_, foot]) = inset.corners();
-        bar::facts(ui, [x, foot], inset.width(), &cx.app.name_of_map(&looked.map), "from outside");
+        let picked = self.alone.as_ref().and_then(|id| {
+            let at = looked.shown.scene.pieces.iter().position(|p| &p.id == id)?;
+            let sizes = crate::app::sky_shelf::dimensions(&looked.shown, at);
+            Some((pools::words(id), crate::app::sky_shelf::picture_sizes(&sizes)))
+        });
+        let (name, note) = picked.unwrap_or_else(|| (cx.app.name_of_map(&looked.map), "from outside".to_owned()));
+        bar::facts(ui, [x, foot], inset.width(), &name, &note);
     }
 
     fn parts(&mut self, cx: &mut Cx<'_, '_>, looked: &Looked) {

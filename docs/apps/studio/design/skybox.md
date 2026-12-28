@@ -173,7 +173,7 @@ of the package and an **Add a mesh** card, which takes a `.glb`.
 
 | Gesture | Does |
 |---|---|
-| Hover a picture | Says its level, its size and its triangles |
+| Hover a picture | Shows its level, face count and source picture sizes. Once the source sky is ready the card turns around the piece |
 | Drag into the picture | Stands it where it is dropped, at the distance and size it has in its own sky |
 | Double click | Adds it where it stands in its own sky |
 | Right click | **Add**, **Use for what is picked**, and the sky it is from |
@@ -507,7 +507,6 @@ The disc's worker sends the page the parts of a level that a sky needs
 | Groups of layers, and a lock | The document has neither |
 | Painting on the sky | A painted layer is made of numbers. A picture of the maker's own is painted on the [Picture](picture.md) page |
 | A softness for the shadows, and the wind's sound | The level's sky document has no number for either |
-| Pictures that turn in the Library | Each is drawn once, when its sky is read |
 | A picture of a sky of the maker's own in the window that opens one | Its pieces are listed by name |
 
 ## Not verified

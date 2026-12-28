@@ -27,10 +27,11 @@ fn what_was_read_is_on_the_shelf_and_what_was_not_is_said() {
         picture: None,
     };
     tell.send(Told::Pieces(vec![entry.clone()])).unwrap();
-    tell.send(Told::Tile(entry.cut.clone(), Picture { width: 1, height: 1, rgba: vec![0; 4] })).unwrap();
+    tell.send(Told::Tile(entry.cut.clone(), Picture { width: 1, height: 1, rgba: vec![0; 4] }, vec![[512, 256]])).unwrap();
     tell.send(Told::Read("yard".into(), Ok(()))).unwrap();
     assert!(app.sky_shelf_tick() && app.sky_shelf.is_reading());
     assert!(app.sky_shelf.piece(&entry.cut).unwrap().tile.is_some());
+    assert_eq!(picture_sizes(&app.sky_shelf.piece(&entry.cut).unwrap().pictures), "512 by 256");
     assert_eq!(piece_name(&entry), "Far hills");
     tell.send(Told::Read("pier".into(), Err("it is cut short".into()))).unwrap();
     assert!(app.sky_shelf_tick() && !app.sky_shelf.is_reading());

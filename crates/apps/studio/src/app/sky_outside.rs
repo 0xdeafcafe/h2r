@@ -197,6 +197,23 @@ impl App {
         Ok(picture)
     }
 
+    /// The original pictures behind this layer, before thumbnail rendering.
+    pub(crate) fn sky_picture_sizes(&mut self, layer: &Layer) -> String {
+        match &layer.kind {
+            Kind::Piece(_) => {
+                let Ok(shown) = self.sky_seen() else { return String::new() };
+                let Some(n) = shown.scene.pieces.iter().position(|p| p.id == layer.id) else { return String::new() };
+                super::sky_shelf::picture_sizes(&super::sky_shelf::dimensions(&shown, n))
+            }
+            Kind::Moon(orb) | Kind::Planet(orb) => {
+                let pictures = &self.pairing.environment.own.loaded().art;
+                orb.art.as_ref().and_then(|name| pictures.get(name))
+                    .map(|art| format!("{} by {}", art.width(), art.height())).unwrap_or_default()
+            }
+            _ => String::new(),
+        }
+    }
+
     /// A small picture of the layer `id` as it is now, and the name it goes
     /// by where the window keeps its pictures. Made again when its look
     /// changes, and not while it is dragged.
