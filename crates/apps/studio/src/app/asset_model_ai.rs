@@ -249,10 +249,30 @@ impl Work {
             }
         }
         let manifest = &loaded.package.manifest;
-        let change = super::package_journal::as_by(&self.by, || package_doc::put_asset_set(&data, &state.package, manifest, manifest, &out.files,
+        let mut after = manifest.clone();
+        register(&mut after, &state.asset, &out.files);
+        let change = super::package_journal::as_by(&self.by, || package_doc::put_asset_set(&data, &state.package, manifest, &after, &out.files,
             format!("Build the model for {}", state.asset))).map_err(|e| e.to_string())?;
         out.result["change"] = json!(change);
         Ok(out.result)
+    }
+}
+
+// The compiler reads Loaded::files. Register the source and its generated
+// inputs together as data, without creating any tags at the Model step.
+fn register(manifest: &mut ::content::package::Manifest, name: &str, files: &Files) {
+    use ::content::package::{Item, Kind};
+    let doc = format!("assets/{name}/asset.yaml");
+    let prefix = format!("assets/{name}/recipe/");
+    let inputs = files.keys().filter(|file| file.starts_with(&prefix)).cloned();
+    if let Some(item) = manifest.items.iter_mut().find(|i| i.kind == Kind::Data && i.source.as_ref() == Some(&doc)) {
+        item.inputs.retain(|file| !file.starts_with(&prefix));
+        item.inputs.extend(inputs);
+    } else {
+        manifest.items.push(Item {
+            kind: Kind::Data, source: Some(doc), inputs: inputs.collect(),
+            tag: None, maps: Default::default(), replaces: None, was: None, like: None, preset: None,
+        });
     }
 }
 
@@ -465,6 +485,7 @@ mod tests {
             stop: Arc::default(), by: "owner".into(), rx,
         };
         app.asset_model_ai.package = "mine".into();
+        app.asset_model_ai.asset = "block".into();
         let send = || tx.send(Update::End(Ok(Output {
             files: BTreeMap::from([(file.clone(), Some(b"new".to_vec()))]), result: json!({}),
         }))).unwrap();
@@ -489,8 +510,9 @@ mod tests {
         let changes = ::workspace::journal::read(&dir).unwrap().changes;
         assert_eq!(changes.len(), prior + 1);
         assert_eq!(app.asset_model_ai.result["change"], changes[prior].id);
-        assert_eq!(fs::read(dir.join(file)).unwrap(), b"new");
-        assert_eq!(fs::read(dir.join(glb)).unwrap(), [1]);
+        let (loaded, _) = package_doc::loaded_local(tmp.path(), "mine").unwrap();
+        assert_eq!(loaded.files[&file], b"new");
+        assert_eq!(loaded.files[&glb], [1]);
         assert_ne!(next_folder(&dir, &asset).unwrap(), folder);
     }
 }

@@ -102,7 +102,10 @@ after each view.
 The asset document records the parts, the model and
 recipe paths and the first colour for materials still without one. A
 rebuild updates the generated colour and keeps hand-picked textures.
-The next steps of New asset own the other tags and the game preview.
+
+The package lists the document and the current build as a `data` item,
+so the compiler can read them through `Loaded::files`. The next steps of
+New asset own the game tags and the preview.
 
 ## Evidence
 
