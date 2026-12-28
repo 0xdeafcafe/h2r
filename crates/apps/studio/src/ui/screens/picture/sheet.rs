@@ -25,7 +25,7 @@ use crate::ui::kit::easel::{Easel, EaselHit, Lies, Mark, View};
 use crate::ui::kit::layout::{Area, Len, Pad, Stick};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{fill_value as fill, line, mid, still, text};
+use crate::ui::kit::touch::{fill_value as fill, line, still, text};
 use crate::ui::screens::parts::Run;
 use crate::ui::shell::Cx;
 

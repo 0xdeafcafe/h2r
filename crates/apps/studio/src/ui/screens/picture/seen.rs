@@ -36,7 +36,7 @@ const CARD_W: f32 = size::LEVEL_CHOOSER;
 /// The least of its picture.
 const PICTURE_H: f32 = size::VALUE_ROW_NUMBER;
 /// What is under it: its name, and what is said of it.
-const WORDS: f32 = 2.0 * size::ROW;
+const WORDS: f32 = size::ROW * 2.0;
 const PLAYER_W: f32 = size::FORM_INLINE_MIN;
 const HELD_BY: &str = "Held by";
 /// Of one swing of a glow, side by side on a card: the most there are, the

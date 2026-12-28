@@ -31,7 +31,7 @@ const STEP: f32 = CARD_W + space::ICON;
 const MANY: usize = 8;
 const FIND_W: f32 = size::LEVEL_CARD;
 /// The least the shelf asks for beside the cards.
-const LEAST: f32 = 2.0 * STEP + space::ICON;
+const LEAST: f32 = STEP * 2.0 + space::ICON;
 /// How many of those that Studio draws itself are drawn again in a frame.
 const AGAIN: usize = 2;
 
