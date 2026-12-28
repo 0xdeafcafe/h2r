@@ -1001,6 +1001,76 @@ fn shape_mist_in_one_place() -> Result<()> {
             ensure!(place(&w.app)? == laid, "two Undos did not give it its own way again");
             clear_pointer(w)
         });
+        let document = |app: &App| app.session.fog().cloned().context("missing level fog");
+        let sky_before = sky(&w.app)?.clone();
+        for (id, value) in [
+            ("fog-soft", 0.85_f32), ("fog-edge", 0.75), ("fog-torn", 0.65),
+            ("fog-takes-light", 1.65), ("fog-towards-light", 0.45), ("fog-glow", 0.25),
+        ] {
+            w.step(id, |w| {
+                let before = document(&w.app)?;
+                let mut expected = before.clone();
+                let picked = expected.places.first_mut().context("the box is gone")?;
+                let field = match id {
+                    "fog-soft" => &mut picked.soft,
+                    "fog-edge" => &mut picked.edge,
+                    "fog-torn" => &mut picked.body.patches.torn,
+                    "fog-takes-light" => &mut picked.body.takes,
+                    "fog-towards-light" => &mut picked.body.towards,
+                    "fog-glow" => &mut picked.body.glow,
+                    _ => unreachable!(),
+                };
+                *field = if *field == value { value + 0.1 } else { value };
+                let words = format!("{:.2}", *field);
+                let expected = expected.rounded();
+                type_number(w, FOG, &format!("##{id}"), &words)?;
+                ensure!(document(&w.app)? == expected && expected != before, "{id} did not change just its own value");
+                w.shortcut(Key::Z, false)?;
+                ensure!(document(&w.app)? == before, "Undo lost the previous {id}");
+                w.shortcut(Key::Z, true)?;
+                ensure!(document(&w.app)? == expected && sky(&w.app)? == &sky_before, "Redo changed more than {id}");
+                clear_pointer(w)
+            });
+        }
+        w.step("paint-fill-clear", |w| {
+            let before = document(&w.app)?;
+            bar(w, "##fog-thicken")?;
+            dab(w, [-1., -0.5], false)?;
+            let painted = document(&w.app)?;
+            let plan = place(&w.app)?.brushed.context("the stroke left no paint")?;
+            let [low, high] = plan.ends();
+            ensure!(high > low, "the stroke painted every point equally");
+            let mut expected = before.clone();
+            expected.places[0].brushed = Some(plan);
+            ensure!(painted == expected, "the brush changed more than the paint");
+            action(w, FOG, "###fog-fill-paint")?;
+            let filled = document(&w.app)?;
+            let [low, top] = place(&w.app)?.brushed.context("Fill removed the thicker paint")?.ends();
+            ensure!(low == high && top == high, "Fill did not spread the thickest paint");
+            action(w, FOG, "###fog-unpaint")?;
+            ensure!(document(&w.app)? == before, "Clear did not restore the unpainted box");
+            for expected in [&filled, &painted, &before] {
+                w.shortcut(Key::Z, false)?;
+                ensure!(document(&w.app)? == *expected, "Undo lost a paint step");
+            }
+            w.shortcut(Key::Z, true)?;
+            ensure!(document(&w.app)? == painted, "Redo lost the stroke");
+            clear_pointer(w)
+        });
+        let saved = document(&w.app)?;
+        w.step("save-local-mist", |w| {
+            let at = sources(&w.app);
+            w.until("saved mist box", |_| starter_map::fog::read(&at).ok().flatten().as_ref() == Some(&saved))?;
+            build_sky(w)
+        });
+        drop(w);
+        let mut w = run.open()?;
+        reopen_ground(&mut w);
+        w.step("reopen-local-mist", |w| {
+            ensure!(document(&w.app)? == saved, "the painted box did not reopen as saved");
+            ensure!(sky(&w.app)? == &sky_before, "editing the box changed the sky");
+            ground_view(w, WorldTool::Fog)
+        });
         Ok(())
     })
 }

@@ -198,7 +198,11 @@ service in their respective runtime.
 ## Landscape
 
 `headless/walks/landscape.rs` opens the disc and makes a Ground starter in
-a temporary data folder. Its ten tests use the landscape tools' controls.
+a temporary data folder. The tests use the landscape tools' controls.
+The local mist walk edits the edge, falloff, movement and lighting of one
+box, then paints, fills and clears it. It compares the whole fog document at
+each step of Undo and Redo and after reopening. The sky walk switches the
+clock on and off before setting the hour with the pointer and arrow keys.
 They check the ground recipe, placed things, water, sky, fog and lightmaps
 after reopening the level package. The ground, water, rocks and sky walks
 build the edited level through Studio before copying it into their game

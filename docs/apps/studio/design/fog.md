@@ -6,6 +6,8 @@ Switch: none.
 
 **Fog** in the World's strip (M) sets how thick the air of a level is, and lays
 mist on its ground. It shows no control that the chosen lighting ignores.
+The status line names the picked mist and its scope. The picture reports
+hidden mist, including ground mist hidden while shaping a local patch.
 
 ```text
  [To start from v] | You see [  62 units ] | [Mist]
