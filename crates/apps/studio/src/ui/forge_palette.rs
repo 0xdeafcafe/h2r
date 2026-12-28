@@ -21,7 +21,7 @@ use crate::ui::kit::{
     icon::Icon,
     layout::{self, Pad},
     menu::{self, MenuRow},
-    pane, row::Row, tips::{self, Bound, Tip}, tokens::{size, space}, touch::Touch, words,
+    pane, row::{Row, Rows}, tips::{self, Bound, Tip}, tokens::{size, space}, touch::Touch, words,
 };
 use crate::viewport::Gpu;
 
@@ -416,34 +416,37 @@ impl Palette {
             "" => self.matches.all.as_slice(),
             _ => self.matches.kinds.get(key).map_or(&[][..], Vec::as_slice),
         };
-        let mut title = if self.category.is_empty() { "All" } else { "Natural" };
-        for (key, name) in kinds.into_iter().chain(categories()).filter(|(key, _)| *key != "natural") {
-            let words = if key == "spawns" { "Player starts" } else { name };
-            if kind_row(ui, key, words, choices(key).len(), self.category == key) {
-                self.category = key;
-                self.choices_open = true;
-                self.scroll_to_top = true;
+        let rows = Rows::default().within(ui, || {
+            let mut title = if self.category.is_empty() { "All" } else { "Natural" };
+            for (key, name) in kinds.into_iter().chain(categories()).filter(|(key, _)| *key != "natural") {
+                let words = if key == "spawns" { "Player starts" } else { name };
+                if kind_row(ui, key, words, choices(key).len(), self.category == key) {
+                    self.category = key;
+                    self.choices_open = true;
+                    self.scroll_to_top = true;
+                }
+                if self.category == key {
+                    title = words;
+                }
             }
-            if self.category == key {
-                title = words;
-            }
-        }
-        let rows = choices(self.category);
-        let grid = self.grid;
-        form::band_with(ui, "forge-palette-pieces", title, &rows.len().to_string(),
-            &mut self.choices_open, 2.0 * size::TOOL, || {
-                crate::ui::kit::touch::tight(ui, || {
-                    if Tool::new("forge-palette-list", Icon::List, "List", "Shows the pieces in a list").switch(!grid).show(ui) {
-                        self.grid = false;
-                    }
-                    ui.same_line();
-                    if Tool::new("forge-palette-grid", Icon::Grid, "Grid", "Shows the pieces by picture").switch(grid).show(ui) {
-                        self.grid = true;
-                    }
-                });
-            }
-        );
-        self.scroll_to_top |= grid != self.grid;
+            let rows = choices(self.category);
+            let grid = self.grid;
+            form::band_with(ui, "forge-palette-pieces", title, &rows.len().to_string(),
+                &mut self.choices_open, 2.0 * size::TOOL, || {
+                    crate::ui::kit::touch::tight(ui, || {
+                        if Tool::new("forge-palette-list", Icon::List, "List", "Shows the pieces in a list").switch(!grid).show(ui) {
+                            self.grid = false;
+                        }
+                        ui.same_line();
+                        if Tool::new("forge-palette-grid", Icon::Grid, "Grid", "Shows the pieces by picture").switch(grid).show(ui) {
+                            self.grid = true;
+                        }
+                    });
+                }
+            );
+            self.scroll_to_top |= grid != self.grid;
+            rows
+        });
         if self.choices_open && rows.is_empty() {
             let message = match (self.category, self.query.trim().is_empty()) {
                 (FAVOURITES, true) => "Star a piece to keep it here.",

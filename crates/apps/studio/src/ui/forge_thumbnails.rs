@@ -45,7 +45,10 @@ fn render_request(row: &Value, map: Option<&str>, pixels: [u32; 2]) -> Option<(&
 
 impl Thumbnails {
     pub(super) fn clear(&mut self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
-        *self = Self::default();
+        self.models = Models::default();
+        self.pictures.clear();
+        self.preview = None;
+        self.rendered_frame = None;
         pictures.forget(gpu, PREFIX);
     }
 
