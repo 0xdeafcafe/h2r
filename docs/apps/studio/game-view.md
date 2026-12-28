@@ -1307,7 +1307,7 @@ as a PNG through `Headless::shot`).
 Input goes to a launched game only, and only while the panel holds it.
 
 - A click on the picture while the camera is Spartan (which has no pose
-  to edit from), or **Take control** in the popped-out Game window,
+  to edit from), or **Take controls** in the popped-out Game window,
   captures the keyboard, the mouse and the gamepad. So does getting in a
   vehicle or taking a character over
   ([editor-play.md](editor-play.md#get-in-or-take-over)): Escape gives that

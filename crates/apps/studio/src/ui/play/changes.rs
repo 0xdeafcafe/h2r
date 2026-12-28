@@ -58,21 +58,6 @@ pub(super) fn draw(ui: &Ui, app: &mut App, view: &LinkView, play: &mut Play) {
     };
     live::note(ui, "play-changes-reload-note", notes);
 
-    if view.paired {
-        let edit_off = (!view.state.can_edit()).then(|| {
-            view.why.as_deref().map_or_else(
-                || "Wait for the game to be ready".into(),
-                crate::plain::from_game,
-            )
-        });
-        let on = play.live_edits;
-        let _off = crate::ui::kit::touch::disabled::off(ui, edit_off.as_deref());
-        if button::switch(ui, "Send edits to game", "edit-switch", on) {
-            play.request(Request::Edit(!on));
-        }
-        tips::says(ui, "Sends supported changes as you edit");
-    }
-
     draw_game_changes(ui, app, view, loading);
     draw_view_settings(ui, app);
 }

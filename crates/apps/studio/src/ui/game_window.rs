@@ -4,7 +4,7 @@
 //!
 //! `h2studio` draws it in the Game window's own Dear ImGui context
 //! (`main.rs`, `GameWin`), right after the main window's frame, so it uses
-//! plain widgets only: the theme's helpers push the main context's fonts.
+//! the same kit controls with the detached context's body font.
 //! The picture is the one subscription the dock reads (`Bridge.picture`),
 //! uploaded to this window's own texture; the input goes to the same
 //! capture (`play::input`) through the panel's own code
@@ -18,13 +18,13 @@ use dear_imgui_rs::{Condition, Ui, WindowFlags};
 
 use super::Studio;
 use super::game_view::{self, GameViewUi};
-use super::play::PAUSE;
+use super::play::{PAUSE, STOP};
 use crate::app::App;
 use crate::app::game_window::{Placement, Surface};
 use crate::play::camera::Mode;
 use crate::play::pair::Request;
 use crate::play::picture::State;
-use crate::ui::kit::tips::Bound;
+use crate::ui::kit::{self, bar, button::Tool, icon::Icon, menu::{self, MenuRow}, tips::Bound};
 use crate::viewport::Gpu;
 
 /// The Game window's UI state: its own texture of the picture.
@@ -45,8 +45,10 @@ impl GameWindowUi {
         crate::ui::kit::anchored::anchored_window(ui, "##game-window", crate::ui::kit::anchored::Host { pos: [0.0, 0.0], size }, crate::ui::kit::anchored::Anchor::TopLeft, [0.0, 0.0], flags)
             .size(size, Condition::Always)
             .build(|| {
-                bar(ui, app, studio);
+                kit::begin_frame(ui);
+                toolbar(ui, app, studio);
                 self.show(ui, app, gpu, &studio.play.play);
+                kit::end_frame(ui);
             });
         // F5, Shift+F5 and F6 run from here too, unless the game holds the
         // keys.
@@ -111,51 +113,50 @@ impl GameWindowUi {
     }
 }
 
-/// Snap back, the camera, Pause and Take control: the Game panel's own
-/// controls for the session, in plain widgets.
-fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
-    use crate::ui::kit::bar::action_group;
-    use crate::ui::kit::button::{Button, ButtonKind};
-
-    action_group(ui, |row| {
-        let snap = Button::from_label("Snap back", ButtonKind::Secondary)
-            .does("Back into ick's level view; closing this window does the same");
-        if row.show(snap) {
-            let _ = app.game_window.request(Placement::Docked);
+/// The detached picture's commands use the same camera, input and session as World.
+fn toolbar(ui: &Ui, app: &mut App, studio: &mut Studio) {
+    let [x, y] = ui.cursor_screen_pos();
+    let width = ui.content_region_avail()[0];
+    let height = kit::tokens::size::toolbar();
+    let view = studio.play.play.displayed_link(app);
+    let captured = app.pairing.input.captured();
+    bar::top(ui, bar::Top::Tools, width);
+    bar::tools(ui, "game-window-more", width, 0.0, |end, _| {
+        if end != bar::End::Left {
+            return;
         }
-        let view = studio.play.play.displayed_link(app);
-        let captured = app.pairing.input.captured();
-        if view.own.is_some() {
-            let mode = app.pairing.view.mode();
-            // Play's cameras only: outside Play the editor camera is the one.
-            if super::toolbar::in_play(app) {
-                for choice in Mode::PLAY {
-                    let label = format!("{}##game-window-camera-{}", choice.label(), choice.name());
-                    let off = if captured {
-                        Some("Release the keyboard first: the game has it")
-                    } else {
-                        (choice == mode).then_some("This camera is already in use")
-                    };
-                    if row.show(Button::from_label(&label, ButtonKind::Secondary).does(choice.does()).off(off)) {
-                        app.pairing.view.choose(choice, None);
-                    }
-                }
+        if Tool::new("game-window-dock", Icon::Undo, "Snap back", "Returns the picture to the level in ick").show(ui) {
+            if let Err(why) = app.game_window.request(Placement::Docked) {
+                app.error(why);
             }
-            if captured {
-                let release = Button::from_label("Release##game-window-capture", ButtonKind::Secondary)
-                    .does("Escape also releases the keyboard, mouse and gamepad to ick");
-                if row.show(release) {
+        }
+        if view.own.is_some() {
+            if super::toolbar::in_play(app) {
+                bar::gap(ui);
+                let name = app.pairing.view.mode().label();
+                let off = captured.then_some("Press Escape to give ick the keys");
+                let open = Tool::new("game-window-view", Icon::Camera, name, "Chooses the camera in this picture").off(off).show(ui);
+                kit::button::fly_out(ui, "game-window-view", open, || {
+                    for choice in Mode::PLAY {
+                        if MenuRow::new(choice.name(), choice.label()).does(choice.does()).radio(choice == app.pairing.view.mode()).show(ui) {
+                            game_view::choose_play_camera(app, choice);
+                        }
+                    }
+                });
+            }
+            bar::next(ui);
+            let name = if captured { "Release controls" } else { "Take controls" };
+            let tip = if captured { "Gives the keyboard, mouse and controller back to ick" } else { "Plays the game in this window" };
+            if Tool::new("game-window-capture", Icon::Controller, name, tip).switch(captured).show(ui) {
+                if captured {
                     app.pairing.input.request_release();
-                }
-            } else {
-                let capture = Button::from_label("Take control##game-window-capture", ButtonKind::Secondary)
-                    .does("Play in this window: the keyboard, mouse and gamepad go to the game");
-                if row.show(capture) {
+                } else {
                     app.pairing.input.request_capture();
                 }
             }
         }
         if view.paired {
+            bar::gap(ui);
             let ask = studio.play.pause_ask(app, &view, false);
             let why = match &ask {
                 Some(request) => request.refusal(&view),
@@ -163,13 +164,20 @@ fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
                 None => view.controls.pause,
             };
             let (words, does) = pause_words(ask.as_ref(), view.paused);
-            let label = format!("{words}##game-window-pause");
-            let pause = Button::from_label(&label, ButtonKind::Secondary).does(does).off(why).key(Bound::Panel(PAUSE));
-            if row.show(pause) {
+            let icon = if words == "Pause" { Icon::Pause } else { Icon::Play };
+            if Tool::new("game-window-pause", icon, words, does).key(Bound::Panel(PAUSE)).off(why).show(ui) {
                 studio.play.pause_or_resume(app, false);
             }
         }
+        if view.can_stop {
+            bar::next(ui);
+            if Tool::new("game-window-stop", Icon::Stop, "Stop", "Returns to editing the level").key(Bound::Panel(STOP)).show(ui) {
+                app.pairing.input.request_release();
+                studio.play.play.request(Request::Stop);
+            }
+        }
     });
+    kit::touch::end_at(ui, [x, y + height]);
 }
 
 /// The name of the button that makes `ask`, and what it does. A game held

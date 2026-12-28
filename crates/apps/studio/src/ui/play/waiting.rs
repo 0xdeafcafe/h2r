@@ -1,6 +1,6 @@
 //! Edits for the game, on the Running game page.
 
-use dear_imgui_rs::{ChildFlags, StyleVar, Ui};
+use dear_imgui_rs::Ui;
 use serde_json::Value;
 
 use super::PlayUi;
@@ -13,7 +13,6 @@ use crate::play::tag_sync::{self, Effect};
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tokens::{size, space};
@@ -37,7 +36,6 @@ impl PlayUi {
             if let Some(agreed) = self.said(ui, app, w) {
                 action = Some(agreed);
             }
-            self.game(ui, app);
             if app.pairing.pending.is_empty() && app.pairing.journal.is_empty() {
                 let left = (room[1] - (ui.cursor_screen_pos()[1] - top)).max(6.0 * size::row());
                 let state = match app.panel_state(Panel::Patches) {
@@ -137,19 +135,6 @@ impl PlayUi {
         action
     }
 
-    /// The running game's own settings, folded away.
-    fn game(&mut self, ui: &Ui, app: &mut App) {
-        let view = self.play.displayed_link(app);
-        if view.own.is_none() && !view.paired {
-            return;
-        }
-        form::band(ui, "waiting-game", "The game", "", &mut self.game_open);
-        if self.game_open {
-            let _pad = ui.push_style_var(StyleVar::WindowPadding(crate::ui::kit::tokens::density::space().window_padding));
-            let flags = ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING | ChildFlags::NAV_FLATTENED;
-            crate::ui::kit::pane::window::flagged(ui, "##waiting-game", flags, || self.game_details(ui, app, &view));
-        }
-    }
 }
 
 /// What the game already holds, and what can be done with all of it.

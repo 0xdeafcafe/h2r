@@ -4,17 +4,12 @@
 //! the catalogue's (`app::commands::catalogue`), so a tool, its menu row
 //! and its key are one command and are off for one reason.
 
-use std::path::PathBuf;
-
-use boot::editor_bots::{Difficulty, Request as Bots};
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::Ui;
 
 use super::row;
 use crate::app::commands::catalogue;
 use crate::app::step_names::LISTED;
 use crate::app::{Action, App, crumbs, frame as chain};
-use crate::play::Play;
-use crate::play::mode::Mode;
 use crate::play::possession::{self, Op};
 use crate::play::{Apply, pair::Request};
 use crate::ui::frame::Rect;
@@ -26,7 +21,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, touch};
 use crate::ui::native_menu::bound;
-use crate::ui::play::PAUSE;
+use crate::ui::play::{PAUSE, launch_options::{Picker, setup_words}};
 use crate::ui::{Studio, package_bar, package_dialogs, play_on, rebuild};
 
 /// The setup's and the package's combos, and the setup's in a narrow window.
@@ -40,26 +35,13 @@ const NARROW: f32 = 1100.0;
 const GAME_FLYOUT: f32 = 620.0;
 /// The width of the device choice when it sits beside Play.
 const PLACE: f32 = 132.0;
-/// The setup's game types: how wide they are, and how many show at once.
-/// The rest scroll, so the rows under them are always in reach.
-const TYPES: f32 = 240.0;
-const TYPES_SHOWN: usize = 12;
-
 const HISTORY: usize = 15;
 
 /// What the toolbar keeps between frames.
 #[derive(Default)]
 pub(crate) struct State {
     /// The setup's list while it is open.
-    setup: Setup,
-}
-
-#[derive(Default)]
-struct Setup {
-    /// The words typed to find a game type.
-    find: String,
-    /// The variants saved on disk, read when the list opens.
-    saved: Option<Vec<(String, PathBuf)>>,
+    setup: Picker,
 }
 
 /// Something that waits on you, as a button at the toolbar's right.
@@ -351,26 +333,9 @@ impl Studio {
     /// What the level is played as: its game type, its bots, how well they
     /// play. It counts from the next start.
     fn setup(&mut self, ui: &Ui, app: &mut App, width: f32) {
-        let doc = app.session.map_name().map(str::to_owned);
-        let mission = self.play.campaign(app);
-        let why = match &doc {
-            None => Some("Open a level first"),
-            Some(_) if mission => Some("A mission plays as itself"),
-            Some(_) => None,
-        };
         let shown = self.played_as(app);
-        let tip = Tip::new("Played as", "The game type, the bots and how well they play").note("From the next start");
-        let (play, kept) = (&mut self.play.play, &mut self.chrome.toolbar.setup);
-        let mut open = false;
-        Combo::new("bar-setup", tip, &shown, width).bar().off(why).list(ui, || {
-            open = true;
-            if let Some(doc) = &doc {
-                setup_rows(ui, app, play, kept, doc);
-            }
-        });
-        if !open {
-            *kept = Setup::default();
-        }
+        let mission = self.play.campaign(app);
+        self.chrome.toolbar.setup.show(ui, app, &mut self.play.play, &shown, width, true, mission);
     }
 
     /// What waits on you, then the package saves go to, against `edge`.
@@ -518,85 +483,12 @@ fn shown(name: &str) -> String {
     name.replacen('&', "&&", 1)
 }
 
-/// The setup in the toolbar's words: `Slayer, 4 bots`.
-fn setup_words(mode: &str, bots: u8) -> String {
-    match bots {
-        0 => mode.to_owned(),
-        1 => format!("{mode}, 1 bot"),
-        n => format!("{mode}, {n} bots"),
-    }
-}
-
-fn setup_rows(ui: &Ui, app: &mut App, play: &mut Play, kept: &mut Setup, doc: &str) {
-    let on = app.pairing.modes.launch_mode(doc);
-    let mut picked = None;
-    let opening = ui.is_window_appearing();
-    let tip = Tip::new("Find a game type", "Shows only the game types with these words");
-    field::search(ui, "bar-setup-find", tip, "Find a game type", &mut kept.find, TYPES);
-    let typed = !kept.find.trim().is_empty();
-    let enter = typed && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
-    let types = crate::ui::play::launch_entries(&kept.find);
-    let tall = types.len().clamp(1, TYPES_SHOWN) as f32 * size::MENU_ROW;
-    touch::scroll(ui, "##bar-setup-types", [TYPES, tall], || {
-        if types.is_empty() {
-            field::note(ui, "None by that name");
-        }
-        for (at, entry) in types.into_iter().enumerate() {
-            let now = entry.mode == on;
-            let hit = MenuRow::new(&entry.mode.id(), &entry.label).does("Plays the level as this").radio(now).show(ui);
-            if opening && now {
-                ui.set_scroll_here_y(0.5);
-            }
-            if hit || (enter && at == 0) {
-                picked = Some(entry.mode);
-            }
-        }
-    });
-    if enter && picked.is_some() {
-        ui.close_current_popup();
-    }
-    menu::rule(ui);
-    let files = kept.saved.get_or_insert_with(|| app.variants_files_typed().into_iter().map(|(name, path, _)| (name, path)).collect());
-    let none = files.is_empty().then_some("No variant is saved yet: save one in Game types");
-    menu::sub(ui, "bar-variants", "Saved variants", "The variants in your game-variants folder", none, || {
-        for (name, path) in files.iter() {
-            let mode = Mode::Variant(path.clone());
-            if MenuRow::new(&path.to_string_lossy(), name).does("Plays the level as this variant").radio(mode == on).show(ui) {
-                picked = Some(mode);
-            }
-        }
-    });
-    if let Some(mode) = picked {
-        app.pairing.modes.set(doc, mode);
-    }
-    let count = play.bots.map_or(0, |b| b.count);
-    let skill = play.bots.map_or(Difficulty::default(), |b| b.difficulty);
-    menu::sub(ui, "bar-bots", "Bots", "How many bots play, hosted on this Mac only", None, || {
-        for n in 0..=15u8 {
-            let words = if n == 0 { "None".to_owned() } else { n.to_string() };
-            if MenuRow::new(&format!("bots-{n}"), &words).does("Bots in the game from its next start").radio(n == count).show(ui) {
-                play.bots = Bots::new(n, skill).ok();
-            }
-        }
-    });
-    menu::sub(ui, "bar-skill", "How well they play", "The bots' skill", (count == 0).then_some("Add a bot first"), || {
-        for d in Difficulty::ALL {
-            if MenuRow::new(d.label(), d.label()).does("Mixed is Normal, Heroic and Easy in turn").radio(d == skill).show(ui) {
-                play.bots = Bots::new(count, d).ok();
-            }
-        }
-    });
-    menu::rule(ui);
-    if MenuRow::new("bar-loadout", "Sandbox and loadout").does("The rules and weapons it plays with, and what each player starts with").show(ui) {
-        let _ = app.dialog_set("play-setup", true, &serde_json::Value::Null, true);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::app::game_setup::{SetupAction, skulls::SkullsEdit};
     use crate::headless::{Headless, ONE_CONTEXT};
+    use dear_imgui_rs::Key;
     use crate::script::{Button as Press, Step};
 
     /// Held, Undo lists its steps; the second one takes two back. Redo has

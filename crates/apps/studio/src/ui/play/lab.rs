@@ -93,7 +93,6 @@ impl LabPair {
 impl super::PlayUi {
     /// Only offer a new target when the session is free.
     pub(super) fn game_pairing(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
-        const WIDTH: f32 = 200.0;
         if view.paired {
             crate::ui::kit::words::group_header(ui, if view.over_lab { "Paired over lab" } else { "Connected game" });
             if let Some(address) = self.play.endpoint() {
@@ -113,11 +112,17 @@ impl super::PlayUi {
         {
             return;
         }
-        self.local_games(ui);
-        crate::ui::kit::words::group_header(ui, "Pair over lab");
+        use crate::ui::kit::menu;
+        menu::rule(ui);
+        menu::sub(ui, "pair-local", "Local games", "Find a game on this computer", None, || self.local_games(ui));
+        menu::sub(ui, "pair-lab", "Pair over lab", "Find a game on a lab host", None, || self.lab_fields(ui, app));
+    }
+
+    fn lab_fields(&mut self, ui: &Ui, app: &mut App) {
         let lab = &mut self.lab;
         use crate::ui::kit::{field::TextField, tips::Tip};
-        TextField::new("lab-host", Tip::new("Lab host", "The paired Mac the game runs on"), "Lab host", WIDTH)
+        let width = crate::ui::kit::tokens::size::LEFT.0;
+        TextField::new("lab-host", Tip::new("Lab host", "The paired Mac the game runs on"), "Lab host", width)
             .show(ui, &mut lab.host);
         let selected = usize::from(lab.target == Target::Player);
         if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &["Run job", "Player"], &["Pairs with a game a lab job started", "Pairs with the game someone is playing on that Mac"], "lab-target", selected) {
@@ -125,11 +130,11 @@ impl super::PlayUi {
         }
         match lab.target {
             Target::Run => {
-                TextField::new("lab-job", Tip::new("Job number", "A run job that is still running on the host"), "Job number, such as 0001", WIDTH)
+                TextField::new("lab-job", Tip::new("Job number", "A run job that is still running on the host"), "Job number, such as 0001", width)
                     .show(ui, &mut lab.job);
             }
             Target::Player => {
-                TextField::new("lab-pid", Tip::new("Process ID", "The player's game on the host. Leave empty when it runs just one"), "Process ID (optional)", WIDTH)
+                TextField::new("lab-pid", Tip::new("Process ID", "The player's game on the host. Leave empty when it runs just one"), "Process ID (optional)", width)
                     .show(ui, &mut lab.pid);
                 if crate::ui::kit::button::switch(ui, "Allow player controls", "lab-controls", lab.controls) {
                     lab.controls = !lab.controls;
@@ -151,24 +156,12 @@ impl super::PlayUi {
     }
 
     fn local_games(&mut self, ui: &Ui) {
-        use crate::ui::kit::bar::{self, End};
-        use crate::ui::kit::button::{Button, Tone};
-        use crate::ui::kit::tokens::size;
+        use crate::ui::kit::{icon::Icon, menu::MenuRow};
 
         let finder = &mut self.play.finder;
-        let rescan = Button::new("local-rescan", "Rescan", "Looks for games running on this Mac again").tone(Tone::Ghost);
-        crate::ui::kit::words::section_gap(ui);
-        bar::ends(ui, ui.content_region_avail()[0], rescan.natural(ui), |end| match end {
-            End::Left => {
-                let _medium = crate::ui::kit::words::push_medium(ui);
-                bar::said(ui, "Local games");
-            }
-            End::Right => {
-                if bar::centred(ui, size::button(), || rescan.show(ui)) {
-                    finder.look_again();
-                }
-            }
-        });
+        if MenuRow::new("local-rescan", "Rescan").icon(Icon::Refresh).does("Looks for games running on this computer again").show(ui) {
+            finder.look_again();
+        }
         let games = finder.running();
         if games.is_empty() {
             let note = if !finder.scanned {
@@ -190,13 +183,8 @@ impl super::PlayUi {
                 |pid| format!("PID {pid}"),
             );
             let text = format!("{map} · {identity}");
-            let clicked = crate::ui::kit::bar::action_group(ui, |row| {
-                let clicked = row.action_off("Connect", &id, None);
-                tips::says(ui, game.path.display().to_string());
-                row.item(ui.calc_text_size(&text)[0], |ui| words::body(ui, &text));
-                clicked
-            });
-            if clicked {
+            let path = game.path.to_string_lossy();
+            if MenuRow::new(&id, &text).icon(Icon::Play).does(&path).show(ui) {
                 let endpoint = game.endpoint();
                 self.play.request(Request::Pair(endpoint));
                 ui.close_current_popup();

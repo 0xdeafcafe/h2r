@@ -588,6 +588,7 @@ impl Screen for World {
         panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
         if self.game.is_some() {
             panes.push(Pane::new("game", "Game", Icon::Play, Place::Right).size(size::RIGHT.0));
+            panes.push(Pane::new("play-changes", "Changes during play", Icon::Undo, Place::Foot));
         }
         panes.extend(aside::here(app).into_iter().map(aside::Aside::pane));
         panes.extend(colours::panes(app));
@@ -614,6 +615,8 @@ impl Screen for World {
                     draw(cx);
                 }
             }
+            #[cfg(feature = "native")]
+            "play-changes" => crate::ui::play::game_changes_pane(cx),
             _ if self.asides.draw(id, cx) => {}
             _ if self.colours.draw(id, cx) => {}
             _ => {
