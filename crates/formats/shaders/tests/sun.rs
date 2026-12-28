@@ -123,7 +123,8 @@ fn a_pass_that_does_not_receive_is_retails_program_byte_for_byte() {
     // A world sun stage and the receive option together declare the lookup once.
     let both = psh::translate(&def(), &PixelOptions { sun_stage: Some(0), ..receiving() });
     common::check(&both.module());
-    assert!(!both.body.contains("xps_sun_receive"));
+    // The world's stage has a helper whose name begins the same way.
+    assert!(!both.body.contains("xps_sun_receive("));
 }
 
 #[test]
