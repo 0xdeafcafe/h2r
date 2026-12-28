@@ -38,7 +38,6 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
 use crate::ui::kit::{bar, feedback, menu, tabs};
 use crate::ui::screens::world::{land, view};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
@@ -523,13 +522,16 @@ impl Screen for EffectScreen {
         match self.shown.take() {
             Some(Shown::Effect(open)) => {
                 let room = cx.room;
-                if self.trial.draw(cx, &open, &mut self.film) {
-                    // The timeline and properties stay mounted below the game.
-                } else if open.line.items.is_empty() {
-                    self.empty(cx, open.tag, open.off);
-                } else {
-                    let picked = self.line.items();
-                    self.film.draw(cx, Of::Effect { open: &open, muted: &self.line.muted, picked: &picked }, length);
+                if let Some(stage) = self.trial.draw(cx, area, &open, &mut self.film) {
+                    stage.draw(cx.ui, |stage| {
+                        cx.room = stage.size();
+                        if open.line.items.is_empty() {
+                            self.empty(cx, open.tag, open.off);
+                        } else {
+                            let picked = self.line.items();
+                            self.film.draw(cx, Of::Effect { open: &open, muted: &self.line.muted, picked: &picked }, length);
+                        }
+                    });
                 }
                 cx.room = room;
                 self.drops(cx, area, &open);

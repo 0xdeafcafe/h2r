@@ -25,14 +25,14 @@ use crate::ui::kit::tabs;
 use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Key, Mark, Span, Timeline, Track, ink};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::mid;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::screens::parts::{Run, open_tag};
 use crate::ui::shell::Cx;
 
 /// A curve's track, to start, among the picked item's.
-const TALL: f32 = 56.0;
+const TALL: f32 = size::VALUE_ROW_INLINE;
 /// How tall a curve's track is before it has its numbers.
-const NUMBERED: f32 = 36.0;
+const NUMBERED: f32 = size::WAVE_TRACK;
 const MENU: &str = "##effect-line-menu";
 /// The kinds that can be added, in the order they are asked for.
 const KINDS: [Kind; 10] = [Kind::Particles, Kind::Light, Kind::Sound, Kind::Decal, Kind::Object, Kind::Damage, Kind::Trail, Kind::Flare, Kind::LightVolume, Kind::Push];
@@ -505,38 +505,43 @@ impl Line {
     fn tools(&mut self, cx: &mut Cx<'_, '_>, film: &mut Film, length: f32, off: Option<&str>, open: Option<&Open>) {
         const VIEWS: [(&str, &str); 2] = [("Clips", "Everything in the effect, over time"), ("Curves", "The curves of what is picked, together")];
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let width = ui.content_region_avail()[0];
-        let level = mid(y, size::PANE_TOOLS, size::TOOL);
-        ui.set_cursor_screen_pos([x + space::ICON, level]);
-        film.transport(ui, "effect-line", length, off);
-        bar::gap(ui);
-        let lanes = self.parts().into_iter().filter(|p| matches!(p, Part::Curve(_) | Part::Own(_))).collect::<Vec<_>>();
-        let why = off.or(open.and_then(|o| o.off)).or(lanes.is_empty().then_some("Pick a curve first"));
-        if Tool::new("effect-key", Icon::Key, "Add a key", "Puts a key on the curve that is picked, where the clock is").key(Bound::Own("K")).off(why).show(ui)
-            && let (Some(of), Some(part)) = (open, lanes.first())
-        {
-            self.add_key(cx, of, *part, film.time);
-        }
-        bar::next(ui);
-        if Tool::new("effect-snap", Icon::Snap, "Snap", "What you drag catches on the ends of the others and on the clock").switch(self.snap).show(ui) {
-            self.snap = !self.snap;
-        }
-        if let Some(open) = open {
-            bar::next(ui);
-            if Tool::new("effect-event", Icon::Split, "Start another event here", "What you add to it plays from where the clock is").off(open.off).show(ui) {
-                cx.actions.push(edit(open.tag, event_at(open, f64::from(film.time)), None));
-            }
-            bar::gap(ui);
-            if let Some(n) = tabs::switch(ui, "effect-line-view", &VIEWS, usize::from(self.curves)) {
-                self.curves = n == 1;
-            }
-        }
-        ui.set_cursor_screen_pos([x + width - space::ICON - size::TOOL, level]);
-        if Tool::new("effect-line-fit", Icon::Fit, "Fit", "Shows all of the time there is").key(Bound::Own("F")).show(ui) {
-            self.span.fit();
-        }
-        ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
+        let strip = Area::here(ui, [ui.content_region_avail()[0], size::PANE_TOOLS]);
+        strip.draw(ui, |strip| {
+            let mut tools = Dock::new(ui, strip.pad(Pad::sides(space::ICON, 0.0)));
+            tools.gap(space::ICON);
+            let fit = tools.cut(Edge::Right, Len::Is(size::TOOL));
+            fit.stick(Stick::Centre, [size::TOOL; 2]).draw(ui, |_| {
+                if Tool::new("effect-line-fit", Icon::Fit, "Fit", "Shows all of the time there is").key(Bound::Own("F")).show(ui) {
+                    self.span.fit();
+                }
+            });
+            let main = tools.rest();
+            main.stick(Stick::Left, [main.width(), size::TOOL]).draw(ui, |_| {
+                film.transport(ui, "effect-line", length, off);
+                bar::gap(ui);
+                let lanes = self.parts().into_iter().filter(|p| matches!(p, Part::Curve(_) | Part::Own(_))).collect::<Vec<_>>();
+                let why = off.or(open.and_then(|o| o.off)).or(lanes.is_empty().then_some("Pick a curve first"));
+                if Tool::new("effect-key", Icon::Key, "Add a key", "Puts a key on the curve that is picked, where the clock is").key(Bound::Own("K")).off(why).show(ui)
+                    && let (Some(of), Some(part)) = (open, lanes.first())
+                {
+                    self.add_key(cx, of, *part, film.time);
+                }
+                bar::next(ui);
+                if Tool::new("effect-snap", Icon::Snap, "Snap", "What you drag catches on the ends of the others and on the clock").switch(self.snap).show(ui) {
+                    self.snap = !self.snap;
+                }
+                if let Some(open) = open {
+                    bar::next(ui);
+                    if Tool::new("effect-event", Icon::Split, "Start another event here", "What you add to it plays from where the clock is").off(open.off).show(ui) {
+                        cx.actions.push(edit(open.tag, event_at(open, f64::from(film.time)), None));
+                    }
+                    bar::gap(ui);
+                    if let Some(n) = tabs::switch(ui, "effect-line-view", &VIEWS, usize::from(self.curves)) {
+                        self.curves = n == 1;
+                    }
+                }
+            });
+        });
     }
 
     /// Adds a key to a curve of the effect at `at` on the clock.
