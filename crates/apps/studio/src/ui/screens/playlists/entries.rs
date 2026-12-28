@@ -2,7 +2,7 @@
 //! often it is drawn, and in the menu what can be done to it. A slot with
 //! no playlist shows the kinds one can be made of.
 
-use dear_imgui_rs::{Key, TextureId};
+use dear_imgui_rs::Key;
 use hopper_edit::choices::variant_label;
 use hopper_edit::map_variants::level_name;
 use hopper_edit::model::{self, EditHopper, EditRecord, MAX_WEIGHT};
@@ -13,7 +13,7 @@ use super::{FULL, GAP, LAST, Writing, edit, own};
 use crate::app::playlist_edit::game_name;
 use crate::app::{App, PlaylistEdit, playlist_variants};
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::card::{CARD, Card};
+use crate::ui::kit::card::{self, CARD, Card, Shown};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::weight::{Bar, Scale};
 use crate::ui::kit::feedback::{self, Level};
@@ -26,8 +26,10 @@ use crate::ui::kit::touch::{end_at, mid};
 use crate::ui::screens::parts::words_in;
 use crate::ui::shell::Cx;
 
-const WEIGHT_W: f32 = 62.0;
-const CHANCE_W: f32 = 54.0;
+const WEIGHT_W: f32 = 80.0;
+const CHANCE_W: f32 = 56.0;
+const ROTATION_ROW: f32 = 80.0;
+const ROTATION_PICTURE: [f32; 2] = [140.0, 64.0];
 
 struct Columns {
     name: f32,
@@ -60,9 +62,10 @@ impl Columns {
     }
 }
 /// The picture of the level with map id `map`.
-pub(super) fn picture(cx: &mut Cx<'_, '_>, map: u32) -> Option<TextureId> {
+pub(super) fn shot(cx: &mut Cx<'_, '_>, map: u32) -> Option<Shown> {
     let (key, picture) = own::picture(cx.app, map)?;
-    cx.studio.map_list.picture(cx.gpu, &key, &picture)
+    let texture = cx.studio.map_list.picture(cx.gpu, &key, &picture)?;
+    Some((texture, [picture.width, picture.height]))
 }
 
 /// What an entry plays: the game type's name, and its kind in words.
@@ -80,7 +83,8 @@ pub(super) fn kind(label: &str) -> String {
 
 /// How often an entry with this chance is drawn.
 pub(super) fn chance(c: f64) -> String {
-    format!("{:.1}%", c * 100.0)
+    let words = format!("{:.1}", c * 100.0);
+    format!("{}%", words.trim_end_matches(".0"))
 }
 
 #[derive(Default)]
@@ -196,7 +200,7 @@ impl Entries {
         let columns = Columns::new(left, width);
         ui.set_cursor_screen_pos([left, y]);
         columns.header(ui);
-        let step = size::row().max(size::field());
+        let step = ROTATION_ROW;
         let top = ui.cursor_screen_pos()[1];
         let source = format!("playlist-rotation-{}", h.index);
         for (i, &n) in shown.iter().enumerate() {
@@ -227,21 +231,30 @@ impl Entries {
         let r = &h.records[n];
         let id = format!("playlist-entry-{}", r.key);
         let (game, kind) = plays(cx.app, r);
-        let name = format!("{} · {game}", level_name(r.id));
+        let name = level_name(r.id);
         let note = match r.map_variant {
             Some(_) => format!("{kind}, as {}", playlist_variants::label(cx.app.hoppers.map_variants(), r.map_variant)),
             None => kind,
         };
-        let picture = picture(cx, r.id);
+        let picture = shot(cx, r.id);
         let picked = self.picked == Some(r.key);
         let percent = chance(drawn);
         let does = format!("{percent} chance in the full playlist. Pick to edit or drag to reorder.");
-        let tip = Tip::new(&name, &does).note(&note);
-        let card = Card { id: &id, tip, note: "", picture, icon: Icon::Level, selected: picked, off: None };
-        let on = card.compact(ui, c.name);
+        let tip = Tip::new(&name, &does).note(&note).picture(picture.map(|p| p.0));
+        let card = Card { id: &id, tip, note: &game, picture: picture.map(|p| p.0), icon: Icon::Level, selected: picked, off: None };
+        ui.set_cursor_screen_pos([x, mid(y, ROTATION_ROW, card::CHOICE)]);
+        let art_w = ROTATION_PICTURE[0].min(c.name * 0.55);
+        let on = match picture.filter(|_| art_w >= size::row()) {
+            Some(picture) => card.drawn(ui, c.name, art_w, |[x, y], _| {
+                let half_w = art_w * 0.5;
+                let half_h = ROTATION_PICTURE[1] * half_w / ROTATION_PICTURE[0];
+                card::cover(ui, picture, [x - half_w, y - half_h], [x + half_w, y + half_h], [0.5; 2]);
+            }),
+            None => card.choice(ui, c.name),
+        };
         drag::carry(ui, &on, || Carried {
             what: Cargo::Entry { of: source.into(), key: r.key.to_string() },
-            name: name.clone(), icon: Icon::Level, picture, count: 1,
+            name: name.to_string(), icon: Icon::Level, picture: picture.map(|p| p.0), count: 1,
         });
         if picked && std::mem::take(&mut self.reveal) {
             ui.set_scroll_here_y(0.5);
@@ -267,7 +280,7 @@ impl Entries {
         }
 
         if c.bar > 0.0 {
-            ui.set_cursor_screen_pos([x + c.name + space::WORD, y]);
+            ui.set_cursor_screen_pos([x + c.name + space::WORD, mid(y, ROTATION_ROW, size::row())]);
             let bar = Bar {
                 id: &format!("playlist-odds-{}", r.key), key: r.key, width: c.bar,
                 value: r.weight(), limit: MAX_WEIGHT, selected: picked, off: None,
@@ -277,14 +290,14 @@ impl Entries {
                 weigh(cx, writing, n, r.key, next as f32);
             }
         }
-        ui.set_cursor_screen_pos([c.number, mid(y, size::row(), size::field())]);
+        ui.set_cursor_screen_pos([c.number, mid(y, ROTATION_ROW, size::field())]);
         let mut weight = r.weight() as f32;
         let tip = Tip::new("Weight", "How often this match is drawn against the others, from 1 to 1,000");
         if Number::new(&format!("playlist-weight-{}", r.key), tip, WEIGHT_W).step(1.0, 0).ends([1.0, MAX_WEIGHT as f32]).show(ui, &mut weight) {
             self.picked = Some(r.key);
             weigh(cx, writing, n, r.key, weight);
         }
-        ui.set_cursor_screen_pos([c.end - ui.calc_text_size(&percent)[0].ceil(), mid(y, size::row(), size::field())]);
+        ui.set_cursor_screen_pos([c.end - ui.calc_text_size(&percent)[0].ceil(), mid(y, ROTATION_ROW, size::field())]);
         field::note(ui, &percent);
     }
 

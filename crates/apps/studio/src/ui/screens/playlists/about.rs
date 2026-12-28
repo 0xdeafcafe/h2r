@@ -24,7 +24,7 @@ use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::parts::{opens, words_in};
+use crate::ui::screens::parts::{button, opens, words_in};
 use crate::ui::shell::Cx;
 
 /// A list of the pane its key asked to open.
@@ -62,15 +62,6 @@ fn property<'a>(id: &'a str, tip: Tip<'a>) -> Property<'a> {
     Property { id, tip, fixed: true, ..Property::default() }
 }
 
-/// A button on a line of its own.
-fn button(ui: &Ui, button: Button<'_>) -> bool {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    let hit = button.show(ui);
-    end_at(ui, [x, y + space::ICON + size::BUTTON + space::WORD]);
-    hit
-}
-
 /// A whole number between `ends`: the new one.
 fn count(ui: &Ui, id: &str, tip: Tip<'_>, now: u32, ends: [u32; 2]) -> Option<u32> {
     let mut value = now as f32;
@@ -97,6 +88,12 @@ impl About {
                 return words_in(ui, "There is no playlist here yet. Pick what to make of it on the page.");
             }
             if let Some(n) = on {
+                let record = &h.records[n];
+                if let Some((id, pic)) = own::picture(cx.app, record.id)
+                    && let Some(texture) = cx.studio.map_list.picture(cx.gpu, &id, &pic)
+                {
+                    picture::in_well(ui, 164.0, [pic.width as f32, pic.height as f32], texture);
+                }
                 self.entry(cx, h, n, &h.records[n]);
             }
             self.words(cx, h, writing);
@@ -119,12 +116,6 @@ impl About {
         }
         let playlist = h.index;
         let level = level_name(r.id);
-        if let Some((id, pic)) = own::picture(cx.app, r.id)
-            && let Some(texture) = cx.studio.map_list.picture(cx.gpu, &id, &pic)
-        {
-            let height = (ui.content_region_avail()[0] * 0.48).min(144.0);
-            picture::in_well(ui, height, [pic.width as f32, pic.height as f32], texture);
-        }
         let tip = Tip::new("Level", "What it is played on");
         let mut to = None;
         property("playlist-level", tip).show(ui, |w, _| {
@@ -160,11 +151,11 @@ impl About {
         let forged: Vec<MapVariantChoice> = cx.app.hoppers.map_variants().iter().filter(|v| v.is_of(r.id)).cloned().collect();
         let shown = match r.map_variant {
             Some(_) => playlist_variants::label(&forged, r.map_variant),
-            None => "As it is on the disc".to_owned(),
+            None => "As on disc".to_owned(),
         };
         let none = format!("There is no Forge map of {level} here");
         let off = (forged.is_empty() && r.map_variant.is_none()).then_some(none.as_str());
-        let mut options = vec!["As it is on the disc"];
+        let mut options = vec!["As on disc"];
         options.extend(forged.iter().map(|v| v.name.as_str()));
         let on = match r.map_variant {
             None => 0,
@@ -186,7 +177,7 @@ impl About {
         let Some(all) = cx.app.hoppers.hoppers() else { return };
         let matches: Vec<_> = all.iter().filter(|p| p.index != h.index && !p.clear && !model::is_unused(p))
             .flat_map(|p| p.records.iter().filter(|r| r.id == record.id).map(move |r| (p, r))).collect();
-        if matches.is_empty() || !opens(cx.ui, "playlist-other", "Also on this level", &matches.len().to_string(), &mut self.related) {
+        if matches.is_empty() || !opens(cx.ui, "playlist-other", "Other entries on this level", &matches.len().to_string(), &mut self.related) {
             return;
         }
         for (p, r) in matches {
@@ -302,9 +293,9 @@ impl About {
             Players::Teams { teams, fewest, most } => {
                 let sides = count(ui, "playlist-teams", Tip::new("Teams", "How many teams a match has"), teams, [2, MOST / least]);
                 let room = [least, MOST / teams.max(1)];
-                let tip = Tip::new("Fewest", "How few in a team a match starts with");
+                let tip = Tip::new("Fewest per team", "How few in a team a match starts with");
                 let low = count(ui, "playlist-fewest", tip, fewest, room);
-                let tip = Tip::new("Most", "How many a team holds. A match holds 16 players");
+                let tip = Tip::new("Most per team", "How many a team holds. A match holds 16 players");
                 let high = count(ui, "playlist-most", tip, most, room);
                 match (sides, low, high) {
                     (Some(teams), ..) => {
@@ -332,7 +323,7 @@ impl About {
     /// The playlists Halo 2 had over the years, to fill this one from.
     fn old(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper) {
         let ui = cx.ui;
-        if !opens(ui, "playlist-old", "Fill it from an old playlist", "", &mut self.old) {
+        if !opens(ui, "playlist-old", "Use an old playlist", "", &mut self.old) {
             return;
         }
         if let Some(why) = cx.app.hoppers.catalog_note() {

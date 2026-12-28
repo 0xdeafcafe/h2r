@@ -9,7 +9,7 @@ use crate::app::live_account::PLAYLISTS_MOVED;
 use crate::app::playlist_live::{Cell, Change, PlaylistLiveAction};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::card::picture;
+use crate::ui::kit::card;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{self, Table};
@@ -20,6 +20,8 @@ use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
 use super::entries;
+
+const COMPARISON_PICTURE: [f32; 2] = [52.0, 28.0];
 
 fn value(cell: Option<&Cell>, absent: &str) -> (String, Option<f64>) {
     match cell {
@@ -78,21 +80,20 @@ fn comparison(cx: &mut Cx<'_, '_>, changes: &[Change]) {
             let after = value(diff.after.as_ref(), "Removed");
             let note = format!("On Live   {}\nAfter publishing   {}", before.0, after.0);
             let tip = Tip::new(&diff.label, "Show this playlist in the editor").note(&note);
-            table.row(size::row());
+            table.row(COMPARISON_PICTURE[1]);
             table.cell(0);
             let [x, y] = ui.cursor_screen_pos();
-            let texture = diff.map.and_then(|map| entries::picture(cx, map));
-            let lead = if texture.is_some() { 30.0 } else { 0.0 };
+            let picture = diff.map.and_then(|map| entries::shot(cx, map));
+            let lead = if picture.is_some() { COMPARISON_PICTURE[0] + space::ICON } else { 0.0 };
             let room = (ui.content_region_avail()[0] - lead).max(1.0);
             let words = words::fit(ui, &diff.label, room);
             let id = format!("{}###playlist-pair-{slot}-{n}", words);
             ui.set_cursor_screen_pos([x + lead, y]);
-            if table.pick(&id, &tip, false, size::row()) {
+            if table.pick(&id, &tip, false, COMPARISON_PICTURE[1]) {
                 cx.app.hopper_selected = slot;
             }
-            if let Some(texture) = texture {
-                let top = mid(y, size::row(), 16.0);
-                picture::part(ui, texture, [[x, top], [x + 26.0, top + 16.0]], [[0.0; 2], [1.0; 2]], crate::theme::IMAGE);
+            if let Some(picture) = picture {
+                card::cover(ui, picture, [x, y], [x + COMPARISON_PICTURE[0], y + COMPARISON_PICTURE[1]], [0.5; 2]);
             }
             table.cell(1);
             cell(ui, &before);
@@ -142,6 +143,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
             if !moved { words::muted(ui, "These playlists match the last comparison with Live."); }
         } else {
             comparison(cx, &changes);
+            words::muted(ui, "Players get the new rotation at their next sign-in.");
         }
     });
 
