@@ -208,10 +208,26 @@ pub(crate) struct Response {
 
 impl Flags<'_> {
     pub(crate) fn show(&self, ui: &Ui, value: &mut u64, state: &mut State, keys: Option<Keys>) -> Response {
-        self.show_with_fold(ui, value, state, keys, "fold")
+        self.show_with_fold(ui, value, state, keys, "fold", &[])
     }
 
-    fn show_with_fold(&self, ui: &Ui, value: &mut u64, state: &mut State, keys: Option<Keys>, fold: &str) -> Response {
+    /// A named group keeps its existing item IDs through filtering and reflow.
+    /// The ID at each bit position belongs to that bit.
+    pub(crate) fn show_named(&self, ui: &Ui, value: &mut u64, ids: &[&str]) {
+        WIDGETS.with_borrow_mut(|widgets| {
+            let state = widgets.entry(ui.get_id(self.id).raw()).or_default();
+            self.show_with_fold(ui, value, state, None, "fold", ids);
+        });
+    }
+
+    fn item(&self, name: &str, bit: u32, ids: &[&str]) -> String {
+        match ids.get(bit as usize) {
+            Some(id) => label(name, id),
+            None => label(name, &format!("{}-{bit}", self.id)),
+        }
+    }
+
+    fn show_with_fold(&self, ui: &Ui, value: &mut u64, state: &mut State, keys: Option<Keys>, fold: &str, ids: &[&str]) -> Response {
         let [x, y] = ui.cursor_screen_pos();
         let width = self.width.max(3.0);
         let right = x + width;
@@ -221,7 +237,7 @@ impl Flags<'_> {
         let can_use_keys = crate::ui::kit::touch::posed().is_none() && ui.is_window_focused() && !super::grid::popup_open(ui);
         let native = keys.is_none();
         let keys = keys.unwrap_or_default();
-        let native_focus = native && can_use_keys && self.owns_nav(ui, &search_id, &fold_id);
+        let native_focus = native && can_use_keys && self.owns_nav(ui, &search_id, &fold_id, ids);
         let focused = can_use_keys && (keys.focused || native_focus || owning_input);
         let io = ui.io();
         let plain = !io.key_super() && !io.key_ctrl() && !io.key_alt() && !io.key_shift();
@@ -348,7 +364,7 @@ impl Flags<'_> {
             if native && searching && first == Some(target) {
                 ui.set_keyboard_focus_here();
             }
-            let at = tight(ui, || touch(ui, &label(name, &format!("{}-{}", self.id, flag.bit)), [cell, size::FLAG], &tip));
+            let at = tight(ui, || touch(ui, &self.item(name, flag.bit, ids), [cell, size::FLAG], &tip));
             fill(&dl, at.min, at.max, at.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS));
             let changed = self.was.is_some_and(|was| (was ^ *value) & mask != 0);
             box_face(&dl, [left + PAD, mid(row, size::FLAG, size::CHECK)], Mark::Tick, on, changed, at.ease(t::DIM, t::TEXT, t::ACCENT));
@@ -427,12 +443,12 @@ impl Flags<'_> {
         response
     }
 
-    fn owns_nav(&self, ui: &Ui, search_id: &str, fold_id: &str) -> bool {
+    fn owns_nav(&self, ui: &Ui, search_id: &str, fold_id: &str, ids: &[&str]) -> bool {
         // SAFETY: reads the current navigation target on the UI thread.
         let nav = unsafe { (*sys::igGetCurrentContext()).NavId };
         nav == ui.get_id(&theme::hidden(search_id)).raw()
             || nav == ui.get_id(&label("", fold_id)).raw()
-            || self.list.iter().any(|flag| nav == ui.get_id(&label("", &format!("{}-{}", self.id, flag.bit))).raw())
+            || self.list.iter().any(|flag| nav == ui.get_id(&self.item("", flag.bit, ids)).raw())
     }
 }
 
@@ -485,7 +501,7 @@ pub(crate) fn flags(
             state.here = Some(Target::Bit(bit));
         }
         let keys = here.map(|_| Keys { editing: true, ..Keys::default() });
-        Flags { id, list, width, was: was.map(u64::from), off }.show_with_fold(ui, &mut word, state, keys, "unnamed");
+        Flags { id, list, width, was: was.map(u64::from), off }.show_with_fold(ui, &mut word, state, keys, "unnamed", &[]);
     });
     *value = word as u32;
     *value != before
