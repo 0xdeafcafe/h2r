@@ -1,6 +1,8 @@
 //! Field paths in a decoded tag tree. Each offset is relative to one list
 //! element, so corresponding fields match across different list indices.
 
+use std::collections::HashMap;
+
 /// A navigable fixup. Raw data and other fixups have no link to visit.
 pub enum Link<'a, T> {
     Block(u32),
@@ -51,6 +53,50 @@ pub fn walk<'a, V: 'a, T: 'a>(
         &mut Vec::new(),
         &mut Vec::new(),
     );
+}
+
+/// Reference edges by field path. The source and target ids belong to
+/// the same tag catalogue. Count each source once across repeated
+/// entries and variants.
+#[derive(Debug, Default)]
+pub struct FieldUses {
+    paths: HashMap<Vec<u32>, Vec<(u32, u32)>>,
+}
+
+impl FieldUses {
+    pub fn record(&mut self, path: &[u32], source: u32, target: u32) {
+        let pair = (source, target);
+        if let Some(uses) = self.paths.get_mut(path) {
+            if uses.last() != Some(&pair) {
+                uses.push(pair);
+            }
+        } else {
+            self.paths.insert(path.to_vec(), vec![pair]);
+        }
+    }
+
+    pub fn seal(&mut self) {
+        for uses in self.paths.values_mut() {
+            uses.sort_unstable();
+            uses.dedup();
+            uses.shrink_to_fit();
+        }
+    }
+
+    pub fn likely(&self, path: &[u32], except: Option<u32>) -> Vec<(u32, usize)> {
+        let Some(uses) = self.paths.get(path) else {
+            return Vec::new();
+        };
+        let mut counts = HashMap::<_, usize>::new();
+        for &(source, target) in uses {
+            if Some(source) != except {
+                *counts.entry(target).or_default() += 1;
+            }
+        }
+        let mut counts: Vec<_> = counts.into_iter().collect();
+        counts.sort_unstable_by_key(|&(key, count)| (std::cmp::Reverse(count), key));
+        counts
+    }
 }
 
 #[cfg(test)]
@@ -109,5 +155,26 @@ mod tests {
     #[test]
     fn empty_tree_has_no_references() {
         walk::<(), ()>(|_| None, |_| None, |_, _| panic!("unexpected link"));
+    }
+
+    #[test]
+    fn likely_counts_each_peer_once_and_uses_the_whole_path() {
+        let mut links = FieldUses::default();
+        let a = [0, 4, 12];
+        let b = [0, 8, 12];
+        for (path, from, to) in [
+            (a, 1, 4),
+            (a, 2, 3),
+            (a, 2, 4),
+            (a, 2, 3),
+            (b, 2, 5),
+            (a, 3, 3),
+        ] {
+            links.record(&path, from, to);
+        }
+        links.seal();
+        assert_eq!(links.likely(&a, Some(1)), [(3, 2), (4, 1)]);
+        assert_eq!(links.likely(&b, None), [(5, 1)]);
+        assert!(links.likely(&[1, 4, 12], None).is_empty());
     }
 }
