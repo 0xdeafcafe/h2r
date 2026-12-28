@@ -118,7 +118,7 @@ A right pane can set `Pane::top_height` to reserve its initial height above a lo
 | Keyboard | Six rows of 44 high keys, 4 gaps, 12 above, 16 at the sides and below. Short windows use 20 high keys |
 | Tooltip | 6 by 3 inside a 1 edge |
 | Tag form | label 208 less 8 for each rail, value 440 |
-| Property pane | label 100, value to the edge, 8 for its mark |
+| Property pane | label 100, or as wide as the longest name of a group drawn in `form::names_whole`, value to the edge, 8 for its mark |
 | Preview settings | 22 high, label measured across the group, field to the shared right edge |
 | Left pane, right pane | 240 (200 to 480), 304 (240 to 560) |
 | Gap between panes | 4 |

@@ -574,6 +574,10 @@ mod tests {
             let strip = audit(h, "##menus-view-strip", "###menus-strip-", Some(0));
             let pane = h.scene.find("win:pane-menus-design-views").unwrap().0;
             assert!(strip[1] >= pane[1] && strip[3] <= pane[3] + 1.0);
+            // All of them do not fit side by side, and what a card says under
+            // it is over the bar.
+            let card = h.scene.find("###menus-strip-list").unwrap().0;
+            assert!(card[3] + size::CAPTION_LINE <= strip[3] - crate::theme::SCROLLBAR_W, "{card:?} in {strip:?}");
             assert!(h.scene.items.iter().all(|i| !i.label.contains("###menus-plate-")), "Design has its own strip");
         });
     }

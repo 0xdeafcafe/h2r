@@ -468,6 +468,12 @@ pub(crate) fn across(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
     child(ui, id, size, WindowFlags::HORIZONTAL_SCROLLBAR, body);
 }
 
+/// How tall what goes in an [`across`] of `room` can be when it is `wide`:
+/// one that goes on to the right has a bar under it.
+pub(crate) fn over_bar(ui: &Ui, room: [f32; 2], wide: f32) -> f32 {
+    if wide > room[0] { (room[1] - ui.clone_style().scrollbar_size()).max(1.0) } else { room[1] }
+}
+
 /// [`scroll`] for a sheet that moves in its own way: no bars, and the
 /// wheel is its own.
 pub(crate) fn still(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {

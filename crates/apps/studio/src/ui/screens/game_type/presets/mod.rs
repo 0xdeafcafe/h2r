@@ -251,7 +251,8 @@ impl Presets {
         let editable = preset.is_some();
         let changed = editable && self.changed;
         let query = self.find_option.trim().to_lowercase();
-        dock.rest().scroll(ui, "##presets-form", |col| col.put(|_| {
+        let names = sections.iter().flat_map(|section| &section.lines).map(|line| line.name.as_str());
+        dock.rest().scroll(ui, "##presets-form", |col| col.put(|_| form::names_whole(ui, names, || {
             if std::mem::take(&mut self.reset_scroll) {
                 ui.set_scroll_y(0.0);
             }
@@ -285,7 +286,7 @@ impl Presets {
             if query.is_empty() {
                 self.sources(cx);
             }
-        }));
+        })));
     }
 
     pub(super) fn changes(&self, cx: &mut Cx<'_, '_>) {
