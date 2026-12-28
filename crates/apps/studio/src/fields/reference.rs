@@ -13,12 +13,13 @@ use tags::registry::Kind;
 use tags::repo::TagKey;
 
 use super::{Cx, Row, picker, reference_jump, row, rows};
+use crate::app::interact::{LinkField, Payload, Target};
 #[cfg(feature = "native")]
 use crate::app::tag_bundle::ImportOptions;
 use crate::app::{Action, TagAction, TagDoc, TagWrite, tag_api};
 use crate::theme;
-use crate::ui::kit::drag;
-use crate::ui::kit::field::{ActionBounds, TagField, TagHit};
+use crate::ui::kit::drag::{self, Cargo, Carried};
+use crate::ui::kit::field::{ActionBounds, LinkActions, TagField, TagHit};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tips::Tip;
@@ -28,7 +29,7 @@ use dear_imgui_rs::MouseButton;
 /// Why Open, Import and Clear are off on a reference to no tag.
 pub const NO_TAG: &str = "The reference names no tag.";
 /// Why Open and Import are off on a reference to a tag the map lacks.
-pub const MISSING: &str = "The tag it names is not in this scenario.";
+pub const MISSING: &str = "The tag it names is not in this level.";
 /// Why Import is off where no file dialog can open.
 pub const NO_DIALOG: &str = "Import a bundle over the tag from the Tags tool, or with tag.import.";
 
@@ -203,9 +204,24 @@ pub fn row_json(doc: &TagDoc, tag: TagId, path: &str) -> Result<Value, String> {
         "missing": State::of(doc, id) == State::Missing,
         "state": State::of(doc, id).id(),
         "text": row::reference_text(doc, id),
+        "placeholder": empty_label(doc, groups),
         "kinds": kinds,
         "buttons": { "pick": b.pick, "open": b.open, "import": b.import, "clear": b.clear },
     }))
+}
+
+pub(super) fn group_words(doc: &TagDoc, groups: &[FourCC]) -> String {
+    groups.iter().map(|g| match &g.0 {
+        b"unic" => "text list".to_owned(),
+        b"hmt " => "message list".to_owned(),
+        b"snd!" => "sound".to_owned(),
+        b"lsnd" => "looping sound".to_owned(),
+        _ => row::kind_name(doc, *g).to_lowercase(),
+    }).collect::<Vec<_>>().join(" or ")
+}
+
+fn empty_label(doc: &TagDoc, groups: &[FourCC]) -> String {
+    if groups.is_empty() { "Any tag".into() } else { format!("No {}", group_words(doc, groups)) }
 }
 
 /// The file a bundle is imported from: the Tags tool's own dialog.
@@ -262,42 +278,79 @@ impl Cx<'_, '_> {
         let target = doc.tag(TagId(id)).filter(|_| state == State::Set);
         let b = buttons(doc, r.read_only, id);
         let class = target.map(|t| t.group).or(word).map(tags::defs::fourcc_text).unwrap_or_default();
-        // A group a field takes covers the groups under it: a drag asks for
-        // each that the level has.
-        let takes: Vec<String> = if drag::carrying() { picker::kinds(doc, groups) } else { groups.to_vec() }
-            .into_iter()
-            .map(tags::defs::fourcc_text)
-            .collect();
-        let takes: Vec<&str> = takes.iter().map(String::as_str).collect();
-        let kinds = (!groups.is_empty()).then(|| {
-            let kinds: Vec<String> = groups.iter().map(|g| row::kind_name(doc, *g)).collect();
-            format!("Field takes {}", kinds.join(", "))
-        });
-        let facts = card_note(kinds.as_deref(), b.pick);
+        let kinds = if groups.is_empty() { "Field takes any tag".to_owned() } else { format!("Field takes {}", group_words(doc, groups)) };
+        let facts = card_note(Some(&kinds), b.pick);
         let off = b.pick.map(|why| why.trim_end_matches('.'));
+        let active = drag::link_source().is_some_and(|from| {
+            from.path == r.path && doc.tag(self.tag).is_some_and(|entry| {
+                entry.group == from.tag.group && entry.name == from.tag.path
+            })
+        });
+        let target_words = || {
+            if groups.len() != 1 {
+                "Let go on a tag".to_owned()
+            } else {
+                let kind = group_words(doc, groups);
+                let article = if kind.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+                format!("Let go on {article} {kind}")
+            }
+        };
+        let name = if active { target_words() } else if state == State::None { empty_label(doc, groups) } else { caption(&path).to_owned() };
+        let icon = target.map(|t| t.group).or_else(|| groups.first().copied())
+            .map_or(Icon::Label, crate::ui::tags::class::icon);
         let field = TagField {
             id: "ref",
             tip: Tip::new(&r.label, rows::does(r)).note(&facts),
-            icon: target.map_or(Icon::Label, |t| crate::ui::tags::class::icon(t.group)),
+            icon,
             path: &path,
             class: &class,
             missing: state == State::Missing,
-            takes: &takes,
+            takes: &[],
             width,
             change: self.change(r),
             off,
         };
+        let sound = target.filter(|t| matches!(&t.group.0, b"snd!" | b"lsnd"));
         let mut bounds = ActionBounds::default();
-        let hit = field.show_measured(ui, caption(&path), &mut bounds);
-        for (part, tool) in [(1, bounds.open), (2, bounds.clear)] {
+        let mut played = false;
+        let mut play = || played = true;
+        let hit = field.show_linked(ui, &name, &mut bounds, LinkActions {
+            active,
+            play: sound.is_some().then_some(&mut play as &mut dyn FnMut()),
+            start: &mut |at| {
+            if at.held && let Some(from) = LinkField::new(doc, self.st.link_map.as_deref(), self.tag, &r.path) {
+                drag::carry(ui, at, || Carried {
+                    what: Cargo::Link(from),
+                    name: target_words(),
+                    icon,
+                    picture: None,
+                    count: 1,
+                });
+            }
+            },
+        });
+        let open_part = 1 + usize::from(sound.is_some());
+        let clear_part = open_part + 1;
+        let link_part = if state == State::None { 1 } else { clear_part + 1 };
+        for (part, tool) in [(1, bounds.play), (open_part, bounds.open), (clear_part, bounds.clear), (link_part, bounds.link)] {
             if let Some(tool) = tool {
                 self.part(r, part, tool);
             }
         }
-        let hit = hit.or(match self.part_pressed(r) {
-            Some(1) if b.open.is_none() => Some(TagHit::Open),
-            Some(2) if b.clear.is_none() => Some(TagHit::Clear),
-            _ => None,
+        let part = self.part_pressed(r);
+        let opening = self.row_key(r, "open");
+        if let Some(sound) = sound && (played || part == Some(1) && !opening) {
+            self.st.play_reference = Some(sound.id);
+        }
+        let hit = hit.or(if opening {
+            b.open.is_none().then_some(TagHit::Open)
+        } else {
+            match part {
+                Some(i) if i == link_part && b.pick.is_none() => Some(TagHit::Pick),
+                Some(i) if i == open_part && b.open.is_none() => Some(TagHit::Open),
+                Some(i) if i == clear_part && b.clear.is_none() => Some(TagHit::Clear),
+                _ => None,
+            }
         });
         // TagField leaves its name as the last item, with the tools outside it.
         if let Some(t) = target {
@@ -324,18 +377,40 @@ impl Cx<'_, '_> {
                     self.actions.push(Action::Tag(TagAction::Seal));
                 }
             }
-            Some(TagHit::Drop(path)) => {
-                let to = doc.tags().iter().find(|t| t.name == path && doc.fits(t.group, groups));
-                let set = to.map(|t| json!(format!("{}:{}", tags::defs::fourcc_text(t.group), t.name)));
-                match set.ok_or_else(|| MISSING.to_owned()).and_then(|v| tag_api::set_field(doc, self.tag, &r.path, &v)) {
-                    Ok(action) => {
-                        self.actions.push(Action::Tag(action));
-                        self.actions.push(Action::Tag(TagAction::Seal));
-                    }
-                    Err(why) => self.st.problem = Some(why),
-                }
-            }
             _ => {}
+        }
+        if let Some(area) = bounds.well {
+            let (min, max) = area.corners();
+            let rect = crate::ui::kit::popup_anchor::Rect { min, max };
+            self.st.reference_anchor = Some((self.tag, r.address, rect));
+            if let Some(open) = &mut self.st.pick
+                && open.tag == self.tag && open.address == r.address
+            {
+                open.anchor = Some(rect);
+            }
+            if drag::linking() {
+                let map = self.st.link_map.as_deref();
+                if let Some(from) = drag::link_target(ui, min, max, |from| {
+                    if from.map.as_deref() != map {
+                        return Err("That field belongs to another level".into());
+                    }
+                    from.prepare(doc, TagId(id)).map(|(_, words)| words)
+                }) {
+                    self.actions.push(Action::Drop { payload: Payload::Link(from), target: Target::Field { tag: self.tag, path: r.path.clone() } });
+                }
+            } else if drag::carrying()
+                && let Some(from) = LinkField::new(doc, self.st.link_map.as_deref(), self.tag, &r.path)
+                && let Some((class, path)) = drag::tag_link_target(ui, min, max, |class, path| {
+                    if let Some(why) = b.pick {
+                        return Err(why.to_owned());
+                    }
+                    let group = tags::defs::parse_fourcc(class).ok_or("This item does not have a tag kind")?;
+                    let to = tag_api::find_key(doc, &TagKey::new(group, path)).ok_or("Bring this tag into the level to link it")?;
+                    from.prepare(doc, to).map(|(_, words)| words)
+                })
+            {
+                self.actions.push(Action::Drop { payload: Payload::Link(from), target: Target::Tag(format!("tag:{class}:{path}")) });
+            }
         }
         (state == State::Missing).then(|| (MISSING.to_owned(), theme::ERROR))
     }

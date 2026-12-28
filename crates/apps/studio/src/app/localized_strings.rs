@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::path::Path;
+use std::sync::{Arc, OnceLock};
 
 use ::workspace::strings::{self as overrides, Override};
 use content::package::Kind;
@@ -14,6 +15,60 @@ use tags::localization::{Language, Localization, StringId, Unic};
 use super::package_doc;
 #[cfg(any(test, not(feature = "native")))]
 use super::string_drafts::DraftKey;
+
+/// English text by compiled list. Used by the reference picker to search
+/// the same level it will write to and to show the words a list contains.
+pub(crate) type PickerText = HashMap<TagId, Vec<String>>;
+pub(crate) type PickerTextJob = Arc<OnceLock<Result<PickerText, String>>>;
+
+impl super::App {
+    pub(crate) fn picker_text(&self) -> Result<PickerText, String> {
+        let map = self.open_shown_map()?;
+        let saved = self.link_map().map(|map| (self.data_root(), self.patch_package(None), map.to_owned()));
+        read_picker_text(map, saved.as_ref().map(|(root, pkg, map)| (root.as_path(), pkg.as_str(), map.as_str())))
+    }
+
+    pub(crate) fn start_picker_text(&self) -> PickerTextJob {
+        let job = Arc::new(OnceLock::new());
+        #[cfg(feature = "native")]
+        {
+            let map = self.open_shown_map();
+            let saved = self.link_map().map(|map| (self.data_root(), self.patch_package(None), map.to_owned()));
+            let result = job.clone();
+            std::thread::spawn(move || {
+                let text = map.and_then(|map| read_picker_text(map,
+                    saved.as_ref().map(|(root, pkg, map)| (root.as_path(), pkg.as_str(), map.as_str()))));
+                let _ = result.set(text);
+            });
+        }
+        #[cfg(not(feature = "native"))]
+        let _ = job.set(self.picker_text());
+        job
+    }
+}
+
+fn read_picker_text<R: Read + Seek>(mut map: Map<R>, package: Option<(&Path, &str, &str)>) -> Result<PickerText, String> {
+    let locale = Localization::read(&mut map).map_err(|why| why.to_string())?;
+    let language = Language::English;
+    let table = locale.table(language);
+    let lists: Vec<_> = map.tags().iter().filter(|t| &t.group.0 == b"unic").map(|t| t.id).collect();
+    let overrides: HashMap<_, _> = package.into_iter()
+        .flat_map(|(root, package, map)| saved(root, package, map))
+        .filter(|o| o.language == language)
+        .map(|o| (o.id, o.text))
+        .collect();
+    let mut text = HashMap::new();
+    for id in lists {
+        let unic = Unic::read(&mut map, id).map_err(|why| why.to_string())?;
+        let entries = locale.entries_for(&unic, language).map_err(|why| why.to_string())?;
+        let start = usize::try_from(unic.ranges[language as usize].start).unwrap_or_default();
+        let lines = entries.iter().enumerate().filter_map(|(i, entry)| {
+            overrides.get(&entry.id).cloned().or_else(|| table.text_at(start + i))
+        }).collect();
+        text.insert(id, lines);
+    }
+    Ok(text)
+}
 
 /// The words the package has for the map. A missing or unreadable file
 /// leaves the original words in the listing.

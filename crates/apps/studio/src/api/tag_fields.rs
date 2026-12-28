@@ -603,9 +603,9 @@ fn show_as(
 
 const CHOICES: MethodDef = def(
     m::TAG_CHOICES,
-    "What the field panel's pick dialog lists for a field (fields::picker): an enum's named values (`values`); a switches field's bits, named or not, and whether each is on (`bits`); a tag reference's kinds and every tag it takes, with no cap (`kinds`, `tags`); or how an unnamed value can be shown (`views`, `shown`). `query` narrows values and tags as the dialog's search box does (words of the name, or of group:name); `kind` (a group code) narrows tags as the dialog's Kind row does; `limit` cuts the tags and sets `truncated`",
+    "What the field panel lists in a picker: enum values, switches, reference targets or formats for unnamed values. A reference lists allowed kinds and tags, likely links with the number of comparable tags that use each, and recently linked tags. Query narrows by words in the name, group or path. Kind is a group code. Limit applies to the full tags list and sets truncated.",
     r#"{"tag":"string|integer","path":"string (a tag.set path)","query?":"string","kind?":"string (a group code)","limit?":"integer"}"#,
-    r#"{"values?":"[{value,name}]","bits?":"[{bit,name,label,on}]","kinds?":"[{group,name}]","tags?":"[{id,group,name}]","truncated?":"boolean","views?":"[{id,name}]","shown?":"string"}"#,
+    r#"{"values?":"[{value,name}]","bits?":"[{bit,name,label,on}]","kinds?":"[{group,name}]","tags?":"[{id,group,name}]","likely?":"[{id: string|null,group,name,uses,off: string|null}]","likely_ready?":"boolean","likely_why?":"string|null","recent?":"[{id,group,name}]","text_why?":"string|null","truncated?":"boolean","views?":"[{id,name}]","shown?":"string"}"#,
     r#"{"tag":"itmc","path":"entries[0].object"}"#,
 );
 
@@ -648,6 +648,9 @@ fn choices(app: &mut App, p: &P) -> Reply {
             Ok(json!({ "bits": listed }))
         }
         Kind::TagRef { groups } | Kind::Datum { groups } => {
+            use crate::app::graph::LinkPeers;
+            app.request_link_peers(tag);
+            let doc = app.shown_tags();
             let kinds: Vec<Value> = picker::kinds(doc, groups)
                 .into_iter()
                 .map(|g| {
@@ -655,19 +658,38 @@ fn choices(app: &mut App, p: &P) -> Reply {
                     json!({ "group": tags::defs::fourcc_text(g), "name": name })
                 })
                 .collect();
-            let all = picker::tags(doc, groups, kind, query);
+            let text = (!query.trim().is_empty()
+                && kind.is_none_or(|group| &group.0 == b"unic")
+                && (groups.is_empty() || groups.contains(&FourCC(*b"unic"))))
+                .then(|| app.picker_text());
+            let all = picker::tags_for(doc, Some(tag), groups, kind, query, text.as_ref().and_then(|r| r.as_ref().ok()));
             let shown = limit.unwrap_or(all.len()).min(all.len());
-            let listed: Vec<Value> = all[..shown]
-                .iter()
-                .map(|t| {
-                    json!({
-                        "id": format!("{:#010x}", t.id.0),
-                        "group": tags::defs::fourcc_text(t.group),
-                        "name": t.name,
-                    })
-                })
-                .collect();
-            Ok(json!({ "kinds": kinds, "tags": listed, "truncated": shown < all.len() }))
+            let item = |t: &crate::app::tag_doc::TagEntry| json!({
+                "id": format!("{:#010x}", t.id.0),
+                "group": tags::defs::fourcc_text(t.group),
+                "name": t.name,
+            });
+            let indexed = app.likely_links(tag, path);
+            let (peers, why): (&[_], Option<&str>) = match &indexed {
+                LinkPeers::Ready(links) => (links, None),
+                LinkPeers::Reading => (&[], Some("Reading likely links")),
+                LinkPeers::Unavailable(why) => (&[], Some(why)),
+            };
+            let (likely, recent) = picker::link_choices(&all, peers, &app.frame.recent_links, |key| {
+                picker::external_match(doc, groups, kind, query, key)
+            });
+            let likely: Vec<_> = likely.into_iter().map(|link| json!({
+                "id": link.tag.map(|t| format!("{:#010x}", t.id.0)),
+                "group": tags::defs::fourcc_text(link.key.group),
+                "name": link.key.path,
+                "uses": link.uses,
+                "off": link.tag.is_none().then_some(picker::EXTERNAL),
+            })).collect();
+            let recent: Vec<_> = recent.into_iter().map(item).collect();
+            let listed: Vec<_> = all[..shown].iter().map(|t| item(t)).collect();
+            Ok(json!({ "kinds": kinds, "tags": listed, "truncated": shown < all.len(),
+                "likely": likely, "likely_ready": why.is_none(), "likely_why": why, "recent": recent,
+                "text_why": text.and_then(Result::err) }))
         }
         Kind::StringId => Ok(tag_api::string_choices(doc, query, limit)),
         Kind::Unknown { len } => {
@@ -1032,7 +1054,7 @@ const REFERENCE: MethodDef = def(
     m::TAG_REFERENCE,
     "A tag reference row as the field panel draws it (fields::reference): the tag it names (`target`, null for no tag; `missing` when the map lacks the tag its datum names), its `state` (set, none, unused for a reserved zero, which is shown only and has no Clear, or missing), the row's `text`, the `kinds` it takes, and `buttons`, why each of its four buttons is off (null for one that is on): `pick` (the ... dialog; tag.choices lists it and tag.set picks), `open` (tag.open), `import` (a bundle over the tag it names; tag.import with `tag`) and `clear`. `clear: true` presses Clear first: the reference names no tag and keeps its kind, one undo step, none when it names no tag already",
     r#"{"tag":"string|integer","path":"string (a tag.set path to a tag reference)","clear?":"boolean"}"#,
-    r#"{"target":"{id,group,name}|null","missing":"boolean","state":"set|none|unused|missing","text":"string","kinds":"[{group,name}]","buttons":"{pick,open,import,clear: string|null}","cleared?":"boolean (with clear: whether a step was made)"}"#,
+    r#"{"target":"{id,group,name}|null","missing":"boolean","state":"set|none|unused|missing","text":"string","placeholder":"string","kinds":"[{group,name}]","buttons":"{pick,open,import,clear: string|null}","cleared?":"boolean (with clear: whether a step was made)"}"#,
     r#"{"tag":"weap","path":"parts[0].item"}"#,
 );
 
@@ -1378,6 +1400,11 @@ impl TagFields {
                 let field = path.strip_suffix(crate::app::field_addr::FieldPath::DATA).unwrap_or(path);
                 let (at, _, f) = tag_api::resolve(app.shown_tags(), id, field).map_err(failed)?;
                 let stored = tag_api::value(app.shown_tags(), id, at, &f);
+                if matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. })
+                    && let Some(tag) = stored.as_str().and_then(|name| tag_api::find_tag(app.shown_tags(), name))
+                {
+                    app.remember_link(tag);
+                }
                 let mut reply = if angle {
                     json!({ "value": panel::row::degrees_json(&stored), "raw": stored, "unit": "degrees", "raw_unit": "radians" })
                 } else {

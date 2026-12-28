@@ -378,7 +378,17 @@ impl Cx<'_, '_> {
             _ if super::colour::form(f).is_some() => (1, self.colour_numbers(r).len()),
             Kind::Float { count, .. } if self.chosen_view(f, count as usize).is_some() => (1, 0),
             Kind::Int { count, .. } | Kind::Float { count, .. } => (count.max(1) as usize, 0),
-            Kind::TagRef { .. } | Kind::Datum { .. } => (1, 2),
+            Kind::TagRef { .. } | Kind::Datum { .. } => {
+                let id = self.doc.read(self.tag, r.address, f.kind.width())
+                    .and_then(|bytes| super::reference::datum(&f.kind, &bytes));
+                let more = match id {
+                    Some(u32::MAX) => 1,
+                    Some(0) | None => 0,
+                    Some(id) => 3 + usize::from(self.doc.tag(TagId(id))
+                        .is_some_and(|t| matches!(&t.group.0, b"snd!" | b"lsnd"))),
+                };
+                (1, more)
+            }
             Kind::StringId | Kind::Unknown { .. } => (1, 1),
             _ => (1, 0),
         };

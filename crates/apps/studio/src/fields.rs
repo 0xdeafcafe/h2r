@@ -67,6 +67,7 @@ use dear_imgui_rs::Ui;
 use map::{FourCC, TagId};
 use scenario_edit::Scenario;
 use tags::registry::{Field, Hint, Kind, Layout};
+use tags::repo::TagKey;
 
 pub use row::{Drawn, Link, Row, rows};
 
@@ -461,6 +462,11 @@ pub struct PanelState {
     /// The tags of the open map visited last, newest first
     /// (`App::saved_tags`): the pick dialog's **Recent** row.
     recent: Vec<TagId>,
+    link_map: Option<String>,
+    recent_links: Vec<TagKey>,
+    reference_anchor: Option<(TagId, u32, crate::ui::kit::popup_anchor::Rect)>,
+    pub(crate) link_new: Option<Vec<FourCC>>,
+    pub(crate) link_search: Option<String>,
     /// The curve editor, while open.
     curve: Option<curve::Open>,
     /// The page draws the curve editor in a panel of its own
@@ -573,6 +579,11 @@ impl PanelState {
         self.link = Link::of(app);
         self.browsing = app.browsing().is_some();
         self.recent = app.saved_tags(true);
+        self.link_map = app.link_map().map(str::to_owned);
+        self.recent_links.clone_from(&app.frame.recent_links);
+        if let Some(open) = self.pick.as_mut() {
+            open.update_link_peers(app);
+        }
         #[cfg(feature = "native")]
         {
             self.issues = match (self.link, &app.pairing.link) {
@@ -586,6 +597,20 @@ impl PanelState {
     pub fn store(&mut self, app: &mut App) {
         if std::mem::take(&mut self.settings_changed) {
             app.tag_fields = self.settings.clone();
+        }
+        if let Some(open) = &mut self.pick {
+            open.request_link_peers(app);
+            open.load_link_text(app);
+        }
+        #[cfg(feature = "native")]
+        {
+            if let Some(groups) = self.link_new.take() {
+                app.open_link_new(groups);
+            }
+            if let Some(query) = self.link_search.take() {
+                app.show_library(Some(crate::app::frame::LibraryScope::Everything));
+                app.frame.library.search = Some(query);
+            }
         }
     }
 
@@ -1232,7 +1257,14 @@ impl Cx<'_, '_> {
     fn open_picker(&mut self, r: &Row, what: picker::What) {
         let group = self.doc.tag(self.tag).map_or(FourCC(*b"????"), |t| t.group);
         let kept = show_as_key(group, &self.prefix, r.field.offset);
-        self.st.pick = Some(picker::Open::new(self.tag, r.address, r.field, &r.label, kept, what));
+        let mut open = picker::Open::new(self.tag, r.address, r.field, &r.path, &r.label, kept, what);
+        if what == picker::What::Reference {
+            open.anchor = self.st.reference_anchor
+                .filter(|&(tag, address, _)| tag == self.tag && address == r.address)
+                .map(|(_, _, rect)| rect);
+            open.from = crate::app::interact::LinkField::new(self.doc, self.st.link_map.as_deref(), self.tag, &r.path);
+        }
+        self.st.pick = Some(open);
     }
 
     /// An integer run: a box each ([`sheet::integer`]) between the storage
@@ -1945,6 +1977,31 @@ mod tests {
             assert!(h.scene.find("###pick-use").is_err());
             app.dispatch(Action::Undo);
             assert_eq!(read(&app), before);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn an_empty_reference_picks_from_its_anchored_list() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("pick-empty-reference");
+            let (mut app, ..) = tag_tests::app(&dir);
+            let tag = tag_tests::weap_id();
+            let kit = scenario_edit::fixture::id(3);
+            let mut st = PanelState::default();
+            st.follow(&app);
+            st.settings.form.set_open(tag, "parts", true);
+            st.focus_field(tag, crate::app::tag_api::field_focus(&app.tags, tag, "parts[1].item").unwrap());
+            for _ in 0..3 {
+                frame(&mut h, &mut app, &mut st);
+            }
+            let read = |app: &crate::App| app.tags.read(tag, tag_tests::PARTS + 0xc + 4, 4).unwrap();
+            assert_eq!(read(&app), u32::MAX.to_le_bytes());
+            click(&mut h, &mut app, &mut st, "##ref-pick");
+            assert_eq!(read(&app), u32::MAX.to_le_bytes(), "opening the list makes no edit");
+            click(&mut h, &mut app, &mut st, &format!("###link-choice-{}", kit.0));
+            assert_eq!(read(&app), kit.0.to_le_bytes());
+            app.dispatch(Action::Undo);
+            assert_eq!(read(&app), u32::MAX.to_le_bytes());
             let _ = std::fs::remove_dir_all(&dir);
         }
 
