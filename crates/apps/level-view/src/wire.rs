@@ -169,6 +169,10 @@ pub struct Status {
     pub why: Option<String>,
     /// Frames of this level drawn.
     pub frames: u64,
+    /// Sequence of the frame this status describes, as in the picture
+    /// stream. Unlike `frames` it continues across level opens.
+    #[serde(default)]
+    pub present: u64,
     /// From `level.open` to the first picture of the level, a sketch, and to
     /// the whole of it on show.
     #[serde(default, skip_serializing_if = "Option::is_none")]

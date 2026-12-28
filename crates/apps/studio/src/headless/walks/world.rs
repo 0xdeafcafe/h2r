@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use anyhow::{Context, Result, ensure};
 use dear_imgui_rs::MouseButton;
 use geometry_edit::mesh_edit::math::{Vec3, dot, length, sub};
@@ -14,24 +16,37 @@ impl Walk<'_> {
     pub(super) fn settled(&mut self) -> Result<()> {
         ensure!(self.app.session.is_open(), "no open level");
         self.input(Step::Wait(3))?;
+        let first = Cell::new(None);
         let wait = self.until("World picture and camera", |w| {
             let view = &w.app.pairing.level_view;
             let vp = &w.h.studio.viewport;
             let want = w.app.session.camera();
-            let frame = view.picture().and_then(|p| p.frame()).and_then(|f| f.camera);
-            view.failure().is_some()
-                || (view.rests(w.app.session.world_rev())
-                    && vp.shown().is_some()
-                    && frame.is_some_and(|got| {
-                        length(sub(got.position, want.eye())) < 0.01 && dot(got.forward, want.forward()) > 0.99999
-                    })
-                    && vp.drawn_by.is_some_and(|got| {
-                        length(sub(got.eye(), want.eye())) < 0.01 && dot(got.forward(), want.forward()) > 0.99999
-                    }))
+            if view.failure().is_some() {
+                return true;
+            }
+            let matches = |eye, forward| {
+                length(sub(eye, want.eye())) < 0.001 && length(sub(forward, want.forward())) < 0.0001
+            };
+            let frame = view.picture().and_then(|p| p.frame());
+            let Some(frame) = frame.filter(|f| f.camera.is_some_and(|c| matches(c.position, c.forward)))
+                .filter(|_| vp.shown().is_some() && vp.drawn_by.is_some_and(|c| matches(c.eye(), c.forward())))
+            else {
+                first.set(None);
+                return false;
+            };
+            let since = first.get().unwrap_or(frame.present);
+            first.set(Some(since));
+            view.settled_frame(w.app.session.world_rev(), since)
         });
         let view = &self.app.pairing.level_view;
         let info = view.json(self.app.session.world_rev());
-        wait.with_context(|| info.to_string())?;
+        wait.with_context(|| {
+            let frame = view.picture().and_then(|p| p.frame());
+            let want = self.app.session.camera();
+            format!("World settled={} reading={} first matching={:?} displayed={:?} wanted={:?} facing={:?} {info}",
+                info["settled"], info["reading"], first.get(), frame.map(|f| (f.tick, f.present, f.camera)),
+                want.eye(), want.forward())
+        })?;
         ensure!(view.failure().is_none() && info["edits"]["state"] == "shown", "{info}");
         Ok(())
     }

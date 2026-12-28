@@ -110,7 +110,7 @@ impl ViewportView {
 
     /// The hovered and selected areas over the picture drawn by `camera`.
     pub(crate) fn area_overlay(&self, ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2], size: [f32; 2], by_game: bool) {
-        if desk.areas.mode != AreaMode::Geometry && !bsp_tab(desk) {
+        if desk.bsp.whole.is_some() || (desk.areas.mode != AreaMode::Geometry && !bsp_tab(desk)) {
             return;
         }
         let aspect = size[0] / size[1].max(1.0);

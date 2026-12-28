@@ -13,7 +13,9 @@ use. Each step checks the editor's state and what it draws.
 `Run::open` starts native ick headless at 1440 × 900 with a fresh data folder
 and opens the disc in the level picker. `Walk::level` searches for a level.
 `world.rs` waits for the level, the edits and the camera in the rendered frame
-to agree. A wait has a 60 second limit.
+to agree. The renderer's settled `present` must be at least the first frame
+from that camera and no later than the displayed frame. The frame must show
+the latest edited copy. A wait has a 60 second limit.
 
 On Coagulation, Tab takes Geometry. The walk checks the bar, all twelve tiles,
 the facts chip and the status bar. `geometry/wall.rs` finds a broad vertical

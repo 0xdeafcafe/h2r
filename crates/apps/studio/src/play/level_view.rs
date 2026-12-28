@@ -871,7 +871,26 @@ impl LevelView {
 
     /// The picture is of the level at `world` with every edit there is.
     pub fn rests(&self, world: u64) -> bool {
-        self.shows(world) && !self.edits.waiting() && !self.catching_up(world)
+        !self.edits.waiting() && !self.catching_up(world) && self.opens(world).is_some_and(|opens| {
+            self.picture().and_then(Picture::frame).is_some_and(|f| f.tick == Some(opens.last))
+        })
+    }
+
+    /// The status and picture travel separately. A capture needs the
+    /// settled draw or a later frame, and a status at least as recent as
+    /// the first frame from the requested camera.
+    #[cfg(test)]
+    pub(crate) fn settled_frame(&self, world: u64, first: u64) -> bool {
+        let status = &self.said.status;
+        // On the first level the per-level count also names the draw,
+        // including with a renderer that predates the sequence field.
+        let present = if status.present == 0 && self.opens(world).is_some_and(|o| o.first == 1) {
+            status.frames
+        } else {
+            status.present
+        };
+        self.rests(world) && self.picture().and_then(Picture::frame)
+            .is_some_and(|f| (first..=f.present).contains(&present))
     }
 
     /// Whether the picture is read here. The process draws for a reader
@@ -1191,7 +1210,10 @@ impl LevelView {
             self.sent.held = None;
             wanted.bodies = Some((world, bodies));
         }
-        if let Some(size) = size.filter(|s| self.sent.size != Some(*s)) {
+        if size.is_some() && self.sent.size == size {
+            // A pane can snap back before SIZE_SETTLE. No resize is due.
+            self.sizing = None;
+        } else if let Some(size) = size {
             let held = self.sizing.filter(|(s, _)| *s == size).unwrap_or((size, now));
             self.sizing = Some(held);
             if self.sent.size.is_none() || now.saturating_duration_since(held.1) >= SIZE_SETTLE {

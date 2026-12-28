@@ -184,6 +184,34 @@ fn the_picture_is_read_until_the_whole_level_is_up_and_always_with_no_window() {
     assert!(view.catching_up(world), "a capture waits for the last change");
     view.unwatched = true;
     assert_eq!(step(&mut view), Some(2));
+
+    view.said.status.settled = true;
+    view.said.status.present = 1;
+    assert!(!view.settled_frame(world, 2), "the status still describes the old camera");
+    view.said.status.present = 3;
+    assert!(!view.settled_frame(world, 2), "the last draw has not arrived");
+    view.said.status.present = 2;
+    assert!(view.settled_frame(world, 2));
+    view.said.opened = Some((world, Ok(Opens { first: 1, last: 2 })));
+    view.said.status.serial = 2;
+    assert!(view.shows(world), "the earlier copy can stay visible");
+    assert!(!view.settled_frame(world, 2), "it cannot stand in for the edit");
+}
+
+#[test]
+fn returning_to_the_sent_size_cancels_the_pending_resize() {
+    let t = Temp::new("level-view-size");
+    let mut app = super::super::testing::editor(&t);
+    let world = app.session.world_rev();
+    let now = Instant::now();
+    let mut view = LevelView::default();
+    view.sent.world = Some(world);
+    view.sent.size = Some([640, 480]);
+    view.tell(&mut app, world, Some([800, 480]), now);
+    assert!(view.sizing.is_some());
+    view.tell(&mut app, world, Some([640, 480]), now);
+    assert!(view.sizing.is_none());
+    assert_eq!(view.sent.size, Some([640, 480]));
 }
 
 /// A process that is not the renderer, with `picture` as its picture.
