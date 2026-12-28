@@ -8,12 +8,12 @@ use ::workspace::{GameSet, added_tag};
 use content::package::{Item, Kind, MANIFEST_FILE, Manifest};
 use hostfs::PathExt;
 
-use super::CARD_W;
 use crate::app::map_pack::Picture;
 use crate::app::new_asset::{AssetKind, KINDS, keep_tag, name_from};
 use crate::app::pixels::tag_text;
 use crate::app::{App, tag_api};
-use crate::ui::kit::card::SMALL_PICTURE;
+use crate::ui::kit::card::{PICTURE_ROW, SMALL_PICTURE};
+use crate::ui::kit::tokens::space;
 use crate::ui::screens::parts::leaf;
 use crate::ui::screens::picture::kind_of;
 
@@ -81,7 +81,8 @@ impl PackagePicture {
             let image = image::RgbaImage::from_raw(size[0], size[1], png.rgba)?;
             // The kit's card stretches its texture to fill the well. Fit
             // into a transparent backing at the well's aspect ratio first.
-            let [width, height] = [(2.0 * CARD_W) as u32, (2.0 * SMALL_PICTURE[1]) as u32];
+            let [width, height] = [SMALL_PICTURE[0] + space::ICON, PICTURE_ROW - 2.0 * space::ICON]
+                .map(|side| (2.0 * side) as u32);
             let fitted = image::imageops::thumbnail(&image, width, height);
             let mut backing = image::RgbaImage::new(width, height);
             let x = i64::from((width - fitted.width()) / 2);

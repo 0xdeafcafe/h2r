@@ -131,8 +131,9 @@ pub(super) fn fields(ui: &dear_imgui_rs::Ui, app: &mut App) -> bool {
     });
     let locals = app.local_packages();
     let to = package(app);
+    let fallback = crate::app::patch_store::package_label(&to);
     let tip = Tip::new("Kept in", "The package it goes into");
-    let shown = locals.iter().find(|(id, _)| *id == to).map_or(to.as_str(), |(_, name)| name.as_str());
+    let shown = locals.iter().find(|(id, _)| *id == to).map_or(fallback, |(_, name)| name.as_str());
     Property { id: "new-picture-package-row", tip, value: shown, ..Property::default() }.show(ui, |w, _| {
         let names: Vec<&str> = locals.iter().map(|(_, name)| name.as_str()).collect();
         let at = locals.iter().position(|(id, _)| *id == to).unwrap_or(usize::MAX);

@@ -169,11 +169,23 @@ fn the_librarys_new_lists_every_kind_there_is_to_make() {
 #[test]
 fn dropping_a_file_waits_for_keep_and_opens_the_saved_picture() {
     page("maker-stage", false, |h, app, t| {
+        let (_, choose) = h.scene.find("##make-staged-choose").unwrap();
+        let ([left, top, right, bottom], _) = h.scene.find("win:###screen-maker").unwrap();
+        assert!((choose[0] - (left + right) * 0.5).abs() < size::ROW);
+        assert!(choose[1] > top + size::TOOLBAR && choose[1] < bottom);
+        assert!(!has(h, "##make-staged-zoom") && !has(h, "##staged-keep"));
+        assert!(!has(h, "##maker-shelf-package"));
         let path = t.path("Relay Paint.png");
         std::fs::write(&path, bitmap_edit::encode_png(4, 4, &[55, 100, 240, 160].repeat(16)).unwrap()).unwrap();
         app.take_file(path);
         frames(h, app, 4);
         assert!(has(h, "##make-staged-channel-1"));
+        let (_, fit) = h.scene.find("##make-staged-fit").unwrap();
+        assert!((fit[0] - right).abs() < size::TOOLBAR);
+        let (_, details) = h.scene.find("###staged-details").unwrap();
+        let (_, source) = h.scene.find("###staged-source").unwrap();
+        let (_, checks) = h.scene.find("###staged-checks").unwrap();
+        assert!(details[1] < source[1] && source[1] < checks[1]);
         assert!(has(h, "pane-maker-about>##staged-keep"));
         assert_eq!(app.staged_target().unwrap(), r"textures\relay_paint");
         assert!(!t.path("data/packages/scratch").exists());

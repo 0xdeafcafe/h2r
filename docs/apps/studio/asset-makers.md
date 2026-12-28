@@ -157,9 +157,9 @@ blank script or a starter. Recent returns to an open document.
 
 For a picture, **From a file** shows the file before it writes anything.
 Choose or drop a picture. Zoom, fit and switch between Colour and Alpha.
-Properties checks the name, use and destination. **Keep and open** checks
+Properties shows the source size and transparency, and checks the name, use and destination. **Keep and open** checks
 again, writes the previewed pixels and opens Picture. A marked file from
-the disc is refused. **In this package** follows the destination. Open a
+the disc is refused. **In this package** appears for an existing local destination. Open a
 picture there or use its size and type for a blank. **Open package**
 leaves the draft in Make. **Blank** goes to [New picture](new-asset.md),
 where a game picture can supply dimensions without supplying its pixels.

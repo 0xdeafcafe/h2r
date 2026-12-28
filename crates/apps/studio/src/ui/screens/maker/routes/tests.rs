@@ -25,6 +25,8 @@ fn the_kind_search_matches_words_in_the_inputs_and_the_routes_are_file_commands(
     let ids = |query| matching(query).into_iter().map(|kind| kind.id).collect::<Vec<_>>();
     assert_eq!(ids(""), ["picture", "sound", "voice", "model", "level", "tag", "game-type"]);
     assert_eq!(ids("  WAV  tracks "), ["sound"]);
+    assert_eq!(ids("16-bit PCM"), ["sound"]);
+    assert_eq!(ids("PNG references"), ["picture"]);
     assert_eq!(ids("model.YAML atlas"), ["model"]);
     assert!(ids("unmatched").is_empty());
 

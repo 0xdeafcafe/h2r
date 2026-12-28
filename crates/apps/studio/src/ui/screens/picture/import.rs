@@ -1,4 +1,6 @@
 //! Inspect a file in Make or New picture. Only Keep writes the pixels.
+use std::collections::BTreeSet;
+
 use dear_imgui_rs::Key;
 
 use super::bring::{self, For};
@@ -6,13 +8,21 @@ use super::staged::Preview;
 use crate::app::App;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::Level;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::{bar, words};
 use crate::ui::screens::model::free;
-use crate::ui::screens::parts::{button, fact, says, words_in};
+use crate::ui::screens::parts::facts::{band, fact};
+use crate::ui::screens::parts::{button, says};
 use crate::ui::shell::Cx;
+
+/// Zoom out, percentage, zoom in and fit, with a gap between controls.
+pub(in crate::ui::screens) const ZOOM_WIDTH: f32 = size::COMBO_MIN + 3.0 * (size::TOOL + bar::NEXT);
 
 #[derive(Default)]
 pub(in crate::ui::screens) struct Import {
     preview: Preview,
+    folded: BTreeSet<&'static str>,
     why: Option<String>,
     revision: Option<u64>,
 }
@@ -61,22 +71,29 @@ impl Import {
         if let Some(why) = &self.why {
             says(ui, Level::Error, why);
         }
-        if let Some(file) = &app.new_asset.staged {
-            let alpha = if file.alpha { "Transparent pixels" } else { "Opaque" };
-            fact(ui, "staged-alpha", "Alpha", "Whether the file has any transparency", alpha);
+        let details = band(ui, &mut self.folded, "staged-details", "New picture", "");
+        if details {
+            super::start::fields(ui, app);
         }
-        super::start::fields(ui, app);
+        let Some(file) = &app.new_asset.staged else { return false };
         let target = app.staged_target();
-        match &target {
-            Err(why) if revision.is_some() => says(ui, Level::Warning, why),
-            Ok(tag) => {
-                words_in(ui, tag);
-                says(ui, Level::Done, "Name available. The package can take this picture.");
+        if details && let Ok(tag) = &target {
+            fact(ui, "staged-tag", "Tag", "Where the picture will be saved", tag);
+        }
+        if band(ui, &mut self.folded, "staged-source", "Source", "") {
+            let [w, h] = [file.width, file.height].map(|n| words::thousands(n as usize));
+            fact(ui, "staged-size", "Size", "Width and height in pixels", &format!("{w} by {h}"));
+            let alpha = if file.alpha { "Has transparency" } else { "Opaque" };
+            fact(ui, "staged-alpha", "Background", "Whether any pixels are transparent", alpha);
+        }
+        if band(ui, &mut self.folded, "staged-checks", "Before you keep it", "") {
+            match &target {
+                Err(why) => says(ui, Level::Warning, why),
+                Ok(_) => says(ui, Level::Done, "Name available in this package"),
             }
-            _ => {}
         }
         let keep = Button::new("staged-keep", "Keep and open", "Save this picture in the package and open it for painting (K)")
-            .tone(Tone::Primary)
+            .icon(Icon::Save).tone(Tone::Primary)
             .off(target.as_ref().err().map(String::as_str));
         button(ui, keep) && self.keep(app)
     }
