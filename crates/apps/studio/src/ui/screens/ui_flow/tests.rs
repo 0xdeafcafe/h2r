@@ -113,7 +113,9 @@ fn flow_lists_one_campaign_button_and_pressing_it_opens_campaign_home() {
     for issue in crate::layout_check::check(&h.scene.items, &h.scene.windows, size) {
         assert!(!(issue.window.contains("menu-flow-sheet") && issue.kind == crate::layout_check::Kind::Unreachable), "{}", issue.line());
     }
-    let rows: Vec<_> = h.scene.items.iter().filter(|i| i.label.starts_with("Campaign###flow-goes-")).map(|i| i.label.clone()).collect();
+    let rows: Vec<_> = h.scene.items.iter().filter(|i| {
+        i.label.split_once("###flow-goes-").is_some_and(|(words, _)| words.ends_with("  Campaign"))
+    }).map(|i| i.label.clone()).collect();
     assert_eq!(rows.len(), 1, "{rows:?}");
     h.step(&mut app, &Step::Click(rows[0].clone(), Button::Left)).unwrap();
     frames(&mut h, &mut app);

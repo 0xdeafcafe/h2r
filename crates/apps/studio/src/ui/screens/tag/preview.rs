@@ -747,6 +747,7 @@ mod tests {
                 .build(|| {
                     let [left, top] = ui.cursor_screen_pos();
                     let rows = model_settings(ui, true);
+                    let widest = MODEL_SETTINGS.iter().map(|name| ui.calc_text_size(name)[0]).fold(0.0, f32::max).ceil();
                     let mut edges = None;
                     for (n, name) in MODEL_SETTINGS.into_iter().enumerate() {
                         let field_height = top + Settings::height(n);
@@ -758,10 +759,11 @@ mod tests {
                             let field_right = field_left + width;
                             assert_eq!(name_min[0], left + space::ICON, "{pane_width}, {name}");
                             assert!((name_max[0] - name_min[0] - name_width).abs() <= 1.0, "{pane_width}, {name}");
-                            assert!(name_max[0] < field_left && name_min[1] >= field_height, "{pane_width}, {name}");
+                            assert_eq!(field_left, left + space::icon() + widest + space::tab(), "{pane_width}, {name}");
+                            assert!(name_min[1] >= field_height, "{pane_width}, {name}");
                             assert!(name_max[1] <= field_height + Settings::height(1) && ui.is_item_visible(), "{pane_width}, {name}");
-                            assert_eq!(field_top, field_height + size::FORM_FIELD, "{pane_width}, {name}");
-                            assert!(field_right < left + pane_width - size::TOOL, "{pane_width}, {name}");
+                            assert_eq!(field_top, field_height + (Settings::height(1) - size::field()) * 0.5, "{pane_width}, {name}");
+                            assert_eq!(field_right, left + pane_width - space::icon() - space::FIELD - size::TOOL, "{pane_width}, {name}");
                             assert!(field_top + size::FIELD <= top + 240.0, "{pane_width}, {name}");
                             let actual = [name_min[0], field_left, field_right];
                             assert_eq!(actual, *edges.get_or_insert(actual), "{pane_width}, {name}");
@@ -781,7 +783,8 @@ mod tests {
                                 Tool::new(&format!("{name}-tool"), Icon::Settings, name, "Opens more settings").show(ui);
                                 assert!(ui.is_item_visible(), "{pane_width}, {name}");
                                 assert_eq!(ui.item_rect_max()[0], left + pane_width - space::ICON, "{pane_width}, {name}");
-                                assert!(ui.item_rect_min()[1] >= field_height && ui.item_rect_max()[1] <= field_height + Settings::height(1), "{pane_width}, {name}");
+                                let top = crate::ui::kit::touch::mid(field_height, Settings::height(1), size::TOOL);
+                                assert_eq!([ui.item_rect_min()[1], ui.item_rect_max()[1]], [top, top + size::TOOL], "{pane_width}, {name}");
                             }
                         });
                     }

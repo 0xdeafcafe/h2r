@@ -2129,9 +2129,11 @@ mod tests {
     use scenario_edit::{BlockKind, layers::LayerId};
 
     #[test]
-    fn counts_over_9999_are_grouped_and_ids_are_hidden() {
+    fn counts_from_one_thousand_are_grouped_and_ids_are_hidden() {
         assert_eq!(crate::ui::kit::words::thousands(0), "0");
-        assert_eq!(crate::ui::kit::words::thousands(9999), "9999");
+        assert_eq!(crate::ui::kit::words::thousands(999), "999");
+        assert_eq!(crate::ui::kit::words::thousands(1000), "1,000");
+        assert_eq!(crate::ui::kit::words::thousands(9999), "9,999");
         assert_eq!(crate::ui::kit::words::thousands(25_009), "25,009");
         assert_eq!(crate::ui::kit::words::thousands(1_234_567), "1,234,567");
         assert_eq!(hidden("find"), "##find");
@@ -2432,14 +2434,14 @@ mod tests {
         assert_eq!((RAIL_W, RAIL_ICON, RAIL_STEP, RAIL_INSET), (40.0, 32.0, 36.0, 4.0));
     }
 
-    /// Tag data wells are flat: the fill lightens under the pointer and on
-    /// the selected row, and the line is the fill's own colour.
+    /// Tag data wells keep a separate border. Both inks lighten under
+    /// the pointer or on a selected row.
     #[test]
     fn tag_data_wells_are_flat_and_lighten() {
-        assert_eq!(crate::ui::kit::field::state::form_well(false), (INPUT, INPUT));
-        assert_eq!(crate::ui::kit::field::state::form_well(true), (WELL_HOVER, WELL_HOVER));
+        assert_eq!(crate::ui::kit::field::state::form_well(false), (INPUT, CONTROL_BORDER));
+        assert_eq!(crate::ui::kit::field::state::form_well(true), (WELL_HOVER, CONTROL_BORDER_HOVER));
         let _selected = crate::ui::kit::field::state::field_row(true);
-        assert_eq!(crate::ui::kit::field::state::form_well(false), (WELL_HOVER, WELL_HOVER));
+        assert_eq!(crate::ui::kit::field::state::form_well(false), (WELL_HOVER, CONTROL_BORDER_HOVER));
     }
 
     /// Every primitive draws in a real frame without a draw-list or scope
