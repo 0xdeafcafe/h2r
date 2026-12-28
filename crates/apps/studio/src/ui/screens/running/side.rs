@@ -126,7 +126,7 @@ fn pools(ui: &Ui, live: &Live) {
         return;
     }
     let columns = layout::solve(&[
-        Len::Part { share: 0.3, least: size::VALUE_ROW_NUMBER, most: size::LEVEL_CARD },
+        Len::Part { share: 0.3, least: size::VALUE_ROW_NUMBER, most: size::RUNNING_ARRAY },
         Len::Part { share: 0.18, least: size::VALUE_ROW_INLINE, most: size::DIALOG_MIN_BUTTON },
         Len::Part { share: 0.18, least: size::VALUE_ROW_INLINE, most: size::DIALOG_MIN_BUTTON },
         Len::REST,

@@ -29,6 +29,9 @@ Game > Inspect has a row for each of its three page keys. They share one tab.
 | `rendering` | The passes, with **Timing** in front below |
 | `session` | The objects, with the **Session** pane in front |
 
+**Memory** and **Timing** share a lower pane that starts 206 points high.
+The **Passes** tab opens the **Rendering** pane beside the object table.
+
 A part is read about once a second while it is drawn, and at no other time
 ([the reads](../frame-world.md#engine-pages)).
 

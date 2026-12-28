@@ -422,15 +422,15 @@ impl Screen for Running {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
-        let memory = Pane::new(MEMORY, "Memory", Icon::Layers, Place::Foot).size(size::LEFT.1[0]);
-        let timing = Pane::new(TIMING, "Timing", Icon::Clock, Place::Foot).size(size::LEFT.1[0]);
+        let memory = Pane::new(MEMORY, "Memory", Icon::Layers, Place::Foot).size(size::RUNNING_MEMORY);
+        let timing = Pane::new(TIMING, "Timing", Icon::Clock, Place::Foot).size(size::RUNNING_MEMORY);
         let below = if rendering(app.front_page()) { [timing, memory] } else { [memory, timing] };
         let mut panes = vec![
             Pane::new(SESSION, "Session", Icon::Info, Place::Left).key(Bound::Own("3")),
-            Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right),
+            Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::GAME_INSPECTOR),
         ];
         if !rendering(app.front_page()) {
-            panes.push(Pane::new(PASSES, "Rendering", Icon::Layers, Place::Below).size(size::LEFT.1[1]));
+            panes.push(Pane::new(PASSES, "Passes", Icon::Layers, Place::Below).size(size::LEFT.1[1]));
         }
         panes.extend(below);
         panes.push(Pane::new(EDITS, "Edits for the game", Icon::Undo, Place::Below).size(size::LEFT.1[1]));
@@ -475,6 +475,10 @@ impl Screen for Running {
         (count > 0).then(|| count.to_string())
     }
 
+    fn pane_title(&self, _app: &App, id: &str) -> Option<String> {
+        (id == PASSES).then(|| "Rendering".into())
+    }
+
     fn bars(&self, _app: &App) -> Bars {
         Bars { tools: true, strip: false }
     }
@@ -483,7 +487,7 @@ impl Screen for Running {
         let ui = cx.ui;
         let passes = rendering(cx.page);
         let mut asked = None;
-        let find_width = size::SCREEN_STRIP[1];
+        let find_width = size::SCENE_SEARCH;
         bar::tools(ui, "running-more", cx.room[0], if passes { 0.0 } else { find_width }, |end, _| match end {
             bar::End::Left => {
                 if let Some(n) = tabs::switch(ui, "running-view", &VIEWS, usize::from(passes)) {
