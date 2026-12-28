@@ -459,3 +459,31 @@ fn the_screen_is_looked_at_from_where_a_call_says_with_the_hand_and_the_pane_it_
     assert_eq!(app.sky_screen.pane, Some("history"));
     assert_eq!((&shut["window"], &shut["stand"]), (&json!(false), &Value::Null));
 }
+
+/// The ground is in hand over the level, as it is on a new map.
+#[test]
+fn undo_with_the_ground_in_hand_takes_a_later_change_of_the_sky_first() {
+    let t = Temp::new("skybox-ground");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    super::terrain_tests::ramped(&mut api, &mut app);
+    setup(&mut api, &mut app, &t);
+    let mut ask = |method: &str, p: Value| call(&mut api, &mut app, method, p);
+    let ramp = json!({"op": "ramp", "path": [[0, 0, 1], [10, 0, 3]], "width": 3, "soft": 1});
+    ask(m::TERRAIN_DO, json!({"ops": [ramp], "name": "Late ramp"}));
+    ask(m::TERRAIN_TOOL, json!({"hand": "ground", "tool": "ramp"}));
+    let hidden = |rows: &Value| rows["layers"].as_array().unwrap().iter().filter(|r| r["hidden"] == json!(true)).count();
+    let steps = |state: &Value| state["ground"]["steps"].clone();
+    let ground = steps(&ask(m::TERRAIN_STATE, json!({})));
+
+    assert_eq!(hidden(&ask(m::SKYBOX_ARRANGE, json!({"do": "hide", "ids": ["spire"]}))), 1);
+    assert_eq!(ask(m::DOC_UNDO, json!({}))["done"], true);
+    assert_eq!(hidden(&ask(m::SKYBOX_LIST, json!({}))), 0, "the piece is seen again");
+    assert_eq!(steps(&ask(m::TERRAIN_STATE, json!({}))), ground, "the ground is as it was");
+    assert_eq!(ask(m::DOC_REDO, json!({}))["done"], true);
+    assert_eq!(hidden(&ask(m::SKYBOX_LIST, json!({}))), 1);
+
+    // Then the ground's, which was made before it.
+    ask(m::DOC_UNDO, json!({}));
+    ask(m::DOC_UNDO, json!({}));
+    assert_ne!(steps(&ask(m::TERRAIN_STATE, json!({}))), ground);
+}

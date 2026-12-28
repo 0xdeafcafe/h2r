@@ -446,6 +446,14 @@ impl App {
         self.pairing.environment.history.in_turn(undo, true, made).map(|(number, step)| (number, step.does()))
     }
 
+    /// The number of the step Undo (`undo`), or Redo, takes next, when that is
+    /// a change of the level's own sky, water or clouds.
+    #[cfg(feature = "native")]
+    pub(super) fn level_docs_next(&self, undo: bool, made: u64) -> Option<u64> {
+        let (number, step) = self.pairing.environment.history.in_turn(undo, true, made).next()?;
+        matches!(step, Step::LevelSky(_) | Step::LevelWater(_) | Step::LevelClouds(_)).then_some(number)
+    }
+
     /// The newest number a step of the list has, undone or not.
     pub(super) fn environment_list_made(&self) -> Option<u64> {
         self.pairing.environment.history.steps.made()
