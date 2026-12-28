@@ -38,13 +38,13 @@ fn body(person: &Person, time: f64) -> Body<'_> {
         }
         let travel = distance(place.position, mark) / speed;
         let elapsed = time - action.span.from;
-        if elapsed < travel {
+        if elapsed + 1e-9 < travel {
             place.position = mix(place.position, mark, elapsed / travel);
             walking = Some((action.span.from, elapsed));
             break;
         }
         place.position = mark;
-        stopped = action.span.from + travel;
+        stopped = (action.span.from + travel).min(time);
     }
 
     let playing = person
