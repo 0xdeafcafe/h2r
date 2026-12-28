@@ -166,7 +166,11 @@ mod sandbox_reticle;
 mod sandbox_zoom_hud;
 mod sandbox_health_band;
 mod sandbox_health_meter;
-mod sandbox_weapon_icon;
+pub mod sandbox_weapon_icon;
+pub mod hud_arsenal;
+pub use weapon_glyph::draw as weapon_draw;
+#[cfg(test)]
+mod sandbox_picture_disc;
 pub mod sandbox_source;
 mod level_item;
 mod creatures_item;

@@ -73,7 +73,7 @@ pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 37;
+pub const SANDBOX_BUILD_VERSION: u32 = 38;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -642,7 +642,19 @@ pub fn build_file(
     level: &LevelRef,
     target: &str,
 ) -> Result<BuiltFile, String> {
-    build_file_inner(store, set, level, target, None)
+    build_file_inner(store, set, level, target, None, None)
+}
+
+/// Studio previews the same graph as Play, including a held weapon even
+/// when no object on the level spawns it.
+pub fn build_hud_file(
+    store: &Path,
+    set: &Resolved,
+    level: &LevelRef,
+    target: &str,
+    weapon: &TagKey,
+) -> Result<BuiltFile, String> {
+    build_file_inner(store, set, level, target, Some(weapon), None)
 }
 
 /// Resolve a Studio map's scenario edits before walking the level closure.
@@ -659,7 +671,7 @@ pub fn build_custom_file(
     if edits.keys().iter().any(|key| key != &level.scenario) {
         return Err(format!("only {} may be edited", level.scenario));
     }
-    build_file_inner(store, set, level, target, Some((name, edits)))
+    build_file_inner(store, set, level, target, None, Some((name, edits)))
 }
 
 fn build_file_inner(
@@ -667,11 +679,12 @@ fn build_file_inner(
     set: &Resolved,
     level: &LevelRef,
     target: &str,
+    weapon: Option<&TagKey>,
     custom: Option<(&str, crate::edits::EditFile)>,
 ) -> Result<BuiltFile, String> {
     let (name, edits) = custom.unzip();
     let Prepared { mut tagset, tags, parts, applied, formats, homes } =
-        prepare(store, set, level, target, None, edits)?;
+        prepare(store, set, level, target, weapon, edits)?;
     if let Some(name) = name {
         // The game opens maps/<scenario basename>.map even when Studio
         // launched the copy by its new cache name. Keep the source's
