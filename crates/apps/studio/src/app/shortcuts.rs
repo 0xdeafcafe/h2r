@@ -1113,6 +1113,11 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Enter"), X::Feedback, "Show the source or open the step in its log"),
     panel(key("Tab"), X::Feedback, "Move to the repair or the next control"),
     panel(shift("F10"), X::Feedback, "Open the row menu"),
+    typed(panel(key("Tab"), X::Console, "Complete the game command or shell argument")),
+    typed(panel(key("Up"), X::Console, "Previous match or earlier command")),
+    typed(panel(key("Down"), X::Console, "Next match or later command")),
+    typed(panel(key("Enter"), X::Console, "Send the command")),
+    typed(panel(key("Escape"), X::Console, "Close the suggestions")),
     panel(cmd("C"), X::Console, "Copy the selection"),
     panel(cmd("V"), X::Console, "Paste"),
     // The Game panel.

@@ -578,6 +578,15 @@ h2 agent hs.calls '{"script":"x05_01_setup"}'
 h2 agent hs.calls '{"builtin":"sound_impulse_start","since":120}'
 ```
 
+### `hs.builtins`
+
+`hs.builtins {}` reads the same live tables and map names as `hs.eval`.
+Each named entry in `builtins` has `name`, `call`, `returns`, `parameters`,
+`usage` and `own_arguments`. When the last flag is true the command
+parses its own arguments. `globals` lists each scenario global's name and
+return type. A function can be known to the game and still need services
+unavailable in the snapshot evaluator.
+
 ### `hs.eval`
 
 `hs.eval {expression, type?}` compiles one HaloScript expression against

@@ -190,7 +190,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "Console",
-        why: "a page cannot start a shell",
+        why: "No local game is connected. The browser cannot run Game commands, Terminal or Director",
         instead: "the Log pane shows what was said and done",
     },
     Gated {

@@ -8,6 +8,7 @@ mod completion;
 mod director;
 mod events;
 mod form;
+mod game;
 mod log;
 mod output;
 mod terminal;
@@ -75,16 +76,17 @@ pub(crate) fn ask_about_squad(
 /// What the Console shows, in the order of its tabs.
 #[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
 enum View {
-    /// First, so an error the status bar names is there.
     #[default]
-    Log,
+    Game,
     Terminal,
+    Log,
     Director,
 }
 
-const VIEWS: [(View, &str, &str); 3] = [
-    (View::Log, "Log", "What the window did, and what went wrong"),
+const VIEWS: [(View, &str, &str); 4] = [
+    (View::Game, "Game", "Reads a HaloScript expression in the connected game"),
     (View::Terminal, "Terminal", "A shell in the workspace. Return on its tab types in it"),
+    (View::Log, "Log", "What the window did, and what went wrong"),
     (View::Director, "Director", "The run the Director watches or leads"),
 ];
 
@@ -92,6 +94,7 @@ const VIEWS: [(View, &str, &str); 3] = [
 pub(super) struct ConsoleUi {
     view: View,
     events: events::Events,
+    game: game::Game,
     terminal: terminal::Terminal,
     shell_focused: bool,
     selected: Option<u64>,
@@ -159,21 +162,29 @@ impl ConsoleUi {
     pub(super) fn console(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts, [w, h]: [f32; 2], focused: bool) {
         self.shell_focused = false;
         let on = self.view as usize;
-        let right = if self.view == View::Log { events::TOOLS_W } else { 0.0 };
+        if self.view == View::Game { self.game.sync(app); }
+        let right = if matches!(self.view, View::Game | View::Log) { events::TOOLS_W } else { 0.0 };
         bar::pane_tools(ui, w, right, |end| match end {
             End::Left => {
                 let words = VIEWS.map(|(_, words, does)| (words, does));
-                let Some(to) = tabs::strip_tabs(ui, "console-view", &words, on) else { return };
+                let to = tabs::strip_tabs(ui, "console-view", &words, on);
+                if self.view == View::Game && w > 420.0 {
+                    bar::gap(ui);
+                    bar::said(ui, self.game.level());
+                }
+                let Some(to) = to else { return };
                 self.view = VIEWS[to].0;
                 // The arrows go past the terminal; a click or Return goes in.
                 if self.view == View::Terminal && (to == on || ui.is_mouse_released(MouseButton::Left)) {
                     self.terminal.take_keys();
                 }
             }
+            End::Right if self.view == View::Game => self.game.tools(ui),
             End::Right if right > 0.0 => self.events.tools(ui, app),
             End::Right => {}
         });
         match self.view {
+            View::Game => self.game.draw(ui, app, [w, (h - size::PANE_TOOLS).max(1.0)], focused),
             View::Log => {
                 // The newest error is on it: it is seen.
                 app.error_seen();
