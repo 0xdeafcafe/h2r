@@ -1648,6 +1648,8 @@ pub mod method {
     pub const RULES_AT: &str = "rules.at";
     pub const RULES_RENAME: &str = "rules.rename";
     pub const RULES_FIX: &str = "rules.fix";
+    pub const RULES_STEPS: &str = "rules.steps";
+    pub const RULES_STEP: &str = "rules.step";
 
     // Model poses (docs/apps/studio/agent-api/agent-api.md, "Model poses"; the M1 slice
     // of docs/apps/studio/rich-editors.md): a `jmad` tag's animations listed
