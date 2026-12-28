@@ -10,6 +10,7 @@ use super::parts::{Ring, Sight};
 use crate::app::App;
 use crate::app::changes_rows::RowKey;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::Touch;
@@ -125,7 +126,7 @@ impl Table {
     ) -> Hit {
         let ui = cx.ui;
         let mut hit = Hit::default();
-        let [w, h] = look.size;
+        let w = look.size[0];
         // Something asked for the lead: its group opens for it.
         if self.go
             && let Some(lead) = lead
@@ -137,8 +138,9 @@ impl Table {
         let rows = row::Rows::default().table(w);
         let rows = if look.actions { rows.actions() } else { rows };
         let rows = if groups.iter().any(|g| !g.words.is_empty()) { rows.grouped() } else { rows };
-        hit.sort = rows.within(ui, || row::table_head(ui, look.id, look.columns, look.sorted));
-        rows.scroll(ui, &format!("##{}", look.id), [w, (h - size::BAND).max(1.0)], || {
+        let mut dock = Dock::new(ui, Area::here(ui, look.size));
+        hit.sort = dock.top(size::BAND, |_| rows.within(ui, || row::table_head(ui, look.id, look.columns, look.sorted))).flatten();
+        dock.fill(|area| rows.scroll(ui, &format!("##{}", look.id), area.size(), || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             hit.ask = first(cx);
             let sight = Sight::of(ui);
@@ -164,7 +166,7 @@ impl Table {
                 }
             }
             self.go = false;
-        });
+        }));
         hit
     }
 

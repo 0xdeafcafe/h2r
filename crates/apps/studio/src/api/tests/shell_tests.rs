@@ -722,6 +722,9 @@ fn old_change_page_keys_open_the_package_or_history() {
         assert_eq!(app.front_page(), Page::Link(LinkPage::History), "{key}");
     }
     assert_eq!(app.strip_pages().iter().filter(|&&page| page == Page::Link(LinkPage::History)).count(), 1);
+    app.show_home();
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel": "review"}));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::History));
     call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel": "patches"}));
     assert_eq!(app.front_page(), Page::Link(LinkPage::Session));
 }
@@ -1024,7 +1027,8 @@ fn shell_panel_opens_each_footer_drawer_without_changing_scope() {
         app.show_home();
         let scope = app.scope();
         for d in Drawer::ALL {
-            call(&mut api, app, m::SHELL_PANEL, json!({"panel": d.id()}));
+            let id = if d == Drawer::Review { "review-drawer" } else { d.id() };
+            call(&mut api, app, m::SHELL_PANEL, json!({"panel": id}));
             assert!(app.home_front(), "{d:?} stays under Home");
             assert_eq!(app.frame.drawer, Some(d));
             assert_eq!(app.scope(), scope);

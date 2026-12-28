@@ -8,10 +8,12 @@ use crate::app::films::date_line;
 use crate::app::training::{Kept, Model, TrainingAction, act};
 use crate::app::{Action, App};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::{self, Tip};
-use crate::ui::kit::{pane, tile, touch};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::{card, touch};
 use crate::ui::screens::parts::facts::fact;
 use crate::ui::screens::parts::{opens, words_in};
 use crate::ui::shell::Cx;
@@ -47,10 +49,9 @@ impl Runs {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let room = cx.room;
         let runs = cx.app.training.runs().to_vec();
         let models = cx.app.training.models().to_vec();
-        touch::scroll(ui, "##training-runs", room, || {
+        Area::here(ui, cx.room).scroll(ui, "##training-runs", |column| column.put(|_| {
             if opens(ui, "training-runs-band", "Runs", &runs.len().to_string(), &mut self.open[0]) {
                 if runs.is_empty() {
                     words_in(ui, "Each run keeps its settings and results.");
@@ -68,30 +69,39 @@ impl Runs {
                     self.model(cx, m, on.as_deref() == Some(m.id.as_str()));
                 }
             }
-            let Some(selected) = &cx.app.training.open else { return };
-            let setup = &selected.run.setup;
-            if opens(ui, "training-original", &selected.run.name, "", &mut self.open[2]) {
-                let mut cards = setup.maps.iter().filter_map(|map| cx.app.halo2_card(map));
-                if let Some((card, picture)) = cards.find_map(|card| Some((card, card.picture.as_ref()?)))
-                    && let Some(texture) = cx.studio.map_list.picture(cx.gpu, "training-level", picture)
-                {
-                    pane::inset(ui, ui.content_region_avail()[0], |width| {
-                        let height = width * picture.height as f32 / picture.width as f32;
-                        tile::media_image(ui, texture, [width, height]);
-                        tips::last(ui, &Tip::new(&card.name, &card.description));
+            self.selected_run(cx);
+        }));
+    }
+
+    fn selected_run(&mut self, cx: &mut Cx<'_, '_>) {
+        let Some(selected) = &cx.app.training.open else { return };
+        let setup = &selected.run.setup;
+        let ui = cx.ui;
+        if opens(ui, "training-original", &selected.run.name, "", &mut self.open[2]) {
+            let mut cards = setup.maps.iter().filter_map(|map| cx.app.halo2_card(map));
+            if let Some((card, picture)) = cards.find_map(|card| Some((card, card.picture.as_ref()?)))
+                && let Some(texture) = cx.studio.map_list.picture(cx.gpu, "training-level", picture)
+            {
+                let area = Area::here(ui, [ui.content_region_avail()[0], size::SCREEN_THUMB[1] + 2.0 * space::EDGE]);
+                area.draw(ui, |area| {
+                    let picture_area = area.pad(Pad::all(space::EDGE)).stick(Stick::TopLeft, [size::SCREEN_STRIP[1], size::SCREEN_THUMB[1]]);
+                    picture_area.draw(ui, |area| {
+                        let tip = Tip::new(&card.name, &card.description);
+                        let on = touch::aside(ui, || touch::touch(ui, "##training-map-picture", area.size(), &tip));
+                        card::cover(ui, (texture, [picture.width, picture.height]), on.min, on.max, [0.5; 2]);
                     });
-                }
-                original(ui, cx.app, setup);
+                });
             }
-            if opens(ui, "training-original-rewards", "Rewards", "", &mut self.open[3]) {
-                for reward in &REWARDS {
-                    let weight = setup.weight(reward.key);
-                    if weight != 0.0 {
-                        fact(ui, &format!("training-original-{}", reward.key), reward.name, reward.does, &paid(weight));
-                    }
+            original(ui, cx.app, setup);
+        }
+        if opens(ui, "training-original-rewards", "Rewards", "", &mut self.open[3]) {
+            for reward in &REWARDS {
+                let weight = setup.weight(reward.key);
+                if weight != 0.0 {
+                    fact(ui, &format!("training-original-{}", reward.key), reward.name, reward.does, &paid(weight));
                 }
             }
-        });
+        }
     }
 
     fn model(&mut self, cx: &mut Cx<'_, '_>, m: &Model, on: bool) {

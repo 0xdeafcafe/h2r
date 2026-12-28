@@ -75,6 +75,11 @@ the save action at its end. Group counts share one right edge. An eye
 beside a group turns its changes off or on. At narrow widths the table
 leaves out detail columns and keeps their contents in the row tooltip.
 
+**Changes** at the foot of the window lists these unsaved edits from every
+page. It also lists saved changes that the running game takes on a reload.
+The tab counts both groups. A waiting row opens its package. In a browser
+the tab counts the unsaved edits.
+
 A picture is drawn once its card is in sight, one at a time, by a Studio with
 no window, and kept on disk ([history.md](history.md)). It needs the player's
 own disc, and a model needs an open level that has it. Until then a card has

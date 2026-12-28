@@ -27,13 +27,16 @@ pub enum Panel {
     Playtest,
     Scripts,
     Cinematics,
-    Console,
     Problems,
     Jobs,
+    Changes,
+    Review,
+    Console,
+    Chat,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 16] = [
+    pub const ALL: [Panel; 19] = [
         Panel::World,
         Panel::Library,
         Panel::Inspector,
@@ -47,9 +50,12 @@ impl Panel {
         Panel::Playtest,
         Panel::Scripts,
         Panel::Cinematics,
-        Panel::Console,
         Panel::Problems,
         Panel::Jobs,
+        Panel::Changes,
+        Panel::Review,
+        Panel::Console,
+        Panel::Chat,
     ];
 
     /// The id `layout.get` uses.
@@ -58,10 +64,7 @@ impl Panel {
             Panel::World => "world",
             Panel::Library => "library",
             Panel::Inspector => "inspector",
-            Panel::Console => "console",
-            Panel::Problems => "problems",
-            Panel::Jobs => "jobs",
-            other => other.tool().map_or("", LevelTab::id),
+            other => other.drawer().map_or_else(|| other.tool().map_or("", LevelTab::id), Drawer::id),
         }
     }
 
@@ -70,10 +73,7 @@ impl Panel {
             Panel::World => "World",
             Panel::Library => "Library",
             Panel::Inspector => "Inspector",
-            Panel::Console => "Console",
-            Panel::Problems => "Problems",
-            Panel::Jobs => "Output",
-            other => other.tool().map_or("", LevelTab::label),
+            other => other.drawer().map_or_else(|| other.tool().map_or("", LevelTab::label), Drawer::label),
         }
     }
 
@@ -109,7 +109,7 @@ impl Panel {
         match self {
             Panel::World => Region::Main,
             Panel::Library => Region::Library,
-            Panel::Console | Panel::Problems | Panel::Jobs => Region::Drawer,
+            other if other.drawer().is_some() => Region::Drawer,
             _ => Region::Side,
         }
     }
@@ -125,18 +125,24 @@ impl Panel {
     /// The window's own pane this panel is.
     pub fn drawer(self) -> Option<Drawer> {
         match self {
-            Panel::Console => Some(Drawer::Console),
             Panel::Problems => Some(Drawer::Problems),
             Panel::Jobs => Some(Drawer::Jobs),
+            Panel::Changes => Some(Drawer::Changes),
+            Panel::Review => Some(Drawer::Review),
+            Panel::Console => Some(Drawer::Console),
+            Panel::Chat => Some(Drawer::Chat),
             _ => None,
         }
     }
 
     pub fn of_drawer(d: Drawer) -> Panel {
         match d {
-            Drawer::Console => Panel::Console,
             Drawer::Problems => Panel::Problems,
             Drawer::Jobs => Panel::Jobs,
+            Drawer::Changes => Panel::Changes,
+            Drawer::Review => Panel::Review,
+            Drawer::Console => Panel::Console,
+            Drawer::Chat => Panel::Chat,
         }
     }
 }
@@ -169,7 +175,7 @@ const SIDE: [Panel; 11] = [
     Panel::Scripts,
     Panel::Cinematics,
 ];
-const DRAWERS: [Panel; 3] = [Panel::Console, Panel::Problems, Panel::Jobs];
+const DRAWERS: [Panel; 6] = [Panel::Problems, Panel::Jobs, Panel::Changes, Panel::Review, Panel::Console, Panel::Chat];
 
 impl Region {
     pub const ALL: [Region; 4] = [Region::Library, Region::Main, Region::Side, Region::Drawer];
@@ -396,5 +402,6 @@ mod tests {
             assert_eq!(Panel::of_drawer(d).region(), Region::Drawer);
             assert_eq!(Panel::of_drawer(d).drawer(), Some(d));
         }
+        assert_eq!(Region::Drawer.panels(), Drawer::ALL.map(Panel::of_drawer));
     }
 }

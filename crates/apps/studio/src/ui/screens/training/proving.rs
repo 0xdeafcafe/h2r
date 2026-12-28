@@ -16,19 +16,16 @@ use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, column_wide};
 use crate::ui::kit::plot::{Plot, Point};
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{bar, touch};
+use crate::ui::kit::bar;
 use crate::ui::screens::model::free;
 use crate::ui::screens::parts::words_in;
 use crate::ui::shell::Cx;
 
-const WIDE: f32 = 560.0;
-const SPEED_W: f32 = 64.0;
-/// How tall the flight is, as a share of the document, and its ends.
-const PLOT: (f32, f32, f32) = (0.4, 140.0, 360.0);
 const RATES: [(u8, &str); 3] = [(1, "1x"), (2, "2x"), (4, "4x")];
 
 fn rate(speed: u8) -> usize {
@@ -92,12 +89,12 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>) {
 
 /// What the next run tries, and how.
 pub(super) fn setup(cx: &mut Cx<'_, '_>) {
-    let (ui, room) = (cx.ui, cx.room);
-    let wide = room[0] >= WIDE;
+    let ui = cx.ui;
     let app = &mut *cx.app;
     let sim = &mut app.sim;
     let session = &app.session;
-    touch::scroll(ui, "##sim-setup", room, || {
+    Area::here(ui, cx.room).scroll(ui, "##sim-setup", |column| column.put(|width| {
+        let wide = width >= size::RIGHT.1[1];
         let at = |kind: Kind| Kind::ALL.iter().position(|k| *k == kind).unwrap_or(0);
         let tip = Tip::new("Test", "Drops lands once, Chains again and again, Monster aims for the medal, Crouch walks in");
         if let Some(n) = choice(ui, wide, "sim-kind", tip, &Kind::ALL.map(Kind::label), at(sim.kind), 0, "") {
@@ -149,15 +146,18 @@ pub(super) fn setup(cx: &mut Cx<'_, '_>) {
         words_in(ui, &words);
         // The pages keep their order while earlier ones are proven.
         if sim.scope == Scope::Unproven && offer.pages > 1 && !sim.phase.active() {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            let does = "Counts the spots again, without those proven since";
-            if Button::new("sim-refresh", "Leave out those now proven", does).icon(Icon::Repeat).show(ui) {
+            let refresh = column_wide(ui, width, |column| {
+                column.inset(Pad::sides(space::EDGE, space::GROUP), |inset| inset.put(|width| {
+                    let does = "Counts the spots again, without those proven since";
+                    let button = Button::new("sim-refresh", "Leave out those now proven", does).icon(Icon::Repeat);
+                    button.width(button.natural(ui).min(width)).show(ui)
+                }))
+            });
+            if refresh {
                 sim.refresh_spots();
             }
-            touch::end_at(ui, [x, y + size::BUTTON + space::WORD]);
         }
-    });
+    }));
 }
 
 /// The Spartans of the run and what each is at.
@@ -168,11 +168,11 @@ pub(super) fn spartans(cx: &mut Cx<'_, '_>) {
         feedback::empty(ui, "sim-no-spartans", Icon::Players, "No Spartan is trying a spot", "They are listed here while a run goes on", None, cx.room);
         return;
     }
-    touch::scroll(ui, "##sim-spartans", cx.room, || {
+    Area::here(ui, cx.room).scroll(ui, "##sim-spartans", |column| {
         for (n, s) in sim.spartans.iter().enumerate() {
             let at = s.spot.map_or_else(String::new, |i| format!("spot {i}"));
             let phase = s.phase.as_deref().unwrap_or("waiting").replace('_', " ");
-            Row::new(&format!("sim-spartan-{n}"), &s.name).list().icon(Icon::Bot).of(&at).note(&format!("{phase}, {} done", s.done)).show(ui);
+            column.put(|_| Row::new(&format!("sim-spartan-{n}"), &s.name).list().icon(Icon::Bot).of(&at).note(&format!("{phase}, {} done", s.done)).show(ui));
         }
     });
 }
@@ -187,50 +187,63 @@ fn level(sim: &Sim) -> Level {
 
 /// The document: how the run stands, the flight and the spots.
 pub(super) fn draw(cx: &mut Cx<'_, '_>) {
-    let (ui, [w, h]) = (cx.ui, cx.room);
+    let ui = cx.ui;
     if cx.app.sim.phase == Phase::Idle && cx.app.sim.rows.is_empty() {
         let hint = "Pick the test and the spots in Setup, then Run. It starts a game of its own";
         feedback::empty(ui, "sim-none", Icon::Target, "No spot has been tried", hint, None, cx.room);
         return;
     }
-    let [x, y] = ui.cursor_screen_pos();
+    let area = Area::here(ui, cx.room);
+    let pane = area.rows(&[Len::Part { share: 0.4, least: size::SCREEN_THUMB[1], most: size::EMPTY_WIDTH }], 0.0)[0];
+    let nav = cx.app.session.selected_nav();
+    let focused = cx.focused;
     let sim = &mut cx.app.sim;
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    feedback::explain(ui, level(sim), &sim.status, w - 2.0 * space::EDGE);
-    let mut top = ui.item_rect_max()[1].max(y + space::ICON + size::ROW) + space::ICON;
+    let mut page = Dock::new(ui, area);
+    let inset = Pad::sides(space::EDGE, space::GROUP);
+    let status_width = area.pad(inset).pad(Pad { left: size::ICON + space::ICON, ..Pad::default() }).width();
+    let status = crate::plain::shown(&sim.status);
+    let status_height = size::row().max(ui.calc_text_size_with_opts(&status, false, status_width.max(1.0))[1]);
+    page.top(status_height + 2.0 * space::GROUP, |area| {
+        area.pad(inset).draw(ui, |area| feedback::explain(ui, level(sim), &sim.status, area.width()));
+    });
     if sim.phase.active() && sim.total > 0 {
-        ui.set_cursor_screen_pos([x, top]);
-        feedback::progress(ui, w, Some(sim.done as f32 / sim.total as f32));
-        top += space::ICON;
+        page.gap(space::GROUP).top(space::GROUP, |area| feedback::progress(ui, area.width(), Some(sim.done as f32 / sim.total as f32)));
+        page.gap(0.0);
     }
-    touch::end_at(ui, [x, top]);
     if sim.phase == Phase::Failed {
         for (what, value) in failure_details(sim.run_kind, &sim.trail) {
-            Row::new(&format!("sim-failed-{what}"), what).list().note(&value).show(ui);
+            page.top(size::row(), |area| Row::new(&format!("sim-failed-{what}"), what).list().note(&value).show_width(ui, area.width()));
         }
     }
-    flight(ui, sim, [w, (h * PLOT.0).clamp(PLOT.1, PLOT.2)], cx.focused);
+    if sim.highlight.as_ref().is_some_and(|flight| !flight.positions.is_empty()) {
+        page.top(size::PANE_TOOLS + pane.height(), |area| flight(ui, sim, area, focused));
+    }
     if sim.rows.is_empty() {
         return;
     }
-    let picked = match cx.app.session.selected_nav() {
-        Some(NavPick::Spot(i)) => cx.app.sim.rows.iter().find(|r| r.spot == i),
+    let picked = match nav {
+        Some(NavPick::Spot(i)) => sim.rows.iter().find(|r| r.spot == i),
         _ => None,
     };
-    let mut words = cx.app.sim.totals();
-    if let Some(r) = picked {
-        words = format!("Spot {} at {}", r.spot, spot_label(r));
-        for (what, why) in reasons(r) {
-            words += &format!(". {what}: {why}");
-        }
-    }
-    let [x, top] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, top + space::ICON]);
-    feedback::message(ui, Level::Info, &words, w - 2.0 * space::EDGE);
-    touch::end_at(ui, [x, top + size::ROW + 2.0 * space::ICON]);
-    let left = h - (ui.cursor_screen_pos()[1] - y);
-    if let Some(spot) = table(ui, &cx.app.sim, picked.map(|r| r.spot), cx.focused, [w, left.max(1.0)]) {
+    let words = spot_summary(sim, picked);
+    page.top(size::row() + 2.0 * space::GROUP, |area| {
+        area.pad(inset).draw(ui, |line| feedback::message(ui, Level::Info, &words, line.width()));
+    });
+    if let Some(spot) = page.fill(|area| table(ui, sim, picked.map(|r| r.spot), focused, area)).flatten() {
         cx.app.sim_frame(spot);
+    }
+}
+
+fn spot_summary(sim: &Sim, picked: Option<&Spot>) -> String {
+    match picked {
+        Some(spot) => {
+            let mut words = format!("Spot {} at {}", spot.spot, spot_label(spot));
+            for (what, why) in reasons(spot) {
+                words += &format!(". {what}: {why}");
+            }
+            words
+        }
+        None => sim.totals(),
     }
 }
 
@@ -246,14 +259,16 @@ fn point_words(flight: &VerifyFlight, n: usize) -> String {
 
 /// The best flight, its height against time. The picture stands where the
 /// line across it does.
-fn flight(ui: &Ui, sim: &mut Sim, room: [f32; 2], focused: bool) {
+fn flight(ui: &Ui, sim: &mut Sim, area: Area, focused: bool) {
     let Some(flight) = &sim.highlight else { return };
     let Some(last) = flight.positions.len().checked_sub(1) else { return };
     let spot = sim.rows.iter().find(|r| r.stats.spot == flight.spot).map(|r| format!("Spot {}, ", r.spot)).unwrap_or_default();
     let title = format!("{spot}try {}: {}", flight.trial, flight.stop.replace('_', " "));
     let clock = format!("{:.2} of {:.2} s", sim.cursor / HZ, last as f32 / HZ);
     let mut play = focused && free(ui) && ui.is_key_pressed_with_repeat(Key::Space, false);
-    bar::pane_tools(ui, room[0], ui.calc_text_size(&clock)[0].ceil() + SPEED_W + space::EDGE, |end| match end {
+    let mut dock = Dock::new(ui, area);
+    let speed = size::VALUE_ROW_INLINE;
+    dock.top(size::PANE_TOOLS, |area| bar::pane_tools(ui, area.width(), ui.calc_text_size(&clock)[0].ceil() + speed + space::EDGE, |end| match end {
         bar::End::Left => {
             let (icon, name, does) = if sim.playing { (Icon::Pause, "Pause", "Holds the flight where it is") } else { (Icon::Play, "Play the flight", "Flies it again, here and in the World") };
             play |= Tool::new("sim-play", icon, name, does).key(Bound::Own("Space")).off((last == 0).then_some("Nothing was recorded")).show(ui);
@@ -263,13 +278,13 @@ fn flight(ui: &Ui, sim: &mut Sim, room: [f32; 2], focused: bool) {
         bar::End::Right => {
             let on = rate(sim.replay_speed);
             let tip = Tip::new("Speed", "How fast the flight goes by");
-            if let Some(n) = Combo::new("sim-replay-speed", tip, RATES[on].1, SPEED_W).bar().choose(ui, &RATES.map(|(_, w)| w), on) {
+            if let Some(n) = Combo::new("sim-replay-speed", tip, RATES[on].1, speed).bar().choose(ui, &RATES.map(|(_, w)| w), on) {
                 sim.replay_speed = RATES[n].0;
             }
             bar::next(ui);
             bar::said(ui, &clock);
         }
-    });
+    }));
     let launched = |n: usize| flight.launches.iter().any(|l| l.tick as usize == n);
     let points: Vec<Point> = flight.positions.iter().enumerate().map(|(n, p)| Point { x: n as f32, y: p[2], within: None, marked: launched(n) }).collect();
     let ends = ["0 s".to_owned(), format!("{:.1} s", last as f32 / HZ)];
@@ -285,7 +300,7 @@ fn flight(ui: &Ui, sim: &mut Sim, room: [f32; 2], focused: bool) {
         said: &|n| point_words(flight, n),
         feet: [&ends[0], &ends[1]],
     };
-    let to = plot.show(ui, room, Some((sim.cursor as usize).min(last))).picked;
+    let to = dock.fill(|area| plot.show(ui, area.size(), Some((sim.cursor as usize).min(last))).picked).flatten();
     if let Some(n) = to {
         (sim.playing, sim.cursor) = (false, n as f32);
     } else if play && last > 0 {
@@ -308,17 +323,19 @@ fn cells(sim: &Sim, r: &Spot) -> Vec<String> {
 }
 
 /// The spots tried. The one pressed, to look at.
-fn table(ui: &Ui, sim: &Sim, picked: Option<usize>, focused: bool, [w, h]: [f32; 2]) -> Option<usize> {
+fn table(ui: &Ui, sim: &Sim, picked: Option<usize>, focused: bool, area: Area) -> Option<usize> {
     let of = |title, width| row::Column { title, width, right: width > 0.0 && title != "Spot" && title != "Result" };
-    let mut columns = vec![of("Spot", 72.0), of("Result", 96.0), of("Tries", 80.0), of("Landed", 72.0)];
+    let count = size::VALUE_ROW_NUMBER;
+    let mut columns = vec![of("Spot", count), of("Result", size::COMBO_MIN), of("Tries", size::FACT_LABEL[0]), of("Landed", count)];
     if sim.run_kind == Kind::Crouch {
         columns.push(of("Best", 0.0));
     } else {
-        columns.extend([of("Chains", 72.0), of("Longest", 72.0), of("Monsters", 80.0), row::Column { title: "Fastest", width: 0.0, right: true }]);
+        columns.extend([of("Chains", count), of("Longest", count), of("Monsters", size::FACT_LABEL[0]), row::Column { title: "Fastest", width: 0.0, right: true }]);
     }
-    let _ = row::table_head(ui, "sim-spots", &columns, None);
+    let mut table = Dock::new(ui, area);
+    table.top(size::BAND, |_| row::table_head(ui, "sim-spots", &columns, None));
     let mut to = None;
-    touch::scroll(ui, "##sim-spots", [w, (h - size::BAND).max(1.0)], || {
+    table.rest().scroll(ui, "##sim-spots", |column| column.put(|_| {
         for r in &sim.rows {
             let words = cells(sim, r);
             let words: Vec<&str> = words.iter().map(String::as_str).collect();
@@ -326,7 +343,7 @@ fn table(ui: &Ui, sim: &Sim, picked: Option<usize>, focused: bool, [w, h]: [f32;
                 to = Some(r.spot);
             }
         }
-    });
+    }));
     to
 }
 

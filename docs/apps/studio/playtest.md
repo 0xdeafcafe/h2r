@@ -157,7 +157,7 @@ and refused in one plain line (`Lack`).
 `play::apart` runs one campaign level by itself: `h2 serve --campaign-light`,
 with no window, no drawing and no sound, beside the game in the World.
 **Game > Run a mission with no picture** starts and ends it, as does
-**Mission with no picture** in the Session pane; `playtest.level` is the
+**Mission without a picture** in the Session pane; `playtest.level` is the
 method. The saved level is run, so unsaved edits are refused.
 
 | Asked | Call of the game | Without it |

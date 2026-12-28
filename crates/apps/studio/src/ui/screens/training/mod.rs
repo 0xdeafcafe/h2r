@@ -157,7 +157,7 @@ fn paid(v: f64) -> String {
 
 /// A share of 1 as a part of 100.
 fn percent(v: f64) -> String {
-    format!("{:.0} %", v * 100.0)
+    format!("{:.0}%", v * 100.0)
 }
 
 /// A number of a clanker, with the digits its range needs.
@@ -171,7 +171,7 @@ fn measure(key: &str, v: f64) -> String {
     match key {
         "win" | "accuracy" => percent(v),
         "objective_ticks" => format!("{:.0} s", v / 30.0),
-        "stuck_s" => format!("{v:.0} s"),
+        "stuck_s" => format!("{v:.1} s"),
         _ => format!("{v:.1}"),
     }
 }
@@ -450,10 +450,10 @@ impl Screen for Training {
                 Pane::new("setup", "Setup", Icon::Settings, Place::Right),
                 Pane::new("compare", "Test match", Icon::Players, Place::Foot),
             ],
-            View::Playtest => vec![Pane::new("matches", "Setup", Icon::Settings, Place::Right).size(340.0)],
+            View::Playtest => vec![Pane::new("matches", "Setup", Icon::Settings, Place::Right).size(size::EMPTY_WIDTH)],
             View::Superbounce => vec![
-                Pane::new("spots", "Setup", Icon::Settings, Place::Right).size(340.0),
-                Pane::new("spartans", "Spartans", Icon::Players, Place::Right).size(340.0),
+                Pane::new("spots", "Setup", Icon::Settings, Place::Right).size(size::EMPTY_WIDTH),
+                Pane::new("spartans", "Spartans", Icon::Players, Place::Right).size(size::EMPTY_WIDTH),
             ],
         }
     }
@@ -560,8 +560,11 @@ impl Screen for Training {
         if let Some(open) = &training.open {
             cells.push(Cell { id: "run", words: open.run.name.clone(), does: "The run that is open. Press to see its folder", acts: true });
         }
-        if let Some(n) = training.step {
-            cells.push(Cell { id: "step", words: format!("Step {n}"), does: "The step looked at. Press to follow the newest", acts: true });
+        if let Some((step, run)) = training.shown().zip(training.open.as_ref()) {
+            cells.push(Cell { id: "step", words: format!("Step {} of {}", step.n, run.run.setup.steps), does: "The step looked at. Press to follow the newest", acts: true });
+        }
+        if training.state == State::Done {
+            cells.push(Cell { id: "complete", words: "Training complete".into(), does: "The run finished its planned steps", acts: false });
         }
         if let Some(pace) = training.rounds_an_hour() {
             cells.push(Cell { id: "pace", words: format!("{pace:.0} rounds an hour"), does: "How fast this session's rounds went", acts: false });
@@ -570,7 +573,7 @@ impl Screen for Training {
             (State::Idle, _) if two_play(training) => "B stops the test match.",
             (State::Idle, _) => "P starts training. B plays a test match without training.",
             (_, None) => "The first step shows here once all of its rounds have ended.",
-            _ => "Pick a step. C sets up a test, W watches its best try and K names the bot to keep.",
+            _ => "Pick a step to test its bot. W shows a round from the best try. K keeps the bot after this step.",
         };
         Status { hint: hint.into(), cells }
     }

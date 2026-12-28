@@ -1,6 +1,7 @@
 //! Commands under the comparison and the destination of a drop.
 use super::{App, Ask, Bound, Changes, Cx, Icon, MOVE, OUT, Picked, TAKE_OUT, Tool, bar, counted, size, space};
 use crate::ui::kit::button::Button;
+use crate::ui::kit::layout::Dock;
 
 impl Changes {
     pub(super) fn redirect(&mut self, cx: &mut Cx<'_, '_>) {
@@ -25,32 +26,32 @@ impl Changes {
 
     /// Keep a drop reversible until Move is pressed. The standard picker
     /// stays available for changing destination or creating a package.
-    pub(super) fn destination(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) -> [f32; 2] {
-        let Some((_, keys, to)) = &self.drop_to else { return room };
+    pub(super) fn destination(&mut self, cx: &mut Cx<'_, '_>, dock: &mut Dock<'_>) {
+        let Some((_, keys, to)) = &self.drop_to else { return };
         let target = cx.app.changes_name(to);
         let label = format!("Move {} to {target}", counted(keys.len(), "change"));
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        bar::ground(ui, room[0], size::toolbar());
-        bar::tools(ui, "changes-drop", room[0], size::TOOL, |end, _| match end {
-            bar::End::Left => {
-                if Button::new("changes-drop-confirm", &label, "Moves these changes and records both packages in History")
-                    .key(Bound::Own("Return")).show(ui) {
-                    self.land(cx.app);
+        dock.top(size::toolbar(), |area| {
+            let width = area.width();
+            bar::ground(ui, width, size::toolbar());
+            bar::tools(ui, "changes-drop", width, size::TOOL, |end, _| match end {
+                bar::End::Left => {
+                    if Button::new("changes-drop-confirm", &label, "Moves these changes and records both packages in History")
+                        .key(Bound::Own("Return")).show(ui) {
+                        self.land(cx.app);
+                    }
+                    bar::next(ui);
+                    if Button::new("changes-drop-other", "Choose another…", "Opens the package picker").key(Bound::Panel(MOVE)).show(ui) {
+                        self.redirect(cx);
+                    }
                 }
-                bar::next(ui);
-                if Button::new("changes-drop-other", "Choose another…", "Opens the package picker").key(Bound::Panel(MOVE)).show(ui) {
-                    self.redirect(cx);
+                bar::End::Right => {
+                    if Tool::new("changes-drop-cancel", Icon::Close, "Cancel", "Leave the changes where they are").key(Bound::Own("Escape")).show(ui) {
+                        self.drop_to = None;
+                    }
                 }
-            }
-            bar::End::Right => {
-                if Tool::new("changes-drop-cancel", Icon::Close, "Cancel", "Leave the changes where they are").key(Bound::Own("Escape")).show(ui) {
-                    self.drop_to = None;
-                }
-            }
+            });
         });
-        ui.set_cursor_screen_pos([x, y + size::toolbar()]);
-        [room[0], (room[1] - size::toolbar()).max(1.0)]
     }
 
     pub(super) fn subject(&self, cx: &mut Cx<'_, '_>, width: f32) -> Option<Ask> {

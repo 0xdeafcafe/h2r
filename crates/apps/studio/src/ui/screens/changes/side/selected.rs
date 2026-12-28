@@ -14,9 +14,10 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field;
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon;
+use crate::ui::kit::layout::{Area, Stick};
 use crate::ui::kit::row::Table;
 use crate::ui::kit::tips::{self, Bound, Tip};
-use crate::ui::kit::{tokens::size, words};
+use crate::ui::kit::{tokens::{size, space}, words};
 use crate::ui::map_list::MapListUi;
 use crate::ui::screens::package::kinds;
 use crate::ui::shell::Cx;
@@ -185,7 +186,7 @@ impl Side {
         ) else {
             return None;
         };
-        let side = 104.0;
+        let side = size::SCREEN_THUMB[0];
         table.column("Picture", Some(TableColumnWidth::fixed(side)));
         table.column("Source", Some(TableColumnWidth::stretch(1.0)));
         table.row(side);
@@ -400,12 +401,12 @@ fn level_rows(cx: &mut Cx<'_, '_>, package_on: bool, coverage: &Coverage) {
     ) else {
         return;
     };
-    const PHOTO_HEIGHT: f32 = 40.0;
-    table.column("Picture", Some(TableColumnWidth::fixed(68.0)));
+    let photo = 2.0 * size::ROW;
+    table.column("Picture", Some(TableColumnWidth::fixed(size::FORM_LABEL_MIN)));
     table.column("Level", Some(TableColumnWidth::stretch(1.0)));
     table.column("Status", Some(TableColumnWidth::fixed(size::ICON)));
     for (map, result) in &coverage.levels {
-        table.row(50.0);
+        table.row(photo + space::edge() + space::icon());
         table.cell(0);
         let art = cx.app.campaign_level_picture("halo2", map);
         let tex = art.as_ref().and_then(|art| {
@@ -415,7 +416,7 @@ fn level_rows(cx: &mut Cx<'_, '_>, package_on: bool, coverage: &Coverage) {
                 .map(|tex| (tex, [art.width as f32, art.height as f32]))
         });
         if let Some((tex, size)) = tex {
-            picture::in_well(ui, PHOTO_HEIGHT, size, tex);
+            picture::in_well(ui, photo, size, tex);
         } else {
             words::caption_label(ui, "No picture");
         }
@@ -433,8 +434,10 @@ fn level_rows(cx: &mut Cx<'_, '_>, package_on: bool, coverage: &Coverage) {
         tips::last(ui, &tip);
         table.cell(2);
         if let Some(mark) = mark {
-            let [x, y] = ui.cursor_screen_pos();
-            icon::draw(ui, mark.icon(), [x, y + (PHOTO_HEIGHT - size::ICON) * 0.5]);
+            let cell = Area::here(ui, [ui.content_region_avail()[0], photo]);
+            cell.stick(Stick::Centre, [size::ICON; 2]).draw(ui, |area| {
+                icon::draw(ui, mark.icon(), area.corners().0);
+            });
         }
     }
 }

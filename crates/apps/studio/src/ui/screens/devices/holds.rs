@@ -13,13 +13,13 @@ use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tool, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::selection::{self, Bounds, Drag, Follow};
 use crate::ui::kit::start;
 use crate::ui::kit::things::Banner;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
 use crate::ui::shell::Cx;
 
 #[derive(Default)]
@@ -167,16 +167,18 @@ impl Devices {
         if let (Some(free), Some(whole)) = (store.free, store.whole)
             && whole >= free && whole > 0
         {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::edge(), y]);
-            feedback::progress(ui, (width - 2.0 * space::edge()).max(1.0), Some(1.0 - free as f32 / whole as f32));
-            end_at(ui, [x, ui.item_rect_max()[1] + space::edge()]);
+            let pad = Pad { left: space::EDGE, right: space::EDGE, bottom: space::EDGE, top: 0.0 };
+            layout::column_wide(ui, width, |column| column.inset(pad, |column| {
+                column.put(|room| feedback::progress(ui, room, Some(1.0 - free as f32 / whole as f32)));
+            }));
         }
         let off = off.or(store.trouble.as_ref().map(|trouble| trouble.todo.as_str()));
         if let Some(trouble) = &store.trouble {
             said(ui, Some(Level::Error), &format!("{}. {}", trouble.what.trim_end_matches('.'), trouble.todo));
         }
-        let origin = ui.cursor_screen_pos();
+        // The drag box is a picture overlay clipped to the scroll window.
+        let origin = Area::here(ui, [width, 0.0]);
+        let start = origin.corners().0;
         let view = selection::window(ui);
         let sweep = self.holds.sweep.take().map(|mut sweep| {
             let follow = sweep.follow(ui);
@@ -188,8 +190,8 @@ impl Devices {
                 if !done {
                     selection::scroll(ui, *point, view);
                 }
-                let start = [origin[0] + sweep.from[0], origin[1] + sweep.from[1]];
-                Some(selection::bounds(start, selection::clamp(*point, view)))
+                let corner = [start[0] + sweep.from[0], start[1] + sweep.from[1]];
+                Some(selection::bounds(corner, selection::clamp(*point, view)))
             }
             _ => None,
         };
@@ -200,9 +202,10 @@ impl Devices {
                 picked = Some(action);
             }
         }
-        if selection::pressed(ui, [origin, [origin[0] + width, ui.cursor_screen_pos()[1]]]) {
+        let end = Area::here(ui, [width, 0.0]).corners().1;
+        if selection::pressed(ui, [start, end]) {
             let point = ui.io().mouse_pos();
-            self.holds.sweep = Some(Drag::new(ui, [point[0] - origin[0], point[1] - origin[1]], self.holds.ticked.clone()));
+            self.holds.sweep = Some(Drag::new(ui, [point[0] - start[0], point[1] - start[1]], self.holds.ticked.clone()));
         }
         if let Some((sweep, follow)) = sweep {
             match follow {
@@ -233,20 +236,23 @@ impl Devices {
         }
 
         let can = choices(&store.items, &self.holds.ticked);
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::edge(), y + space::edge()]);
-        bar::action_group_spaced(ui, space::icon(), |row| {
-            for cmd in commands(&can, off) {
+        layout::column(ui, |column| column.inset(Pad::all(space::EDGE), |column| column.put(|width| {
+            let commands = commands(&can, off);
+            let buttons: Vec<_> = commands.iter().map(|cmd| {
                 let mut button = Button::new(cmd.id, &cmd.label, cmd.does).off(cmd.off);
                 if cmd.transfer == Transfer::Send {
                     button = button.icon(cmd.icon);
                 }
-                if row.show(button) {
-                    picked = Some(cmd.transfer);
+                (button, cmd.transfer)
+            }).collect();
+            let sizes: Vec<_> = buttons.iter().map(|(button, _)| [button.natural(ui), size::button()]).collect();
+            layout::flow(ui, width, [space::ICON; 2], &sizes, |n, cell| {
+                let (button, transfer) = buttons[n];
+                if button.width(cell.width()).show(ui) {
+                    picked = Some(transfer);
                 }
-            }
-        });
-        end_at(ui, [x, ui.item_rect_max()[1] + space::edge()]);
+            });
+        })));
 
         if off.is_some() {
             self.holds.asks = None;
@@ -282,12 +288,9 @@ impl Devices {
             Button::new("device-remove-sure", "Remove for good", "Removes the selected items, including these saves").tone(Tone::Danger),
             Button::new("device-keep", "Keep them", "Changes nothing"),
         ];
-        let [x, y] = ui.cursor_screen_pos();
-        let width = ui.content_region_avail()[0] - 2.0 * PAD;
-        ui.set_cursor_screen_pos([x + PAD, y]);
         let about = "A save that is removed there is gone. Bring it back first to keep it.";
-        let hit = Banner { level: Level::Warning, words: &words, amount: "", bar: None, about, note: "", acts: &acts }.show(ui, width);
-        end_at(ui, [x, ui.item_rect_max()[1] + space::EDGE]);
+        let banner = Banner { level: Level::Warning, words: &words, amount: "", bar: None, about, note: "", acts: &acts };
+        let hit = layout::column(ui, |column| column.inset(Pad::sides(PAD, space::EDGE), |column| column.put(|width| banner.show(ui, width))));
         match hit {
             Some(0) => self.act(cx, device, |device| Ask::Bring { device, items: can.bring }),
             Some(1) => self.act(cx, device, |device| Ask::Remove { device, items: can.remove }),
@@ -335,7 +338,7 @@ impl Devices {
             let hit = Row::new(&id, &item.name).list().tick(on).selected(on, false).icon(icon(sort)).note(&note).does(&does).off(off).show(ui);
             if off.is_none()
                 && let Some((rect, found)) = marked.as_mut()
-                && selection::overlaps(*rect, [hit.at.min, [hit.at.max[0], ui.cursor_screen_pos()[1]]])
+                && selection::overlaps(*rect, [hit.at.min, hit.at.max])
             {
                 found.push(item.id.clone());
             }

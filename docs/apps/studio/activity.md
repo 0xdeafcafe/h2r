@@ -66,7 +66,7 @@ the bar's hint at the left and never takes the work's or the error's place.
 ### The Output pane
 
 The head counts every task running. Tasks with no Jobs entry are rows
-under **Running in ick** above the jobs (`jobs::task_row`), each with
+under **Running in the window** above **Jobs** (`ui/console/output.rs`), each with
 its amount at the right and its bar along its foot. Picking one shows its
 name, step, a pane-wide bar and **Cancel** when the task can stop
 (`jobs::task_view`). A running job's row fills its foot bar to its share

@@ -93,7 +93,7 @@ The browser build has an `app` and a `ui` of the same names, so the viewport, th
 | `ui` | `ui.rs` | `ui/browser.rs`: the native `kit`, `shell`, `screens`, `tags`, `library`, `interact` and what they use, and a `Studio` of the viewport, the picture, the Library, the tag form and the shell |
 | Home | `ui/screens/home/mod.rs` | `ui/screens/home/browser.rs`: what to open, where to return, Getting started and the disc's maps |
 | Games | `ui/screens/games/mod.rs` | `ui/screens/games/browser.rs`: the disc that is open, its maps, and what is only in the app |
-| the foot panes | `ui/shell/window_panes.rs`: Problems, Output, Console | `ui/shell/browser_panes.rs`: Log, Not in the browser |
+| the foot panes | `ui/shell/window_panes.rs`: Problems, Output, Changes, Review, Console, Chat | `ui/shell/browser_panes.rs`: Log, Changes, Not in the browser. Changes counts unsaved edits. Agent Review and Chat are available in the desktop editor |
 | the status bar | `ui/shell/foot.rs` | `ui/shell/browser_chrome.rs`: the screen's line and cells, what is being read, the error nobody has seen |
 | the window | `ui/frame.rs`, `ui/shell/chrome.rs` | `crates/apps/studio/src/web/shell.rs`: the menu bar and the page's events, over `crates/apps/studio/src/web/editor.rs`, which holds the `App` and the `Studio` |
 

@@ -14,6 +14,7 @@ use crate::device_build::{State, Target};
 use crate::devices::{Ask, Board, Kind, Mend, Met, Need, Play, Reach, Trouble, View};
 use crate::headless::Headless;
 use crate::script::{Button, Step};
+use crate::ui::kit::tokens::{size, space};
 
 const DEVICES: Page = Page::Link(LinkPage::Devices);
 
@@ -139,7 +140,7 @@ fn the_running_game_has_transport_above_the_log_and_contents_alongside() {
         assert!(has(h, "###status-device"), "the status bar says which game is edited");
         assert!(has(h, "##device-log-find"));
         assert!(has(h, "win:pane-devices-game-log"));
-        assert!(has(h, "Play latest###device-play"));
+        assert!(has(h, "Play latest on Living Room###device-play"));
         assert!(has(h, "###device-item-m1"));
         let ([_, _, _, end], _) = h.scene.find("win:##device-contents").unwrap();
         let ([_, play, _, _], _) = h.scene.find("###device-play").unwrap();
@@ -179,7 +180,7 @@ fn performance_keeps_the_log_and_shows_when_the_game_has_ended() {
         h.frames(app, 3).unwrap();
         assert_eq!(app.devices.performance.as_deref(), Some("tv"));
         assert!(has(h, "##device-frames") && has(h, "##device-memory") && has(h, "##device-log-find"));
-        assert!(has(h, "###device-follow") && has(h, "##device-pause"));
+        assert!(has(h, "##device-pause"));
         let live = app.devices.board.live.remove(0);
         app.devices.board.ended.push(live);
         h.frames(app, 3).unwrap();
@@ -323,7 +324,7 @@ fn no_devices_yet_shows_what_can_be_played_on() {
         assert!(has(h, "###device-kind-apple-tv"));
         assert!(has(h, "win:pane-devices-connect"));
         assert!(!has(h, "win:pane-devices-running"));
-        assert!(!has(h, "###devices-add"), "the document already shows the choices");
+        assert!(has(h, "###devices-add"), "the Devices pane still offers setup");
     });
 }
 
@@ -331,9 +332,11 @@ fn no_devices_yet_shows_what_can_be_played_on() {
 fn setup_can_start_while_discovery_runs() {
     state("looking", || Board { looks: true, ..Board::default() }, |h, app, asked| {
         assert!(has(h, "win:pane-devices-connect"));
+        assert!(has(h, "###devices-add"), "discovery does not hide setup");
         for kind in Kind::ALL {
             let ([_, top, _, bottom], _) = h.scene.find(&format!("###device-kind-{}", kind.key())).unwrap();
-            assert!((20.0..=22.0).contains(&(bottom - top)));
+            let height = size::VALUE_ROW_INLINE + 2.0 * size::ROW + 2.0 * space::EDGE;
+            assert_eq!(bottom - top, height, "{kind:?}");
         }
         h.step(app, &click("###device-kind-quest")).unwrap();
         assert_eq!(asked.borrow().last(), Some(&Ask::SetUp { kind: Kind::Quest }));

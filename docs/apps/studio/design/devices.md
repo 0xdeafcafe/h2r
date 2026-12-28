@@ -63,6 +63,13 @@ black. A linked computer has a plain frame. Studio never substitutes another
 model's picture. Other computers opens the remote game chooser or the linked
 game. It cannot install a build or change where Play goes.
 
+**Add a device** opens the same pictured chooser while discovery is running
+or after it finishes. Each card names a device kind and its usual input. The
+iPhone, iPad and Apple TV cards use example models from the Mac's artwork.
+Quest and Xbox show their maker's mark when the Mac supplies no picture.
+**Connection** keeps the instructions for each kind in a padded band while
+the chooser is open. Connected entries use the exact model the board reports.
+
 | Device | Picture |
 |---|---|
 | Apple's | macOS's own, for that exact model code (`host_shell::device_picture`). Read while Studio runs and kept in memory only |
@@ -116,7 +123,7 @@ here shows there, and has the run while it is under way.
 | Part | With less |
 |---|---|
 | Its picture, live, with how many come a second | How old the last one is, or why there is none |
-| Pause, one step, stop, **Open in the debugger** | Off, with why |
+| Pause, one step, stop, **Open in debugger** | Off, with why |
 | Frame times and memory of the last two minutes | Two lines of words in a low window |
 | Its log, by level and by the words that are in it | |
 
@@ -124,7 +131,8 @@ here shows there, and has the run while it is under way.
 The time is elapsed run time. A gap means no reading. Frame duration is
 an average derived from the reported frame rate. The lines show the 60
 and 30 fps display budgets. Choose a bar or drag along either graph to
-highlight lines from that second. A device must report a memory limit
+highlight lines from that second. **Follow latest** in the chart menu or
+Escape returns both charts and the log to the most recent readings. A device must report a memory limit
 before Studio can show how much room is left. When the game ends, the
 last picture, readings and log remain available until restart or forget.
 The old readings have no live controls.
@@ -137,6 +145,9 @@ stack: the game's own functions bright, the system's dim.
 Maps, packages and saves with their size, beside what is here, and the room
 left. What is ticked can be sent, removed or, for saves, brought back. A save
 that only the device has is asked about before it is removed.
+**Next start** shows the open level and its game type when Play will send
+the level. **Play latest on** the device builds and sends changes, then
+starts the game there.
 
 ## Setting one up
 
@@ -145,10 +156,12 @@ pane shows how to connect each kind. With devices listed, **Add a device**
 opens the same choices. **Continue setup** returns to unfinished checks.
 The connection pane shows a single matching device or the confirmed one.
 
-Choosing a kind opens its steps (`Need::of`). A step
+Choosing a kind opens its steps (`Need::of`). **Another kind…** returns to the device choices,
+and **Leave for later** keeps the progress. A step
 ticks itself off when it is seen to be done. One that can't be seen from here
-waits for **It is done**. Setup checks shows the disc defaults and the outcome of each
-check. Setup history records elapsed time, the check name and its outcome.
+waits for **It is done**. **Setup checks** shows pairing, signing on this Mac,
+game access and disc images. **Output** records elapsed time, the check name
+and its outcome.
 Only **Allow** grants game access. Trust is given on the unlocked phone.
 A manual team ID stays a draft until **Use this team** or Return. It takes
 ten letters or digits. Undo restores the previous choice. Xcode determines
@@ -204,7 +217,7 @@ page does, but for a set-up, which is the person's.
 | Widget id | What it is |
 |---|---|
 | `###device-<id>`, `###devices-add` | A device in the list, and **Add a device** |
-| `###device-play`, `###device-stop-run`, `###device-stop-game`, `###device-set-up` | The large button, by what the device is doing |
+| `###device-play`, `###device-stop-run`, `###device-stop-game`, `###device-set-up` | Play or stop, by what the device is doing |
 | `##device-stages-<n>`, `###device-mend`, `###device-said` | A stage; what puts a stop right, and the tool's words |
 | `###device-item-<id>`, `###device-send`, `-remove`, `-bring`, `-read` | What is on it |
 | `###device-kind-<key>`, `###device-need-act`, `##device-need-typed`, `###device-need-said` | The set-up |
