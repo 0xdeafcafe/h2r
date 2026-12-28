@@ -10,8 +10,9 @@ use super::*;
 use crate::app::stage_light::{self, AMBIENT_MAX, EXPOSURE, FILL_MAX, KEY_MAX, Lamp, PRESETS, RIM_MAX, Rig};
 use crate::ui::kit::bar::{action_group, action_group_spaced, action_width};
 use crate::ui::kit::card::picture;
+use crate::ui::kit::field::Number;
 use crate::ui::kit::tokens::space;
-use crate::ui::kit::tips;
+use crate::ui::kit::tips::{self, Tip};
 use crate::ui::kit::tile::Thumb;
 
 /// A preset tile's picture, square, in points.
@@ -36,18 +37,60 @@ pub(super) fn lighting_card(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut G
         }
         tips::says(ui, "Returns to the original preset");
     });
-    body(ui, app, st, gpu);
-}
-
-fn body(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
     presets(ui, app, st, gpu);
     if st.light_name.as_mut().is_some_and(|name| save_as(ui, app, name)) {
         st.light_name = None;
     }
+    controls(ui, app, false);
+}
+
+impl PoseUi {
+    pub(in crate::ui) fn light_properties(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
+        let picked = app.pose.light.preset_shown();
+        let ids = ["soft_front", "noon", "dusk", "cold", "rim"];
+        let presets: Vec<_> = ids.iter().filter_map(|&id| PRESETS.iter().enumerate().find(|(_, p)| p.id == id)).collect();
+        let tiles: Vec<_> = presets.iter().map(|(_, p)| {
+            let label = if p.id == "soft_front" { "Soft" } else { p.label };
+            Thumb::new(format!("pose-light-{}", p.id), label, p.tip)
+        }).collect();
+        let on = presets.iter().position(|(i, _)| Some(*i) == picked);
+        let rigs: Vec<_> = presets.iter().map(|(_, p)| p.rig).collect();
+        let side = crate::ui::kit::tokens::size::POSE_LIGHT_TILE;
+        let px = (side * ui.io().display_framebuffer_scale()[0].max(1.0)).round() as u32;
+        let ids = sphere_textures(gpu, &mut self.light_property_tiles, &rigs, px);
+        let chosen = crate::ui::kit::tile::thumbnail_grid(ui, &tiles, on, [side, side], |_, i, a, b| {
+            picture::frame(ui, [a, b], theme::STAGE, None);
+            if let Some(Some(id)) = ids.get(i) {
+                picture::part(ui, id.texture_id(), [a, b], [[0.0; 2], [1.0; 2]], theme::IMAGE);
+            }
+        });
+        if let Some(i) = chosen {
+            app.pose.light.pick(presets[i].0);
+        }
+        controls(ui, app, true);
+    }
+}
+
+fn controls(ui: &Ui, app: &mut App, compact: bool) {
     let mut rig = app.pose.light.rig;
     let column = crate::ui::kit::form::layout::field_column(ui, &[("Key", ""), ("Direction", ""), ("Fill", ""), ("Rim", ""), ("Ambient", ""), ("Exposure", "")]);
     crate::ui::kit::form::layout::field_row(ui, "Key", "", column, |w| lamp(ui, "key", "Key", &mut rig.key, KEY_MAX, w));
-    crate::ui::kit::form::layout::field_row(ui, "Direction", "", column, |_| {
+    crate::ui::kit::form::layout::field_row(ui, "Direction", "", column, |width| {
+        if compact {
+            let gap = space::icon();
+            let half = ((width - gap) * 0.5).max(1.0);
+            action_group_spaced(ui, gap, |row| {
+                row.item(half, |ui| {
+                    let tip = Tip::new("Azimuth", "The key light's direction around the character");
+                    Number::new("pose-light-azimuth", tip, half).step(1.0, 0).unit("°").ends([0.0, 360.0]).show(ui, &mut rig.key.yaw);
+                });
+                row.item(half, |ui| {
+                    let tip = Tip::new("Elevation", "The key light's angle above the stage");
+                    Number::new("pose-light-elevation", tip, half).step(1.0, 0).unit("°").ends([-90.0, 90.0]).show(ui, &mut rig.key.pitch);
+                });
+            });
+            return;
+        }
         let (mut yaw, mut pitch) = (rig.key.yaw, rig.key.pitch);
         if crate::ui::kit::adjust::direction_ball(ui, "pose-light-key-ball", &mut yaw, &mut pitch, BALL, -90.0) {
             rig.key.yaw = yaw;
@@ -57,7 +100,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
     });
     crate::ui::kit::form::layout::field_row(ui, "Fill", "", column, |w| lamp(ui, "fill", "Fill", &mut rig.fill, FILL_MAX, w));
     crate::ui::kit::form::layout::field_row(ui, "Rim", "", column, |w| lamp(ui, "rim", "Rim", &mut rig.rim, RIM_MAX, w));
-    if crate::ui::kit::disclosure::fold(ui, "Fill and rim directions##pose-light-more", false) {
+    if !compact && crate::ui::kit::disclosure::fold(ui, "Fill and rim directions##pose-light-more", false) {
         action_group(ui, |row| {
             for (id, l) in [("fill", &mut rig.fill), ("rim", &mut rig.rim)] {
                 row.item(SMALL_BALL, |ui| {
@@ -89,13 +132,13 @@ fn body(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
             });
         });
     });
-    crate::ui::kit::button::flip_setting(ui, "Follow camera", "pose-light-follow", &mut rig.follow_camera);
-    tips::says(ui, "On, the lights turn with the camera as it orbits; off, they stay with the stage");
     crate::ui::kit::form::layout::field_row(ui, "Exposure", "", column, |w| {
         let bar = ValueBar { label: "Stops", lo: EXPOSURE[0], hi: EXPOSURE[1], decimals: 1, unit: " EV" };
         crate::ui::kit::number::value_bar(ui, "pose-light-exposure", &mut rig.exposure, w, bar);
         tips::says(ui, "Brighter or darker by stops: every light times 2 to the exposure");
     });
+    crate::ui::kit::button::flip_setting(ui, "Follow camera", "pose-light-follow", &mut rig.follow_camera);
+    tips::says(ui, "On, the lights turn with the camera as it orbits; off, they stay with the stage");
     let rig = rig.clamped();
     if rig != app.pose.light.rig {
         app.pose.light.rig = rig;

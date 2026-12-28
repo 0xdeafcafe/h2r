@@ -660,6 +660,22 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
             ensure!(w.app.pose_serial() == change, "filtering edited the pose");
             Ok(())
         });
+        w.step("properties-light", |w| {
+            let pane = "pane-rig-properties";
+            let cold = "###pose-light-cold";
+            w.reveal(pane, cold)?;
+            w.click(&format!("{pane}>{cold}"))?;
+            ensure!(w.app.pose.light.name() == "Cold", "the Cold tile did not set the stage light");
+            let cold = w.app.pose.light.rig;
+            w.reveal(pane, "##pose-light-azimuth")?;
+            drag_number(w, &format!("{pane}>##pose-light-azimuth"), 22.0)?;
+            ensure!(w.app.pose.light.rig.key.yaw != cold.key.yaw, "the azimuth did not change");
+            ensure!(w.app.pose.light.rig.key.pitch == cold.key.pitch, "adjusting azimuth changed elevation");
+            w.reveal(pane, "###pose-light-soft_front")?;
+            w.click(&format!("{pane}>###pose-light-soft_front"))?;
+            ensure!(w.app.pose.light.name() == "Soft front", "the Soft tile did not restore its light");
+            Ok(())
+        });
         w.step("save-pose", |w| {
             w.click("##bar-save")?;
             type_in(w, "##poses-name", NAME)?;
@@ -675,6 +691,7 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
                 preset.nodes.len() == 1 && preset.nodes[0].translation.is_none(),
                 "posing changed more than one rotation"
             );
+            w.words("##status-row", "1 saved pose");
             rest_pointer(w)
         });
         let finished = w.last.clone();
