@@ -744,7 +744,7 @@ mod tests {
                     h.scene.find(target).unwrap();
                     if target == "##open-more" {
                         let choices: Vec<_> = h.scene.items.iter()
-                            .filter(|item| item.window.contains("##open-list") && item.label.contains("###"))
+                            .filter(|item| item.window.contains("##open-list") && item.label.contains("###") && !item.label.contains("##open-list"))
                             .collect();
                         for choice in &choices {
                             assert_eq!(choice.rect[3] - choice.rect[1], 36.0, "{}", choice.label);

@@ -506,13 +506,18 @@ fn the_clipboard_takes_a_chunk_and_says_where_it_is_from() {
     assert_eq!(done["index"], 2);
     assert_eq!(values(&mut api, &mut app, &weap), [json!(7), json!(9), json!(7), json!(9)]);
 
-    // Elements that name tags are numbers of the map they were copied in.
+    // Elements that name tags are numbers of the map they were copied in:
+    // with the names beside them they are found by name, without they are
+    // refused.
     let mut clip = held["clipboard"]["clip"].clone();
     clip["from"]["map"] = json!("somewhere_else");
+    let named = json!({"to": "field", "tag": weap, "path": "parts", "text": clip.to_string()});
+    assert!(api.call(&mut app, m::CLIPBOARD_PASTE, named).is_ok());
+    clip.as_object_mut().unwrap().remove("contents");
     let paste = json!({"to": "field", "tag": weap, "path": "parts", "text": clip.to_string()});
     let e = api.call(&mut app, m::CLIPBOARD_PASTE, paste).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
-    assert!(e.message.contains("somewhere_else"), "{}", e.message);
+    assert!(e.message.contains("missing"), "{}", e.message);
 }
 
 #[test]

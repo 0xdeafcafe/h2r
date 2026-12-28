@@ -745,7 +745,7 @@ mod tests {
 
     #[test]
     fn the_clock_stops_or_starts_again_at_the_end() {
-        let mut film = Film { repeat: false, ..Film::default() };
+        let mut film = Film { repeat: false, speed: 3, ..Film::default() };
         film.play(1.0);
         for _ in 0..30 {
             film.step(0.05, 1.0);

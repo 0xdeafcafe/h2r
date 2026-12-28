@@ -572,16 +572,16 @@ mod tests {
         for (engine, _) in ENGINES {
             assert!(h.scene.find(&format!("##forge-prop-game-added:1-{engine}")).is_ok());
         }
-        assert!(h.controls.iter().any(|control| control.shown == "2 of 7"));
+        assert!(crate::probe::says("Forge objects", "2 of 7"));
 
         click(&mut h, &mut app, &mut st, "##forge-prop-game-added:1-1");
         let open = app.forge_variants.open.as_ref().unwrap();
         assert_eq!(props(&open.doc, target).games, Some(GameSet::of(&[2])));
-        assert!(h.controls.iter().any(|control| control.shown == "1 of 7"));
+        assert!(crate::probe::says("Forge objects", "1 of 7"));
 
         let before = open.doc.clone();
         click(&mut h, &mut app, &mut st, "##forge-prop-game-added:1-2");
         assert_eq!(app.forge_variants.open.as_ref().unwrap().doc, before);
-        assert!(h.controls.iter().any(|control| control.shown == "1 of 7"));
+        assert!(crate::probe::says("Forge objects", "1 of 7"));
     }
 }

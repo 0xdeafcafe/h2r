@@ -14,6 +14,7 @@ use crate::app::{
     kept::Kept,
 };
 use crate::ui::kit::{
+    bar,
     button::Tool,
     card::{Shown, Shot},
     drag::{self, Cargo, Carried},
@@ -432,12 +433,12 @@ impl Palette {
             let rows = choices(self.category);
             let grid = self.grid;
             form::band_with(ui, "forge-palette-pieces", title, &rows.len().to_string(),
-                &mut self.choices_open, 2.0 * size::TOOL, || {
+                &mut self.choices_open, 2.0 * size::TOOL + bar::next_width(), || {
                     crate::ui::kit::touch::tight(ui, || {
                         if Tool::new("forge-palette-list", Icon::List, "List", "Shows the pieces in a list").switch(!grid).show(ui) {
                             self.grid = false;
                         }
-                        ui.same_line();
+                        bar::next(ui);
                         if Tool::new("forge-palette-grid", Icon::Grid, "Grid", "Shows the pieces by picture").switch(grid).show(ui) {
                             self.grid = true;
                         }

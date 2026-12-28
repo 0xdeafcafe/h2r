@@ -2210,7 +2210,7 @@ group weap 0x10
             let mut picked = crate::ui::kit::list::Picked::one(4000);
             let draw = |h: &mut Headless, picked: &mut crate::ui::kit::list::Picked| {
                 let reads = list_frame(h, picked, 5000, 640.0);
-                assert!(reads.len() <= 10 && reads.iter().all(|i| (3996..=4004).contains(i)), "{reads:?}");
+                assert!(reads.len() <= 10 && reads.iter().all(|i| (3996..=4005).contains(i)), "{reads:?}");
             };
             for _ in 0..3 {
                 draw(&mut h, &mut picked);

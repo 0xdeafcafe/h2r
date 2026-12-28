@@ -38,7 +38,7 @@ fn a_map_opens_with_its_first_hud_shown() {
     let s = app.hud.session.as_ref().unwrap();
     assert_eq!(s.huds.len(), 2);
     assert_eq!(s.hud().unwrap().name, "invented\\hud\\player");
-    assert!(app.title().contains("hudtest"), "{}", app.title());
+    assert!(app.title().contains("Player"), "{}", app.title());
     // Clicking the panel's pixels finds it; the warning names the stray.
     assert_eq!(
         app.hud.widget_at([60.0, 410.0]),

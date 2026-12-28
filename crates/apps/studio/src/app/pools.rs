@@ -430,7 +430,7 @@ impl App {
             self.info(format!("The next water looks like {}", if id == LEVEL { "all low ground".to_owned() } else { words(id) }));
             return Ok(());
         };
-        op.map_or(Ok(()), |op| self.pools_do(&[op]))
+        op.map_or(Ok(()), |op| self.level_water_once(op))
     }
 
     /// Water that fills the ground round `at` up to where it would run over.

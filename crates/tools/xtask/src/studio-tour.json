@@ -969,6 +969,7 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["package.target",{"id":"canyon-night"}],
       ["shell.open",{"asset":"package:canyon-night"}],
+      ["shell.open",{"page":"make"}],
       ["make.stage",{"file":"$example_picture","kind":"texture","package":"canyon-night"}]
     ],
     "capture": {"pose":{"front_page":"make","home_tab":false,"lights":true}},

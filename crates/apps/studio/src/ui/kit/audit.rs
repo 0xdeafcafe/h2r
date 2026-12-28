@@ -414,7 +414,9 @@ mod tests {
                     assert_eq!(grids.len(), 6);
                     assert_eq!(grids[0].icon, edge + super::super::row::row_inset());
                     assert_eq!(grids[1].arrow, grids[0].icon);
-                    assert_eq!(grids[3].arrow, grids[1].icon);
+                    // A narrow pane takes the levels closer together.
+                    assert!(grids[3].arrow > grids[1].arrow && grids[3].arrow <= grids[1].icon);
+                    assert!(width < 300.0 || grids[3].arrow == grids[1].icon);
                     assert_eq!(grids[3].name, grids[3].icon, "with no picture its name starts where one would");
                     assert_eq!(grids[4].name, grids[4].icon + size::ICON + super::super::tokens::space::icon());
                     assert_eq!(grids[1].end - grids[1].action, size::row());

@@ -502,7 +502,7 @@ fn foot(cx: &mut Cx<'_, '_>, face: Option<&Explained>, vertices: bool) {
             bar::pane_tools(ui, area.width(), action_w, |end| match end {
                 bar::End::Left => {
                     transport(ui, &mut cx.studio.play, app);
-                    ui.same_line_with_spacing(0.0, t::space::ICON);
+                    bar::next(ui);
                     strip(ui, app, strip_w);
                 }
                 bar::End::Right => {

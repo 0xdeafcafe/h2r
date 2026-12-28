@@ -306,7 +306,7 @@ impl Side {
             } else {
                 column(ui, |head| {
                     head.gap(space::FIELD);
-                    head.put(|_| ui.text(words::fit(ui, &name, cell.width())));
+                    head.put(|_| words::body(ui, words::fit(ui, &name, cell.width())));
                     head.put(|_| words::muted(ui, words::fit(ui, &note, cell.width())));
                     head.put(|_| bar::action_group_spaced(ui, space::FIELD, |buttons| {
                         let off = (!piece).then_some("A piece of the game's skies can be swapped");

@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 use hs::Item;
 
 use crate::app::scripts::nav::{self, Draft, Filter, Hit, Key as DraftKey};
@@ -283,7 +283,9 @@ impl List {
                         let title = group.title();
                         let hit = Row::new(&group.id(), &title).tree(0, Some(*open)).icon(Icon::Folder)
                             .note(&many.to_string()).does("Folds and opens these definitions").show(ui);
-                        if hit.clicked || hit.opened || hit.fold.is_some() {
+                        // Each press of two folds it once: the second is a press too.
+                        let entered = hit.opened && !ui.is_mouse_double_clicked(MouseButton::Left);
+                        if hit.clicked || entered || hit.fold.is_some() {
                             fold = Some((*group, hit.fold.unwrap_or(!open)));
                         }
                     }

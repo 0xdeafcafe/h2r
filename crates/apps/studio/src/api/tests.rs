@@ -8598,14 +8598,20 @@ fn the_picture_is_clean_until_a_marker_is_asked_for() {
     assert!(marks.drawn().contains(&target));
     app.dispatch(Action::Select(None));
 
-    // Turned on in Show, the drawn marker is not drawn twice for the pointer.
+    // Turned on in Show, the drawn marker is outlined for the pointer, not
+    // drawn twice, and is as it was once the pointer is gone.
     show_every_marker(&mut app);
     marks.refresh(&app.desk(), &camera, [640, 480]);
     assert_eq!(marks.drawn().len(), marks.index().len());
     let shown = marks.placed().unwrap().clone();
+    marks.refresh(&app.desk(), &camera, [640, 480]);
+    assert!(std::sync::Arc::ptr_eq(marks.placed().unwrap(), &shown), "nothing changed");
     marks.set_focus(Focus { hover: Some(target), ..Focus::default() });
     marks.refresh(&app.desk(), &camera, [640, 480]);
-    assert!(std::sync::Arc::ptr_eq(marks.placed().unwrap(), &shown));
+    assert_eq!(marks.drawn().len(), marks.index().len());
+    marks.set_focus(Focus::default());
+    marks.refresh(&app.desk(), &camera, [640, 480]);
+    assert_eq!(marks.placed().unwrap().geometry, shown.geometry);
 }
 
 /// The World draws Studio's markers and volumes over the game's picture, projected on the CPU for the picture's camera: seen from

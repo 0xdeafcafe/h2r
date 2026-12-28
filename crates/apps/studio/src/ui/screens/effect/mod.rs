@@ -642,6 +642,11 @@ fn effect_lamp_changes_the_level_light_and_keeps_the_preview_in_place() {
     let show = "tools-effect>###effect-show";
     h.step(&mut app, &Step::Click(show.into(), Mouse::Left)).unwrap();
     h.step(&mut app, &Step::Click("###effect-backdrop".into(), Mouse::Left)).unwrap();
+    // The first press beside an open list only closes it.
+    h.step(&mut app, &Step::Click(show.into(), Mouse::Left)).unwrap();
+    for _ in 0..3 {
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+    }
     h.step(&mut app, &Step::Click("tools-effect>##world-light".into(), Mouse::Left)).unwrap();
     h.frame(&mut app, 1.0 / 60.0).unwrap();
     assert_ne!(app.lit(), lit);

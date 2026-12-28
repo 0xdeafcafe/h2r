@@ -9,6 +9,7 @@ use crate::app::{Action, App};
 use crate::ui::kit::button::{self, Button, Tool};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::feedback::Level;
+use crate::ui::kit::bar;
 use crate::ui::kit::field::{self, Change, Combo, Number, Shown, TextField, Vector};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
@@ -88,12 +89,12 @@ impl Volume {
         }
 
         let mut next = None;
-        form::band_with(ui, "volume", "Box", "", &mut self.open[0], 2.0 * size::TOOL, || {
+        form::band_with(ui, "volume", "Box", "", &mut self.open[0], 2.0 * size::TOOL + bar::next_width(), || {
             let go = Tool::new("#volume-go", Icon::Target, "Go to it", "Brings it to the middle of the picture");
             if go.key(Bound::Shell(Command::Frame)).off(unplaced).show(ui) {
                 cx.actions.push(Action::FocusSelected);
             }
-            ui.same_line_with_spacing(0.0, 0.0);
+            bar::next(ui);
             let delete = Tool::new("#volume-delete", Icon::Delete, "Delete", "Takes it out of the level");
             if delete.key(Bound::Shell(Command::Delete)).off(kept.as_deref()).show(ui) {
                 cx.actions.push(Action::RemoveVolume(VolumeKind::Trigger, index));
@@ -139,7 +140,7 @@ impl Volume {
             if check(ui, "volume-edit-faces", &tip, &mut view.volume_faces, false, off) && view.volume_faces {
                 view.disarm();
             }
-            crate::ui::kit::bar::next(ui);
+            bar::next(ui);
             let tip = Tip::new("Isolate", "Hide outlines of other trigger volumes");
             check(ui, "volume-isolate", &tip, &mut view.volume_isolate, false, None);
         });

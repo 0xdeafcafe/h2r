@@ -373,20 +373,19 @@ The tab store keeps the order tabs were last in front (`Tabs::history`):
 | A tab comes to the front | it is the most recently used; a tab opened twice is one tab, in the history once |
 | An action opens a tool's document | its tab comes to the front; Home gives way to it |
 | A level lands after another page came to the front | its tab opens behind that page (`Tabs::opening`, the page in front once its open started) |
-| The front tab closes | the most recently used tab left open, then World; with neither, Home |
+| The front tab closes | the most recently used tab left open, then World; with neither, the empty page |
 | A tab behind the front closes | the front stays |
-| A tab closes while Home is in front | Home stays |
-| Close Home | Home stays in the list and the front page stays in place |
+| A tab closes while Home is in front | Home stays in front |
+| Home closes | the most recently used tab left open; with none, the empty page |
 | The unsaved-changes prompt is cancelled | nothing changes, the history included |
 
-**Closing.** Home has no close button. The cross on World closes the level. Middle-click, the cross
-and **Close page** close the others (`ui/shell/doc_tabs.rs`).
+**Closing.** Every tab has a cross, Home too. The cross on World closes the level. Middle-click, the cross
+and **Close page** close the others (`ui/shell/doc_tabs.rs`). **View > Home** brings Home back.
 **File > Close level** closes the level after checking for unsaved
 edits. Agents close the level with `shell.close {doc: "map"}`.
 
 `shell.close {doc: "scripts"}`, `"cinematics"` and `"sky"` close those tabs of the open
-level. Closing `home` or `world` through `shell.close` is refused. A chain
-close that would drop Home is also refused (`chain.close`).
+level, and `"home"` closes Home. Closing `world` through `shell.close` is refused.
 
 A setup tab asks first in the pending-edits
 list (Save and close, Discard, Cancel), named in it ("closing the Skulls tab"),
@@ -812,7 +811,7 @@ page: showing it never changes the page in front.
 
 | Rule | Behaviour |
 |---|---|
-| Pages | It stands beside World, Scripts, Cinematics, Sky, a tag's tab, a document's editor and the tag tools (Strings, Fonts and Make; `LinkPage::library_beside`). Every other page has the whole width, and has the Library while it is asked for there (`frame.library.asked`): Cmd+L or **Tag > Library** brings it, and closing it or going to a page that starts with it ends that |
+| Pages | It stands beside every page, Home too, with Package after it, and Level before both while a level is open. Closing it puts the left side away: its names stay down the window's edge, and a press on one brings it back. Cmd+L and **Tag > Library** do too |
 | Width | 240 pt; a drag on the gap beside it sets it, a double-click gives the usual one back. The session keeps it with the page's layout (`app/panes.rs`) |
 | Sides | **Pieces** lists what the World places, [**Objects**](design/tags.md#objects) groups objects and their parts, and **Tags** lists the tags. The [art bible](visual-bible.md) offers cards and articles where installed |
 | Tags of | Beside Tags. A narrow pane puts Objects in the filter menu, then folds the sides to a single choice. **All levels**, **Changed** (the tags edited here or changed by a package of your own), **Favourites** and, with a level open, **This level**. A tag a package that ships with the game changes has that package's name on its row and does not count as changed |

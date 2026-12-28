@@ -79,6 +79,8 @@ const OTHER_KINDS: &[&str] = &[
     // Home, Devices, and Games, which an older session has by the name its
     // conversions had (docs/apps/studio/imports.md).
     "home", "devices", "games", "imports",
+    // Getting the disc ready (docs/apps/studio/frame.md).
+    "disc",
     // The tools' pages (docs/apps/studio/frame.md, "Tool pages").
     "tool",
     // The Pose page (docs/apps/studio/pose-studio.md).
