@@ -105,12 +105,8 @@ impl Studio {
             Step => self.play.play.step_route(app, app.pairing.inspect.step_ticks()).refusal(),
             Blockout => (!app.session.is_open()).then_some("Open a scenario first"),
             LightLens => (!app.surface().is_map()).then_some("Switch to World"),
-            // The side panel is the old World's (`app::dock`).
-            SidePanel | DockSide if frame::full_width_editor(app) || self.shell.has(app, app.front_page()) => {
-                Some("The page in front has no side panel")
-            }
             FoldPanes | LockLayout => None,
-            SidePanel | DockSide | ResetLayout => app.frame.panel.locked
+            ResetLayout => app.frame.panel.locked
             .then_some("The layout is locked: unlock it first"),
             About => None,
             GameWarmsUp => (app.pairing.game_start() != GameStart::Auto).then_some("Only when the game starts when needed"),
@@ -140,7 +136,6 @@ impl Studio {
             Assistant => app.frame.assistant.out,
             FoldPanes => self.shell.folded(),
             LockLayout => app.frame.panel.locked,
-            SidePanel => !app.home_front() && app.frame.dock.side_open(),
             _ => false,
         }
     }
@@ -224,15 +219,6 @@ impl Studio {
             FoldPanes => self.shell.go(super::shell::Go::Fold),
             LockLayout => {
                 app.frame.panel.locked = !app.frame.panel.locked;
-            }
-            // The fixed regions (`app::dock::Dock`), as `layout.set` sets
-            // them: `side_open`, `side`, and back to the start.
-            SidePanel => {
-                let dock = &mut app.frame.dock;
-                dock.side_hidden = !dock.side_hidden;
-            }
-            DockSide => {
-                app.frame.dock.mirror_main();
             }
             ResetLayout => app.reset_layout(),
         }

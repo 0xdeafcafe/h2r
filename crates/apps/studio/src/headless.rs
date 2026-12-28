@@ -1169,27 +1169,27 @@ mod tests {
         let (view, level) = ("##menu-row>###menus-head-2", "##menu-row>###menus-head-3");
         // With none open, a hover opens nothing.
         h.step(&mut app, &Step::Hover(level.into())).unwrap();
-        assert!(!has(&h, "###menu-maps"));
+        assert!(!has(&h, "###menu-scripts"));
         // Open one; the pointer over the next opens it and closes the first.
         h.step(&mut app, &click(view)).unwrap();
-        assert!(has(&h, "###menu-back") && !has(&h, "###menu-maps"));
+        assert!(has(&h, "###menu-back") && !has(&h, "###menu-scripts"));
         h.step(&mut app, &Step::Move(level.into())).unwrap();
-        assert!(has(&h, "###menu-maps"), "the hovered menu did not open");
+        assert!(has(&h, "###menu-scripts"), "the hovered menu did not open");
         assert!(!has(&h, "###menu-back"), "the first menu stayed open");
         // Left and Right move to the neighbour.
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###menu-back") && !has(&h, "###menu-maps"));
+        assert!(has(&h, "###menu-back") && !has(&h, "###menu-scripts"));
         h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
-        assert!(has(&h, "###menu-maps") && !has(&h, "###menu-back"));
+        assert!(has(&h, "###menu-scripts") && !has(&h, "###menu-back"));
         h.step(&mut app, &Step::Key(Key::Escape, 2)).unwrap();
-        assert!(!has(&h, "###menu-maps"), "Escape puts the menu away");
+        assert!(!has(&h, "###menu-scripts"), "Escape puts the menu away");
         h.step(&mut app, &Step::Key(Key::F10, 1)).unwrap();
         assert!(has(&h, "###menu-save"), "F10 opens File");
         h.step(&mut app, &Step::Key(Key::Escape, 2)).unwrap();
         h.ctx.io_mut().add_key_event(Key::ModAlt, true);
         h.step(&mut app, &Step::Key(Key::L, 1)).unwrap();
         h.ctx.io_mut().add_key_event(Key::ModAlt, false);
-        assert!(has(&h, "###menu-maps"), "Option and its letter open Level");
+        assert!(has(&h, "###menu-scripts"), "Option and its letter open Level");
     }
 
     /// Game > Game types (`game-content`) opens a page, not the Browse
@@ -2697,7 +2697,7 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         // The toolbar's Open works before there is a map on the strip.
         assert!(h.scene.find("##document-tabs>###document-Map").is_err());
-        for target in ["##studio-bar>##bar-maps", "###here-h2-02_pier"] {
+        for target in ["##studio-bar>##bar-maps", "###menu-maps", "###here-h2-02_pier"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();
@@ -3448,7 +3448,7 @@ mod tests {
         let check = |h: &Headless| {
             let (search, _) = h.scene.find("##title-row>###bar-studio").expect("the find box");
             let (menu, _) = h.scene.find("##menu-row>###menus-head-0").expect("File");
-            let (tool, _) = h.scene.find("##studio-bar>##bar-maps").expect("Open a level");
+            let (tool, _) = h.scene.find("##studio-bar>##bar-maps").expect("Open");
             assert!(search[2] > search[0] && search[3] <= menu[1] && menu[3] <= tool[1], "{search:?} {menu:?} {tool:?}");
         };
         h.frames(&mut app, 4).unwrap();
@@ -3567,7 +3567,7 @@ mod tests {
         assert!(app.source().is_none());
         assert!(
             h.studio.states.iter().any(|s| {
-                s.window == "##studio-busy"
+                s.window == "##status-row"
                     && s.kind == Kind::Loading
                     && s.text == "Opening invented.map"
             }),

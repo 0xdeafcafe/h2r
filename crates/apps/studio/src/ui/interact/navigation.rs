@@ -201,7 +201,14 @@ mod tests {
                     assert_eq!(resolve(context, chord), allowed.then_some(command), "{page:?} {panel:?} {key}");
                 }
             }
-            assert_eq!(pane_context(page, Some(Panel::Outliner)), (page == Page::World).then_some(Context::Outliner));
+            let expected = match page {
+                Page::World => Some(Context::Outliner),
+                Page::Link(crate::app::shell::LinkPage::Settings) => Some(Context::Settings),
+                Page::Link(crate::app::shell::LinkPage::Shortcuts) => Some(Context::Shortcuts),
+                Page::Doc(crate::app::Doc::Skulls) => Some(Context::Skulls),
+                _ => None,
+            };
+            assert_eq!(pane_context(page, Some(Panel::Outliner)), expected);
         }
     }
 

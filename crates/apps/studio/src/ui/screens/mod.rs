@@ -196,12 +196,12 @@ pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
 
 /// The reference viewer keeps navigation and layer visibility. Editing
 /// controls need a writable scenario.
-pub(super) fn reference_tools(cx: &mut super::shell::Cx<'_, '_>) {
+pub(super) fn reference_tools(cx: &mut super::shell::Cx<'_, '_>, requested: Option<&str>) {
     use crate::app::Action;
     use crate::app::shortcuts::Command;
     use super::kit::{bar, button::Tool, icon::Icon, tips::Bound};
     let ui = cx.ui;
-    bar::tools(ui, "reference-more", cx.room[0], world::view::SHOW_W, |end, _| match end {
+    bar::tools(ui, "reference-more", cx.room[0], world::view::NAV_W, |end, _| match end {
         bar::End::Left => {
             if Tool::new("reference-all", Icon::Fit, "Show the whole level", "Moves back until the level fits")
                 .key(Bound::Shell(Command::FrameAll)).show(ui)
@@ -216,6 +216,6 @@ pub(super) fn reference_tools(cx: &mut super::shell::Cx<'_, '_>) {
                 cx.actions.push(Action::FocusSelected);
             }
         }
-        bar::End::Right => world::view::show(cx),
+        bar::End::Right => world::view::navigation(cx, requested),
     });
 }

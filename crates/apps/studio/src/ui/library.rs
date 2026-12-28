@@ -991,17 +991,11 @@ fn by_level(ui: &Ui, find: &mut String, home: &mut TagsHome, levels: &[(String, 
 }
 
 /// The library cannot be listed: what is wrong and what to do about it.
-/// With no tag open the centre says it (`Studio::bench_body`,
-/// `app::tags_side::TagsEmpty`) and the list stays quiet, so the two never
-/// disagree.
 #[cfg(feature = "native")]
 fn failed(ui: &Ui, app: &mut App, why: &str, actions: &mut Vec<Action>) {
     use crate::app::tags_side::{EmptyAction, Library, TagsEmpty};
     let level = app.session.is_open().then(|| app.loaded_map().map(|m| (m.to_owned(), app.shown_tags().tags().len()))).flatten();
     let state = TagsEmpty::of(level.as_ref().map(|(m, n)| (m.as_str(), *n)), Library::of(Some(why)));
-    if super::frame::bench_is_empty(app) && !app.home_front() && state.list_quiet() {
-        return;
-    }
     let [x, y] = ui.cursor_screen_pos();
     let width = ui.content_region_avail()[0] - 2.0 * space::EDGE;
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);

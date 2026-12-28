@@ -20,8 +20,7 @@ const VERSION: u32 = 1;
 struct Record {
     version: u32,
     library: library::Restart,
-    outline: [tree::Restart; 2],
-    outline_details: bool,
+    outline: [tree::TreeState; 2],
     tags: tags::restart::Kept,
     scroll: BTreeMap<String, [f32; 2]>,
 }
@@ -40,8 +39,7 @@ impl Studio {
         serde_json::to_value(Record {
             version: VERSION,
             library: self.library.restart(),
-            outline: self.outline.each_ref().map(tree::TreeState::restart),
-            outline_details: self.outline_details,
+            outline: self.outline.clone(),
             tags: self.tags.restart_snapshot(app),
             scroll: self.restart_scroll.snapshot(),
         })
@@ -60,8 +58,7 @@ impl Studio {
             return Err(format!("view version {} is unsupported", record.version));
         }
         self.library.restore_restart(record.library, app);
-        self.outline = record.outline.map(tree::TreeState::from_restart);
-        self.outline_details = record.outline_details;
+        self.outline = record.outline;
         self.tags.restore_restart(record.tags);
         self.restart_scroll = Scrolls::restore(record.scroll);
         Ok(())

@@ -7,10 +7,6 @@ use crate::ui::{kit, screens};
 use crate::ui::kit::icon::Icon;
 use crate::ui::shell::{Bars, Cx, Pane, Place, Screen, SharedPane, Status};
 
-// The theme's icon-size test still imports this token.
-#[cfg(test)]
-pub(crate) const RAIL_W: f32 = theme::RAIL_W;
-
 fn room(cx: &Cx<'_, '_>) -> Rect {
     Rect { pos: cx.ui.cursor_screen_pos(), size: cx.room }
 }

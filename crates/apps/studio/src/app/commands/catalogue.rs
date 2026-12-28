@@ -239,7 +239,7 @@ impl Def {
     /// Shown in menus and found by the command pane and `shell.menus`.
     /// Cut, Copy, Paste and the system's items are the menu bar's only.
     pub fn listed(&self) -> bool {
-        !matches!(self.run, Run::Clip(_) | Run::System(_) | Run::Window(W::SidePanel | W::DockSide))
+        !matches!(self.run, Run::Clip(_) | Run::System(_))
     }
 }
 
@@ -703,13 +703,6 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("cheat-sheet", M::Help, "", Some(Icon::Key), "Keyboard shortcuts", "Every key, from the one shortcut table", R::Window(W::CheatSheet)).key(K::CheatSheet),
 ];
 
-/// The window still enumerates these two IDs in WindowItem::ALL when it
-/// publishes its state. Keep them out of the menu and command catalogue.
-const RETIRED: &[Def] = &[
-    def("side-panel", M::View, "Layout", Some(Icon::Split), "Side panel", "Show the Inspector and the World's tools", R::Window(W::SidePanel)),
-    def("dock-side", M::View, "Layout", Some(Icon::Split), "Side panel on the other edge", "Move the side panel to the other edge", R::Window(W::DockSide)),
-];
-
 /// Ids the menus had before, and the command each is now.
 pub(crate) const RENAMED: &[(&str, &str)] = &[
     ("new scenario...", "new-map"),
@@ -727,7 +720,7 @@ pub(crate) const RENAMED: &[(&str, &str)] = &[
 /// The command `id` names: its id or an id it had before.
 pub(crate) fn find(id: &str) -> Option<&'static Def> {
     let id = RENAMED.iter().find(|(old, _)| *old == id).map_or(id, |(_, new)| *new);
-    CATALOGUE.iter().chain(RETIRED).find(|d| d.id == id)
+    CATALOGUE.iter().find(|d| d.id == id)
 }
 
 /// The command `id`; a missing one is a bug of the caller.
@@ -739,7 +732,6 @@ pub(crate) fn get(id: &str) -> &'static Def {
 pub(crate) fn window(item: WindowItem) -> &'static Def {
     CATALOGUE
         .iter()
-        .chain(RETIRED)
         .find(|d| matches!(d.run, Run::Window(w) if w == item))
         .unwrap_or_else(|| panic!("{item:?} has no command"))
 }
@@ -1046,7 +1038,7 @@ mod tests {
         assert_eq!(group(Menu::File, "Open").unwrap(), ["maps", "open-source", "open-folder", "open-package"]);
         assert_eq!(group(Menu::View, "Layout").unwrap(), ["fold-panes", "lock-layout", "reset-layout"]);
         for id in ["side-panel", "dock-side"] {
-            assert!(!get(id).listed());
+            assert!(find(id).is_none());
             assert!(!ids(Menu::View).contains(&id));
         }
         assert_eq!(group(Menu::File, "Sources").unwrap(), ["games"]);

@@ -33,7 +33,6 @@ pub(crate) mod content_rows;
 mod level_assets;
 mod level_editors;
 mod inspect;
-mod layout;
 mod mesh_ask;
 mod playlist_table;
 mod string_ids;
@@ -134,7 +133,6 @@ use crate::viewport::modal::{Axis as ModalAxis, Kind as ModalKind};
 use crate::app::{Action, Answer, App, Doc, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::{Gpu, ViewportView};
-use layout::Keys;
 use screens::world::arrange;
 
 const UNSAVED: &str = "Unsaved changes###unsaved";
@@ -185,7 +183,6 @@ fn slow_step(action: &Action, background: bool) -> Option<String> {
 
 /// The studio UI.
 pub struct Studio {
-    keys: Keys,
     console: console::ConsoleUi,
     /// The scope this frame draws: [`App::scope`] when the frame began.
     scope: Scope,
@@ -218,13 +215,11 @@ pub struct Studio {
     /// A new pick opens Inspect once. Closing it leaves the pick intact.
     inspected: Option<String>,
     hint: Option<String>,
-    /// The Outliner header's map facts, by level and world revision.
-    map_facts: Option<(String, u64, Option<crate::app::MapFacts>)>,
+    /// A camera or layer shortcut for the reference toolbar.
+    reference_menu: Option<&'static str>,
     /// The reference level's open groups and the placement last revealed.
     outline: [outliner::tree::TreeState; 2],
     reference_seen: Option<(scenario_edit::BlockKind, usize)>,
-    /// The Outliner's Level details fold is open.
-    outline_details: bool,
     /// Native file dialogs. Off in headless renders and tests.
     pub dialogs: bool,
     /// Hold a slow command back a frame behind a notice ([`Held`]). Off
@@ -372,9 +367,7 @@ impl Studio {
     }
 
     pub fn new(fonts: Fonts) -> Self {
-        let keys = Keys::new();
         Self {
-            keys,
             console: Default::default(),
             scope: Scope::Project,
             previous_scope: None,
@@ -395,11 +388,10 @@ impl Studio {
             show_drawer: None,
             inspected: None,
             hint: None,
-            map_facts: None,
+            reference_menu: None,
             reference_seen: None,
             outline: Default::default(),
             string_ids: Default::default(),
-            outline_details: false,
             dialogs: true,
             defer_slow: true,
             held: None,
@@ -1315,7 +1307,10 @@ impl Studio {
                 C::Tool("geometry" | "bsps") if app.loaded_halo1().is_some() => {
                     self.run_command(ui, app, "geometry-tool", actions);
                 }
-                C::Tool(id) if app.loaded_halo1().is_some() && !matches!(id, "camera" | "view" | "objects" | "inspect") => {
+                C::Tool(id @ ("camera" | "view")) if app.loaded_halo1().is_some() => {
+                    self.reference_menu = Some(id);
+                }
+                C::Tool(id) if app.loaded_halo1().is_some() && !matches!(id, "objects" | "inspect") => {
                     app.info("This Halo 1 level is read-only");
                 }
                 C::Tool(id) => {
@@ -1524,15 +1519,6 @@ impl Studio {
                 states::panel(ui, app, Panel::Viewport);
             }
         }
-    }
-
-    /// A picture requested by the camera-track preview.
-    fn viewport_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: frame::Rect, actions: &mut Vec<Action>) {
-        kit::pane::window::fixed(ui, "##camera-picture", r.size, || {
-            self.play.prepare_world(app);
-            let shown = self.take_world_picture(app);
-            self.draw_world_picture(ui, app, gpu, shown, actions);
-        });
     }
 
     /// View > Assistant: bring it out with the keyboard in its box, or put
@@ -1783,29 +1769,6 @@ fn placement_filter(ui: &Ui, app: &mut App) {
     let tip = kit::tips::Tip::new("Search", "Finds placements by name, kind or number")
         .key(Bound::Shell(shortcuts::Command::Find));
     kit::field::search(ui, "find-in-level", tip, "Search this level", &mut app.filter, ui.content_region_avail()[0]);
-}
-
-/// Above a converted map's inspector: where it came from, and whether its
-/// Halo 1 source is at hand for the overlay.
-fn compare_banner(ui: &Ui, c: &crate::app::Compare) {
-    let sandbox = c
-        .origin
-        .sandbox
-        .map(|s| format!(", {} sandbox", s.short()))
-        .unwrap_or_default();
-    words::coloured(ui,
-        theme::ACCENT,
-        format!(
-            "{} Converted from Halo 1's {}{sandbox}",
-            icon::LAYERS,
-            c.origin.map
-        ),
-    );
-    match &c.view {
-        Ok(_) => words::muted(ui, "Halo 1 overlay: View > Halo 1 overlay"),
-        Err(why) => states::stale_line(ui, &format!("No Halo 1 overlay: {why}")),
-    }
-    ui.separator();
 }
 
 impl Studio {

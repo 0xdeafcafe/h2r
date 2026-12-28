@@ -6,7 +6,7 @@ use dear_imgui_rs::{Key, StyleVar, Ui};
 use super::{Studio, map_is_visible};
 use crate::app::frame::{self, NodeType};
 use crate::app::graph::Address;
-use crate::app::shell::{Body, Page};
+use crate::app::shell::Page;
 use crate::app::{Action, App};
 use crate::theme;
 use crate::ui::kit::{bar, row::Table, tips};
@@ -27,11 +27,6 @@ pub(crate) use tag_tabs::{live_mark, tabs_json};
 #[inline(always)]
 fn head_row() -> f32 {
     crate::ui::kit::tokens::size::toolbar()
-}
-
-/// Whether the Library's empty state is already in the document.
-pub(super) fn bench_is_empty(app: &App) -> bool {
-    app.frame.chain.current().is_none() && app.front_doc().is_none() && !map_is_visible(app)
 }
 
 /// No map canvas to show: no level is open.
@@ -316,13 +311,6 @@ impl Studio {
 
 pub(super) fn cinematics_in_front(app: &App) -> bool {
     app.front_page() == Page::Cinematics
-}
-
-/// The page in front has the whole width, with no dock: the level's
-/// scripts or cinematics, a full-width editor or a page of its own
-/// ([`App::page_body`]).
-pub(super) fn full_width_editor(app: &App) -> bool {
-    matches!(app.page_body(app.front_page()), Body::Scripts | Body::Cinematics | Body::Sky | Body::Bench | Body::Page(_))
 }
 
 /// The body drawn is the one the frame's description names, and the strip

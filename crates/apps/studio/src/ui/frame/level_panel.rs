@@ -103,7 +103,8 @@ impl Screen for Reference {
     fn bars(&self, _: &App) -> Bars { Bars { tools: true, strip: false } }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
-        screens::reference_tools(cx);
+        let requested = cx.studio.reference_menu.take();
+        screens::reference_tools(cx, requested);
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
