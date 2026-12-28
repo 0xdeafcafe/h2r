@@ -169,9 +169,12 @@ impl Assistant {
         let no_dialogs = (!cx.studio.dialogs).then_some(NO_DIALOGS);
         let add = Button::new("settings-skill-add", "Add a skill", "Choose a folder or a link and review the skill").icon(Icon::Add);
         let (mut add_folder, mut add_link) = (false, false);
-        let count = OWN.len() + cx.app.assistant.settings().skills.len();
+        let count = match cx.app.assistant.settings().skills.len() {
+            0 => format!("{} built in", OWN.len()),
+            added => format!("{} built in, {added} added", OWN.len()),
+        };
         form::Head {
-            id: "settings-skills", words: "Skills", note: &count.to_string(),
+            id: "settings-skills", words: "Skills", note: &count,
             tools_w: add.natural(ui) + space::icon(),
             ..Default::default()
         }.show(ui, &mut skills, |_| (), || {
@@ -244,15 +247,15 @@ impl Assistant {
             }
         });
         super::in_a_copy(ui, cx.app);
-        let tip = Tip::new("May touch", "Where level changes go under the current request");
+        let tip = Tip::new("Edit scope", "Where the assistant can make changes");
         let scope = if cx.app.agent_edits.open().is_some() {
             "Requested edit only"
         } else if cx.app.loaded_map().is_none() {
-            "Edit this draft. A copy needs an open level."
+            "Open a level to work in a copy"
         } else if cx.app.assistants.works_in() == crate::app::assistants::WorksIn::Copy {
             "A copy of the level, sent to Review"
         } else {
-            "The open draft, with Undo"
+            "Open draft. Use Undo to reverse edits."
         };
         Property { id: "settings-scope", tip, fixed: true, ..Property::default() }.form(ui, |w, _| {
             field::Shown::new("settings-scope-value", tip, scope, w).show(ui);
@@ -269,7 +272,7 @@ impl Assistant {
             let tip = Tip::new(own.name, own.about).note("Comes with ick");
             let mut on = !settings.own_off.contains(own.id);
             let was = on;
-            Property { id: &id, tip, note: "Comes with ick", ..Property::default() }.form(ui, |_, name| {
+            Property { id: &id, tip, ..Property::default() }.form(ui, |_, name| {
                 if let Some(_popup) = menu::context(ui, &id, name) {
                     menu::group(ui, "Comes with ick");
                     if menu::MenuRow::new(&format!("{id}-turn"), "Use this skill").does(own.about).check(on).show(ui) {
