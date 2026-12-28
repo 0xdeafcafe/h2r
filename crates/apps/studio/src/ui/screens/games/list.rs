@@ -2,7 +2,7 @@
 
 use dear_imgui_rs::{Key as K, MouseButton, Ui};
 
-use super::{Ask, Games, Keep};
+use super::{Ask, Games, Keep, again, details::failed_level};
 use crate::app::films::size_line;
 use crate::app::games::{Next, Row, Said, Show, State, What};
 use crate::app::games_keep::Keeping;
@@ -185,7 +185,7 @@ impl Games {
     }
 
     /// What can be done to a row, on its right-click menu.
-    fn row_menu(&self, cx: &Cx<'_, '_>, row: &Row) -> Option<Ask> {
+    fn row_menu(&self, cx: &mut Cx<'_, '_>, row: &Row) -> Option<Ask> {
         let ui = cx.ui;
         let id = || row.id.clone();
         let mut ask = None;
@@ -205,6 +205,16 @@ impl Games {
                 ask = Some(Ask::Open(id(), None));
             }
         }
+        if matches!(row.state, State::Converting(_)) {
+            let stopping = cx.app.content_progress().is_some_and(|p| p.source == row.id && p.cancelled);
+            if MenuRow::from_label("Cancel###games-convert-cancel")
+                .does(crate::app::activity::CANCEL_CONVERT)
+                .off(stopping.then_some("The conversion is stopping"))
+                .show(ui)
+            {
+                ask = Some(Ask::CancelConversion(id()));
+            }
+        }
         if row.converts() && MenuRow::new("games-again", "Convert it again").icon(Icon::Repeat).does(AGAIN).off(converting(&row.state)).show(ui) {
             ask = Some(Ask::Convert(id(), What::all()));
         }
@@ -212,12 +222,31 @@ impl Games {
         {
             ask = Some(Ask::Delete(id(), Vec::new()));
         }
-        if row.store.is_some() && MenuRow::new("games-log", "Its log").icon(Icon::Console).does("What the last conversion said").key(Bound::Own("L")).show(ui) {
+        let picked = cx.app.imports.picked.as_deref().filter(|_| self.picked().is_some_and(|p| p.id == row.id));
+        let missing_files = row.state == State::Failed && failed_level(row, picked).is_some_and(|level| !level.lacks.is_empty());
+        if missing_files && MenuRow::from_label("Try again###games-retry")
+            .icon(Icon::Repeat)
+            .does("Converts only the levels that failed")
+            .key(Bound::Own("R"))
+            .show(ui)
+        {
+            ask = Some(Ask::Convert(id(), again(row)));
+        }
+        let log = if missing_files {
+            MenuRow::from_label("Show the log###games-show-log")
+        } else {
+            MenuRow::new("games-log", "Its log")
+        };
+        if row.store.is_some() && log.icon(Icon::Console).does("What the last conversion said").key(Bound::Own("L")).show(ui) {
             ask = Some(Ask::Show(super::LOG));
         }
         let nowhere = (row.path.as_os_str().is_empty() || row.state == State::Gone).then_some("It is not there");
         if MenuRow::new("games-reveal", show_in_manager()).icon(Icon::FolderOpen).does("Shows it outside ick").off(nowhere).show(ui) {
             ask = Some(Ask::Reveal(row.path.clone()));
+        }
+        ask = Self::converted_menu(cx, row).or(ask);
+        if row.deletes() {
+            ask = Self::kept_menu(cx).or(ask);
         }
         menu::rule(ui);
         let stays = cx.app.games_stays(row);

@@ -62,8 +62,9 @@ Both are read from the game's files as they are, so a level has them before it
 is converted (`map_cards::source_levels`, read once for each look at the
 places). A level shows its map file's name only when nothing below names it: a
 Halo 2 map as the file is, one of Halo or Halo 3 as words (`dark_forest` is Dark
-forest). Its tooltip and the details always say the map file, and the search
-finds it by either.
+forest). Its tooltip says the map file, and the search finds it by either
+name. **Level details** in the card's menu shows the file name and a preview
+when a picture is available.
 
 A level has this one name everywhere: Games, Open level, the tabs, Home, the
 Library, Play and the World panel all ask `app/level_names.rs`
@@ -95,9 +96,9 @@ multiplayer is listed as the others are.
 | **Add a game...** | Picks a disc image or a map file. A map file adds the folder it is in | A drop anywhere on the page does the same |
 | **Look in a folder...** | Picks a folder, and lists every game in it | |
 | **All, Need you, Ready** | Which games are listed | |
-| A game | Its levels below, its details beside | Twice: opens the level of it that was open last. Right click: what it needs, open, convert it again, its log, show it in Finder, take it off |
+| A game | Its levels below, its details beside | Twice: opens the level of it that was open last. Right click: what it needs, open, cancel a conversion, its log, show it in Finder, take it off. **Converted** shows what opens and the last conversion time when recorded. **Where converted levels are** shows the converted-level folder and lets you move it |
 | The word at the end of a row | The one thing it needs next: Open, Convert, Update, Fix, Check again, Find, Add | |
-| A level | Its state, its map file, why it failed and what was left out | Twice: opens it. Right click: open, start a level from it, convert it by itself, what was left out, leave it out, delete it |
+| A level | Its state and what was left out, or the failure banner | Twice: opens it. Right click: open, start a level from it, convert it by itself, what was left out, leave it out, delete it, see its map file and preview |
 | A level, dragged | Onto the tabs over the page: opens it. Onto the World's tab: brings the World in front after 0.6 s, where letting go opens it too. The card says why one can't be opened | |
 | A box dragged from between level cards | Picks levels that can be converted or updated together | Shift adds. The primary shortcut modifier toggles. The box scrolls at the pane edge |
 | A red line of the log | Picks its level | |
@@ -148,7 +149,8 @@ disc that was moved; the game is Ready then.
 One conversion runs at a time (`Games::queue`). **Cancel** stops it at the
 next level or file boundary and keeps the units that are already complete.
 Each game uses the Halo 2 files prepared by the workspace. The status bar,
-Output and the Games page offer cancellation while there is work to stop.
+Output and the converting game's row menu offer cancellation while there is
+work to stop.
 
 | Asked for | Converts |
 |---|---|
@@ -197,8 +199,9 @@ because an item can only change a map the game's own disc has.
 
 ## Deleting converted levels
 
-**Delete levels...** on a game lists its converted levels with a tick and the
-room each gives back. **Delete it** does one. This is for Halo and Halo 3,
+**Delete levels...** in a game's row menu lists its converted levels with a tick
+and the room each gives back. **Delete it** in a level card's menu does one.
+This is for Halo and Halo 3,
 whose levels are converted one by one with a receipt of what each reads.
 
 | | |
@@ -226,9 +229,10 @@ the page says so until then.
 
 ## Keeping converted levels elsewhere
 
-What ick converted, of every game, is in one folder: `<data>/tags`. **Keep them
-elsewhere...** in the details picks another, such as one on a bigger disk, and
-moves what is there. **Keep them with ick again** moves it back.
+What ick converted, of every game, is in one folder: `<data>/tags`. In a
+game's row menu, **Where converted levels are** shows the folder. **Keep them
+elsewhere...** picks another, such as one on a bigger disk, and moves what is
+there. **Keep them with ick again** moves it back.
 
 | Step | |
 |---|---|
@@ -262,8 +266,9 @@ pane to the front at the level.
 
 A Custom Edition level keeps its pictures and sounds in `bitmaps.map` and
 `sounds.map` beside it. One whose conversion found neither there nor in
-another folder of the list has **Find bitmaps.map…** or **Find missing files…** in its banner, which picks a
-folder, or a disc as the computer shows it.
+another folder of the list has **Find bitmaps.map…** or **Find missing files…**
+in its banner, which picks a folder or a disc. **Try again** and **Show the log**
+are in the game's row menu when the banner asks for files.
 
 | Step | |
 |---|---|
