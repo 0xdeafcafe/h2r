@@ -114,7 +114,7 @@ impl Page {
         if !cx.app.upscale.desktop() { return 0.0; }
         let ui = cx.ui;
         let check = (size::CHECK + space::tab() + ui.calc_text_size(LEAVE_OUT)[0]).ceil();
-        let channels = if model { 0.0 } else { bar::GAP + tabs::switch_width(ui, &CHANNELS) + bar::NEXT + size::TOOL };
+        let channels = if model { 0.0 } else { bar::gap_width() + tabs::switch_width(ui, &CHANNELS) + bar::next_width() + size::TOOL };
         check + channels
     }
 

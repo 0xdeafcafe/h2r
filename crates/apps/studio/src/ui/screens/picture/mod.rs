@@ -757,7 +757,7 @@ impl Picture {
         let ui = cx.ui;
         let choices = upscale::Page::choices_width(cx, model);
         let at_right = choices > 0.0 && cx.room[0] >= size::LEFT.0 + choices + size::TOOL;
-        let width = size::TOOL + if at_right { choices + bar::NEXT } else { 0.0 };
+        let width = size::TOOL + if at_right { choices + bar::next_width() } else { 0.0 };
         let mut to = None;
         bar::tools(ui, "picture-more", cx.room[0], width, |end, _| match end {
             bar::End::Left => {
@@ -903,83 +903,85 @@ impl Screen for Picture {
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
-        let Some(at) = self.ready(cx).filter(|at| at.is_there()) else { return };
-        // Only a level's tag has fields to show.
-        let views = &VIEWS[..if at.tag().is_some() { VIEWS.len() } else { View::ALL.len() }];
-        let target = match at {
-            Front::Picture(id) => cx.app.shown_tags().tag(id).map(|t| picture_actions::bitmap(&t.name, self.at.image as usize, None)),
-            Front::Own(n) => cx.app.own_picture(Doc::SourceAsset(n)).map(|own| {
-                picture_actions::bitmap(own.tag.trim_start_matches("bitm:"), 0, Some(&own.package))
-            }),
-            Front::Missing => None,
-        };
-        let ui = cx.ui;
-        let see_word = ui.calc_text_size("See")[0].ceil() + 2.0 * space::ICON;
-        let see = tools::SEE_W + bar::NEXT + size::TOOL;
-        let open = self.state == State::Open;
-        if let Some((model, line)) = cx.app.upscale_showing().filter(|_| open && at.tag().is_some()) {
-            self.upscale_tools(cx, model, line);
-            return;
-        }
-        let two = open && self.view != View::Make;
-        let sides = if two { tabs::switch_width(ui, &SIDES) + bar::GAP } else { 0.0 };
-        let right = tabs::switch_width(ui, views) + see + bar::GAP + sides;
-        // The brush's own choices come before a word its field's tooltip says too.
-        let worded = open && cx.room[0] - right - see_word > STROKE_ROOM;
-        let right = right + if worded { see_word } else { 0.0 };
-        bar::tools(ui, "picture-more", cx.room[0], right, |end, room| match end {
-            bar::End::Left => {
-                let mut used = 0.0;
-                if two && let Some(made) = &self.made {
-                    let (to, width) = tools::paint_on(ui, made);
-                    self.turn = to.or(self.turn);
-                    used = width;
-                }
-                let off = self.holds().map(str::to_owned);
-                let press = self.made.as_deref().and_then(Material::presses).map(Result::err);
-                let press = press.filter(|_| cx.app.pixels.copy == 0);
-                let room = room - used;
-                tools::options(ui, cx.app, &mut self.hand, press, off.as_deref(), room);
-                if let Some(target) = &target {
-                    bar::gap(ui);
-                    picture_actions::tool(ui, "picture-maker", size::TOOL, target, cx.actions);
-                }
+        bar::document_tools(|| {
+            let Some(at) = self.ready(cx).filter(|at| at.is_there()) else { return };
+            // Only a level's tag has fields to show.
+            let views = &VIEWS[..if at.tag().is_some() { VIEWS.len() } else { View::ALL.len() }];
+            let target = match at {
+                Front::Picture(id) => cx.app.shown_tags().tag(id).map(|t| picture_actions::bitmap(&t.name, self.at.image as usize, None)),
+                Front::Own(n) => cx.app.own_picture(Doc::SourceAsset(n)).map(|own| {
+                    picture_actions::bitmap(own.tag.trim_start_matches("bitm:"), 0, Some(&own.package))
+                }),
+                Front::Missing => None,
+            };
+            let ui = cx.ui;
+            let see_word = ui.calc_text_size("See")[0].ceil() + 2.0 * space::ICON;
+            let see = tools::SEE_W + bar::next_width() + size::TOOL;
+            let open = self.state == State::Open;
+            if let Some((model, line)) = cx.app.upscale_showing().filter(|_| open && at.tag().is_some()) {
+                self.upscale_tools(cx, model, line);
+                return;
             }
-            bar::End::Right => {
-                if open {
-                    if worded {
-                        bar::word(ui, "See");
+            let two = open && self.view != View::Make;
+            let sides = if two { tabs::switch_width(ui, &SIDES) + bar::gap_width() } else { 0.0 };
+            let right = tabs::switch_width(ui, views) + see + bar::gap_width() + sides;
+            // The brush's own choices come before a word its field's tooltip says too.
+            let worded = open && cx.room[0] - right - see_word > STROKE_ROOM;
+            let right = right + if worded { see_word } else { 0.0 };
+            bar::tools(ui, "picture-more", cx.room[0], right, |end, room| match end {
+                bar::End::Left => {
+                    let mut used = 0.0;
+                    if two && let Some(made) = &self.made {
+                        let (to, width) = tools::paint_on(ui, made);
+                        self.turn = to.or(self.turn);
+                        used = width;
                     }
-                    let over = self.over.as_ref().is_some_and(Over::is_there);
-                    tools::sees(ui, cx.app, &mut self.see, over, &mut self.copy);
-                    bar::next(ui);
-                    let grid = Tool::new("picture-grid", Icon::Grid, "Grid", "Lines every 32 pixels. From 800% on each pixel has its own").key(Bound::None);
-                    if grid.switch(self.grid).show(ui) {
-                        self.grid ^= true;
+                    let off = self.holds().map(str::to_owned);
+                    let press = self.made.as_deref().and_then(Material::presses).map(Result::err);
+                    let press = press.filter(|_| cx.app.pixels.copy == 0);
+                    let room = room - used;
+                    tools::options(ui, cx.app, &mut self.hand, press, off.as_deref(), room);
+                    if let Some(target) = &target {
+                        bar::gap(ui);
+                        picture_actions::tool(ui, "picture-maker", size::TOOL, target, cx.actions);
                     }
-                    bar::gap(ui);
                 }
-                if two {
-                    if let Some(to) = tabs::switch(ui, "picture-sides", &SIDES, self.sides(cx.app) as usize) {
-                        cx.app.pixels.page.show(Sides::ALL[to]);
+                bar::End::Right => {
+                    if open {
+                        if worded {
+                            bar::word(ui, "See");
+                        }
+                        let over = self.over.as_ref().is_some_and(Over::is_there);
+                        tools::sees(ui, cx.app, &mut self.see, over, &mut self.copy);
+                        bar::next(ui);
+                        let grid = Tool::new("picture-grid", Icon::Grid, "Grid", "Lines every 32 pixels. From 800% on each pixel has its own").key(Bound::None);
+                        if grid.switch(self.grid).show(ui) {
+                            self.grid ^= true;
+                        }
+                        bar::gap(ui);
                     }
-                    bar::gap(ui);
-                }
-                if let Some(to) = tabs::switch(ui, "picture-view", views, self.view as usize) {
-                    if to == VIEWS.len() - 1 {
-                        self.wrap.leave(cx);
-                        self.sheet.leave(cx.app);
-                        self.bands.leave(&mut self.run);
-                        cx.app.upscale_view(Some(false), 1.0 / 3.0);
-                    } else {
-                        cx.app.upscale_view(None, 0.5);
-                        match View::ALL.get(to) {
-                            Some(&view) => self.go(cx, view),
-                            None => tag::show(cx.app, "data"),
+                    if two {
+                        if let Some(to) = tabs::switch(ui, "picture-sides", &SIDES, self.sides(cx.app) as usize) {
+                            cx.app.pixels.page.show(Sides::ALL[to]);
+                        }
+                        bar::gap(ui);
+                    }
+                    if let Some(to) = tabs::switch(ui, "picture-view", views, self.view as usize) {
+                        if to == VIEWS.len() - 1 {
+                            self.wrap.leave(cx);
+                            self.sheet.leave(cx.app);
+                            self.bands.leave(&mut self.run);
+                            cx.app.upscale_view(Some(false), 1.0 / 3.0);
+                        } else {
+                            cx.app.upscale_view(None, 0.5);
+                            match View::ALL.get(to) {
+                                Some(&view) => self.go(cx, view),
+                                None => tag::show(cx.app, "data"),
+                            }
                         }
                     }
                 }
-            }
+            });
         });
     }
 
