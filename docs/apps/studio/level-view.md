@@ -61,7 +61,10 @@ triangle centres use the collision trees. The compositor takes the
 nearest surface, desaturates and dims the faded group, and tints the
 highlight with a one-pixel inner outline. The sky keeps its colour.
 The [World picker](bsp-editing.md#the-rendered-bsp) drives the same
-groups in native Studio and the browser.
+groups in native Studio and the browser. The menu draws its own plan
+from the opening meshes in `atlas.rs` and `atlas_picture.rs`, independently
+of this process. The offscreen `level.bsp_picture` call remains available
+to clients that need a camera view from the renderer.
 
 ### The order of the pictures
 

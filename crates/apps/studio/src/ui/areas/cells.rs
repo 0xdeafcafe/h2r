@@ -40,16 +40,22 @@ pub(in crate::ui) fn bsp_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>)
         }
         app.areas.rendered.pictures.open = true;
         let atlas = app.bsp_atlas();
-        let regions: Vec<_> = list.iter().map(|b| Region {
-            index: b.index,
-            name: None,
-            file: &b.name,
-            picture: app.bsp_thumbnail(b.index),
-            floor: atlas.and_then(|a| a.parts.get(usize::from(b.index))).map_or(&[][..], |p| p.mask.as_slice()),
+        let regions: Vec<_> = list.iter().map(|b| {
+            let part = atlas.and_then(|a| a.parts.get(usize::from(b.index)));
+            Region {
+                index: b.index,
+                name: b.plain(),
+                picture: app.bsp_thumbnail(b.index),
+                walls: part.map_or(&[][..], |p| p.walls.as_slice()),
+                anchor: atlas.zip(part).filter(|(_, p)| p.mask.contains(&255))
+                    .map(|(a, p)| a.project(p.eye)),
+            }
         }).collect();
         let picker = Picker {
             regions: &regions,
             plan: app.bsp_map_texture(),
+            marker: atlas.map(|a| a.project(app.session.camera().eye())),
+            error: app.areas.rendered.pictures.error(),
             current: app.bsp_now(),
             previous: app.areas.rendered.hover,
             follow: app.areas.rendered.follow,

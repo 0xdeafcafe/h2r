@@ -30,6 +30,7 @@ pub struct ReadOptions {
     /// Whether the read builds the map's [`Scene`] (sky, atmosphere, object
     /// models) and lets the native world load when something draws it.
     pub build_scenes: bool,
+    keep_picker_geometry: bool,
     #[cfg(feature = "native-preview")]
     pub palette: Option<crate::native_view::ScenePalette>,
     /// Where the native worlds take their bakes from ([`Session::bake_roots`]).
@@ -266,6 +267,7 @@ pub fn read_map_offering(
         opened_plants: Default::default(),
         world,
         world_failed,
+        picker_geometry: (options.keep_picker_geometry && lit.bsps.len() > 1).then_some(lit),
         water,
         collision,
         objects,
@@ -297,6 +299,16 @@ pub fn read_map_offering(
 }
 
 impl Session {
+    /// Meshes for fitting a structure that has no recorded floor.
+    pub fn picker_geometry(&self) -> Option<&geometry::LitWorld> {
+        self.doc.as_ref()?.picker_geometry.as_ref()
+    }
+
+    /// Transfer the meshes already read for picking, without rereading the level.
+    pub fn take_picker_geometry(&mut self) -> Option<geometry::LitWorld> {
+        self.doc.as_mut()?.picker_geometry.take()
+    }
+
     /// What [`read_map`] needs from this session, to read a map on
     /// another thread.
     pub fn read_options(&self) -> ReadOptions {
@@ -304,6 +316,7 @@ impl Session {
             opening_camera: None,
             opening_aspect: FRAME_ASPECT,
             build_scenes: self.build_scenes,
+            keep_picker_geometry: self.keep_picker_geometry,
             #[cfg(feature = "native-preview")]
             palette: self.scene_palette.clone(),
             #[cfg(feature = "native-preview")]

@@ -1760,7 +1760,11 @@ impl App {
             together: Default::default(),
             assistants: Default::default(),
             compared: Default::default(),
-            session: Box::default(),
+            session: {
+                let mut session = Box::<Session>::default();
+                session.keep_picker_geometry = true;
+                session
+            },
             loads: Default::default(),
             reads: Default::default(),
             saves: Default::default(),

@@ -91,6 +91,7 @@ struct Doc {
     world: Vec<Tri>,
     /// How many BSP sections failed to load.
     world_failed: usize,
+    picker_geometry: Option<geometry::LitWorld>,
     /// The water the map came with, or why it did not read
     /// ([`crate::water`]).
     water: std::result::Result<crate::water::LevelWater, String>,
@@ -401,6 +402,8 @@ pub struct Session {
     scenes: Vec<(String, Arc<Scene>)>,
     /// Whether opening a map builds its [`Scene`] (textures and models).
     pub build_scenes: bool,
+    /// Retain the textured structure of multi-BSP levels for one picker draw.
+    pub keep_picker_geometry: bool,
 }
 
 impl Default for Session {
@@ -451,6 +454,7 @@ impl Session {
             last_package: None,
             scenes: Vec::new(),
             build_scenes: true,
+            keep_picker_geometry: false,
         }
     }
 
