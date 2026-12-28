@@ -116,6 +116,7 @@ fn structure_options() -> Options<'static> {
         sky: false,
         visibility: true,
         skin: None,
+        brought: &[],
     }
 }
 
@@ -273,6 +274,7 @@ fn a_grown_sky_strip_is_refused() {
         sky: true,
         visibility: false,
         skin: None,
+        brought: &[],
     };
     let why = grow(&src, &e, &sky).err().unwrap();
     assert!(why.contains("strip"), "{why}");

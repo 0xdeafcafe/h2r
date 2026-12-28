@@ -458,6 +458,9 @@ the list's end the last is halved per level (`lod_ratio`).
 - Skins pass through both sections' node maps. A bone the lower section
   lacks is added to its own, and its save writes it a node map with it. It is
   refused past the most bones the game draws a section with.
+- A face goes to the lower section's first part of the same kind and
+  material. When it has none, it takes the high section's part, numbered
+  after its own, and its save writes it.
 - Its op log is the high section's log, then `mode`, `select_all` and
   `simplify`.
 - All the levels are one undo step, and the section stops being **Use

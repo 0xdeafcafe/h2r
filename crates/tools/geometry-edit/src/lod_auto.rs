@@ -9,10 +9,17 @@
 //! through both node maps. Its op log is the high section's log followed
 //! by the simplify: replayed on the high section's import (and the node
 //! maps), it gives the filled mesh. All the levels are one undo step.
+//!
+//! A face goes to the lower section's part of the same kind and material
+//! ([`Parts`]). One it has no such part for brings the high section's, so
+//! a plainer copy that left the glass out can wear it.
 
 use std::collections::BTreeSet;
 
+use tags::bytes::u16_at;
+
 use super::*;
+use crate::skin::{CENTROID_NODES, CENTROID_WEIGHTS, PART_BONES};
 
 /// The ratios `auto` uses when none are given: each level half the one
 /// above it.
@@ -85,6 +92,41 @@ fn widened(from: &[u8], to: &[u8], used: &BTreeSet<u8>) -> Vec<u8> {
     out
 }
 
+/// The parts of a lower section as a fill finds and adds to them.
+struct Parts {
+    /// Its own, then the ones brought.
+    all: Vec<Vec<u8>>,
+    own: usize,
+}
+
+impl Parts {
+    /// The part for a face of the high section's part `from`, wearing
+    /// `material`: the first of the same kind that wears it, else `from`
+    /// itself, brought. `bone` says where the high section's bones are here.
+    fn place(&mut self, from: &[u8], material: u16, bone: impl Fn(u8) -> Option<u8>) -> u16 {
+        let kind = u16_at(from, 0);
+        let found = self.all.iter().position(|p| u16_at(p, 0) == kind && u16_at(p, 4) == material);
+        let at = found.unwrap_or_else(|| {
+            let mut part = from.to_vec();
+            part[4..6].copy_from_slice(&material.to_le_bytes());
+            // Its subparts are the high section's: it is written with one of
+            // its own.
+            part[0xa..0xe].fill(0);
+            if let Some(own) = self.all.first() {
+                part[PART_BONES] = own[PART_BONES];
+            }
+            // What its middle follows only orders glass, so a bone that no
+            // vertex here follows can be the first.
+            for n in &mut part[CENTROID_NODES..CENTROID_WEIGHTS] {
+                *n = bone(*n).unwrap_or(0);
+            }
+            self.all.push(part);
+            self.all.len() - 1
+        });
+        at as u16
+    }
+}
+
 fn simplify_ops(ratio: f32) -> [MeshOp; 3] {
     [
         MeshOp::Mode { mode: mesh_edit::SelectMode::Face },
@@ -94,6 +136,20 @@ fn simplify_ops(ratio: f32) -> [MeshOp; 3] {
 }
 
 impl GeometrySession {
+    /// The parts `t` was given from its near level, after its own.
+    pub(super) fn brought_parts(&self, t: Target) -> &[Vec<u8>] {
+        self.state.parts.iter().find(|p| p.0 == t).map_or(&[], |p| p.1.as_slice())
+    }
+
+    /// The parts of section `t` in its file.
+    fn own_parts(&self, t: Target) -> Vec<Vec<u8>> {
+        let Some(Source::Model { model, section, .. }) = self.find(t).map(|o| &o.source) else {
+            return Vec::new();
+        };
+        let source = model.sections.get(*section).and_then(Option::as_ref);
+        source.map(|src| crate::skin::parts(src).map(<[u8]>::to_vec).collect()).unwrap_or_default()
+    }
+
     /// The model sections the lower levels of open model section `t`
     /// name, nearest first, as targets: what [`Self::auto_lower_lods`]
     /// fills. The caller opens them first.
@@ -127,7 +183,7 @@ impl GeometrySession {
     /// stops being used for its lower levels itself. Refused whole,
     /// naming the section, when a ratio is out of range, a section is not
     /// open, or a lower section would follow more bones than the game draws
-    /// one with. A bone a lower section lacks is added to its own.
+    /// one with. A bone or a part a lower section lacks is added to its own.
     pub fn auto_lower_lods(&mut self, t: Target, ratios: &[f32]) -> Result<Vec<AutoLod>, Error> {
         if ratios.is_empty() || ratios.iter().any(|&r| !(r > 0.0 && r <= 1.0)) {
             return Err(Error::Refused {
@@ -142,6 +198,7 @@ impl GeometrySession {
         let (model, section) = (model.clone(), *section);
         let weighted = self.ops(t).iter().any(MeshOp::writes_weights);
         let high = Mesh::clone(self.mesh(t).ok_or_else(|| Error::NotOpen(t.id()))?);
+        let high_parts = [self.own_parts(t), self.brought_parts(t).to_vec()].concat();
         let mut made = Vec::with_capacity(lower.len());
         for (rank, &x) in lower.iter().enumerate() {
             let Some(current) = self.mesh(x) else {
@@ -174,18 +231,29 @@ impl GeometrySession {
             } else {
                 (from.to_vec(), to.to_vec())
             };
-            let lod = current
+            let mut lod = current
                 .with_geometry_of(&simple, |n| node_between(&from, &to, n))
                 .map_err(|e| refused(e.to_string()))?;
+            let own = self.own_parts(x);
+            let mut parts = Parts { own: own.len(), all: own };
+            lod.renumber_groups(|group, material| match high_parts.get(usize::from(group)) {
+                Some(part) => parts.place(part, material, |n| used.contains(&n).then(|| node_between(&from, &to, n)).flatten()),
+                None => group,
+            });
+            let brought = parts.all.split_off(parts.own);
             if grown {
                 self.check_bones_of(x, &lod, &to)?;
             }
-            made.push((x, ratio, lod, grown.then_some(to)));
+            made.push((x, ratio, lod, grown.then_some(to), brought));
         }
         let before = self.state.clone();
         self.record(before, None, "make the lower LODs");
         let mut out = Vec::with_capacity(made.len());
-        for (x, ratio, lod, to) in made {
+        for (x, ratio, lod, to, brought) in made {
+            self.state.parts.retain(|p| p.0 != x);
+            if !brought.is_empty() {
+                self.state.parts.push((x, Arc::new(brought)));
+            }
             if let Some(to) = to {
                 self.put_bones(x, to);
             }
@@ -247,5 +315,25 @@ mod tests {
         assert_eq!(wide, [2, 4, 9], "its own keep their places, and a bone nothing follows stays out");
         assert_eq!(node_between(&from, &wide, 1), Some(2));
         assert_eq!(widened(&from, &wide, &BTreeSet::from([0, 1])), wide);
+    }
+
+    #[test]
+    fn a_face_goes_to_the_part_that_draws_the_same() {
+        use crate::grow::tests::part;
+        let glass = |material| {
+            let mut p = part(3, 0xb, material);
+            p[0] = 4;
+            p[CENTROID_NODES] = 1;
+            p
+        };
+        let mut parts = Parts { all: vec![part(6, 0xb, 2), part(3, 0xb, 0)], own: 2 };
+        let bone = |n: u8| (n == 1).then_some(5);
+        assert_eq!(parts.place(&part(3, 0xb, 0), 0, bone), 1, "its own of that material, wherever it is");
+        assert_eq!(parts.place(&glass(2), 2, bone), 2, "another kind of the same material is another part");
+        assert_eq!(parts.place(&glass(2), 2, bone), 2, "brought once");
+        assert_eq!(parts.all.len(), 3);
+        let brought = &parts.all[2];
+        assert_eq!((u16_at(brought, 0), u16_at(brought, 4), u16_at(brought, 0xc)), (4, 2, 0));
+        assert_eq!(brought[CENTROID_NODES..CENTROID_WEIGHTS], [5, 0, 0, 0]);
     }
 }

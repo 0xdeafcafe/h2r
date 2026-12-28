@@ -442,6 +442,10 @@ struct State {
     /// The bones a section's weights name once an edit added some
     /// ([`rig`]): its own node map and then the new ones.
     bones: Vec<(Target, Arc<Vec<u8>>)>,
+    /// The parts a plainer copy took from its near level because it had none
+    /// that draws the same ([`GeometrySession::auto_lower_lods`]), numbered
+    /// after its own.
+    parts: Vec<(Target, Arc<Vec<Vec<u8>>>)>,
     /// The number of the step that made this state
     /// ([`GeometrySession::step_serial`]).
     step: u64,
@@ -1806,6 +1810,7 @@ impl GeometrySession {
                             sky: false,
                             visibility: true,
                             skin: None,
+                            brought: &[],
                         },
                     )?;
                     grown_writes(
@@ -1974,6 +1979,7 @@ impl GeometrySession {
                             sky: model.sky,
                             visibility: false,
                             skin: skin.as_ref(),
+                            brought: self.brought_parts(target(s)),
                         },
                     )
                     .map_err(|r| refuse(s, r))?;

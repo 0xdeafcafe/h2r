@@ -822,3 +822,55 @@ fn a_plainer_copy_takes_the_bones_it_lacks() {
     assert!(s.undo());
     assert_eq!(s.edited_bones(low), None, "one step of undo takes the bones too");
 }
+
+/// A plainer copy without the near level's glass takes the part, and its save
+/// writes it: a Warthog's hull has parts its far copies have not.
+#[test]
+fn a_plainer_copy_takes_the_parts_it_lacks() {
+    use crate::grow::tests::part;
+    use mesh_edit::Corner;
+    use tags::bytes::u16_at;
+    use tags::geometry::ResourceKind;
+
+    let (high, _, mut read) = model_in(map::ResourceFile::Local, None);
+    let low = Target::new(TargetKind::ModeSection, high.tag, 1);
+    let Source::Model { model, .. } = read.opened.remove(0).source else { panic!("a model's part") };
+    let mut model = Arc::into_inner(model).expect("the session let go of it");
+    model.lods = vec![(model.box_at.unwrap(), [1, -1, -1, -1, -1, 0])];
+    // The near level draws a triangle in each of two materials, the far one
+    // all of its quad in the second.
+    for (n, parts) in [[part(3, 0xb, 0), part(3, 0xb, 1)].concat(), part(6, 0xb, 1)].into_iter().enumerate() {
+        let section = model.sections[n].as_mut().unwrap();
+        *section.data.resource_mut(ResourceKind::Block, 0, 0).unwrap() = parts;
+    }
+    let model = Arc::new(model);
+    let quad = |groups: [u16; 2], materials: [u16; 2]| {
+        let source = mesh_edit::Source {
+            positions: vec![[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [-1.0, 1.0, 0.0], [1.0, 1.0, 0.0]],
+            corners: vec![Corner::default(); 4],
+            skins: Vec::new(),
+            triangles: vec![[0, 1, 2], [1, 3, 2]],
+            groups: groups.to_vec(),
+            materials: materials.to_vec(),
+        };
+        Arc::new(Mesh::from_triangles(source).unwrap().0)
+    };
+    let mut s = GeometrySession::new();
+    for (target, section, original) in [(high, 0, quad([0, 1], [0, 1])), (low, 1, quad([0, 0], [1, 1]))] {
+        let source = Source::Model { local: true, model: model.clone(), section };
+        s.open_read(TargetRead(Opened { target, name: "a quad".into(), source, original, no_append: None }));
+    }
+
+    s.auto_lower_lods(high, &[1.0]).unwrap();
+    let lod = s.mesh(low).unwrap().export();
+    let mut worn: Vec<_> = lod.groups.iter().copied().zip(lod.materials.iter().copied()).collect();
+    worn.sort_unstable();
+    assert_eq!(worn, [(0, 1), (1, 0)], "its own part takes the second material, the brought one the first");
+    assert_eq!(s.brought_parts(low).iter().map(|p| u16_at(p, 4)).collect::<Vec<_>>(), [0]);
+    assert_eq!(s.check(Some(low))[0].refused, None);
+    let saved = s.changes().unwrap();
+    assert_eq!(saved.appended.iter().map(|a| a.target).collect::<Vec<_>>(), [low]);
+
+    assert!(s.undo());
+    assert!(s.brought_parts(low).is_empty() && !s.has_changes());
+}

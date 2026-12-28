@@ -6,6 +6,7 @@
 //! - Parts keep their source order, kind and every byte the writer does
 //!   not set; a part left with no face is dropped. Repainted opaque
 //!   structure faces can add a part with the source face's draw settings.
+//!   A plainer copy filled from a nearer one can bring that one's parts.
 //!   Each part is
 //!   a triangle list (flag `0x8`) with one subpart, as
 //!   `h1_convert::structure::raw_block` and `h1_assets::models::mode` write
@@ -56,6 +57,9 @@ pub(crate) struct Options<'a> {
     pub visibility: bool,
     /// The bones its vertices name change.
     pub skin: Option<&'a Reskin>,
+    /// Parts a fill brought ([`crate::GeometrySession::auto_lower_lods`]),
+    /// numbered after the section's own.
+    pub brought: &'a [Vec<u8>],
 }
 
 /// One written part, for the owner's section counts.
@@ -152,6 +156,7 @@ pub(crate) fn grow(src: &SectionSource, e: &Export, o: &Options<'_>) -> Result<G
         .resource(ResourceKind::Block, parts_field, 0)
         .unwrap_or(&[])
         .chunks_exact(part_stride)
+        .chain(o.brought.iter().map(Vec::as_slice))
         .collect();
     let old_subparts: Vec<&[u8]> = src
         .data
