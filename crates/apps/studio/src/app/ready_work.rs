@@ -417,6 +417,9 @@ impl App {
         if self.object_thumbnails.waiting() {
             self.ready_work.wants(Kind::Pictures);
         }
+        if !self.building_wants().is_empty() {
+            self.ready_work.wants(Kind::Pieces);
+        }
         let asked = &mut self.ready_work.asked;
         asked.retain(|(_, at)| now.saturating_duration_since(*at) < 2 * LOOK);
         let keys: Vec<&str> = Kind::ALL.into_iter().filter(|kind| asked.iter().any(|(of, _)| of == kind)).map(Kind::key).collect();
