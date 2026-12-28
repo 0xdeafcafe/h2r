@@ -44,13 +44,46 @@ struct Entry {
     icon: Option<Icon>,
 }
 
+/// The tags listed and what the book says of each, the same whatever is
+/// typed.
 #[derive(Default)]
-pub(super) struct Outline {
-    tags: Vec<Tag>,
-    rows: Vec<Entry>,
+pub(super) struct Known {
+    tags: Arc<Vec<Tag>>,
+    /// Where in `tags` each tag of the book is.
+    visible: Vec<Option<usize>>,
     owners: Vec<usize>,
     link_names: HashMap<usize, String>,
     part_names: HashMap<usize, String>,
+    /// The names of the objects and the parts in lower case, each with its
+    /// tag.
+    lower: Vec<(usize, String)>,
+}
+
+impl Known {
+    pub(super) fn of(book: &Book, tags: Arc<Vec<Tag>>) -> Self {
+        let ids: HashMap<_, _> = tags.iter().enumerate().map(|(i, t)| (t.address.as_str(), i)).collect();
+        let visible: Vec<_> = book.addresses.iter().map(|a| ids.get(a.as_str()).copied()).collect();
+        let mut owners = vec![0; tags.len()];
+        for (i, &id) in visible.iter().enumerate() {
+            if let Some(id) = id {
+                owners[id] = book.owners[i];
+            }
+        }
+        let part_names: HashMap<_, _> = visible.iter().zip(&book.part_names)
+            .filter(|(_, name)| !name.is_empty())
+            .filter_map(|(&tag, name)| Some((tag?, name.clone())))
+            .collect();
+        let link_names: HashMap<_, _> = book.objects.iter().filter_map(|t| Some((visible[t.root]?, t.name.clone()))).collect();
+        let lower = link_names.iter().chain(&part_names).map(|(&id, name)| (id, name.to_lowercase())).collect();
+        drop(ids);
+        Self { tags, visible, owners, link_names, part_names, lower }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Outline {
+    known: Arc<Known>,
+    rows: Vec<Entry>,
     pub shown: usize,
     pub total: usize,
     incomplete: bool,
@@ -123,36 +156,22 @@ impl Outline {
         self.search_folds.reveal([path]);
     }
 
-    pub(super) fn build(book: &Book, tags: Vec<Tag>, query: &str, here: &HashMap<String, map::TagId>, recent: &[String]) -> Self {
-        let ids: HashMap<_, _> = tags.iter().enumerate().map(|(i, t)| (t.address.as_str(), i)).collect();
-        let visible: Vec<_> = book.addresses.iter().map(|a| ids.get(a.as_str()).copied()).collect();
-        let mut owners = vec![0; tags.len()];
-        for (i, &id) in visible.iter().enumerate() {
-            if let Some(id) = id {
-                owners[id] = book.owners[i];
-            }
-        }
+    pub(super) fn build(book: &Book, known: Arc<Known>, query: &str, here: impl Fn(&str) -> bool, recent: &[String]) -> Self {
+        let (tags, visible) = (&known.tags, &known.visible);
         let mut out = Self {
             total: tags.len(),
             shown: tags.len(),
-            owners,
-            part_names: visible.iter().zip(&book.part_names)
-                .filter(|(_, name)| !name.is_empty())
-                .filter_map(|(&tag, name)| Some((tag?, name.clone())))
-                .collect(),
-            link_names: book.objects.iter().filter_map(|t| Some((visible[t.root]?, t.name.clone()))).collect(),
+            known: known.clone(),
             incomplete: book.incomplete,
             search: !query.is_empty(),
             ..Default::default()
         };
         if out.search {
-            let hits = ranked(tags.clone(), query, |a| here.contains_key(a));
-            out.hits.extend(hits.iter().map(|tag| ids[tag.address.as_str()]));
+            out.hits.extend(ranked_at(tags, query, here));
             let words = query.to_lowercase();
-            for (&id, name) in out.link_names.iter().chain(&out.part_names) {
-                let name = name.to_lowercase();
+            for (id, name) in &known.lower {
                 if words.split_whitespace().all(|word| name.contains(word)) {
-                    out.hits.insert(id);
+                    out.hits.insert(*id);
                 }
             }
             out.shown = out.hits.len();
@@ -162,7 +181,7 @@ impl Outline {
             let mut count = 0;
             for address in recent.iter().take(5) {
                 if let Some(object) = book.objects.iter().find(|o| visible[o.root].is_some() && book.addresses[o.root] == *address) {
-                    out.object(book, object, &visible, true);
+                    out.object(book, object, visible, true);
                     count += 1;
                 }
             }
@@ -180,7 +199,7 @@ impl Outline {
             let mut count = 0;
             while let Some(t) = objects.first().filter(|t| t.kind == first.kind) {
                 let before = out.rows.len();
-                out.object(book, t, &visible, false);
+                out.object(book, t, visible, false);
                 count += usize::from(out.rows.len() != before);
                 objects = &objects[1..];
             }
@@ -211,12 +230,17 @@ impl Outline {
         }
         if out.search && count > 0 { out.open_search(rest); }
         out.end(rest, count);
-        out.tags = tags;
         out
     }
 
     pub(super) fn is_object(&self, address: &str) -> bool {
-        self.link_names.keys().any(|&i| self.tags[i].address == address)
+        self.known.link_names.keys().any(|&i| self.known.tags[i].address == address)
+    }
+
+    /// The names of the first `n` objects listed.
+    #[cfg(feature = "native")]
+    pub(super) fn first(&self, n: usize) -> Vec<String> {
+        self.rows.iter().filter(|r| r.depth == 1 && r.tag.is_some()).filter_map(|r| r.branch.as_ref()).take(n).map(|b| b.name.clone()).collect()
     }
 
     pub(super) fn filtered(&self, path: &str) -> Option<bool> {
@@ -230,7 +254,7 @@ impl Outline {
             .filter(|r| !self.search || r.tag.is_some_and(|id| self.hits.contains(&id)))
             .filter_map(|r| r.tag)
             .filter(|id| seen.insert(*id))
-            .map(|id| self.tags[id].address.clone())
+            .map(|id| self.known.tags[id].address.clone())
             .collect()
     }
 
@@ -246,7 +270,7 @@ impl Outline {
             .filter_map(|r| r.tag)
             .filter(|id| seen.insert(*id))
             .map(|id| {
-                let t = &self.tags[id];
+                let t = &self.known.tags[id];
                 (leaf(t).into(), t.group.clone(), t.address.clone())
             })
             .collect()
@@ -256,14 +280,14 @@ impl Outline {
         let row = &self.rows[at];
         if let Some(kind) = row.settings { return kind.singular() }
         if row.part == Some(Part::Links)
-            && let Some(name) = self.link_names.get(&row.tag.unwrap())
+            && let Some(name) = self.known.link_names.get(&row.tag.unwrap())
         {
             return name;
         }
-        if row.part.is_some() && let Some(name) = self.part_names.get(&row.tag.unwrap()) {
+        if row.part.is_some() && let Some(name) = self.known.part_names.get(&row.tag.unwrap()) {
             return name;
         }
-        row.branch.as_ref().map_or_else(|| leaf(&self.tags[row.tag.unwrap()]), |b| &b.name)
+        row.branch.as_ref().map_or_else(|| leaf(&self.known.tags[row.tag.unwrap()]), |b| &b.name)
     }
 
     fn visible(&self, folds: &tag_tree::Folds) -> Vec<usize> {
@@ -277,7 +301,7 @@ impl Outline {
     }
 
     fn reveal(&self, address: &str, folds: &mut tag_tree::Folds) -> Option<usize> {
-        let matches = |r: &Entry| r.tag.is_some_and(|id| self.tags[id].address == address);
+        let matches = |r: &Entry| r.tag.is_some_and(|id| self.known.tags[id].address == address);
         let at = self.rows.iter().position(|r| r.branch.as_ref().is_some_and(|b| b.path.starts_with("object:")) && matches(r)).or_else(|| self.rows.iter().position(matches))?;
         folds.reveal(self.rows[..=at].iter().filter_map(|r| r.branch.as_ref()).filter(|b| b.end > at).map(|b| b.path.clone()));
         Some(at)
@@ -385,7 +409,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
         st.object_cursor
             .filter(|&i| {
                 let row = &out.rows[i];
-                row.part == Some(Part::Shared) && row.tag.is_some_and(|n| out.tags[n].address == a)
+                row.part == Some(Part::Shared) && row.tag.is_some_and(|n| out.known.tags[n].address == a)
             })
             .or_else(|| out.reveal(&a, &mut folds))
     });
@@ -460,7 +484,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
             let branch = entry.branch.as_deref();
             let count = branch.map(|b| grouped(b.count));
             let hit = if let Some(n) = entry.tag {
-                let tag = &out.tags[n];
+                let tag = &out.known.tags[n];
                 let address = &tag.address;
                 let local = st.level_tags.get(address).copied();
                 let object = branch.is_some();
@@ -475,7 +499,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
                     leaf(tag).replace('_', " ")
                 };
                 let note = match entry.part {
-                    Some(Part::Shared) => format!("{} objects", grouped(out.owners[n])),
+                    Some(Part::Shared) => format!("{} objects", grouped(out.known.owners[n])),
                     Some(Part::Links) => "Link".to_owned(),
                     _ => String::new(),
                 };
@@ -560,7 +584,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
     if let Some(i) = activate {
         cursor = Some(i);
         if let Some(n) = out.rows[i].tag {
-            asked.opened = Some(out.tags[n].address.clone());
+            asked.opened = Some(out.known.tags[n].address.clone());
             if open(i) == Some(false) {
                 fold = Some(i);
             }
@@ -577,7 +601,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
     if let Some(i) = cursor {
         let row = &out.rows[i];
         if let Some(n) = row.tag {
-            let address = &out.tags[n].address;
+            let address = &out.known.tags[n].address;
             if cursor != st.object_cursor || target.is_some() {
                 app.frame.side.clear_folder();
                 st.selected = Some(address.clone());
@@ -608,7 +632,7 @@ mod tests {
     fn coverage_filters_and_reveal_including_shared_and_linked_rows() {
         let book = crate::app::graph::objects::fixture();
         let tags: Vec<_> = book.addresses.iter().cloned().filter_map(tag_at).collect();
-        let build = |tags, q: &str| Outline::build(&book, tags, q, &HashMap::new(), &[]);
+        let build = |tags, q: &str| Outline::build(&book, Arc::new(Known::of(&book, Arc::new(tags))), q, |_| false, &[]);
         let out = build(tags.clone(), "");
         let mut shown = out.addresses();
         shown.sort();
@@ -646,7 +670,7 @@ mod tests {
     fn recent_has_independent_folds_and_reveal_uses_the_canonical_branch() {
         let book = crate::app::graph::objects::fixture();
         let tags = || book.addresses.iter().cloned().filter_map(tag_at).collect();
-        let build = |recent: &[String]| Outline::build(&book, tags(), "", &HashMap::new(), recent);
+        let build = |recent: &[String]| Outline::build(&book, Arc::new(Known::of(&book, Arc::new(tags()))), "", |_| false, recent);
         let mut folds = tag_tree::Folds::default();
         let out = build(&[]);
         let names: Vec<_> = out.visible(&folds).iter().map(|&at| out.label(at)).collect();

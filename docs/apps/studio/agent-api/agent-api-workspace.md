@@ -439,12 +439,15 @@ The same `tags` object sets how the Library arranges and narrows its tags
 | `mode` | `only_in` (tags the picked maps hold and no other map does) or `shared_by` (tags every picked map holds) |
 | `group_by` | `folders`, `type` or `objects`. Objects groups the Library by owner and part, with remaining tags by class |
 | `results` | `list` (default) or `tree` for ordinary searches. Objects opens branches that contain matches and restores the folds when the search clears |
+| `find` | Words for the Library's own search box, as typed. They are looked for when the pane next draws (`shell.capture` in a server with no window), and `found` then says what they found |
 
 A bad `mode`, `group_by` or `results`, or a `maps` that is not an array of names, is
 `INVALID_PARAMS` and changes nothing.
 
-The answer's `tags` is `{types, text, uses, groups, shown, total, maps, mode, group_by, results}`
-(`maps`, `mode`, `group_by` and `results` always present). With a
+The answer's `tags` is `{types, text, uses, groups, shown, total, maps, mode, group_by, results, found}`
+(`maps`, `mode`, `group_by` and `results` always present). `found` is what the
+Library last listed: `{words, shown, total, first, ms}`, the first ten
+and the milliseconds the search took, or null before it has drawn. With a
 level open, `groups` lists `{group, label, count, first}` in the list's
 order, `shown` counts the listed tags and `total` the map's.
 `view` is the arrangement shown (`type`, `path`, `related` or `similar`) and

@@ -684,6 +684,11 @@ pub struct Frame {
     /// everything: its next draw clears the search, type, origin and map
     /// filters (and the Art bible mode) once.
     pub tags_show_all: bool,
+    /// Words for the Library's own search, typed in at its next draw
+    /// (`chain.layout`'s `tags.find`).
+    pub library_find: Option<String>,
+    /// What the Library listed the last time it looked.
+    pub library_found: Option<LibraryFound>,
     /// Home asks for the disc next, to read its tags
     /// (`ui::screens::home`, which takes it once).
     pub home_extract: bool,
@@ -724,6 +729,20 @@ pub struct Frame {
 }
 
 /// The Tags home's own filters, shared by its controls and `chain.layout`.
+/// What the Library listed for the words in its search, and how long it
+/// took to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LibraryFound {
+    pub words: String,
+    pub shown: usize,
+    /// How many tags the words were matched against.
+    pub total: usize,
+    /// The best of them, by name.
+    pub first: Vec<String>,
+    /// Milliseconds.
+    pub took: f64,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TagsHome {
     /// The levels whose tags alone are listed.
