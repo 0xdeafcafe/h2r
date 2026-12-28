@@ -534,21 +534,46 @@ fn wheels(cx: &mut Cx<'_, '_>, id: u64, asset: &Asset) {
             }
         });
     }
-    let spring = asset.physics.wheels().next().map(|(_, wheel)| wheel.spring);
-    let steering = asset.physics.wheels().find_map(|(_, wheel)| (wheel.steers > 0.0).then_some(wheel.steers));
-    let same_spring = spring.filter(|s| asset.physics.wheels().all(|(_, wheel)| wheel.spring == *s));
-    let same_steering = steering.filter(|s| asset.physics.wheels().all(|(_, wheel)| wheel.steers == 0.0 || wheel.steers == *s));
-    let steering_words = same_steering.map_or_else(|| if steering.is_none() { "None".to_owned() } else { "Varies by wheel".to_owned() }, |v| format!("{v:.1}°"));
-    let spring_words = same_spring.map_or_else(|| "Varies by wheel".to_owned(), |v| format!("{v:.2} units"));
-    for (field, label, value, does) in [
-        ("asset-wheels-steers", "Steers", &steering_words, "Pick a wheel to change how far it turns"),
-        ("asset-wheels-spring", "Spring", &spring_words, "Pick a wheel to change how far it can move up and down"),
-    ] {
-        let tip = Tip::new(label, does);
-        property(ui, field, tip, "", None, |_| crate::ui::kit::bar::stated(ui, field, &tip, value));
+    let mut steering = asset.physics.wheels().find_map(|(_, wheel)| (wheel.steers > 0.0).then_some(wheel.steers)).unwrap_or_default();
+    let mut spring = asset.physics.wheels().next().map_or(0.0, |(_, wheel)| wheel.spring);
+    let various_steering = asset.physics.wheels().any(|(_, wheel)| wheel.steers != 0.0 && wheel.steers != steering);
+    let various_springs = asset.physics.wheels().any(|(_, wheel)| wheel.spring != spring);
+    let mut steered = false;
+    let tip = Tip::new("Steers", "Changes how far the steering wheels turn");
+    let off = (steering == 0.0).then_some("Pick a wheel and give it a steering angle first");
+    property(ui, "asset-wheels-steers", tip, "", None, |w| {
+        steered = Number::new("asset-wheels-steers-field", tip, w).unit("\u{b0}").ends([0.0, 80.0])
+            .differs(various_steering).off(off).show(ui, &mut steering);
+    });
+    if steered {
+        edit(cx, id, "Steers", Some("wheels-steer"), |asset| {
+            for mark in &mut asset.physics.marks {
+                if let What::Wheel(wheel) = &mut mark.what && wheel.steers != 0.0 {
+                    wheel.steers = steering;
+                }
+            }
+        });
     }
-    let tip = Tip::new("Tyre", "The drive donor supplies the contact material");
-    property(ui, "asset-wheels-tyre", tip, "", None, |_| crate::ui::kit::bar::stated(ui, "asset-wheels-tyre-field", &tip, "As the drive donor"));
+    let mut sprung = false;
+    let tip = Tip::new("Spring", "Changes the travel of every wheel");
+    property(ui, "asset-wheels-spring", tip, "", None, |w| {
+        sprung = Number::new("asset-wheels-spring-field", tip, w).unit("units").ends([0.0, 2.0])
+            .differs(various_springs).show(ui, &mut spring);
+    });
+    if sprung {
+        edit(cx, id, "Spring", Some("wheel-springs"), |asset| {
+            for mark in &mut asset.physics.marks {
+                if let What::Wheel(wheel) = &mut mark.what {
+                    wheel.spring = spring;
+                }
+            }
+        });
+    }
+    let why = "The drive donor supplies the contact material";
+    let tip = Tip::new("Tyre", why);
+    property(ui, "asset-wheels-tyre", tip, "", None, |w| {
+        Combo::new("asset-wheels-tyre-field", tip, "As the drive donor", w).off(Some(why)).choose(ui, &[], 0);
+    });
 }
 
 /// A ring of `radius` about `at`, standing along the way it rolls or lying
