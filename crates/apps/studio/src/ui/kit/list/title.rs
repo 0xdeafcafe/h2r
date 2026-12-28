@@ -97,7 +97,7 @@ impl BlockList<'_> {
         self.title(ui, picked, open, Title::default(), body)
     }
 
-    pub(crate) fn title(&self, ui: &Ui, picked: &mut Picked, open: &mut bool, title: Title<'_>, body: impl FnOnce()) -> Option<ListHit> {
+    pub(crate) fn title(&self, ui: &Ui, picked: &mut Picked, open: &mut bool, mut title: Title<'_>, body: impl FnOnce()) -> Option<ListHit> {
         picked.fit(self.count);
         let n = picked.on;
         let entry = if self.count > 0 { (self.entry)(n) } else { Entry::default() };
@@ -122,6 +122,11 @@ impl BlockList<'_> {
         let name_w = name_w + if editor.is_some() { ui.calc_text_size(self.note)[0] } else { 0.0 };
         let widths = widths(w - editor_w, name_w, (ui.calc_text_size(&shown)[0] + 36.0).min(360.0), ui.calc_text_size(&count)[0] + 8.0, self.count);
         let side = picked.side.choose(*open, self.count, w, title.nested || title.table);
+        if side && let Some(search) = title.search.take() {
+            picked.find = search;
+            picked.full |= !picked.find.trim().is_empty();
+            picked.side.shown = None;
+        }
         let head = Head {
             id: self.id, words: self.words, note: self.note, here: self.here[0] || self.here[1],
             tools_w: w - widths.title, ..Head::default()
@@ -169,6 +174,9 @@ impl BlockList<'_> {
             let keys_here = (self.form_keys && !self.keyed) || (!self.form_keys && (on.focused || header.get().focused || self.here[0]));
             let down = ui.io().key_alt() && !ui.io().key_shift() && !ui.io().key_ctrl() && !ui.io().key_super()
                 && ui.is_key_pressed_with_repeat(Key::DownArrow, false);
+            if side && (title.open_picker || (keys_here && down)) {
+                picked.side.focus_find = true;
+            }
             if !side && self.count > 1 && (title.search.is_some() || title.open_picker || on.pressed || (on.clicked && on.focused) || (keys_here && down))
                 && !ui.is_popup_open(&popup)
             {
@@ -188,8 +196,9 @@ impl BlockList<'_> {
                 && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP) && !drag::carrying()
             {
                 let rows = if side { SIDE_ROWS } else { PAGE };
-                hit = self.keyed(ui, picked, None, rows as f32 * self.pitch);
-                if side && hit.is_none() && keys::letter(ui).is_some() {
+                let found = side.then(|| self.found(picked)).flatten();
+                hit = self.keyed(ui, picked, found.as_deref(), rows as f32 * self.pitch);
+                if side && found.is_none() && hit.is_none() && keys::letter(ui).is_some() {
                     let names: Vec<_> = (0..self.count).map(|i| (self.entry)(i).name).collect();
                     if let Some(to) = keys::jump(ui, names.iter().map(String::as_str), Some(n)) {
                         picked.go_to(to);
@@ -241,7 +250,8 @@ impl BlockList<'_> {
             let more = more || (self.count > 0 && in_picker && ui.is_mouse_clicked(MouseButton::Left)
                 && ui.is_mouse_hovering_rect(anchor.min, anchor.max));
             if let Some(_menu) = menu::context_at(ui, self.id, anchor, context || more || on.menu_key(ui) || header.get().menu_key(ui)) {
-                hit = self.menu_at(ui, picked, None, n, n).or(hit);
+                let found = side.then(|| self.found(picked)).flatten();
+                hit = self.menu_at(ui, picked, found.as_deref(), n, n).or(hit);
             }
             *result = hit;
         }, || {
@@ -270,15 +280,23 @@ impl BlockList<'_> {
         let [x, y] = ui.cursor_screen_pos();
         let max = (ui.content_region_avail()[0] - 400.0).clamp(size::LIST_SIDE_MIN, 360.0);
         let w = picked.side.width.unwrap_or(226.0).clamp(size::LIST_SIDE_MIN, max);
-        let room = ((ui.window_size()[1] - size::BLOCK) / self.pitch).floor().max(1.0) as usize;
-        let rows = self.count.min(SIDE_ROWS).min(room);
+        let found = self.found(picked);
+        let total = found.as_ref().map_or(self.count, Vec::len);
+        let at = position(found.as_deref(), picked.on);
+        if picked.go.is_some() && at.is_some_and(|n| n >= SIDE_FEW) {
+            picked.full = true;
+        }
+        let shown = if picked.full { total } else { total.min(SIDE_FEW) };
+        let room = ((ui.window_size()[1] - size::BLOCK - FOOT_H) / self.pitch).floor().max(1.0) as usize;
+        let rows = shown.min(SIDE_ROWS).min(room).max(1);
         let h = rows as f32 * self.pitch;
+        let pane_h = h + FOOT_H;
         let inset = w + size::PANE_GAP;
         ui.indent_by(inset);
         body();
         ui.unindent_by(inset);
-        let bottom = ui.cursor_screen_pos()[1].max(y + h);
-        let top = (ui.window_pos()[1] + size::BLOCK).max(y).min(bottom - h);
+        let bottom = ui.cursor_screen_pos()[1].max(y + pane_h);
+        let top = (ui.window_pos()[1] + size::BLOCK).max(y).min(bottom - pane_h);
         let dl = theme::paint();
         fill(&dl, [x, y], [x + w, bottom], t::LIST);
         fill(&dl, [x + w, y], [x + w + 1.0, bottom], t::FIELD_LINE);
@@ -293,19 +311,30 @@ impl BlockList<'_> {
         let mut hit = None;
         let mut page = 0.0;
         let changed = picked.side.shown != Some(picked.on) || picked.go.is_some();
-        let top = picked.on as f32 * self.pitch;
+        let row_top = at.unwrap_or(0) as f32 * self.pitch;
         let last = picked.side.last_scroll;
-        if picked.side.shown.is_none() || (changed && (top < last || top + self.pitch > last + h)) {
-            reveal(self.count, picked.on, rows, self.pitch);
+        if picked.side.shown.is_none() || (changed && (row_top < last || row_top + self.pitch > last + h)) {
+            reveal(shown, at.unwrap_or(0).min(shown.saturating_sub(1)), rows, self.pitch);
         }
         scroll(ui, &format!("##{}-rows", self.id), [w, h], || {
             picked.side.shown = Some(picked.on);
             picked.go = None;
             page = picked.side.wheel(ui);
-            hit = self.in_sight(ui, picked, None, self.count, h, false);
+            if shown == 0 {
+                field::note(ui, "No matches");
+            } else {
+                hit = self.in_sight(ui, picked, found.as_deref(), shown, h, false);
+            }
         });
         if page != 0.0 {
             ui.set_scroll_y((ui.scroll_y() - page).clamp(0.0, ui.scroll_max_y()));
+        }
+        ui.set_cursor_screen_pos([x, top + h]);
+        let before = (picked.full, picked.find.clone());
+        let focus = std::mem::take(&mut picked.side.focus_find);
+        hit = self.foot(ui, picked, w, self.count > SIDE_FEW, focus).or(hit);
+        if before != (picked.full, picked.find.clone()) {
+            picked.side.shown = None;
         }
         end_at(ui, [x, bottom]);
         hit
@@ -398,6 +427,7 @@ impl BlockList<'_> {
 }
 
 const SIDE_ROWS: usize = 12;
+const SIDE_FEW: usize = 4;
 
 /// The size decision lasts for one opening. Available space and nesting
 /// are always live, including while a splitter is dragged.
@@ -410,6 +440,7 @@ pub(super) struct Side {
     last_wheel: Option<f64>,
     last_scroll: f32,
     to_page: bool,
+    focus_find: bool,
 }
 
 impl Side {

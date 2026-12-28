@@ -380,7 +380,7 @@ impl<'a> BlockList<'a> {
         });
         if long {
             ui.set_cursor_screen_pos([rows_at[0], rows_end[1]]);
-            hit = self.foot(ui, picked, w - 2.0 * FRAME).or(hit);
+            hit = self.foot(ui, picked, w - 2.0 * FRAME, true, false).or(hit);
         }
         line(&dl, [x, y], b, t::FIELD_LINE);
         if self.here[1] {
@@ -412,7 +412,7 @@ impl<'a> BlockList<'a> {
                 let all = (0..self.count)
                     .filter(|n| {
                         let e = (self.entry)(*n);
-                        super::find::fits(&format!("{} {}", e.name, e.facts), typed).is_some()
+                        super::find::fits(&format!("{n} {} {}", e.name, e.facts), typed).is_some()
                     })
                     .collect();
                 *f = Some((self.id.to_owned(), typed.to_owned(), (self.count, self.rev), all));
@@ -658,7 +658,7 @@ impl<'a> BlockList<'a> {
 
     /// Under a long list: all of it or a few, a search, and a number to go
     /// to.
-    fn foot(&self, ui: &Ui, picked: &mut Picked, w: f32) -> Option<ListHit> {
+    fn foot(&self, ui: &Ui, picked: &mut Picked, w: f32, expand: bool, focus_find: bool) -> Option<ListHit> {
         let [x, y] = ui.cursor_screen_pos();
         let dl = theme::paint();
         fill(&dl, [x, y], [x + w, y + FOOT_H], t::WINDOW);
@@ -667,14 +667,18 @@ impl<'a> BlockList<'a> {
         let id = format!("{}-all", self.id);
         let (words, does) = if picked.full { ("Show fewer", "Shows only the first entries") } else { (all.as_str(), "Shows every entry in a frame that scrolls") };
         let button = Button::new(&id, words, does).tone(Tone::Link).beside_field();
-        let [link, find, number] = foot_widths(w, button.natural(ui));
+        let link = if expand { button.natural(ui) } else { 0.0 };
+        let [link, find, number] = foot_widths(w, link);
         let top = mid(y, FOOT_H, size::field());
         let right = x + w - space::icon();
         ui.set_cursor_screen_pos([x + space::icon() + space::WORD, top]);
-        if button.width(link).show(ui) {
+        if expand && button.width(link).show(ui) {
             picked.full = !picked.full;
         }
         ui.set_cursor_screen_pos([right - number - space::icon() - find, top]);
+        if focus_find {
+            ui.set_keyboard_focus_here();
+        }
         let tip = Tip::new("Find in list", "Shows only the entries with these words");
         if TextField::new(&format!("{}-find", self.id), tip, "Find in list", find).show(ui, &mut picked.find) {
             picked.full |= !picked.find.trim().is_empty();

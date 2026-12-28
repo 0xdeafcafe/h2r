@@ -497,6 +497,36 @@ fn vehicle_seat_row_reports_camera_and_weapon_flags() -> Result<()> {
             w.words("##tag-form", "allows weapons");
             Ok(())
         });
+        w.step("find-and-go-to-seat", |w| {
+            let seats = tag_structure::list(&w.app.tags, id, "seats").map_err(anyhow::Error::msg)?;
+            let list = format!("list-{:x}-{:x}", id.0, seats.pair);
+            let (at, _, label) = tag_api::resolve(&w.app.tags, id, "seats[1].label").map_err(anyhow::Error::msg)?;
+            let label = tag_api::value(&w.app.tags, id, at, &label);
+            let name = label.as_str().context("the second seat has no label")?;
+            let before = w.app.tags.rev();
+            if seats.count > 4 {
+                let all = format!("###{list}-all");
+                w.reveal("##tag-form", &all)?;
+                w.click(&all)?;
+                let fifth = format!("###{list}-4");
+                w.until("fifth seat", |w| w.h.scene.find(&fifth).is_ok())?;
+            }
+            let find = format!("##{list}-find");
+            w.reveal("##tag-form", &find)?;
+            w.click(&find)?;
+            w.input(Step::Type(name.to_owned()))?;
+            let second = format!("###{list}-1");
+            w.until("only matching seat rows", |w| w.h.scene.find(&second).is_ok()
+                && w.h.scene.find(&format!("###{list}-0")).is_err())?;
+            w.click(&second)?;
+            ensure!(w.app.tag_fields.form.element(id, "seats") == 1, "the search result did not select the passenger");
+            let go = format!("##{list}-number");
+            w.reveal("##tag-form", &go)?;
+            edit_box(w, &go, "0")?;
+            ensure!(w.app.tag_fields.form.element(id, "seats") == 0, "Go to did not return to the driver");
+            ensure!(w.app.tags.rev() == before, "list navigation edited the tag");
+            Ok(())
+        });
         let was = Values::read(&w, id, FLAGS, PASSENGER)?;
         let (at, _, field) = tag_api::resolve(&w.app.tags, id, FLAGS).map_err(anyhow::Error::msg)?;
         let tags::registry::Kind::Flags { bits, .. } = &field.kind else { return Err(anyhow!("the seat has no flags")) };
