@@ -125,6 +125,36 @@ A right pane can set `Pane::top_height` to reserve its initial height above a lo
 | Inside a field, a word, a pane, a dialog | 4, 8, 8, 16 |
 | Smallest click target | 20 high and as wide as its row or column |
 
+### Bars that stay put
+
+A pane or page with sides (tabs, modes, lenses) has one bar for all of them.
+Going between the sides changes what is below the bar. What the sides share
+keeps its rectangle on it.
+
+```
+ pane head   | 4 | sides, or one list of them | 4 | tools | 4 |
+ search row  | the search, on every side                       |
+ page bar    | 4 | shared | the side's own ...  ... shared | 4 |
+```
+
+| Rule | How |
+|---|---|
+| What every side has comes first, or at the right end | The switch, then shared tools, then the side's own |
+| A tool that does not apply to a side stays and is off | `.off(Some("why"))`. It goes only when nothing stands after it |
+| A list that is empty, being read or in error keeps its bar and search | Draw the search before any early return |
+| The switch folds into a list on every side at the same width | `tabs::choice` with the same room on each side. Both forms use the ids `ID-0` and on |
+| Words that change with state come last, or keep one width | The width of the widest word it can hold |
+| Controls are 20 or 24 high and share a middle | `bar::centred`, `size::field`, `size::TOOL` |
+| The right inset is the left one | `bar.rs` measures the right end and keeps `bar::PANE_INSET` after it |
+
+`PaneHead` (`ui/kit/pane_head.rs`) draws a pane's head with those places:
+`show` with its search row, `bar` where the list draws its own. A side
+cannot move the tools, because their room is given once for all sides.
+
+Tests hold a bar to this with `steady::hold`
+(`crates/apps/studio/src/ui/screens/steady.rs`): it presses every side both
+ways at 1100 and 1600 points wide and compares the rectangles.
+
 ## Type
 
 | Style | Size, line | For |

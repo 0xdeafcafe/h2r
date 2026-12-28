@@ -235,8 +235,9 @@ a changed script asks first.
 
 A row opens one game type (`App::game_type_open`) in the rules editor's
 document (`Doc::Rules`), seen through its lenses. The switch puts Match before Script.
-With a level open, Firefight and Siege keep a third tab for Map setup.
-Other types use Edit in Forge from Match to change the level's own spawns.
+**Map setup** is always the third side. With a level open it is off for a type
+other than Firefight and Siege, and its tooltip says why. Those types use Edit
+in Forge from Match to change the level's own spawns.
 The saved Map setup view still opens by address. When no level is open
 it offers Open a level. A map setup with no multiplayer map open says what to
 open, with **Open a level**. With one open, **Show on the map** goes to the

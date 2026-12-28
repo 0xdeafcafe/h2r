@@ -1,4 +1,4 @@
-//! What a bar owes whoever presses its sides (docs/apps/studio/design/kit.md,
+//! What a bar owes whoever presses its sides (docs/apps/studio/component-kit.md,
 //! "Bars that stay put"): each control the sides share keeps its place, the
 //! controls of one bar share a middle, and there is as much room at the
 //! right of a bar as at its left.
