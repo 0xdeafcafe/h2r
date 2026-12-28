@@ -36,6 +36,23 @@ func checkPath(p string) error {
 	return err
 }
 
+// closing is where the bracket that s starts with ends: what a place is
+// matched against may have brackets of its own ([path=a[0].b]).
+func closing(s string) int {
+	depth := 0
+	for i, c := range s {
+		switch c {
+		case '[':
+			depth++
+		case ']':
+			if depth--; depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
 func parts(p string) ([]string, error) {
 	if p == "" || (p[0] != '.' && p[0] != '[') {
 		return nil, fmt.Errorf("a path starts with a dot: %q", p)
@@ -53,7 +70,7 @@ func parts(p string) ([]string, error) {
 			}
 			i = j
 		case '[':
-			j := strings.IndexByte(p[i:], ']')
+			j := closing(p[i:])
 			if j < 0 {
 				return nil, fmt.Errorf("no ] in %q", p)
 			}

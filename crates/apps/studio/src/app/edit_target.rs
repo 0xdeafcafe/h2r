@@ -1093,7 +1093,8 @@ impl App {
         let r = fs::create_dir_all(&dir).and_then(|_| move_draft(&path, &to));
         match r {
             Ok(()) => {
-                self.notice(format!("{map} has changes that were not saved the last time it was open: Restore or Discard them"));
+                // The status bar has a cell of its own for it.
+                self.log_only(format!("{map} has changes that were not saved the last time it was open: Restore or Discard them"));
                 self.edits.recovered = Some(to);
             }
             Err(e) => self.error(format!("setting aside {}: {e}", path.display())),

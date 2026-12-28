@@ -143,3 +143,14 @@ func TestASharedNameIsReadFromTheProtocol(t *testing.T) {
 		t.Fatal("package.build is not found")
 	}
 }
+
+func TestAPlaceMayBeNamedByAPathWithBrackets(t *testing.T) {
+	answer := map[string]any{"rows": []any{
+		map[string]any{"path": "a[0].run", "value": 1.0},
+		map[string]any{"path": "a[0].walk", "value": 2.0},
+	}}
+	got, err := look(answer, ".rows[path=a[0].walk].value")
+	if err != nil || got != 2.0 {
+		t.Fatal(got, err)
+	}
+}

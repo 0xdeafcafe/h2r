@@ -152,9 +152,10 @@ impl TagRow<'_> {
     }
 }
 
-/// Which of `groups` has a tag at `path` in the level.
+/// Which of `groups` has a tag at `path` in the level. A field that names no
+/// group takes any.
 pub(in crate::ui::screens) fn group_of(doc: &TagDoc, groups: &[FourCC], path: &str) -> Option<FourCC> {
-    let takes = |group: FourCC| groups.iter().any(|g| *g == group || (*g == FourCC(*b"obje") && tags::object::is_object_group(group)));
+    let takes = |group: FourCC| groups.is_empty() || groups.iter().any(|g| *g == group || (*g == FourCC(*b"obje") && tags::object::is_object_group(group)));
     doc.tags().iter().find(|t| t.name.eq_ignore_ascii_case(path) && takes(t.group)).map(|t| t.group)
 }
 
@@ -177,7 +178,11 @@ pub(in crate::ui::screens) fn read(doc: &TagDoc, tag: TagId, path: &str) -> Opti
         Kind::Int { count: 1, .. } => Read::Plain(Plain::Whole(tag_api::value(doc, tag, at, &f).as_i64()?)),
         Kind::TagRef { groups } => {
             let id = TagId(u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]));
-            Read::Tag(groups.clone(), doc.tag(id).map_or_else(String::new, |t| t.name.clone()))
+            // One that takes any tag stays with the kind it has: several kinds
+            // may share a name.
+            let here = doc.tag(id);
+            let groups = if groups.is_empty() { here.map(|t| t.group).into_iter().collect() } else { groups.clone() };
+            Read::Tag(groups, here.map_or_else(String::new, |t| t.name.clone()))
         }
         _ => return None,
     };

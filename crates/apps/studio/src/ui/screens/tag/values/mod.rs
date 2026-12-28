@@ -583,7 +583,7 @@ pub(super) fn crumbs(cx: &mut Cx<'_, '_>, area: Area) {
     let mut dock = Dock::new(ui, area);
     let hit = dock.left(Len::Is(first.natural(ui)), |_| bar::centred(ui, size::FIELD, || first.show(ui))).unwrap_or_default();
     dock.gap(space::ICON);
-    let name = format!("\u{25b8}  {}", page.name);
+    let name = format!("\u{203a}  {}", page.name);
     words(ui, dock.rest(), t::TEXT, &name);
     if hit {
         cx.app.globals.area = None;
