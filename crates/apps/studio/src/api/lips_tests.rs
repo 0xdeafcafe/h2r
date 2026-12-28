@@ -32,6 +32,19 @@ fn code_of(api: &mut Api, app: &mut App, method: &str, params: Value) -> i64 {
 }
 
 #[test]
+fn opening_the_lips_view_keeps_it_in_front_when_the_line_is_edited() {
+    let t = Temp::new("lips-api-front");
+    let (mut app, mut api) = open(&t);
+    let opened = call(&mut api, &mut app, m::TAG_OPEN, json!({"tag": SND, "tab": "wave", "view": "lips"}));
+    assert_eq!(opened["view"], "lips");
+    call(&mut api, &mut app, m::LIPS_VIEW, json!({"tag": SND, "at": 0.5}));
+    call(&mut api, &mut app, m::LIPS_DO, json!({"tag": SND, "do": "open", "at": 15, "open": 0.55}));
+    app.sync_bench();
+    assert_eq!(app.front_doc().map(|doc| app.doc_id(doc)).as_deref(), Some(SND));
+    assert!(app.lips_in_front());
+}
+
+#[test]
 fn a_line_is_worked_on_by_calls_alone() {
     let t = Temp::new("lips-api");
     let (mut app, mut api) = open(&t);

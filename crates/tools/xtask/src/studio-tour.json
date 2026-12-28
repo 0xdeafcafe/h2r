@@ -109,7 +109,7 @@
       ["shell.open",{"page":"cinematics"}],
       ["cine.new",{"title":"New arrival","template":"empty"}],
       ["cine.save",{}],
-      ["cinematic.stage",{"see":"shot","time":"seconds"}],
+      ["cinematic.stage",{"see":"level","time":"seconds"}],
       ["tour.stand_in",{"game":"none"}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
@@ -127,6 +127,7 @@
       ["shell.open",{"page":"cinematics"}],
       ["cinematic.scrub",{"name":"the_canyon_arrival","tick":147}],
       ["cinematic.stage",{"see":"shot","time":"seconds"}],
+      ["cine.pick",{"cinematic":"the_canyon_arrival","clip":4}],
       ["tour.stand_in",{"game":"none"}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
@@ -372,16 +373,17 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["package.new",{"id":"lake-temple","name":"Lake temple"}],
       ["package.target",{"id":"lake-temple"}],
-      ["tag.new_from",{"tag":"effe:effects\\impacts\\plasma_small","path":"effects\\tour\\empty_burst"}],
-      ["effect.start",{"tag":"effe:effects\\tour\\empty_burst","template":"blank"}],
-      ["tag.save",{"tag":"effe:effects\\tour\\empty_burst","package":"lake-temple"}],
-      ["shell.open",{"tag":"effe:effects\\tour\\empty_burst"}],
-      ["tag.view",{"tag":"effe:effects\\tour\\empty_burst","preview":"local"}],
+      ["tag.open",{"tag":"effe:effects\\impact\\plasma_slow\\plasma_pistol\\impact","tab":"effect"}],
+      ["effect.start",{"tag":"effe:effects\\impact\\plasma_slow\\plasma_pistol\\impact","template":"blank"}],
+      ["tag.view",{"tag":"effe:effects\\impact\\plasma_slow\\plasma_pistol\\impact","preview":"local"}],
       ["chain.layout",{"library":{"open":true,"scope":"all"}}],
       ["tour.stand_in",{"game":"running"}]
     ],
+    "after": [
+      ["doc.undo",{"doc":"effe:effects\\impact\\plasma_slow\\plasma_pistol\\impact"}]
+    ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
-    "reference": {"theme":"dark","gaps":[]},
+    "reference": {"theme":"dark","gaps":["The blank template is applied to a plasma pistol impact draft in the isolated Regret level. The drawing shows a saved lake_mist tag."]},
     "width": 1440,
     "height": 900
   },
@@ -393,12 +395,13 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["package.new",{"id":"steel-works","name":"Steel works"}],
       ["package.target",{"id":"steel-works"}],
-      ["shell.open",{"tag":"effe:effects\\impacts\\plasma_small"}],
-      ["chain.layout",{"library":{"open":true,"scope":"scenario"},"tags":{"text":"effects impacts"}}],
+      ["tag.open",{"tag":"effe:effects\\impact\\impact_bullet_medium\\hard_metal_thick","tab":"effect"}],
+      ["tag.view",{"tag":"effe:effects\\impact\\impact_bullet_medium\\hard_metal_thick","preview":"local"}],
+      ["chain.layout",{"library":{"open":true,"scope":"scenario"},"tags":{"text":"hard_metal_thick"}}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
-    "reference": {"theme":"dark","gaps":["The In the game effect mode needs a paired level, with the selected particle system and an active effect timeline."]},
+    "reference": {"theme":"dark","gaps":["The recipe opens hard_metal_thick without a selected system. The drawing's In the game picture requires a paired game."]},
     "width": 1440,
     "height": 900
   },
@@ -410,15 +413,26 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["package.target",{"id":"canyon-night"}],
       ["shell.open",{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle"}],
-      ["shell.open",{"tag":"effe:objects\\weapons\\rifle\\battle_rifle\\fire_bullet"}],
+      ["tag.open",{"tag":"effe:effects\\objects\\weapons\\rifle\\battle_rifle\\fire_bullet","tab":"effect"}],
       ["chain.layout",{"library":{"open":true,"scope":"scenario"},"tags":{"text":"battle_rifle"}}],
-      ["tag.view",{"tag":"effe:objects\\weapons\\rifle\\battle_rifle\\fire_bullet","preview":"local"}],
+      ["tag.view",{"tag":"effe:effects\\objects\\weapons\\rifle\\battle_rifle\\fire_bullet","preview":"local"}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
     "reference": {"theme":"dark","gaps":["The local effect opens, but the timeline requires a selected particle row with its emitter controls."]},
     "width": 1440,
     "height": 900
+  },
+  {
+    "id": "effect-parts",
+    "area": "tags",
+    "level": "coagulation",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["tag.open",{"tag":"prt3:effects\\objects\\weapons\\rifle\\battle_rifle\\muzzle_flash","tab":"effect"}],
+      ["chain.layout",{"library":{"open":true,"scope":"scenario"},"tags":{"text":"battle_rifle"}}]
+    ],
+    "capture": {"pose":{"home_tab":false,"lights":true}}
   },
   {
     "id": "extract",
@@ -901,7 +915,7 @@
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["package.target",{"id":"canyon-night"}],
-      ["shell.open",{"tag":"snd!:sound\\dialog\\levels\\05_deltatemple\\cinematics\\x05_0110_mir"}],
+      ["tag.open",{"tag":"snd!:sound\\dialog\\levels\\05_deltatemple\\cinematics\\x05_0110_mir","tab":"wave","view":"lips"}],
       ["lips.view",{"tag":"snd!:sound\\dialog\\levels\\05_deltatemple\\cinematics\\x05_0110_mir","at":1.53,"play":false,"seen":{"yaw":0},"show":{"words":true,"open":true}}],
       ["lips.do",{"tag":"snd!:sound\\dialog\\levels\\05_deltatemple\\cinematics\\x05_0110_mir","do":"open","at":46,"open":0.55}],
       ["tour.stand_in",{"game":"running"}]

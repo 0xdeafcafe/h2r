@@ -501,6 +501,29 @@ fn an_effect_starts_again_from_a_template() {
 }
 
 #[test]
+fn an_effect_opens_in_front_and_stays_there_when_made_blank() {
+    let t = Temp::new("effect-front");
+    let (mut app, mut api) = open(&t);
+    let original = read(&mut api, &mut app, BURST);
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"tag": PLUME}));
+    let opened = call(&mut api, &mut app, m::TAG_OPEN, json!({"tag": BURST, "tab": "effect"}));
+    assert_eq!(opened["tab"], "effect");
+    call(&mut api, &mut app, m::EFFECT_START, json!({"tag": BURST, "template": "blank"}));
+    call(&mut api, &mut app, m::TAG_VIEW, json!({"tag": BURST, "preview": "local"}));
+    call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"library": {"open": true, "scope": "all"}}));
+    app.sync_bench();
+    let Some(crate::app::Doc::Tag(id)) = app.front_doc() else {
+        panic!("no tag in front");
+    };
+    assert_eq!(app.doc_id(crate::app::Doc::Tag(id)), BURST);
+    assert_eq!(app.tag_tab_shown(id).unwrap().tab, "effect");
+    assert!(items(&read(&mut api, &mut app, BURST)).is_empty());
+    let undo = call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": BURST}));
+    assert_eq!(undo["done"], true);
+    assert_eq!(read(&mut api, &mut app, BURST), original);
+}
+
+#[test]
 fn a_curve_is_fitted_with_nothing_changed() {
     let t = Temp::new("fit");
     let (mut app, mut api) = open(&t);
