@@ -4,6 +4,7 @@
 //! window has its Problems, Output and Console (`window_panes`), under the
 //! same names, so the dock (`super::docks`) is the same.
 
+use dear_imgui_rs::Ui;
 use editor_core::Status;
 
 use super::{Cx, Pane, Place, changes};
@@ -12,6 +13,7 @@ use crate::app::frame::Drawer;
 use crate::app::log::LogLine;
 use crate::app::panes::WINDOW;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Pad, column_wide};
 use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::kit::words::paragraph;
 use crate::ui::kit::{lines, row};
@@ -88,10 +90,11 @@ impl Studio {
 
 /// `pane`'s body at the cursor, in `cx.room`: its dock draws the title.
 pub(super) fn draw_window_pane(cx: &mut Cx<'_, '_>, pane: WindowPane) {
+    let area = Area::here(cx.ui, cx.room);
     match pane {
-        WindowPane::Log => log(cx),
+        WindowPane::Log => log(cx, area),
         WindowPane::Changes => changes::draw(cx),
-        WindowPane::Missing => missing(cx),
+        WindowPane::Missing => missing(cx.ui, area.width()),
     }
 }
 
@@ -106,7 +109,7 @@ fn clock(at: f64) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
-fn log(cx: &mut Cx<'_, '_>) {
+fn log(cx: &mut Cx<'_, '_>, area: Area) {
     let ui = cx.ui;
     let state = &mut cx.studio.chrome.panes;
     // Its Log in front is seeing the error the status bar holds.
@@ -121,7 +124,7 @@ fn log(cx: &mut Cx<'_, '_>) {
     }
     let pick = &mut state.pick;
     let reveal = pick.navigate(ui, cx.focused, shown.len());
-    lines::list(ui, "##browser-log", cx.room, shown.len(), grown, reveal, |n| {
+    lines::list(ui, "##browser-log", area.size(), shown.len(), grown, reveal, |n| {
         let line = shown[n];
         let ink = if matches!(line.status, Status::Error(_)) { t::ERROR } else { t::TEXT };
         lines::line(ui, "browser-log", n, pick, &clock(line.at), &words(line), ink, false);
@@ -129,20 +132,24 @@ fn log(cx: &mut Cx<'_, '_>) {
 }
 
 /// Every part the browser build leaves out, why, and what stands in for it.
-fn missing(cx: &mut Cx<'_, '_>) {
-    let ui = cx.ui;
-    let width = (cx.room[0] - 3.0 * space::edge()).max(1.0);
-    for part in GATED {
-        row::group(ui, part.name);
-        let line = |words: &str, ink| {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::edge(), y]);
-            paragraph(ui, words, ink, width);
-        };
-        line(&format!("Not in the browser: {}.", part.why), t::TEXT);
-        if part.instead != "none" {
-            line(&format!("Instead: {}.", part.instead), t::DIM);
+fn missing(ui: &Ui, width: f32) {
+    let edge = space::edge();
+    let inset = Pad {
+        left: edge,
+        right: 2.0 * edge,
+        bottom: space::icon() + 2.0 * space::GROUP,
+        ..Pad::default()
+    };
+    column_wide(ui, width, |groups| {
+        for part in GATED {
+            groups.put(|_| row::group(ui, part.name));
+            groups.inset(inset, |body| {
+                body.gap(space::GROUP);
+                body.put(|width| paragraph(ui, &format!("Not in the browser: {}.", part.why), t::TEXT, width));
+                if part.instead != "none" {
+                    body.put(|width| paragraph(ui, &format!("Instead: {}.", part.instead), t::DIM, width));
+                }
+            });
         }
-        ui.dummy([1.0, space::icon()]);
-    }
+    });
 }

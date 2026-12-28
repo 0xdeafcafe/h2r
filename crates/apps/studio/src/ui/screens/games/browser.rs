@@ -3,7 +3,7 @@
 //! only in ick for the computer. A page reads the disc where it is and can
 //! keep no list of others.
 
-use super::home::{Maps, Pen, busy, reading};
+use super::home::{Maps, busy, reading};
 use crate::app::App;
 use crate::app::frame::plural;
 use crate::app::shell::{LinkPage, Page};
@@ -97,16 +97,10 @@ impl Screen for Games {
         let ui = cx.ui;
         let focused = cx.focused;
         Area::here(ui, cx.room).scroll(ui, "##games-list", |column| {
-            column.put(|width| {
-                let mut pen = Pen { w: width, ..Pen::here(ui) };
-                reading(ui, cx.app, &mut pen);
-            });
+            reading(ui, cx.app, column);
             if cx.app.start.disc.is_some() {
                 self.list(cx, column);
-                column.put(|width| {
-                    let mut pen = Pen { w: width, ..Pen::here(ui) };
-                    self.maps.draw(ui, cx.app, &mut pen, focused);
-                });
+                self.maps.draw(ui, cx.app, column, focused);
             } else {
                 column.band(size::SCREEN_STRIP[1], |area| feedback::empty(ui, "games-none", Icon::Disc, "No disc is open",
                     "Choose Open a disc or Open a folder above, or drop it here.", None, area.size()));

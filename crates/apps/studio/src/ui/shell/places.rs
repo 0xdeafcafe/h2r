@@ -1,27 +1,28 @@
 //! Where a page's document and its panes go in the room between the
 //! toolbar and the status bar, and the gaps between them.
 
-use super::{Place, Rect};
-use crate::ui::kit::tokens::size::PANE_GAP;
+use super::Place;
+use crate::ui::kit::layout::{Area, Len, Stick};
+use crate::ui::kit::tokens::size::{DIALOG_BUTTON, EMPTY_WIDTH, LIST_SIDE_MIN, PANE_GAP};
 
 /// The least the document keeps, across and down. Across, the World's bar
 /// has its right end whole there, and the arrow for the tools at its left.
-pub(super) const DOCUMENT: [f32; 2] = [352.0, 160.0];
+pub(super) const DOCUMENT: [f32; 2] = [EMPTY_WIDTH, LIST_SIDE_MIN];
 /// The least a pane is given.
-pub(super) const PANE: f32 = 80.0;
+pub(super) const PANE: f32 = DIALOG_BUTTON[0];
 
 /// The rectangles of one frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Placed {
-    pub document: Rect,
-    pub panes: Vec<(Place, Rect)>,
+    pub document: Area,
+    pub panes: Vec<(Place, Area)>,
     /// The gaps, by the place each one sizes: `Right` is the whole column's
     /// width, whatever stands in it.
-    pub gaps: Vec<(Place, Rect)>,
+    pub gaps: Vec<(Place, Area)>,
 }
 
 impl Placed {
-    pub(super) fn at(&self, place: Place) -> Option<Rect> {
+    pub(super) fn at(&self, place: Place) -> Option<Area> {
         self.panes.iter().find(|(p, _)| *p == place).map(|(_, r)| *r)
     }
 }
@@ -29,63 +30,61 @@ impl Placed {
 /// Cut `all` up. `has` says whether something is docked at a place, `size`
 /// how wide it is (how tall, for `Below` and `Foot`). The columns run the
 /// full height and the foot is under the document alone.
-pub(super) fn place(all: Rect, has: impl Fn(Place) -> bool, size: impl Fn(Place) -> f32) -> Placed {
-    let mut out = Placed::default();
-    let [mut x, y] = all.pos;
-    let [mut w, h] = all.size;
+pub(super) fn place(all: Area, has: impl Fn(Place) -> bool, size: impl Fn(Place) -> f32) -> Placed {
+    let mut out = Placed { document: all, ..Placed::default() };
+    let right = has(Place::Right);
+    let below = has(Place::Below);
     let left = has(Place::Left).then(|| size(Place::Left));
-    let column = (has(Place::Right) || has(Place::Below)).then(|| size(Place::Right));
-    let wide = [left, column].into_iter().flatten().map(|v| v + PANE_GAP).sum::<f32>();
-    // Columns too wide for the window give way alike.
-    let fit = ((w - DOCUMENT[0]).max(0.0) / wide.max(1.0)).min(1.0);
-    let across = |v: f32| ((v + PANE_GAP) * fit - PANE_GAP).max(PANE).floor();
-    if let Some(left) = left.map(across) {
-        out.panes.push((Place::Left, Rect::new(x, y, left, h)));
-        out.gaps.push((Place::Left, Rect::new(x + left, y, PANE_GAP, h)));
-        x += left + PANE_GAP;
-        w -= left + PANE_GAP;
-    }
-    if let Some(right) = column.map(across) {
-        w -= right + PANE_GAP;
-        let at = x + w + PANE_GAP;
-        out.gaps.push((Place::Right, Rect::new(at - PANE_GAP, y, PANE_GAP, h)));
-        match (has(Place::Right), has(Place::Below)) {
-            (true, true) => {
-                let below = size(Place::Below).clamp(PANE, (h - PANE_GAP - PANE).max(PANE)).floor();
-                let over = h - below - PANE_GAP;
-                out.panes.push((Place::Right, Rect::new(at, y, right, over)));
-                out.panes.push((Place::Below, Rect::new(at, y + over + PANE_GAP, right, below)));
-                out.gaps.push((Place::Below, Rect::new(at, y + over, right, PANE_GAP)));
+    let column = (right || below).then(|| size(Place::Right));
+    if left.is_some() || column.is_some() {
+        let wide = [left, column].into_iter().flatten().map(|v| v + PANE_GAP).sum::<f32>();
+        // Columns too wide for the window give way alike.
+        let fit = ((all.width() - DOCUMENT[0]).max(0.0) / wide.max(1.0)).min(1.0);
+        let pane_width = |width: Option<f32>| {
+            Len::Is(width.map_or(0.0, |v| ((v + PANE_GAP) * fit - PANE_GAP).max(PANE).floor()))
+        };
+        let gap = |width: Option<f32>| Len::Is(width.map_or(0.0, |_| PANE_GAP));
+        let parts = [pane_width(left), gap(left), Len::REST, gap(column), pane_width(column)];
+        let columns = all.columns(&parts, 0.0);
+        let [left_area, left_gap, document, right_gap, column_area] = columns[..] else { unreachable!() };
+        out.document = document;
+        if left.is_some() {
+            out.panes.push((Place::Left, left_area));
+            out.gaps.push((Place::Left, left_gap));
+        }
+        if column.is_some() {
+            out.gaps.push((Place::Right, right_gap));
+            match (right, below) {
+                (true, true) => {
+                    let below = size(Place::Below).clamp(PANE, (all.height() - PANE_GAP - PANE).max(PANE)).floor();
+                    let rows = column_area.rows(&[Len::REST, Len::Is(PANE_GAP), Len::Is(below)], 0.0);
+                    let [right, gap, below] = rows[..] else { unreachable!() };
+                    out.panes.extend([(Place::Right, right), (Place::Below, below)]);
+                    out.gaps.push((Place::Below, gap));
+                }
+                (true, false) => out.panes.push((Place::Right, column_area)),
+                _ => out.panes.push((Place::Below, column_area)),
             }
-            (true, false) => out.panes.push((Place::Right, Rect::new(at, y, right, h))),
-            _ => out.panes.push((Place::Below, Rect::new(at, y, right, h))),
         }
     }
-    let mut tall = h;
     if has(Place::Foot) {
-        let foot = size(Place::Foot).min(h - DOCUMENT[1] - PANE_GAP).max(PANE).floor();
-        tall -= foot + PANE_GAP;
-        out.panes.push((Place::Foot, Rect::new(x, y + tall + PANE_GAP, w, foot)));
-        out.gaps.push((Place::Foot, Rect::new(x, y + tall, w, PANE_GAP)));
+        let foot = size(Place::Foot).min(all.height() - DOCUMENT[1] - PANE_GAP).max(PANE).floor();
+        let rows = out.document.rows(&[Len::REST, Len::Is(PANE_GAP), Len::Is(foot)], 0.0);
+        let [document, gap, foot] = rows[..] else { unreachable!() };
+        out.document = document;
+        out.panes.push((Place::Foot, foot));
+        out.gaps.push((Place::Foot, gap));
     }
-    out.document = Rect::new(x, y, w, tall);
     out
 }
 
 /// Where the panes of `place`, put away, slide out over `all`: along the
 /// edge they went to, `size` big.
-pub(super) fn slid_out(all: Rect, place: Place, size: f32) -> Rect {
-    let [w, h] = all.size;
+pub(super) fn slid_out(all: Area, place: Place, size: f32) -> Area {
     match place {
-        Place::Left => Rect::new(all.pos[0], all.pos[1], size.min(w), h),
-        Place::Right | Place::Below => {
-            let size = size.min(w);
-            Rect::new(all.pos[0] + w - size, all.pos[1], size, h)
-        }
-        Place::Foot => {
-            let size = size.min(h);
-            Rect::new(all.pos[0], all.pos[1] + h - size, w, size)
-        }
+        Place::Left => all.stick(Stick::TopLeft, [size, all.height()]),
+        Place::Right | Place::Below => all.stick(Stick::TopRight, [size, all.height()]),
+        Place::Foot => all.stick(Stick::BottomLeft, [all.width(), size]),
     }
 }
 
@@ -104,55 +103,69 @@ mod tests {
 
     #[test]
     fn the_columns_run_the_full_height_and_the_foot_is_under_the_document() {
-        let all = Rect::new(0.0, 50.0, 1400.0, 800.0);
+        let all = Area::new([0.0, 50.0], [1400.0, 800.0]);
         let placed = place(all, |_| true, size);
-        assert_eq!(placed.document, Rect::new(204.0, 50.0, 908.0, 616.0));
+        assert_eq!(placed.document, Area::new([204.0, 50.0], [908.0, 616.0]));
         assert_eq!(
             placed.panes,
             [
-                (Place::Left, Rect::new(0.0, 50.0, 200.0, 800.0)),
-                (Place::Right, Rect::new(1116.0, 50.0, 284.0, 496.0)),
-                (Place::Below, Rect::new(1116.0, 550.0, 284.0, 300.0)),
-                (Place::Foot, Rect::new(204.0, 670.0, 908.0, 180.0)),
+                (Place::Left, Area::new([0.0, 50.0], [200.0, 800.0])),
+                (Place::Right, Area::new([1116.0, 50.0], [284.0, 496.0])),
+                (Place::Below, Area::new([1116.0, 550.0], [284.0, 300.0])),
+                (Place::Foot, Area::new([204.0, 670.0], [908.0, 180.0])),
             ]
         );
     }
 
     #[test]
     fn a_gap_stands_between_every_two_parts_and_covers_neither() {
-        let all = Rect::new(0.0, 50.0, 1400.0, 800.0);
+        let all = Area::new([0.0, 50.0], [1400.0, 800.0]);
         let placed = place(all, |_| true, size);
-        let over = |a: &Rect, b: &Rect| (0..2).all(|i| a.pos[i] < b.pos[i] + b.size[i] && b.pos[i] < a.pos[i] + a.size[i]);
-        let parts: Vec<Rect> = placed.panes.iter().map(|(_, r)| *r).chain([placed.document]).collect();
+        let over = |a: Area, b: Area| {
+            let (a0, a1) = a.corners();
+            let (b0, b1) = b.corners();
+            (0..2).all(|i| a0[i] < b1[i] && b0[i] < a1[i])
+        };
+        let parts: Vec<_> = placed.panes.iter().map(|(_, r)| *r).chain([placed.document]).collect();
         for (place, gap) in &placed.gaps {
-            assert!(!parts.iter().any(|r| over(r, gap)), "{place:?} {gap:?}");
+            assert!(!parts.iter().any(|r| over(*r, *gap)), "{place:?} {gap:?}");
         }
         assert_eq!(placed.gaps.len(), 4);
-        let area = |r: &Rect| r.size[0] * r.size[1];
-        let filled: f32 = parts.iter().chain(placed.gaps.iter().map(|(_, r)| r)).map(area).sum();
+        let filled: f32 = parts.iter().chain(placed.gaps.iter().map(|(_, r)| r)).map(|r| r.width() * r.height()).sum();
         assert_eq!(filled, 1400.0 * 800.0, "nothing is left bare");
     }
 
     #[test]
     fn a_narrow_window_keeps_its_document_and_a_bare_one_is_all_document() {
-        let all = Rect::new(0.0, 0.0, 700.0, 400.0);
+        let all = Area::new([0.0, 0.0], [700.0, 400.0]);
         assert_eq!(place(all, |_| false, size), Placed { document: all, ..Placed::default() });
         let placed = place(all, |p| matches!(p, Place::Left | Place::Right), |_| 400.0);
-        assert!(placed.document.size[0] >= DOCUMENT[0], "{placed:?}");
+        assert!(placed.document.width() >= DOCUMENT[0], "{placed:?}");
+    }
+
+    #[test]
+    fn panes_and_gaps_are_clipped_when_the_window_is_smaller_than_their_minima() {
+        let all = Area::new([10.0, 20.0], [100.0, 60.0]);
+        let placed = place(all, |_| true, size);
+        let (from, to) = all.corners();
+        for r in placed.panes.iter().chain(&placed.gaps).map(|(_, r)| *r).chain([placed.document]) {
+            let (start, end) = r.corners();
+            assert!((0..2).all(|i| start[i] >= from[i] && end[i] <= to[i]), "{r:?} outside {all:?}");
+        }
     }
 
     #[test]
     fn what_stands_below_alone_takes_the_column() {
-        let all = Rect::new(0.0, 0.0, 1000.0, 400.0);
+        let all = Area::new([0.0, 0.0], [1000.0, 400.0]);
         let placed = place(all, |p| p == Place::Below, size);
-        assert_eq!(placed.at(Place::Below), Some(Rect::new(716.0, 0.0, 284.0, 400.0)));
+        assert_eq!(placed.at(Place::Below), Some(Area::new([716.0, 0.0], [284.0, 400.0])));
     }
 
     #[test]
     fn a_pane_slides_out_along_its_own_edge() {
-        let all = Rect::new(10.0, 20.0, 1000.0, 400.0);
-        assert_eq!(slid_out(all, Place::Left, 200.0), Rect::new(10.0, 20.0, 200.0, 400.0));
-        assert_eq!(slid_out(all, Place::Right, 200.0), Rect::new(810.0, 20.0, 200.0, 400.0));
+        let all = Area::new([10.0, 20.0], [1000.0, 400.0]);
+        assert_eq!(slid_out(all, Place::Left, 200.0), Area::new([10.0, 20.0], [200.0, 400.0]));
+        assert_eq!(slid_out(all, Place::Right, 200.0), Area::new([810.0, 20.0], [200.0, 400.0]));
         assert_eq!(slid_out(all, Place::Foot, 900.0), all, "no taller than the page");
     }
 }

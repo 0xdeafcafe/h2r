@@ -22,7 +22,7 @@ use crate::app::App;
 use crate::app::game_window::{Placement, Surface};
 use crate::play::pair::Request;
 use crate::play::picture::State;
-use crate::ui::kit::{self, bar, button::Tool, icon::Icon, tips::Bound};
+use crate::ui::kit::{self, bar, button::Tool, icon::Icon, layout::{Area, Dock}, tips::Bound, tokens::size};
 use crate::viewport::Gpu;
 
 /// The Game window's UI state: its own texture of the picture.
@@ -34,18 +34,19 @@ pub struct GameWindowUi {
 impl GameWindowUi {
     /// One frame of the Game window, filling it.
     pub fn frame(&mut self, ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>) {
-        let size = ui.io().display_size();
+        let window_size = ui.io().display_size();
         let flags = WindowFlags::NO_DECORATION
             | WindowFlags::NO_MOVE
             | WindowFlags::NO_SAVED_SETTINGS
             | WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS
             | WindowFlags::NO_SCROLL_WITH_MOUSE;
-        crate::ui::kit::anchored::anchored_window(ui, "##game-window", crate::ui::kit::anchored::Host { pos: [0.0, 0.0], size }, crate::ui::kit::anchored::Anchor::TopLeft, [0.0, 0.0], flags)
-            .size(size, Condition::Always)
+        crate::ui::kit::anchored::anchored_window(ui, "##game-window", crate::ui::kit::anchored::Host { pos: [0.0, 0.0], size: window_size }, crate::ui::kit::anchored::Anchor::TopLeft, [0.0, 0.0], flags)
+            .size(window_size, Condition::Always)
             .build(|| {
                 kit::begin_frame(ui);
-                toolbar(ui, app, studio);
-                self.show(ui, app, gpu, &studio.play.play);
+                let mut window = Dock::new(ui, Area::here(ui, ui.content_region_avail()));
+                window.top(size::toolbar(), |bar| toolbar(ui, app, studio, bar.width()));
+                window.fill(|picture| self.show(ui, app, gpu, &studio.play.play, picture));
                 kit::end_frame(ui);
             });
         // F5, Shift+F5 and F6 run from here too, unless the game holds the
@@ -55,13 +56,11 @@ impl GameWindowUi {
         }
     }
 
-    fn show(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, play: &crate::play::Play) {
-        use kit::feedback::{self, PictureNotice};
+    fn show(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, play: &crate::play::Play, area: Area) {
+        use kit::feedback;
         let now = Instant::now();
         let still = game_view::intentionally_still(app, play);
-        let [x, y] = ui.cursor_screen_pos();
-        let room = ui.content_region_avail();
-        let rect = [x, y, room[0], room[1]];
+        let room = area.size();
         self.picture.retain_feed(app.pairing.picture.as_ref(), gpu);
         let Some(picture) = app.pairing.picture.as_mut() else {
             feedback::empty(ui, "detached-no-picture", Icon::Play, "No game picture", "Press F5 to start playing the open level", None, room);
@@ -77,7 +76,7 @@ impl GameWindowUi {
                 return;
             }
             State::Connecting => {
-                feedback::picture_notice(ui, rect, "Opening the game's picture…", PictureNotice::Waiting);
+                game_view::waiting(ui, area, "Opening the game's picture…");
                 return;
             }
             _ => {}
@@ -87,7 +86,7 @@ impl GameWindowUi {
         let line = self.picture.frame_line(picture.serial(), &stats, still, play.game_load(), now);
         let (Some(texture), Some((w, h))) = (texture, frame) else {
             let message = if line.is_empty() { "Waiting for the game's first frame…" } else { &line };
-            feedback::picture_notice(ui, rect, message, PictureNotice::Waiting);
+            game_view::waiting(ui, area, message);
             return;
         };
         // The whole game frame stays centred while the window resizes.
@@ -95,25 +94,24 @@ impl GameWindowUi {
         let px = app.xbox_picture().unwrap_or([(room[0] * scale[0]) as u32, (room[1] * scale[1]) as u32]);
         app.pairing.pane.want(Some(px), now);
         let size = crate::play::pane_size::letterbox(room, [w, h]);
-        let origin = [x + (room[0] - size[0]) * 0.5, y + (room[1] - size[1]) * 0.5];
-        ui.set_cursor_screen_pos(origin);
-        ui.image(texture, size);
-        let hovered = ui.is_item_hovered();
+        let view = game_view::fitted_area(area, size);
+        let hovered = view.draw(ui, |view| {
+            game_view::draw_picture(ui, texture, view, crate::play::pane_size::WHOLE, None);
+            ui.is_item_hovered()
+        }).unwrap_or_default();
         if app.game_window.feeds(Surface::Window) {
-            game_view::play_input(ui, app, hovered, origin, size);
+            let (origin, _) = view.corners();
+            game_view::play_input(ui, app, hovered, origin, view.size());
         } else if app.pairing.input.captured() {
             // The window lost the focus: nobody holds the keys.
             app.pairing.input.request_release();
         }
-        game_view::notice(ui, rect, &line, app.pairing.input.captured());
+        game_view::notice(ui, game_view::picture_rect(area), &line, app.pairing.input.captured());
     }
 }
 
 /// The detached picture's commands use the same camera, input and session as World.
-fn toolbar(ui: &Ui, app: &mut App, studio: &mut Studio) {
-    let [x, y] = ui.cursor_screen_pos();
-    let width = ui.content_region_avail()[0];
-    let height = kit::tokens::size::toolbar();
+fn toolbar(ui: &Ui, app: &mut App, studio: &mut Studio, width: f32) {
     let view = studio.play.play.displayed_link(app);
     bar::top(ui, bar::Top::Tools, width);
     bar::tools(ui, "game-window-more", width, 0.0, |end, _| {
@@ -152,7 +150,6 @@ fn toolbar(ui: &Ui, app: &mut App, studio: &mut Studio) {
             }
         }
     });
-    kit::touch::end_at(ui, [x, y + height]);
 }
 
 /// The name of the button that makes `ask`, and what it does. A game held

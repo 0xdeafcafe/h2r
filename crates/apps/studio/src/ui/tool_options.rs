@@ -11,6 +11,7 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::kit::menu::rich::{self, MenuItem, MenuRow};
 use crate::ui::kit::popup_anchor;
 use crate::ui::kit::tips::{self, Bound, Tip};
@@ -100,10 +101,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
     toggle(ui, "Align to the surface", icon::FOCUS, tip, &mut options.ground_align, width);
     settings.show(ui, "Slope limit", |w| {
         let tip = Tip::new("Slope limit", "With gravity, refuses a nudge onto a surface steeper than this");
-        if Number::new("max-nudge-slope", tip, w)
-            .ends([0.0, 90.0]).step(0.5, 1).unit("°").show(ui, &mut options.max_slope)
-            && !options.max_slope.is_finite()
-        {
+        if Number::new("max-nudge-slope", tip, w).ends([0.0, 90.0]).step(0.5, 1).unit("°").show(ui, &mut options.max_slope) && !options.max_slope.is_finite() {
             options.max_slope = 45.0;
         }
     });
@@ -154,18 +152,8 @@ pub fn nudge_actions(app: &App, key: Nudge, local: bool) -> Vec<Action> {
 /// What a nudge key makes of the selected placement (position, then yaw,
 /// pitch, roll in radians), or why it makes nothing.
 pub fn nudge_result(app: &App, key: Nudge, local: bool) -> Result<([f32; 3], [f32; 3]), String> {
-    let at = app
-        .session
-        .selected_transform()
-        .ok_or("nothing is selected")?;
-    placing::nudge(
-        &app.tool_options,
-        app.session.world().0,
-        &at,
-        key,
-        app.session.camera().yaw,
-        local,
-    )
+    let at = app.session.selected_transform().ok_or("nothing is selected")?;
+    placing::nudge(&app.tool_options, app.session.world().0, &at, key, app.session.camera().yaw, local)
 }
 
 pub(crate) fn selection_count(app: &App) -> usize {
@@ -176,10 +164,12 @@ pub(crate) fn selection_count(app: &App) -> usize {
         return usize::from(app.areas.selected.is_some());
     }
     app.session.selection().len()
-        + usize::from(app.session.selected_volume().is_some()
-            || app.session.selected_surface().is_some()
-            || app.session.selected_nav().is_some()
-            || app.session.selected_stood().is_some())
+        + usize::from(
+            app.session.selected_volume().is_some()
+                || app.session.selected_surface().is_some()
+                || app.session.selected_nav().is_some()
+                || app.session.selected_stood().is_some(),
+        )
 }
 
 pub(crate) fn readout_eye(app: &App) -> Option<[f32; 3]> {
@@ -188,23 +178,17 @@ pub(crate) fn readout_eye(app: &App) -> Option<[f32; 3]> {
 
 /// The UI and tool.readout describe the same displayed picture.
 fn readings(app: &App) -> [String; 5] {
-    let xyz = |point: Option<[f32; 3]>| point.map_or_else(
-        || "—".to_owned(),
-        |[x, y, z]| format!("{x:.1}, {y:.1}, {z:.1}"),
-    );
+    let xyz = |point: Option<[f32; 3]>| point.map_or_else(|| "—".to_owned(), |[x, y, z]| format!("{x:.1}, {y:.1}, {z:.1}"));
     let shown = app.tool_options.shown;
     let pointer = shown.filter(|_| app.tool_options.readout).and_then(|v| v.hit);
-    let dimensions = shown.map_or_else(|| "—".to_owned(), |v| {
-        let [w, h] = v.pixels;
-        format!("{w}×{h}")
-    });
-    [
-        xyz(pointer),
-        xyz(readout_eye(app)),
-        format!("{:.1} wu/s", app.fly_speed()),
-        selection_count(app).to_string(),
-        dimensions,
-    ]
+    let dimensions = shown.map_or_else(
+        || "—".to_owned(),
+        |v| {
+            let [w, h] = v.pixels;
+            format!("{w}×{h}")
+        },
+    );
+    [xyz(pointer), xyz(readout_eye(app)), format!("{:.1} wu/s", app.fly_speed()), selection_count(app).to_string(), dimensions]
 }
 
 fn full_line([hit, camera, speed, count, size]: &[String; 5]) -> String {
@@ -215,7 +199,7 @@ pub fn readout(app: &App) -> String {
     full_line(&readings(app))
 }
 
-const FIELD_GAP: f32 = 12.0;
+const FIELD_GAP: f32 = space::LEVEL_CARD_GAP;
 
 fn visible_fields(mut room: f32, widths: [f32; 5]) -> [bool; 5] {
     let mut gap = 0.0;
@@ -229,12 +213,13 @@ fn visible_fields(mut room: f32, widths: [f32; 5]) -> [bool; 5] {
     })
 }
 
-pub(super) fn footer(ui: &Ui, app: &App, fonts: &theme::Fonts, rect: super::frame::Rect) {
+pub(super) fn footer(ui: &Ui, app: &App, fonts: &theme::Fonts, rect: Area) {
     if !app.tool_options.readout || app.tool_options.shown.is_none() {
         return;
     }
     let inset = space::WORD;
-    let room = rect.size[0] - 4.0 * inset;
+    let inside = rect.pad(Pad::all(inset));
+    let room = inside.pad(Pad::sides(inset, 0.)).width();
     if room < size::TOOL {
         return;
     }
@@ -246,26 +231,26 @@ pub(super) fn footer(ui: &Ui, app: &App, fonts: &theme::Fonts, rect: super::fram
     let visible = visible_fields(room, widths);
     let count = visible.iter().filter(|&&on| on).count();
     let width: f32 = widths.into_iter().zip(visible).filter_map(|(w, on)| on.then_some(w)).sum();
-    let y = rect.pos[1] + rect.size[1] - inset - size::TOOL;
-    let x = rect.pos[0] + inset;
-    ui.set_cursor_screen_pos([x, y]);
     let content = if count == 0 { ui.calc_text_size("…")[0] } else { width + (count - 1) as f32 * FIELD_GAP };
-    bar::glass(ui, [content + 2.0 * inset, size::TOOL]);
-    ui.set_cursor_screen_pos([x + inset, y + ((size::TOOL - ui.text_line_height()) * 0.5).round()]);
-    ui.group(|| {
-        if count == 0 {
-            crate::ui::kit::words::readout(ui, "…", None);
-        } else {
-            bar::action_group_spaced(ui, FIELD_GAP, |row| {
-                for ((field, width), on) in fields.iter().zip(widths).zip(visible) {
-                    if on {
-                        row.item(width, |ui| crate::ui::kit::words::readout(ui, field, None));
-                    }
+    inside.stick(Stick::BottomLeft, [content + 2. * inset, size::TOOL]).draw(ui, |glass| {
+        bar::glass(ui, glass.size());
+        glass.pad(Pad::sides(inset, 0.)).stick(Stick::Left, [content, ui.text_line_height()]).draw(ui, |_| {
+            ui.group(|| {
+                if count == 0 {
+                    crate::ui::kit::words::readout(ui, "…", None);
+                } else {
+                    bar::action_group_spaced(ui, FIELD_GAP, |row| {
+                        for ((field, width), on) in fields.iter().zip(widths).zip(visible) {
+                            if on {
+                                row.item(width, |ui| crate::ui::kit::words::readout(ui, field, None));
+                            }
+                        }
+                    });
                 }
             });
-        }
+            tips::says(ui, format!("{} · X, Y, Z in world units", full_line(&values)));
+        });
     });
-    tips::says(ui, format!("{} · X, Y, Z in world units", full_line(&values)));
 }
 
 #[cfg(test)]
@@ -284,9 +269,6 @@ mod tests {
     #[test]
     fn readout_keeps_all_measurements_in_its_details() {
         let values = ["1, 2, 3", "4, 5, 6", "10 wu/s", "2", "1280×720"].map(str::to_owned);
-        assert_eq!(
-            full_line(&values),
-            "Pointer 1, 2, 3  ·  Camera 4, 5, 6  ·  Speed 10 wu/s  ·  2 selected  ·  1280×720 px",
-        );
+        assert_eq!(full_line(&values), "Pointer 1, 2, 3  ·  Camera 4, 5, 6  ·  Speed 10 wu/s  ·  2 selected  ·  1280×720 px",);
     }
 }

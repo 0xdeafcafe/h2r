@@ -8,7 +8,10 @@ use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Len, Pad, Stick, across};
 use crate::ui::kit::tips::{self, Bound};
+use crate::ui::kit::{bar, words};
+use crate::ui::kit::tokens::size;
 use crate::viewport::ViewportView;
 
 mod cells;
@@ -79,18 +82,38 @@ pub(super) fn level_details_row(ui: &Ui, app: &mut App) {
 }
 
 /// The drawing stays visible on failure. Only an explicit retry resends.
-pub(crate) fn rendered_note(ui: &Ui, app: &mut App, [x, y, _w, _h]: [f32; 4]) {
+pub(crate) fn rendered_note(ui: &Ui, app: &mut App, picture: Area) {
     let Some((_, detail)) = &app.areas.rendered.failed else { return };
-    let back = ui.cursor_screen_pos();
+    // Reserve the entire picture, including the inset around the warning.
     let pad = crate::ui::kit::tokens::density::space().item_spacing[0];
-    ui.set_cursor_screen_pos([x + pad, y + pad]);
-    crate::ui::kit::words::readout(ui, "The game could not show this part of the level.", None);
-    tips::says(ui, detail.as_str());
-    crate::ui::kit::bar::next(ui);
-    if Button::new("world-bsp-retry", "Try again", "Ask the held game to switch again").show(ui) {
+    let retry = picture.draw(ui, |area| {
+        area.pad(Pad::all(pad)).draw(ui, |area| retry_note(ui, area, detail))
+    }).flatten().unwrap_or_default();
+    if retry {
         app.areas.rendered.failed = None;
     }
-    ui.set_cursor_screen_pos(back);
+}
+
+fn retry_note(ui: &Ui, area: Area, detail: &str) -> bool {
+    let note = "The game could not show this part of the level.";
+    let retry = Button::new("world-bsp-retry", "Try again", "Ask the held game to switch again");
+    let [note_w, note_h] = ui.calc_text_size(note);
+    let button_h = size::button();
+    let button_w = retry.natural(ui);
+    let row = area.stick(Stick::TopLeft, [note_w + bar::NEXT + button_w, button_h.max(note_h)]);
+    if row.height() < button_h.max(note_h) {
+        return false;
+    }
+    let mut again = false;
+    across(ui, row.size(), &[Len::REST, Len::Is(button_w)], bar::NEXT, |n, cell| {
+        if n == 0 {
+            words::readout(ui, &words::fit_middle(ui, note, cell.width()), None);
+            tips::says(ui, detail);
+        } else {
+            again = retry.width(cell.width()).show(ui);
+        }
+    });
+    again
 }
 
 #[cfg(test)]

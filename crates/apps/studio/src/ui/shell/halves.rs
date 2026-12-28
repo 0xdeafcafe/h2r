@@ -9,21 +9,19 @@ use std::cell::RefCell;
 
 use super::docks::{part, popup_open};
 use super::focus::{self, Part};
-use super::{Cx, FLAGS, NOT_BESIDE, Rect, Shell, doc_tabs};
+use super::{Cx, FLAGS, NOT_BESIDE, Shell, doc_tabs};
 use crate::app::App;
 use crate::app::shell::{Doc, Page};
 use crate::app::split::Side;
-use crate::theme;
 use crate::ui::Studio;
 use crate::ui::frame::{self, pinned};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::pane::{self, PaneHit, Pin, Splitter, Title};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::{bar, drag, keys, tabs, touch};
+use crate::ui::kit::{bar, drag, keys, tabs};
 use crate::ui::tags::Resting;
 
-/// The least a half has along the way the two are cut.
-const LEAST: f32 = 160.0;
 /// How long a thing is held over the half that rests before it comes to the
 /// front to take it, in seconds.
 const HOLD: f64 = 0.6;
@@ -39,7 +37,7 @@ pub(super) struct Halves {
     /// The screen of the page that rests, while both are shown.
     rests: Option<usize>,
     /// Where its document was drawn last.
-    at: Option<Rect>,
+    at: Option<Area>,
     /// Since when a thing is held over it.
     held: Option<f64>,
     /// There was a split last frame.
@@ -63,20 +61,27 @@ impl Halves {
     }
 }
 
+/// The room, drag limits and position of the splitter along the split.
+fn split_span(r: Area, side: Side, share: f32) -> (f32, [f32; 2], f32) {
+    let along = usize::from(!side.upright());
+    let room = (r.size()[along] - size::PANE_GAP).max(0.0);
+    let least = size::LIST_SIDE_MIN.min(room * 0.5);
+    let ends = [least, room - least];
+    let first = (room * if side.first() { share } else { 1.0 - share }).clamp(ends[0], ends[1]);
+    (room, ends, first)
+}
+
 /// Cut `r` in two: the page in front, the gap, and the one that rests at
 /// `side` with `share` of the room.
-fn cut(r: Rect, side: Side, share: f32) -> [Rect; 3] {
-    let along = usize::from(!side.upright());
-    let room = (r.size[along] - size::PANE_GAP).max(2.0);
-    let least = LEAST.min(room * 0.5);
-    let first = (room * if side.first() { share } else { 1.0 - share }).clamp(least, room - least).round();
-    let piece = |from: f32, long: f32| {
-        let mut out = r;
-        out.pos[along] += from;
-        out.size[along] = long;
-        out
+fn cut(r: Area, side: Side, share: f32) -> [Area; 3] {
+    let (_, _, first) = split_span(r, side, share);
+    let parts = [Len::Is(first), Len::Is(size::PANE_GAP), Len::REST];
+    let halves = if side.upright() {
+        r.columns(&parts, 0.0)
+    } else {
+        r.rows(&parts, 0.0)
     };
-    let (a, gap, b) = (piece(0.0, first), piece(first, size::PANE_GAP), piece(first + size::PANE_GAP, room - first));
+    let [a, gap, b] = halves[..] else { unreachable!() };
     if side.first() { [b, gap, a] } else { [a, gap, b] }
 }
 
@@ -116,7 +121,7 @@ impl Shell {
 
     /// Both halves over `r`: page `n` in front, `m` at rest. The one that
     /// rests draws first, so what a part says of itself last is the front's.
-    pub(super) fn both(&mut self, cx: &mut Cx<'_, '_>, n: usize, m: usize, r: Rect) {
+    pub(super) fn both(&mut self, cx: &mut Cx<'_, '_>, n: usize, m: usize, r: Area) {
         let Some(split) = cx.app.split() else { return self.document(cx, Some(n), r) };
         let (page, side, share) = (split.page, split.side, split.share);
         let [front, gap, rests] = cut(r, side, share);
@@ -124,29 +129,28 @@ impl Shell {
         // to this half.
         self.parts.insert(0, (Part::Document, front));
 
-        let (title, rests) = rests.cut_top(size::PANE_TITLE);
+        let mut dock = Dock::new(cx.ui, rests);
+        let title = dock.cut(Edge::Top, Len::Is(size::PANE_TITLE));
+        let rests = dock.rest();
         self.half_title(cx, page, false, title);
         self.halves.at = Some(rests);
         self.rest(cx, m, page, rests);
 
-        let along = usize::from(!side.upright());
-        let room = r.size[along] - size::PANE_GAP;
-        let least = LEAST.min(room * 0.5);
-        let was = (room * if side.first() { share } else { 1.0 - share }).clamp(least, room - least);
+        let (room, ends, was) = split_span(r, side, share);
         let mut to = was;
         let locked = cx.app.frame.panel.locked;
         part(cx, "###splitter-halves", gap, false, None, |cx| {
             if locked {
-                touch::fill(&theme::paint(), gap.pos, [gap.pos[0] + gap.size[0], gap.pos[1] + gap.size[1]], t::LINE);
+                gap.paint(t::LINE);
                 return;
             }
             let splitter = Splitter {
                 id: "splitter-halves",
                 upright: side.upright(),
-                length: gap.size[1 - along],
+                length: gap.size()[usize::from(side.upright())],
                 after: false,
                 usual: &[room * 0.5],
-                ends: [least, room - least],
+                ends,
             };
             splitter.show(cx.ui, &mut to);
         });
@@ -157,7 +161,9 @@ impl Shell {
             split.share = if side.first() { first } else { 1.0 - first };
         }
 
-        let (title, front) = front.cut_top(size::PANE_TITLE);
+        let mut dock = Dock::new(cx.ui, front);
+        let title = dock.cut(Edge::Top, Len::Is(size::PANE_TITLE));
+        let front = dock.rest();
         let page = cx.page;
         self.half_title(cx, page, true, title);
         self.document(cx, Some(n), front);
@@ -165,7 +171,7 @@ impl Shell {
 
     /// The bar over a half: its page's name, and the cross that gives the
     /// other all the room.
-    fn half_title(&mut self, cx: &mut Cx<'_, '_>, page: Page, front: bool, r: Rect) {
+    fn half_title(&mut self, cx: &mut Cx<'_, '_>, page: Page, front: bool, r: Area) {
         let id = if front { "half-front" } else { "half-rests" };
         let words = match page {
             // The level by its name, as its tab has it.
@@ -176,7 +182,7 @@ impl Shell {
         let mut hit = None;
         part(cx, &format!("###{id}"), r, false, None, |cx| {
             let title = Title { id, words: &words, focused, pin: Pin::Half, menu: false, closes: true, moves: false, fills: false, key: Bound::None };
-            hit = title.show(cx.ui, r.size[0]);
+            hit = title.show(cx.ui, r.width());
         });
         let asked = match hit {
             Some(PaneHit::Close) if front => cx.app.split().map(|s| doc_tabs::Asked::alone(s.page)),
@@ -190,7 +196,7 @@ impl Shell {
     /// Screen `m`'s page at rest over `r`. What it asks for goes nowhere,
     /// and the form it draws with is its own. Its bars are the front's: their
     /// room is kept, so nothing moves as it comes to the front.
-    fn rest(&mut self, cx: &mut Cx<'_, '_>, m: usize, page: Page, r: Rect) {
+    fn rest(&mut self, cx: &mut Cx<'_, '_>, m: usize, page: Page, r: Area) {
         let half = self.halves.windows(false);
         let link = cx.app.split().and_then(|s| s.link.clone());
         let (screens, form) = (&mut self.screens, &mut self.halves.form);
@@ -201,24 +207,23 @@ impl Shell {
         form.trade(&mut studio.tags, cx.app);
         let ((), link) = cx.app.drawing(link, |app| {
             let bars = screen.bars(app);
-            let mut cx = Cx { ui, app, gpu, actions: &mut actions, studio: &mut *studio, page, room: r.size, focused: false, asked: &mut asked };
+            let mut cx = Cx { ui, app, gpu, actions: &mut actions, studio: &mut *studio, page, room: r.size(), focused: false, asked: &mut asked };
             keys::seen(|| {
-                let mut document = r;
+                let mut dock = Dock::new(ui, r);
                 if bars.strip {
-                    let (strip, left) = document.cut_left(size::STRIP);
-                    document = left;
+                    let strip = dock.cut(Edge::Left, Len::Is(size::STRIP));
                     part(&mut cx, &format!("###strip-{id}{half}"), strip, false, None, |cx| bar::ground(cx.ui, cx.room[0], cx.room[1]));
                 }
                 if bars.tools {
-                    let (tools, left) = document.cut_top(size::toolbar());
-                    document = left;
+                    let tools = dock.cut(Edge::Top, Len::Is(size::toolbar()));
                     part(&mut cx, &format!("###tools-{id}{half}"), tools, false, None, |cx| {
                         bar::ground(cx.ui, cx.room[0], cx.room[1]);
-                        cx.ui.set_cursor_screen_pos([tools.pos[0] + space::edge(), tools.pos[1] + (size::toolbar() - size::TOOL) * 0.5]);
-                        bar::said(cx.ui, "Press here to work in it");
+                        let inside = tools.pad(Pad { left: space::edge(), ..Pad::default() });
+                        let words = inside.stick(Stick::Left, [inside.width(), size::TOOL]);
+                        words.draw(cx.ui, |_| bar::said(cx.ui, "Press here to work in it"));
                     });
                 }
-                part(&mut cx, &format!("###screen-{id}{half}"), document, false, None, |cx| {
+                part(&mut cx, &format!("###screen-{id}{half}"), dock.rest(), false, None, |cx| {
                     pane::ground(cx.ui, cx.room, true);
                     screen.rest(cx);
                 });
@@ -231,7 +236,7 @@ impl Shell {
     }
 
     /// While a tab is carried over the document: the half it would have.
-    pub(super) fn split_targets(&mut self, cx: &mut Cx<'_, '_>, r: Rect) {
+    pub(super) fn split_targets(&mut self, cx: &mut Cx<'_, '_>, r: Area) {
         if !drag::carries(tabs::TAB) {
             return;
         }
@@ -240,8 +245,8 @@ impl Shell {
         {
             let (ui, app) = (cx.ui, RefCell::new(&mut *cx.app));
             pinned(ui.window("###split-targets"), r, WindowFlags::empty()).flags(flags).build(|| {
-                let end = [r.pos[0] + r.size[0], r.pos[1] + r.size[1]];
-                let landed = pane::guide(ui, r.pos, end, tabs::TAB, |side, key| {
+                let (from, to) = r.corners();
+                let landed = pane::guide(ui, from, to, tabs::TAB, |side, key| {
                     let side = side_of(side)?;
                     let mut app = app.borrow_mut();
                     let app: &mut App = &mut app;

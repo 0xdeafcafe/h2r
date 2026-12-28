@@ -8,9 +8,10 @@
 
 use crate::ui::kit::button;
 use crate::ui::kit::form::band;
+use crate::ui::kit::layout::{Area, column};
 use crate::ui::kit::row::{self, Table};
 use crate::ui::kit::tips::{self, Bound, Tip};
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::words;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,9 +24,6 @@ use crate::app::look::{LookAction, Proposal};
 use crate::app::map_pack::Picture;
 use crate::app::{Action, App};
 use crate::viewport::Gpu;
-
-/// The tallest a preview is drawn.
-const HEIGHT: f32 = 140.0;
 
 /// The pictures on the GPU, by file.
 #[derive(Default)]
@@ -60,8 +58,11 @@ impl LookUi {
         };
         let width = ui.content_region_avail()[0].max(1.0);
         let scale = (width / pic.width.max(1) as f32).min(height / pic.height.max(1) as f32);
-        crate::ui::kit::tile::media_image(ui, tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
-        tips::last(ui, &Tip::new(title, "From the pinned camera").picture(Some(tex)));
+        let size = [(pic.width as f32 * scale).min(width), (pic.height as f32 * scale).min(height)];
+        Area::here(ui, size).draw(ui, |area| {
+            crate::ui::kit::tile::media_image(ui, tex, area.size());
+            tips::last(ui, &Tip::new(title, "From the pinned camera").picture(Some(tex)));
+        });
     }
 
     fn section(&mut self, ui: &Ui, id: &str, name: &'static str, count: usize) -> bool {
@@ -80,7 +81,7 @@ impl LookUi {
         t.row(size::row());
         for (i, (name, path)) in shots.into_iter().enumerate() {
             t.cell(i);
-            self.image(ui, gpu, &format!("look/{}/{name}", p.id), path, name, HEIGHT);
+            self.image(ui, gpu, &format!("look/{}/{name}", p.id), path, name, size::SCREEN_THUMB[1]);
         }
     }
 
@@ -94,7 +95,7 @@ impl LookUi {
             cell(ui, &slot.replace('/', " · "), slot);
             t.cell(1);
             if let Some(path) = p.outlines.get(slot) {
-                self.image(ui, gpu, &format!("look/{}/outline/{slot}", p.id), path, slot, HEIGHT);
+                self.image(ui, gpu, &format!("look/{}/outline/{slot}", p.id), path, slot, size::SCREEN_THUMB[1]);
             } else {
                 words::wrapped(ui, "Swatch drawn on the painting");
             }
@@ -229,13 +230,16 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
         return false;
     };
     let open = p.receipt.is_none() && !p.discarded;
-    words::muted(ui, format!("{} · set {} · {}", p.map, p.set, p.state()));
-    st.previews(ui, gpu, p);
     let left = p.unconfirmed().len();
-    if left > 0 && open {
-        words::warning(ui, crate::app::frame::plural(left, "outline to confirm before Accept", "outlines to confirm before Accept"));
-    }
-    st.outlines(ui, gpu, p, actions, open);
-    st.patch(ui, p);
+    column(ui, |page| {
+        page.gap(space::icon());
+        page.put(|_| words::muted(ui, format!("{} · set {} · {}", p.map, p.set, p.state())));
+        page.put(|_| st.previews(ui, gpu, p));
+        if left > 0 && open {
+            page.put(|_| words::warning(ui, crate::app::frame::plural(left, "outline to confirm before Accept", "outlines to confirm before Accept")));
+        }
+        page.put(|_| st.outlines(ui, gpu, p, actions, open));
+        page.put(|_| st.patch(ui, p));
+    });
     open && left == 0
 }

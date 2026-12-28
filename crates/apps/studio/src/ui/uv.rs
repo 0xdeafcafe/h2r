@@ -15,6 +15,7 @@ use super::kit::bar;
 use super::kit::button::Tool;
 use super::kit::easel::{Easel, EaselHit, Mark, View};
 use super::kit::icon::Icon;
+use super::kit::layout::{Area, Dock};
 use super::kit::run::{self, Run, Takes, Went};
 use super::kit::tips::{Bound, Tip};
 use super::kit::tokens::{self as t, size};
@@ -304,12 +305,12 @@ impl Panel {
         (cx.studio.map_list.picture(cx.gpu, "geometry-wrap", pic), [pic.width.max(1), pic.height.max(1)], "")
     }
 
-    fn bar(&mut self, cx: &mut Cx<'_, '_>, part: Option<Target>, note: &str) {
+    fn bar(&mut self, cx: &mut Cx<'_, '_>, part: Option<Target>, note: &str, width: f32) {
         let ui = cx.ui;
         let none = self.selection.points.is_empty();
         let off = none.then_some("Pick points, edges or faces on the stage first");
         let locked = off.or((self.selection.free == 0).then_some("Unpin a corner first"));
-        bar::pane_bar(ui, "wrap-other", cx.room[0], size::TOOL, |end, _| {
+        bar::pane_bar(ui, "wrap-other", width, size::TOOL, |end, _| {
             if end == bar::End::Right {
                 if Tool::new("uv-fit", Icon::Fit, "Fit", "Fits the picture in the window").key(Bound::Own("0")).show(ui) {
                     self.view.fit();
@@ -364,19 +365,28 @@ impl Panel {
             self.seen = Some(seen);
             self.grab = None;
         }
-        let (picture, size, note) = self.texture(cx);
+        let (picture, pixels, note) = self.texture(cx);
         let words = self.grab.as_ref().map(|g| {
             let [x, y, _] = g.run.modal.pivot;
             let (kind, by) = g.words([[x, y]; 2]);
             format!("{kind} {by}")
         });
-        self.bar(cx, part, words.as_deref().unwrap_or(note));
-        if self.selection.points.is_empty() {
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.top(size::PANE_TOOLS, |bar| self.bar(cx, part, words.as_deref().unwrap_or(note), bar.width()));
+        if dock.fill(|area| {
+            if self.selection.points.is_empty() {
+                super::kit::words::note(ui, "Pick points, edges or faces on the level to see their wrap", None);
+                self.over = None;
+            } else {
+                self.draw_sheet(cx, part, area, picture, pixels);
+            }
+        }).is_none() {
             self.over = None;
-            super::kit::words::muted(ui, "Pick points, edges or faces on the level to see their wrap");
-            return;
         }
-        let room = [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)];
+    }
+
+    fn draw_sheet(&mut self, cx: &mut Cx<'_, '_>, part: Option<Target>, area: Area, picture: Option<TextureId>, size: [u32; 2]) {
+        let ui = cx.ui;
         let tip = Tip::new("Wrap", "Drag the selection, or press G, R or S. X or Y keeps it to a line. Type a number, then Return. Escape cancels");
         let easel = Easel { id: "geometry-wrap-easel", tip, picture, size, around: true, grid: None };
         let pixels = self.selection.pixels(size.map(|v| v as f32));
@@ -390,7 +400,7 @@ impl Panel {
             self.view.fit();
         }
         let grab = &mut self.grab;
-        let hit = sheet(ui, room, &mut self.view, easel, &pixels.pins, |hit| {
+        let hit = sheet(ui, area.size(), &mut self.view, easel, &pixels.pins, |hit| {
             let io = ui.io();
             if grab.is_none() && hit.touch.hovered && !hit.moving && self.selection.free > 0 && !super::interact::text_active(ui) {
                 let drag = hit.touch.pressed;
