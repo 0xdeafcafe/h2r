@@ -309,7 +309,7 @@ impl App {
     /// The shader `tag` before what it is now, the last state first: as it is
     /// saved when it has unsaved edits, and as the disc has it when a package
     /// changes it.
-    pub(crate) fn shader_before(&self, tag: TagId) -> Vec<ShaderTag> {
+    pub(crate) fn shader_before(&self, tag: TagId) -> Vec<(State, ShaderTag)> {
         let doc = self.shown_tags();
         let states = [
             (State::Saved, doc.is_changed(tag)),
@@ -321,7 +321,7 @@ impl App {
             let alone = ShaderTag::open(loose.clone(), None).ok()?;
             let template = self.shader_template(&alone).ok();
             let with = template.and_then(|t| ShaderTag::open(loose, Some(t)).ok());
-            Some(with.unwrap_or(alone))
+            Some((state, with.unwrap_or(alone)))
         };
         there.filter_map(read).collect()
     }

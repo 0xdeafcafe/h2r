@@ -634,6 +634,8 @@ fn picture_paints_a_patch_and_keeps_its_layers() -> Result<()> {
                 w.app.picture_dirty(id) && bitmap_pixels(w)? != before,
                 "the mouse stroke did not reach the picture"
             );
+            w.input(Step::Wait(2))?;
+            w.words("", "1 layer of yours");
             Ok(())
         });
         let mouse = bitmap_pixels(&w)?;

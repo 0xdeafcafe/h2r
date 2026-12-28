@@ -135,9 +135,14 @@ pub(super) struct Since {
     now: Has,
     /// [`App::shader_before`]'s.
     was: Vec<Has>,
+    disc: Option<Glow>,
 }
 
 impl Material {
+    pub(crate) fn disc_glow(&self) -> Option<&Glow> {
+        self.since.disc.as_ref()
+    }
+
     /// Its glow when `part` of that was another, where that is changed.
     pub(crate) fn glow_was(&self, part: GlowPart) -> Option<&Glow> {
         let now = self.glow.as_ref()?;
@@ -155,7 +160,7 @@ impl Material {
         let pictures = pictures(tag, &tag.names(), find);
         let is = |u: &&Under| u.path.as_deref().is_some_and(|p| tag_text(p) == front);
         let on = pictures.iter().find(is).and_then(|u| u.on);
-        let since = Since { now: Has::of(tag), was: Vec::new() };
+        let since = Since { now: Has::of(tag), was: Vec::new(), disc: tag.glow() };
         Self { shader, path, pictures, glow: since.now.glow.clone(), on, since }
     }
 
@@ -256,7 +261,12 @@ impl App {
         let shader = find(&format!("shad:{path}")).ok_or_else(|| format!("{path} is not in this level"))?;
         let open = self.disc().read(("picture material", u64::from(shader.0)), || self.shader_doc(shader))?;
         let mut made = Material::of(shader, path.to_owned(), &open.shader, front, |p| find(&tag_text(p)));
-        made.since.was = self.shader_before(shader).iter().map(Has::of).collect();
+        let before = self.shader_before(shader);
+        if self.shown_tags().is_edited(shader) || self.shown_tags().is_changed(shader) {
+            let state = if self.shown_tags().is_edited(shader) { super::tag_record::State::Disc } else { super::tag_record::State::Saved };
+            made.since.disc = before.iter().find(|(s, _)| *s == state).and_then(|(_, tag)| tag.glow());
+        }
+        made.since.was = before.iter().map(|(_, tag)| Has::of(tag)).collect();
         Ok(made)
     }
 
@@ -311,7 +321,7 @@ impl App {
         let shader = self.picture_material_now()?.shader;
         let now = self.shader_doc(shader)?.shader;
         let differs = |was: &ShaderTag| now.glow().zip(was.glow()).is_some_and(|(now, was)| now.differs(&was, part));
-        let was = self.shader_before(shader).into_iter().find(differs).ok_or("it is as it was")?;
+        let was = self.shader_before(shader).into_iter().map(|(_, tag)| tag).find(differs).ok_or("it is as it was")?;
         let edits = now.glow_back(&was, part).map_err(|e| e.to_string())?;
         if edits.is_empty() { Ok(()) } else { self.edit_shader(shader, &edits, None) }
     }
@@ -325,9 +335,9 @@ impl App {
     }
 
     /// How many layers over the disc's picture bitmap `tag` has.
-    pub(crate) fn picture_layers(&self, tag: &str) -> usize {
-        let front = self.pixels.doc.as_ref().filter(|_| self.pixels.tag.as_deref() == Some(tag) && self.pixels.copy == 0);
-        let behind = self.pixels.drafts.iter().find(|((t, _, copy), _)| t == tag && *copy == 0).map(|(_, d)| &d.doc);
+    pub(crate) fn picture_layers(&self, tag: &str, image: usize) -> usize {
+        let front = self.pixels.doc.as_ref().filter(|_| self.pixels.tag.as_deref() == Some(tag) && self.pixels.at.image as usize == image && self.pixels.copy == 0);
+        let behind = self.pixels.drafts.iter().find(|((t, at, copy), _)| t == tag && at.image as usize == image && *copy == 0).map(|(_, d)| &d.doc);
         front.or(behind).map_or(0, |d| d.layers().len().saturating_sub(1))
     }
 }

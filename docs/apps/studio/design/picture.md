@@ -145,7 +145,7 @@ another object has the last two, **As it stands** and **From far**.
 | Paints on it as it is there | A press on the card, or 1 to 4 with the pointer on the model: the page has it that way, held as it is held |
 | Changes who holds it | **Held by**, when more than one can: the players it has hands for, then whoever this level gives it to. The card is called by that one's name |
 | Says what is missing | A yellow line: no hands, or no way of holding it |
-| Has one made for nobody's hands | **No arms or pose** on **In your hands**, which has the model of the ground straight in your face. **Set it up** goes to `first_person` in the weapon's fields: its model there, and the animations |
+| Has one made for nobody's hands | **Held** and **On the ground** come first. Keys 1, 2 and 3 follow the cards. **No arms or pose** on **In your hands**, which has the model of the ground straight in your face. **Set it up** goes to `first_person` in the weapon's fields: its model there, and the animations |
 | Stops a glow anywhere in its swing | While a glow that swings is painted a card after these has one swing of it side by side, on the thing as the page has it. A drag across stands the clock there, on everything that is drawn as in the game |
 | Paints its small picture from far too | **Paint it too**, on **From far** while what is painted is not on that one. **Paint it again** after more paint |
 
@@ -215,7 +215,7 @@ was opened from, or the first of what is shown.
 
 | | |
 |---|---|
-| Paint on | **Colour**, **Glow** or **Bumps**: those the material has, when it has more than one. ⇧C, ⇧G and ⇧B. The other picture comes in the same tab, on the same thing, seen from the same place; what is painted on each stays, and Undo is each picture's own |
+| Paint on | **Colour**, **Glow** or **Bumps**: those the material has, when it has more than one. C, L and U. Shift+L and Shift+U keep Loop and Stripe available. On Glow, Strength sets how much each stroke lays down. The other picture comes in the same tab, on the same thing, seen from the same place; what is painted on each stays, and Undo is each picture's own |
 | Over the colour | A glow picture is only grey: white glows, black does not. **See** starts on it in the glow's own colour at its brightest, over the colour picture, dimmed. The colour that is picked up and painted is the grey one |
 | Into the bumps | Paint on a picture of bumps is how far a place stands out: white stands out, black sinks in, and grey and even paint leave the bumps as they are. Its layers say **Pressed in**, and a layer's menu turns that off for one that holds directions of its own. What the copy brush and Smooth put down is always that. It is the same with the bumps opened alone |
 | Press into Bumps too | In the brush's options while its colour or glow is painted. What a stroke covers sinks in on a layer **Pressed in** of the bumps when it ends, as deep as the stroke is strong (`app/picture_press.rs`). Undo takes both off, unless more was done to the bumps since. Bumps that repeat another number of times over the thing can't take it, and it says so. On a page with no room for its words it is a tool beside **Size**, as **The piece** is |

@@ -45,8 +45,13 @@ const MOMENTS: usize = 5;
 const FEWEST: usize = 3;
 const MOMENT_W: f32 = size::VALUE_ROW_INLINE;
 
+/// For a weapon with no first-person pose, show its two posed views first.
+fn order(ways: &Ways) -> [Way; 4] {
+    if ways.bare { [Way::Held, Way::Ground, Way::Hands, Way::Far] } else { Way::ALL }
+}
+
 /// The way whose number was pressed.
-pub(super) fn key(cx: &Cx<'_, '_>) -> Option<Way> {
+pub(super) fn key(cx: &mut Cx<'_, '_>) -> Option<Way> {
     const KEYS: [Key; 4] = [Key::Key1, Key::Key2, Key::Key3, Key::Key4];
     let ui = cx.ui;
     let io = ui.io();
@@ -54,7 +59,9 @@ pub(super) fn key(cx: &Cx<'_, '_>) -> Option<Way> {
         return None;
     }
     let n = KEYS.iter().position(|k| ui.is_key_pressed_with_repeat(*k, false))?;
-    Way::ALL.get(n).copied()
+    let ways = cx.app.bitmap_ways()?.ok()?;
+    let way = order(&ways)[n];
+    ways.each.iter().any(|(w, _)| *w == way).then_some(way)
 }
 
 /// Has the page paint on it as it is seen `way`.
@@ -120,6 +127,7 @@ enum Press {
 
 struct Card<'a> {
     way: Way,
+    number: &'static str,
     name: &'a str,
     sight: Result<&'a Sight, &'a str>,
     picture: Option<TextureId>,
@@ -139,10 +147,9 @@ impl Card<'_> {
             Err(why) => (why.to_owned(), None),
         };
         let (_, end) = area.corners();
-        let number = Way::ALL.iter().position(|w| *w == self.way).map_or("", |n| ["1", "2", "3", "4"][n]);
         let does = warns.map_or_else(|| format!("{says}. A press has the page paint on it as it is seen here"), |why| format!("{says}. {why}"));
         let mut tip = Tip::new(name, &does);
-        tip.key = Bound::Own(number);
+        tip.key = Bound::Own(self.number);
         let _off = crate::ui::kit::touch::disabled::off(ui, self.sight.err());
         let mut card = Dock::new(ui, area);
         let note = card.cut(Edge::Bottom, Len::Is(size::ROW));
@@ -378,7 +385,11 @@ fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards, ways: &Arc<Ways>, users: &[User]
         show(cx.app, way);
     }
     let gap = space::ICON;
-    let all = ways.each.len();
+    let cards_in_order: Vec<_> = order(ways).into_iter().enumerate().filter_map(|(i, way)| {
+        let sight = ways.each.iter().find(|(w, _)| *w == way)?;
+        Some((["1", "2", "3", "4"][i], sight))
+    }).collect();
+    let all = cards_in_order.len();
     let cells = all + if glow.is_some() { 2 } else { 0 };
     let columns = (((room[0] - gap) / (CARD_W + gap)).floor() as usize).clamp(1, cells.max(1));
     let wide = ((room[0] - gap) / columns as f32 - gap).floor().max(1.0);
@@ -424,7 +435,7 @@ fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards, ways: &Arc<Ways>, users: &[User]
                     let cells = area.columns(&widths, gap);
                     for (n, cell) in cells.into_iter().enumerate() {
                         let n = row * columns + n;
-                        let Some((way, sight)) = ways.each.get(n) else { break };
+                        let Some((number, (way, sight))) = cards_in_order.get(n).copied() else { break };
                         cell.draw(ui, |cell| {
                             let picture = pictures.iter().find(|(w, _)| w == way);
                             let picture = match game.iter().find(|(w, _)| w == way) {
@@ -436,7 +447,7 @@ fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards, ways: &Arc<Ways>, users: &[User]
                                 Way::Far => far_lacks(far),
                                 _ => ways.set_up(*way).filter(|_| sight.is_ok()).map(|_| SET_UP),
                             };
-                            let card = Card { way: *way, name: &ways.title(*way), sight, picture, on: on == Some(*way), lacks };
+                            let card = Card { number, way: *way, name: &ways.title(*way), sight, picture, on: on == Some(*way), lacks };
                             to = card.show(cx, cell).map(|press| (*way, press)).or(to.take());
                         });
                     }

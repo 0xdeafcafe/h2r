@@ -475,7 +475,7 @@ impl Screen for NewPicture {
     }
 
     fn strip(&mut self, cx: &mut Cx<'_, '_>) {
-        tools::strip(cx.ui, cx.app, &mut self.hand, Some(NOT_YET));
+        tools::strip(cx.ui, cx.app, &mut self.hand, None, Some(NOT_YET));
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
