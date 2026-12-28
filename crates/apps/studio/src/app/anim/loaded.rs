@@ -204,6 +204,15 @@ impl Loaded {
             .sample(frame)
             .map_err(|e| AnimError::Failed(format!("sampling: {e}")))
     }
+
+    /// The same of a clip that is played: an aim grid is no pose.
+    pub(super) fn sample_played(&mut self, index: usize, frame: f32, reader: &mut dyn ResourceReader) -> Result<Pose, AnimError> {
+        let clip = self.clip(index, reader).map_err(AnimError::Refused)?;
+        if clip.is_aim_grid() {
+            return Err(AnimError::Refused(format!("animation {index} is an aim grid")));
+        }
+        clip.sample(frame).map_err(|e| AnimError::Failed(format!("sampling: {e}")))
+    }
 }
 
 /// [`ResourceReader`] over the shown map's raw-resource files.

@@ -220,17 +220,25 @@ pub(crate) fn doc_line(ui: &Ui, width: f32, focused: bool) {
     end_at(ui, [x, y + size::TAB_LINE]);
 }
 
-/// Words over a page's parts: LEVELS, LEARN.
+/// Words over a page's parts: LEVELS, LEARN. A word with no room before the
+/// page's edge starts another line, where it can be pressed.
 pub(crate) fn word_tabs(ui: &Ui, id: &str, words: &[&str], on: usize) -> Option<usize> {
     let mut hit = None;
+    let start = ui.cursor_screen_pos()[0];
+    let edge = start + ui.content_region_avail()[0];
+    let mut end = start;
     for (n, word) in words.iter().enumerate() {
-        if n > 0 {
-            ui.same_line_with_spacing(0.0, 2.0 * space::word());
-        }
         let shown = word.to_uppercase();
         let w = ui.calc_text_size(&shown)[0].ceil();
+        let gap = 2.0 * space::word();
+        if n > 0 && end + gap + w <= edge {
+            ui.same_line_with_spacing(0.0, gap);
+        } else if n > 0 {
+            ui.set_cursor_screen_pos([start, ui.cursor_screen_pos()[1]]);
+        }
         tab_focus(ui, id, n);
         let at = touch(ui, &label(&shown, &format!("{id}-{n}")), [w, size::BLOCK], &Tip::new(word, "Shows this part").written(true));
+        end = at.max[0];
         let dl = theme::paint();
         let ink = if n == on { t::LINK } else { at.ease(t::LABEL, t::ACCENT_HOVER, t::ACCENT_PRESS) };
         let _paint = crate::paint_probe::role("tab");

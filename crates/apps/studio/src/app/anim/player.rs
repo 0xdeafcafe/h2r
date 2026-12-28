@@ -367,6 +367,22 @@ impl Chain {
         read.map_err(AnimError::Failed)
     }
 
+    /// The mouth shapes the model's own graph has, as
+    /// [`App::anim_mouth_shapes`] has them, or that a clip of them is on its
+    /// way.
+    pub(crate) fn mouth_shapes(&mut self, app: &App, files: &mut assets::ResourceFiles) -> Result<super::MouthShapes, AnimError> {
+        let own = &mut self.graphs[0];
+        let what = ("cast mouth", u64::from(own.key.tag.0));
+        let read = app.disc().read(what, || app.mouth_shapes_of(own, files).map_err(|e| e.to_string()));
+        if read.as_ref().is_err_and(|why| is_reading(why)) {
+            // What was filled meanwhile is not the disc's.
+            let own = &mut self.graphs[0];
+            own.clips.clear();
+            own.resources.clear();
+        }
+        read.map_err(AnimError::Failed)
+    }
+
     /// What the game lays over a body whose mouth moves with a sound.
     pub(crate) fn talk(&self) -> Option<Clip> {
         self.action(face::TALK, true)

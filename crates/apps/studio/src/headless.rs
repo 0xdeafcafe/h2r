@@ -457,6 +457,47 @@ impl Headless {
         self.ctx.io_mut().add_mouse_button_event(b, down);
     }
 
+    /// What a press on `target` meets, for the words of a test that fails:
+    /// its place, the windows and the parts there with the front-most last,
+    /// which of them Dear ImGui has the mouse over, the part in hand and the
+    /// one with the keyboard, the page in front and the log's last lines.
+    /// Taken before the press too, it says what was there to be pressed.
+    #[cfg(test)]
+    pub(crate) fn account(&self, app: &App, target: &str) -> String {
+        use std::fmt::Write as _;
+
+        let mut out = match self.scene.find(target) {
+            Ok((rect, [x, y])) => {
+                let there = |r: &[f32; 4]| x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
+                let windows: Vec<_> = self.scene.windows.iter().filter(|w| there(&w.rect)).map(|w| (&w.name, w.inner)).collect();
+                let parts: Vec<_> = self.scene.items.iter().filter(|i| there(&i.rect)).map(|i| (&i.label, &i.window, i.rect)).collect();
+                format!("{target} is at {rect:?}\n  windows there: {windows:?}\n  parts there: {parts:?}")
+            }
+            Err(why) => format!("{target}: {why}"),
+        };
+        // SAFETY: reads this instance's context between two frames, on the
+        // thread that draws it; a window's name lives as long as it does.
+        let (over, hovered, active, keyboard) = unsafe {
+            let name = |w: *mut dear_imgui_rs::sys::ImGuiWindow| {
+                w.as_ref().map(|w| std::ffi::CStr::from_ptr(w.Name).to_string_lossy().into_owned())
+            };
+            match dear_imgui_rs::sys::igGetCurrentContext().as_ref() {
+                Some(g) => (name(g.HoveredWindow), g.HoveredIdPreviousFrame, g.ActiveId, (name(g.NavWindow), g.NavId)),
+                None => (None, 0, 0, (None, 0)),
+            }
+        };
+        let _ = write!(
+            out,
+            "\n  the mouse is at {:?} over {over:?}, on part {hovered:#x}; part {active:#x} is held; the keyboard is in {keyboard:x?}\n  in front: {:?}",
+            self.mouse, app.front_page(),
+        );
+        let log = app.log();
+        for line in &log[log.len().saturating_sub(5)..] {
+            let _ = write!(out, "\n  log: {}", line.status.text());
+        }
+        out
+    }
+
     /// Turns the wheel over `pane` until `target` shows whole in the window
     /// that has it, as a person does before a press on it.
     #[cfg(test)]
@@ -4123,9 +4164,11 @@ mod tests {
         h.step(&mut app, &Step::Click("###problem-1".into(), Button::Double))
             .unwrap();
         h.frames(&mut app, 3).unwrap();
-        // A package finding names its item: the Library holds tags only.
+        // A package finding names its item: the Library holds tags only. The
+        // package is one of the game's own, which every build has.
         assert!(app.problems.reveal.is_none());
-        assert!(app.log().iter().any(|l| l.status.text().contains("package \"pogo\"")), "{:?}", app.log().iter().map(|l| l.status.text().to_owned()).collect::<Vec<_>>());
+        assert_eq!(app.front_doc(), Some(crate::app::Doc::Package), "{}", h.account(&app, "###problem-1"));
+        assert_eq!(app.package_document.id(), Some("pogo"));
     }
 
     /// New from this with no edit target makes the copy in Unsorted

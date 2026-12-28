@@ -46,6 +46,7 @@ use tags::object::Context;
 
 use super::App;
 
+mod aside;
 pub mod bench;
 mod document;
 pub(crate) mod face;
@@ -443,6 +444,9 @@ pub struct Anim {
     pub(crate) bench: bench::Bench,
     /// What the editor has read of the clips in its packages.
     kept: document::kept::Kept,
+    /// What a scene and the Rig screen have on its way.
+    #[cfg(feature = "native")]
+    aside: aside::Aside,
 }
 
 fn model_defaults(piece: &Piece) -> Vec<NodeDefault> {
@@ -885,6 +889,7 @@ impl App {
     }
 
     fn read_loaded(&self, id: TagId, key: &GraphKey, portrait: Option<TagId>, worn: crate::app::pose_worn::Worn) -> Result<Loaded, AnimError> {
+        crate::perf::reads_files("a graph and the models that use it");
         let mut map = self
             .open_shown_map()
             .map_err(|e| AnimError::Failed(format!("the map: {e}")))?;

@@ -651,7 +651,7 @@ actor of the selected track or clip.
 | Part | From |
 |---|---|
 | The model | the actor's tag, or the object he is in the level, read in the background |
-| The pose | the Body track's animations, blended by their fades. With none, or one that only comes in, the `idle` of his own animations is under it |
+| The pose | the Body track's animations, blended by their fades. With none, or one that only comes in, the `idle` of his own animations is under it. While an animation is read he stands as he was drawn last ([loading.md](loading.md#what-a-click-may-cost)) |
 | The light | Studio's own, or what the disc's script has on at the tick (`ghost::lit`): the primary light with its direction, white and as bright as its colour is, and from all round the ambient light with a quarter of the secondary |
 | The mouth | `Player::mouths`: the Face clip, or else the mouth the line's sound has, as [the build](#a-mouth-on-the-timeline) has it. A Face clip lays its five shapes. A sound lays `talk` alone, as the game does |
 

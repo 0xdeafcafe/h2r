@@ -201,7 +201,7 @@ fn an_off_flag_is_a_find_result_and_the_form_shows_only_its_match() {
         h.step(&mut app, &Step::Click("###flags-name".into(), Button::Right)).unwrap();
         h.step(&mut app, &Step::Click(format!("###menu-{command}"), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
-        assert_eq!(app.tags.read(tag, addr, 2).unwrap(), bytes, "{command}");
+        assert_eq!(app.tags.read(tag, addr, 2).unwrap(), bytes, "{command}: {}", h.account(&app, "###flags-name"));
         assert!(h.scene.find(&flag("5")).is_err());
     }
     let _ = std::fs::remove_dir_all(&dir);

@@ -17,6 +17,7 @@ use scenario_edit::native_view::preview::{self, Piece};
 use tags::object::Context;
 
 use super::App;
+use super::being_read::BeingRead;
 use super::pose_thumbs::{self, Home};
 use super::store_models::{self, StoreHome};
 use super::tag_browse::source_raw_files;
@@ -50,6 +51,7 @@ enum At {
 struct Ask {
     id: String,
     found: Found,
+    being_read: BeingRead,
 }
 
 type Read = (String, Result<Piece, String>);
@@ -103,7 +105,7 @@ fn reader() -> (mpsc::Sender<Ask>, mpsc::Receiver<Read>) {
     let (ask, asks) = mpsc::channel::<Ask>();
     let (give, read) = mpsc::channel();
     let _ = std::thread::Builder::new().name("studio-piece-models".into()).spawn(move || {
-        while let Ok(Ask { id, found }) = asks.recv() {
+        while let Ok(Ask { id, found, being_read: _being_read }) = asks.recv() {
             if give.send((id, found.read())).is_err() {
                 return;
             }
@@ -174,7 +176,7 @@ impl App {
         let model = match self.find_piece(id) {
             Ok(found) => {
                 let (ask, _) = self.piece_models.worker.get_or_insert_with(reader);
-                match ask.send(Ask { id: id.to_owned(), found }) {
+                match ask.send(Ask { id: id.to_owned(), found, being_read: BeingRead::begin() }) {
                     Ok(()) => Model::Reading,
                     Err(_) => Model::None("models cannot be read in the background".to_owned()),
                 }

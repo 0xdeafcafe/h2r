@@ -8,7 +8,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 use dear_imgui_rs::Key;
 
 use super::{Headless, ONE_CONTEXT, cine_shots};
-use crate::app::{App, package_doc};
+use crate::app::{App, being_read, package_doc};
 use crate::script::{Button, Step};
 
 mod asset_join;
@@ -91,7 +91,7 @@ impl Run {
         if !world {
             app.frame.world_beside = Some(false);
         }
-        Ok(Walk { run: self, h, app, faults: Vec::new(), last: None })
+        Ok(Walk::of(self, h, app))
     }
 
     fn open_with_world(&mut self, world: bool) -> Result<Walk<'_>> {
@@ -155,11 +155,24 @@ struct Walk<'a> {
     app: Box<App>,
     faults: Vec<String>,
     last: Option<picture::Picture>,
+    /// This part of the walk is about something that is still being read.
+    mid_read: bool,
+    /// The reads that never ended. They are waited for once.
+    stuck: usize,
+}
+
+impl<'a> Walk<'a> {
+    fn of(run: &'a mut Run, h: Headless, app: Box<App>) -> Self {
+        Self { run, h, app, faults: Vec::new(), last: None, mid_read: false, stuck: 0 }
+    }
 }
 
 impl Walk<'_> {
     fn step(&mut self, name: &str, act: impl FnOnce(&mut Self) -> Result<()>) {
         if let Err(e) = act(self) {
+            self.faults.push(format!("{e:#}"));
+        }
+        if let Err(e) = self.read_out() {
             self.faults.push(format!("{e:#}"));
         }
         let path = self.run.dir.join(format!("{:02}-{name}.png", self.run.number + 1));
@@ -182,8 +195,44 @@ impl Walk<'_> {
         self.check(crate::probe::says(window, words), format!("{window} did not draw {words:?}"));
     }
 
+    /// Plays `step`, and waits for what the page then reads: the next press
+    /// or look is at what is there to stay. Not within a drag, nor in the
+    /// sleeps of [`Walk::until`], which waits for a thing of its own.
     fn input(&mut self, step: Step) -> Result<()> {
-        self.h.step(&mut self.app, &step).with_context(|| format!("{step:?}"))
+        self.h.step(&mut self.app, &step).with_context(|| format!("{step:?}"))?;
+        if matches!(step, Step::Move(_) | Step::Hover(_) | Step::Down | Step::Sleep(_)) {
+            return Ok(());
+        }
+        self.read_out()
+    }
+
+    /// Draws until nothing the page asked for is being read on a thread
+    /// (`app/being_read.rs`). What came in may have the page ask for more, so
+    /// it takes a few frames with none. A day that runs has the Sky page read
+    /// without end, and is not waited for.
+    fn read_out(&mut self) -> Result<()> {
+        const QUIET: usize = 3;
+        /// As long as a campaign level's first picture has.
+        const LIMIT: Duration = Duration::from_secs(180);
+        let start = Instant::now();
+        let mut quiet = if self.reads() { 0 } else { QUIET };
+        while quiet < QUIET {
+            if start.elapsed() > LIMIT {
+                self.stuck = being_read::running();
+                return Err(anyhow!("{} reads had not ended after three minutes: {:?}", self.stuck, self.app.status()));
+            }
+            self.h.frames(&mut self.app, 1)?;
+            quiet += 1;
+            if self.reads() {
+                quiet = 0;
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        Ok(())
+    }
+
+    fn reads(&self) -> bool {
+        !self.mid_read && !self.app.pairing.environment.playing() && being_read::running() > self.stuck
     }
 
     fn click(&mut self, name: &str) -> Result<()> {

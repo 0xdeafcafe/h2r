@@ -531,6 +531,11 @@ impl App {
         Ok(ShownMap { patches: doc.patches(), strings: doc.strings_from(), models: doc.brought().cloned(), ..self.shown_disc_map()? })
     }
 
+    /// The map [`Self::open_shown_map`] opens, for a worker to open.
+    pub(crate) fn unedited_map(&self) -> Result<ShownMap, String> {
+        Ok(ShownMap { models: self.shown_tags().brought().cloned(), ..self.shown_disc_map()? })
+    }
+
     /// The shown map for a worker to read directly from the source.
     pub(crate) fn shown_disc_map(&self) -> Result<ShownMap, String> {
         let Some(b) = &self.tag_browse else { return self.level_map() };

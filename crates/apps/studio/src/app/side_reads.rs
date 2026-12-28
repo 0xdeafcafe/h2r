@@ -234,7 +234,9 @@ impl App {
             return false;
         };
         let (tx, rx) = mpsc::channel();
+        let being_read = super::being_read::BeingRead::begin();
         let spawned = std::thread::Builder::new().name("studio-read".into()).spawn(move || {
+            let _being_read = being_read;
             let _ = tx.send(job());
             // The window takes it on its next turn.
             super::new_map::wake();

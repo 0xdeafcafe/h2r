@@ -641,9 +641,13 @@ pub fn saved_differs(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> bool {
 }
 
 /// A field's value as one line of text, as **Copy value** puts it on the
-/// clipboard: the whole value, never cut.
+/// clipboard: the whole value, never cut. A list of names has them in
+/// quotes: **Paste** reads a list as JSON.
 pub fn value_text(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> String {
     let v = tag_api::value(doc, tag, at, f);
+    if v.as_array().is_some_and(|list| list.iter().any(Value::is_string)) {
+        return v.to_string();
+    }
     json_line(&clipboard_units(f, v, true))
 }
 

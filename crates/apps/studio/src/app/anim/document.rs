@@ -674,20 +674,7 @@ impl App {
         let mut files = self
             .shown_raw_files()
             .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;
-        let clip = self
-            .anim
-            .loaded
-            .as_mut()
-            .expect("loaded")
-            .clip(index, &mut Raw(&mut files))
-            .map_err(AnimError::Refused)?;
-        if clip.is_aim_grid() {
-            return Err(AnimError::Refused(format!(
-                "animation {index} is an aim grid"
-            )));
-        }
-        clip.sample(frame)
-            .map_err(|e| AnimError::Failed(format!("sampling: {e}")))
+        self.anim.loaded.as_mut().expect("loaded").sample_played(index, frame, &mut Raw(&mut files))
     }
 
     /// Check authored samples and use the selected model's rest skeleton

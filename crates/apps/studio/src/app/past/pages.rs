@@ -27,7 +27,9 @@ impl Coming {
     /// Reads `list` on a thread, in place of what was on its way.
     pub fn read(&mut self, list: Vec<Of>) -> Result<(), String> {
         let (tx, rx) = channel();
+        let being_read = crate::app::being_read::BeingRead::begin();
         let work = move || {
+            let _being_read = being_read;
             read(list, &tx);
             // The last word is that there is no more.
             drop(tx);

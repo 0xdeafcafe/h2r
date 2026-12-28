@@ -257,7 +257,11 @@ pub fn game_window_context(ctx: &mut Context) {
 /// backend Dear ImGui keeps copied text in its own buffer, so the toast says
 /// "Copied" and the pasteboard never changes. Left as ImGui's default when
 /// the desktop clipboard cannot be opened (and in the browser build).
-#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+///
+/// The tests keep to that buffer too: many run at once, each a process of
+/// its own, and would read what another copied and lose what the person at
+/// the machine had there.
+#[cfg(all(feature = "native", not(target_arch = "wasm32"), not(test)))]
 fn install_clipboard(ctx: &mut Context) {
     match dear_imgui_rs::SystemClipboard::new() {
         Ok(clipboard) => ctx.set_clipboard_backend(clipboard),
@@ -265,7 +269,7 @@ fn install_clipboard(ctx: &mut Context) {
     }
 }
 
-#[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+#[cfg(any(not(feature = "native"), target_arch = "wasm32", test))]
 fn install_clipboard(_ctx: &mut Context) {}
 
 /// What every Studio context shares: windows move by their title bars only

@@ -41,11 +41,8 @@ fn change(api: &mut Api, app: &mut App, change: Value) -> u64 {
     v["made"].as_array().unwrap().last().map_or(0, |id| id.as_u64().unwrap())
 }
 
-/// A key of a Face clip moves the mouth of whoever it is of, over what the
-/// body plays, and its value shows at once.
-#[test]
-fn a_face_clip_moves_the_mouth_in_the_picture() {
-    let t = Temp::new("cine-people");
+/// `the_arrival` with the invented biped, idle from tick 0 to 60.
+fn arrival(t: &Temp) -> (App, Api) {
     let map = crate::api::anim::tests::anim_map(true);
     let (mut app, ..) = crate::app::tag_tests::app_with_registry(&t.0, map, crate::app::tag_tests::registry());
     let mut api = Api::new();
@@ -58,6 +55,64 @@ fn a_face_clip_moves_the_mouth_in_the_picture() {
     change(&mut api, &mut app, json!({"do": "add_actor", "actor": who}));
     let body = json!({"kind": "body", "by": "animation", "graph": GRAPH, "animation": "combat:idle", "looped": true});
     change(&mut api, &mut app, json!({"do": "add_clip", "actor": "stick", "at": 0, "len": 60, "what": body}));
+    (app, api)
+}
+
+/// The window asks for the people in every frame. None of them reads the
+/// animations, and who is drawn stands as he was while others are read.
+#[test]
+fn the_animations_of_a_scene_are_read_off_the_windows_thread() {
+    use crate::perf::watched::watch;
+    let t = Temp::new("cine-aside");
+    let (mut app, _) = arrival(&t);
+    app.loads.background = true;
+    let frames = |app: &mut App, tick: u32| {
+        let mut seen = Vec::new();
+        for _ in 0..5_000 {
+            let mut people = None;
+            let frame = watch(|| people = Some(app.cinematic_people(tick)));
+            assert_eq!(frame.reads, [""; 0]);
+            let people = people.unwrap();
+            let him = people.cast.into_iter().next().expect("he is in the scene");
+            assert_eq!(him.notes, Vec::<String>::new());
+            seen.push(him);
+            if !people.reading {
+                return seen;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        panic!("they were never read");
+    };
+    let first = frames(&mut app, 5);
+    assert!(first.len() > 1, "they were read in the frame that asked");
+    let him = first.last().unwrap();
+    assert!(him.piece.is_some(), "he is drawn once they are in");
+    assert!(first[0].piece.is_none(), "there was no picture of him before");
+
+    // The same read again: the picture there was stands in every frame.
+    app.cinematics.troupe.forget_animations();
+    let again = frames(&mut app, 5);
+    assert!(again.len() > 1, "they were read in the frame that asked");
+    for now in &again {
+        assert!(now.piece.is_some(), "he went away while they were read");
+        assert_eq!(now.nodes.len(), him.nodes.len());
+        for (bone, _) in now.nodes.iter().enumerate() {
+            near("he stands as he did", far(now, him, bone), 0.0);
+        }
+    }
+
+    // An agent's call has them in its answer.
+    app.cinematics.troupe.forget_animations();
+    let people = app.inline(|app| app.cinematic_people(5));
+    assert!(!people.reading && people.cast[0].piece.is_some());
+}
+
+/// A key of a Face clip moves the mouth of whoever it is of, over what the
+/// body plays, and its value shows at once.
+#[test]
+fn a_face_clip_moves_the_mouth_in_the_picture() {
+    let t = Temp::new("cine-people");
+    let (mut app, mut api) = arrival(&t);
     let face = json!({"kind": "face", "mouth": {"open": 1.0}});
     let face = change(&mut api, &mut app, json!({"do": "add_clip", "actor": "stick", "at": 30, "len": 20, "what": face}));
 

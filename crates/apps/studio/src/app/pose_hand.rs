@@ -175,6 +175,7 @@ impl App {
         let (graph, own) = (c.graph, c.doc);
         let docs = self.anim_docs(graph).len();
         let kept = self.pose.chain.take();
+        let had = kept.as_ref().is_some_and(|c| c.graph == graph && c.chain.is_ok());
         let kept = kept.filter(|c| {
             (c.graph, c.own, c.docs) == (graph, own, docs)
                 && match &c.chain {
@@ -185,7 +186,9 @@ impl App {
         let mut chain = match kept {
             Some(chain) => chain,
             None => {
-                let chain = Chain::read(self, graph).map_err(|e| e.to_string());
+                // The first look has them read on a thread. After an edit
+                // they are read here, so the shelf keeps its poses.
+                let chain = if had { self.inline(|app| app.chain_read(graph)) } else { self.chain_read(graph) };
                 // A clip laid over another holds changes, not a pose; the
                 // pose itself is a document of the graph too.
                 let stands = |e: &&Entry| e.kind == "base" && e.clip != Clip::Doc(own);
@@ -288,8 +291,9 @@ impl App {
     pub(crate) fn pose_clip_start(&mut self, name: &str) -> Result<ShelfPose, String> {
         let names: Vec<_> = self.pose_nodes().map_err(|e| e.to_string())?.iter().map(|n| n.name.clone()).collect();
         self.with_pose_chain(|app, c| {
-            let entry = c.clips.iter().find(|e| e.name == name).ok_or_else(|| format!("No clip named {name:?} can stand by itself"))?;
+            // One that is on its way has no clips yet.
             let chain = c.chain.as_mut().map_err(|e| e.clone())?;
+            let entry = c.clips.iter().find(|e| e.name == name).ok_or_else(|| format!("No clip named {name:?} can stand by itself"))?;
             let at = chain.find(name).ok_or_else(|| format!("No clip named {name:?}"))?;
             let here = chain.has(at);
             let mut read = || {

@@ -18,6 +18,16 @@ from that camera and no later than the displayed frame. The frame must show
 the latest edited copy. A wait has a 60 second limit, and the World's
 picture 180 seconds: a campaign level's first one reads and uploads all of it.
 
+After each press, key, wait and step a walk draws until nothing the page
+asked for is still read on a thread (`Walk::read_out`), so a picture or the
+next press never meets a page that says it reads. `app/being_read.rs` counts
+those reads: the `Kept` slots, the art screens' reads, the reads beside a
+level, the journals and commits of History and the models of Library pieces.
+Reads that go on for 180 seconds are a fault of the step. A step about
+something being read sets `Walk::mid_read`. While the Sky page's day runs its
+pictures are read without end and are not waited for. The small pictures of
+the tag lists are not counted either.
+
 The `assets-material-graph` walk in `walks/assets/materials.rs` opens a
 Beaver Creek material, edits its graph, checks the catalogue and loose
 wires, singles out a preview part, follows the history and reopens the
