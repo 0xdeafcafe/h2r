@@ -275,7 +275,7 @@ impl Stage {
         // The cinematic lights the level: no bar for the time of day.
         cx.studio.viewport.tools.no_daylight = true;
         people(cx, tick);
-        game::picture(cx);
+        game::picture(cx, start);
         cx.studio.viewport.tools.no_daylight = false;
         cx.app.cinematics.in_shot = false;
 
