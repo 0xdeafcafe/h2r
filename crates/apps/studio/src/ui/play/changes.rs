@@ -12,10 +12,11 @@ use crate::play::pair::Request;
 use crate::play::tag_sync::Effect;
 use crate::play::{Apply, LinkState, LinkView, Play};
 use crate::ui::kit::button::{self, Button, Tone};
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{self, Bound};
-use crate::ui::kit::{bar, live, menu, row, words};
+use crate::ui::kit::{bar, live, menu, row};
 
 pub(super) fn draw(ui: &Ui, app: &mut App, view: &LinkView, play: &mut Play) {
     row::group(ui, "Changes during play");
@@ -49,9 +50,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, view: &LinkView, play: &mut Play) {
         let rest = app.write_target_name();
         crate::ui::frame::hop(app, Address::Other { kind: "pkg".into(), rest });
     }
-    if reload_off.is_none() && !app.pairing.held {
-        words::muted(ui, "Reloading ends the current round");
-    }
+    let round_warning = [(Level::Warning, "Reloading ends the current round".to_owned())];
+    let notes = if reload_off.is_none() && !app.pairing.held {
+        &round_warning[..]
+    } else {
+        &[]
+    };
+    live::note(ui, "play-changes-reload-note", notes);
 
     if view.paired {
         let edit_off = (!view.state.can_edit()).then(|| {
@@ -76,11 +81,7 @@ fn needs_reload(row: &Value) -> bool {
     Effect::is_reload(row) || row["needs_reload"] == true
 }
 
-fn reload_refusal(
-    view: &LinkView,
-    needed: bool,
-    loading: bool,
-) -> Option<String> {
+fn reload_refusal(view: &LinkView, needed: bool, loading: bool) -> Option<String> {
     if !view.paired {
         return Some("Pair with a game on this level first".into());
     }
@@ -106,14 +107,17 @@ fn reload_refusal(
 
 fn waiting_label(change: &Value, current_game: bool) -> &'static str {
     if !current_game {
-        return "Game status unavailable";
-    }
-    match () {
-        _ if change["unknown"] == true => "Not confirmed",
-        _ if change["conflict"] == true => "Conflict in game",
-        _ if change["refused"] == true => "Refused by game",
-        _ if needs_reload(change) => "Needs reload",
-        _ => "Awaiting confirmation",
+        "Game status unavailable"
+    } else if change["unknown"] == true {
+        "Not confirmed"
+    } else if change["conflict"] == true {
+        "Conflict in game"
+    } else if change["refused"] == true {
+        "Refused by game"
+    } else if needs_reload(change) {
+        "Needs reload"
+    } else {
+        "Awaiting confirmation"
     }
 }
 
@@ -130,16 +134,19 @@ fn draw_game_changes(ui: &Ui, app: &mut App, view: &LinkView, loading: bool) {
     let journal = app.pairing.journal.as_slice();
     let journal = if current_game { journal } else { &[] };
     let pending = &app.pairing.pending;
-    let empty = if current_game { "No changes reported by the game" } else { "Game edit status unavailable" };
+    let empty = if current_game {
+        "No pending edits or journal entries"
+    } else {
+        "Game edit status unavailable"
+    };
     let mut go = None;
     live::list(ui, "play-changes-list", 4, pending.len() + journal.len(), empty, || {
         for (index, change) in pending.iter().enumerate() {
             let target = view.issues.get(index).map(|issue| &issue.target);
             let name = pending_name(app, change, target);
-            let id = format!(
-                "play-change-{}-{}-{}",
-                change["doc"], change["tag"], change["path"],
-            );
+            let doc = change["doc"].as_str().unwrap_or("level");
+            let path = change["path"].as_str().unwrap_or_default();
+            let id = format!("play-change-{doc}-{}-{path}", change["tag"]);
             let note = waiting_label(change, current_game);
             let detail = change["why"].as_str().filter(|why| !why.is_empty() && current_game);
             let detail = detail.map_or_else(|| note.to_owned(), crate::plain::from_game);
@@ -159,11 +166,8 @@ fn draw_game_changes(ui: &Ui, app: &mut App, view: &LinkView, loading: bool) {
         }
 
         for change in journal {
-            let id = format!("play-journal-{}-{}", change["id"], change["at"]);
-            let name = tag_api::lookup(&app.tags, &change["tag"]).map_or_else(
-                |_| "Game field edit".into(),
-                |tag| tag_api::display_name(&app.tags, tag),
-            );
+            let id = format!("play-journal-{}-{}", change["id"], change["addr"]);
+            let name = journal_name(app, change);
             Row::new(&id, &name).list().note(journal_label(change))
                 .does("Value from the game's last journal report").show(ui);
         }
@@ -172,6 +176,17 @@ fn draw_game_changes(ui: &Ui, app: &mut App, view: &LinkView, loading: bool) {
     if let Some(target) = go {
         go_to(app, &target);
     }
+}
+
+fn journal_name(app: &App, change: &Value) -> String {
+    let name = change["name"].as_str().and_then(tag_api::path_leaf).unwrap_or("Game field edit");
+    if let Ok(tag) = tag_api::lookup(&app.tags, &change["tag"])
+        && let Some(path) = change["path"].as_str()
+        && let Ok((_, _, field)) = tag_api::resolve(&app.tags, tag, path)
+    {
+        return format!("{name} · {}", field.name);
+    }
+    name.to_owned()
 }
 
 fn pending_name(app: &App, change: &Value, target: Option<&Value>) -> String {
@@ -183,17 +198,15 @@ fn pending_name(app: &App, change: &Value, target: Option<&Value>) -> String {
         }
         return crate::plain::shown(label).into_owned();
     }
-    let block = change["block"].as_str()
-        .or_else(|| target.and_then(|target| target["block"].as_str()))
-        .or_else(|| change["path"].as_str());
-    if let Some(def) = scenario_edit::layout::BLOCKS.iter().find(|def| {
-        block.is_some_and(|name| crate::api::block_name(def.kind) == name || format!("{:?}", def.kind) == name)
-    }) {
-        if let Some((kind, index)) = target.and_then(|target| crate::api::P(target).entry(app).ok())
-            && let Some(scenario) = app.session.scenario()
-        {
-            return tag_api::placement_label(scenario, kind, index);
-        }
+    if let Some((kind, index)) = target.and_then(|target| crate::api::P(target).entry(app).ok())
+        && let Some(scenario) = app.session.scenario()
+    {
+        return tag_api::placement_label(scenario, kind, index);
+    }
+    let block = change["block"].as_str().or_else(|| change["path"].as_str());
+    if let Some(block) = block
+        && let Some(def) = scenario_edit::layout::BLOCKS.iter().find(|def| format!("{:?}", def.kind) == block)
+    {
         return def.label.to_owned();
     }
     match change["doc"].as_str() {
@@ -201,7 +214,8 @@ fn pending_name(app: &App, change: &Value, target: Option<&Value>) -> String {
         Some("geometry") => "Geometry edit",
         Some("tags") => "Tag edit",
         _ => "Level edit",
-    }.into()
+    }
+    .into()
 }
 
 fn go_to(app: &mut App, target: &Value) {
@@ -223,12 +237,20 @@ fn go_to(app: &mut App, target: &Value) {
 fn draw_view_settings(ui: &Ui, app: &mut App) {
     row::group(ui, "View settings in ick");
     let mut live = app.layers.marked(LayerId::Live);
-    if tips::told(ui, button::inline::checkbox(ui, "Show live objects in the viewport", &mut live), "Draws the game's objects over the World view") {
+    if tips::told(
+        ui,
+        button::inline::checkbox(ui, "Show live objects in the viewport", &mut live),
+        "Draws the game's objects over the World view",
+    ) {
         let mut layers = app.layers.clone();
         layers.set_mark(LayerId::Live, live);
         app.dispatch(Action::SetLayers(layers));
     }
-    tips::told(ui, button::inline::checkbox(ui, "Latest (no interpolation)", &mut app.pairing.latest), "Shows the latest sample of the running game without smoothing");
+    tips::told(
+        ui,
+        button::inline::checkbox(ui, "Latest (no interpolation)", &mut app.pairing.latest),
+        "Shows the latest sample of the running game without smoothing",
+    );
 }
 
 #[cfg(test)]
@@ -293,6 +315,6 @@ mod tests {
         click(&mut h, &mut app, &view, &mut play, "###play-changes-reload");
         assert!(matches!(play.queued_last(), Some(Request::Apply(Apply::Reload))));
         assert_eq!(app.pairing.pending.len(), 1, "queuing is not a game acknowledgement");
-        assert!(h.scene.find("###play-change-\"scenario\"-null-\"PlayerStarts\"").is_ok());
+        assert!(h.scene.find("###play-change-scenario-null-PlayerStarts").is_ok());
     }
 }
