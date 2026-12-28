@@ -164,7 +164,7 @@ on show:
   Opening one of them again costs its upload and the trace. A map file that
   changed is read again.
 
-Each stage writes one line to the process's log (`game.status`
+Each stage writes one line to ick's log, or to a process's (`game.status`
 `level_view.log`):
 
 ```text
