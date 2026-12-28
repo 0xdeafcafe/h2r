@@ -24,6 +24,7 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::grid::{Cell, Cells, Grid, GridHit, Heading, Place, Slide, Spot, Takes};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -34,10 +35,10 @@ use crate::ui::tags::class;
 use crate::app::{Action, App, Doc};
 
 pub(super) const PART_W: f32 = 136.0;
-pub(super) const HEALTH_W: f32 = 88.0;
-const LOOK_W: f32 = 120.0;
+pub(super) const HEALTH_W: f32 = size::DIALOG_MIN_BUTTON;
+const LOOK_W: f32 = size::FORM_INLINE_MIN;
 const LOOK_ENDS: [f32; 2] = [80.0, 240.0];
-const COMPARE_W: f32 = 100.0;
+const COMPARE_W: f32 = size::LABEL_W;
 /// The columns before the looks.
 const HELD: usize = 2;
 
@@ -177,10 +178,10 @@ impl Table {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
         let ui = cx.ui;
-        let room = cx.room;
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         let lines = self.lines(f);
         self.follow(f, desk, &lines);
-        let mut asked = self.tools(cx, f, desk);
+        let mut asked = pane.top(size::PANE_TOOLS, |bar| self.tools(cx, f, desk, bar.width())).flatten();
         let edit = interact::model_command(ui, cx.focused, ModelTable::Looks);
         asked = asked.or(match edit {
             Some(Command::Copy) => Some(Ask::Copy),
@@ -188,10 +189,9 @@ impl Table {
             Some(Command::Paste) => Some(Ask::Paste),
             _ => None,
         });
-        let h = room[1] - size::PANE_TOOLS;
         if lines.is_empty() {
             let (words, hint) = if self.differs { ("Every look is the same", "Turn off Only what differs to see its parts") } else { ("It has no parts", "The render model has no regions") };
-            feedback::empty(ui, "model-no-parts", Icon::Star, words, hint, None, [room[0], h]);
+            pane.fill(|body| feedback::empty(ui, "model-no-parts", Icon::Star, words, hint, None, body.size()));
             if let Some(ask) = asked {
                 self.answer(cx, f, desk, &lines, ask);
             }
@@ -216,7 +216,7 @@ impl Table {
             menu: Some(&menu),
             add: Some(("New look", "Makes a look of what the picture shows, and waits for its name", f.full())),
         };
-        let hit = grid.show(ui, &mut self.cells, [room[0], h]);
+        let hit = pane.fill(|body| grid.show(ui, &mut self.cells, body.size())).flatten();
         asked = asked.or(from_menu.get());
 
         // The picture tries on the version the pointer is over.
@@ -376,15 +376,14 @@ impl Table {
         out
     }
 
-    fn tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) -> Option<Ask> {
+    fn tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, width: f32) -> Option<Ask> {
         let ui = cx.ui;
-        let room = cx.room[0];
         let mut ask = None;
         let words = "Compare with";
         let compare = f.setup.variants.len() > 1;
-        let width = COMPARE_W + ui.calc_text_size(words)[0].ceil() + 2.0 * space::icon();
-        let fits = compare && room >= width + size::TOOL;
-        bar::pane_bar(ui, "looks-tools-more", room, if fits { width } else { 0.0 }, |end, _| {
+        let compare_width = COMPARE_W + ui.calc_text_size(words)[0].ceil() + 2.0 * space::icon();
+        let fits = compare && width >= compare_width + size::TOOL;
+        bar::pane_bar(ui, "looks-tools-more", width, if fits { compare_width } else { 0.0 }, |end, _| {
             if end == bar::End::Right && !fits {
                 return;
             }

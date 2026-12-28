@@ -4,11 +4,11 @@
 
 use std::collections::BTreeMap;
 
-use dear_imgui_rs::{StyleVar, Ui};
+use dear_imgui_rs::Ui;
 
 use super::damage::{at_step, comes_at, comes_with, comes_with_all, made, of_its};
 use super::looks::{of_points, of_share, own_health_words};
-use super::parts::{EFFECTS, HURTS, LASTING, Names, SHADERS, THINGS, percent, property, short, tidy, words_in};
+use super::parts::{EFFECTS, HURTS, LASTING, Names, SHADERS, THINGS, actions, percent, property, short, tidy, words_in};
 use super::picture::{CARD, View};
 use super::{Bench, Desk, Facts};
 use crate::app::model_damage::edit::{Edit, StepEdit};
@@ -18,23 +18,20 @@ use crate::app::model_view::looks::Wears;
 use crate::app::model_view::{Garment, SetupEdit};
 use crate::app::{frame, tag_api};
 use crate::ui::kit::button::{Button, check};
-use crate::ui::kit::card::Card;
+use crate::ui::kit::card::{Card, SMALL};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::form::{Property, band};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::popup_anchor;
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
 use crate::ui::picture_actions;
 use crate::ui::shell::Cx;
-
-/// Pictures of versions in a row.
-const ACROSS: usize = 3;
 
 /// What may bring a step, as the tag says it and as the screen does.
 const HIT_BY: [(&str, &str); 3] = [
@@ -247,16 +244,9 @@ impl Side {
             return;
         }
         let off = f.off().or(look.is_none().then_some("Make a look first: New from this"));
-        let edge = space::edge();
         let gap = space::word();
-        let room = ui.content_region_avail()[0] - 2.0 * edge;
-        let w = ((room - (ACROSS - 1) as f32 * gap) / ACROSS as f32).floor().max(1.0);
-        let spacing = ui.push_style_var(StyleVar::ItemSpacing([gap, gap]));
-        ui.indent_by(edge);
-        for (n, name) in versions.iter().map(Some).chain([None]).enumerate() {
-            if n % ACROSS != 0 {
-                ui.same_line_with_spacing(0.0, gap);
-            }
+        let card = |n: usize, area: layout::Area| {
+            let name = versions.get(n);
             let picture = name.and_then(|v| view.version(cx, f, part, v));
             let selected = match (&wears, name) {
                 (Some(Wears::One(on)), Some(v)) => on == v,
@@ -268,7 +258,7 @@ impl Side {
             let words = name.map_or("Leave it off", |v| v.as_str());
             let tip = Tip::new(words, "The look always wears this one. Drag it onto the picture, or rest on it to try it on");
             let card = Card { id: &id, tip, note: &said, picture, icon: Icon::Crate, selected, off };
-            let on = card.small(ui, w, if name.is_none() { "None" } else { "" });
+            let on = card.small(ui, area.width(), if name.is_none() { "None" } else { "" });
             if on.hovered && !drag::carrying() {
                 desk.trying = Some((part.to_owned(), name.cloned()));
             }
@@ -282,9 +272,12 @@ impl Side {
             if let Some(look) = look.filter(|_| on.clicked && off.is_none()) {
                 desk.edit(cx.app, f, SetupEdit::Dress(vec![Garment { index: look.index, region: part.to_owned(), permutation: name.cloned() }]));
             }
-        }
-        ui.unindent_by(edge);
-        drop(spacing);
+        };
+        layout::column(ui, |column| {
+            column.inset(Pad::sides(space::edge(), 0.0), |body| {
+                body.put(|width| layout::tiles(ui, width, SMALL, gap, versions.len() + 1, card));
+            });
+        });
         self.chances(cx, f, desk, part, &versions, wears.as_ref());
     }
 
@@ -362,15 +355,20 @@ impl Side {
             let mut picked = false;
             Property { id: &id, tip, off, ..Property::default() }.show(ui, |w, name| {
                 let names = Names { id: &id, tip, now: shader, takes: &SHADERS, off };
-                let show_maker = !shader.is_empty();
-                let room = if show_maker { (w - size::FIELD - space::FIELD).max(1.0) } else { w };
-                let [x, y] = ui.cursor_screen_pos();
-                to = desk.picking.field(cx, names, room);
-                if show_maker {
-                    ui.set_cursor_screen_pos([x + room + space::FIELD, y]);
-                    picked = picture_actions::tool(ui, &format!("{id}-maker"), size::FIELD, &target, cx.actions)
-                        || name.clicked || name.focused;
+                if shader.is_empty() {
+                    to = desk.picking.field(cx, names, w);
+                    return;
                 }
+                picked = name.clicked || name.focused;
+                let height = size::field();
+                let cells = [Len::REST, Len::Is(height)];
+                layout::across(ui, [w, height], &cells, space::FIELD, |n, cell| {
+                    if n == 0 {
+                        to = desk.picking.field(cx, names, cell.width());
+                    } else {
+                        picked |= picture_actions::tool(ui, &format!("{id}-maker"), cell.width(), &target, cx.actions);
+                    }
+                });
             });
             picture_actions::remember(cx.app, target, picked);
             if let Some(Some(shader)) = to
@@ -424,12 +422,8 @@ impl Side {
             if let Some(look) = f.look() {
                 let refusal = cx.app.own_health_refusal(&f.setup, look.index);
                 let (words, does) = own_health_words(cx.app, f, look.index);
-                let [x, y] = ui.cursor_screen_pos();
-                ui.set_cursor_screen_pos([x + space::EDGE, y + space::WORD]);
-                if Button::new("health-own", words, does).off(refusal.as_deref()).show(ui) {
-                    desk.own_health(cx.app, f, look.index, cx.actions);
-                }
-                end_at(ui, [x, y + size::BUTTON + 2.0 * space::WORD]);
+                let button = Button::new("health-own", words, does).off(refusal.as_deref());
+                actions(ui, space::GROUP, [button], |_| desk.own_health(cx.app, f, look.index, cx.actions));
             }
             return;
         };
@@ -464,22 +458,23 @@ impl Side {
             return;
         }
         words_in(ui, "A hit on any of these is a hit on it. Each belongs to one part.");
-        for (n, material) in plan.materials.iter().enumerate() {
-            let mut is = on.contains(material);
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            let tip = Tip::new(material, "A hit on this material is a hit on the part");
-            let flipped = check(ui, &format!("hit-by-{n}"), &tip, &mut is, false, f.off());
-            end_at(ui, [x, y + size::ROW]);
-            if flipped {
-                let mut all = on.clone();
-                all.retain(|m| m != material);
-                if is {
-                    all.push(material.clone());
+        layout::column(ui, |column| {
+            column.inset(Pad::sides(space::edge(), 0.0), |body| {
+                for (n, material) in plan.materials.iter().enumerate() {
+                    let mut is = on.contains(material);
+                    let tip = Tip::new(material, "A hit on this material is a hit on the part");
+                    let flipped = body.put(|_| check(ui, &format!("hit-by-{n}"), &tip, &mut is, false, f.off()));
+                    if flipped {
+                        let mut all = on.clone();
+                        all.retain(|m| m != material);
+                        if is {
+                            all.push(material.clone());
+                        }
+                        desk.damage(cx.app, f, false, &[Edit::Part { part: part.to_owned(), share: None, points: None, mends_after: None, all_back_in: None, hit_by: Some(all) }]);
+                    }
                 }
-                desk.damage(cx.app, f, false, &[Edit::Part { part: part.to_owned(), share: None, points: None, mends_after: None, all_back_in: None, hit_by: Some(all) }]);
-            }
-        }
+            });
+        });
     }
 
     /// The part's steps, a row each: a press goes to it in Damage.
@@ -510,13 +505,9 @@ impl Side {
         for (n, warning) in plan.warnings().into_iter().filter(|w| part.is_some() && w.part.as_deref() == part).enumerate() {
             words_in(ui, &format!("{}.", warning.words));
             let Some((words, edits)) = warning.offer else { continue };
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
             let id = format!("damage-offer-{n}");
-            if Button::new(&id, words, "Puts it right, as one step of Undo").off(f.off()).show(ui) {
-                desk.damage(cx.app, f, true, &edits);
-            }
-            end_at(ui, [x, y + size::BUTTON + space::WORD]);
+            let button = Button::new(&id, words, "Puts it right, as one step of Undo").off(f.off());
+            actions(ui, 0.0, [button], |_| desk.damage(cx.app, f, true, &edits));
         }
     }
 
@@ -549,13 +540,8 @@ impl Side {
         let Some(step) = plan.step(part, state).cloned() else {
             if self.band(ui, "side-when", who, state.words(), true) {
                 words_in(ui, "Nothing happens here yet.");
-                let [x, y] = ui.cursor_screen_pos();
-                ui.set_cursor_screen_pos([x + space::EDGE, y]);
                 let add = Button::new("step-make", "Add a step", "It comes when so much is left, and shows the version named for it").icon(Icon::Add).off(f.off());
-                if add.show(ui) {
-                    desk.damage(cx.app, f, true, &made(plan, part, state, state.usual()));
-                }
-                end_at(ui, [x, y + size::BUTTON + space::WORD]);
+                actions(ui, 0.0, [add], |_| desk.damage(cx.app, f, true, &made(plan, part, state, state.usual())));
             }
             return;
         };
