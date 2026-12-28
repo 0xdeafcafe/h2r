@@ -35,10 +35,9 @@ pub trait Assets {
     /// for the base level.
     fn hash_of(&mut self, tag: &LooseTag) -> Result<Sha256, String>;
     /// Add `key` to `set`, the map `map`, as the map `from` holds it, with
-    /// what it names that the map lacks: a `take` item, a vehicle on the
-    /// Halo 2 vehicle `drive`'s physics. `brought` is what the build's
-    /// earlier takes brought.
-    fn take(&mut self, _set: &mut TagSet, key: &TagKey, from: &str, _drive: Option<&TagKey>, _map: &str, _brought: &mut take::Brought) -> Result<take::Added, take::Why> {
+    /// what it names that the map lacks: a `take` item. `brought` is what the
+    /// build's earlier takes brought.
+    fn take(&mut self, _set: &mut TagSet, key: &TagKey, from: &str, _map: &str, _brought: &mut take::Brought) -> Result<take::Added, take::Why> {
         Err(take::Why::Refused(format!("taking {key} from {from}: this build has no tag tree to read it from")))
     }
     /// The tags of the map `map`, for what is cut out of it: a sky's pieces.
@@ -131,8 +130,8 @@ impl Assets for Takes {
         Err("the build was given no asset hashes".into())
     }
 
-    fn take(&mut self, set: &mut TagSet, key: &TagKey, from: &str, drive: Option<&TagKey>, map: &str, brought: &mut take::Brought) -> Result<take::Added, take::Why> {
-        take::add(&self.0, set, key, from, drive, map, brought)
+    fn take(&mut self, set: &mut TagSet, key: &TagKey, from: &str, map: &str, brought: &mut take::Brought) -> Result<take::Added, take::Why> {
+        take::add(&self.0, set, key, from, map, brought)
     }
 
     fn shared(&mut self, key: &TagKey, map: &str, place: SharedPlace) -> Result<Vec<u8>, String> {
@@ -262,9 +261,9 @@ impl Assets for OfMap<'_> {
         self.read(|source| form_hash(source, tag))
     }
 
-    fn take(&mut self, set: &mut TagSet, key: &TagKey, from: &str, drive: Option<&TagKey>, map: &str, brought: &mut take::Brought) -> Result<take::Added, take::Why> {
+    fn take(&mut self, set: &mut TagSet, key: &TagKey, from: &str, map: &str, brought: &mut take::Brought) -> Result<take::Added, take::Why> {
         match &self.tree {
-            Some(tree) => take::add(tree, set, key, from, drive, map, brought),
+            Some(tree) => take::add(tree, set, key, from, map, brought),
             None => Err(take::Why::Refused(format!("taking {key} from {from}: this build has no tag tree to read it from"))),
         }
     }

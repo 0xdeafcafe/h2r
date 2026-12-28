@@ -69,11 +69,8 @@ impl Assets for OfDisc {
         Err("the build was given no asset hashes".into())
     }
 
-    fn take(&mut self, set: &mut TagSet, key: &TagKey, from: &str, drive: Option<&TagKey>, _map: &str, _brought: &mut Brought) -> Result<Added, Why> {
+    fn take(&mut self, set: &mut TagSet, key: &TagKey, from: &str, _map: &str, _brought: &mut Brought) -> Result<Added, Why> {
         let refused = |why: String| Why::Refused(format!("taking {} from {from}: {why}", key_text(key)));
-        if drive.is_some() {
-            return Err(refused("a map of the disc has Halo 2's physics, and no other to run it on".into()));
-        }
         let mut src = self.tags(from).map_err(refused)?;
         add(&mut src, set, key, from)
     }

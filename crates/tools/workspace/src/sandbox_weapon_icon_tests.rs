@@ -259,6 +259,7 @@ mod source {
             bipeds: "aa".into(),
             characters: "aa".into(),
             gameplay: "aa".into(),
+            physics: "aa".into(),
             campaign: "aa".into(),
         };
         r.add_mix(&m).unwrap();

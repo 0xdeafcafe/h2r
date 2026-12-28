@@ -73,7 +73,7 @@ pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 41;
+pub const SANDBOX_BUILD_VERSION: u32 = 42;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -88,10 +88,15 @@ pub struct ImageEntry {
     pub health: String,
     /// That sandbox's HUD.
     pub hud: String,
-    /// That sandbox's movement model (`halo1`, `halo2`, `halo3`): what the
-    /// match starts with (`sim_objects::movement`); empty is Halo 2's.
+    /// That sandbox's physics (`halo1`, `halo2`, `halo3`): what moves
+    /// everything in the match (`sim_objects::movement::physics`); empty is
+    /// Halo 2's.
     #[serde(default)]
     pub movement: String,
+    /// That sandbox's rules, by the same words
+    /// (`sim_objects::movement::model`); empty is Halo 2's.
+    #[serde(default)]
+    pub rules: String,
     /// The store revisions the image was built from ([`revision_of`]):
     /// `<store>/halo1/revision`, and for a Halo 3 level
     /// `<store>/halo3/revision` too; empty when it read no imported tag.
@@ -1237,6 +1242,7 @@ fn assemble_with(
             health: s.health.word().into(),
             hud: s.hud.word().into(),
             movement: s.movement.word().into(),
+            rules: s.rules.word().into(),
             revision: revision.clone(),
             revisions: revisions.clone(),
             builders: BUILDERS_VERSION,

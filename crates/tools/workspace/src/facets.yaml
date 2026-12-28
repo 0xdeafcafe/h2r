@@ -9,28 +9,28 @@
 #
 # A new facet is one row here.
 kinds: [unit, weapon, vehicle, hud, globals]
-axes: [hud, weapons, vehicles, bipeds, gameplay]
+axes: [hud, weapons, vehicles, bipeds, gameplay, physics]
 facets:
   - { name: unit.hud,          kind: unit,    axis: hud,      fit: portable, ladder: true,  holds: the HUD the unit draws }
-  - { name: unit.movement,     kind: unit,    axis: gameplay, fit: portable, holds: 'jump, landing, slopes, crouch, gravity scale' }
+  - { name: unit.movement,     kind: unit,    axis: physics,  fit: portable, holds: 'jump, landing, slopes, crouch, gravity scale, throw launch' }
   - { name: unit.vitality,     kind: unit,    axis: gameplay, fit: portable, holds: 'body and shield points, recharge, stun, the health model' }
   - { name: unit.melee,        kind: unit,    axis: gameplay, fit: portable, holds: 'reach, lunge, damage, the empty and clash blows' }
-  - { name: unit.grenades,     kind: unit,    axis: weapons,  fit: portable, holds: 'slots, counts, throw launch' }
+  - { name: unit.grenades,     kind: unit,    axis: weapons,  fit: portable, holds: 'slots, counts' }
   - { name: unit.camera,       kind: unit,    axis: bipeds,   fit: portable, holds: standing and crouched heights }
   - { name: unit.body,         kind: unit,    axis: bipeds,   fit: bound,    holds: 'shapes, seats, first-person arms and graphs' }
   - { name: weapon.hud,        kind: weapon,  axis: hud,      fit: portable, ladder: true,  holds: 'the panel and crosshair it draws, the pickup and swap prompts it shows' }
   - { name: weapon.triggers,   kind: weapon,  axis: weapons,  fit: bound,    holds: 'triggers, barrels, charge, heat' }
   - { name: weapon.aim,        kind: weapon,  axis: weapons,  fit: bound,    holds: 'aim assist, magnetism, lock-on' }
   - { name: weapon.melee,      kind: weapon,  axis: weapons,  fit: bound,    holds: the weapon's own blows }
-  - { name: vehicle.drive,     kind: vehicle, axis: gameplay, fit: bound,    ladder: true,  refit: true, holds: 'physics type, engine, gears, ground laws, friction points' }
-  - { name: vehicle.behaviour, kind: vehicle, axis: vehicles, fit: bound,    holds: 'flight, hover, turret and detach rules' }
+  - { name: vehicle.drive,     kind: vehicle, axis: physics,  fit: bound,    ladder: true,  refit: true, holds: 'physics type, engine, gears, ground laws, friction points' }
+  - { name: vehicle.behaviour, kind: vehicle, axis: physics,  fit: bound,    holds: 'flight, hover, turret and detach rules' }
   - { name: vehicle.seats,     kind: vehicle, axis: vehicles, fit: bound,    holds: seats and their weapons }
   - { name: vehicle.prompts,   kind: vehicle, axis: hud,      fit: portable, ladder: true,  holds: 'the entry prompt of each seat and the flip prompt it shows' }
   - { name: hud.parts,         kind: hud,     axis: hud,      fit: portable, holds: 'named parts: shield meter, health meter, grenades, sensor frame, scoreboard' }
   - { name: hud.sensor,        kind: hud,     axis: hud,      fit: portable, holds: the motion sensor's centre per screen mode }
   - { name: hud.alarms,        kind: hud,     axis: hud,      fit: portable, holds: warning sounds }
   - { name: globals.grenades,  kind: globals, axis: weapons,  fit: portable, holds: the globals sheet's grenade rows }
-  - { name: globals.falling,   kind: globals, axis: bipeds,   fit: portable, holds: falling damage }
+  - { name: globals.falling,   kind: globals, axis: physics,  fit: portable, holds: falling damage }
   - { name: globals.water,     kind: globals, axis: bipeds,   fit: portable, holds: water sounds }
   - { name: globals.announcer, kind: globals, axis: hud,      fit: portable, holds: the multiplayer announcer }
   - { name: globals.materials, kind: globals, axis: gameplay, fit: portable, holds: the global materials }

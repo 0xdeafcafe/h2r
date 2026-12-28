@@ -13,7 +13,6 @@ use tag_repo_build::build::{SoundAnswer, add_closure};
 use tags::repo::{TagKey, TagRepo, TagSource};
 
 use crate::edits::{key_text, parse_key};
-pub use crate::sandbox_source::refit::halo2_physics;
 use crate::sandbox_source::refit::Refit;
 use crate::take_sounds::{Home, Homes, SND, TakeSounds};
 use crate::{donor, reach};
@@ -51,14 +50,13 @@ pub(crate) fn another(tree: &Path, map: &str) -> Result<Box<dyn TagSource>, Stri
     Ok(Box::new(TagRepo::for_map(tree, map).map_err(|e| format!("{map}: {e}"))?))
 }
 
-/// Add `key` to `set`, the map `map`, as the map `from` of `tree` holds it;
-/// a vehicle on the physics of the Halo 2 vehicle `drive`, when one is named.
+/// Add `key` to `set`, the map `map`, as the map `from` of `tree` holds it, a
+/// converted vehicle fitted to the match's physics ([`Refit`]).
 pub(crate) fn add(
     tree: &Path,
     set: &mut TagSet,
     key: &TagKey,
     from: &str,
-    drive: Option<&TagKey>,
     map: &str,
     brought: &mut Brought,
 ) -> Result<Added, Why> {
@@ -72,9 +70,6 @@ pub(crate) fn add(
     let mut copies = Brought::new();
     let halo2 = repo.has_manifest(from);
     let mut src: Box<dyn TagSource> = if halo2 {
-        if let Some(drive) = drive {
-            return Err(what(format!("{from} is a Halo 2 map, whose vehicles run Halo 2's physics: `drive` {} says nothing", key_text(drive))));
-        }
         Box::new(TagRepo::for_map(tree, from).map_err(|e| what(e.to_string()))?)
     } else {
         // A converted level's: at the copies that level reads.
@@ -82,10 +77,7 @@ pub(crate) fn add(
         match donor::take_layer(tree, from, key, map, &held).map_err(Why::Refused)? {
             Some((layer, _)) => {
                 copies.extend(layer.copies().map(|(k, copy)| (k.clone(), copy.map(str::to_owned))));
-                match drive {
-                    Some(drive) => Box::new(Refit::of(tree, layer, key, drive).map_err(what)?),
-                    None => Box::new(layer),
-                }
+                Box::new(Refit::of(tree, layer).map_err(what)?)
             }
             None => return Err(what("the tag tree has no such map".into())),
         }

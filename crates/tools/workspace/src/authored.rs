@@ -131,8 +131,7 @@ pub fn make(
 /// The tags the `tag` items of map `name` take from other maps
 /// (`take: <map>` in the item's file): each tag's key and what its file
 /// says. A file that is not a tag item's, or that names no group, is the
-/// error; so is one vehicle taken on two vehicles' physics, as the map holds
-/// it once.
+/// error.
 pub fn take_keys(packages: &[Loaded], name: &str) -> Result<Vec<(TagKey, Taken)>, String> {
     let mut out: Vec<(TagKey, Taken)> = Vec::new();
     for (p, i, item) in tag_items(packages, name) {
@@ -143,15 +142,10 @@ pub fn take_keys(packages: &[Loaded], name: &str) -> Result<Vec<(TagKey, Taken)>
             continue;
         };
         let at = what(p, i, item);
-        let taken = taken.map_err(|e| format!("{at}: {e}"))?;
         let key = crate::load::added_tag(item)
             .ok_or_else(|| format!("{at}: a taken tag needs `tag` and a <path>.<group>.yaml source"))?;
-        match out.iter().find(|(k, _)| *k == key) {
-            Some((_, had)) if had.drive != taken.drive => {
-                return Err(format!("{at}: {key} is taken by another package on other physics, and a map holds one of it"));
-            }
-            Some(_) => {}
-            None => out.push((key, taken)),
+        if !out.iter().any(|(k, _)| *k == key) {
+            out.push((key, taken));
         }
     }
     Ok(out)

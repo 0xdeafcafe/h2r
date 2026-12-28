@@ -424,10 +424,15 @@ pub struct Sandbox {
     pub prefix: String,
     pub health: Game,
     pub hud: Game,
-    /// The movement model a match of this sandbox starts with
-    /// (`sim_objects::movement`): biped and vehicle movement, shields and
-    /// damage follow it. Halo 2's when the file names none.
+    /// The game whose physics moves everything in a match of this sandbox:
+    /// players, AI, vehicles, grenades and loose objects alike
+    /// (`sim_objects::movement::physics`). Halo 2's when the file names
+    /// none.
     pub movement: Game,
+    /// The game whose rules the match runs (`sim_objects::movement::model`):
+    /// shields, damage, melee and weapons. The file's `movement` word in a
+    /// plain sandbox; the gameplay axis's in a mix.
+    pub rules: Game,
     pub player_multiplayer: TagKey,
     pub player_campaign: TagKey,
     /// Missing mission seat mode to an existing mode on this player's graph.
@@ -837,6 +842,7 @@ impl Sandbox {
             health: doc.health,
             hud: doc.hud,
             movement,
+            rules: movement,
             player_multiplayer: player_mp.key,
             player_campaign: player_camp.key,
             campaign_seats: doc.player.campaign_seats,
@@ -1310,6 +1316,7 @@ impl Resolved {
         let vehicles = part("vehicles", &mix.vehicles)?;
         let bipeds = part("bipeds", &mix.bipeds)?;
         let gameplay = part("gameplay", &mix.gameplay)?;
+        let physics = part("physics", &mix.physics)?;
         part("campaign", &mix.campaign)?;
         let cast = part("characters", &mix.characters)?;
         if mix.single().is_some() {
@@ -1355,8 +1362,10 @@ impl Resolved {
             prefix: String::new(),
             health: gameplay.health,
             hud: hud.hud,
-            // Movement, as the health model, follows the gameplay axis.
-            movement: gameplay.movement,
+            // One game moves everything in the match (docs/games/h1/physics.md,
+            // "One physics for the match").
+            movement: physics.movement,
+            rules: gameplay.movement,
             scoreboard: hud.scoreboard.clone(),
             // Halo 3's ported global materials: surface physics, as the
             // health model, follow the gameplay axis.
@@ -1364,8 +1373,8 @@ impl Resolved {
             // Halo 3's damage table: how damage reads armour, as the
             // health model, follows the gameplay axis.
             damage: gameplay.damage.clone(),
-            // The player numbers a registered movement step reads follow
-            // the gameplay axis, as the movement model does.
+            // The player numbers follow the gameplay axis: the sheet holds
+            // the grenade slots beside the numbers a movement step reads.
             player_globals: gameplay.player_globals.clone(),
             player_multiplayer: bipeds.player_multiplayer.clone(),
             player_campaign: bipeds.player_campaign.clone(),
@@ -1386,7 +1395,7 @@ impl Resolved {
             globals: GlobalSheets {
                 water: bipeds.globals.water.clone(),
                 grenades: weapons.globals.grenades.clone(),
-                falling: bipeds.globals.falling.clone(),
+                falling: physics.globals.falling.clone(),
                 announcer: hud.globals.announcer.clone(),
             },
             roles,

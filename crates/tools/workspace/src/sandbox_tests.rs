@@ -25,7 +25,7 @@ fn campaign_evolved_visuals_use_source_hands_host_routes_and_refit_weapon_hud_zo
     ];
     let held: BTreeSet<_> = sandboxes().iter().flat_map(|s| s.named()).map(|(_, key)| key).collect();
     let mut resolved = resolve(sandboxes(), &held).unwrap();
-    let selection = Mix { gameplay: "halo2".into(), characters: "halo2".into(),
+    let selection = Mix { gameplay: "halo2".into(), physics: "halo2".into(), characters: "halo2".into(),
         ..mix("halo2", "campaign-evolved", "halo2", "campaign-evolved") };
     resolved.add_mix(&selection).unwrap();
     let target = resolved.get(&selection.id()).unwrap();
@@ -833,6 +833,7 @@ fn mix(hud: &str, weapons: &str, vehicles: &str, bipeds: &str) -> Mix {
         vehicles: vehicles.into(),
         bipeds: bipeds.into(),
         gameplay: bipeds.into(),
+        physics: bipeds.into(),
         campaign: hud.into(),
         characters: bipeds.into(),
     }
@@ -1354,10 +1355,17 @@ fn shipped_sandboxes_carry_their_movement() {
         };
         assert_eq!(s.movement, want, "{}", s.id);
     }
-    // A mix takes the gameplay axis's (the bipeds', see `mix`).
+    // A mix takes the physics axis's, and with it the falling damage;
+    // its rules are the gameplay axis's.
     let r = resolve(shipped(), &full_store()).unwrap();
-    assert_eq!(r.compose(&mix("halo2", "halo2", "halo2", "halo1")).unwrap().movement, game("halo1"));
-    assert_eq!(r.compose(&mix("halo1", "halo1", "halo1", "halo2")).unwrap().movement, game("halo2"));
+    for (physics, rules) in [("halo1", "halo2"), ("halo2", "halo1"), ("halo1", "halo1")] {
+        let other = if physics == "halo1" { "halo2" } else { "halo1" };
+        let m = Mix { gameplay: rules.into(), physics: physics.into(), ..mix(other, other, other, other) };
+        let made = r.compose(&m).unwrap();
+        assert_eq!((made.movement, made.rules), (game(physics), game(rules)));
+        assert_eq!(made.globals.falling, r.get(physics).unwrap().globals.falling);
+        assert_eq!(made.globals.water, r.get(other).unwrap().globals.water);
+    }
 }
 
 #[test]
