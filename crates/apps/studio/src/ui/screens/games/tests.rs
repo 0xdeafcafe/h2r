@@ -449,3 +449,15 @@ fn in_a_narrow_window_the_details_are_under_the_list() {
         assert_eq!(at(&h, &format!("win:pane-games-narrow-{pane}")), foot, "they are tabs of one part: {pane}");
     }
 }
+
+#[test]
+fn later_puts_the_offer_to_convert_away_and_keeps_the_game() {
+    page("games-later", three(), |h, app, ids| {
+        press(h, app, &format!("###games-row-{}", ids[1]), Button::Left);
+        assert!(has(h, "###games-convert") && has(h, "###games-later"));
+        press(h, app, "###games-later", Button::Left);
+        assert!(!has(h, "###games-later"), "the offer is put away");
+        assert!(has(h, &format!("###games-row-{}", ids[1])), "the game stays");
+        assert!(app.content_progress().is_none(), "nothing was started");
+    });
+}
