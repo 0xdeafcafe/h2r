@@ -906,7 +906,7 @@ group scnr 0x3e0 align 4
     0x0 string name
     0x4 u32 accelerator_name_string_id reserved=1 -- V unused on Xbox, no string fixup
     0x8 u32 multiplier_name_string_id reserved=1 -- V unused on Xbox, no string fixup
-    0xc data function align 4
+    0xc data function align 4 view=function -- evaluated by the scenario interpolator (docs/formats/hs/hs-builtins.md)
     0x14 i16[2] input_indices reserved=1 -- V accelerator and multiplier lookup slots, -1 in every Xbox record
   0x3c8 u8[8] shared_references_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
   0x3d0 block screen_effect_references 0x24 align 4

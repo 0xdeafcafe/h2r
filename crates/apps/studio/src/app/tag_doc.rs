@@ -43,6 +43,7 @@
 //! (docs/apps/studio/studio-flow.md, "Shared patterns").
 //!
 //! [`App`]: crate::App
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Seek};
 use std::sync::Arc;
@@ -1063,21 +1064,30 @@ impl TagDoc {
         self.read_in(self.tag(tag)?.region(), address, len)
     }
 
+    /// Borrow an unedited payload, applying the overlay only if it touches the span.
+    pub(crate) fn read_view(&self, tag: TagId, address: u32, len: u32) -> Option<Cow<'_, [u8]>> {
+        self.read_view_in(self.tag(tag)?.region(), address, len)
+    }
+
     pub(crate) fn read_metadata(&self, address: u32, len: u32) -> Option<Vec<u8>> {
         self.read_in(Region::Metadata, address, len)
     }
 
     fn read_in(&self, region: Region, address: u32, len: u32) -> Option<Vec<u8>> {
+        self.read_view_in(region, address, len).map(Cow::into_owned)
+    }
+
+    fn read_view_in(&self, region: Region, address: u32, len: u32) -> Option<Cow<'_, [u8]>> {
         #[cfg(test)]
         TAG_READS.with(|n| n.set(n.get() + 1));
         let l = self.loaded.as_ref()?;
-        let mut out = l.src_range(region, address, len)?.to_vec();
+        let mut out = Cow::Borrowed(l.src_range(region, address, len)?);
         if let Some(bytes) = l.overlay.get(&region) {
             for (&a, &b) in bytes
                 .range(address..)
                 .take_while(|&(&a, _)| a - address < len)
             {
-                out[(a - address) as usize] = b;
+                out.to_mut()[(a - address) as usize] = b;
             }
         }
         Some(out)

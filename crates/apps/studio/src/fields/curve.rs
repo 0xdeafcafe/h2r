@@ -18,7 +18,6 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, PopupQueryFlags, Ui};
 use key_curves::{Curve, Key as Stop, Keyed};
 use map::TagId;
-use serde_json::{Value, json};
 use tags::effects::function::{Function, FunctionType, Set, Tables};
 use tags::registry::{Field, Layout};
 
@@ -88,8 +87,11 @@ pub fn function(doc: &TagDoc, tag: TagId, address: u32) -> Result<(u32, u32, Fun
         .pair(tag, address)
         .ok_or("the data reference is unreadable")?;
     let bytes = doc
-        .read(tag, start, n)
+        .read_view(tag, start, n)
         .ok_or("the function's bytes are outside the tag's address space")?;
+    if super::data::is_filler(&bytes) {
+        return Err("the data reference is empty".into());
+    }
     Function::parse(&bytes).map(|f| (n, start, f)).map_err(why)
 }
 
@@ -98,34 +100,6 @@ fn why(e: tags::Error) -> String {
     match e {
         tags::Error::Invalid(m) => m.to_owned(),
         e => e.to_string(),
-    }
-}
-
-/// Why a `view=function` field's data is not shown as a curve: empty,
-/// unreadable, or not a function blob.
-pub(super) fn not_a_function(doc: &TagDoc, tag: TagId, n: u32, start: u32) -> String {
-    if n == 0 {
-        return "The data reference is empty.".into();
-    }
-    match doc.read(tag, start, n) {
-        None => "The function's bytes are outside the tag's address space.".into(),
-        Some(bytes) => Function::parse(&bytes)
-            .err()
-            .map_or_else(|| "The data is a function curve.".into(), why),
-    }
-}
-
-/// The `function` key of a `tag.data` row: `{type, ranged, range,
-/// length}`, or null when the data is not a function blob.
-pub fn row_json(doc: &TagDoc, tag: TagId, address: u32) -> Value {
-    match function(doc, tag, address) {
-        Ok((n, _, f)) => json!({
-            "type": f.kind.word(),
-            "ranged": f.is_ranged(),
-            "range": f.range,
-            "length": n,
-        }),
-        Err(_) => Value::Null,
     }
 }
 
@@ -293,7 +267,7 @@ impl Open {
 /// A function's field holds the sparkline, type and output range. A press
 /// anywhere on it opens the editor, titled with the owning element and the
 /// field (`parts[1] › Speed`).
-pub(super) fn row(cx: &mut Cx<'_, '_>, layout: &Arc<Layout>, r: &Row, f: Function) {
+pub(super) fn row(cx: &mut Cx<'_, '_>, layout: &Arc<Layout>, r: &Row, f: &Function) {
     let ui = cx.ui;
     let Some(place) = cx.row else { return };
     let width = place.place.w;
@@ -302,7 +276,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, layout: &Arc<Layout>, r: &Row, f: Functio
         &[Len::Part { share: 0.35, least: 0.0, most: size::CURVE_SPARK }, Len::REST],
         0.0,
     )[0];
-    let words = well_words(&f);
+    let words = well_words(f);
     let facts = cx.facts(r);
     let tip = Tip::new(&r.label, "Opens the curve editor").note(&facts);
     let on = Shown { change: cx.change(r), lead: preview.width(), ..Shown::opens("curve", tip, &words, width) }.show(ui);
@@ -311,7 +285,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, layout: &Arc<Layout>, r: &Row, f: Functio
     let (origin, _) = graph.corners();
     let blend = if f.is_ranged() { 0.5 } else { 0.0 };
     if !graph.is_empty() {
-        sparkline(origin, graph.size(), &f, blend);
+        sparkline(origin, graph.size(), f, blend);
     }
     if on.clicked || (cx.form && cx.st.cursor.entering(r.address)) {
         let element = cx.prefix.trim_end_matches('.');
