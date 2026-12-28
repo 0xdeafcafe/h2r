@@ -218,6 +218,7 @@ struct DrawingState {
     #[serde(default)]
     no_disc: bool,
     crop: Option<DrawingCrop>,
+    studio_window: Option<String>,
     #[serde(default)]
     omissions: Vec<DrawingOmission>,
 }
@@ -240,13 +241,56 @@ enum OmissionKind {
 }
 
 #[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum DrawingCrop {
+    Points([u32; 4]),
+    Element(DrawingElement),
+}
+
+impl DrawingCrop {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Points([x, y, w, h]) => {
+                (1..=4096).contains(w) && (1..=4096).contains(h)
+                    && x.checked_add(*w).is_some_and(|right| right <= 8192)
+                    && y.checked_add(*h).is_some_and(|bottom| bottom <= 8192)
+            }
+            Self::Element(crop) => !crop.selector.trim().is_empty()
+                && crop.viewport.is_none_or(|[width, height]| {
+                    (320..=8192).contains(&width) && (240..=8192).contains(&height)
+                }),
+        }
+    }
+
+    fn studio_window(&self) -> Option<&str> {
+        match self {
+            Self::Points(_) => None,
+            Self::Element(element) => element.studio_window.as_deref(),
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct DrawingCrop {
+struct DrawingElement {
     selector: String,
     #[serde(default)]
     index: usize,
     viewport: Option<[u32; 2]>,
     studio_window: Option<String>,
+}
+
+#[cfg(test)]
+#[test]
+fn drawing_crop_points_are_serialized_as_drawing_coordinates() {
+    let parse = |value| serde_json::from_value::<DrawingCrop>(value).unwrap();
+    let points = serde_json::json!([40, 872, 760, 388]);
+    let crop = parse(points.clone());
+    assert!(crop.valid());
+    assert_eq!(serde_json::to_value(crop).unwrap(), points);
+    assert!(!parse(serde_json::json!([0, 0, 0, 388])).valid());
+    assert!(!parse(serde_json::json!([u32::MAX, 0, 760, 388])).valid());
+    assert!(parse(serde_json::json!({"selector":".frame"})).valid());
 }
 
 impl Step {
@@ -295,12 +339,9 @@ fn manifest() -> Result<Vec<Step>> {
         if let Some(state) = &step.reference {
             ensure!(matches!(state.theme.as_str(), "dark" | "light"), "invalid drawing theme in {}", step.id);
             if let Some(crop) = &state.crop {
-                ensure!(slug(step.reference_stem()) && !crop.selector.trim().is_empty(),
-                    "invalid drawing crop in {}", step.id);
-                if let Some([width, height]) = crop.viewport {
-                    ensure!((320..=8192).contains(&width) && (240..=8192).contains(&height),
-                        "invalid drawing sheet viewport in {}", step.id);
-                }
+                ensure!(slug(step.reference_stem()) && crop.valid(), "invalid drawing crop in {}", step.id);
+                ensure!(state.studio_window.as_ref().is_none_or(|name| !name.trim().is_empty()),
+                    "empty Studio crop window in {}", step.id);
             } else {
                 ensure!(step.size() == [1440, 900], "{} needs a 1440 × 900 drawing viewport", step.id);
             }
