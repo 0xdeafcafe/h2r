@@ -69,7 +69,7 @@ impl Atlas {
             let Some(bsp) = collision.and_then(|c| c.locate(p, recorded)).map(|l| l.bsp).or(recorded) else { return };
             if bsp < n && starts[bsp].is_none() && p.iter().all(|v| v.is_finite())
                 && floors[bsp].iter().any(|r| {
-                    inside_xy(r, p) && dot(ring_normal(r), sub(p, r[0])).abs() <= ON_SECTOR
+                    inside_xy(r, p[0], p[1]) && dot(ring_normal(r), sub(p, r[0])).abs() <= ON_SECTOR
                 })
             {
                 starts[bsp] = Some(p);
@@ -180,7 +180,7 @@ impl Atlas {
             let wy = self.centre[1] - world(y);
             for x in left as usize..(right.ceil() as usize).min(SIDE) {
                 let index = y * SIDE + x;
-                if mask[index] == 0 && inside_xy(ring, [self.centre[0] + world(x), wy, 0.]) {
+                if mask[index] == 0 && inside_xy(ring, self.centre[0] + world(x), wy) {
                     mask[index] = 255;
                 }
             }
@@ -234,12 +234,12 @@ fn area_xy(ring: Ring<'_>) -> f32 {
 }
 
 fn interior(ring: Ring<'_>, centre: Vec3) -> Vec3 {
-    if inside_xy(ring, centre) { return centre; }
+    if inside_xy(ring, centre[0], centre[1]) { return centre; }
     // A concave floor's average can be in a gap. Test its ears instead.
     (0..ring.len()).map(|i| {
         let p = add(ring[i], add(ring[(i + 1) % ring.len()], ring[(i + 2) % ring.len()]));
         scale(p, 1. / 3.)
-    }).find(|&p| inside_xy(ring, p)).unwrap_or(ring[0])
+    }).find(|&p| inside_xy(ring, p[0], p[1])).unwrap_or(ring[0])
 }
 
 #[cfg(test)]
@@ -271,7 +271,7 @@ mod tests {
         assert!(north[0] < centre[0] && north[1] < centre[1]);
         assert_eq!(a.hits(north), [0]);
         assert_eq!(a.cycle(north, Some(0)), Some(0));
-        assert!(inside_xy(&l, a.parts[0].eye));
+        assert!(inside_xy(&l, a.parts[0].eye[0], a.parts[0].eye[1]));
         assert!(a.hits([-0.5, 0.]).is_empty());
         assert!(a.hits([f32::NAN, 1.]).is_empty());
     }

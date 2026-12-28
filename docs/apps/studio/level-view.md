@@ -52,7 +52,18 @@ not draw. `level_picture::GAPS` is what every level lacks; `NO_SKY_GAP`,
 `NO_OBJECTS_GAP`, `NO_DECALS_GAP` and `NO_DECORATORS_GAP` are what it lacks
 without those layers.
 
-### The order of the pictures
+#### Structure groups
+
+`LevelPicture::draw_parts` draws each visible group with its own colour
+and depth buffers. Structure meshes include their instances. Decals
+retain their source structure. Placement origins and authored water
+triangle centres use the collision trees. The compositor takes the
+nearest surface, desaturates and dims the faded group, and tints the
+highlight with a one-pixel inner outline. The sky keeps its colour.
+The [World picker](bsp-editing.md#the-rendered-bsp) drives the same
+groups in native Studio and the browser.
+
+## The order of the pictures
 
 A picture never waits for what it can do without.
 
@@ -578,7 +589,8 @@ and answers one JSON-RPC line per request.
 | `level.open` | reads a map in the background; a newer one replaces it. Answers the open's `serial`. `keep` reads the open level again from an edited copy: its picture, camera, placements, images and ground stay, for good if the copy does not read. `custom` marks a map people made, whose lighting is baked. `objects` names tags to read besides those the level places (`group:path`), for `level.place` to place |
 | `level.status` | the level, `opening`, `ready` (there is a picture) or `failed` with the reason; `reading`, more of the level is on its way, and `stage`, what is being read; frames drawn, whether the whole level is up and has settled, the gaps; `first_ms` and `whole_ms`, how long the open took to its first and to its whole picture; `kept`, the levels kept decoded; `shown`, the open in the picture; `undrawn`, the images sent that no surface of the world uses; `unread`, the placed objects whose models the level was read without; `plants`, the sets of `level.plants` that are drawn |
 | `level.image` | a bitmap's first image from a file of RGBA pixels, for the open its `serial` names; without `pixels` it lets the bitmap go |
-| `level.look` | sun, clouds, the light on the clouds and the mist, Lighting look and the layers shown: a whole `LevelLook`, where a field left out is its default |
+| `level.look` | A whole `LevelLook` with defaults for omitted fields. The optional `bsps` object gives disjoint scenario indices, for example `{"full":[0],"faded":[1],"highlight":2}`. Unlisted structures are hidden. Omitting `bsps` draws the whole level. |
+| `level.bsp_picture` | `{"name":"03a_oldmombasa","bsp":0,"eye":[0,0,1],"forward":[1,0,0]}` draws a 192 × 108 single-structure view. Add `"overhead":[centreX,centreY,span,cutZ]` for a 360 × 360 plan. Returns `rgba` in lowercase hex, row-major from the top left. Requires the named level fully loaded. Uses separate render targets and leaves the published camera and frame alone. |
 | `level.dress` | what the map wears over it, for the open its `serial` names: `sky`, a file of RGBA pixels twice as wide as high, and `water`, a file with a JSON list of bodies. With none of them the level is drawn as the map has it |
 | `level.air` | the air and the mist drawn in place of the level's own fog, for the open its `serial` names: `air`, a `sky_edit::Veils`. Without it the level has its own, and with an empty one the air is clear. `mist`, a `level_mist::Shown`, is the level's mists and the hour they are drawn at, as volumes. Retail's lighting draws none of them |
 | `level.ground` | blocks of the height sheet under the level, for the open its `serial` names: at most 16 `blocks`, painted with `materials`, and `cells`, every block the sheet has. Answers how many `blocks` it holds |

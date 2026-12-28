@@ -64,10 +64,17 @@ impl Provider for Areas {
                 r#"{"origin":[2,1,5],"dir":[0,0,-1]}"#,
             ),
             def(
+                m::AREA_MAP,
+                "Write the structure picker's map with its camera marker, including any current preview.",
+                r#"{"out":"PNG path outside Git"}"#,
+                r#"{"out":"string","width":360,"height":360}"#,
+                r#"{"out":"bsp.png"}"#,
+            ),
+            def(
                 m::AREA_RENDERED,
                 "Read Studio's current structure, the game's separate read-back and optionally locate a point",
                 r#"{"at?":{"point":"[x,y,z]"}}"#,
-                r#"{"current":"integer|null","why":"game|cinematic|selected|camera|picked|null","follow":"boolean","only":"boolean","at":"integer|null","rendered":"integer|null","loading":"integer|null","bsps":"array"}"#,
+                r#"{"current":"integer|null","why":"game|cinematic|selected|camera|picked|null","follow":"boolean","only":"boolean","at":"integer|null","rendered":"integer|null","loading":"integer|null","bsps":"array including picture and map (shape|ready)"}"#,
                 "{}",
             ),
             def(
@@ -87,6 +94,7 @@ impl Provider for Areas {
             m::AREA_SELECT => select(app, &p),
             m::AREA_MODE => mode(app, &p),
             m::AREA_HOVER => hover(app, &p),
+            m::AREA_MAP => plan(app, &p),
             m::AREA_RENDERED => point(&p).map(|at| rendered(app, at)),
             m::AREA_RENDER => render(app, &p),
             _ => return None,
@@ -220,16 +228,37 @@ fn point(p: &P) -> Result<Option<[f32; 3]>, agent_proto::RpcError> {
     }
 }
 
+fn plan(app: &mut App, p: &P) -> Reply {
+    let path = std::path::Path::new(p.str("out")?);
+    super::docs::outside_git(path)?;
+    if !app.session.is_open() {
+        return Err(err(code::NO_DOCUMENT, "no map is open"));
+    }
+    app.update_bsp();
+    app.refresh_bsp_pictures();
+    let pic = app.bsp_map_picture().ok_or_else(|| err(code::REFUSED, "no structures to draw"))?;
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| err(code::FAILED, e.to_string()))?;
+    }
+    crate::headless::write_png(path, &pic.rgba, pic.width, pic.height)
+        .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
+    Ok(json!({"out":path, "width":pic.width, "height":pic.height}))
+}
+
 fn rendered(app: &mut App, point: Option<[f32; 3]>) -> Value {
     app.update_bsp();
+    app.refresh_bsp_pictures();
     let list = app.scenario_bsps();
     let r = &app.areas.rendered;
     let (shown, loading) = (r.shown(), r.switch.map(|s| s.to()));
     let bsps: Vec<Value> = list
         .iter()
         .map(|b| {
+            let (picture, map) = r.picture_state(b.index);
             json!({
                 "index": b.index,
+                "picture": picture,
+                "map": map,
                 "tag": format!("{:#010x}", b.tag.0),
                 "name": b.name,
                 "rendered": shown == Some(b.index),
