@@ -359,14 +359,22 @@ drag it to the picture.
 Both routes use the same grid and budget. A connected game can report its
 object pool. Without that reading only the known limits appear.
 
-The right pane follows the selected placement. A row and its picture share
-the same variant target even when deleting an entry changes the display
-indices. An object's seven game types keep at least one tick. Spawners
-use their own fields. Open a row's menu to delete it or restore a changed
-level entry. The **Variant** group shows the save and export check, and the Live upload
-fold sits beneath it. The toolbar has **Start in Forge** and switches
-between the level and the variant. Links, Nav and AI are game
-tools. Volumes, Emitters, Shape and Paint have no editable variant records.
+The right pane has the picture tools, selection, searchable Objects tree,
+Variant check and folded Live upload. Position and rotation edit the
+selected placement. Turn left and Turn right use the angle step in the
+toolbar. Scenery, crates and machines have seven game-type checks with at
+least one tick. Spawners use their own fields. The placement rows and the
+level picture share the same variant target even when deleting an entry
+changes the display indices. Use the row menu to restore a changed level
+entry.
+
+The toolbar switches between Level and Forge variant. Its grid and angle
+controls share the World gizmo settings. Drop moves a selected placement to
+the level surface beneath it. Duplicate copies the fields and properties
+of one placement added by the variant, and Delete removes the selected
+placement. **Start in Forge** opens the paired game on this variant. Links,
+Nav and AI are game tools. Volumes, Emitters, Shape and Paint have no
+editable variant records.
 
 | Step | Action | API |
 |---|---|---|

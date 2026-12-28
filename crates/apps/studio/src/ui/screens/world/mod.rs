@@ -117,6 +117,12 @@ pub(in crate::ui) fn variant_looks(cx: &mut Cx<'_, '_>) {
     view::light(cx);
 }
 
+pub(in crate::ui) const VARIANT_LOOKS_WIDTH: f32 = view::SHOW_W + bar::DOCUMENT_GAP + view::LIGHT_W;
+
+pub(in crate::ui) fn variant_snap(cx: &mut Cx<'_, '_>) {
+    parts::snap(cx);
+}
+
 /// The browser opens Halo 2's levels alone.
 #[cfg(not(feature = "native"))]
 pub(in crate::ui) fn shows(app: &App) -> bool {
@@ -128,6 +134,7 @@ pub(in crate::ui) fn shows(app: &App) -> bool {
 pub(in crate::ui) struct Variant {
     pub document: fn(&mut Cx<'_, '_>),
     pub tools: fn(&mut Cx<'_, '_>),
+    pub strip: fn(&mut Cx<'_, '_>),
     pub pane: fn(&str, &mut Cx<'_, '_>),
     pub status: fn(&App) -> Status,
 }
@@ -649,7 +656,11 @@ impl Screen for World {
     }
 
     fn pane_title(&self, app: &App, id: &str) -> Option<String> {
-        colours::pane_title(app, id)
+        if id == "forge-palette" {
+            Some("Forge palette".to_owned())
+        } else {
+            colours::pane_title(app, id)
+        }
     }
 
     fn note(&self, app: &App, id: &str) -> Option<String> {
@@ -679,8 +690,8 @@ impl Screen for World {
         }
     }
 
-    fn bars(&self, app: &App) -> Bars {
-        Bars { tools: true, strip: Self::variant(app).is_none() }
+    fn bars(&self, _app: &App) -> Bars {
+        Bars { tools: true, strip: true }
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
@@ -727,6 +738,9 @@ impl Screen for World {
     }
 
     fn strip(&mut self, cx: &mut Cx<'_, '_>) {
+        if let Some(variant) = Self::variant(cx.app) {
+            return (variant.strip)(cx);
+        }
         let ui = cx.ui;
         let now = cx.app.world_tool();
         let rests = playing(cx.app);

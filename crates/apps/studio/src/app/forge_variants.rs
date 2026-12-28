@@ -84,6 +84,11 @@ impl Thing {
         matches!(self.target, Endpoint::Added(_))
     }
 
+    pub(crate) fn can_duplicate(&self) -> bool {
+        self.added() && !self.removed && self.piece.is_none()
+            && self.fields.iter().any(|(name, value)| name == "position" && matches!(value, FieldValue::Vec3(_)))
+    }
+
     /// The tag the entry places: the first tag value among its fields, or
     /// its block-out definition's.
     pub fn item(&self) -> Option<ForgeTag> {
@@ -498,6 +503,42 @@ pub fn place(doc: &mut ForgeDoc, block: BlockKind, item: ForgeTag, at: [f32; 3])
         edit: placed::add(block, item, at, None)?,
     };
     append(doc, op)
+}
+
+pub(crate) fn duplicate_source(doc: &ForgeDoc, target: Endpoint) -> Option<Thing> {
+    things(doc).into_iter().find(|thing| thing.target == target && thing.can_duplicate())
+}
+
+/// Copy the placement fields and properties. Labels, links and groups refer
+/// to the original placement and keep their original targets.
+fn duplicate(doc: &ForgeDoc, target: Endpoint, offset: f32) -> Result<ForgeDoc, String> {
+    use forge_doc::Property;
+
+    let thing = duplicate_source(doc, target).ok_or("Select an added placement stored as an ordinary Forge entry")?;
+    let mut fields = Vec::with_capacity(thing.fields.len());
+    for (field, mut value) in thing.fields {
+        if field == "position" && let FieldValue::Vec3(at) = value {
+            let [x, y, z] = at.map(|f| f.get());
+            value = position([x + offset, y, z])?;
+        }
+        fields.push(forge_doc::FieldWrite { field, value });
+    }
+
+    let mut copy = doc.clone();
+    let id = next_op_id(doc);
+    append(&mut copy, Op { id, edit: Edit::Placement(Placement::Add { block: thing.block, like: None, fields }) })?;
+    let saved = props(doc, target);
+    let properties = [
+        saved.team.map(|team| Property::Team(Some(team))),
+        saved.spare_clips.map(|clips| Property::SpareClips(Some(clips))),
+        saved.weight.map(|weight| Property::Weight(Some(weight))),
+        saved.held.then_some(Property::PlaceAtStart(Some(false))),
+        saved.games.map(|games| Property::Games(Some(games))),
+    ];
+    for property in properties.into_iter().flatten() {
+        set_property(&mut copy, None, Endpoint::Added(id), property)?;
+    }
+    Ok(copy)
 }
 
 /// Move the entry `target` to `at`: an entry op that sets its position.
@@ -951,6 +992,8 @@ pub enum ForgeAction {
     },
     /// Move an entry: an entry op setting its position, sent as Place is.
     Move { target: String, at: [f32; 3] },
+    /// Copy an added placement beside the original, in one variant edit.
+    Duplicate { target: String, offset: f32 },
     /// Turn an entry: an entry op setting its rotation, sent as Place is.
     Rotate { target: String, ypr: [f32; 3] },
     /// Add a spawn or a goal ([`MARKERS`]) at a point.
@@ -1277,6 +1320,19 @@ impl App {
                     }
                 }
             }
+            ForgeAction::Duplicate { target, offset } => {
+                match parse_target(&target).and_then(|target| duplicate(&open.doc, target, offset)) {
+                    Ok(copy) => {
+                        let added = &copy.ops[open.doc.ops.len()..];
+                        if driving {
+                            self.pairing.requests.push(Request::ForgeProposeBatch(added.to_vec()));
+                        }
+                        open.undo.push(std::mem::replace(&mut open.doc, copy));
+                        open.redo.clear();
+                    }
+                    Err(why) => self.error(why),
+                }
+            }
             edit @ (ForgeAction::Place { .. }
             | ForgeAction::Move { .. }
             | ForgeAction::Rotate { .. }
@@ -1473,6 +1529,24 @@ pub(crate) mod tests {
         let own = target_text(Endpoint::base(BlockKind::Weapons, 4));
         assert_eq!(parse_target(&own).map(target_text), Ok(own));
         assert!(parse_target("crate 4").is_err());
+    }
+
+    #[test]
+    fn duplicate_copies_the_current_position_and_properties_without_rewriting_the_original() {
+        let mut original = doc("Castle");
+        let tag = ForgeTag { group: "bloc".into(), path: "objects\\invented\\crate".into() };
+        let source = Endpoint::Added(place(&mut original, BlockKind::Crates, tag, [4.0, 5.0, 6.0]).unwrap().id);
+        move_to(&mut original, None, source, [7.0, 8.0, 9.0]).unwrap();
+        let games = forge_doc::games::GameSet::of(&[1, 2]);
+        set_property(&mut original, None, source, forge_doc::Property::Games(Some(games))).unwrap();
+        let target = Endpoint::Added(next_op_id(&original));
+        let copy = duplicate(&original, source, 0.25).unwrap();
+        let rows = things(&copy);
+        let position = |target| rows.iter().find(|row| row.target == target).unwrap().fields[1].1.clone();
+        assert_eq!(position(source), vec3([7.0, 8.0, 9.0]));
+        assert_eq!(position(target), vec3([7.25, 8.0, 9.0]));
+        assert_eq!(props(&copy, target).games, Some(games));
+        assert_eq!(&copy.ops[..original.ops.len()], original.ops.as_slice());
     }
 
     #[test]
