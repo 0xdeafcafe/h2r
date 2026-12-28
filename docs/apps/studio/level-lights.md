@@ -71,8 +71,8 @@ row can say, and a light tag the rest:
 | baked, live or both | beam (a light volume), gel, shadow |
 
 - With `tag`, the light uses that light tag. Only the row is new.
-- Without it, a light tag of its own is written to the package the level is
-  saved in, `lights\<map>\<name>`, and a light volume beside it for a beam.
+- Without it, the light has a light tag of its own. It is written to the package the
+  level is saved in, `lights\<map>\<name>`, and a light volume beside it for a beam.
 - A cone is aimed at a point: the row holds the angles and the point. A
   sphere shines every way and takes none.
 - The game shines a placed cone along the up axis of its turn
@@ -87,6 +87,12 @@ row can say, and a light tag the rest:
  its build ─> the tags first, then the level that places them
 ```
 
+A level that is a map package or a map file of its own (a new level is) keeps
+its new lights' tags itself: `light.new` writes no package, the Lighting tool
+holds the sources, and Save, Save as and Export map build them into the map
+(`App::with_copies`). Opened again, they are light tags of the map like any
+other. An edit of one's look counts as an unsaved change of the level.
+
 The open map does not have a new light's tag, so the scenario holds it as a
 tag to come (`Scenario::expect_tag`):
 
@@ -99,7 +105,7 @@ tag to come (`Scenario::expect_tag`):
 | Studio's play copy | has it: the tag is built into the copy, as the tool holds it |
 | an edit of it while the game runs | waits for a reload, in the pending edits. The game reads a placed light's tag as the level loads |
 | a game that loads the level from the package | has it |
-| Export map | is refused, naming the tag |
+| Export map | is refused, naming the tag, when a package keeps it |
 
 A play copy builds only the tags its placed lights need: each light tag, and
 what it names that a package adds and the map lacks (its beam). They come

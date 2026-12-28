@@ -80,7 +80,10 @@ impl SaveJob {
     /// (`Scenario::playable`), and `finish` puts all of that in: the caller
     /// has checked that it does.
     #[must_use]
-    pub fn with_finish(self, finish: Arc<Finish>) -> Self {
+    pub fn with_finish(mut self, finish: Arc<Finish>) -> Self {
+        // What a play copy would have built in, the writer of a kept map
+        // does not: it leaves those out too.
+        self.scenario.set_play_tags(None);
         Self { finish: Some(finish), ..self }
     }
 

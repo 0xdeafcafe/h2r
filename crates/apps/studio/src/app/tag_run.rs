@@ -59,14 +59,20 @@ impl App {
             .session
             .set_tag_strings(self.tags.new_strings().to_vec());
         self.ok_or_log(r);
-        // A package keeps the copies of its own; a map's file has them built
-        // in, so it lacks what was done to one since.
+        self.sync_added();
+        self.sync_edit_lines();
+    }
+
+    /// Say what a build adds to the level's own file. A package keeps the
+    /// copies and new lights of its own; a map's file has them built in, so it
+    /// lacks what was done to one since.
+    pub(super) fn sync_added(&mut self) {
         #[cfg(feature = "native")]
         {
-            let added = if self.kept_in_package() { 0 } else { self.tags.copies_key() };
+            let lights = self.lighting_tool.own_edits.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let added = if self.kept_in_package() { 0 } else { self.tags.copies_key() ^ lights };
             self.session.set_added(added);
         }
-        self.sync_edit_lines();
     }
 
     pub(crate) fn run_map_tag(&mut self, action: TagAction) {

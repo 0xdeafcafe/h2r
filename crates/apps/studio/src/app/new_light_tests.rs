@@ -144,6 +144,42 @@ fn a_new_light_is_in_the_level_and_its_tag_in_the_package() {
     assert!(!again.is_dirty());
 }
 
+/// A level that is a map package of its own holds its new light's tag: Save
+/// builds it in, with the look it has by then.
+#[test]
+fn a_new_light_of_a_level_with_its_own_map_is_saved_in_that_map() {
+    let (_t, mut app) = open("new-light-own");
+    let form = app.session.form_defaults();
+    app.save_map_package(&form);
+    let dir = app.session.package_dir().unwrap().to_owned();
+    let made = make(&mut app, &a_new(preset("street_lamp").unwrap().spec, Some([1.0, 2.0, 0.0]))).unwrap();
+    let tag = r"ligh:lights\example\spot_1";
+    assert_eq!((made["tag"].as_str(), made["files"].clone(), made["package"].is_null()), (Some(tag), json!([]), true));
+    let taken = New { name: Some("spot_1".into()), ..a_new(Spec::plain(SPHERE), None) };
+    assert!(make(&mut app, &taken).unwrap_err().contains("already"));
+
+    let save = |app: &mut App| {
+        app.dispatch(Action::Save);
+        app.wait_saves();
+        assert!(!app.session.is_dirty(), "{}", said(app));
+        let (source, _) = scenario_edit::package::open_package(&app.session.maps_dir(), &dir, app.session.source().unwrap()).unwrap();
+        let mut map = source.open().unwrap();
+        let level = scenario_edit::Scenario::read(&mut map).unwrap();
+        let mut doc = crate::app::tag_doc::TagDoc::new(::tags::registry::Registry::builtin());
+        doc.load(&mut map).unwrap();
+        let lights = level.block(LIGHTS);
+        assert_eq!((lights.len(), lights.palette.len()), (1, 1));
+        let id = lights.palette[0].id;
+        assert_eq!(doc.tag(id).map(|t| (t.group, t.name.as_str())), Some((LIGH, r"lights\example\spot_1")));
+        field(&doc, id, "diffuse_colour_upper")
+    };
+    save(&mut app);
+    let edit = lighting::Edit { colour: Some([1.0, 0.5, 0.25]), ..Default::default() };
+    lighting::edit(&mut app, "placed:0", &edit, false).unwrap();
+    assert!(app.session.is_dirty(), "the map has the light as it was");
+    assert_eq!(save(&mut app), json!([1.0, 0.5, 0.25]));
+}
+
 /// Taking the flicker off takes its block and its function out of the source.
 #[test]
 fn a_flicker_is_taken_off_a_light_whose_tag_is_to_come() {
