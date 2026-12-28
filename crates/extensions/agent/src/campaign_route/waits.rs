@@ -19,7 +19,7 @@ const RESTS: [&str; 3] = ["sleep_until", "sleep", "sleep_forever"];
 const MAX_TEXT: usize = 480;
 
 pub(super) fn install(agent: &Agent) {
-    agent.add_game_method(WAITS, Access::Read, |params, ctx| {
+    agent.add_game_method(WAITS, Access::Read, |params, _ctx| {
         if !params.is_null() {
             serde_json::from_value::<WaitsParams>(params)
                 .map_err(|e| RpcError::new(code::INVALID_PARAMS, format!("{WAITS}: {e}")))?;
