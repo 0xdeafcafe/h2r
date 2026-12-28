@@ -529,6 +529,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
         }
     }
     let mut picked = None;
+    let mut ask_point = None;
     for (i, point) in recipe.points.iter().enumerate() {
         let Some(p) = s.at(small(point.position)) else { continue };
         let (r, colour) = if t.point == Some(i) {
@@ -538,6 +539,11 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
             (4.5, POINT)
         };
         let min = p.map(|x| x - r);
+        if ui.is_window_hovered() && ui.is_mouse_clicked(MouseButton::Right)
+            && dist(p, ui.io().mouse_pos()) <= REACH && t.drag.is_none()
+        {
+            ask_point = Some(i);
+        }
         // Round where the curve runs through, square at a corner.
         if is_smooth(point) {
             badge::dot(&paint, p, r, theme::ink(colour), true);
@@ -600,12 +606,56 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
             overlay_kit::record_overlay(&text, at, size);
         }
     }
+    drop(_clip);
+    point_menu(ui, desk, &s, ask_point);
     if let Some((end, length, offset)) = nudge {
         let before = end.offset(&desk.path_tool.doc.recipe);
         end.set(&mut desk.path_tool.doc.recipe, length, offset);
         if before != end.offset(&desk.path_tool.doc.recipe) {
             desk.path_tool.touch();
             desk.path_settle();
+        }
+    }
+}
+
+fn point_menu(ui: &Ui, desk: &mut DeskMut<'_>, screen: &Screen<'_>, asked: Option<usize>) {
+    use crate::app::path_tool::{auto_handles, split};
+    use crate::ui::kit::{menu::{self, MenuRow}, popup_anchor::Rect};
+    let t = &mut *desk.path_tool;
+    if asked.is_some() {
+        t.point = asked;
+    }
+    let Some(i) = t.point else { return };
+    let recipe = &mut t.doc.recipe;
+    let Some(point) = recipe.points.get(i) else { return };
+    let Some(p) = screen.at(small(point.position)) else { return };
+    let rect = Rect { min: p.map(|x| x - REACH), max: p.map(|x| x + REACH) };
+    let Some(_menu) = menu::context_at(ui, "path-dot", rect, asked.is_some()) else { return };
+    let n = recipe.points.len();
+    let closed = recipe.closed;
+    let smooth = is_smooth(point);
+    if closed || (i > 0 && i + 1 < n) {
+        for (id, name, curve) in [("path-corner", "Corner", false), ("path-curve", "Curve", true)] {
+            if MenuRow::new(id, name).radio(smooth == curve).does("Changes how the path bends at this point").show(ui) && smooth != curve {
+                auto_handles(&mut recipe.points, i, closed, curve);
+                t.touch();
+                desk.path_settle();
+                return;
+            }
+        }
+    }
+    let last = (n < 2 || !closed && i + 1 == n).then_some("There is no point after this one");
+    if MenuRow::new("path-after", "Add one after").does("Splits the next section in half").off(last).show(ui) {
+        t.point = split(&mut recipe.points, closed, i);
+        t.touch();
+        desk.path_settle();
+        return;
+    }
+    let short = (t.id.is_some() && n <= 2).then_some("A placed path needs two points");
+    if MenuRow::new("path-delete-dot", "Remove point").does("Takes this point out of the curve").off(short).show(ui) {
+        match t.remove_point() {
+            Ok(()) => desk.path_settle(),
+            Err(why) => desk.info(why),
         }
     }
 }

@@ -183,6 +183,7 @@ enum Did {
     /// Mist in one place by its id, or the one over the whole level.
     Mist(Option<String>),
     Path(Option<String>, bool),
+    RemovePath(String, bool),
     Squad(usize),
     Brush(String),
     Label(LabelKind),
@@ -788,6 +789,20 @@ impl Tree<'_> {
             if hit.opened || hit.clicked && !on {
                 self.did.push(Did::Path(id.map(str::to_owned), hit.opened));
             }
+            if let Some(_menu) = menu::context(self.ui, &key, &hit.at) {
+                if MenuRow::new("path-frame", "Frame path").does("Picks the path and fits it in the view").show(self.ui) {
+                    self.did.push(Did::Path(id.map(str::to_owned), true));
+                }
+                if let Some(id) = id {
+                    let off = app.desk().path_off();
+                    if MenuRow::new("path-keep-only", "Keep pieces only (no Undo)").does("Forgets the recipe and leaves the pieces where they are").off(off).show(self.ui) {
+                        self.did.push(Did::RemovePath(id.to_owned(), true));
+                    }
+                    if MenuRow::new("path-take-out", "Remove path").does("Removes the recipe and its pieces together").off(off).show(self.ui) {
+                        self.did.push(Did::RemovePath(id.to_owned(), false));
+                    }
+                }
+            }
         };
         if show_new && let Some(doc) = draft {
             row(None, "Unplaced preview", format!("{} points", doc.recipe.points.len()), false);
@@ -1384,6 +1399,12 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
         Did::Mist(id) => {
             if take(app, WorldTool::Fog) {
                 app.fog.placing.pick(id);
+            }
+        }
+        Did::RemovePath(id, keep) => {
+            let removed = if keep { app.path_bake(&id) } else { app.desk_mut().path_remove(&id) };
+            if let Err(why) = removed {
+                app.error(why);
             }
         }
         Did::Path(id, frame) => {
