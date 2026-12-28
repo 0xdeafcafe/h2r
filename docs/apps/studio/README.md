@@ -14,7 +14,7 @@ ick is the editor for Halo 2: it opens the levels and everything in them from yo
 
 ## Every feature
 
-578 features, in this order: Home · Games and discs · The window · Settings, help and keys · Level: looking · Level: things in it · Ground and paint · Geometry · Block-out and plans · Buildings · Water · Sky, weather and fog · Skybox · Light and lightmaps · Squads, creatures and events · Firefight, Siege and Forge · Library and tags · Values for the whole game · Extract · Models · New asset · Rig and pose · Animation clips · Motion capture · Lips and face · Materials · Pictures · Make · Effects · Sound · Voice · Cinematics · Short film · Captures · Menus and HUD · Words, fonts, cursors and buttons · Scripts of a level · Game types · Sandbox, skulls, campaigns and playlists · Playing · The running game · Level checks · Bots and training · Profiler · Headset · Consoles, phones and headsets · Packages · Sharing and exporting · History · Assistant and agents.
+580 features, in this order: Home · Games and discs · The window · Settings, help and keys · Level: looking · Level: things in it · Ground and paint · Geometry · Block-out and plans · Buildings · Water · Sky, weather and fog · Skybox · Light and lightmaps · Squads, creatures and events · Firefight, Siege and Forge · Library and tags · Values for the whole game · Extract · Models · New asset · Rig and pose · Animation clips · Motion capture · Lips and face · Materials · Pictures · Make · Effects · Sound · Voice · Cinematics · Short film · Captures · Menus and HUD · Words, fonts, cursors and buttons · Scripts of a level · Game types · Sandbox, skulls, campaigns and playlists · Playing · The running game · Level checks · Bots and training · Profiler · Headset · Consoles, phones and headsets · Packages · Sharing and exporting · History · Assistant and agents.
 
 - **Where in ick** has menu items as **Menu > Item**. Anything else is on the page the row names.
 - **Keys** are the ones ick starts with. `Cmd` is `Ctrl` outside a Mac. **Help > Keyboard shortcuts** changes them.
@@ -90,9 +90,10 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Component kit | Every part the window is built of, in every state, for whoever works on ick | **Tools > Component kit** |  | Yes | No | `shell.open` |
 | **Settings, help and keys** ([guide](guide/settings.md)) | | | | | | |
 | Settings | Everything that is yours to choose, in sections with a search | **Tools > Settings** | `Cmd+,` | Yes | In part: what the page has | `shell.open` |
-| Theme | Dark, light, or as the system is | Settings > Look |  | Yes | Yes | `shell.theme` |
+| Theme | Dark, light, or as the system is | Settings > Appearance |  | Yes | Yes | `shell.theme` |
+| Less movement | Nothing slides or fades while your computer's own Reduce Motion is on. The setting shows which it is | Settings > Appearance |  | Yes | Yes |  |
 | Notifications | Tells you when a long job ends while you look at something else. A switch for each kind of job | Settings > Notifications |  | Yes | In part: while the tab is in view |  |
-| Work in the background | When ick may read levels, bake light and prepare things: always, while idle, or never | Settings > Getting ready |  | Yes | No | `ready.when` |
+| Work in the background | When ick may read levels, bake light and prepare things: always, while idle, or never | Settings > General |  | Yes | No | `ready.when` |
 | Assistant settings | Who answers, what it may touch, its skills and the servers its tools come from | Settings > Assistant |  | Yes | No | `copy.setting` |
 | Picture settings | Which program makes larger pictures, how they are sharpened, and what is left out | Settings > Pictures |  | Yes | No | `upscale.enable`, `upscale.exclude`, `upscale.estimate` |
 | The guide | A page for each editor: what is where, what people do first, what the game can't do. It copies as text | **Help > The guide** | `F1`, `C` | Yes | Yes | `guide.read` |
@@ -190,7 +191,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Join two pieces | Brings one piece's end to the other's | Geometry |  | Yes | Yes | `bsp.mesh.join` |
 | A wall nobody sees | A solid box players and shots stop at | Geometry |  | Yes | Yes | `geometry.collision.add_box`, `geometry.collision.clear` |
 | Solid as drawn | Works out again what one stands on and shoots at, after an edit | Geometry |  | Yes | Yes | `bsp.mesh.rebuild_collision` |
-| Allow unverified geometry | Lets a shape be saved that no game has checked yet. Off at every start | **Tools > Write rules > Allow unverified geometry writes** |  | Yes | Yes | `bsp.mesh.save` |
+| Allow unverified geometry | Lets a shape be saved that no game has checked yet. Off at every start | **Tools > Write rules > Allow unverified geometry writes**, and Settings > General in a browser |  | Yes | Yes | `bsp.mesh.save` |
 | Replace the whole structure | Puts a GLB, glTF or OBJ mesh in the place of the level's shape | **File > Import > Replace structure from mesh...** |  | Yes | Yes | `structure.import` |
 | **Block-out and plans** ([guide](guide/geometry.md)) | | | | | | |
 | Block-out | A level's rough shape out of boxes, ramps, stairs and cover, to walk before it is dressed | **Level > Block-out** |  | Yes | In part: the shapes and Build | `blockout.mode`, `blockout.place`, `blockout.set`, `blockout.move` |
@@ -544,7 +545,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | **Sandbox, skulls, campaigns and playlists** ([guide](guide/game-types.md)) | | | | | | |
 | Sandbox | Mixes the weapons, vehicles, characters, HUD and movement of the three games on one level | **Game > Play set-up…** |  | Yes | No | `sandbox.mixer`, `sandbox.preview` |
 | What each player starts with | The first and second weapon, and the grenades | **Game > Play set-up…** |  | Yes | No |  |
-| Saved mixes | Keeps a mix by name and ties it to a level or a game type | Sandbox |  | Yes | No | `sandbox.library.save`, `sandbox.library.bind`, `sandbox.library.selected`, `sandbox.library.list` |
+| Saved mixes | Keeps a mix by name and ties it to a level or a game type | Sandbox |  | Yes | No | `sandbox.library.save`, `sandbox.library.delete`, `sandbox.library.bind`, `sandbox.library.selected`, `sandbox.library.list` |
 | Skulls | Sets of skulls: which are on, what each does, and the dials of ours | **Game > Game types > Skulls** | `Space`, `N`, `Cmd+D` | Yes | Yes | `skulls.list`, `skulls.set`, `skulls.save` |
 | Campaigns | Missions of all three games in an order of yours, with names and pictures | **Game > Game types > Campaigns** | `N`, `Alt+Up`, `Alt+Down`, `Delete` | Yes | Yes, with the levels of the open disc | `campaign.edit`, `campaign.levels`, `campaign.save`, `campaign.status` |
 | Play a campaign | Starts at any of its missions | Campaigns |  | Yes | No | `campaign.play` |
@@ -582,6 +583,7 @@ What is started and not finished is in [unfinished.md](../../unfinished.md#studi
 | Movement beside the original | Runs, jumps and driving over the level's own ground, with where Halo's or Halo 3's differ | Level checks > Physics |  | Yes | No | `play_check.scrub` |
 | Go to the fault | Opens the level there, or plays from there | Level checks |  | Yes | No | `play_check.open`, `play_check.visit` |
 | Known faults | Marks one as known, so new ones stand out | Level checks |  | Yes | No | `play_check.known` |
+| Many of a kind at once | Draws a character holding each weapon in turn, names what is wrong and puts the pictures on one sheet | For agents only |  | Yes | No | `check.sweep`, `check.sweep.result`, `check.sweep.kinds` |
 | **Bots and training** ([guide](guide/checks.md)) | | | | | | |
 | Bots and training | Teaches a bot by playing rounds out of sight, and shows how good each step is | **Tools > Bots and training** | `P`, `X`, `N`, `Left`, `Right` | Yes | No | `train.setup`, `train.start`, `train.pause`, `train.resume`, `train.stop`, `train.status` |
 | What it learns | Which level, which game, against whom, and what counts as good | Bots and training > Setup | `Y` | Yes | No | `train.setup`, `train.undo` |

@@ -4,7 +4,7 @@
 
 [ick](../README.md) · [Every feature](../README.md#every-feature)
 
-Write a new line for somebody, have it said, keep the best take and move their mouth to match. A take is one try at saying it. The game's own lines are never removed. The voice is a made one, not the actor's. Lines for the announcer are made by Fish Audio, an outside service, with your own key.
+Write a new line for somebody, have it said, keep the best take and move their mouth to match. A take is one try at saying it. The game's own lines are never removed. The voice is a made one, not the actor's; the announcer's lines are made by Fish Audio, an outside service, with your own key.
 
 **To open it:** **New > Voice line**; **Lips** on a line's sound.
 

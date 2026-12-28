@@ -102,9 +102,10 @@ guide = "settings"
 places = ["settings", "shortcuts", "guide"]
 features = [
   { name = "Settings", is = "Everything that is yours to choose, in sections with a search", at = "*Tools > Settings*", keys = "Cmd+,", browser = "what the page has", api = "shell.open", page = "settings" },
-  { name = "Theme", is = "Dark, light, or as the system is", at = "Settings > Look", browser = "yes", api = "shell.theme" },
+  { name = "Theme", is = "Dark, light, or as the system is", at = "Settings > Appearance", browser = "yes", api = "shell.theme" },
+  { name = "Less movement", is = "Nothing slides or fades while your computer's own Reduce Motion is on. The setting shows which it is", at = "Settings > Appearance", browser = "yes" },
   { name = "Notifications", is = "Tells you when a long job ends while you look at something else. A switch for each kind of job", at = "Settings > Notifications", browser = "while the tab is in view" },
-  { name = "Work in the background", is = "When ick may read levels, bake light and prepare things: always, while idle, or never", at = "Settings > Getting ready", browser = "no", api = "ready.when" },
+  { name = "Work in the background", is = "When ick may read levels, bake light and prepare things: always, while idle, or never", at = "Settings > General", browser = "no", api = "ready.when" },
   { name = "Assistant settings", is = "Who answers, what it may touch, its skills and the servers its tools come from", at = "Settings > Assistant", browser = "no", api = "copy.setting" },
   { name = "Picture settings", is = "Which program makes larger pictures, how they are sharpened, and what is left out", at = "Settings > Pictures", browser = "no", api = "upscale.enable, upscale.exclude, upscale.estimate" },
   { name = "The guide", is = "A page for each editor: what is where, what people do first, what the game can't do. It copies as text", at = "*Help > The guide*", keys = "F1, C", browser = "yes", api = "guide.read", page = "guide" },
@@ -226,7 +227,7 @@ features = [
   { name = "Join two pieces", is = "Brings one piece's end to the other's", at = "Geometry", browser = "yes", api = "bsp.mesh.join" },
   { name = "A wall nobody sees", is = "A solid box players and shots stop at", at = "Geometry", browser = "yes", api = "geometry.collision.add_box, geometry.collision.clear" },
   { name = "Solid as drawn", is = "Works out again what one stands on and shoots at, after an edit", at = "Geometry", browser = "yes", api = "bsp.mesh.rebuild_collision" },
-  { name = "Allow unverified geometry", is = "Lets a shape be saved that no game has checked yet. Off at every start", at = "*Tools > Write rules > Allow unverified geometry writes*", browser = "yes", api = "bsp.mesh.save" },
+  { name = "Allow unverified geometry", is = "Lets a shape be saved that no game has checked yet. Off at every start", at = "*Tools > Write rules > Allow unverified geometry writes*, and Settings > General in a browser", browser = "yes", api = "bsp.mesh.save" },
   { name = "Replace the whole structure", is = "Puts a GLB, glTF or OBJ mesh in the place of the level's shape", at = "*File > Import > Replace structure from mesh...*", browser = "yes", api = "structure.import" },
 ]
 
@@ -766,7 +767,7 @@ places = ["skulls", "campaigns", "playlists"]
 features = [
   { name = "Sandbox", is = "Mixes the weapons, vehicles, characters, HUD and movement of the three games on one level", at = "*Game > Play set-up…*", browser = "no", api = "sandbox.mixer, sandbox.preview" },
   { name = "What each player starts with", is = "The first and second weapon, and the grenades", at = "*Game > Play set-up…*", browser = "no" },
-  { name = "Saved mixes", is = "Keeps a mix by name and ties it to a level or a game type", at = "Sandbox", browser = "no", api = "sandbox.library.save, sandbox.library.bind, sandbox.library.selected, sandbox.library.list" },
+  { name = "Saved mixes", is = "Keeps a mix by name and ties it to a level or a game type", at = "Sandbox", browser = "no", api = "sandbox.library.save, sandbox.library.delete, sandbox.library.bind, sandbox.library.selected, sandbox.library.list" },
   { name = "Skulls", is = "Sets of skulls: which are on, what each does, and the dials of ours", at = "*Game > Game types > Skulls*", keys = "Space, N, Cmd+D", browser = "yes", api = "skulls.list, skulls.set, skulls.save", page = "skulls" },
   { name = "Campaigns", is = "Missions of all three games in an order of yours, with names and pictures", at = "*Game > Game types > Campaigns*", keys = "N, Alt+Up, Alt+Down, Delete", browser = "yes, with the levels of the open disc", api = "campaign.edit, campaign.levels, campaign.save, campaign.status", page = "campaigns" },
   { name = "Play a campaign", is = "Starts at any of its missions", at = "Campaigns", browser = "no", api = "campaign.play" },
@@ -822,6 +823,7 @@ features = [
   { name = "Movement beside the original", is = "Runs, jumps and driving over the level's own ground, with where Halo's or Halo 3's differ", at = "Level checks > Physics", browser = "no", api = "play_check.scrub" },
   { name = "Go to the fault", is = "Opens the level there, or plays from there", at = "Level checks", browser = "no", api = "play_check.open, play_check.visit" },
   { name = "Known faults", is = "Marks one as known, so new ones stand out", at = "Level checks", browser = "no", api = "play_check.known" },
+  { name = "Many of a kind at once", is = "Draws a character holding each weapon in turn, names what is wrong and puts the pictures on one sheet", at = "For agents only", browser = "no", api = "check.sweep, check.sweep.result, check.sweep.kinds" },
 ]
 
 [[editor]]
