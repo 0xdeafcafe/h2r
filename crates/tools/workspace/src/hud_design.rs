@@ -53,6 +53,8 @@ pub struct Piece {
     pub text: bool,
     pub index: usize,
     pub name: String,
+    #[serde(default)]
+    pub string: Option<String>,
     /// Widget-relative changed bytes, excluding all relocations.
     pub changes: BTreeMap<usize, u8>,
     /// Widget-relative reference fields, by path, never a compiled datum.
@@ -139,6 +141,16 @@ impl Design {
                     return Err("Cannot write an address or string as a HUD value".into());
                 }
                 data[at] = byte;
+            }
+            if let Some(text) = &edit.string {
+                if !edit.text || text.is_empty() || text.len() > 255 {
+                    return Err("Invalid HUD text key".into());
+                }
+                let addr = (start + 0x28) as u32;
+                node.fields.retain(|(n, _)| *n != addr);
+                data[0x28..0x2c].fill(0);
+                node.fields.push((addr, Value::String(text.clone())));
+                node.fields.sort_by_key(|(n, _)| *n);
             }
             for (&at, path) in &edit.references {
                 let group = match (edit.text, at) {

@@ -820,6 +820,30 @@ fn prepare(
     } else {
         &mut repo
     };
+    if editor {
+        // Give Look and Whole piece the same names to bind in each local
+        // preview. Pull in the artwork, never another game's player unit.
+        // On a normal level build only the saved references enter the graph.
+        let mut panels = BTreeSet::new();
+        for source in &set.sandboxes {
+            let unit = if level.cache_type == CacheType::Campaign {
+                &source.player_campaign
+            } else {
+                &source.player_multiplayer
+            };
+            if let Some(player) = inner.read(unit).map_err(|e| fail(&e))? {
+                panels.extend(player.references().into_iter().filter(|k| k.group.0 == *b"nhdt"));
+            }
+        }
+        let mut art = BTreeSet::new();
+        for panel in panels {
+            if let Some(hud) = inner.read(&panel).map_err(|e| fail(&e))? {
+                art.extend(hud.references().into_iter()
+                    .filter(|k| k.group.0 == *b"bitm" || k.group.0 == *b"shad"));
+            }
+        }
+        roots.extend(art);
+    }
     let mut edited;
     let inner: &mut dyn TagSource = if let Some(file) = edits {
         edited = crate::edits::Edited::new(Dyn(inner), vec![file])

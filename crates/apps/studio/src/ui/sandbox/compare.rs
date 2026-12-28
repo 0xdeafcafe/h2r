@@ -300,7 +300,7 @@ fn translated(
         take(text::FONTS..text::FONTS + 3);
     }
     if whole {
-        if piece.effects() != 0 {
+        if piece.effects() != 0 || dest.effects() != 0 {
             return Err("This piece uses animation effects that need to be installed in the destination".into());
         }
         take(bitmap::INPUTS..bitmap::ANCHOR + 4);

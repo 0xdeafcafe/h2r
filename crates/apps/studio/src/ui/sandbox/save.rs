@@ -72,6 +72,8 @@ fn capture(design: &mut Design, session: &HudSession) -> Result<(), String> {
                     || (!text && (0x60..0x64).contains(&at))
                 {
                     p.changes.insert(at, after);
+                } else if text && (0x28..0x2c).contains(&at) {
+                    p.string = Some(session.string(w.string()).ok_or("The copied text has no key")?);
                 } else if (0x20..if text { 0x28 } else { 0x30 }).contains(&at) {
                     let offset = at & !7;
                     p.references
