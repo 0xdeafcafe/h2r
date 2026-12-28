@@ -496,10 +496,10 @@ fn a_frozen_brief_is_byte_equal_on_a_second_cut_and_refuses_disc_input() {
     assert!(disc_upload(api.call(&mut app, "ai.estimate", ai(&ours, "disc"))));
     // A retail capture is refused whatever origin it is given.
     assert!(disc_upload(api.call(&mut app, "ai.generate", ai(&capture, "user"))));
-    // Without the brief the same local job may take the disc picture.
+    // Leaving the brief out changes nothing: only a person sends a disc picture.
     let mut plain = ai(&ours, "disc");
     plain.as_object_mut().unwrap().remove("brief");
-    call(&mut api, &mut app, "ai.estimate", plain);
+    assert!(disc_upload(api.call(&mut app, "ai.estimate", plain)));
     // Our own picture goes with the brief, and the job's provenance records it.
     let started = call(&mut api, &mut app, "ai.generate", ai(&ours, "user"));
     let id = started["id"].as_u64().unwrap();

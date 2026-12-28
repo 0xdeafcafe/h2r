@@ -67,7 +67,7 @@ fn look(h: &mut Headless, app: &mut App, name: &str, parts: &[&str]) {
     let mut down = false;
     for part in parts {
         // In a low window the values are under the picture, a scroll away.
-        if h.scene.find(part).is_err() {
+        if h.scene.find(part).is_err() && h.scene.find("###history-compare").is_ok() {
             h.step(app, &Step::Move("###history-compare".into())).unwrap();
             h.step(app, &Step::Wheel(-8.0)).unwrap();
             h.step(app, &Step::Wait(3)).unwrap();
