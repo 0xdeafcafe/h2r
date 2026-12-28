@@ -20,6 +20,8 @@ use crate::ui::kit::words::{self, paragraph};
 use crate::ui::shell::Cx;
 
 const CLIP_H: f32 = size::WAVE_TRACK;
+/// Said of the line that is listened to.
+const LISTENING: &str = "listening";
 
 /// The steps, and how tall each was when it was drawn last: its ground is
 /// drawn before it.
@@ -31,8 +33,8 @@ pub(super) struct Steps {
 fn icon_of(mark: Mark) -> Icon {
     match mark {
         Mark::Done => Icon::Done,
-        Mark::Running => Icon::Clock,
-        Mark::Waiting => Icon::Info,
+        Mark::Running => Icon::Refresh,
+        Mark::Waiting => Icon::Clock,
         Mark::Warning => Icon::Warning,
     }
 }
@@ -171,13 +173,13 @@ fn listening(ui: &Ui, clip: &Heard, area: Area) {
         let dl = theme::paint();
         let name = crate::voice::dataset::leaf(&clip.name);
         let long = secs(clip.duration_ms);
-        let sizes = [Len::Is(size::FACT_LABEL[1]), Len::REST, Len::REST, Len::Is(ui.calc_text_size(&long)[0])];
+        let sizes = [Len::Is(size::FACT_LABEL[1]), Len::REST, Len::REST, Len::Is(ui.calc_text_size(LISTENING)[0]), Len::Is(ui.calc_text_size(&long)[0])];
         layout::across(ui, row.size(), &sizes, space::WORD, |n, part| {
             let (a, b) = part.corners();
             if n == 1 {
                 wave(&dl, a, b, &clip.envelope, None);
             } else {
-                let words = match n { 0 => name, 2 => clip.text.as_deref().unwrap_or("Nothing to hear in it"), _ => &long };
+                let words = match n { 0 => name, 2 => clip.text.as_deref().unwrap_or("Nothing to hear in it"), 3 => LISTENING, _ => &long };
                 text(ui, &dl, a[0], a[1], part.height(), part.width(), if n == 0 { t::TEXT } else { t::DIM }, words);
             }
         });
