@@ -33,7 +33,6 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
 use crate::ui::shell::{Cx, Pane, Place, Status};
 
 const NO_GAME: &str = if cfg!(feature = "native") {
@@ -349,7 +348,7 @@ impl Hand for Light {
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
-        scroll(ui, "##light-pane", room, || self.draw(cx));
+        land::inspector(ui, "##light-pane", room, || self.draw(cx));
     }
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
