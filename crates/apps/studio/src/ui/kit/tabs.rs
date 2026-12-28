@@ -591,6 +591,7 @@ pub(crate) fn side_tabs(ui: &Ui, id: &str, all: &[(&str, PaneTab<'_>)], on: Opti
         let does = tab.does("Slides the pane out, and puts it away again");
         let at = tight(ui, || touch(ui, &label(tab.words, &format!("{id}-{key}")), [wide, tall], &Tip::new(tab.words, &does)));
         cut_to(tab.words, &word);
+        super::touch::down();
         let dl = theme::paint();
         let up = on == Some(n);
         let bar = if up { t::ACCENT } else { at.ease(t::LINE, t::ACCENT_HOVER, t::ACCENT) };

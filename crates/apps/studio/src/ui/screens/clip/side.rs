@@ -190,9 +190,9 @@ impl Side {
             None if s.retail().is_none() => "No",
             _ => "Unknown",
         };
-        let tip = Tip::new("Moves him", &does);
-        property(ui, "clip-moves", tip, "", Some(GOES), |w| {
-            Combo::new("clip-moves-field", tip, shown, w).off(Some(GOES)).list(ui, || {});
+        let tip = Tip::new("Moves him", &does).note(GOES);
+        property(ui, "clip-moves", tip, "", None, |w| {
+            Shown::new("clip-moves-field", tip, shown, w).show(ui);
         });
     }
 

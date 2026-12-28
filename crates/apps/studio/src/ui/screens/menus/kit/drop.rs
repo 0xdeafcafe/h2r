@@ -23,7 +23,7 @@ pub(super) fn paint_trial(cx: &mut Cx<'_, '_>, view: &View, corner: [f32; 2], to
     }
     // Two points thick, round the outside.
     for out in [1.0, 2.0] {
-        frame(ui, [a.map(|p| p - out), b.map(|p| p + out)], [0.0; 4], Some(t::OK));
+        frame(ui, [a.map(|p| p - out), b.map(|p| p + out)], crate::theme::FLAT_BUTTON, Some(t::OK));
     }
 }
 

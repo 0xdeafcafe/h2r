@@ -677,7 +677,9 @@ mod tests {
         );
         let baked = BuildInfo::baked();
         assert!(!baked.sha.is_empty() && !baked.branch.is_empty());
-        assert!(baked.unix > 1_700_000_000, "{}", baked.unix);
+        // A build told to leave its commit out (CI, so its objects are
+        // shared) has no time either.
+        assert!(baked.unix > 1_700_000_000 || (baked.sha, baked.unix) == ("unknown", 0), "{} {}", baked.sha, baked.unix);
     }
 
     fn summary() -> timeline::phase::Summary {

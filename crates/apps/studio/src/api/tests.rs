@@ -3144,6 +3144,8 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
             (None, Err(e))
                 if matches!(d.name, m::FILMS_CLIPS_OPEN | m::FILMS_CLIPS_ADD | m::FILMS_CLIPS_RENAME | m::FILMS_CLIPS_TRIM | m::FILMS_CLIPS_DELETE)
                     && e.code == code::INVALID_PARAMS => {}
+            // The monitor's tools need this level on in Forge (`forge_mode_tests`).
+            (None, Err(e)) if d.name == "forge.tool" && e.code == code::REFUSED && e.message.contains("in Forge") => {}
             // The invented stickman has no brow bones (`pose_tests`).
             (None, Err(e)) if d.name == m::POSE_BROW && e.message.contains("brow") => {}
             // No game type is ready on this test's map (`playtest_tests`

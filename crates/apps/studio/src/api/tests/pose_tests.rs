@@ -472,7 +472,7 @@ fn pose_light_picks_edits_saves_and_resets_the_stage_rig() {
     let (t, mut app, mut api) = open("pose-light");
     call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
     let listed = call(&mut api, &mut app, m::POSE_LIGHTS, json!({}));
-    assert_eq!(listed["presets"].as_array().map(Vec::len), Some(10), "{listed}");
+    assert_eq!(listed["presets"].as_array().map(Vec::len), Some(crate::app::stage_light::PRESETS.len()), "{listed}");
     assert_eq!(listed["current"]["name"], "Studio", "the stage starts on Studio: {listed}");
     assert_eq!(listed["saved"], json!([]), "{listed}");
 

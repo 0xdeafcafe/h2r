@@ -44,7 +44,8 @@ fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
 
 fn page_of(name: &str, map: Vec<u8>, test: impl FnOnce(&mut Headless, &mut App)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    // Wide enough for the whole bar beside the panes at the left.
+    let mut h = Headless::new([1680.0, 900.0], 1.0).unwrap();
     let dir = Temp::new(name);
     let (mut app, ..) = tag_tests::app_with_registry(&dir.0, map, tag_tests::registry());
     app.audition.headless = true;

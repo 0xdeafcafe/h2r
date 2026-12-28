@@ -115,12 +115,12 @@ impl Difference {
     pub(super) fn new(draft: &Arc<Picture>, game: &Arc<Picture>) -> Self {
         use crate::api::{bench_compare, stage_checks};
 
-        let rgba = |frame: &Picture| stage_checks::Picture {
+        let pixels = |frame: &Picture| stage_checks::Picture {
             w: frame.width,
             h: frame.height,
             rgba: frame.rgba.clone(),
         };
-        let picture = bench_compare::compare(&rgba(draft), &rgba(game), &[], bench_compare::NOISE)
+        let picture = bench_compare::compare(&pixels(draft), &pixels(game), &[], bench_compare::NOISE)
             .map(|(_, diff)| Arc::new(Picture { width: diff.w, height: diff.h, rgba: diff.rgba }));
         Self { draft: draft.clone(), game: game.clone(), picture }
     }

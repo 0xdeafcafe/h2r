@@ -851,10 +851,11 @@ fn the_library_lists_the_levels_tags_and_a_click_previews_one() {
     h.frames(&mut app, 2).unwrap();
 
     // A placement selected in the view opens the folders of its tag.
-    assert!(!rows(&h).iter().any(|r| r == "blaster.weapon"), "its folder is shut: {:?}", rows(&h));
+    // The tree's rows are their names alone: the class is beside each.
+    assert!(!rows(&h).iter().any(|r| r == "blaster"), "its folder is shut: {:?}", rows(&h));
     app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
     shot(&mut h, &mut app, &dir, "0h-level-tags-selected");
-    assert!(rows(&h).iter().any(|r| r == "blaster.weapon"), "{:?}", rows(&h));
+    assert!(rows(&h).iter().any(|r| r == "blaster"), "{:?}", rows(&h));
     app.dispatch(Action::Select(None));
 
     // A click shows the tag in a tab for looking, the Library still beside it.

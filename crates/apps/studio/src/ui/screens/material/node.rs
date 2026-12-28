@@ -206,7 +206,7 @@ impl Side {
             for (id, name, value) in [("material-driver", "Changed by", "Nothing"), ("material-alias", "As", "No name")] {
                 let tip = Tip::new(name, WHY);
                 Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-                    Combo::new(id, tip, value, w).off(Some(WHY)).choose(ui, &[value], 0);
+                    field::Shown::new(id, tip, value, w).show(ui);
                 });
             }
         } else {

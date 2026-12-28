@@ -151,13 +151,22 @@ fn the_tag_page_fixes_at_two_windows() {
         step(&mut h, &mut app, Step::Click("##tag-form>###name-name".into(), Button::Left), "select Name", &mut missing);
         shot(&mut h, &mut app, "status-data", size, &mut missing);
         selected(&app, "status on Tag data", false, size, &mut missing);
-        step(&mut h, &mut app, Step::Click("###tag-lens-3".into(), Button::Left), "the bytes", &mut missing);
+        // The views are tabs, and a choice where the bar is narrow.
+        let lens = |h: &mut Headless, app: &mut App, n: usize, what: &str, missing: &mut Vec<String>| {
+            let mut tab = format!("###tag-lens-{n}");
+            if h.scene.find(&tab).is_err() {
+                step(h, app, Step::Click("###tag-lens".into(), Button::Left), what, missing);
+                tab = format!("###menu-tag-lens-{n}");
+            }
+            step(h, app, Step::Click(tab, Button::Left), what, missing);
+        };
+        lens(&mut h, &mut app, 3, "the bytes", &mut missing);
         shot(&mut h, &mut app, "status-bytes", size, &mut missing);
         selected(&app, "status on Bytes", true, size, &mut missing);
 
         // Space with the pointer on the Name row peeks the tag in front;
         // the card stands beside the pointer.
-        step(&mut h, &mut app, Step::Click("###tag-lens-0".into(), Button::Left), "the form", &mut missing);
+        lens(&mut h, &mut app, 0, "the form", &mut missing);
         step(&mut h, &mut app, Step::Hover("##tag-form>###name-name".into()), "hover Name", &mut missing);
         step(&mut h, &mut app, Step::Key(dear_imgui_rs::Key::Space, 1), "Space", &mut missing);
         if app.frame.peek.is_none() {

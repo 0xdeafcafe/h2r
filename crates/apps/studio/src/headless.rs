@@ -2163,7 +2163,8 @@ mod tests {
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
         // The bar says which levels an edit reaches and has the whole
         // tag's menu.
-        for part in ["tools-tag>###tag-reach", "tools-tag>###tag-lens-1", "tools-tag>##tag-head-more"] {
+        // Its views are a choice where the bar has no room for their tabs.
+        for part in ["tools-tag>###tag-reach", "tools-tag>###tag-lens", "tools-tag>##tag-head-more"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
         // The named flags show at once.
@@ -3642,8 +3643,14 @@ mod tests {
             h.scene.find("##document-tabs>###page-home").unwrap();
             h.scene.find("win:screen-home").unwrap();
             h.scene.find("###get-started-open").unwrap();
-            // The library does not stand beside Home until it is asked for.
-            assert!(!h.scene.windows.iter().any(|w| w.name.contains("pane-home-library")), "the library does not stand beside Home");
+            // Closing the library puts it away, on Home as anywhere.
+            let beside = |h: &Headless| h.scene.windows.iter().any(|w| w.name.contains("pane-home-library"));
+            app.open_library();
+            h.frames(&mut app, 2).unwrap();
+            assert!(beside(&h), "the library stands beside Home");
+            app.close_library();
+            h.frames(&mut app, 2).unwrap();
+            assert!(!beside(&h), "closed, it is put away");
             app.show_library(None);
             h.frames(&mut app, 2).unwrap();
             h.scene.find("###library-scope").unwrap();
@@ -4016,7 +4023,7 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         // A package finding names its item: the Library holds tags only.
         assert!(app.problems.reveal.is_none());
-        assert!(app.log().iter().any(|l| l.status.text().contains("item:pogo:0")));
+        assert!(app.log().iter().any(|l| l.status.text().contains("package \"pogo\"")), "{:?}", app.log().iter().map(|l| l.status.text().to_owned()).collect::<Vec<_>>());
     }
 
     /// New from this with no edit target makes the copy in Unsorted

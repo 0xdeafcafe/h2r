@@ -94,7 +94,10 @@ fn inspect_other_hits_shows_the_object_behind_the_picked_face() {
     let object = "###inspect-hit-1";
     assert!(h.scene.find(object).is_ok(), "the object behind the face remains");
     h.step(&mut app, &Step::Click(object.into(), Button::Left)).unwrap();
-    assert_eq!(here(&app), "game:object/0x00010007");
+    // The running game's objects, at the one picked.
+    assert_eq!(here(&app), "game:objects");
+    let link = app.frame.chain.current().unwrap();
+    assert_eq!(link.selection.as_deref(), Some("game:object/0x00010007"));
 }
 
 #[test]

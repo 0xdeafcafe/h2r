@@ -104,6 +104,10 @@ pub(crate) fn muted(ui: &Ui, text: impl AsRef<str>) {
 pub(crate) fn wrapped(ui: &Ui, text: impl AsRef<str>) {
     let text = text.as_ref();
     crate::paint_probe::stock_text(ui, text, None, StyleColor::Text, || ui.text_wrapped(text));
+    #[cfg(all(test, feature = "native"))]
+    if ui.is_item_visible() {
+        crate::probe::painted(text);
+    }
 }
 
 /// A help button beside the last item. Its popover holds a full explanation.

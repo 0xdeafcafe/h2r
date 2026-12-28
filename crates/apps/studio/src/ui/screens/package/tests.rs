@@ -352,7 +352,7 @@ fn the_package_saves_go_to_stands_beside_a_document() {
         h.studio.shell.pick("package");
         frames(h, app, 3);
         let second = |name: &str| name.contains("pane-package-package") && !name.contains("pane-package-packages");
-        assert!(!h.scene.windows.iter().any(|w| second(&w.name)), "its own page has no second one");
+        assert!(h.scene.windows.iter().any(|w| second(&w.name)), "it stands at the left of its own page too");
 
         app.open_page("strings").unwrap();
         frames(h, app, 3);
