@@ -187,7 +187,9 @@ impl App {
     /// What `ask` makes of the level, over what it was before any mood, and the
     /// rows it leaves alone. The same mood at another strength leaves alone what
     /// was changed by hand as well.
-    fn mood_of(&mut self, ask: &Ask) -> Result<(Worn, level_mood::Change, Vec<Row>), String> {
+    ///
+    /// `back` is a row that gets the mood's own again.
+    fn mood_of(&mut self, ask: &Ask, back: Option<Row>) -> Result<(Worn, level_mood::Change, Vec<Row>), String> {
         let (now, mut notes) = self.mood_level()?;
         let map = light_sets::map_of(self);
         let mut keep = self.mood_locked().to_vec();
@@ -205,6 +207,7 @@ impl App {
                 Worn { map, ask: *ask, before, last, wash, exposure_before: exposure, exposure, fog_before: fog.clone(), fog }
             }
         };
+        keep.retain(|row| Some(*row) != back);
         let mut change = change(&worn.before, &worn.last, &now, ask, &keep);
         notes.append(&mut change.notes);
         change.notes = notes;
@@ -215,7 +218,7 @@ impl App {
     /// the last.
     pub fn mood_show(&mut self, mood: Mood) {
         let ask = Ask { mood, mix: None, strong: self.mood_now().map_or(level_mood::USUAL, |ask| ask.strong) };
-        if let Ok((_, change, _)) = self.mood_of(&ask) {
+        if let Ok((_, change, _)) = self.mood_of(&ask, None) {
             self.sky_show(change.level.sky);
         }
     }
@@ -223,21 +226,28 @@ impl App {
     /// Gives the level a mood, in one step of Undo or none of it.
     pub fn mood_set(&mut self, ask: Ask) -> Result<Done, String> {
         self.mood.run = None;
-        self.mood_put(ask, self.environment_run())
+        self.mood_put(ask, None, self.environment_run())
     }
 
     /// The mood there is, so strong. A drag that began is one step.
     pub fn mood_strong(&mut self, strong: f32, begin: bool) -> Result<Done, String> {
         let ask = self.mood_now().ok_or(PICK_FIRST)?;
         let run = self.mood_run(begin);
-        self.mood_put(Ask { strong: strong.clamp(0.01, 1.0), ..ask }, run)
+        self.mood_put(Ask { strong: strong.clamp(0.01, 1.0), ..ask }, None, run)
     }
 
     /// The mood there is with a share of another in it, or of none.
     pub fn mood_mix(&mut self, mix: Option<(Mood, f32)>, begin: bool) -> Result<Done, String> {
         let ask = self.mood_now().ok_or(PICK_FIRST)?;
         let run = self.mood_run(begin);
-        self.mood_put(Ask { mix, ..ask }, run)
+        self.mood_put(Ask { mix, ..ask }, None, run)
+    }
+
+    /// The mood's own again for a row that was changed by hand.
+    pub fn mood_back(&mut self, row: Row) -> Result<Done, String> {
+        let ask = self.mood_now().ok_or(PICK_FIRST)?;
+        self.mood.run = None;
+        self.mood_put(ask, Some(row), self.environment_run())
     }
 
     fn mood_run(&mut self, begin: bool) -> u64 {
@@ -251,7 +261,7 @@ impl App {
     pub fn mood_clear(&mut self) -> Result<Done, String> {
         let ask = self.mood_now().ok_or("The level has no mood")?;
         self.mood.run = None;
-        self.mood_put(Ask { strong: 0.0, ..ask }, self.environment_run())
+        self.mood_put(Ask { strong: 0.0, ..ask }, None, self.environment_run())
     }
 
     /// Gives the level what `words` ask for: "moody at dusk with a rough sea".
@@ -268,7 +278,7 @@ impl App {
         let mut notes = Vec::new();
         if let Some(mood) = mood {
             let ask = Ask { strong: strong.unwrap_or(level_mood::USUAL), ..Ask::of(mood) };
-            notes.extend(self.mood_put(ask, run)?.notes);
+            notes.extend(self.mood_put(ask, None, run)?.notes);
         }
         if !beside.is_empty() {
             notes.extend(self.weather_put(&beside, run)?.notes);
@@ -316,12 +326,12 @@ impl App {
         self.mood_worn().map_or_else(Wash::default, |worn| worn.wash)
     }
 
-    fn mood_put(&mut self, ask: Ask, run: u64) -> Result<Done, String> {
+    fn mood_put(&mut self, ask: Ask, back: Option<Row>, run: u64) -> Result<Done, String> {
         if let Some(why) = self.mood_off() {
             return Err(why);
         }
         let new = self.level_sky().is_none();
-        let (worn, level_mood::Change { level, mut notes }, keep) = self.mood_of(&ask)?;
+        let (worn, level_mood::Change { level, mut notes }, keep) = self.mood_of(&ask, back)?;
         let none = ask.strong <= 0.0;
         let free = |row: Row| !keep.contains(&row);
         let layer = free(Row::Clouds).then(|| clouds::of_look(self, &level.sky)).flatten();

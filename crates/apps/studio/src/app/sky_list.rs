@@ -212,6 +212,7 @@ struct Turning {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SkyTab {
     #[default]
+    Mood,
     Weather,
     Clouds,
     Sky,
@@ -219,10 +220,11 @@ pub enum SkyTab {
 }
 
 impl SkyTab {
-    pub const ALL: [SkyTab; 4] = [SkyTab::Weather, SkyTab::Clouds, SkyTab::Sky, SkyTab::Air];
+    pub const ALL: [SkyTab; 5] = [SkyTab::Mood, SkyTab::Weather, SkyTab::Clouds, SkyTab::Sky, SkyTab::Air];
 
     pub fn name(self) -> &'static str {
         match self {
+            SkyTab::Mood => "Mood",
             SkyTab::Weather => "Weather",
             SkyTab::Clouds => "Clouds",
             SkyTab::Sky => "Sky",
@@ -232,6 +234,7 @@ impl SkyTab {
 
     pub fn about(self) -> &'static str {
         match self {
+            SkyTab::Mood => "One pick for the whole look of the level: its light, sky, fog, weather, wind and water",
             SkyTab::Weather => "Pick the weather and the hour, and all of the sky and the air is set to match",
             SkyTab::Clouds => "The clouds: what kind, how many, how large, how high and how they blow",
             SkyTab::Sky => "The sky itself: its sun, its moon, its layers, its light and what is behind them",

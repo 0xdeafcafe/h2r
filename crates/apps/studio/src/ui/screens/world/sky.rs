@@ -12,6 +12,7 @@ pub(in crate::ui::screens) mod dials;
 mod game;
 pub(in crate::ui::screens) mod layers;
 mod looks;
+mod mood;
 #[cfg(feature = "native")]
 pub(in crate::ui::screens) mod own;
 /// The world a level was made with is a tag of the game's own, which the
@@ -119,6 +120,10 @@ enum Part {
     Bodies,
     Clouds,
     World,
+    /// The Mood tab's.
+    Mix,
+    MoodSet,
+    Xbox,
     /// The renderer's own, over any sky.
     Air,
     Night,
@@ -144,6 +149,7 @@ impl Part {
     /// The tab the band is on.
     fn tab(self) -> SkyTab {
         match self {
+            Part::Mix | Part::MoodSet | Part::Xbox => SkyTab::Mood,
             Part::Day | Part::Weather => SkyTab::Weather,
             Part::Clouds => SkyTab::Clouds,
             Part::Fog | Part::Wind | Part::Air | Part::Eye => SkyTab::Air,
@@ -176,6 +182,7 @@ pub(in crate::ui::screens) struct Sky {
     keyframes: bool,
     sun_angles: Option<[f32; 2]>,
     weather: weather::Desk,
+    mood: mood::Desk,
     /// What the bar under the picture says of the clouds.
     clouds_said: Option<String>,
     /// And of the roofs nothing falls under.
@@ -187,7 +194,7 @@ pub(in crate::ui::screens) struct Sky {
 impl Default for Sky {
     fn default() -> Self {
         let mut open = [true; PARTS];
-        for part in [Part::Looks, Part::Light, Part::Bodies, Part::World, Part::Air, Part::Night, Part::Eye] {
+        for part in [Part::Looks, Part::Mix, Part::Xbox, Part::Light, Part::Bodies, Part::World, Part::Air, Part::Night, Part::Eye] {
             open[part as usize] = false;
         }
         Self {
@@ -207,6 +214,7 @@ impl Default for Sky {
             keyframes: false,
             sun_angles: None,
             weather: Default::default(),
+            mood: Default::default(),
             clouds_said: None,
             dry: None,
             #[cfg(feature = "native")]
@@ -340,6 +348,7 @@ impl Sky {
             self.settings(cx, dials.as_ref());
         } else {
             match cx.app.sky_list.tab {
+                SkyTab::Mood => self.mood_tab(cx),
                 SkyTab::Weather => self.weather_tab(cx, dials.as_ref(), now, runs),
                 SkyTab::Clouds => {
                     let done = self.volume.draw(cx);
@@ -354,7 +363,7 @@ impl Sky {
         self.keep(cx);
     }
 
-    /// The four tabs, with Undo and the lock at their right.
+    /// The five tabs, with Undo and the lock at their right.
     fn tabs(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let words = SkyTab::ALL.map(|tab| (tab.name(), tab.about()));
@@ -366,6 +375,7 @@ impl Sky {
                 layout::across(ui, [width, size::TOOL], &cells, 0.0, |n, _| match n {
                     0 => to = tabs::strip_tabs(ui, "sky-tab", &words, on),
                     1 => weather::undo(cx),
+                    _ if on == 0 => mood::locks(cx),
                     _ => weather::locks(cx),
                 });
             });
@@ -1052,7 +1062,7 @@ impl Hand for Sky {
     }
 
     fn does(&self) -> &'static str {
-        "Sets the weather, the time of day, the sky, the clouds and the air"
+        "Sets the mood, the weather, the time of day, the sky, the clouds and the air"
     }
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
@@ -1103,6 +1113,12 @@ impl Hand for Sky {
         let time = env::clock(hour(app));
         match app.sky_list.tab {
             SkyTab::Clouds => return Some(("Clouds".to_owned(), format!("{}   {time}", self.clouds_said.as_deref().unwrap_or("None")))),
+            SkyTab::Mood => {
+                if let Some(said) = app.mood_said() {
+                    let weather = app.weather_now().map_or_else(String::new, |now| format!("   {}", now.weather.name()));
+                    return Some((said, format!("{time}{weather}")));
+                }
+            }
             SkyTab::Weather => {
                 if let Some(now) = app.weather_now() {
                     let said = match &self.dry {
@@ -1127,6 +1143,7 @@ impl Hand for Sky {
     fn status(&self, app: &App) -> Status {
         let hint = match app.sky_list.turns {
             _ if !app.session.is_open() => "",
+            _ if app.sky_list.tab == SkyTab::Mood => "Point at a mood to see this level in it. Press to give it to the level. One Undo takes all of it back.",
             _ if app.sky_list.tab == SkyTab::Weather => "Pick the weather. Everything under it is set to match, and each can be changed after. A locked row stays as it is.",
             _ if app.sky_list.tab == SkyTab::Clouds => crate::viewport::cloud_marks::legend(app.level_sky().is_some()),
             Turns::Sun if held(app).is_some() => SCRIPTED,
@@ -1264,9 +1281,9 @@ mod tests {
     }
 
     #[test]
-    fn the_weather_tab_is_the_first_and_its_bands_are_open() {
+    fn the_mood_tab_is_the_first_and_the_weathers_bands_are_open() {
         let sky = Sky::default();
-        assert_eq!(SkyTab::default(), SkyTab::ALL[0]);
+        assert_eq!((SkyTab::default(), SkyTab::ALL[0]), (SkyTab::Mood, SkyTab::Mood));
         for part in [Part::Day, Part::Weather] {
             assert!(part.tab() == SkyTab::Weather && sky.open[part as usize]);
         }

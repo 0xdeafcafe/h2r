@@ -1654,8 +1654,15 @@ impl Level {
     /// The level itself, and what it has one of.
     fn heads(&mut self, ui: &Ui, app: &App, focused: bool, did: &mut Vec<Did>) {
         let sky = app.world_tool() == WorldTool::Sky;
+        let mood = sky && app.sky_list.tab == SkyTab::Mood;
+        let said = app.mood_said().unwrap_or_default();
+        let row = Row::new("level-mood", "Mood").icon(Icon::Colour).tree(1, None).selected(mood, focused).note(&said);
+        if row.does("One pick for the whole look of the level: the Mood tab").show(ui).clicked {
+            did.push(Did::Sky(SkyTab::Mood));
+        }
         // A row under it is the picked one while its tab is worked in.
         let under = self.open.contains("level-sky") && match app.sky_list.tab {
+            SkyTab::Mood => false,
             SkyTab::Weather => falls(app).is_some(),
             SkyTab::Clouds | SkyTab::Air => true,
             SkyTab::Sky => false,
@@ -1663,14 +1670,14 @@ impl Level {
         let hit = Row::new("level-sky", "Sky and weather")
             .icon(Icon::Sky)
             .tree(1, Some(self.open.contains("level-sky")))
-            .selected(sky && !under, focused)
+            .selected(sky && !under && !mood, focused)
             .note(&app.weather_said().unwrap_or_default())
             .does("The weather, the time of day, the sky, the clouds and the air: takes the Sky tool")
             .show(ui);
         if let Some(open) = hit.fold {
             self.fold("level-sky", open);
         } else if hit.clicked {
-            did.push(Did::Take(WorldTool::Sky));
+            did.push(if app.sky_list.tab == SkyTab::Mood { Did::Sky(SkyTab::Weather) } else { Did::Take(WorldTool::Sky) });
         }
         if self.open.contains("level-sky") {
             let tab = |tab: SkyTab| sky && app.sky_list.tab == tab;

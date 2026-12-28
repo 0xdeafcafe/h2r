@@ -77,6 +77,7 @@ pub(crate) mod page_head;
 pub(crate) use page_head::page_head;
 pub(crate) mod pane;
 pub(crate) mod pane_head;
+pub(crate) mod picks;
 pub(crate) mod piece;
 pub(crate) mod plot;
 pub(crate) mod section_view;

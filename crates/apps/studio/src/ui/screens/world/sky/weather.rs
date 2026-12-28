@@ -12,15 +12,15 @@ use crate::app::clouds_home;
 use crate::app::clouds_style::STYLES;
 use crate::app::map_pack::Picture;
 use crate::app::weather::Done;
-use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::button::Tool;
 use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::{Combo, Number, TextField};
+use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Len, Pad, column};
-use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::picks::{self, Words};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::size;
 use crate::ui::screens::world::{land, swatch, water};
 use crate::ui::shell::Cx;
 
@@ -94,24 +94,15 @@ impl Sky {
 
     /// Plain words, and what they ask for.
     fn words(&mut self, cx: &mut Cx<'_, '_>, off: Option<&str>) {
-        let ui = cx.ui;
-        let tip = Tip::new("Say the weather", "A weather, a time, or both: \u{201c}raining at dusk\u{201d}, \u{201c}stormy night\u{201d}, \u{201c}light snow\u{201d}");
-        let set = Button::new("sky-weather-set", "Set it", "Gives the level what the words ask for").key(Bound::Own("Return"));
-        let set = set.off(off.or(self.weather.words.trim().is_empty().then_some("Say a weather first")));
-        let mut asked = false;
-        column(ui, |body| body.inset(Pad::sides(space::EDGE, space::GROUP), |line| {
-            line.put(|width| {
-                let cells = [Len::REST, Len::Is(set.natural(ui))];
-                layout::across(ui, [width, size::field()], &cells, space::icon(), |n, cell| {
-                    if n == 0 {
-                        asked |= TextField::new("sky-weather-words", tip, "raining at dusk", cell.width()).on_return().off(off).show(ui, &mut self.weather.words);
-                    } else {
-                        asked |= set.show(ui);
-                    }
-                });
-            });
-        }));
-        if !asked || self.weather.words.trim().is_empty() {
+        let words = Words {
+            id: "sky-weather",
+            tip: Tip::new("Say the weather", "A weather, a time, or both: \u{201c}raining at dusk\u{201d}, \u{201c}stormy night\u{201d}, \u{201c}light snow\u{201d}"),
+            hint: "raining at dusk",
+            does: "Gives the level what the words ask for",
+            off,
+            empty: "Say a weather first",
+        };
+        if !words.show(cx.ui, &mut self.weather.words) {
             return;
         }
         let done = cx.app.weather_words(&self.weather.words);
@@ -148,7 +139,7 @@ impl Sky {
                 off,
             })
             .collect();
-        let [pressed, over] = swatch::picture_cards(cx.ui, &cards, size::WEATHER_PICTURE);
+        let [pressed, over] = picks::cards(cx.ui, &cards, size::WEATHER_PICTURE);
         if off.is_some() {
             return;
         }
