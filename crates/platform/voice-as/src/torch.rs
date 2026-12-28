@@ -246,6 +246,12 @@ fn pickle(b: &[u8]) -> Result<Value> {
                 let call = pop(&mut stack)?;
                 stack.push(called(&call, args)?);
             }
+            // An object of some kind, which only training settings have: empty.
+            0x81 => {
+                pop(&mut stack)?;
+                pop(&mut stack)?;
+                stack.push(Value::None);
+            }
             _ => bail!("the pickle has a step {op:#04x} that no weights need"),
         }
     }
@@ -435,6 +441,9 @@ mod tests {
     fn a_call_is_never_made() {
         // What a hostile file does: system("true").
         let got = pickle(b"\x80\x02cposix\nsystem\nX\x04\0\0\0true\x85R.").unwrap();
+        assert_eq!(got, Value::None);
+        // The same as an object that is made and then told its state.
+        let got = pickle(b"\x80\x02cposix\nsystem\n)\x81}X\x01\0\0\0aK\x01sb.").unwrap();
         assert_eq!(got, Value::None);
     }
 }

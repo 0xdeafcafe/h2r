@@ -344,7 +344,7 @@ pub fn teach<B: AutodiffBackend>(
             &mut voice,
             &mut against,
             step + 1,
-            { RATE_AT_FIRST * SLOWER.powi(now as i32) },
+            RATE_AT_FIRST * SLOWER.powi(now as i32),
             &mut chance,
             device,
         )?;

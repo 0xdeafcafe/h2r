@@ -23,9 +23,8 @@ use chance::Chance;
 pub const RATE: u32 = 32_000;
 /// Samples made for each pitch.
 pub(crate) const HOP: usize = 320;
-/// Samples at 16 kHz for each pitch, and for each row of what is said.
+/// Samples at 16 kHz for each pitch. A row of what is said is two of them.
 const TUNE: usize = 160;
-const SAID: usize = 2 * TUNE;
 /// The most said at once, in seconds, and how much is mirrored at each end.
 const LONGEST: usize = 40;
 const ENDS: usize = audio::RATE as usize / 2;
