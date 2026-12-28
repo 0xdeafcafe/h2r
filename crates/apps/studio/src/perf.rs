@@ -386,6 +386,11 @@ pub(crate) fn keep_animating(reason: &'static str) {
     ask_frame(reason, false);
 }
 
+/// Asks for frames at most 30 times a second: motion nobody waits for.
+pub(crate) fn keep_slow() {
+    KEEP.with(|slot| slot.set(Drawing { slow: true, ..slot.get() }));
+}
+
 fn ask_frame(reason: &'static str, settling: bool) {
     KEEP.with(|slot| {
         let mut frame = slot.get();
@@ -401,6 +406,7 @@ fn ask_frame(reason: &'static str, settling: bool) {
 pub(crate) struct Drawing {
     pub redraw: Option<&'static str>,
     pub settling: Option<&'static str>,
+    pub slow: bool,
 }
 
 /// What asked for the next frame, with continuous motion separated from
@@ -411,8 +417,10 @@ pub(crate) fn take_drawing() -> Drawing {
 
 thread_local! {
     static KEEP: std::cell::Cell<Drawing> = const {
-        std::cell::Cell::new(Drawing { redraw: None, settling: None })
+        std::cell::Cell::new(Drawing { redraw: None, settling: None, slow: false })
     };
+    /// The last frame asked for the next with [`keep_slow`].
+    static SLOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// After input, frames go on at full rate this long: Dear ImGui settles
@@ -422,6 +430,9 @@ pub const LINGER: Duration = Duration::from_millis(600);
 /// With nothing moving, a frame this often: the background polls (jobs,
 /// the workspace, outside saves) still land and a text cursor blinks.
 pub const TICK: Duration = Duration::from_millis(100);
+
+/// The same while something moves that is not waited for ([`keep_slow`]).
+pub const SLOW_TICK: Duration = Duration::from_millis(33);
 
 /// What the event loop does next (`main.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -472,8 +483,9 @@ impl Redraw {
         if self.awake_until.is_some_and(|t| now < t) {
             return Next::Draw(self.reason);
         }
+        let tick = if SLOW.get() { SLOW_TICK } else { TICK };
         match self.last_draw {
-            Some(t) if now < t + TICK => Next::Idle(t + TICK),
+            Some(t) if now < t + tick => Next::Idle(t + tick),
             _ => Next::Draw("tick"),
         }
     }

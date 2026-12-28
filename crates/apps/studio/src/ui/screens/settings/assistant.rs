@@ -222,7 +222,7 @@ fn added(
 }
 
 impl Assistant {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, sections: &mut Sections, pictures: &mut bool) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, sections: &mut Sections, wick: &mut super::wick::Wick, pictures: &mut bool) {
         cx.app.assistant_open();
         let ui = cx.ui;
         if std::mem::take(&mut cx.app.upscale.open_settings) {
@@ -279,6 +279,7 @@ impl Assistant {
         if add_server {
             (self.server, self.wrong) = (Some(Draft::default()), String::new());
         }
+        wick.draw(ui, cx.app, sections);
         *pictures |= sections.mark(ui, Part::Pictures);
         form::section(ui, "settings-pictures", "Pictures", "Larger pictures from this disc", pictures, || self.sample.draw(cx, sections));
         let show_local = {

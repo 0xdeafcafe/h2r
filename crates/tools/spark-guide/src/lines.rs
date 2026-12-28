@@ -17,7 +17,7 @@ pub enum Act {
 }
 
 /// Something he may say once, on the page it is about.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hint {
     pub id: &'static str,
     /// The page, as its heading in the list of hints.
@@ -33,12 +33,12 @@ const fn hint(id: &'static str, page: &'static str, words: &'static str, button:
     Hint { id, page, words, button, act, when }
 }
 
-pub const HINTS: [Hint; 24] = [
+pub static HINTS: [Hint; 24] = [
     hint("home", "Home", "**Carry on** opens the level you left. I kept a light on. You're welcome.", "Show me", Act::Show("Carry on"), "a level was open when ick was last closed"),
     hint("world", "World", "You can drive this one while the game runs, and **Esc** gives it back. An idle vehicle is a sculpture.", "Get in", Act::Command("take-over"), "a vehicle is picked and the game runs"),
     hint("place", "Place", "**Scatter** covers a whole patch at once. Five by hand already? Very artisanal.", "Show me", Act::Show("Scatter"), "a piece was put down five times in a row"),
     hint("ground", "Ground", "**Wear it down** lets rain at your hills, and **Put it back** gives it up. They look ironed.", "Show me", Act::Show("Wear it down"), "the ground was shaped three times and no rain has fallen"),
-    hint("paint", "Paint", "Rock, grass and sand find their own places. Pick another **Look** and they follow, unlike most people.", "Show me", Act::Show("Look"), "Paint is taken for the first time"),
+    hint("paint", "Paint", "**Add layer** lays another ground over the ones there are, and each finds its own place. Unlike most people.", "Show me", Act::Show("Add layer"), "Paint is taken for the first time"),
     hint("geometry", "Geometry", "This shape is not saved until **Allow unverified geometry writes** is on. Turn it on first, then save.", "Turn it on", Act::Command("allow-unverified-geometry"), "a shape changed while that rule is off"),
     hint("building", "Building", "Nothing is built until you press in the level, so try every style. I judge silently. Mostly.", "Take Building", Act::Command("building-tool"), "Building is taken for the first time"),
     hint("sky", "Sky", "Drag the sun over **The day** and the hour goes with it. Dusk flatters me, for what it's worth.", "Show me", Act::Show("The day"), "Sky is taken for the first time"),
@@ -114,27 +114,27 @@ const fn step(page: &'static str, control: &'static str, words: &'static str, do
 pub const WALKS: [Walk; 12] = [
     Walk { id: "vehicle", title: "Put a vehicle down", asked: "add place spawn warthog ghost banshee tank car drive vehicles", guide: "level", steps: &[
         step("world", "Place", "Take **Place**, in the strip at the left. It is the box. You will get along.", "press", Some("place-tool")),
-        step("world", "Search pieces", "Type the vehicle's name, such as warthog, and press it in the list.", "typed", None),
-        step("world", "Level", "Now press the ground where it belongs. Gravity handles the rest.", "change", None),
+        step("world", "Search the tags", "Type the vehicle's name, such as warthog, and press it in the list.", "typed", None),
+        step("world", "The level", "Now press the ground where it belongs. Gravity handles the rest.", "change", None),
     ] },
     Walk { id: "hill", title: "Make a hill", asked: "raise ground terrain mountain land shape slope hills height", guide: "ground", steps: &[
         step("world", "Ground", "Take **Ground**, in the strip at the left.", "press", Some("ground-tool")),
         step("world", "Raise", "Press **Raise**. The other tools can sulk.", "press", None),
-        step("world", "Level", "Drag over the ground in the picture. Each drag is one step of Undo.", "change", None),
+        step("world", "The level", "Drag over the ground in the picture. Each drag is one step of Undo.", "change", None),
     ] },
     Walk { id: "new-level", title: "Make a new level", asked: "start create map blank empty begin fresh", guide: "level", steps: &[
-        step("", "New", "Press **New** and pick **Level**. Empty land, no opinions yet but mine.", "press", Some("new-map")),
-        step("", "Create", "Give it a name and press **Create**.", "page:world", None),
+        step("", "New...", "Press **New** and pick **Level**. Empty land, no opinions yet but mine.", "shown:Start from", Some("new-map")),
+        step("", "Make", "Give it a name and press **Make**. The first one takes a while.", "page:world", None),
     ] },
     Walk { id: "damage", title: "Change a weapon's damage", asked: "stronger weaker rifle gun hurt power tune edit weapons", guide: "tags", steps: &[
-        step("", "Library", "Open the **Library** and search for the weapon.", "press", Some("tags")),
-        step("", "Search", "Type its name and open its damage. It lists what every shot does.", "page:tag", None),
-        step("tag", "Search this tag", "Type damage, then change the numbers. Try to be reasonable. I never am.", "change", None),
+        step("", "Library", "Open the **Library** and search for the weapon.", "shown:Search the tags", Some("tags")),
+        step("", "Search the tags", "Type its name and open its damage. It lists what every shot does.", "page:tag", None),
+        step("tag", "Find a field", "Type damage, then change the numbers. Try to be reasonable. I never am.", "change", None),
         step("tag", "Save", "Press **Save**. It goes in your package, and the disc is left alone.", "press", Some("save")),
     ] },
     Walk { id: "squad", title: "Add a squad", asked: "enemies grunts elites marines ai spawn encounter people soldiers", guide: "level", steps: &[
         step("world", "Squad", "Take **Squad**, in the strip at the left.", "press", Some("squad-tool")),
-        step("world", "Level", "Press the ground where they should stand. They will not thank you.", "change", None),
+        step("world", "The level", "Press the ground where they should stand. They will not thank you.", "change", None),
         step("world", "Properties", "Say who they are and how many, here in **Properties**.", "change", None),
     ] },
     Walk { id: "device", title: "Play on a device", asked: "phone iphone ipad quest headset android tv send run install", guide: "devices", steps: &[
@@ -142,25 +142,24 @@ pub const WALKS: [Walk; 12] = [
         step("devices", "Play", "Pick yours, then press **Play**. The first build is slow. I timed it, for sport.", "press", None),
     ] },
     Walk { id: "cinematic", title: "Make a new cinematic", asked: "cutscene film camera movie scene shot", guide: "cinematic", steps: &[
-        step("", "New cinematic", "Start a **New cinematic**. It asks how it should begin.", "press", Some("new-cinematic")),
+        step("", "New cinematic", "Start a **New cinematic**. It asks how it should begin.", "page:cinematic", Some("new-cinematic")),
         step("", "Add", "Press **Add** for a shot. Point the camera at something. Me, ideally.", "change", None),
-        step("", "Play it here", "Play it here and watch. Then find out what is wrong with it.", "press", None),
     ] },
     Walk { id: "sound", title: "Record a sound", asked: "microphone audio noise effect music mic voice", guide: "sound", steps: &[
-        step("", "New sound", "Start a **New sound** from the File menu.", "press", Some("new-sound")),
+        step("", "New sound", "Start a **New sound** from the File menu.", "page:sound", Some("new-sound")),
         step("", "Record", "Press **Record**, make the noise, and press it again. Commit to it.", "press", None),
         step("", "Save", "Press **Save**. A running game hears it the next time the level starts.", "press", Some("save")),
     ] },
     Walk { id: "publish", title: "Share what you made", asked: "publish upload release friends live send package", guide: "packages", steps: &[
-        step("", "Package", "Open your package. Everything you saved is listed there.", "press", None),
-        step("", "Share", "Press **Share** and read what it says. It is your name on it, not mine.", "press", None),
+        step("", "Saves to", "Open your package from **Saves to**. Everything you saved is listed there.", "page:package", None),
+        step("package", "Share on Live", "Press **Share on Live** and read what it says. It is your name on it, not mine.", "press", None),
     ] },
     Walk { id: "play", title: "Play your level", asked: "test try run game start launch bots", guide: "playing", steps: &[
         step("", "Play", "Press **Play**. The level starts as it is now, unsaved work and all.", "press", Some("play")),
     ] },
     Walk { id: "paint", title: "Paint the ground", asked: "grass rock sand texture trees plants brush colour", guide: "ground", steps: &[
         step("world", "Paint", "Take **Paint**, in the strip at the left.", "press", Some("paint-tool")),
-        step("world", "Level", "Pick a layer, then drag over the ground. Inside the lines, or not.", "change", None),
+        step("world", "The level", "Pick a layer, then drag over the ground. Inside the lines, or not.", "change", None),
     ] },
     Walk { id: "sky", title: "Change the time of day", asked: "sun night sunset evening dark light hour weather sky", guide: "sky", steps: &[
         step("world", "Sky", "Take **Sky**, in the strip at the left.", "press", Some("sky-tool")),
@@ -240,7 +239,7 @@ mod tests {
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), n);
-        for h in HINTS {
+        for h in &HINTS {
             assert!(h.button.chars().count() <= 14, "{}: a long button", h.id);
             assert!(!h.when.ends_with('.'), "{}: a full stop", h.id);
         }

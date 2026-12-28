@@ -13721,6 +13721,8 @@ dependencies = [
  "skybox",
  "sound-clips",
  "sound-edit",
+ "spark-guide",
+ "spark-motion",
  "starter-map",
  "structure-import",
  "structure-pack",

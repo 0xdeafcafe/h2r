@@ -217,7 +217,11 @@ impl App {
         let running = self.saves.running.take().expect("checked above");
         match done {
             Some((job, r)) => self.land_save(&job, running.kind, &running.paths, r),
-            None => self.error("the save stopped"),
+            None => {
+                #[cfg(feature = "native")]
+                self.spark_fault(spark_guide::lines::FAULT_SAVE, "it stopped halfway");
+                self.error("the save stopped");
+            }
         }
         if std::mem::take(&mut self.saves.bake) {
             self.light_bake_saved();
@@ -251,7 +255,11 @@ impl App {
     fn land_save(&mut self, job: &SaveJob, kind: Kind, paths: &path_tool::Recipes, r: Result<Saved, String>) {
         let saved = match r {
             Ok(saved) => saved,
-            Err(e) => return self.error(e),
+            Err(e) => {
+                #[cfg(feature = "native")]
+                self.spark_fault(spark_guide::lines::FAULT_SAVE, &e);
+                return self.error(e);
+            }
         };
         let n = saved.bytes();
         let open = self.session.is_of_open_map(job);

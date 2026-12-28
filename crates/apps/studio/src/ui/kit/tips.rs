@@ -357,6 +357,8 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
             s.told = id;
         });
     }
+    #[cfg(feature = "native")]
+    super::pointed::saw(tip.name, tip.does, crate::ui::kit::touch::disabled::off_now(), min, max);
     if visible {
         super::colour::dropper::passes(tip.name, min, max);
     }

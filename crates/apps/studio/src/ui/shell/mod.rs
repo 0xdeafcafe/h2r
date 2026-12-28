@@ -431,6 +431,18 @@ impl Shell {
         self.screens.iter().position(|s| s.shows(app, page))
     }
 
+    /// The key of the screen in front, or nothing where a page has none.
+    #[cfg(feature = "native")]
+    pub(in crate::ui) fn front_id(&self, app: &App) -> &'static str {
+        self.screen_of(app, app.front_page()).map_or("", |n| self.screens[n].id())
+    }
+
+    /// Where the document in front lies, as the last frame drew it.
+    #[cfg(feature = "native")]
+    pub(in crate::ui) fn document_area(&self) -> Option<Area> {
+        self.parts.iter().find(|(part, _)| *part == Part::Document).map(|(_, r)| *r)
+    }
+
     /// Whether a [`Screen`] draws `page`, with its own panes round it.
     pub(super) fn has(&self, app: &App, page: Page) -> bool {
         self.screen_of(app, page).is_some()

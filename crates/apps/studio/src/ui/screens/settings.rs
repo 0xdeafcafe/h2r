@@ -26,6 +26,8 @@ use sections::{Part, Sections};
 
 #[cfg(feature = "native")]
 mod assistant;
+#[cfg(feature = "native")]
+mod wick;
 
 /// Align freestanding content with the page's fields at the regular width.
 #[cfg(feature = "native")]
@@ -43,6 +45,8 @@ pub(super) struct Settings {
     notices: bool,
     #[cfg(feature = "native")]
     assistant: assistant::Assistant,
+    #[cfg(feature = "native")]
+    wick: wick::Wick,
 }
 
 impl Default for Settings {
@@ -55,6 +59,8 @@ impl Default for Settings {
             notices: true,
             #[cfg(feature = "native")]
             assistant: Default::default(),
+            #[cfg(feature = "native")]
+            wick: Default::default(),
         }
     }
 }
@@ -182,7 +188,7 @@ impl Screen for Settings {
                 });
             });
             #[cfg(feature = "native")]
-            self.assistant.draw(cx, &mut self.sections, &mut self.pictures);
+            self.assistant.draw(cx, &mut self.sections, &mut self.wick, &mut self.pictures);
             if !cx.app.upscale.desktop() {
                 self.sections.mark(ui, Part::Assistant);
                 feedback::explain(ui, Level::Info, "Assistant needs the desktop app.", ui.content_region_avail()[0]);

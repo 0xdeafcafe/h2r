@@ -1,0 +1,648 @@
+//! Wick, who helps (docs/apps/studio/spark.md): what he says now, what he
+//! points at, where somebody is in a guided walk, which hints they have had,
+//! and the question an assistant is answering for him. How he looks is
+//! `ui::kit::wick`, his words are `spark_guide::lines`.
+
+use std::io;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use spark_guide::lines::{self, Act, HINTS, Hint};
+use spark_guide::look::{self, Control};
+use spark_guide::pace::{self, Busy, Often, Shown, Speaks};
+use spark_guide::steps::{self, Done, Seen, Step, Tour};
+use spark_motion::Mood;
+
+use super::App;
+use super::kept::Kept;
+use super::world_tool::WorldTool;
+use crate::assistant::conversation::Entry;
+use crate::assistant::wire::Message;
+
+const FILE: &str = "wick.json";
+
+/// The person's own choices, `<data>/studio/wick.json`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Choices {
+    pub speaks: Speaks,
+    pub often: Often,
+    /// He shines on what he means.
+    pub points: bool,
+    /// A question goes to the person's own Claude or Codex.
+    pub asks: bool,
+    pub seen: Vec<Shown>,
+}
+
+impl Default for Choices {
+    fn default() -> Self {
+        Self { speaks: Speaks::On, often: Often::Sometimes, points: true, asks: true, seen: Vec::new() }
+    }
+}
+
+/// What his box shows.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Talk {
+    Hint(&'static Hint),
+    /// Something went wrong: his line, and the reason as the program put it.
+    Fault { words: String, log: bool },
+    /// The field, and what came of the last question.
+    Ask,
+    /// The step of the walk under way.
+    Step,
+    /// Words with nothing to press: `spark.say`, the end of a walk.
+    Words(String),
+}
+
+/// A question that was asked.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Asked {
+    pub typed: String,
+    /// What he says to it, once he does.
+    pub answer: String,
+    /// The guide's page for it.
+    pub page: Option<&'static str>,
+    /// The conversation an assistant answers in, and how many entries it had.
+    waits: Option<(String, usize)>,
+}
+
+/// What an agent asked him to point at.
+#[derive(Clone, Debug, PartialEq)]
+struct Told {
+    control: String,
+    words: String,
+    place: Option<[usize; 2]>,
+    done: Option<Done>,
+    /// The changes when it was asked.
+    from: u64,
+}
+
+pub(crate) struct Spark {
+    choices: Kept<Choices>,
+    pub(crate) talk: Option<Talk>,
+    pub(crate) tour: Option<Tour>,
+    pub(crate) asked: Asked,
+    told: Option<Told>,
+    /// Whether the last [`Told`] was done, for `spark.state`.
+    told_done: bool,
+    /// What the last frame had on screen, and its page.
+    pub(crate) screen: Vec<Control>,
+    pub(crate) page: &'static str,
+    /// The changes when the page or the tool came in front.
+    since: (u64, &'static str, WorldTool),
+    /// What the page is asked to bring to the front for the step now, once.
+    pub(crate) bring: bool,
+    /// The keyboard goes to his field when it is next drawn.
+    pub(crate) typing: bool,
+    /// A command the person asked him to run.
+    pub(crate) runs: Option<String>,
+    fault: Option<String>,
+}
+
+impl Default for Spark {
+    fn default() -> Self {
+        Self::with(Kept::named(FILE))
+    }
+}
+
+fn now() -> u64 {
+    super::dates::now()
+}
+
+impl Spark {
+    fn with(choices: Kept<Choices>) -> Self {
+        Self {
+            choices,
+            talk: None,
+            tour: None,
+            asked: Asked::default(),
+            told: None,
+            told_done: false,
+            screen: Vec::new(),
+            page: "",
+            since: (0, "", WorldTool::Select),
+            bring: false,
+            typing: false,
+            runs: None,
+            fault: None,
+        }
+    }
+
+    pub(super) fn at(root: &Path) -> Self {
+        Self::with(Kept::at(root, FILE))
+    }
+
+    pub(crate) fn choices(&self) -> &Choices {
+        self.choices.now()
+    }
+
+    pub(crate) fn choose(&mut self, change: impl FnOnce(&mut Choices)) -> io::Result<()> {
+        self.choices.change(change)
+    }
+
+    /// Whether he is on the page at all.
+    pub(crate) fn is_here(&self) -> bool {
+        self.choices().speaks != Speaks::Off || self.talk.is_some()
+    }
+
+    /// Nothing more is said or pointed at.
+    pub(crate) fn hush(&mut self) {
+        (self.talk, self.tour, self.told, self.bring) = (None, None, None, false);
+        self.asked = Asked::default();
+    }
+
+    /// He says `words`, cut to what his box holds.
+    pub(crate) fn says(&mut self, words: impl Into<String>) {
+        self.talk = Some(Talk::Words(words.into()));
+    }
+
+    pub(crate) fn begin(&mut self, tour: Tour) {
+        self.told = None;
+        self.tour = Some(tour);
+        self.talk = Some(Talk::Step);
+        self.bring = true;
+    }
+
+    /// He opens his box to be asked, with the keyboard in it.
+    pub(crate) fn listen(&mut self) {
+        self.tour = None;
+        self.told = None;
+        self.asked = Asked::default();
+        self.talk = Some(Talk::Ask);
+        self.typing = true;
+    }
+
+    /// Help > Ask Wick and its key: he is back, and listens. Pressed again
+    /// it puts his box away.
+    pub(crate) fn call(&mut self) {
+        match self.talk {
+            Some(Talk::Ask) => self.hush(),
+            _ => self.listen(),
+        }
+    }
+
+    pub(crate) fn thinks(&self) -> bool {
+        self.asked.waits.is_some()
+    }
+
+    pub(crate) fn mood(&self, fresh: bool) -> Mood {
+        match &self.talk {
+            Some(Talk::Fault { .. }) => Mood::Wrong,
+            _ if self.thinks() => Mood::Thinking,
+            Some(_) if fresh => Mood::Speaking,
+            _ => Mood::Calm,
+        }
+    }
+
+    /// The control he means now, if it is on screen.
+    pub(crate) fn meant(&self) -> Option<&Control> {
+        let name = match (&self.told, &self.talk) {
+            (Some(told), _) => return look::find(&self.screen, &told.control),
+            (None, Some(Talk::Step)) => &self.tour.as_ref()?.now()?.control,
+            (None, Some(Talk::Hint(Hint { act: Act::Show(name), .. }))) => *name,
+            _ => return None,
+        };
+        look::first(&self.screen, name)
+    }
+
+    /// What he says now, and which step of how many it is.
+    pub(crate) fn words(&self) -> (String, Option<[usize; 2]>) {
+        if let Some(told) = &self.told {
+            return (told.words.clone(), told.place);
+        }
+        match &self.talk {
+            Some(Talk::Hint(hint)) => (hint.words.to_owned(), None),
+            Some(Talk::Fault { words, .. } | Talk::Words(words)) => (words.clone(), None),
+            Some(Talk::Step) => match self.tour.as_ref().and_then(|t| Some((t.now()?, t.place()))) {
+                Some((step, place)) => (step.words.clone(), Some(place)),
+                None => (String::new(), None),
+            },
+            Some(Talk::Ask) if self.thinks() => (lines::THINKING.to_owned(), None),
+            Some(Talk::Ask) => (self.asked.answer.clone(), None),
+            None => (String::new(), None),
+        }
+    }
+
+    /// The hint is over: `pressed` is the button, or nothing.
+    pub(crate) fn had(&mut self, hint: &Hint, pressed: &str) -> io::Result<()> {
+        let (id, pressed) = (hint.id.to_owned(), pressed.to_owned());
+        self.choose(|c| match c.seen.iter_mut().find(|s| s.id == id) {
+            Some(was) => was.pressed = pressed,
+            None => c.seen.push(Shown { id, at: now(), pressed }),
+        })
+    }
+}
+
+impl App {
+    /// The step counter: it goes up with every change to what is open.
+    fn spark_changes(&self) -> u64 {
+        self.step_clock_now()
+    }
+
+    /// A frame was drawn with `controls` on it: follow what the person did.
+    pub(crate) fn spark_saw(&mut self, screen: crate::ui::kit::pointed::Screen, page: &'static str, busy: Busy) {
+        let changes = self.spark_changes();
+        let tool = self.world_tool();
+        let s = &mut self.spark;
+        s.screen = screen.controls;
+        if (s.page, s.since.2) != (page, tool) {
+            s.since = (changes, page, tool);
+        }
+        s.page = page;
+        let name = |c: &Option<Control>| c.as_ref().map(|c| [c.id.clone(), c.name.clone()]);
+        let (pressed, typed) = (name(&screen.pressed), name(&screen.typed));
+        fn pair(c: &Option<[String; 2]>) -> Option<[&str; 2]> {
+            c.as_ref().map(|[a, b]| [a.as_str(), b.as_str()])
+        }
+        let shown = |wants: Option<&Done>, screen: &[Control]| match wants {
+            Some(Done::Shown(id)) => look::first(screen, id).is_some_and(|c| !c.hidden),
+            _ => false,
+        };
+
+        if let Some(told) = &s.told {
+            // A walk of one step, so that it is done as any other is.
+            if let Some(done) = told.done.clone() {
+                let there = shown(Some(&done), &s.screen);
+                let step = Step { page: String::new(), control: told.control.clone(), words: String::new(), done, command: None };
+                let mut one = Tour::new("", vec![step]).expect("one step");
+                one.follow(Seen { changes: told.from, ..Seen::default() });
+                if one.now().is_none()
+                    || one.follow(Seen { pressed: pair(&pressed), typed: pair(&typed), changes, page, shown: there })
+                {
+                    (s.told, s.talk, s.told_done) = (None, None, true);
+                }
+            }
+        } else if let Some(tour) = &mut s.tour {
+            let there = shown(tour.now().map(|step| &step.done), &s.screen);
+            if tour.follow(Seen { pressed: pair(&pressed), typed: pair(&typed), changes, page, shown: there }) {
+                s.bring = true;
+            }
+            if tour.now().is_none() {
+                s.tour = None;
+                s.says(lines::ALL_DONE);
+            }
+        }
+
+        // Somebody who presses what a hint is about knows it already.
+        if let Some([_, name]) = &pressed
+            && let Some(hint) = HINTS.iter().find(|h| h.act == Act::Show(control_named(name)) && h.id == self.spark_moment(tool))
+            && !self.spark.choices().seen.iter().any(|s| s.id == hint.id)
+        {
+            if self.spark.talk == Some(Talk::Hint(hint)) {
+                self.spark.talk = None;
+            }
+            self.spark_had(hint, hint.button);
+        }
+
+        self.spark_answer();
+        if let Some(why) = self.spark.fault.take()
+            && self.spark.choices().speaks != Speaks::Off
+        {
+            self.spark.talk = Some(Talk::Fault { words: why, log: true });
+        }
+        if self.spark.talk.is_none() && self.spark.told.is_none() {
+            let due = self.spark_due(tool, changes);
+            let c = self.spark.choices();
+            if let Some(hint) = pace::next(c.speaks, c.often, &c.seen, busy, now(), &due) {
+                self.spark_hint(hint);
+            }
+        }
+    }
+
+    /// Shows `hint`, which has then been seen.
+    pub(crate) fn spark_hint(&mut self, hint: &'static Hint) {
+        self.spark.hush();
+        self.spark.talk = Some(Talk::Hint(hint));
+        self.spark_had(hint, "");
+    }
+
+    pub(crate) fn spark_had(&mut self, hint: &Hint, pressed: &str) {
+        if let Err(why) = self.spark.had(hint, pressed) {
+            self.error(format!("The hint was not kept as seen: {why}"));
+        }
+    }
+
+    /// The hint about what is in front: a page's, or in the level the
+    /// tool's in hand.
+    fn spark_moment(&self, tool: WorldTool) -> &'static str {
+        match (self.spark.page, tool) {
+            ("world", WorldTool::Place) => "place",
+            ("world", WorldTool::Ground) => "ground",
+            ("world", WorldTool::Paint) => "paint",
+            ("world", WorldTool::Geometry) => "geometry",
+            ("world", WorldTool::Building) => "building",
+            ("world", WorldTool::Sky) => "sky",
+            ("world", WorldTool::Fog) => "fog",
+            ("world", WorldTool::Light) => "light",
+            ("world", WorldTool::Squad) => "squads",
+            ("world", _) => "world",
+            ("scripts", _) => "scripts",
+            ("game-type", _) => "game-types",
+            ("rig", _) => "pose",
+            ("tag", _) => "tags",
+            ("hud" | "menus", _) => "menus",
+            (page, _) => HINTS.iter().find(|h| h.id == page).map_or("", |h| h.id),
+        }
+    }
+
+    /// The hints whose moment it is. One that shines on a control is due
+    /// only while that control is there and on.
+    fn spark_due(&self, tool: WorldTool, changes: u64) -> Vec<&'static str> {
+        let moment = self.spark_moment(tool);
+        let done = changes.saturating_sub(self.spark.since.0);
+        let running = crate::play::possession::off(self).is_none();
+        let mut due = Vec::new();
+        let is = match moment {
+            "" => false,
+            "place" => done >= 5,
+            "ground" => done >= 3,
+            "scripts" | "picture" | "tags" | "pose" | "game-types" => done >= 1,
+            "sound" => done >= 1 && running && self.visible_doc().is_some_and(|doc| !self.doc_dirty(doc)),
+            "geometry" => self.modeling.session.has_changes() && !self.modeling.allow_unverified,
+            "world" => running && crate::play::possession::picked(self).is_some_and(|b| b.vehicle),
+            "squads" => running && crate::play::possession::picked(self).is_some_and(|b| !b.vehicle),
+            _ => true,
+        };
+        if is {
+            due.push(moment);
+        }
+        // Not a page's: the first change with nowhere of its own to go.
+        if done >= 1 && self.edit_target().is_none() {
+            due.push("packages");
+        }
+        due.retain(|id| HINTS.iter().find(|h| h.id == *id).is_some_and(|h| self.spark_can(h).is_ok()));
+        due
+    }
+
+    /// Why what `hint` offers cannot be done now.
+    pub(crate) fn spark_can(&self, hint: &Hint) -> Result<(), String> {
+        match hint.act {
+            Act::Show(name) => match look::first(&self.spark.screen, name) {
+                Some(c) if !c.off.is_empty() => Err(c.off.clone()),
+                Some(_) => Ok(()),
+                None => Err(format!("Open {} first: {name} is not on this page", hint.page)),
+            },
+            Act::Command(id) => self.spark_command_off(id).map_or(Ok(()), Err),
+        }
+    }
+
+    /// Why command `id` cannot run now.
+    pub(crate) fn spark_command_off(&self, id: &str) -> Option<String> {
+        use super::commands::catalogue;
+        match catalogue::find(id) {
+            Some(def) => catalogue::off(self, def),
+            None => Some(format!("There is no command called {id}")),
+        }
+    }
+
+    /// Asks him `question`: a ready-made walk, else the person's assistant,
+    /// else the guide.
+    pub(crate) fn spark_ask(&mut self, question: &str) {
+        let question = question.trim();
+        if question.is_empty() {
+            return;
+        }
+        self.spark.talk = Some(Talk::Ask);
+        self.spark.asked = Asked { typed: question.to_owned(), ..Asked::default() };
+        let walk = spark_guide::ask::walk(question);
+        if self.spark.choices().asks && self.spark_answers() {
+            return match self.spark_send(question) {
+                Ok(waits) => self.spark.asked.waits = Some(waits),
+                Err(why) => {
+                    self.error(why);
+                    self.spark.asked.answer = lines::AI_FAILED.to_owned();
+                    self.spark.asked.page = walk.map(|w| w.guide);
+                }
+            };
+        }
+        match walk {
+            Some(walk) => self.spark.begin(Tour::of(walk)),
+            None => {
+                self.spark.asked.answer = format!("{} {}", lines::NOT_FOUND, lines::NO_AI);
+                self.spark.asked.page = Some("level");
+            }
+        }
+    }
+
+    /// Whether the person's own Claude or Codex can answer now.
+    pub(crate) fn spark_answers(&mut self) -> bool {
+        self.assistant_open();
+        let settings = self.assistant.settings();
+        let choice = settings.choice;
+        self.assistant.links.standing(choice, settings.keyed(choice)).ready()
+    }
+
+    /// Sends the question to a conversation of its own, and says which.
+    fn spark_send(&mut self, question: &str) -> Result<(String, usize), String> {
+        let shown = self.assistant.shown.clone();
+        let id = self.assistant_new();
+        // The panel stays on the conversation it showed.
+        self.assistant.shown = shown.or(Some(id.clone()));
+        let from = self.assistant.get(&id).map_or(0, |c| c.entries.len());
+        self.assistant_send(&id, Message::text(lines::brief(question, &self.spark_screen_words())))?;
+        Ok((id, from))
+    }
+
+    /// The controls in sight, a line each: ids and names, and nothing of
+    /// what they show.
+    fn spark_screen_words(&self) -> String {
+        let mut out = format!("page: {}\n", self.spark.page);
+        for c in self.spark.screen.iter().filter(|c| !c.hidden).take(150) {
+            out.push_str(&format!("{} | {} | {}\n", c.id, c.name, c.does));
+        }
+        out
+    }
+
+    /// Takes the assistant's answer once it is whole.
+    fn spark_answer(&mut self) {
+        let Some((id, from)) = self.spark.asked.waits.clone() else { return };
+        if self.assistant.working(&id) {
+            return;
+        }
+        self.spark.asked.waits = None;
+        let entries = self.assistant.get(&id).map(|c| c.entries.get(from..).unwrap_or_default()).unwrap_or_default();
+        let said: Vec<&str> = entries.iter().filter_map(|e| match e {
+            Entry::Said { text, .. } => Some(text.as_str()),
+            _ => None,
+        }).collect();
+        let (words, block) = steps::cut(said.last().copied().unwrap_or_default());
+        if words.is_empty() && block.is_none() {
+            self.spark.asked.answer = lines::AI_FAILED.to_owned();
+            return;
+        }
+        let steps = block.map(|block| steps::written(|| serde_json::from_str(block)));
+        match steps {
+            Some(Ok(steps)) => {
+                let title = self.spark.asked.typed.clone();
+                if let Some(tour) = Tour::new(&title, steps) {
+                    self.spark.begin(tour);
+                }
+            }
+            Some(Err(why)) => {
+                self.log_only(format!("Wick's steps were not followed: {why}"));
+                self.spark.asked.answer = format!("{}\n{words}", lines::BAD_STEPS);
+            }
+            None => self.spark.asked.answer = words,
+        }
+    }
+
+    /// Something of the person's went wrong. `line` is one of his, with
+    /// `{}` where the program's own reason goes.
+    pub(crate) fn spark_fault(&mut self, line: &str, why: &str) {
+        let why = why.trim();
+        let stop = if why.ends_with(['.', '!', '?']) { "" } else { "." };
+        self.spark.fault = Some(line.replace("{}", &format!("{why}{stop}")));
+    }
+
+    /// `spark.show`: he points at `control`. Refused with the nearest ids
+    /// when it is not on screen.
+    pub(crate) fn spark_show(&mut self, control: &str, words: &str, place: Option<[usize; 2]>, done: Option<&str>) -> Result<Value, (String, Vec<String>)> {
+        let Some(found) = look::find(&self.spark.screen, control).cloned() else {
+            let near = look::nearest(&self.spark.screen, control, 5);
+            return Err((format!("{control} is not on screen. The nearest are {}", near.join(", ")), near));
+        };
+        let done = done.map(|d| Done::parse(d, &found.id)).transpose().map_err(|why| (why, Vec::new()))?;
+        self.spark.hush();
+        self.spark.told_done = false;
+        self.spark.told = Some(Told { control: found.id.clone(), words: words.to_owned(), place, done, from: self.spark_changes() });
+        self.spark.talk = Some(Talk::Words(words.to_owned()));
+        self.spark.bring = true;
+        Ok(json!({"control": found}))
+    }
+
+    /// `spark.state`.
+    pub(crate) fn spark_state(&self) -> Value {
+        let s = &self.spark;
+        let (words, place) = s.words();
+        json!({
+            "here": s.is_here(),
+            "says": spark_guide::plain(&words),
+            "asking": s.talk == Some(Talk::Ask),
+            "thinking": s.thinks(),
+            "step": place.map(|p| p[0]),
+            "of": place.map(|p| p[1]),
+            "control": s.meant().map(|c| c.id.clone()),
+            "done": s.told_done,
+            "page": s.page,
+            "hints_seen": s.choices().seen.len(),
+        })
+    }
+}
+
+/// The one name of the hints' controls that is `name`.
+fn control_named(name: &str) -> &'static str {
+    HINTS.iter().find_map(|h| match h.act {
+        Act::Show(own) if own.eq_ignore_ascii_case(name) => Some(own),
+        _ => None,
+    }).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assistant::tests::Fakes;
+
+    fn control(name: &str, window: &str) -> Control {
+        Control { name: name.into(), window: window.into(), rect: [10.0, 10.0, 60.0, 30.0], ..Control::default() }
+    }
+
+    fn saw(app: &mut App, names: &[&str], pressed: Option<&str>) {
+        let mut controls: Vec<_> = names.iter().map(|n| control(n, "strip")).collect();
+        look::name_all(&mut controls);
+        let pressed = pressed.and_then(|p| controls.iter().find(|c| c.name == p).cloned());
+        app.spark_saw(crate::ui::kit::pointed::Screen { controls, pressed, typed: None }, "settings", Busy::default());
+    }
+
+    fn app() -> (App, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.set_data_root(dir.path().to_owned());
+        (app, dir)
+    }
+
+    #[test]
+    fn an_agent_points_and_is_told_when_it_is_done() {
+        let (mut app, _dir) = app();
+        saw(&mut app, &["Ground", "Paint"], None);
+        let (why, near) = app.spark_show("strip/grund", "x", None, None).unwrap_err();
+        assert_eq!(near[0], "strip/ground", "{why}");
+        assert!(app.spark.meant().is_none(), "he guessed");
+        app.spark_show("strip/ground", "Take Ground.", Some([1, 2]), Some("press")).unwrap();
+        assert_eq!(app.spark.meant().unwrap().id, "strip/ground");
+        saw(&mut app, &["Ground", "Paint"], Some("Paint"));
+        assert_eq!(app.spark_state()["done"], false);
+        saw(&mut app, &["Ground", "Paint"], Some("Ground"));
+        assert_eq!(app.spark_state()["done"], true);
+        assert!(app.spark.talk.is_none());
+    }
+
+    #[test]
+    fn with_no_assistant_a_ready_made_walk_answers() {
+        let (mut app, _dir) = app();
+        app.spark.choose(|c| c.asks = false).unwrap();
+        app.spark_ask("How do I make a hill?");
+        assert_eq!(app.spark.talk, Some(Talk::Step));
+        assert_eq!(app.spark.tour.as_ref().unwrap().title, "Make a hill");
+        app.spark_ask("why is the moon round");
+        assert_eq!(app.spark.talk, Some(Talk::Ask));
+        assert!(app.spark.asked.answer.contains("Claude or Codex"));
+    }
+
+    #[test]
+    fn an_assistant_answers_with_steps_that_are_followed() {
+        let (mut app, _dir) = app();
+        let fake = Fakes::install(&mut app);
+        saw(&mut app, &["Ground"], None);
+        while !app.spark_answers() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        app.spark_ask("Where is the ground?");
+        assert!(app.spark.thinks());
+        let sent = fake.sent().join("\n");
+        assert!(sent.contains("Where is the ground?") && sent.contains("strip/ground"), "{sent}");
+        fake.say(&[
+            json!({"type": "assistant", "parent_tool_use_id": null, "message": {"id": "m1", "content": [{"type": "text",
+                "text": "There.\n```steps\n[{\"control\":\"strip/ground\",\"words\":\"Press it.\",\"done_when\":\"press\"}]\n```"}]}}),
+            json!({"type": "result", "subtype": "success", "is_error": false, "result": ""}),
+        ]);
+        app.poll_assistant();
+        saw(&mut app, &["Ground"], None);
+        assert_eq!(app.spark.words(), ("Press it.".to_owned(), Some([1, 1])));
+        saw(&mut app, &["Ground"], Some("Ground"));
+        assert_eq!(app.spark.words().0, lines::ALL_DONE);
+    }
+
+    #[test]
+    fn a_hint_is_kept_as_seen_and_a_choice_outlives_the_window() {
+        let (mut app, dir) = app();
+        app.spark_hint(&HINTS[2]);
+        app.spark.choose(|c| c.speaks = Speaks::Faults).unwrap();
+        let again = Spark::at(dir.path());
+        assert_eq!(again.choices().seen[0].id, "place");
+        assert_eq!(again.choices().speaks, Speaks::Faults);
+    }
+
+    #[test]
+    fn every_command_he_names_is_one() {
+        let of_hints = HINTS.iter().filter_map(|h| match h.act {
+            Act::Command(id) => Some(id),
+            Act::Show(_) => None,
+        });
+        for id in of_hints.chain(lines::WALKS.iter().flat_map(|w| w.steps).filter_map(|s| s.command)) {
+            assert!(super::super::commands::catalogue::find(id).is_some(), "{id}");
+        }
+        for walk in lines::WALKS {
+            assert!(crate::app::guide::whole(walk.guide).is_some(), "{} has no guide page {}", walk.id, walk.guide);
+        }
+    }
+
+    #[test]
+    fn a_fault_is_plain_and_ends_as_a_sentence() {
+        let (mut app, _dir) = app();
+        app.spark_fault(lines::FAULT_SAVE, "the disk is full");
+        saw(&mut app, &["Ground"], None);
+        assert_eq!(app.spark.words().0, "The save failed: the disk is full. Your work is still open here. Don't close ick yet.");
+        assert_eq!(app.spark.mood(false), Mood::Wrong);
+    }
+}

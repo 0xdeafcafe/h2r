@@ -21,6 +21,7 @@ pub(super) enum Part {
     Connections,
     Skills,
     Tools,
+    Wick,
     Pictures,
     Larger,
     Cost,
@@ -30,7 +31,7 @@ pub(super) enum Part {
 
 use Part::*;
 
-const ALL: [Part; 11] = [General, Appearance, Assistant, Connections, Skills, Tools, Pictures, Larger, Cost, Notices, Keys];
+const ALL: [Part; 12] = [General, Appearance, Assistant, Connections, Skills, Tools, Wick, Pictures, Larger, Cost, Notices, Keys];
 
 impl Part {
     fn item(self) -> (&'static str, &'static str, &'static str) {
@@ -41,6 +42,7 @@ impl Part {
             Connections => ("connections", "Connections", "Who answers, Claude or Codex"),
             Skills => ("skills", "Skills", "Add from a folder or link"),
             Tools => ("servers", "Tools from other programs", "Add a server or test it"),
+            Wick => ("wick", "Wick", "Hints, how often, pointing, questions, all hints"),
             Pictures => ("pictures", "Pictures", "Use the local pack"),
             Larger => ("larger", "Larger pictures", "Upscale, size, sharpen and kinds of picture"),
             Cost => ("cost", "Space and memory", "Disk space, time, progress and queue"),
@@ -51,7 +53,7 @@ impl Part {
 
     fn parent(self) -> Option<Part> {
         match self {
-            Connections | Skills | Tools => Some(Assistant),
+            Connections | Skills | Tools | Wick => Some(Assistant),
             Larger | Cost => Some(Pictures),
             _ => None,
         }

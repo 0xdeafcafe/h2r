@@ -338,6 +338,8 @@ pub mod review;
 pub(crate) mod change_sets;
 pub(crate) mod assistant_notes;
 pub(crate) mod assistants;
+#[cfg(feature = "native")]
+pub(crate) mod spark;
 pub mod agent_edit;
 pub mod rush_session;
 pub mod rush_bin;
@@ -1260,6 +1262,9 @@ pub struct App {
     pub(crate) together: together::Groups,
     /// How assistants work here (`app::assistants`).
     pub(crate) assistants: assistants::Assistants,
+    /// Wick, who helps (`app::spark`).
+    #[cfg(feature = "native")]
+    pub(crate) spark: spark::Spark,
     /// How the change set in History stands (`app::change_sets`).
     compared: change_sets::Compared,
     pub session: Box<Session>,
@@ -1800,6 +1805,8 @@ impl App {
             agent_edits: Default::default(),
             together: Default::default(),
             assistants: Default::default(),
+            #[cfg(feature = "native")]
+            spark: Default::default(),
             compared: Default::default(),
             session: {
                 let mut session = Box::<Session>::default();
@@ -2012,6 +2019,10 @@ impl App {
         self.upscale = crate::upscale::Upscale::at(root.clone());
         self.favourites = favourites::Favourites::at(root.clone());
         self.assistants = assistants::Assistants::at(&root);
+        #[cfg(feature = "native")]
+        {
+            self.spark = spark::Spark::at(&root);
+        }
         self.palettes = palettes::Palettes::at(&root);
         self.work = work::Work::at(&root);
         self.games = games::Games::at(&root);

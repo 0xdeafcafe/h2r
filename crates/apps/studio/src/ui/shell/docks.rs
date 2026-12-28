@@ -327,6 +327,16 @@ impl Shell {
         self.bring(app, pane, true);
     }
 
+    /// Brings the pane called `words` to the front, if the page has one.
+    #[cfg(feature = "native")]
+    pub(in crate::ui) fn reveal_named(&mut self, app: &mut App, words: &str) {
+        let page = app.front_page();
+        let items = self.items(self.screen_of(app, page), app, page, empty::shows(app, page));
+        if let Some(item) = items.iter().find(|i| i.pane.words.eq_ignore_ascii_case(words)) {
+            self.reveal(app, item.pane.id);
+        }
+    }
+
     fn bring(&mut self, app: &mut App, pane: &'static str, focus: bool) {
         let page = app.front_page();
         let n = self.screen_of(app, page);

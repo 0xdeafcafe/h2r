@@ -92,6 +92,9 @@ mod cinematic_drafts;
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;
 
 pub(crate) mod toast;
+/// The browser build has no assistant to ask through him, and no Wick.
+#[cfg(feature = "native")]
+pub(crate) mod spark;
 
 /// Shows `note` to somebody who is back at the window (`app::notices`).
 pub fn tell_back(note: &str) {
@@ -186,6 +189,8 @@ fn slow_step(action: &Action, background: bool) -> Option<String> {
 /// The studio UI.
 pub struct Studio {
     console: console::ConsoleUi,
+    #[cfg(feature = "native")]
+    wick: spark::Wick,
     /// The scope this frame draws: [`App::scope`] when the frame began.
     scope: Scope,
     /// The scope the frame before drew.
@@ -399,6 +404,8 @@ impl Studio {
     pub fn new(fonts: Fonts) -> Self {
         Self {
             console: Default::default(),
+            #[cfg(feature = "native")]
+            wick: Default::default(),
             scope: Scope::Project,
             previous_scope: None,
             popup_was_open: false,
@@ -756,6 +763,8 @@ impl Studio {
             self.tags.arrive(by_keys);
         }
         toast::draw(ui);
+        #[cfg(feature = "native")]
+        self.wick_frame(ui, app, &mut actions);
         // The status bar has shown the step for one frame.
         if let Some(held) = &mut self.held {
             held.shown = true;
