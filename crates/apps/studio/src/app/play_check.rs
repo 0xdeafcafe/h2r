@@ -15,6 +15,7 @@ use crate::play::launch;
 use crate::play::pair::{GameStart, Request};
 
 mod catalogue;
+mod known;
 mod page;
 pub(crate) use page::View;
 pub(crate) use catalogue::Entry;
@@ -55,6 +56,7 @@ impl Runner {
 #[derive(Default)]
 pub(crate) struct PlayCheck {
     catalogue: catalogue::Catalogue,
+    known: known::Known,
     pub(crate) page: page::PageState,
     catalogue_read_error: Option<String>,
     out: PathBuf,
@@ -73,14 +75,27 @@ struct Open {
     level_started: bool,
     generation: u64,
     map: String,
-    check: String,
+    check: Option<String>,
+    preview: bool,
     position: Option<[f32; 3]>,
+    overview: Vec<[f32; 3]>,
     physics: Option<Game>,
     thing: Option<String>,
     play: bool,
 }
 
 impl PlayCheck {
+    pub(crate) fn out(&self) -> &Path {
+        &self.out
+    }
+    
+    pub(crate) fn saved_picture(&self, image: &play_check::Picture) -> Option<std::sync::Arc<crate::app::map_pack::Picture>> {
+        let relative = content::manifest::relative(&image.path).ok()?;
+        let root = self.out.canonicalize().ok()?;
+        let file = root.join(relative).canonicalize().ok()?;
+        file.starts_with(&root).then(|| super::map_cards::file_picture(&file)).flatten()
+    }
+    
     pub(crate) fn report(&self) -> Option<&RunReport> {
         self.report.as_ref()
     }
@@ -118,6 +133,7 @@ impl PlayCheck {
             self.mark = None;
             self.report = None;
             self.catalogue = Default::default();
+            self.known = Default::default();
             self.catalogue_read_error = None;
             self.error = None;
             self.next_read = None;
@@ -283,6 +299,28 @@ impl App {
         Ok(())
     }
 
+    pub(crate) fn play_check_source_is_here(&self, game: Game, name: &str) -> bool {
+        if game == Game::Halo2 {
+            self.maps().iter().any(|stem| stem.eq_ignore_ascii_case(name))
+                || self.play_check.entries().iter().any(|entry| {
+                    entry.level.game == game && entry.level.name.eq_ignore_ascii_case(name)
+                        && entry.source != "Source unavailable"
+                })
+        } else {
+            h1_store::key::Game::from_dir(game.name()).is_some_and(|game| self.store_holds(game, name))
+        }
+    }
+
+    pub(crate) fn play_check_try_off(&self) -> Option<&'static str> {
+        if self.pairing.game_start() == GameStart::Never {
+            Some(crate::play::pair::GAME_NEVER)
+        } else if self.play_check.opening() || self.loads.busy() {
+            Some("Wait for the level that is opening")
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn play_check_run_off(&self) -> Option<&'static str> {
         if self.play_check.running() {
             Some("A play check is already running")
@@ -298,6 +336,7 @@ impl App {
         if self.play_check.out.as_os_str().is_empty() {
             self.play_check.set_out(self.play_check_dir());
         }
+        self.play_check.known.read(&self.play_check.out);
         self.play_check.poll()
     }
 
@@ -314,13 +353,34 @@ impl App {
         id: &str,
         play: bool,
     ) -> Result<(), String> {
+        self.poll_play_check_report();
+        self.play_check.has_fault(game, name, id)?;
+        self.play_check_frame(game, name, Some(id), play, false)
+    }
+
+    /// Show the real level in the check page, with its camera on an observed
+    /// place. The loading path is shared with Open in the level.
+    pub(crate) fn play_check_preview(&mut self, game: Game, name: &str, check: Option<&str>) -> Result<(), String> {
+        self.play_check_frame(game, name, check, false, true)
+    }
+
+    fn play_check_frame(
+        &mut self,
+        game: Game,
+        name: &str,
+        id: Option<&str>,
+        play: bool,
+        preview: bool,
+    ) -> Result<(), String> {
         if self.play_check.opening() || self.loads.busy() {
             return Err("Wait for the level that is opening.".into());
         }
         self.poll_play_check_report();
         let level = self.play_check.level(game, name)?;
-        let check = level.checks.iter().find(|check| check.id == id && check.status == Status::Failed)
-            .ok_or_else(|| format!("{name} has no failed check named {id}."))?;
+        let check = id.map(|id| {
+            level.checks.iter().find(|row| row.id == id)
+                .ok_or_else(|| format!("{name} has no saved check named {id}."))
+        }).transpose()?;
         let stem = level.level.name.clone();
         let store_game = match game {
             Game::Halo1 => Some(h1_store::key::Game::Halo1),
@@ -332,7 +392,7 @@ impl App {
             || Action::SelectMap(stem.clone()),
             |game| Action::OpenStoreLevel { game, map: stem.clone() },
         );
-        let at = check.position.map(|p| p.map(|x| x as f32)).filter(|p| p.iter().all(|x| x.is_finite()));
+        let at = check.and_then(|row| row.position).map(|p| p.map(|x| x as f32)).filter(|p| p.iter().all(|x| x.is_finite()));
         let already_open = self.loaded_map() == Some(&map) && self.opened_package.is_none();
         let needs_disc = !already_open && !match store_game {
             Some(_) => self.source().is_some_and(|s| s.location("shared").is_ok()),
@@ -349,10 +409,18 @@ impl App {
             level_started: already_open,
             generation: self.loads.generation(),
             map,
-            check: id.to_owned(),
+            check: id.map(str::to_owned),
+            preview,
             position: at,
-            physics: check.requested_physics,
-            thing: check.thing.clone(),
+            overview: if preview && id.is_none() && self.play_check.page.view == View::Campaign {
+                level.checks.iter().filter(|row| row.id.starts_with("campaign.trigger."))
+                    .filter_map(|row| row.position.map(|p| p.map(|x| x as f32)))
+                    .filter(|p| p.iter().all(|x| x.is_finite())).collect()
+            } else {
+                Vec::new()
+            },
+            physics: check.and_then(|row| row.requested_physics),
+            thing: check.and_then(|row| row.thing.clone()),
             play,
         };
         self.play_check.opened = None;
@@ -386,13 +454,20 @@ impl App {
                     return Err(format!("{} did not open.", open.map));
                 }
                 self.perform(Action::OpenDoc(Doc::Map), false).map_err(|why| why.to_string())?;
-                self.bring_world_forward();
+                if !open.preview {
+                    self.bring_world_forward();
+                }
                 let picked = open.thing.as_deref().and_then(placement).filter(|(kind, index)| {
                     self.session.scenario().is_some_and(|level| *index < level.block(*kind).len())
                 });
                 self.perform(Action::Select(picked), false).map_err(|why| why.to_string())?;
-                if let Some(at) = open.position {
+                if let Some(camera) = page::route_camera(&open.overview) {
+                    *self.session.camera_mut() = camera;
+                } else if let Some(at) = open.position {
                     *self.session.camera_mut() = crate::camera::frame_sphere(self.session.camera(), at, 1.8);
+                }
+                if open.preview && self.play_check.page.view != View::Levels {
+                    self.open_link_page(super::shell::LinkPage::LevelChecks);
                 }
                 let play_error = open.play.then(|| self.play_check_retry(open.position, open.physics)).and_then(Result::err);
                 Ok(Some(json!({

@@ -116,6 +116,7 @@ impl App {
                 None => Vec::new(),
             },
             EditOwner::Captures => own(self.films.steps(undo), most),
+            EditOwner::LevelChecks => own(self.play_check.known_steps(undo), most),
             EditOwner::Tool(tool) => self.tool_steps(tool, undo, most),
         }
     }

@@ -8,13 +8,15 @@ use studio_proto::code;
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::play_check::Spec;
+use crate::app::play_check::{Spec, View};
 
 const START: &str = "play_check.start";
 const STATE: &str = "play_check.state";
 const STOP: &str = "play_check.stop";
 const OPEN: &str = "play_check.open";
-const STATE_RESULT: &str = r#"{"state":"idle|starting|running|stopping|stopped|done|failed","out":"string","report":"object|null","level?":"object","error":"string|null","opening":"object|null","opened":"object|null"}"#;
+const SHOW: &str = "play_check.show";
+const KNOWN: &str = "play_check.known";
+const STATE_RESULT: &str = r#"{"state":"idle|starting|running|stopping|stopped|done|failed","out":"string","report":"object|null","page":"object","level?":"object","error":"string|null","opening":"object|null","opened":"object|null"}"#;
 
 pub(super) struct PlayCheckApi;
 
@@ -29,6 +31,12 @@ impl Provider for PlayCheckApi {
                 STATE_RESULT, "{}"),
             def(STOP, "Stop the play check and keep the verdicts it has written.",
                 "{}", STATE_RESULT, "{}"),
+            def(SHOW, "Show Level checks or open the saved fault, physics or campaign page. Use game and level to show its report, and check to select a result.",
+                r#"{"view":"levels|fault|physics|campaign","game?":"halo1|halo2|halo3","level?":"string","check?":"string","kind?":"campaign|multiplayer"}"#,
+                STATE_RESULT, r#"{"view":"fault","game":"halo1","level":"bloodgulch"}"#),
+            def(KNOWN, "Mark a saved failure as known, or clear its mark. Undo and Redo on Level checks take this step.",
+                r#"{"game":"halo1|halo2|halo3","level":"string","check":"string","known":"boolean"}"#,
+                r#"{"known":"boolean"}"#, r#"{"game":"halo1","level":"bloodgulch","check":"opens","known":true}"#),
             def(OPEN, "Open a failed check in World, frame its position, select its placement where known, and start Studio's game for a manual retry. Read the opening result with play_check.state. Set play false to inspect the level without playing.",
                 r#"{"game":"halo1|halo2|halo3","level":"string","check":"check id from the report","play?":"boolean"}"#,
                 r#"{"requested":"boolean","game":"halo1|halo2|halo3","level":"string","check":"string"}"#,
@@ -47,6 +55,8 @@ impl Provider for PlayCheckApi {
                     .map(|()| app.play_check.json())
             }
             OPEN => open(app, &p),
+            SHOW => show(app, &p),
+            KNOWN => known(app, &p),
             _ => return None,
         })
     }
@@ -91,6 +101,8 @@ fn state(app: &mut App, p: &P<'_>) -> Reply {
         (Some(source), Some(level)) => {
             let result = app.play_check.level(game(source)?, level)
                 .map_err(|why| err(code::REFUSED, why))?;
+            state["known"] = json!(result.checks.iter().filter(|row| app.play_check.known_fault(result.level.game, level, &row.id))
+                .map(|row| &row.id).collect::<Vec<_>>());
             state["level"] = json!(result);
         }
         (None, None) => {}
@@ -106,4 +118,31 @@ fn open(app: &mut App, p: &P<'_>) -> Reply {
     let play = !p.has("play") || p.bool("play")?;
     app.play_check_open(source, level, check, play).map_err(|why| err(code::REFUSED, why))?;
     Ok(json!({"requested": true, "game": source, "level": level, "check": check}))
+}
+
+fn show(app: &mut App, p: &P<'_>) -> Reply {
+    let word = p.str("view")?;
+    let view = View::parse(word).ok_or_else(|| err(code::INVALID_PARAMS, "view must be levels, fault, physics or campaign"))?;
+    let source = p.opt_str("game")?.map(game).transpose()?;
+    let kind = match p.opt_str("kind")? {
+        None => None,
+        Some("campaign") => Some(play_check::Kind::Campaign),
+        Some("multiplayer") => Some(play_check::Kind::Multiplayer),
+        Some(_) => return Err(err(code::INVALID_PARAMS, "kind must be campaign or multiplayer")),
+    };
+    app.show_play_checks(view, source, p.opt_str("level")?, p.opt_str("check")?)
+        .map_err(|why| err(code::REFUSED, why))?;
+    if let Some(kind) = kind {
+        app.play_check.page.kind = Some(kind);
+    }
+    Ok(app.play_check.json())
+}
+
+fn known(app: &mut App, p: &P<'_>) -> Reply {
+    let source = game(p.str("game")?)?;
+    let level = p.str("level")?;
+    let check = p.str("check")?;
+    let known = p.bool("known")?;
+    app.play_check_mark(source, level, check, known).map_err(|why| err(code::REFUSED, why))?;
+    Ok(json!({"known": app.play_check.known_fault(source, level, check)}))
 }

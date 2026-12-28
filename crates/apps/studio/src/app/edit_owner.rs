@@ -79,6 +79,8 @@ pub enum EditOwner {
     /// The saved clips, while the Captures page is in front
     /// (`app::films::gallery`).
     Captures,
+    /// A mark on a saved play-check fault.
+    LevelChecks,
     /// A tool's stack: for the scenario, the plan draft, block-out
     /// document, edit-mode target or the map's timeline in that order (the
     /// one `App::undo_redo` runs). The timeline is the placements' and the
@@ -95,6 +97,9 @@ impl App {
         }
         if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Controls) {
             return vec![EditOwner::Controls];
+        }
+        if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::LevelChecks) {
+            return vec![EditOwner::LevelChecks];
         }
         // The Fonts page with a font open claims the keys for the font.
         if self.fonts_in_front() {
@@ -239,6 +244,7 @@ impl App {
             EditOwner::Strings => self.string_drafts.can_step(),
             EditOwner::PackageHud => self.package_hud_front().map_or((false, false), |name| self.package_huds.can(&name)),
             EditOwner::Captures => self.films.can_step(),
+            EditOwner::LevelChecks => self.play_check.known_can(),
             EditOwner::Tool(tool) => match tool {
                 ToolKind::Scenario => {
                     if self.plan_takes_undo() {
@@ -293,6 +299,7 @@ impl App {
             || self.vr_in_front()
             || self.mocap_in_front()
             || self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Strings)
+            || self.front_page() == super::shell::Page::Link(super::shell::LinkPage::LevelChecks)
             || self.front_doc_unstepped();
         if front.is_some() || own {
             return front;
@@ -405,6 +412,7 @@ impl App {
             EditOwner::Strings => "Strings".into(),
             EditOwner::PackageHud => self.package_hud_front().unwrap_or_else(|| "HUD".to_owned()),
             EditOwner::Captures => "Captures".into(),
+            EditOwner::LevelChecks => "Level checks".into(),
             EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Level").to_owned(),
             // The Tags tool's own edits are the browsed maps'.
             EditOwner::Tool(ToolKind::Tags) if self.tool_dirty(ToolKind::Tags) => {
@@ -478,6 +486,11 @@ impl App {
                 Ok(name) => self.info(format!("{} {name}", if undo { "Undid" } else { "Redid" })),
                 Err(why) => self.error(why),
             },
+            Some(EditOwner::LevelChecks) => {
+                if let Err(why) = self.play_check_mark_step(undo) {
+                    self.error(why);
+                }
+            }
             Some(EditOwner::Tool(tool)) => self.undo_redo(tool, undo),
             None => self.edit_nothing(undo),
         }
@@ -507,7 +520,7 @@ impl App {
             // The page in front, or nothing.
             EditOwner::Model => {}
             // It owns a step only while it is in front.
-            EditOwner::PackageHud | EditOwner::Captures | EditOwner::Strings => {}
+            EditOwner::PackageHud | EditOwner::Captures | EditOwner::Strings | EditOwner::LevelChecks => {}
             EditOwner::Tool(tool) => self.bring_tool_forward(tool),
         }
         // A link page or Home in front still hides it: the one resolver

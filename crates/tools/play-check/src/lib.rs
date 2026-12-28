@@ -119,6 +119,15 @@ pub enum Status {
     NotRun,
 }
 
+/// A frame captured by the game. The path is relative to the report directory.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Picture {
+    pub path: String,
+    pub tick: Option<u64>,
+    #[serde(default)]
+    pub caption: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CheckResult {
     pub id: String,
@@ -128,14 +137,21 @@ pub struct CheckResult {
     pub position: Option<[f64; 3]>,
     pub thing: Option<String>,
     pub tick: Option<u64>,
+    #[serde(default)]
     pub log: Vec<String>,
+    #[serde(default)]
     pub picture: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<Picture>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested_physics: Option<Game>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved_by: Option<Game>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved_tick: Option<u64>,
+    #[serde(default)]
     pub numbers: BTreeMap<String, f64>,
 }
 
@@ -156,6 +172,8 @@ impl CheckResult {
             tick: None,
             log: Vec::new(),
             picture: false,
+            pictures: Vec::new(),
+            expected: None,
             requested_physics: None,
             moved_by: None,
             moved_tick: None,
@@ -198,7 +216,9 @@ pub struct Change {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LevelReport {
     pub level: Level,
+    #[serde(default)]
     pub checks: Vec<CheckResult>,
+    #[serde(default)]
     pub changes: Vec<Change>,
 }
 
@@ -255,6 +275,7 @@ pub struct RunReport {
     pub state: RunState,
     pub total_levels: usize,
     pub current_level: Option<Level>,
+    #[serde(default)]
     pub levels: Vec<LevelReport>,
     pub error: Option<String>,
 }
