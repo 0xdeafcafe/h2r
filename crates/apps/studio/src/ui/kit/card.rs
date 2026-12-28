@@ -304,10 +304,7 @@ impl Card<'_> {
         let foot = [on.max[0], on.min[1] + CARD_PICTURE_H];
         self.picture(ui, on.min, foot);
         thumb_edge(&dl, on.min, foot, self.selected);
-        card_caption(ui, &dl, &on, foot[1], CAPTION_PAD, self.tip.name, self.note); else {
-            let _small = super::words::push_caption(ui);
-            text(ui, &dl, on.min[0], foot[1] + CAPTION_PAD, CAPTION_LINE, width, t::LABEL, self.tip.name);
-        }
+        card_caption(ui, &dl, &on, foot[1], CAPTION_PAD, self.tip.name, self.note);
         on.ring(ui, &dl, false);
         drop(off);
         on
@@ -488,6 +485,9 @@ impl Card<'_> {
         thumb_edge(&dl, on.min, foot, self.selected);
         if two_lines {
             card_caption(ui, &dl, &on, foot[1], CAPTION_PAD, self.tip.name, self.note);
+        } else {
+            let _small = super::words::push_caption(ui);
+            text(ui, &dl, on.min[0], foot[1] + CAPTION_PAD, CAPTION_LINE, width, t::LABEL, self.tip.name);
         }
         on.ring(ui, &dl, false);
         drop(off);
