@@ -136,7 +136,7 @@ impl Clean {
                         land::property(ui, &id, tip, None, |width| {
                             bar::action_group(ui, |row| {
                                 let key = format!("{id}-on");
-                                row.item(size::TOOL, |ui| button::check(ui, &key, &Tip::new("", tip.does), &mut enabled, false, reason));
+                                row.item(size::TOOL, |ui| button::tick(ui, &key, &tip, &mut enabled, reason));
                                 let value = crate::ui::kit::field::Shown::new(&id, tip, &value, (width - size::TOOL - space::ICON).max(1.0));
                                 value.show(ui);
                             });

@@ -164,7 +164,14 @@ impl Property<'_> {
     }
 
     /// The name's part: pressed to select the row, dragged on a vector.
+    /// With no name there is nothing to press, and no stop for Tab: the
+    /// row's part says its own.
     fn name(&self, ui: &Ui, x: f32, w: f32, h: f32, right: bool, hit: &mut RowHit) -> Touch {
+        if self.tip.name.is_empty() {
+            let min = ui.cursor_screen_pos();
+            tight(ui, || ui.dummy([w, h]));
+            return Touch { min, max: [min[0] + w, min[1] + h], ..Touch::default() };
+        }
         let on = tight(ui, || touch(ui, &label(self.tip.name, &format!("{}-name", self.id)), [w, h], &self.tip));
         let dl = theme::paint();
         if self.selected {
