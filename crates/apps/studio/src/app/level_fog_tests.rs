@@ -106,6 +106,12 @@ fn the_handles_move_the_sight_and_the_mist() {
     app.dispatch(Action::Undo);
     app.dispatch(Action::Undo);
     assert_eq!(app.session.fog().cloned(), laid, "each drag is one step");
+
+    app.pairing.engine.lighting = Some(Lighting::Dynamic);
+    app.fog.placing.take(Way::Box);
+    assert_eq!(app.mist_height(), None, "a whole-level arrow must not take a box gesture");
+    app.fog.placing.take(Way::Air);
+    assert!(app.mist_height().is_some(), "the arrow returns with Air");
 }
 
 #[test]

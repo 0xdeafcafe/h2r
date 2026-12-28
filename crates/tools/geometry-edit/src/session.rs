@@ -3,7 +3,7 @@
 //! (docs/tools/mesh-edit/modeling-targets.md, "The session and the save").
 
 use tags::bytes::u32_at;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io::{Read, Seek};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -314,6 +314,8 @@ struct ModelSource {
 enum Source {
     Structure {
         section: SectionSource,
+        /// Materials are shared by all sections of the structure.
+        material_count: usize,
         /// A cluster's bounds (`+0x54`) and where they are.
         bounds: Option<([f32; 6], FieldAt)>,
         /// An instanced definition's placements.
@@ -1042,6 +1044,7 @@ impl GeometrySession {
                     name,
                     source: Source::Structure {
                         section: src,
+                        material_count: render.material_count as usize,
                         bounds,
                         instances,
                         record,
@@ -1454,12 +1457,11 @@ impl GeometrySession {
     /// cluster only selected from (a whole BSP opens every cluster) costs
     /// nothing here.
     fn sections_over(&self, tag: TagId, over: &[(Target, &Mesh)]) -> Vec<SectionEdit> {
-        let tris = |m: &Mesh| -> Vec<Tri> {
-            let e = m.export();
+        let tris = |e: &Export, material: &dyn Fn(u16, u16) -> u16| -> Vec<Tri> {
             e.triangles
                 .iter()
-                .zip(&e.materials)
-                .map(|(tri, &material)| Tri { points: tri.map(|v| e.positions[v as usize]), material })
+                .zip(e.groups.iter().copied().zip(e.materials.iter().copied()))
+                .map(|(tri, (group, slot))| Tri { points: tri.map(|v| e.positions[v as usize]), material: material(group, slot) })
                 .collect()
         };
         self.opened
@@ -1476,10 +1478,17 @@ impl GeometrySession {
                         &e.1
                     }
                 };
+                let before = o.original.export();
+                let from_part: BTreeMap<_, _> = before.groups.iter().copied().zip(before.materials.iter().copied()).collect();
+                let used: BTreeSet<_> = before.materials.iter().copied().collect();
+                // A shader brought in from another room has no collision to
+                // inherit here. Keep the face's source part as the collision
+                // reference so repainting a pulled cap leaves it solid.
+                let slot = |group, slot| if used.contains(&slot) { slot } else { from_part.get(&group).copied().unwrap_or(slot) };
                 Some(SectionEdit {
                     cluster: o.target.index as i16,
-                    before: tris(&o.original),
-                    after: tris(now),
+                    before: tris(&before, &|_, slot| slot),
+                    after: tris(&now.export(), &slot),
                 })
             })
             .collect()
@@ -1723,6 +1732,7 @@ impl GeometrySession {
         match &o.source {
             Source::Structure {
                 section,
+                material_count,
                 bounds,
                 record,
                 wide,
@@ -1732,6 +1742,11 @@ impl GeometrySession {
                     return Err(why.clone());
                 }
                 if class == WriteClass::Grown {
+                    if let Some(material) = export.materials.iter().copied()
+                        .find(|&m| m != u16::MAX && usize::from(m) >= *material_count)
+                    {
+                        return Err(format!("material {material} is outside the structure's {material_count} materials"));
+                    }
                     let g = grow::grow(
                         section,
                         export,

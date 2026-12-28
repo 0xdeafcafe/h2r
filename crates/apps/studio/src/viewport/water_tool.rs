@@ -8,6 +8,7 @@
 //! the outline and the handles.
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
+use level_packs::water_authored::Placed;
 use scenario_edit::geometry::{Camera, Vec3};
 
 use super::desk::{Desk, DeskMut};
@@ -41,6 +42,10 @@ impl Screen<'_> {
 
 fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+pub(super) fn wheel_target<'a>(desk: &Desk<'a>) -> Option<&'a Placed> {
+    desk.water.selected.as_deref().and_then(|id| desk.water.doc().get(id))
 }
 
 /// The pointer while the Water tool is in hand. Answers whether the tool
@@ -81,7 +86,7 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
     let io = ui.io();
     if io.key_shift()
         && io.mouse_wheel() != 0.0
-        && let Some(s) = desk.water.selected.as_deref().and_then(|id| desk.water.doc().get(id)).cloned()
+        && let Some(s) = wheel_target(&desk.read()).cloned()
     {
         let height = snap(s.height + io.mouse_wheel().signum() * WHEEL_STEP);
         if let Err(e) = desk.water_set(&s.id, None, Some(height), None) {

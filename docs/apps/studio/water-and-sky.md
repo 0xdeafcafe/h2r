@@ -311,7 +311,8 @@ The last two are off, with why, on a level with no ground sheet.
 | Delete | the picked corner, else the water |
 | Escape | lets go of the gesture, then of what is picked, then puts the tool away |
 
-Places go by a sixteenth of a unit. A drag is one step of Undo. The tool
+Places go by a sixteenth of a unit. Each drag has its own Undo step.
+Shift-wheel adjustments are separate from drags. The tool
 changes these bodies, the rectangles of [water.md](water.md) and the ground, and
 Undo and Redo take the changes of all three in the order they were made
 ([Undo](environment-state.md#undo)).

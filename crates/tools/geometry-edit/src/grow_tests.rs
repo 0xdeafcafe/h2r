@@ -222,18 +222,28 @@ fn repainted_structure_faces_move_to_the_existing_material_part() {
     let mut moved = e.triangles[0].to_vec();
     moved.sort_unstable();
     assert_eq!(g.parts[1].vertices, moved);
-    src.data.resource_mut(ResourceKind::Block, 0, 0).unwrap().extend(part(0, 0xb, 7));
-    assert!(grow(&src, &e, &structure_options()).is_err());
+    src.data.resource_mut(ResourceKind::Block, 0, 0).unwrap().extend(part(0, 0x8, 7));
+    let g = grow(&src, &e, &structure_options()).unwrap();
+    let back = decode(STRUCTURE_SECTION, &g.encoded);
+    assert_eq!((back.parts[1].material, back.parts[1].flags), (7, 0xb));
+    assert_eq!(g.parts[1].vertices, moved);
 }
 
 #[test]
-fn a_face_in_a_new_material_or_a_sky_strip_is_refused() {
+fn a_repainted_cap_can_use_a_material_from_another_section() {
     let (s, info) = floor();
     let (src, mut e) = edited(&s, &info, STRUCTURE_SECTION, None, true, &extrude_all());
-    e.materials[0] = 7;
-    let why = grow(&src, &e, &structure_options()).err().expect("grow refuses");
-    assert!(why.contains("material"), "{why}");
+    e.materials[..2].fill(7);
+    let g = grow(&src, &e, &structure_options()).unwrap();
+    let back = decode(STRUCTURE_SECTION, &g.encoded);
+    assert_eq!(back.parts.iter().map(|p| p.material).collect::<Vec<_>>(), [0, 7]);
+    assert_eq!(back.parts[1].kind, back.parts[0].kind);
+    let painted: Vec<_> = back.part_triangles(&back.parts[1]).into_iter().map(|t| t.map(u32::from)).collect();
+    assert_eq!(painted, e.triangles[..2]);
+}
 
+#[test]
+fn a_grown_sky_strip_is_refused() {
     // A model's strip part, in a sky's model.
     let mut positions = Vec::new();
     for (x, y) in [(-32767i16, -32767i16), (32767, -32767), (-32767, 32767), (32767, 32767)] {

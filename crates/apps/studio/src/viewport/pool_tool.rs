@@ -78,6 +78,23 @@ fn stem(shape: &Shape) -> Option<Vec3> {
     shape.z().map(|z| [x, y, z])
 }
 
+fn wheel_target(pools: &dyn Pools) -> Option<(&Body, f32)> {
+    let body = pools.picked()?;
+    Some((body, body.shape.z()?))
+}
+
+/// The water tool has first use of Shift + wheel over the picture.
+pub(super) fn takes_wheel(ui: &Ui, stage: &mut dyn Stage) -> bool {
+    let io = ui.io();
+    let desk = stage.desk();
+    if !desk.water.on || !io.key_shift() || io.mouse_wheel() == 0.0 {
+        return false;
+    }
+    desk.water.drag.is_some() || desk.water.pools.drag.is_some()
+        || super::water_tool::wheel_target(&desk).is_some()
+        || stage.pools().is_some_and(|pools| wheel_target(pools).is_some())
+}
+
 /// The corners each side goes between.
 fn sides(count: usize, closed: bool) -> impl Iterator<Item = (usize, usize)> {
     let all = if closed { count } else { count.saturating_sub(1) };
@@ -137,10 +154,10 @@ pub(super) fn input(ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Pr
     if ui.io().key_shift()
         && wheel != 0.0
         && let Some(pools) = stage.pools()
-        && let Some(body) = pools.picked().cloned()
-        && let Some(z) = body.shape.z()
+        && let Some((body, z)) = wheel_target(pools)
     {
         let shape = pools::at_height(&body.shape, z + wheel.signum() * NOTCH);
+        let body = body.clone();
         pools.put(Body { shape, ..body });
         return true;
     }
@@ -150,6 +167,7 @@ pub(super) fn input(ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Pr
     if drawing || (way == Way::Stream && press.double) {
         return bend(stage, press, ground);
     }
+    stage.desk_mut().water.pools.gesture += 1;
     if grip(stage, pointer, press, pixel, size) {
         return true;
     }
@@ -192,12 +210,13 @@ fn bend(stage: &mut dyn Stage, press: Press, ground: Option<Vec3>) -> bool {
 /// A press on a corner, a bend, an edge or the arrow of the picked body.
 fn grip(stage: &mut dyn Stage, pointer: &Pointer, press: Press, pixel: [f32; 2], size: [f32; 2]) -> bool {
     let screen = Screen { camera: &pointer.camera, aspect: pointer.aspect, origin: [0.0; 2], size };
+    let gesture = stage.desk().water.pools.gesture;
     let Some(pools) = stage.pools() else { return false };
     let Some(body) = pools.picked().cloned() else { return false };
     let drag = 'found: {
         if let Some(at) = stem(&body.shape)
             && let Some([x, y]) = screen.at(at)
-            && apart(pixel, [x, y - ARROW]) <= REACH
+            && off_line(pixel, [x, y], [x, y - ARROW]).0 <= REACH
         {
             let [px, py, _] = at;
             let holds = if matches!(body.shape, Shape::Lake { .. }) { pools.holds([px, py]) } else { Vec::new() };
@@ -217,7 +236,7 @@ fn grip(stage: &mut dyn Stage, pointer: &Pointer, press: Press, pixel: [f32; 2],
                 && let Some(p) = plane(pointer, &body.shape, pools.on_ground([places[n][0], places[n][1]]).or(Some(places[n])))
             {
                 let shape = pools::with_more(&body.shape, n, [snap(p[0]), snap(p[1])]);
-                pools.put(Body { shape, ..body });
+                pools.put_drag(Body { shape, ..body }, gesture);
                 break 'found Some(Drag::Corner(n + 1));
             }
         }
@@ -233,6 +252,7 @@ fn grip(stage: &mut dyn Stage, pointer: &Pointer, press: Press, pixel: [f32; 2],
 
 /// `drag` with the pointer where it is now, done to the body it is of.
 fn follow(stage: &mut dyn Stage, pointer: &Pointer, drag: Drag, ground: Option<Vec3>, pixel: [f32; 2]) -> Drag {
+    let gesture = stage.desk().water.pools.gesture;
     if let Drag::Press { from, to, pixel: began, moved } = drag {
         let to = ground.map(|p| [snap(p[0]), snap(p[1]), p[2]]).or(to);
         return Drag::Press { from, to, pixel: began, moved: moved || apart(pixel, began) > SLOP };
@@ -261,7 +281,7 @@ fn follow(stage: &mut dyn Stage, pointer: &Pointer, drag: Drag, ground: Option<V
         Drag::Press { .. } => return drag,
     };
     if let Some(shape) = shape.filter(|s| *s != body.shape) {
-        pools.put(Body { shape, ..body });
+        pools.put_drag(Body { shape, ..body }, gesture);
     }
     drag
 }

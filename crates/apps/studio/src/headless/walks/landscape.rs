@@ -1,6 +1,6 @@
 //! Landscape edits through the controls of a disc-backed Ground starter.
 
-use std::{fs, path::Path};
+use std::{fs, path::Path, time::Duration};
 
 use anyhow::{Context, Result, ensure};
 use dear_imgui_rs::{Key, MouseButton};
@@ -53,8 +53,15 @@ fn new_ground(w: &mut Walk<'_>) {
     w.step("new-ground-level", |w| {
         w.click("##studio-bar>##bar-new")?;
         w.click("##new-map-name")?;
+        w.shortcut(Key::A, false)?;
         w.input(Step::Type(MAP.into()))?;
         w.click("###new-map-build")?;
+        w.until_for("starter map build", Duration::from_secs(120), |w| {
+            w.app.new_map_error().is_some() || w.app.new_map_written().is_some()
+        })?;
+        ensure!(w.app.new_map_error().is_none(), "{:?}", w.app.new_map_error());
+        let written = w.app.new_map_written().context("starter did not report a written map")?;
+        ensure!(written.name == MAP, "starter wrote {:?}, expected {MAP}", written.name);
         ground_ready(w)
     });
 }
@@ -99,12 +106,8 @@ fn ground_view(w: &mut Walk<'_>, tool: WorldTool) -> Result<()> {
 /// Point to the actual ground position, then give World keyboard focus.
 fn aim_ground(w: &mut Walk<'_>, xy: [f32; 2]) -> Result<()> {
     let at = point(w.project(on(&w.app, xy)?)?);
-    w.input(Step::Move(at))?;
-    w.h.button(MouseButton::Middle, true);
-    let focus = w.input(Step::Wait(1));
-    w.h.button(MouseButton::Middle, false);
-    focus?;
-    w.input(Step::Wait(1))
+    // A stationary middle click opens the World menu and takes Return.
+    w.input(Step::Click(at, Button::Right))
 }
 
 fn drag(w: &mut Walk<'_>, from: [f32; 2], to: [f32; 2]) -> Result<()> {
@@ -123,6 +126,18 @@ fn dab(w: &mut Walk<'_>, xy: [f32; 2], key: bool) -> Result<()> {
     } else {
         w.click(&point(w.project(on(&w.app, xy)?)?))
     }
+}
+
+fn raise_arrow(w: &mut Walk<'_>, name: &str) -> Result<()> {
+    let block = format!("{}{name}", crate::ui::kit::overlay::BLOCK);
+    let [l, t, r, b] = w.h.overlay.iter().find(|mark| mark.text == block)
+        .with_context(|| format!("{name} arrow is not drawn"))?.rect;
+    let [x, y] = [(l + r) * 0.5, (t + b) * 0.5];
+    // Take the shaft below the tip and drag it towards the top.
+    w.input(Step::Move(point([x, y + 22.])))?;
+    let moved = w.input(Step::Down).and_then(|_| w.input(Step::Move(point([x, y - 10.]))));
+    let release = w.input(Step::Up);
+    moved.and(release)
 }
 
 /// A rectangle around a local change, calculated in the settled camera.
@@ -166,6 +181,9 @@ fn save_level(w: &mut Walk<'_>) -> Result<()> {
 fn build_ground(w: &mut Walk<'_>) -> Result<()> {
     save_level(w)?;
     take(w, WorldTool::Ground)?;
+    if w.h.scene.find(&format!("{GROUND}>###ground-build")).is_err() {
+        action(w, GROUND, "###ground-built")?;
+    }
     action(w, GROUND, "###ground-build")?;
     w.until("ground in the built map", |w| {
         w.app.new_map_error().is_some() || (w.app.new_map_running().is_none() && w.app.terrain.as_built())
@@ -302,7 +320,9 @@ fn erode_a_sculpted_slope() -> Result<()> {
         w.step("raise-slope", |w| {
             ground_view(w, WorldTool::Ground)?;
             // A steep cut guarantees material to settle even when little water reaches it.
-            action(w, GROUND, "###cut_out")?;
+            action(w, GROUND, "##ground-more")?;
+            w.click("###menu-cut_out")?;
+            ensure!(w.app.terrain.tool == ShapeTool::CutOut, "Cut out brush not selected");
             drag(w, BRUSH, DRAG)?;
             action(w, GROUND, "###erode")?;
             ensure!(w.app.terrain.tool == ShapeTool::Erode, "Erode brush not selected");
@@ -376,9 +396,18 @@ fn lay_and_raise_a_water_plane() -> Result<()> {
             );
             clear_pointer(w)
         });
+        let laid = pool(&w.app)?.clone();
+        w.step("raise-with-the-arrow", |w| {
+            let before = pool(&w.app)?.shape.z().context("sheet has no height")?;
+            raise_arrow(w, "water height")?;
+            let after = pool(&w.app)?.shape.z().context("sheet has no height after dragging")?;
+            ensure!(after > before + 0.05, "dragging the arrow did not raise water: {before} to {after}");
+            clear_pointer(w)
+        });
         let drawn = pool(&w.app)?.clone();
         w.step("raise-with-shift-wheel", |w| {
             aim_ground(w, BRUSH)?;
+            let eye = w.app.session.camera().eye();
             w.h.hold(Key::ModShift, true);
             let raised = w.input(Step::Wheel(1.));
             w.h.hold(Key::ModShift, false);
@@ -386,16 +415,22 @@ fn lay_and_raise_a_water_plane() -> Result<()> {
             let a = drawn.shape.z().context("sheet has no height")?;
             let b = pool(&w.app)?.shape.z().context("sheet has no height")?;
             ensure!(b > a, "Shift and the wheel did not raise the sheet");
-            clear_pointer(w)
+            clear_pointer(w)?;
+            ensure!(w.app.session.camera().eye() == eye, "raising the sheet moved the camera");
+            Ok(())
         });
         let raised = pool(&w.app)?.clone();
         w.step("sheet-picture", |w| w.compare(&before, w.view()?, patch(w, BRUSH, 8., 2.)?, true));
         w.step("undo-height", |w| {
             w.shortcut(Key::Z, false)?;
-            ensure!(pool(&w.app)? == &drawn, "Undo did not put the sheet back");
+            ensure!(pool(&w.app)? == &drawn, "Undo did not take back the wheel adjustment");
+            w.shortcut(Key::Z, false)?;
+            ensure!(pool(&w.app)? == &laid, "Undo did not take back the arrow drag in one step");
             Ok(())
         });
         w.step("redo-height", |w| {
+            w.shortcut(Key::Z, true)?;
+            ensure!(pool(&w.app)? == &drawn, "Redo did not restore the arrow drag");
             w.shortcut(Key::Z, true)?;
             ensure!(pool(&w.app)? == &raised, "Redo did not raise the sheet again");
             Ok(())
@@ -430,8 +465,7 @@ fn sky(app: &App) -> Result<&sky_edit::Sky> {
 
 fn skybox(w: &mut Walk<'_>) -> Result<()> {
     if w.h.scene.find("win:screen-skybox").is_err() {
-        take(w, WorldTool::Sky)?;
-        action(w, SKY, "###sky-skybox")?;
+        super::workspace::command(w, ">Skybox")?;
     }
     ensure!(w.h.scene.find("win:screen-skybox").is_ok(), "Skybox did not open");
     Ok(())
@@ -689,19 +723,44 @@ fn set_fog_and_low_mist() -> Result<()> {
         let marsh = sky(&w.app)?.clone();
         let mist = w.app.level_mist().context("no mist")?.clone();
         w.step("type-the-sight-distance", |w| {
-            number(w, FOG, "##fog-sight", "28")?;
+            action(w, FOG, "##fog-air-options")?;
+            w.click("##fog-sight")?;
+            w.input(Step::Type("28".into()))?;
+            w.key(Key::Enter)?;
             let far = w.app.level_sight().context("no sight distance")?.far;
             ensure!((far - 28.).abs() < 0.1, "sight distance stayed at {far}");
             ensure!(w.app.level_mist() == Some(&mist), "changing air replaced the mist document");
+            if w.h.scene.find("##fog-sight").is_ok() {
+                w.key(Key::Escape)?;
+            }
             clear_pointer(w)
         });
         let fog = sky(&w.app)?.clone();
         w.step("mist-picture", |w| w.compare_global(&baseline, w.view()?, true));
         sky_history(&mut w, &marsh, &fog);
+        w.step("raise-the-mist-by-its-arrow", |w| {
+            let before = w.app.mist_now().context("no mist height")?.height;
+            raise_arrow(w, "mist height")?;
+            let after = w.app.mist_now().context("no mist after dragging")?.height;
+            ensure!(after > before + 0.05, "dragging the arrow did not raise mist: {before} to {after}");
+            ensure!(sky(&w.app)? == &fog, "moving the mist changed the air");
+            clear_pointer(w)
+        });
+        let raised = w.app.level_mist().context("no mist after height edit")?.clone();
+        w.step("undo-height", |w| {
+            w.shortcut(Key::Z, false)?;
+            ensure!(w.app.level_mist() == Some(&mist), "one Undo did not restore the old mist");
+            Ok(())
+        });
+        w.step("redo-height", |w| {
+            w.shortcut(Key::Z, true)?;
+            ensure!(w.app.level_mist() == Some(&raised), "Redo did not restore the raised mist");
+            Ok(())
+        });
         w.step("save-and-build", |w| {
             wait_sky(w, &fog)?;
             let at = sources(&w.app);
-            w.until("saved mist", |_| starter_map::fog::read(&at).ok().flatten().is_some())?;
+            w.until("saved mist", |_| starter_map::fog::read(&at).ok().flatten().and_then(|doc| doc.mist).as_ref() == Some(&raised))?;
             build_sky(w)
         });
         drop(w);
@@ -709,7 +768,7 @@ fn set_fog_and_low_mist() -> Result<()> {
         let mut w = run.open()?;
         reopen_ground(&mut w);
         w.step("mist-reopened", |w| {
-            ensure!(sky(&w.app)? == &fog && w.app.level_mist() == Some(&mist), "air and mist did not reopen as saved");
+            ensure!(sky(&w.app)? == &fog && w.app.level_mist() == Some(&raised), "air and mist did not reopen as saved");
             take(w, WorldTool::Fog)?;
             w.settled()?;
             w.look([-15., -8., 4.], [22., 4., 1.5])?;
@@ -732,7 +791,7 @@ fn palette(
     action(w, PAINT, "###paint-palette")?;
     // The full palette list has a search.
     w.input(Step::Type(palette.title().into()))?;
-    w.click(&format!("###paint-palette-{n}"))?;
+    w.click(&format!("###menu-paint-palette-{n}"))?;
     let filter = Filter { within: Within::One(palette), ..Filter::default() };
     let catalogue = w.app.palettes.known().context("no disc catalogue")?;
     let id = catalogue
@@ -760,8 +819,10 @@ fn paint_rocks_and_plants() -> Result<()> {
         new_ground(&mut w);
         w.step("things-brush", |w| {
             ground_view(w, WorldTool::Paint)?;
-            w.click("###paint-side-1")?;
-            ensure!(w.app.paints_things(), "Things tab did not take the brush");
+            if !w.app.paints_things() {
+                w.click("tools-world>##paint-other-brush")?;
+            }
+            ensure!(w.app.paints_things(), "Paint things did not take the brush");
             Ok(())
         });
         let baseline = w.last.clone();
@@ -834,8 +895,9 @@ fn bake_one_area() -> Result<()> {
         w.step("unbaked-level", |w| ground_view(w, WorldTool::Light));
         let baseline = w.last.clone();
         w.step("bake-fast", |w| {
+            action(w, LIGHT, "###light-bake-settings")?;
             action(w, LIGHT, "###light-tier")?;
-            w.click("###light-tier-0")?;
+            w.click("###menu-light-tier-0")?;
             ensure!(w.app.light_bake.pick_tier == 0, "Fast bake was not selected");
             action(w, LIGHT, "###light-bake-area")?;
             w.until("offline light bake", |w| w.app.light_bake.last().is_some() && !w.app.light_bake.queue.active())?;
@@ -844,15 +906,18 @@ fn bake_one_area() -> Result<()> {
             ensure!(status.state == "success", "{status:?}");
             let bundles = w.app.lightmaps_on_disk(MAP);
             ensure!(bundles.len() == 1 && bundles[0].bsp == 0 && bundles[0].bytes > 0, "no baked bundle for Area 1");
-            w.reveal(LIGHT, "###light-area-0")?;
+            w.reveal(LIGHT, "###light-area-preview")?;
             clear_pointer(w)
         });
         w.step("baked-live-picture", |w| w.compare_global(&baseline, w.view()?, true));
         w.step("repeat-bake-with-return", |w| {
             let first = w.app.light_bake.last().context("no first bake")?.job;
-            action(w, LIGHT, "###light-tier")?;
-            w.key(Key::Escape)?;
-            w.key(Key::Tab)?;
+            // From Bake settings, move back past Bake the level to Bake this area.
+            action(w, LIGHT, "###light-bake-settings")?;
+            w.h.hold(Key::ModShift, true);
+            let focus = w.input(Step::Key(Key::Tab, 2));
+            w.h.hold(Key::ModShift, false);
+            focus?;
             w.key(Key::Enter)?;
             w.until("keyboard bake", |w| {
                 w.app.light_bake.last().is_some_and(|job| job.job != first) && !w.app.light_bake.queue.active()
@@ -867,6 +932,7 @@ fn bake_one_area() -> Result<()> {
         });
         let bundles = w.app.lightmaps_on_disk(MAP);
         w.step("compare-lights-with-key", |w| {
+            action(w, LIGHT, "###light-more")?;
             action(w, LIGHT, "###light-compare")?;
             let on = w.app.pairing.light_tools.on_b;
             w.key(Key::Backslash)?;
@@ -882,7 +948,8 @@ fn bake_one_area() -> Result<()> {
         w.step("bake-reopened", |w| {
             ensure!(!bundles.is_empty() && w.app.lightmaps_on_disk(MAP) == bundles, "the saved bake did not reopen");
             ground_view(w, WorldTool::Light)?;
-            w.reveal(LIGHT, "###light-area-0")
+            action(w, LIGHT, "###light-bake-settings")?;
+            w.reveal(LIGHT, "###light-area-preview")
         });
         w.step("baked-picture", |w| w.compare_global(&baseline, w.view()?, true));
         w.step("game", |w| {

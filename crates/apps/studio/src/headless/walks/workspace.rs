@@ -37,7 +37,7 @@ fn text(w: &mut Walk<'_>, words: &str) -> Result<()> {
     w.input(Step::Wait(3))
 }
 
-fn command(w: &mut Walk<'_>, words: &str) -> Result<()> {
+pub(super) fn command(w: &mut Walk<'_>, words: &str) -> Result<()> {
     w.shortcut(Key::K, false)?;
     ensure!(w.app.dialog_open("command-bar"), "command pane did not open");
     text(w, words)?;

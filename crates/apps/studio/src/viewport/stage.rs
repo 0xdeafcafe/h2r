@@ -151,8 +151,10 @@ pub(crate) trait Pools {
     fn holds(&self, at: [f32; 2]) -> Vec<f32>;
 
     fn pick(&mut self, id: Option<String>);
-    /// Changes a body. A drag of one is one step of Undo.
+    /// Changes a body.
     fn put(&mut self, body: Body);
+    /// All changes of one numbered drag are one step of Undo.
+    fn put_drag(&mut self, body: Body, gesture: u64);
     /// New water of a shape, which is picked.
     fn lay(&mut self, shape: Shape);
     /// New water that fills the ground round `at`.
