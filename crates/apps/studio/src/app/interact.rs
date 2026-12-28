@@ -1582,7 +1582,13 @@ impl App {
                 self.paste_value(*tag, path, &value)
             }
             (PasteTo::Field { tag, path }, Clip::Field { .. } | Clip::Text(_)) => {
-                let value = clip.value().ok_or("the clipboard holds no value")?;
+                let mut value = clip.value().ok_or("the clipboard holds no value")?;
+                if matches!(clip, Clip::Text(_)) {
+                    self.sync_tags();
+                    if let Ok((_, _, field)) = tag_api::resolve(self.shown_tags(), *tag, path) {
+                        value = crate::fields::row::clipboard_units(&field, value, false);
+                    }
+                }
                 self.paste_value(*tag, path, &value)
             }
             (PasteTo::Element { tag, path }, Clip::Element(_) | Clip::Block(_)) => {

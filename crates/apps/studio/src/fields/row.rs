@@ -725,10 +725,35 @@ pub fn saved_differs(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> bool {
 /// clipboard: the whole value, never cut.
 pub fn value_text(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> String {
     let v = tag_api::value(doc, tag, at, f);
-    if is_angle(f) {
-        return json_line(&degrees_json(&v));
+    json_line(&clipboard_units(f, v, true))
+}
+
+/// Plain text follows the numeric boxes. Percent and fraction boxes both
+/// use their stored scale. Only angles (including rates) change units.
+pub(crate) fn clipboard_units(f: &Field, mut value: Value, to_text: bool) -> Value {
+    if !is_angle(f) {
+        return value;
     }
-    json_line(&v)
+    let convert = |v: &mut Value| {
+        let Some(x) = v.as_f64() else { return };
+        // Keep the usual short spelling when it reproduces the stored
+        // single. Otherwise round only once, on writing the destination.
+        *v = if to_text {
+            let short = degrees_json(v);
+            if short.as_f64().is_some_and(|d| (d.to_radians() as f32).to_bits() == (x as f32).to_bits()) {
+                short
+            } else {
+                json!(x.to_degrees())
+            }
+        } else {
+            json!(x.to_radians())
+        };
+    };
+    match &mut value {
+        Value::Array(values) => values.iter_mut().for_each(convert),
+        scalar => convert(scalar),
+    }
+    value
 }
 
 fn json_line(v: &Value) -> String {
