@@ -455,6 +455,19 @@ fn a_missing_hud_replaces_the_last_menu_and_offers_levels() {
 }
 
 #[test]
+fn unavailable_menu_previews_explain_what_to_open() {
+    page(|_, app| {
+        let mut api = crate::api::Api::new();
+        let missing = api.call(app, "menus.set", serde_json::json!({"view":"screens","query":"pickup"})).unwrap_err();
+        assert_eq!(missing.code, studio_proto::code::REFUSED);
+        assert!(missing.message.contains("Open a level"));
+        let camera = api.call(app, "menus.set", serde_json::json!({"backdrop":true})).unwrap_err();
+        assert_eq!(camera.code, studio_proto::code::REFUSED);
+        assert!(!app.board.backdrop_pending());
+    });
+}
+
+#[test]
 fn changing_from_a_hud_to_a_named_screen_changes_the_picture_too() {
     page(|h, app| {
         let mut api = crate::api::Api::new();

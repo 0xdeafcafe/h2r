@@ -431,13 +431,13 @@ fn set(app: &mut App, p: &P) -> Reply {
         app.shapes.centred = centred;
     }
     if let Some(on) = backdrop {
-        app.hud_backdrop(on).map_err(|why| refused(why.to_owned()))?;
+        app.hud_backdrop(on).map_err(|why| err(code::REFUSED, why))?;
     }
     if pane.is_some() {
         app.menus.pane = pane;
     }
     if strings {
-        app.menus_show_string(string, query, usage).map_err(refused)?;
+        app.menus_show_string(string, query, usage).map_err(|why| err(code::REFUSED, why))?;
     }
     let length = app.menus_picked().and_then(|front| {
         match when {
