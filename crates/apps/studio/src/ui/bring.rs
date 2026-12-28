@@ -16,6 +16,14 @@ pub(super) fn open(app: &mut App, tag: &str, copy: bool) {
     app.patch_state.ask_bring(tag, copy, None);
 }
 
+#[cfg(feature = "native")]
+pub(super) fn from_levels(app: &mut App, tag: &str, levels: &[String]) {
+    app.patch_state.ask_bring(tag, false, levels.first().map(String::as_str));
+    if let Some(open) = &mut app.patch_state.bring {
+        open.donors = levels.to_vec();
+    }
+}
+
 /// Ask where a new camera track goes ([`App::ask_camera_track`]).
 #[cfg(not(feature = "native"))]
 pub(crate) fn camera_track(app: &mut App) {
@@ -61,7 +69,32 @@ fn body(ui: &Ui, d: &Body<'_>, app: &mut App, mut b: BringOpen) -> bool {
             ("Take it from", "The level to copy the tag from", "The first level that has it")
         };
         let error = b.preview.as_ref().and_then(|result| result.as_ref().err()).map(String::as_str);
-        if d.input(label, "bring-text", Tip::new(label, does), hint, &mut b.text, error) {
+        let changed = {
+            #[cfg(feature = "native")]
+            if !b.donors.is_empty() {
+                let levels: Vec<_> = b.donors.iter().map(|map| app.name_of_map(map)).collect();
+                let labels: Vec<_> = levels.iter().map(String::as_str).collect();
+                let on = b.donors.iter().position(|map| map == &b.text).unwrap_or(0);
+                let next = d.form(label, |w| {
+                    crate::ui::kit::field::Combo::new("bring-source-level", Tip::new(label, does), labels[on], w)
+                        .choose(ui, &labels, on)
+                });
+                if let Some(next) = next.filter(|&next| next != on) {
+                    b.text.clone_from(&b.donors[next]);
+                    true
+                } else {
+                    if let Some(why) = error {
+                        d.error(why);
+                    }
+                    false
+                }
+            } else {
+                d.input(label, "bring-text", Tip::new(label, does), hint, &mut b.text, error)
+            }
+            #[cfg(not(feature = "native"))]
+            d.input(label, "bring-text", Tip::new(label, does), hint, &mut b.text, error)
+        };
+        if changed {
             b.preview = None;
         }
         let counted = b.preview.as_ref().and_then(|p| p.as_ref().ok());

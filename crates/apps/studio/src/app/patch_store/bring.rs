@@ -166,6 +166,8 @@ pub struct BringOpen {
     pub copy: bool,
     /// What the user typed.
     pub text: String,
+    /// Known source levels when opened from a converted search result.
+    pub(crate) donors: Vec<String>,
     /// The closure counted by **Count**: the preview, or why it cannot be.
     pub preview: Option<Result<Preview, String>>,
 }
@@ -176,6 +178,7 @@ impl BringOpen {
             tag: tag.to_owned(),
             copy,
             text,
+            donors: Vec::new(),
             preview: None,
         }
     }

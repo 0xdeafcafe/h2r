@@ -884,8 +884,9 @@ arrangement ([agent-api-workspace.md](agent-api/agent-api-workspace.md)).
 ### Tag hover card
 
 Use `h1` or `h3` at the start of a search in the Library
-to inspect a converted store. Pick a donor level and check the dependency
-list against the open map before writing a take. A blocker prevents the
+to inspect a converted store. Open a result to bring it into the current
+level. The Bring dialog picks a donor level and counts its dependencies
+before writing a take. A blocker prevents the
 write. The picker for an existing reference lists tags available in the
 current map.
 
