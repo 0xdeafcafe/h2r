@@ -160,6 +160,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 
 - [project-architecture.md](dev/project-architecture.md) covers shared imports, runtime boundaries, expansion ownership and the path to zero dependency exceptions.
 - [buck.md](dev/buck.md): the Buck2 build on Linux: the devenv shell, `.buckconfig.local`, the generated BUCK files (`scripts/buck`), Reindeer fixups, the SteamOS sysroot mode
+- [Continuous integration](dev/ci.md) covers parallel jobs, failure handling and the checks Live uses.
 - [Rust build and test speed](dev/build-speed.md) covers Cargo profiles, the test ledger and CI. See also [worktree caches](dev/build-worktrees.md) and [build measurements](dev/build-measurements.md).
 - [xbe-ci.md](dev/xbe-ci.md): the CI check of the generated C from the retail XBE alone: emit, the clang module at `H2_OPT=0`, emit's disc tests and a boot with no DVD
 - [render-parity.md](dev/render-parity.md): `scripts/render-parity`: capture frames per map and view from a build, compare them with D3D-path reference frames (Git LFS, `docs/images/parity/`) into a worst-first report

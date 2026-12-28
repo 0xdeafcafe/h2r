@@ -56,9 +56,12 @@ packaging and controls. See [xbox.md](../uwp-host/xbox.md).
 ## Windows CI
 
 [The Windows workflow](../../../.github/workflows/windows.yml) runs on
-`windows-latest` every six hours on `master`'s head, for pull requests and
-manual dispatches, on the Rust toolchain `rust-toolchain.toml` pins. It checks the workspace with test targets, runs synthetic CPU and module
-tests, and starts the linked desktop executable. The separate wgpu backend
+`windows-latest` on demand and through [CI](../cli/building.md#ci) for pull requests
+and scheduled checks, on the Rust toolchain `rust-toolchain.toml` pins.
+Release packaging starts alongside the desktop job. A failure in either
+job cancels its partner. The desktop job checks the workspace with test
+targets, runs synthetic CPU and module tests, and starts the linked
+desktop executable. The separate wgpu backend
 PR owns device and surface setup, render passes, shaders, GPU readback and
 Metal integration. The desktop host uses Direct3D 12
 (`gfx::GpuHost::backends`; `WGPU_BACKEND` names another). The `gfx` tests

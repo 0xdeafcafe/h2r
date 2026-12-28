@@ -1,0 +1,17 @@
+name: Buck toolchain
+description: Fetch LFS objects and install Nix, devenv and Buck2.
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/lfs
+    - uses: cachix/install-nix-action@bb0495a1086c46893eee56f32fd192dfe4a15bb9 # v32.0.0
+      with:
+        extra_nix_config: |
+          experimental-features = nix-command flakes
+          trusted-users = root runner
+    - name: Install devenv
+      shell: bash
+      run: scripts/ci/install-devenv.sh
+    - name: Install buck2
+      shell: bash
+      run: scripts/ci/install-buck2.sh

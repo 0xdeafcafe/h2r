@@ -266,15 +266,13 @@ dependencies), and binaries hand them to `tags` at startup
 
 `crates/tools/xtask` owns the local check and test workflow.
 [Build speed](build-speed.md) describes its inputs, test tiers and
-shared ledger. CI jobs are defined in
-[.github/workflows/ci.yml](../../.github/workflows/ci.yml): the `repo checks`
-job runs `cargo xtask crate-graph layers --check`, `cargo xtask crate-table --check` and
-`cargo xtask docs-check` (xtask builds alone, without the workspace), and the test jobs, every six hours and on pull
-requests, run the workspace's tests: most on ten Linux runners side by side
-(`cargo xtask test --all --exclude P --shard K/10 --no-ledger`, over nextest as
-agents run them), and the crates that need a GPU or Apple's tools on a Mac on the pinned compiler from
-`rust-toolchain.toml` (`scripts/ci/install-rust.sh`). The repo checks also
-exercise path selection and the Live gate with `scripts/tests/ci.sh`.
+shared ledger. [Preflight](../../.github/workflows/preflight.yml)
+builds xtask alone and checks the crate layers, crate table and
+documentation. It exercises path selection and the Live gate with
+`scripts/tests/ci.sh`. [CI](../../.github/workflows/ci.yml) checks types
+and builds each [test suite](build-speed.md#5-the-gate) once. Linux runs
+ten workspace parts and four Studio parts. Mac runners cover GPU and
+Apple code. Windows runs three Studio parts and the desktop checks.
 CI calls [linux.yml](../../.github/workflows/linux.yml) to run clippy over the
 workspace and its tests on Linux on every push. Clippy reports warnings
 without failing on them.
