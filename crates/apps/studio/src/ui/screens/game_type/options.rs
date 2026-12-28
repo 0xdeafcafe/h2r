@@ -4,7 +4,7 @@
 
 use dear_imgui_rs::Ui;
 
-use super::super::parts::{button, opens, row, words_in};
+use super::super::parts::{button, opens, words_in};
 use super::check;
 use crate::app::rules_edit::RulesEditor;
 use crate::app::rules_edit::form::{Light, Read};
@@ -18,10 +18,6 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::shell::Cx;
 use ::rules::form::{Declared, Holds};
-
-/// The pane's width from which a row has its value beside its name and
-/// what it was after it.
-const WIDE: f32 = 560.0;
 
 /// Which bands are open.
 pub(super) struct Side {
@@ -75,7 +71,7 @@ fn limits(o: &Declared) -> String {
     }
 }
 
-fn option(ui: &Ui, wide: bool, o: &Declared, was: Option<&Declared>) -> Option<Asked> {
+fn option(ui: &Ui, o: &Declared, was: Option<&Declared>) -> Option<Asked> {
     let before = was.map_or(o.default, |w| w.default);
     let change = if before == o.default { Change::None } else { Change::Everywhere };
     let (now, then, note) = (o.words(o.default), was.map_or(String::new(), |w| w.words(before)), limits(o));
@@ -84,7 +80,7 @@ fn option(ui: &Ui, wide: bool, o: &Declared, was: Option<&Declared>) -> Option<A
     let property = Property { id: &id, tip, change, was: &then, value: &now, ..Property::default() };
     let field = format!("{id}-value");
     let mut to = None;
-    let hit = row(ui, wide, &property, |w| match o.holds {
+    let hit = property.show(ui, |w, _| match o.holds {
         Holds::Number | Holds::Time => {
             let mut value = o.default as f32;
             let number = Number::new(&field, tip, w).step(1.0, 0).unit(o.unit()).ends([o.lo as f32, o.hi as f32]).change(change);
@@ -121,7 +117,7 @@ fn light_does(name: &str) -> (&'static str, &'static str) {
 
 /// A line of the script's `settings` that says what light it is played
 /// under. Its lowest value is the map's own, which takes the line out.
-fn light(ui: &Ui, wide: bool, l: &Light, was: Option<&Light>, off: Option<&str>) -> Option<Asked> {
+fn light(ui: &Ui, l: &Light, was: Option<&Light>, off: Option<&str>) -> Option<Asked> {
     let before = was.and_then(|w| w.value);
     let change = if before == l.value { Change::None } else { Change::Everywhere };
     let value = l.value.unwrap_or(l.lo);
@@ -133,7 +129,7 @@ fn light(ui: &Ui, wide: bool, l: &Light, was: Option<&Light>, off: Option<&str>)
     let property = Property { id: &id, tip, change, was: &then, value: &now, off, ..Property::default() };
     let field = format!("{id}-value");
     let mut to = None;
-    let hit = row(ui, wide, &property, |w| {
+    let hit = property.show(ui, |w, _| {
         if l.name == "day_night" {
             let mut on = value != 0;
             if tick(ui, &field, &tip, &mut on, off) {
@@ -154,7 +150,7 @@ fn light(ui: &Ui, wide: bool, l: &Light, was: Option<&Light>, off: Option<&str>)
 }
 
 /// Every row of what the script declares.
-fn rows(ui: &Ui, wide: bool, side: &mut Side, read: &Read, was: &Read, rules: &RulesEditor) -> Option<Asked> {
+fn rows(ui: &Ui, side: &mut Side, read: &Read, was: &Read, rules: &RulesEditor) -> Option<Asked> {
     let mut asked = None;
     let count = read.options.len();
     if opens(ui, "rules-options", "Script defaults", &count.to_string(), &mut side.options) {
@@ -162,7 +158,7 @@ fn rows(ui: &Ui, wide: bool, side: &mut Side, read: &Read, was: &Read, rules: &R
             words_in(ui, "Add an option to the script to set its starting value here.");
         }
         for o in &read.options {
-            if let Some(action) = option(ui, wide, o, was.options.iter().find(|w| w.name == o.name)) {
+            if let Some(action) = option(ui, o, was.options.iter().find(|w| w.name == o.name)) {
                 side.picked = Some(o.name.clone());
                 asked = Some(action);
             }
@@ -192,7 +188,7 @@ fn rows(ui: &Ui, wide: bool, side: &mut Side, read: &Read, was: &Read, rules: &R
         let moves = read.light.iter().any(|l| l.name == "day_night" && l.value == Some(1));
         for l in &read.light {
             let off = (l.name == "day_length" && !moves).then_some("The sun does not move: turn that on first");
-            asked = light(ui, wide, l, was.light.iter().find(|w| w.name == l.name), off).or(asked);
+            asked = light(ui, l, was.light.iter().find(|w| w.name == l.name), off).or(asked);
         }
         words_in(ui, "Seen in a match with Lighting set to Evolve");
     }
@@ -226,7 +222,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
     rules.refresh();
     let mut asked = None;
     scroll(ui, "##rules-options", [w, h], || {
-        asked = rows(ui, w >= WIDE, side, &read, &was, &cx.app.rules);
+        asked = rows(ui, side, &read, &was, &cx.app.rules);
         check::requirements(cx, &mut side.requirements);
     });
     let rules = &mut cx.app.rules;

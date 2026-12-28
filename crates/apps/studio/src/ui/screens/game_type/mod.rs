@@ -38,7 +38,7 @@ use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, menu, tabs};
 use crate::ui::screens::world::mode::Setup;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
@@ -292,7 +292,7 @@ impl Screen for GameType {
             Pane::new("options", "Options", Icon::Settings, Place::Right),
             Pane::new("check", "Check", Icon::Done, Place::Right),
             Pane::new("problems", "Script problems", Icon::Warning, Place::Foot),
-            Pane::new("scenarios", "Scenarios", Icon::Play, Place::Foot),
+            Pane::new("scenarios", "Scenarios", Icon::Play, Place::Foot).size(164.0),
             Pane::new("game", "In the game", Icon::Console, Place::Foot),
         ]
     }
@@ -323,13 +323,13 @@ impl Screen for GameType {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         if id == "presets" {
             let room = cx.room;
-            let [x, y] = cx.ui.cursor_screen_pos();
-            let split = (room[1] * 0.53).floor();
-            cx.room[1] = split;
-            self.presets.list(cx);
-            cx.ui.set_cursor_screen_pos([x, y + split]);
-            cx.room[1] = room[1] - split;
-            self.levels.draw(cx);
+            let ui = cx.ui;
+            cx.room[1] = (room[1] * 0.6).min(440.0 - size::PANE_TITLE);
+            crate::ui::kit::touch::tight(ui, || {
+                self.presets.list(cx);
+                cx.room[1] = ui.content_region_avail()[1];
+                self.levels.draw(cx);
+            });
             cx.room = room;
             return;
         }
@@ -360,7 +360,13 @@ impl Screen for GameType {
         let script = scripting(cx.app);
         let run = Button::new("rules-scenarios", "Run scenarios", "Simulates each scenario and checks the result")
             .icon(Icon::Play).key(Bound::Panel("Run the script's scenarios"));
-        let run_w = if script { run.natural(ui) } else { 0.0 };
+        let built = cx.app.rules.analysis.check.as_ref().map(|report| report.ok);
+        let build = match built {
+            Some(true) => Button::new("rules-build-state", "Builds", "Show the script's build report").icon(Icon::Done),
+            Some(false) => Button::new("rules-build-state", "Does not build", "Show what stops the script from building").icon(Icon::Error),
+            None => Button::new("rules-build-state", "Check", "Check the script and show its build report").icon(Icon::Done),
+        }.tone(Tone::Ghost);
+        let run_w = if script { run.natural(ui) + build.natural(ui) + 2.0 * space::WORD } else { 0.0 };
         bar::tools(ui, "rules-more", cx.room[0], run_w, |end, _| match end {
             bar::End::Left => {
                 let at = VIEWS.iter().position(|l| *l == on).unwrap_or(0);
@@ -372,21 +378,30 @@ impl Screen for GameType {
                     self.verbs(cx);
                 } else if on == Lens::Presets {
                     bar::gap(ui);
-                    self.presets.tools(cx);
+                    self.arena.flags(ui);
                     if !placement {
-                        bar::gap(ui);
+                        bar::next(ui);
                         let off = cx.app.match_forge_off();
                         let forge = Button::new("match-forge", "Edit in Forge…", "Edit the open level's spawns and objectives").off(off);
                         if bar::centred(ui, size::button(), || forge.show(ui)) {
                             map::open_forge(cx);
                         }
                     }
+                    bar::gap(ui);
+                    self.arena.views(ui);
+                    bar::gap(ui);
+                    self.presets.tools(cx);
                 } else if on == Lens::MapSetup {
                     bar::next(ui);
                     map::tools(cx);
                 }
             }
             bar::End::Right if script => {
+                if bar::centred(ui, size::button(), || build.show(ui)) {
+                    cx.app.rules.refresh();
+                    cx.show_pane("check");
+                }
+                bar::gap(ui);
                 let off = cx.app.rules.cases_listed().is_empty().then_some("Keep a match in Scenarios first");
                 if bar::centred(ui, size::button(), || run.off(off).show(ui)) {
                     scenarios::run(cx.app, &mut self.scenarios, None);

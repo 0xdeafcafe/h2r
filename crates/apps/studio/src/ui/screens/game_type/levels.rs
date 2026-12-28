@@ -4,7 +4,7 @@
 use scenario_edit::BlockKind;
 
 use crate::app::App;
-use crate::ui::kit::card::Card;
+use crate::ui::kit::card::{self, Card};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
@@ -25,7 +25,7 @@ fn stands(app: &App) -> Option<String> {
     let n = (0..scenario.block(block).len())
         .filter(|&i| scenario.get(block, i, "type").ok().and_then(|v| v.as_int()) == Some(0))
         .count();
-    Some(if n == 1 { "1 flag stand".into() } else { format!("{n} flag stands") })
+    Some(if n == 1 { "1 flag".into() } else { format!("{n} flags") })
 }
 
 impl Levels {
@@ -63,23 +63,34 @@ impl Levels {
         let width = ui.content_region_avail()[0];
         for level in levels {
             let id = format!("rules-level-{}", level.map);
-            let picture = if ui.is_rect_visible([width, size::row()]) {
-                level.picture.as_ref().and_then(|pic| cx.studio.map_list.picture(cx.gpu, &id, pic))
+            let picture = if ui.is_rect_visible([width, card::CHOICE]) {
+                level.picture.as_ref().and_then(|pic| {
+                    let texture = cx.studio.map_list.picture(cx.gpu, &id, pic)?;
+                    Some((texture, [pic.width, pic.height]))
+                })
             } else {
                 None
             };
             let note = if level.current { stands(cx.app) } else { None };
+            let note = note.as_deref().unwrap_or("Halo 2");
+            let texture = picture.map(|p| p.0);
             let does = if level.current { "This is the open level" } else { "Opens this level to try the game type" };
             let card = Card {
                 id: &id,
-                tip: Tip::new(&level.name, does).note(note.as_deref().unwrap_or("Halo 2")).picture(picture),
-                note: note.as_deref().unwrap_or_default(),
-                picture,
+                tip: Tip::new(&level.name, does).note(note).picture(texture),
+                note,
+                picture: texture,
                 icon: Icon::Level,
                 selected: level.current,
                 off,
             };
-            if card.compact(ui, width).clicked && !level.current && off.is_none() {
+            let hit = match picture {
+                Some(picture) => card.drawn(ui, width, 64.0, |[x, y], _| {
+                    card::cover(ui, picture, [x - 32.0, y - 18.0], [x + 32.0, y + 18.0], [0.5; 2]);
+                }),
+                None => card.choice(ui, width),
+            };
+            if hit.clicked && !level.current && off.is_none() {
                 level.open(cx.app, cx.actions);
             }
         }
@@ -120,7 +131,7 @@ mod tests {
         app.rules.set_text(draft.clone());
         h.frames(&mut app, 4).unwrap();
         let ([_, top, _, bottom], _) = h.scene.find("###rules-level-alpha").unwrap();
-        assert!((20.0..=22.0).contains(&(bottom - top)));
+        assert_eq!(bottom - top, crate::ui::kit::card::CHOICE);
         assert!(h.scene.find("###rules-level-mission").is_err());
         let click = |id: &str| Step::Click(id.into(), Button::Left);
         h.step(&mut app, &click("##rules-level-find")).unwrap();

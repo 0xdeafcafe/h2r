@@ -21,13 +21,13 @@ use crate::theme;
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool, tick};
-use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Boxed, Change, Combo, Number, search};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::{self, Draft};
+use crate::ui::kit::tile::{THUMB_ROW_H, ThumbRow, thumb_row_with};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll, text};
@@ -37,7 +37,6 @@ use crate::ui::shell::Cx;
 use crate::web::start::Ask;
 
 const START: &str = "##preset-start-list";
-const FORM: &str = "presets-form";
 const FIX_SCRIPT: &str = "Fix the errors in Script first";
 /// Said while the form has no disc's settings.
 #[cfg(feature = "native")]
@@ -61,6 +60,7 @@ pub(super) struct Presets {
     folds: BTreeMap<String, bool>,
     /// The preset the form showed last: another starts at its top.
     shown: Option<String>,
+    reset_scroll: bool,
     /// What each preset sets, in the list's order.
     counts: Option<Vec<Count>>,
 }
@@ -90,7 +90,7 @@ impl Presets {
         if self.shown != now {
             self.shown = now;
             self.folds.clear();
-            form::to_top(FORM);
+            self.reset_scroll = true;
         }
     }
 
@@ -114,7 +114,7 @@ impl Presets {
         let only = Tool::new("preset-changed", Icon::Filter, "Only what it changes", "Shows only the values the preset sets");
         if only.switch(self.changed).off(none).show(ui) {
             self.changed = !self.changed;
-            form::to_top(FORM);
+            self.reset_scroll = true;
         }
     }
 
@@ -123,7 +123,7 @@ impl Presets {
         let w = cx.room[0];
         let none = wrong.or(cx.app.game_setup.presets.selected.is_none().then_some("Pick a preset first"));
         let full = (count >= MAX_PRESETS).then(|| format!("A game type holds at most {MAX_PRESETS} presets"));
-        let find_w = (w - 3.0 * size::TOOL - space::EDGE).max((w * 0.45).floor());
+        let find_w = (w - 3.0 * size::TOOL - space::EDGE).clamp(0.0, 132.0);
         bar::pane_bar(ui, "preset-tools", w, find_w, |end, width| match end {
             bar::End::Left => {
                 let new = Tool::new("preset-new", Icon::Add, "New preset", "Starts with the game type's own values");
@@ -151,7 +151,6 @@ impl Presets {
 
     /// The top of the left pane. Leave the rest to the level list.
     pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) {
-        use variants::record::GameType;
         let ui = cx.ui;
         let [w, h] = cx.room;
         let parsed = cx.app.presets_parsed();
@@ -159,12 +158,6 @@ impl Presets {
         let listed = parsed.presets.clone();
         self.list_tools(cx, wrong, listed.len());
         let selected = cx.app.game_setup.presets.selected.clone();
-        let icon = match cx.app.game_setup.presets.editor().and_then(|e| e.current()).map(|v| v.game_type()) {
-            Some(GameType::Ctf | GameType::Territories) => Icon::Flag,
-            Some(GameType::Slayer | GameType::Oddball) => Icon::Skull,
-            Some(GameType::King | GameType::Assault) => Icon::Target,
-            _ => Icon::Rules,
-        };
         let why = cx.app.match_play_off();
         let no_level = why.as_deref();
         let query = self.find_preset.trim().to_lowercase();
@@ -184,7 +177,7 @@ impl Presets {
                 }
                 found = true;
                 if let Some(draft) = self.naming.as_mut().filter(|draft| draft.of.1 == p.name && draft.of.0 == cx.app.rules.display_name()) {
-                    if draft.row_checked(ui, "preset-row-name", size::row(), |name| cx.app.rename_preset(&p.name, name)).is_some() {
+                    if draft.row_checked(ui, "preset-row-name", THUMB_ROW_H, |name| cx.app.rename_preset(&p.name, name)).is_some() {
                         self.naming = None;
                     }
                     continue;
@@ -195,8 +188,8 @@ impl Presets {
                 let on = selected.as_ref() == Some(&p.name);
                 let id = format!("preset-{}", p.name);
                 let tip = Tip::new(&p.name, "Shows this preset's options").note(&details).key(Bound::Focused("Return"));
-                let card = Card { id: &id, tip, note: "", picture: None, icon, selected: on, off: None };
-                let hit = card.compact(ui, ui.content_region_avail()[0]);
+                let row = ThumbRow { thumb: None, title: &p.name, meta: description, chips: &[], trailing: None, selected: on };
+                let (_, hit) = thumb_row_with(ui, &id, row, &tip);
                 let mut rename = rename::requested(ui, &hit);
                 let mut play = no_level.is_none() && hit.key(ui, Key::F7) && ui.is_key_pressed_with_repeat(Key::F7, false);
                 if let Some(_menu) = menu::context(ui, &id, &hit) {
@@ -242,11 +235,14 @@ impl Presets {
         let count = at.and_then(|n| self.counts.as_ref()?.get(n).copied()).unwrap_or_default();
         let tip = Tip::new("Search options", "Looks in section names, options and their descriptions");
         if search(ui, "preset-option-find", tip, "Search options", &mut self.find_option, cx.room[0]) {
-            form::to_top(FORM);
+            self.reset_scroll = true;
             self.folds.retain(|id, _| !id.ends_with("-search"));
         }
         let query = self.find_option.trim().to_lowercase();
-        form::form(ui, FORM, || {
+        scroll(ui, "##presets-form", [0.0; 2], || {
+            if std::mem::take(&mut self.reset_scroll) {
+                ui.set_scroll_y(0.0);
+            }
             if query.is_empty() {
                 self.head(cx, &p);
             }
@@ -338,13 +334,14 @@ impl Presets {
         let was = self.folds.get(&key).copied().unwrap_or(expanded || sets > 0 || !query.is_empty());
         let mut open = was;
         let note = if open || sets == 0 { String::new() } else { format!("{sets} changed") };
-        form::section(ui, &section.id, &section.name, &note, &mut open, || {
+        form::band(ui, &section.id, &section.name, &note, &mut open);
+        if open {
             for line in &lines {
                 if let Some(to) = row(ui, line) {
                     edit(cx, line.target.edit(to));
                 }
             }
-        });
+        }
         if open != was {
             self.folds.insert(key, open);
         }
