@@ -386,6 +386,9 @@ pub(crate) mod size {
     pub(crate) const RUNNING_ARRAY: f32 = 176.0;
 
     // Model, material and tag inspectors.
+    pub(crate) const MODEL_PREVIEW_CONTROL: f32 = 68.0;
+    pub(crate) const MODEL_OPTION: f32 = 88.0;
+    pub(crate) const DAMAGE_PART: f32 = 112.0;
     pub(crate) const MODEL_START: f32 = 400.0;
     pub(crate) const MODEL_FOOT: f32 = 304.0;
     pub(crate) const LOOKS_FOOT: f32 = 184.0;

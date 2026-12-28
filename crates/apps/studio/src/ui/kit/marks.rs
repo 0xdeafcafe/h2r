@@ -366,9 +366,10 @@ impl Over {
 
     /// The chip at its foot on the right: how big it all is.
     pub(crate) fn count(&self, ui: &Ui, words: &str) {
+        let width = ui.calc_text_size(words)[0].ceil() + 2.0 * space::WORD;
         self.chip(
             ui,
-            [self.max[0], self.max[1] - space::WORD - size::TOOL],
+            [self.max[0] - space::WORD - width, self.max[1] - space::WORD - size::TOOL],
             words,
             t::DIM,
         );
