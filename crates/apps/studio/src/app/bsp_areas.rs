@@ -371,3 +371,10 @@ mod tests {
         assert_eq!((b.mode, b.selected), (AreaMode::Objects, None));
     }
 }
+
+impl App {
+    /// Resolve a point without changing the selection or the camera.
+    pub fn bsp_at(&self, point: [f32; 3]) -> Option<u16> {
+        u16::try_from(self.session.collision()?.locate(point, None)?.bsp).ok()
+    }
+}

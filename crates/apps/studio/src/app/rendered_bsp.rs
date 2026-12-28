@@ -16,7 +16,7 @@
 //! What the game renders is its status's `at.bsp`, read back every poll
 //! (`Play::pump_rendered_bsp`), never Studio's guess. In a held game the
 //! editor camera crossing into another BSP's bounds switches it
-//! ([`camera_bsp`]); while the game plays, its own switch volumes do, and
+//! (see `LevelCollision::locate`); while the game plays, its own switch volumes do, and
 //! the World offers the switch instead.
 
 use std::sync::Arc;
@@ -27,7 +27,6 @@ use map::TagId;
 use super::App;
 
 mod list;
-pub(crate) use list::inside;
 pub use list::ScenarioBsp;
 
 /// How long a switch may take to show in the game's status.
@@ -164,17 +163,6 @@ impl RenderedBsp {
             s
         })
     }
-}
-
-/// The BSP the camera at `eye` has gone into: one whose bounds hold it
-/// while the rendered one's do not (BSPs overlap where they meet; the
-/// rendered one keeps the camera there).
-pub fn camera_bsp(list: &[ScenarioBsp], rendered: u16, eye: [f32; 3]) -> Option<u16> {
-    let holds = |b: &ScenarioBsp| b.bounds.is_some_and(|bounds| inside(bounds, eye));
-    if list.iter().find(|b| b.index == rendered).is_some_and(holds) {
-        return None;
-    }
-    list.iter().find(|b| b.index != rendered && holds(b)).map(|b| b.index)
 }
 
 impl App {
@@ -314,9 +302,10 @@ impl App {
             r.offer = None;
             return;
         };
-        let list = self.scenario_bsps();
+        let into = self.session.collision().and_then(|c| c.locate(eye, Some(usize::from(rendered))))
+            .and_then(|at| u16::try_from(at.bsp).ok());
         let r = &mut self.areas.rendered;
-        let into = camera_bsp(&list, rendered, eye).filter(|i| r.failed != Some(*i));
+        let into = into.filter(|&i| i != rendered && r.failed != Some(i));
         if into.is_none() {
             r.failed = None;
         }
@@ -353,18 +342,6 @@ mod tests {
 
     fn bsp(index: u16, lo: f32, hi: f32) -> ScenarioBsp {
         ScenarioBsp { index, tag: TagId(0xe000_0000 + u32::from(index)), name: format!("bsp_0{index}"), bounds: Some(([lo, 0.0, 0.0], [hi, 10.0, 10.0])) }
-    }
-
-    #[test]
-    fn the_camera_goes_into_another_bsp_only_once_it_leaves_the_rendered_ones_bounds() {
-        let list = [bsp(0, 0.0, 100.0), bsp(1, 90.0, 200.0), bsp(2, 190.0, 300.0)];
-        // Inside the rendered BSP, the overlap included: it keeps the camera.
-        assert_eq!(camera_bsp(&list, 0, [50.0, 5.0, 5.0]), None);
-        assert_eq!(camera_bsp(&list, 0, [95.0, 5.0, 5.0]), None);
-        assert_eq!(camera_bsp(&list, 0, [150.0, 5.0, 5.0]), Some(1));
-        assert_eq!(camera_bsp(&list, 0, [250.0, 5.0, 5.0]), Some(2));
-        // Outside every BSP: no switch.
-        assert_eq!(camera_bsp(&list, 0, [500.0, 5.0, 5.0]), None);
     }
 
     #[test]

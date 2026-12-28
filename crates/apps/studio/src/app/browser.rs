@@ -262,7 +262,6 @@ pub mod rig;
 /// The structures of the level.
 pub mod rendered_bsp {
     mod list;
-    pub(crate) use list::inside;
     pub use list::ScenarioBsp;
 }
 pub mod rules_edit;
