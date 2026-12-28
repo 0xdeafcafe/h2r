@@ -82,6 +82,8 @@ struct Floor {
     cell: [usize; 2],
     z: f32,
     roofed: bool,
+    /// A face of the building's, and not the bare ground.
+    built: bool,
 }
 
 struct Grid {
@@ -190,6 +192,7 @@ impl Grid {
                     cell: [at % size[0], at / size[0]],
                     z,
                     roofed: is_over(z + SAME, z + ROOF),
+                    built: here.iter().any(|(o, floor)| *floor && (*o - z).abs() < SAME),
                 };
                 floors.push((at, floor));
             }
@@ -403,21 +406,27 @@ pub struct WayIn {
 }
 
 /// Of some rooms, given as boxes, which a player walks into from the ground
-/// outside: a place in the room that is not the ground under it, or the
-/// ground itself when nothing is over it. `None` for a building too wide to
-/// be looked at.
+/// outside. A box may be wider than the walls in it, so bare ground under the
+/// open sky is no place in a room that has a floor or a roof anywhere. `None`
+/// for a building too wide to be looked at.
 pub fn reached(mass: &Mass, materials: &[Material], rooms: &[[Vec3; 2]]) -> Option<Vec<bool>> {
     let grid = Grid::new(mass, &stops(materials))?;
-    let mut is_in = vec![false; rooms.len()];
-    for floor in grid.reach().0 {
+    let is_at = |floor: usize, room: &[Vec3; 2]| {
         let p = grid.place(floor);
-        for (room, is_in) in rooms.iter().zip(&mut is_in) {
-            // A floor may lie a little under its room's.
-            let is_at = p[2] >= room[0][2] - STEP && p[2] < room[1][2];
-            *is_in |= is_at && (0..2).all(|k| p[k] > room[0][k] && p[k] < room[1][k]);
-        }
-    }
-    Some(is_in)
+        // A floor may lie a little under its room's.
+        let is_high = p[2] >= room[0][2] - STEP && p[2] < room[1][2];
+        is_high && (0..2).all(|k| p[k] > room[0][k] && p[k] < room[1][k])
+    };
+    let is_inside = |floor: usize| {
+        let Floor { roofed, built, .. } = grid.floors.all[floor];
+        roofed || built
+    };
+    let reached = grid.reach().0;
+    let into = |room: &[Vec3; 2]| {
+        let has_inside = (0..grid.floors.all.len()).any(|i| is_inside(i) && is_at(i, room));
+        reached.iter().any(|i| (is_inside(*i) || !has_inside) && is_at(*i, room))
+    };
+    Some(rooms.iter().map(into).collect())
 }
 
 /// How many square units of floor under a building's roof, a unit or more in
@@ -485,6 +494,28 @@ mod tests {
         let mut low = room([2.0, 3.5], 0.0);
         front(&mut low, [2.0, 3.5], [0.6, 2.0], 0.0);
         assert_eq!(of(&low), 0.0);
+    }
+
+    #[test]
+    fn the_ground_beside_a_shut_room_is_not_in_it() {
+        let stone = [Material::new("plain_stone", false)];
+        // Wider than the walls all round.
+        let wide = [[-0.6, -0.6, 0.0], [6.6, 6.6, 5.0]];
+        let is_in = |m: &Mass| reached(m, &stone, &[wide]).unwrap()[0];
+        let open = room([2.0, 3.5], 0.0);
+        assert!(is_in(&open));
+        let mut shut = open.clone();
+        front(&mut shut, [2.0, 3.5], [0.0, 2.0], 0.0);
+        assert!(!is_in(&shut));
+        // Four walls with no floor and no roof: the ground is all there is.
+        let mut yard = Mass::default();
+        front(&mut yard, [0.0, 2.0], [0.0, 4.0], 0.0);
+        front(&mut yard, [3.5, 6.0], [0.0, 4.0], 0.0);
+        front(&mut yard, [0.0, 6.0], [0.0, 4.0], 6.0);
+        for x in [0.0, 6.0] {
+            quad(&mut yard, [[x, 0.0, 0.0], [x, 6.0, 0.0], [x, 6.0, 4.0], [x, 0.0, 4.0]]);
+        }
+        assert!(is_in(&yard));
     }
 
     #[test]

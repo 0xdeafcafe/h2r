@@ -70,7 +70,7 @@ its module may be mirrored. It holds for pieces put from then on.
 | Check | Is worked out from |
 |---|---|
 | Open edges | `Stood::open` |
-| Every room can be reached | a walk over the building's own faces from the ground outside (`building_chunks::walk::reached`) |
+| Every room can be reached | a walk over the building's own faces from the ground outside to a floor of the room, or to a place under its roof (`building_chunks::walk::reached`). A room with neither is its bare ground |
 | A Warthog fits the entrance | the clear width and height of its doorways against the Warthog's |
 | One style | each piece's level against the style's |
 | Triangles | shown over the 32,767 a level holds |
