@@ -11728,6 +11728,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rules-steps"
+version = "0.1.0"
+dependencies = [
+ "rules",
+]
+
+[[package]]
 name = "runtime"
 version = "0.1.0"
 dependencies = [
@@ -13857,6 +13864,7 @@ dependencies = [
  "reference-kit",
  "resvg",
  "rules",
+ "rules-steps",
  "scenario-edit",
  "script-names",
  "script-steps",

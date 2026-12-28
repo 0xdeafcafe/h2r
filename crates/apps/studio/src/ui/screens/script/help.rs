@@ -7,8 +7,8 @@ use std::ops::Range;
 use hs::Item;
 
 use super::find::Uses;
+use super::shown;
 use super::text::Under;
-use super::{shown, thing};
 use crate::app::scripts::nav::Key as DraftKey;
 use crate::app::{Action, App, ScriptAction};
 use crate::ui::kit::button::{Button, Tone};
@@ -18,7 +18,7 @@ use crate::ui::kit::layout::{Area, Pad};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::words::paragraph;
-use crate::ui::screens::parts::{button, fact, inset, opens, words_in};
+use crate::ui::screens::parts::{button, fact, inset, level_things as thing, opens, words_in};
 use crate::ui::shell::Cx;
 
 /// How many calls near it are listed.

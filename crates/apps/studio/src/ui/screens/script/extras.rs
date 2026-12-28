@@ -14,14 +14,12 @@ use crate::app::scripts::nav::Draft;
 use crate::app::scripts::{Entry, Loaded};
 use crate::app::{Action, App, ScriptAction};
 use crate::ui::kit::code::LineMark;
-use crate::ui::kit::drag::Carried;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Dock, Edge, Len};
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::Touch;
-use crate::ui::kit::{bar, drag, tabs};
+use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Cell, Cx, Pane, Place};
 
 /// The editors Open in names: its row, what it says, and the program.
@@ -41,6 +39,8 @@ pub(super) const STOPS: Option<Result<(), &str>> = Some(Ok(()));
 pub(super) const NO_ASSISTANT: Option<&str> = None;
 /// What a thing of the Level pane is for.
 pub(super) const PUTS: &str = "Drag it into a step, or press Return to put it in";
+/// There are steps to drag it into.
+pub(super) const CARRIES: bool = true;
 
 #[derive(Default)]
 pub(super) struct Extras {
@@ -255,15 +255,4 @@ pub(super) fn game(app: &App) -> Option<Cell> {
         None => "Game not running".to_owned(),
     };
     Some(Cell { id: "game", words, does: "The running level, which its scripts are read from", acts: true })
-}
-
-/// Lets the row just drawn be dragged into a step.
-pub(super) fn carry(ui: &Ui, at: &Touch, name: &Name, icon: Icon) {
-    drag::carry(ui, at, || Carried {
-        what: events::cargo(name),
-        name: name.name.clone(),
-        icon,
-        picture: None,
-        count: 1,
-    });
 }

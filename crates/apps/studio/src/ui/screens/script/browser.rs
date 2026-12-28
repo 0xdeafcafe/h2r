@@ -17,7 +17,6 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::Dock;
 use crate::ui::kit::menu::MenuRow;
-use crate::ui::kit::touch::Touch;
 use crate::ui::shell::{Cell, Cx, Pane};
 
 /// What the browser has for an editor on the computer: a file each way.
@@ -31,6 +30,7 @@ pub(super) const STANDS: &str = "How the script stands with the level";
 pub(super) const STOPS: Option<Result<(), &str>> = None;
 pub(super) const NO_ASSISTANT: Option<&str> = Some("Not in the browser: the assistant is a program on the computer");
 pub(super) const PUTS: &str = "Press Return to put it in at the cursor";
+pub(super) const CARRIES: bool = false;
 
 #[derive(Default)]
 pub(super) struct Extras;
@@ -121,5 +121,3 @@ pub(super) fn note(_: &App, _: &str) -> Option<String> {
 pub(super) fn game(_: &App) -> Option<Cell> {
     None
 }
-
-pub(super) fn carry(_: &Ui, _: &Touch, _: &Name, _: Icon) {}

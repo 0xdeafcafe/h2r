@@ -1,0 +1,12 @@
+[package]
+name = "rules-steps"
+description = "A game type's handler or function as steps, and the edits a step makes to the text"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+rules = { path = "../../formats/rules" }
+
+[lints]
+workspace = true

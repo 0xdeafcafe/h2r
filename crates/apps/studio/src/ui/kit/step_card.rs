@@ -39,6 +39,8 @@ pub(crate) struct StepCard<'a> {
     /// What it comes to, at the right.
     pub note: &'a str,
     pub selected: bool,
+    /// The part the keyboard is on.
+    pub held: Option<usize>,
 }
 
 /// What was done to a step.
@@ -119,8 +121,8 @@ impl StepCard<'_> {
                 if button(id, icon, words, does).width(cell.width()).show(ui) {
                     hit.part = Some(n);
                 }
-                if empty {
-                    line(&theme::paint(), a, b, t::ACCENT_HOVER);
+                if empty || self.held == Some(n) {
+                    line(&theme::paint(), a, b, if empty { t::ACCENT_HOVER } else { t::LINK });
                 }
                 hit.places.push((n, a, b));
             }

@@ -17,7 +17,7 @@ use crate::ui::kit::{card, icon};
 use crate::ui::screens::parts::{leaf, on_glass};
 use crate::ui::shell::Cx;
 
-pub(super) fn icon_of(name: &Name) -> Icon {
+pub(in crate::ui::screens) fn icon_of(name: &Name) -> Icon {
     name_icon(Some(&name.kind))
 }
 
@@ -50,7 +50,7 @@ fn members(app: &App, squad: usize) -> Vec<(String, usize)> {
 }
 
 /// `3 Grunts, 2 Jackals`; `16 by 46 m` for a volume; else its own detail.
-pub(super) fn about(app: &App, name: &Name) -> String {
+pub(in crate::ui::screens) fn about(app: &App, name: &Name) -> String {
     if name.kind == "squad" && let Some(squad) = squad(name) {
         let members: Vec<String> = members(app, squad).iter().map(|(path, many)| {
             let word = title(leaf(path));
@@ -74,7 +74,7 @@ fn floor(app: &App, name: &Name) -> Option<[f32; 2]> {
 
 /// The picture of who is in a squad, with its name on it. The level's own
 /// picture stands for what has none.
-pub(super) fn picture(cx: &mut Cx<'_, '_>, name: &Name, area: Area) {
+pub(in crate::ui::screens) fn picture(cx: &mut Cx<'_, '_>, name: &Name, area: Area) {
     let who = squad(name).and_then(|n| members(cx.app, n).into_iter().next()).map(|(path, _)| format!("tag:char:{path}"));
     let drawn = who.and_then(|id| {
         let pic = cx.app.object_picture(&id)?;
@@ -96,7 +96,7 @@ pub(super) fn picture(cx: &mut Cx<'_, '_>, name: &Name, area: Area) {
 }
 
 /// The still picture of the level that is open.
-pub(super) fn level_picture(cx: &mut Cx<'_, '_>) -> Option<card::Shown> {
+pub(in crate::ui::screens) fn level_picture(cx: &mut Cx<'_, '_>) -> Option<card::Shown> {
     let map = cx.app.session.map_name().map(str::to_owned)?;
     let pic = cx.app.campaign_level_picture("halo2", &map).or_else(|| cx.app.test_level_picture(&map))?;
     let id = cx.studio.map_list.picture(cx.gpu, &format!("script-level:{map}"), &pic)?;
@@ -104,7 +104,7 @@ pub(super) fn level_picture(cx: &mut Cx<'_, '_>) -> Option<card::Shown> {
 }
 
 /// A name and what it is, on glass at the picture's foot.
-pub(super) fn label(cx: &Cx<'_, '_>, area: Area, name: &str, about: &str) {
+pub(in crate::ui::screens) fn label(cx: &Cx<'_, '_>, area: Area, name: &str, about: &str) {
     let ui = cx.ui;
     let glass = area.inset(Stick::BottomLeft, [area.width(), size::TOOL], Pad::all(space::EDGE));
     let room = glass.pad(Pad::sides(space::EDGE, 0.0)).width().floor();

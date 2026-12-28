@@ -103,6 +103,7 @@ pub(crate) mod split;
 pub(crate) mod stage;
 pub(crate) mod stages;
 pub(crate) mod step_card;
+pub(crate) mod steps;
 pub(crate) mod strip;
 pub(crate) mod start;
 pub(crate) mod steer;
