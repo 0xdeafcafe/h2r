@@ -220,9 +220,10 @@ impl Screen for Guide {
     #[cfg(feature = "native")]
     fn status(&self, app: &App) -> Status {
         let practice = app.practice();
-        let hint = match app.guide_page() {
-            guide::START if practice.saves => "What you save goes to Practice now. Your own packages are not touched.",
-            guide::START => "Try it opens a copy in Practice. Your own packages are not touched.",
+        let page = app.guide_page();
+        let hint = match page {
+            _ if practice.saves => "What you save goes to Practice now. Your own packages are not touched.",
+            guide::START | "sound" => "Try it opens a copy in Practice. Your own packages are not touched.",
             _ => "Escape goes back to Home.",
         };
         let cells = practice.before.then(|| Cell {
@@ -231,7 +232,15 @@ impl Screen for Guide {
             does: "Brings back the Practice package that was thrown away or begun again",
             acts: true,
         });
-        Status { hint: hint.to_owned(), cells: cells.into_iter().collect() }
+        let source = app.source().map(|s| s.path()).or_else(|| app.halo1_source().map(|s| s.path()))
+            .or_else(|| app.content().map(|found| found.folder.as_path()))
+            .map(|path| Cell {
+                id: "guide-source",
+                words: path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned(),
+                does: "The disc or folder the levels come from",
+                acts: false,
+            });
+        Status { hint: hint.to_owned(), cells: cells.into_iter().chain(source).collect() }
     }
 
     #[cfg(not(feature = "native"))]

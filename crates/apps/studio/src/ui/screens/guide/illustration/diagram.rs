@@ -25,18 +25,22 @@ pub(in crate::ui::screens::guide) fn sound(ui: &Ui, area: Area, selected: Option
     let change = toolbar(ui, bar);
     let [picked, track] = timeline(ui, tracks);
     let [goes_into, in_game, finished] = inspector(ui, side);
-    status(ui, foot);
+    let status_mark = status(ui, foot);
     frame(area, t::LINE);
 
+    // Centre the numbered circles on the frame, clear of the controls.
+    let radius = size::ROW * 0.5;
+    let above = Pad { top: -radius, ..Pad::default() };
+    let beside = Pad { right: -radius, ..Pad::default() };
     let marks = [
-        (bar, Stick::TopLeft),
-        (change, Stick::Top),
+        (bar.pad(Pad { left: -radius, ..above }), Stick::TopLeft),
+        (change.pad(above), Stick::Top),
         (picked, Stick::TopLeft),
-        (track, Stick::Centre),
-        (goes_into, Stick::Right),
-        (in_game, Stick::Right),
-        (finished, Stick::Right),
-        (foot, Stick::Centre),
+        (track, Stick::Top),
+        (goes_into.pad(beside), Stick::Right),
+        (in_game.pad(beside), Stick::Right),
+        (finished.pad(beside), Stick::Right),
+        (status_mark, Stick::Left),
     ];
     for (n, (part, at)) in marks.into_iter().enumerate() {
         prose::marker(ui, part, at, n, selected == Some(n));
@@ -232,7 +236,7 @@ fn group(ui: &Ui, dock: &mut Dock<'_>, title: &str, fields: &[(&str, &str)]) -> 
     head
 }
 
-fn status(ui: &Ui, area: Area) {
+fn status(ui: &Ui, area: Area) -> Area {
     area.gradient(t::STATUS_READY);
     let rate = "44,100 Hz";
     let level = "Loudest -1.0 dB";
@@ -241,7 +245,10 @@ fn status(ui: &Ui, area: Area) {
         prose::SECTION_GAP,
     );
     let shift = host_shell::words::keys("Shift+Delete");
-    label(ui, cells[0], &format!("0.26 s picked on Shot. Delete closes the gap, {shift} leaves silence."), t::ON_SELECTED);
+    let hint = format!("0.26 s picked on Shot. Delete closes the gap, {shift} leaves silence.");
+    let mark = (ui.calc_text_size(&hint)[0].ceil() + space::WORD).min((cells[0].width() - size::ROW).max(0.0));
+    label(ui, cells[0].stick(Stick::Left, [mark, area.height()]), &hint, t::ON_SELECTED);
     label(ui, cells[1], level, t::ON_SELECTED);
     label(ui, cells[2], rate, t::ON_SELECTED);
+    cells[0].pad(Pad { left: mark, ..Pad::default() })
 }

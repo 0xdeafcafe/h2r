@@ -82,7 +82,7 @@ pub(super) fn steps(app: &mut App, pictures: &Pictures) -> ([First; 4], [bool; 4
             act: ("Open a level".to_owned(), "Lists every level of your disc"),
             off: (!disc).then(|| "Add your disc first".to_owned()),
             icon: Icon::Level,
-            level: "coagulation",
+            level: "beavercreek",
         },
         First {
             name: "Change something",
@@ -90,7 +90,7 @@ pub(super) fn steps(app: &mut App, pictures: &Pictures) -> ([First; 4], [bool; 4
             act: ("Show me".to_owned(), "Goes to the level, where anything can be picked and dragged"),
             off: no_level,
             icon: Icon::Move,
-            level: "beavercreek",
+            level: "coagulation",
         },
         First {
             name: "Play it",
@@ -98,7 +98,7 @@ pub(super) fn steps(app: &mut App, pictures: &Pictures) -> ([First; 4], [bool; 4
             act: (play, "Starts the game on this level"),
             off: catalogue::off(app, catalogue::get("play")),
             icon: Icon::Play,
-            level: "lockout",
+            level: "",
         },
     ];
     (first, app.first_steps(disc))
