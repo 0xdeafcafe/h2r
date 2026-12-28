@@ -8,14 +8,13 @@ use super::{Does, paid, percent};
 use crate::app::frame::plural;
 use crate::app::training::{State, Training, TrainingAction, act};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::plot::{Legend, Level as Line, Plot, Point};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{bar, feedback, live, row, tabs, touch, words};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::{bar, feedback, live, row, tabs, words};
 use crate::ui::shell::Cx;
-
-const PLOT_HEIGHT: f32 = 284.0;
 
 /// What the line is of.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -85,45 +84,36 @@ fn step_words(measure: Measure, s: &Step) -> String {
 
 impl Steps {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, [w, h]) = (cx.ui, cx.room);
+        let ui = cx.ui;
         let training = &cx.app.training;
         let Some(open) = &training.open else { return };
-        let y = ui.cursor_screen_pos()[1];
-        let (level, words) = said(training);
         let run = &open.run;
-        let summary = format!("{}  {words}", run.name);
-        if training.state == State::Done {
-            let rounds = run.steps.iter().flat_map(|s| std::iter::once(&s.start).chain(&s.tries))
-                .map(|score| score.played.len()).sum::<usize>();
-            let rounds = format!("{} rounds", words::thousands(rounds));
-            let right = ui.calc_text_size(&rounds)[0].ceil() + space::EDGE;
-            bar::pane_tools(ui, w, right, |end| match end {
-                bar::End::Left => bar::centred(ui, size::row(), || feedback::message(ui, level, &summary, (w - right - 2.0 * space::EDGE).max(1.0))),
-                bar::End::Right => bar::said(ui, &rounds),
-            });
-        } else {
-            live::note(ui, "training-progress", &[(level, summary)]);
-        }
+        let mut page = Dock::new(ui, Area::here(ui, cx.room));
+        page.top(size::BAND, |area| summary(ui, training, run, area));
         if training.state.active() {
             let done = training.progress().map(|(done, all)| done as f32 / all.max(1) as f32);
-            feedback::progress(ui, w, done);
+            page.top(space::GROUP, |area| feedback::progress(ui, area.width(), done));
         }
-        let left = (h - (ui.cursor_screen_pos()[1] - y)).max(1.0);
         if run.steps.is_empty() {
             let hint = format!("The starting bot and its tries play {} in total per step", plural(run.setup.rounds_a_step(), "round", "rounds"));
-            feedback::empty(ui, "training-first", Icon::Clock, "No step is finished yet", &hint, None, [w, left]);
+            page.fill(|area| feedback::empty(ui, "training-first", Icon::Clock, "No step is finished yet", &hint, None, area.size()));
             return;
         }
         let picked = training.shown().and_then(|s| run.steps.iter().position(|r| r.n == s.n));
-        self.head(ui, w, run);
-        let body = left - size::PANE_TOOLS;
-        let tall = PLOT_HEIGHT.min(body - size::BAND - 2.0 * size::row());
-        let mut to = if tall >= 64.0 { self.plot(ui, run, picked, [w, tall]) } else { None };
+        page.top(size::PANE_TOOLS, |area| self.head(ui, area.width(), run));
+        let body = page.rest();
+        let table_min = size::BAND + 2.0 * size::row();
+        let height = size::DIALOG_PREVIEW.min(body.height() - table_min);
+        let mut body = Dock::new(ui, body);
+        let mut to = if height >= size::VALUE_ROW_INLINE {
+            body.top(height, |area| self.plot(ui, run, picked, area.size())).flatten()
+        } else {
+            None
+        };
         if cx.focused && super::free(ui) {
             to = along(ui, run.steps.len(), picked).or(to);
         }
-        let used = ui.cursor_screen_pos()[1] - y;
-        to = self.table(ui, training, to.or(picked), cx.focused, [w, (h - used).max(1.0)]).or(to);
+        let to = body.fill(|area| self.table(ui, training, to.or(picked), cx.focused, area)).flatten().or(to);
         if let Some(n) = to.and_then(|at| run.steps.get(at)).map(|s| s.n) {
             // Explicit picks stay put while training continues. Esc follows the latest.
             cx.actions.push(act(TrainingAction::Step(Some(n))));
@@ -178,6 +168,27 @@ impl Steps {
     }
 }
 
+fn summary(ui: &Ui, training: &Training, run: &Run, area: Area) {
+    let area = area.paint(t::WINDOW);
+    let (level, words) = said(training);
+    let summary = format!("{}  {words}", run.name);
+    if training.state != State::Done {
+        live::note(ui, "training-progress", &[(level, summary)]);
+        return;
+    }
+    let rounds = run.steps.iter().flat_map(|s| std::iter::once(&s.start).chain(&s.tries))
+        .map(|score| score.played.len()).sum::<usize>();
+    let rounds = format!("{} rounds", words::thousands(rounds));
+    let mut dock = Dock::new(ui, area.pad(Pad::sides(space::EDGE, 0.0)));
+    let right = ui.calc_text_size(&rounds)[0].ceil();
+    dock.gap(space::WORD).right(Len::Is(right), |area| {
+        area.stick(Stick::Right, [right, size::TOOL]).draw(ui, |_| bar::said(ui, &rounds));
+    });
+    dock.fill(|area| {
+        area.stick(Stick::Left, [area.width(), size::row()]).draw(ui, |line| feedback::message(ui, level, &summary, line.width()));
+    });
+}
+
 /// Where the arrows, Home and End go from `on`, among `count` steps.
 fn along(ui: &Ui, count: usize, on: Option<usize>) -> Option<usize> {
     let last = count.checked_sub(1)?;
@@ -211,26 +222,34 @@ fn order(steps: &[Step], sorted: Option<(usize, bool)>, in_test: impl Fn(&Step) 
 }
 
 impl Steps {
-    fn table(&mut self, ui: &Ui, training: &Training, picked: Option<usize>, focused: bool, [w, h]: [f32; 2]) -> Option<usize> {
+    fn table(&mut self, ui: &Ui, training: &Training, picked: Option<usize>, focused: bool, area: Area) -> Option<usize> {
         let open = training.open.as_ref()?;
         let steps = &open.run.steps;
         let in_test = |s: &Step| training.versus.as_ref().is_some_and(|v| v.includes(&open.id, s.n));
         // Reserve the last column for the result of the update even in a
         // narrow document. The full scores remain in each row's tooltip.
         let fields = [
-            ("Step", 70.0, 0.0),
-            ("Reward", 108.0, 0.0),
-            ("Either way", 106.0, 390.0),
-            ("Won", 96.0, 465.0),
-            ("Rounds", 96.0, 740.0),
-            ("Tries ahead", 150.0, 595.0),
-            ("After the step", 0.0, 0.0),
+            ("Step", size::VALUE_ROW_NUMBER),
+            ("Reward", size::DIALOG_LABEL),
+            ("Either way", size::LABEL_W),
+            ("Won", size::COMBO_MIN),
+            ("Rounds", size::COMBO_MIN),
+            ("Tries ahead", size::LIST_SIDE_MIN),
+            ("After the step", 0.0),
         ];
-        let visible: Vec<_> = (0..fields.len()).filter(|&i| w >= fields[i].2).collect();
+        let mut visible = vec![0, 1, 6];
+        let mut needed = fields[0].1 + fields[1].1 + size::FORM_VALUE_MIN;
+        for i in [2, 3, 5, 4] {
+            needed += fields[i].1;
+            if area.width() >= needed {
+                visible.push(i);
+            }
+        }
+        visible.sort_unstable();
         let columns: Vec<_> = visible
             .iter()
             .map(|&i| {
-                let (title, width, _) = fields[i];
+                let (title, width) = fields[i];
                 row::Column { title, width, right: width > 0.0 }
             })
             .collect();
@@ -238,7 +257,8 @@ impl Steps {
         if sorted.is_none() {
             self.sorted = None;
         }
-        let change = row::table_head(ui, "training-steps", &columns, sorted);
+        let mut table = Dock::new(ui, area);
+        let change = table.top(size::BAND, |_| row::table_head(ui, "training-steps", &columns, sorted)).flatten();
         if let Some(i) = change {
             row::sort_by(&mut self.sorted, visible[i]);
         }
@@ -255,7 +275,7 @@ impl Steps {
         let shown = current.map(|i| (open.id.clone(), steps[i].n));
         let reveal = change.is_some() || self.shown != shown;
         self.shown = shown;
-        touch::scroll(ui, "##training-steps", [w, (h - size::BAND).max(1.0)], || {
+        table.rest().scroll(ui, "##training-steps", |_| {
             for i in rows {
                 let s = &steps[i];
                 let id = format!("training-step-{}", s.n);

@@ -65,7 +65,7 @@ multiplayer levels are available, **Open Games** leads to the disc and
 folder list. **Start training** appears once the settings are ready.
 With saved runs, the centre offers **Open the last run** instead.
 **Test match** sits below the graph and steps in a resizable pane that starts
-at 204 points. **Numbers** opens on the right for a finished step, with its
+at the shared 200-point height. **Numbers** opens on the right for a finished step, with its
 settings and scores expanded. **Keep this bot** shows the run and which step
 the bot came from, then offers to name and keep that bot.
 Runs lists the original maps, rules and rewards below the kept bots, with

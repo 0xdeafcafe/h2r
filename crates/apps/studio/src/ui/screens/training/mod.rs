@@ -446,14 +446,14 @@ impl Screen for Training {
         match app.training.view {
             View::Train => vec![
                 Pane::new("runs", "Runs", Icon::Graph, Place::Left),
-                Pane::new("values", "Numbers", Icon::Curve, Place::Right).size(300.0),
-                Pane::new("setup", "Setup", Icon::Settings, Place::Right).size(300.0),
-                Pane::new("compare", "Test match", Icon::Players, Place::Foot).size(204.0),
+                Pane::new("values", "Numbers", Icon::Curve, Place::Right),
+                Pane::new("setup", "Setup", Icon::Settings, Place::Right),
+                Pane::new("compare", "Test match", Icon::Players, Place::Foot),
             ],
-            View::Playtest => vec![Pane::new("matches", "Setup", Icon::Settings, Place::Right).size(340.0)],
+            View::Playtest => vec![Pane::new("matches", "Setup", Icon::Settings, Place::Right).size(size::EMPTY_WIDTH)],
             View::Superbounce => vec![
-                Pane::new("spots", "Setup", Icon::Settings, Place::Right).size(340.0),
-                Pane::new("spartans", "Spartans", Icon::Players, Place::Right).size(340.0),
+                Pane::new("spots", "Setup", Icon::Settings, Place::Right).size(size::EMPTY_WIDTH),
+                Pane::new("spartans", "Spartans", Icon::Players, Place::Right).size(size::EMPTY_WIDTH),
             ],
         }
     }

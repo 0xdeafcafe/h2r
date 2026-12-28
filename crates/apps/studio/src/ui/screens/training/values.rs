@@ -9,11 +9,12 @@ use crate::app::training::{Model, TrainingAction, act};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::form::Property;
+use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::screens::changes::parts::Sight;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tokens::size;
-use crate::ui::kit::{bar, feedback, row, touch};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::{feedback, row};
 use crate::ui::screens::parts::{facts::fact, opens, words_in};
 use crate::ui::shell::Cx;
 
@@ -32,7 +33,7 @@ impl Default for Values {
 
 /// What `scored` did, a bot, beside its rival. `who` names the two.
 pub(super) fn did(ui: &Ui, id: &str, scored: &Scored, who: [&str; 2], focused: bool) {
-    let columns = [("Per bot per round", 0.0), (who[0], 70.0), (who[1], 84.0)]
+    let columns = [("Per bot per round", 0.0), (who[0], size::VALUE_ROW_NUMBER), (who[1], size::FACT_LABEL[0])]
         .map(|(title, width)| row::Column { title, width, right: width > 0.0 });
     let _ = row::table_head(ui, id, &columns, None);
     let won = [percent(scored.win), percent(1.0 - scored.win)];
@@ -80,22 +81,18 @@ impl Values {
         let mut pin = false;
         let mut watch = None;
         let mut on_from = false;
-        touch::scroll(ui, "##training-values", room, || {
+        Area::here(ui, room).scroll(ui, "##training-values", |column| column.put(|width| {
             if opens(ui, "training-numbers", &format!("After step {}", step.n), "", &mut self.open[0]) {
-                let columns = [("Setting", 0.0), ("At first", 76.0), ("After", 72.0)].map(|(title, width)| row::Column { title, width, right: width > 0.0 });
+                let columns = [("Setting", 0.0), ("At first", size::VALUE_ROW_NUMBER), ("After", size::VALUE_ROW_NUMBER)]
+                    .map(|(title, width)| row::Column { title, width, right: width > 0.0 });
                 let _ = row::table_head(ui, "training-numbers-head", &columns, None);
                 for (m, was, now) in run.moved(&step.params) {
                     let cells = [number(m, was), number(m, now)];
                     row::table_row(ui, &format!("training-number-{}", m.key), &columns, &[m.name, &cells[0], &cells[1]], false, focused, None);
                 }
                 let does = "The next run starts from these numbers. It is set up at once, and starts when you say";
-                bar::pane_tools(ui, ui.content_region_avail()[0], 0.0, |end| {
-                    if matches!(end, bar::End::Left) {
-                        on_from = bar::centred(ui, size::button(), || {
-                            Button::new("training-on-from", "Train on from here", does).icon(Icon::Graph).show(ui)
-                        });
-                    }
-                });
+                let button = Button::new("training-on-from", "Train on from here", does).icon(Icon::Graph);
+                on_from = action(ui, width, Stick::Left, button);
             }
             let rounds = crate::app::frame::plural(step.start.played.len(), "round", "rounds");
             if opens(ui, "training-did", &format!("At the start of step {}", step.n), &rounds, &mut self.open[1]) {
@@ -130,13 +127,7 @@ impl Values {
                 let label = format!("Keep step {}", step.n);
                 let save = Button::new("training-save-ok", &label, "Keep these numbers as a bot on this machine")
                     .icon(Icon::Save).tone(Tone::Primary).key(Bound::Own("Return")).off(invalid.as_deref());
-                let mut pressed = false;
-                let w = ui.content_region_avail()[0];
-                bar::pane_tools(ui, w, save.natural(ui), |end| {
-                    if matches!(end, bar::End::Right) {
-                        pressed = bar::centred(ui, size::button(), || save.show(ui));
-                    }
-                });
+                let pressed = action(ui, width, Stick::Right, save);
                 keep = invalid.is_none() && (pressed || entered);
                 if let Some(why) = invalid {
                     crate::ui::screens::parts::words_in(ui, &why);
@@ -164,7 +155,7 @@ impl Values {
                     }
                 }
             }
-        });
+        }));
         if pin && training.step != Some(step.n) {
             cx.actions.push(act(TrainingAction::Step(Some(step.n))));
         }
@@ -183,4 +174,11 @@ impl Values {
         }
         keep
     }
+}
+
+fn action(ui: &Ui, width: f32, at: Stick, button: Button<'_>) -> bool {
+    Area::here(ui, [width, size::PANE_TOOLS]).draw(ui, |area| {
+        let part = area.pad(Pad::sides(space::EDGE, 0.0)).stick(at, [button.natural(ui), size::button()]);
+        part.draw(ui, |area| button.width(area.width()).show(ui)).unwrap_or(false)
+    }).unwrap_or(false)
 }
