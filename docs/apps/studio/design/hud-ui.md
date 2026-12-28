@@ -623,7 +623,7 @@ team: the colours a team gives it are worked out by its material.
 | Words of the game's | Edit the selected text in each language. Saving writes to the browser package |
 | Every string | Search the open level, compare languages and follow uses in the dock |
 | Now, Before | As here. Game and Difference are not there |
-| From the game, Follow, Hold in game, Game backdrop | Require the paired desktop game |
+| From the game, Follow, Hold in game, Game backdrop | Disabled with the reason. These controls need a paired desktop game. The state fields still work |
 | Play | With the keys |
 | A package's HUD | Its file is kept in the browser. **Download** in the bar gives it |
 | Make | Its menu says that picture sources need the desktop app |

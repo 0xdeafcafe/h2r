@@ -109,6 +109,14 @@ pub(crate) struct Studio {
 }
 
 impl Studio {
+    pub(crate) fn hud_paired(&self) -> bool {
+        false
+    }
+
+    pub(crate) fn hud_sender(&self) -> Result<fn(Option<serde_json::Value>), String> {
+        Err("Pair a game in the desktop editor".into())
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             viewport: ViewportView::new(),

@@ -292,7 +292,6 @@ impl Hud {
             cx.app.hud_show_tag(name);
         }
         self.follow_menu(cx.app, &front);
-        #[cfg(feature = "native")]
         self.state.follow(cx, &front);
         let facts = Rc::new(self.read(cx.app, front));
         self.facts = Some((frame, facts.clone()));

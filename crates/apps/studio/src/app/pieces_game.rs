@@ -11,6 +11,11 @@ use crate::app::bench_stage::StageView;
 use crate::app::map_pack::Picture;
 
 impl App {
+    pub(crate) fn hud_vitals(&self) -> Option<[f32; 2]> {
+        let (_, player) = self.pairing.player()?;
+        Some([player.shield, player.body])
+    }
+
     /// Ask the game for another picture.
     pub fn board_again(&mut self) {
         self.board.taken = None;

@@ -296,6 +296,17 @@ pub struct Studio {
 }
 
 impl Studio {
+    pub(crate) fn hud_paired(&self) -> bool {
+        self.play.play.is_paired()
+    }
+
+    pub(crate) fn hud_sender(&self) -> Result<impl Fn(Option<serde_json::Value>) + '_, String> {
+        if let Some(why) = self.play.play.hud_hold_off() {
+            return Err(why);
+        }
+        Ok(move |inputs| self.play.play.hold_hud(inputs))
+    }
+
     /// Whether Game is the content of Here's World.
     #[cfg(test)]
     pub(crate) fn level_shows_game(&self) -> bool {
