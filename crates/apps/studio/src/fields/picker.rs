@@ -409,7 +409,7 @@ fn number_dialog(ui: &Ui, open: &mut Open, n: usize, now: &[u8], actions: &mut V
         crate::ui::kit::form::sheet::refused_edge(ui);
         feedback::explain(ui, Level::Error, why, width);
     }
-    ui.separator();
+    menu::rule(ui);
     match menu::dialog_foot_typed(ui, "pick-number", "Set", open.problem.as_deref(), entered) {
         Some(true) => {
             let Ok(value) = parsed else { return false };
@@ -588,7 +588,7 @@ fn reference(
         });
     }
     words::muted(ui, format!("{} matching tags", words::thousands(list.len())));
-    ui.separator();
+    menu::rule(ui);
     let target = selected.or_else(|| doc.tag(TagId(current)));
     let beside = Button::new("pick-open", "Open in tab", "Opens the highlighted tag or the current tag without changing the reference")
         .off(target.is_none().then_some("Highlight a tag to open it"));

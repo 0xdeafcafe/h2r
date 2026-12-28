@@ -191,7 +191,7 @@ impl EffectUi {
             }
             if let Some(Err(why)) = self.systems.get(&system) {
                 pending |= is_reading(why);
-                note.clone_from(why);
+                note = crate::plain::reason(why);
             }
         }
         if self
@@ -226,12 +226,12 @@ impl EffectUi {
             .unwrap_or_else(|| framing::fit(bounds, &[], angles, size, 0.0));
         let view = scenario_edit::native_view::render_camera(&camera, size);
         let picture = self.frame.as_mut().map(|(stage, id)| {
-            for (&tag, system) in &self.systems {
+            for system in self.systems.values() {
                 if let Ok(system) = system
                     && let Err(why) =
                         stage.prepare(gpu.device, gpu.queue, app.shown_tags().rev(), system)
                 {
-                    note = format!("{tag:?}: {why}");
+                    note = crate::plain::reason(&why);
                 }
             }
             stage.draw_on(
