@@ -49,15 +49,15 @@ const STATUS: MethodDef = def(
 );
 const TRAIN: MethodDef = def(
     m::VOICE_CLONE_TRAIN,
-    "Fine-tune a character's clone on its whole dataset (the lines with text) as a background job: installs the local model (whisper.cpp) first when it is not. The managed local voice has no non-Python model that trains, so a real run is refused with that sentence; tests use a fake one. The weights are written under <data root>/voices/<character>/model and used by voice.clone.say from then on. Refused while another job runs, for a backend that does not train, and for a dataset under `min_minutes` of speech (default 10). voice.dataset.status follows it",
-    r#"{"character":"string","steps?":"integer","min_minutes?":"number","backend?":"string (f5-mlx)"}"#,
+    "Teach a character's voice from its lines that are fit to learn from, from the start, as a background job, and use what that ends with for voice.clone.say from then on, with nobody asked. voice.teach.start is the same with the points of it heard and one of them picked. It is kept under <data root>/voices/<character>/model. Refused while another job runs, before the voice it starts from was fetched (voice.teach.fetch), and for a dataset under `min_minutes` of speech (default 10). voice.dataset.status follows it",
+    r#"{"character":"string","steps?":"integer","min_minutes?":"number","backend?":"string (f5)"}"#,
     r#"{"job":"integer","state":"running","character":"string","backend":"string","lines":"integer","minutes":"number"}"#,
     r#"{"character":"cortana","min_minutes":0}"#,
 );
 const SAY: MethodDef = def(
     m::VOICE_CLONE_SAY,
     "Say a line in a game character's voice with the local clone (nothing leaves the machine): the model copies the delivery of a reference line from the character's dataset (`reference`, a clip id or source tag; default a subtitled line of about 7 s) and uses the character's fine-tune when there is one. The line then goes the way voice.say's do: cached by request, trimmed, measured and brought to the median loudness of the character's own lines on the disc (`sound.measure`'s meter), saved as 44.1 kHz mono 16-bit WAV under <data root>/voices/<character>, played unless `play` is false; with `clip` it is saved as clips/<clip>.wav and voice.commit copies it into the checkout. When the local model is not installed the install starts and the call is REFUSED with step install",
-    r#"{"character":"string","text":"string (at most 500 characters)","reference?":"string","speed?":"number (0.5 to 2)","out?":"string","clip?":"string","play?":"boolean (default true)","target_lufs?":"number","fresh?":"boolean","backend?":"string (f5-mlx or qwen3-tts)"}"#,
+    r#"{"character":"string","text":"string (at most 500 characters)","reference?":"string","speed?":"number (0.5 to 2)","out?":"string","clip?":"string","play?":"boolean (default true)","target_lufs?":"number","fresh?":"boolean","backend?":"string (f5)"}"#,
     r#"{"engine":"clone","character":"string","backend":"string","model":"string","reference":"{id,text,source_tag,duration_ms}|null","text":"string","cached":"boolean","key":"string","file":"string","raw":"string","levels":"levels","raw_levels":"levels","trimmed_ms":"{head,tail}","gain_db":"number","limited":"boolean","target":"{lufs,from:given|character|fallback,lines,why?,lufs_spread,peak_dbfs_spread}","verdict":"{level,over_p90_db,peak_over_p90_db,text}","playback":"{playing,output?,duration_ms?,why?}","ready?":"{clip,repo_path,clips_entry,exists,commit}"}"#,
     r#"{"character":"cortana","text":"Hold on, Chief.","play":false}"#,
 );
@@ -65,7 +65,7 @@ const SAY: MethodDef = def(
 const SAY_BATCH: MethodDef = def(
     m::VOICE_SAY_BATCH,
     "Say many lines in game characters' voices as one batch, the way the Voices window's \"Say all\" does: each row is said exactly as voice.clone.say says a line (cached, trimmed, brought to the character's loudness, saved under <data root>/voices/<character>, never played). Rows come from `rows` (each {text, character?, clip?, tag?}: `character` defaults to the batch's, `clip` names a standalone sound item, `tag` is a target snd! path), from `lines` (one row per line of the text; a tab splits an output name from the text) and from `file` (a text file of lines, at most 1 MB). The previous batch is replaced, unless `append`, and is REFUSED while rows are still queued or running. A row with a problem (no text, no voice, a bad or repeated output name) is failed at once with why; the others are queued. With `wait` the call returns when every row has ended; without it the Voices window's frames say one row each, so poll voice.batch.status. A row's model failure fails that row only. The model is `backend`",
-    r#"{"character?":"string (the batch's default voice; an id of voice.characters)","rows?":"[{text,character?,clip?,tag?}]","lines?":"string","file?":"string","append?":"boolean","wait?":"boolean (default false)","backend?":"string (f5-mlx or qwen3-tts)"}"#,
+    r#"{"character?":"string (the batch's default voice; an id of voice.characters)","rows?":"[{text,character?,clip?,tag?}]","lines?":"string","file?":"string","append?":"boolean","wait?":"boolean (default false)","backend?":"string (f5)"}"#,
     r#"{"added":"integer","queued":"integer","counts":"{idle,queued,running,done,failed}","active":"boolean","rows":"[row of voice.batch.status]"}"#,
     r#"{"character":"cortana","rows":[{"text":"Hold on, Chief.","clip":"cortana-hold"}],"wait":true}"#,
 );
@@ -93,10 +93,11 @@ const BATCH_SAVE: MethodDef = def(
 
 /// The error, with what to do next for a clone that is not ready.
 fn clone_error(app: &App, e: VoiceError) -> RpcError {
+    use crate::voice::sidecar::{no_base, no_model};
     // What is missing: the model (its install has been started), or the
     // character's dataset or its text.
     let step = match &e {
-        VoiceError::Setup(w) if w.contains(crate::voice::sidecar::no_model()) => Some("model"),
+        VoiceError::Setup(w) if [no_model(), no_base()].iter().any(|why| w.contains(why)) => Some("model"),
         VoiceError::Setup(w) if w.contains("install") => Some("install"),
         VoiceError::Setup(_) => Some("dataset"),
         _ => None,

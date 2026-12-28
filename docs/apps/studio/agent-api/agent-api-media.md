@@ -867,12 +867,13 @@ candidates. A bad `list` or `text` is `INVALID_PARAMS`; no disc open and
 no imported level is `REFUSED`. It writes nothing: no dataset, manifest,
 transcript or cache file, no sidecar, no training.
 
-**`voice.clone.train {character, steps?, min_minutes?, backend?}`** starts
-the fine-tune on the character's lines with text as a background job
-(installing the model first when needed) and answers `{job, state:
-"running", lines, minutes}`. It is `REFUSED` under `min_minutes` of speech
-(default 10), without a dataset, or while a job runs, and
-`INVALID_PARAMS` for a backend that does not train.
+**`voice.clone.train {character, steps?, min_minutes?, backend?}`** teaches
+the voice from its lines that are fit to learn from, from the start, as a
+background job, and says its lines with what that ends with. It answers
+`{job, state: "running", lines, minutes}`. It is `REFUSED` under `min_minutes`
+of speech (default 10), without a dataset, before the voice it starts from was
+fetched, or while a job runs. `voice.teach.*` is the same with the points
+heard and one of them picked (below).
 
 **`voice.clone.say {character, text, reference?, speed?, out?, clip?,
 play?, target_lufs?, fresh?, backend?}`** says `text` with the clone,
@@ -975,7 +976,23 @@ window shows.
 | `voice.cast.set {voice, name?, ends?, folders?, language?}` | What is set about a voice: how the names of its lines end, folders besides, the language it is listened to in. An empty one is the game's own again |
 | `voice.cast.add {name, ends?, folders?, language?}` | A voice of the user's own |
 | `voice.cast.remove {voice}` | Takes it off the list. Its files stay in `dir`. Refused while a step of its set-up runs |
-| `voice.view {voice?, pane?, shown?, find?, all?, kind?, id?, draft?}` | What the window shows, changed first by what is given |
+| `voice.view {voice?, pane?, shown?, find?, all?, kind?, id?, draft?}` | What the window shows, changed first by what is given. `pane` is `lines`, `setup` or `teach` |
+
+### Teaching a voice
+
+[Teaching a voice](../design/voice-teach.md) (`api/voice_teach.rs`).
+
+| Method | Does |
+|---|---|
+| `voice.teach.state {voice?, lines?}` | `state` (`no model`, `choosing`, `learning`, `stopped`, `done`), the `step` of `steps`, the time `left`, why it cannot start (`off`) or failed, what is `ready` against what it needs, the three lines it says, what was `kept`. `lines` lists its lines, each with `on` and `why` |
+| `voice.teach.set {voice?, line?, on?, say?, steps?, every?}` | Ticks a line or leaves it out, changes one of the three lines (`{n, words}`), or the numbers (0 is as many as fit the lines). Each is one step of Undo |
+| `voice.teach.fetch {voice?}` | Fetches the voice every other starts from, 701 MB, as a job. `job` is null when it is here |
+| `voice.teach.start {voice?, again?}` | Learns from the ticked lines, or goes on from where it was stopped; `again` starts over |
+| `voice.teach.stop {voice?}` | Stops the learning, or the fetching. Both go on later |
+| `voice.teach.keep {voice?, step?, kept?}` | Uses the point after `step` (the newest when not given), or one that was `kept` before, for new lines |
+| `voice.teach.remove {voice?, kept}` | Removes one that was kept |
+| `voice.samples {voice?}` | The three lines at each point as files, and the real line they copy |
+| `voice.samples.play {voice?, step?, n?, real?, line?}` | Plays line `n` after `step`, after the real one unless `real` is false; or a line it learns from |
 
 ## Look
 

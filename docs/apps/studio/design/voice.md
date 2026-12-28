@@ -9,7 +9,7 @@ Tests: `crates/apps/studio/src/ui/screens/voice/tests.rs`, `crates/apps/studio/s
 Switch: none.
 
 ```text
- [Lines | Set up]  New line  Lines from a file  Say them all | play stop            [Search her lines] [which]
+ [Lines | Set up | Teach]  New line  Lines from a file  Say them all | play stop            [Search her lines] [which]
 +------------------+-----------------------------------------------------+ +-----------------------+
 | Search           | She says                 | What is happening        | |      (her face)       |
 | On this level  4 | +----------------------+ | +----------------------+ | | This line             |
@@ -190,7 +190,7 @@ same name puts it over the one before.
 | A | Says the take again |
 | C | Plays a real line and then the take |
 | N | Starts another line |
-| 1, 2 | Lines, Set up |
+| 1, 2, 3 | Lines, Set up, [Teach](voice-teach.md) |
 | Delete | Removes the picked line, once it was asked |
 | Escape | Stops the takes that are being said, else what plays |
 | ⌘F | Searches the lines |
@@ -200,7 +200,7 @@ same name puts it over the one before.
 | On the screen | Call |
 |---|---|
 | The voices, the steps of one | `voice.state` |
-| The steps' buttons | `voice.read`, `voice.listen`, `voice.clone.train` |
+| The steps' buttons | `voice.read`, `voice.listen`; Teach opens [its own pane](voice-teach.md) |
 | Stop | `voice.stop` |
 | The list | `voice.lines`, `voice.line.play`, `voice.made.open`, `voice.made.remove` |
 | The new line, This line | `voice.newline.{start,set,write,pick,batch,discard}` |

@@ -33,7 +33,7 @@ native = [
     "dep:texture-upscale",
     "dear-imgui-rs/test-engine", "dear-imgui-rs/system-clipboard",
     "dep:mem-watch", "dep:pollster", "dep:png", "dep:portable-pty",
-    "dep:vt100", "dep:tempfile", "dep:app", "dep:app-icon", "host-shell/dialogs", "dep:content", "dep:content-hash", "dep:level-packs", "dep:level-light", "dep:workspace",
+    "dep:vt100", "dep:tempfile", "dep:app", "dep:app-icon", "host-shell/dialogs", "dep:content", "dep:content-hash", "dep:voice-teach", "dep:level-packs", "dep:level-light", "dep:workspace",
     "dep:pathfind", "dep:starter-map", "dep:structure-import", "dep:serde_yaml_ng", "dep:bitmap-edit", "dep:font",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:rules", "dep:hopper-edit",
     "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:campaign-evolved-view", "dep:campaign-evolved-map", "dep:campaign-evolved-tags", "dep:assets", "dep:audio", "audio/device", "audio/snapshot", "audio/zstd",
@@ -141,6 +141,8 @@ app = { path = "../app", default-features = false, optional = true }
 # The Dock icon for the unbundled editor (content/app-icon).
 app-icon = { path = "../app-icon", optional = true }
 content-hash = { workspace = true, optional = true }
+# Teaching a voice (src/app/voice_teach.rs).
+voice-teach = { path = "../../tools/voice-teach", optional = true }
 content = { workspace = true, optional = true }
 # The Light lens's lightmap recipe and the live bounce beside a bundle
 # (src/app/light_recipe.rs, src/app/light_bake.rs).

@@ -67,18 +67,20 @@ pub struct Pronouns {
     pub they: &'static str,
     /// Her, his or their.
     pub their: &'static str,
+    /// Her, him or them.
+    pub them: &'static str,
     pub says: &'static str,
 }
 
-const SHE: Pronouns = Pronouns { they: "she", their: "her", says: "says" };
-const HE: Pronouns = Pronouns { they: "he", their: "his", says: "says" };
-const THEY: Pronouns = Pronouns { they: "they", their: "their", says: "say" };
+const SHE: Pronouns = Pronouns { they: "she", their: "her", them: "her", says: "says" };
+const HE: Pronouns = Pronouns { they: "he", their: "his", them: "him", says: "says" };
+const THEY: Pronouns = Pronouns { they: "they", their: "their", them: "them", says: "say" };
 
 /// How `voice` is spoken of. A voice of the user's own is they.
 pub fn pronouns(voice: &str) -> Pronouns {
     match voice {
         "cortana" | "miranda" => SHE,
-        "gravemind" => Pronouns { they: "it", their: "its", says: "says" },
+        "gravemind" => Pronouns { they: "it", their: "its", them: "it", says: "says" },
         ANNOUNCER => HE,
         v if dataset::character(v).is_some() => HE,
         _ => THEY,

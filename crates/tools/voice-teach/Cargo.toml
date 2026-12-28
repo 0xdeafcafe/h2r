@@ -1,0 +1,17 @@
+[package]
+name = "voice-teach"
+description = "Teaching a voice from its own lines: which lines are fit to learn from and why the others are not, how far the learning is, the points it is heard at, and what is kept of it"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/design/voice-teach.md"]
+status = "in progress"
+
+[dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

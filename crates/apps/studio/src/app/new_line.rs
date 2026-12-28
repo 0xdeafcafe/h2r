@@ -414,8 +414,7 @@ impl App {
     pub fn new_line_voice(&self, id: &str) -> Option<VoiceState> {
         let s = self.voice_status(id)?;
         let setup = self.voices.new_lines.setup(id).filter(|s| s.step.running());
-        let backend = self.voices.backend();
-        let ready = id == ANNOUNCER || s.built && (s.tuned || !backend.trains());
+        let ready = id == ANNOUNCER || s.built && s.tuned;
         let cannot = s.built.then(|| self.voice_maker(engine_of(id)).standing(id).say.err()).flatten();
         let (state, detail) = if let Some(su) = setup {
             ("training", self.setup_line(su))
@@ -673,10 +672,8 @@ impl App {
                         Some(Err(why)) => set(self, Step::Failed(why)),
                     };
                 }
-                let backend = self.voices.backend();
                 self.voices.clone.voices_dir = self.voices_dir();
                 if !train
-                    || !backend.trains()
                     || self.voices.clone.trained(&character).is_some()
                 {
                     return set(self, Step::Ready);

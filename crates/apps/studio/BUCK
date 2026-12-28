@@ -198,6 +198,7 @@ workspace_library(
         "//crates/tools/structure-import:structure-import",
         "//crates/tools/structure-pack:structure-pack",
         "//crates/tools/texture-upscale:texture-upscale",
+        "//crates/tools/voice-teach:voice-teach",
         "//crates/tools/water-edit:water-edit",
         "//crates/tools/workspace:workspace",
     ] + select({
@@ -379,6 +380,7 @@ workspace_test(
         "//crates/tools/structure-import:structure-import",
         "//crates/tools/structure-pack:structure-pack",
         "//crates/tools/texture-upscale:texture-upscale",
+        "//crates/tools/voice-teach:voice-teach",
         "//crates/tools/water-edit:water-edit",
         "//crates/tools/workspace:workspace",
     ] + select({
@@ -556,6 +558,7 @@ workspace_binary(
         "//crates/tools/structure-import:structure-import",
         "//crates/tools/structure-pack:structure-pack",
         "//crates/tools/texture-upscale:texture-upscale",
+        "//crates/tools/voice-teach:voice-teach",
         "//crates/tools/water-edit:water-edit",
         "//crates/tools/workspace:workspace",
         ":studio",

@@ -79,7 +79,8 @@ impl VoiceSource for Fake {
 
 /// A launcher whose sidecars answer at once, in Rust: no whisper.cpp,
 /// no network. It records every request; `say` writes a 24 kHz tone,
-/// `transcribe` a made-up transcript, `train` an empty weights file.
+/// `transcribe` a made-up transcript, `train` empty weights, and a tone for
+/// each line at each point it is heard at.
 #[derive(Clone, Debug, Default)]
 pub struct FakeLauncher {
     pub installed: Arc<AtomicBool>,
@@ -239,9 +240,25 @@ impl Sidecar for FakeSidecar {
                     p.text = Some(format!("loss {:.4}", 1.0 / i as f64));
                     progress(&p);
                 }
-                let w = out.join("model.safetensors");
-                std::fs::write(&w, b"").unwrap();
-                Ok(json!({"checkpoint": w.display().to_string(), "steps": 3}))
+                // As the real one leaves it: a folder for each point, with a
+                // take of each line and what was learnt by then.
+                let steps = params["steps"].as_u64().unwrap_or(3);
+                let says = params["say"].as_str().map(|f| std::fs::read_to_string(f).unwrap().lines().count());
+                let mut at: Vec<u64> = (0..steps).step_by(params["every"].as_u64().unwrap_or(steps).max(1) as usize).collect();
+                at.push(steps);
+                for step in at.into_iter().filter(|_| says.is_some()) {
+                    let dir = out.join("points").join(format!("{step:05}"));
+                    std::fs::create_dir_all(&dir).unwrap();
+                    for n in 1..=says.unwrap_or(0) {
+                        std::fs::write(dir.join(format!("{n:02}.wav")), audio::write_wav(&clone_signal(), 24_000)).unwrap();
+                    }
+                    if step > 0 {
+                        std::fs::write(dir.join("adapter.safetensors"), b"learnt").unwrap();
+                    }
+                }
+                let w = out.join("adapter.safetensors");
+                std::fs::write(&w, b"learnt").unwrap();
+                Ok(json!({"checkpoint": w.display().to_string(), "steps": steps}))
             }
             "hello" | "prepare" => Ok(json!({"backend": params["backend"]})),
             other => Err(VoiceError::Model(format!("no op {other}"))),

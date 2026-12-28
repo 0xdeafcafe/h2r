@@ -114,6 +114,7 @@ fn run<B: Backend>(args: &[String]) -> Result<()> {
             out: Path::new(out),
             strict: true,
             going: None,
+            every: None,
         };
         let start = Instant::now();
         return model.train(&fit, &mut |event| match event {

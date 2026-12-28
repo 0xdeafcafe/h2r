@@ -1,19 +1,17 @@
-//! The local voice model behind the [`Sidecar`] trait: speech to text by
-//! whisper.cpp (its `whisper-cli` binary, run as a process; no Python, no
-//! library link). docs/apps/studio/voice-cloning.md, "The sidecar".
+//! What runs on this computer for the voices, behind the [`Sidecar`] trait:
+//! speech to text by whisper.cpp (its `whisper-cli` binary, run as a
+//! process), and our own voice model, which says lines and is taught voices
+//! ([`super::f5`]). docs/apps/studio/voice-cloning.md, "The sidecar".
 //!
 //! **Ops.** `hello` (which engine and model), `prepare` (nothing to fetch
-//! here: the weights come with [`Launcher::install`]), `transcribe`
-//! (`{files, language}`: each WAV's text) and the two that need a speech
-//! model Studio has no non-Python way to run: `say` and `train` refuse
-//! with a sentence that says so. There is no Rust or whisper.cpp
-//! counterpart of the F5-TTS and Qwen3-TTS cloning models used before, so
-//! cloning a line (zero-shot or fine-tuned) is not available from the
-//! managed launcher.
+//! here: the weights come with [`Launcher::install`]) and `transcribe`
+//! (`{files, language}`: each WAV's text) are whisper.cpp's. `say` and
+//! `train` are the voice model's, which [`Launcher::launch_speaker`] starts.
 //!
 //! **Where things are.** `<caches>/voice-clone/whisper/` holds the ggml
 //! model (`ggml-large-v3-turbo-q5_0.bin`), its install log and the
-//! 16 kHz scratch clips. Install checks for `whisper-cli` (`brew install
+//! 16 kHz scratch clips, and `f5-base/` the voice our own model starts from
+//! ([`Launcher::fetch_base`]). Install checks for `whisper-cli` (`brew install
 //! whisper-cpp`; or `H2_WHISPER_CLI` names it) and downloads the model once
 //! with `curl`; a transcription never touches the network, and no audio is
 //! ever sent anywhere.
@@ -25,7 +23,8 @@ use std::process::{Command, Stdio};
 use content_hash::Sha256;
 use serde_json::{Value, json};
 
-use super::{VoiceError, audio};
+use super::maker::StopWith;
+use super::{VoiceError, audio, f5};
 
 /// Where the model is downloaded from, once, by `curl`.
 pub const MODEL_URL: &str =
@@ -38,33 +37,34 @@ pub const MODEL_FILE: &str = "ggml-large-v3-turbo-q5_0.bin";
 /// `whisper-cli` on the `PATH` or where Homebrew puts it).
 pub const CLI_ENV: &str = "H2_WHISPER_CLI";
 
-/// Why this computer says nothing new.
+/// Why this computer says nothing new: the voice program is not here.
 pub fn no_model() -> &'static str {
     host_shell::words::fixed("No voice that runs on this Mac can say new lines yet")
+}
+
+/// Why it says nothing new until the voice it starts from was fetched.
+pub fn no_base() -> &'static str {
+    host_shell::words::fixed("This Mac needs a voice to start from. Teach fetches it")
 }
 
 /// The sample rate whisper.cpp reads.
 const WHISPER_RATE: u32 = 16_000;
 
-/// The clone models Studio's settings name. Speech to text is the same for
-/// both; saying a line and fine-tuning are refused for both (see the module
-/// doc).
+/// The voice models a call may name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Backend {
-    /// F5-TTS: zero-shot and the fine-tune (neither runs here).
+    /// F5-TTS v1 Base, in our own `voice-f5`: it copies a voice from one
+    /// line, and is taught one.
     #[default]
-    F5Mlx,
-    /// Qwen3-TTS's base model: zero-shot only (does not run here).
-    Qwen3Tts,
+    F5,
 }
 
 impl Backend {
-    pub const ALL: [Backend; 2] = [Backend::F5Mlx, Backend::Qwen3Tts];
+    pub const ALL: [Backend; 1] = [Backend::F5];
 
     pub fn id(self) -> &'static str {
         match self {
-            Backend::F5Mlx => "f5-mlx",
-            Backend::Qwen3Tts => "qwen3-tts",
+            Backend::F5 => "f5",
         }
     }
 
@@ -72,12 +72,7 @@ impl Backend {
         Backend::ALL
             .into_iter()
             .find(|b| b.id() == s)
-            .ok_or_else(|| VoiceError::Invalid(format!("backend: f5-mlx or qwen3-tts, not {s:?}")))
-    }
-
-    /// Whether it can be fine-tuned.
-    pub fn trains(self) -> bool {
-        self == Backend::F5Mlx
+            .ok_or_else(|| VoiceError::Invalid(format!("backend: f5, not {s:?}")))
     }
 }
 
@@ -132,6 +127,28 @@ pub trait Launcher: Send + Sync {
         let _ = backend;
         Ok(())
     }
+    /// Whether it could be taught a voice, once the one it starts from is
+    /// fetched, or why not.
+    fn teaches(&self, backend: Backend) -> Result<(), VoiceError> {
+        self.speaks(backend)
+    }
+    /// Whether all that says a line is installed.
+    fn says(&self, backend: Backend) -> bool {
+        self.installed(backend)
+    }
+    /// Starts what says lines and is taught voices.
+    fn launch_speaker(&self, backend: Backend) -> Result<Box<dyn Sidecar>, VoiceError> {
+        self.launch(backend)
+    }
+    /// The voice the model starts from has to be fetched first.
+    fn needs_base(&self) -> bool {
+        false
+    }
+    /// Fetches it: a long step, run on a job's thread.
+    fn fetch_base(&self, progress: &mut dyn FnMut(&Progress), stop_with: StopWith<'_>) -> Result<(), VoiceError> {
+        let _ = (progress, stop_with);
+        Ok(())
+    }
     /// Installs `backend`: the long step, run on a job's thread.
     fn install(
         &self,
@@ -174,6 +191,8 @@ pub struct Managed {
     root: PathBuf,
     /// A `whisper-cli` to use instead of looking for one (tests).
     tool: Option<PathBuf>,
+    /// A `voice-f5` to use instead of the one beside Studio (tests).
+    speaker: Option<PathBuf>,
 }
 
 impl Default for Managed {
@@ -184,13 +203,28 @@ impl Default for Managed {
 
 impl Managed {
     pub fn new(root: PathBuf) -> Managed {
-        Managed { root, tool: None }
+        Managed { root, tool: None, speaker: None }
     }
 
     /// The same launcher using `tool` as `whisper-cli`.
     pub fn with_tool(mut self, tool: PathBuf) -> Managed {
         self.tool = Some(tool);
         self
+    }
+
+    /// The same launcher using `speaker` as `voice-f5`.
+    pub fn with_speaker(mut self, speaker: PathBuf) -> Managed {
+        self.speaker = Some(speaker);
+        self
+    }
+
+    fn speaker(&self) -> Option<PathBuf> {
+        self.speaker.clone().or_else(f5::beside)
+    }
+
+    /// The voice our own model starts from.
+    fn base(&self) -> PathBuf {
+        self.root.join("f5-base")
     }
 
     /// `whisper-cli`: the one given, `H2_WHISPER_CLI`, or the one on the path.
@@ -224,9 +258,31 @@ impl Launcher for Managed {
             && v["stamp"].as_str() == Some(stamp(b).as_str())
     }
 
-    /// whisper.cpp hears words. It says none.
-    fn speaks(&self, _b: Backend) -> Result<(), VoiceError> {
-        Err(VoiceError::Setup(no_model().into()))
+    fn speaks(&self, b: Backend) -> Result<(), VoiceError> {
+        self.teaches(b)?;
+        if self.needs_base() { Err(VoiceError::Setup(no_base().into())) } else { Ok(()) }
+    }
+
+    fn teaches(&self, _b: Backend) -> Result<(), VoiceError> {
+        self.speaker().map(drop).ok_or_else(|| VoiceError::Setup(no_model().into()))
+    }
+
+    fn says(&self, b: Backend) -> bool {
+        self.speaks(b).is_ok()
+    }
+
+    fn launch_speaker(&self, b: Backend) -> Result<Box<dyn Sidecar>, VoiceError> {
+        self.speaks(b)?;
+        let program = self.speaker().ok_or_else(|| VoiceError::Setup(no_model().into()))?;
+        Ok(Box::new(f5::F5::new(program, self.base())))
+    }
+
+    fn needs_base(&self) -> bool {
+        !f5::base_there(&self.base())
+    }
+
+    fn fetch_base(&self, progress: &mut dyn FnMut(&Progress), stop_with: StopWith<'_>) -> Result<(), VoiceError> {
+        f5::fetch(&self.base(), progress, stop_with)
     }
 
     fn install(&self, b: Backend, progress: &mut dyn FnMut(&Progress)) -> Result<(), VoiceError> {
@@ -239,7 +295,7 @@ impl Launcher for Managed {
         progress(&Progress::new("tool", 0, 2));
         let cli = self.cli().ok_or_else(|| {
             VoiceError::Setup(format!(
-                "the local voice needs whisper.cpp's whisper-cli: `brew install whisper-cpp`, or set {CLI_ENV} to it"
+                "writing down what is said needs whisper.cpp's whisper-cli: `brew install whisper-cpp`, or set {CLI_ENV} to it"
             ))
         })?;
         let model = self.model(b);
@@ -286,7 +342,7 @@ impl Launcher for Managed {
     fn launch(&self, b: Backend) -> Result<Box<dyn Sidecar>, VoiceError> {
         if !self.installed(b) {
             return Err(VoiceError::Setup(format!(
-                "the local voice model ({}) is not installed",
+                "what this computer listens with is not installed (for {})",
                 b.id()
             )));
         }
@@ -376,13 +432,6 @@ impl Whisper {
             .collect::<Vec<_>>()
             .join(" "))
     }
-
-    fn refuse(&self, what: &str) -> VoiceError {
-        VoiceError::Model(format!(
-            "{} cannot {what} here: Studio's local voice runs speech to text with whisper.cpp only, and has no non-Python model that clones a voice",
-            self.backend.id()
-        ))
-    }
 }
 
 impl Sidecar for Whisper {
@@ -421,8 +470,6 @@ impl Sidecar for Whisper {
                 }
                 Ok(json!({"texts": texts}))
             }
-            "say" => Err(self.refuse("say a line")),
-            "train" => Err(self.refuse("fine-tune")),
             other => Err(VoiceError::Model(format!("no op {other:?}"))),
         }
     }

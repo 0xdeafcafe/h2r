@@ -1346,7 +1346,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(alt("Down"), X::Campaigns, "Move the mission down"),
     panel(key("Delete"), X::Campaigns, "Take the mission out"),
     over(panel(key("Space"), X::Voice, "Play what is picked, or stop")),
-    panel(key("Enter"), X::Voice, "Keep the take, or open the line"),
+    panel(key("Enter"), X::Voice, "Keep the take, open the line, or tick it"),
     over(panel(cmd("Enter"), X::Voice, "Say the line")),
     panel(key("Left"), X::Voice, "The take before"),
     panel(key("Right"), X::Voice, "The take after"),
@@ -1357,6 +1357,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("N"), X::Voice, "Start another line"),
     panel(key("1"), X::Voice, "Show the lines"),
     panel(key("2"), X::Voice, "Show the steps that set it up"),
+    panel(key("3"), X::Voice, "Show how it is taught"),
     panel(key("Delete"), X::Voice, "Remove the picked line"),
     panel(key("Escape"), X::Voice, "Stop the takes, or what plays"),
     // The Clip screen (`ui::screens::clip`). The kit's timeline answers

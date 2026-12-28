@@ -234,7 +234,7 @@ fn a_line_is_said_by_the_clone_at_the_characters_loudness() {
     );
     assert_eq!(r["engine"], "clone");
     assert_eq!(r["cached"], false);
-    assert_eq!(r["backend"], "f5-mlx");
+    assert_eq!(r["backend"], "f5");
     // The reference: the subtitled line nearest 7 s.
     assert_eq!(r["reference"]["text"], "I'll be right here.", "{r}");
     assert_eq!(r["target"]["from"], "character");
@@ -397,7 +397,7 @@ fn a_fine_tune_runs_as_a_job_and_the_clone_uses_it() {
     ));
     assert_eq!(e.code, code::REFUSED);
     assert!(e.message.contains("minutes"), "{}", e.message);
-    // No fine-tune for the zero-shot backend.
+    // A model that is not here.
     let e = fails(api.call(
         &mut app,
         m::VOICE_CLONE_TRAIN,
@@ -411,7 +411,7 @@ fn a_fine_tune_runs_as_a_job_and_the_clone_uses_it() {
         &mut api,
         &mut app,
         m::VOICE_CLONE_TRAIN,
-        json!({"character": "cortana", "backend": "f5-mlx", "min_minutes": 0, "steps": 3}),
+        json!({"character": "cortana", "backend": "f5", "min_minutes": 0, "steps": 3}),
     );
     assert_eq!(r["state"], "running");
     assert_eq!(r["lines"], 2);
@@ -463,7 +463,7 @@ fn a_fine_tune_runs_as_a_job_and_the_clone_uses_it() {
         json!({"character": "cortana", "text": "Hold on.", "play": false}),
     );
     assert!(
-        said["model"].as_str().unwrap().starts_with("f5-mlx.ft-"),
+        said["model"].as_str().unwrap().starts_with("f5.ft-"),
         "{said}"
     );
     let asked = fake.calls_of("say");
@@ -471,7 +471,7 @@ fn a_fine_tune_runs_as_a_job_and_the_clone_uses_it() {
         asked.last().unwrap()["checkpoint"]
             .as_str()
             .unwrap()
-            .ends_with("model.safetensors")
+            .ends_with("adapter.safetensors")
     );
 }
 
@@ -500,7 +500,7 @@ fn a_failing_model_is_reported_and_the_job_list_says_why() {
 }
 
 #[test]
-fn a_small_dataset_trains_once_the_floor_is_lowered_and_the_zero_shot_model_needs_no_fine_tune() {
+fn a_small_dataset_trains_once_the_floor_is_lowered() {
     let t = Temp::new("floor");
     let mut app = test_app(&t);
     let fake = test_setup(&mut app, true, true);
@@ -521,26 +521,6 @@ fn a_small_dataset_trains_once_the_floor_is_lowered_and_the_zero_shot_model_need
     let mut api = Api::new();
     let done = wait(&mut api, &mut app, id);
     assert_eq!(done["state"], "done", "{done}");
-
-    // The picker's choice: the zero-shot model says the line from a
-    // reference clip and the dataset's text, with no fine-tune, and
-    // cannot be trained.
-    app.voices.set_backend(crate::voice::sidecar::Backend::Qwen3Tts);
-    let said = call(
-        &mut api,
-        &mut app,
-        m::VOICE_CLONE_SAY,
-        json!({"character": "cortana", "text": "Hold on.", "play": false}),
-    );
-    assert_eq!(said["backend"], "qwen3-tts");
-    assert_eq!(said["model"], "qwen3-tts");
-    let asked = fake.calls_of("say");
-    let last = asked.last().unwrap();
-    assert_eq!(last["backend"], "qwen3-tts");
-    assert_eq!(last["checkpoint"], Value::Null);
-    assert!(last["reference"]["path"].as_str().unwrap().ends_with(".wav"));
-    assert!(!last["reference"]["text"].as_str().unwrap().is_empty());
-    assert!(app.voice_clone_train("cortana", None, Some(0.0)).is_err());
 }
 
 #[test]

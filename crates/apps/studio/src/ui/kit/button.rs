@@ -785,6 +785,13 @@ pub(crate) fn check(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, changed: bo
     hit
 }
 
+/// A checkbox drawn in a cell of a row, which answers for it.
+pub(crate) fn tick_cell(cell: super::layout::Area, on: bool, off: bool) {
+    use super::field::{Tick, tick_face};
+    let (at, _) = cell.stick(super::layout::Stick::Centre, [size::CHECK; 2]).corners();
+    tick_face(&theme::paint(), at, if on { Tick::On } else { Tick::Off }, false, off);
+}
+
 /// A checkbox alone, whose words stand elsewhere: they are its tooltip's.
 /// Whether it was flipped.
 pub(crate) fn tick(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, off: Option<&str>) -> bool {

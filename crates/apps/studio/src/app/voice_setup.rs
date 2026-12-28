@@ -116,7 +116,7 @@ impl Act {
         match self {
             Act::ReadLevel | Act::ReadAll => "voice.read",
             Act::Listen => "voice.listen",
-            Act::Teach => "voice.clone.train",
+            Act::Teach => "voice.teach.start",
             Act::Write | Act::Announcer => "voice.view",
             Act::LookAgain => "voice.state",
         }
@@ -193,7 +193,12 @@ pub fn time_left(took: Duration, done: u64, left: u64) -> Option<String> {
     })
 }
 
-fn left_of(job: &JobView) -> Option<String> {
+/// How far a job is, where it counts.
+pub fn share_of_job(job: &JobView) -> Option<f32> {
+    (job.progress.total > 0).then(|| share_of(&job.progress))
+}
+
+pub(super) fn left_of(job: &JobView) -> Option<String> {
     let (at, first) = job.feed.first?;
     let p = &job.progress;
     time_left(at.elapsed(), p.done.saturating_sub(first), p.total.saturating_sub(p.done))
@@ -384,7 +389,7 @@ fn teach(f: &Facts, of: &Pronouns, jobs: &Jobs) -> Card {
         card.progress = Some(share_of(p));
         card.count = (p.total > 0).then(|| format!("{} of {}", p.done, p.total));
         card.words = match &card.count {
-            Some(c) => format!("Round {c}. It runs on {here}."),
+            Some(c) => format!("Step {c}. It runs on {here}."),
             None => format!("Getting ready. It runs on {here}."),
         };
         card.left = left_of(j);

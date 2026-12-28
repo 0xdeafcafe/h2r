@@ -1,14 +1,16 @@
 //! Teaches a voice from a shell, whole: the rows are read, the fit goes on
 //! from where it was stopped, and what was learnt is put in a folder with a
-//! README (README.md, "Teach a voice and hear it").
+//! README (README.md, "Teach a voice and hear it"). Along the way it can say
+//! the same lines every few hundred steps, so that what it learns is heard.
 use crate::{
-    Model,
+    Model, audio, samples,
     serve::{RATE, SEED, steps_for},
     train::{Event, Fit, mark},
 };
 use anyhow::{Context, Result, bail, ensure};
 use burn::{backend::Autodiff, tensor::backend::Backend};
 use std::{
+    cell::Cell,
     fs,
     path::{Path, PathBuf},
     time::Instant,
@@ -18,6 +20,22 @@ use std::{
 pub const ADAPTER: &str = "adapter.safetensors";
 /// What a stopped fit goes on from, beside it.
 const GOING: &str = "going.safetensors";
+/// Where it is heard along the way, beside both: a folder for each point.
+pub const POINTS: &str = "points";
+/// How the points are named, so that they sort.
+pub fn point_dir(step: usize) -> String {
+    format!("{step:05}")
+}
+
+/// What is said at each point, and how often there is one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hear {
+    /// A line of text for each take. One that starts with `#` is passed over.
+    pub words: PathBuf,
+    pub every: usize,
+    /// Part of the path of the row to copy, instead of the one picked.
+    pub like: Option<String>,
+}
 
 /// What a voice is taught with, and where it is kept.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,14 +48,27 @@ pub struct Teach {
     pub steps: Option<usize>,
     pub rate: f32,
     pub seed: u64,
+    pub hear: Option<Hear>,
 }
 
+const USAGE: &str = "expected teach BASE LINES.jsonl OUT [--steps N] [--rate R] [--seed N] \
+                     [--say WORDS.txt --every N [--like PART]]";
+
 impl Teach {
-    /// `BASE LINES.jsonl OUT [--steps N] [--rate R] [--seed N]`.
+    /// `BASE LINES.jsonl OUT [--steps N] [--rate R] [--seed N]
+    /// [--say WORDS.txt --every N [--like PART]]`.
     pub fn of(args: &[String]) -> Result<Self> {
         let (plain, mut given) = options(args)?;
         let [base, lines, out] = &plain[..] else {
-            bail!("expected teach BASE LINES.jsonl OUT [--steps N] [--rate R] [--seed N]")
+            bail!(USAGE)
+        };
+        let words: Option<PathBuf> = take(&mut given, "say")?;
+        let every: Option<usize> = take(&mut given, "every")?;
+        let like: Option<String> = take(&mut given, "like")?;
+        let hear = match (words, every) {
+            (Some(words), Some(every)) if every > 0 => Some(Hear { words, every, like }),
+            (None, None) if like.is_none() => None,
+            _ => bail!("--say and --every go together, and --every is 1 or more"),
         };
         let ask = Self {
             base: base.into(),
@@ -46,6 +77,7 @@ impl Teach {
             steps: take(&mut given, "steps")?,
             rate: take(&mut given, "rate")?.unwrap_or(RATE as f32),
             seed: take(&mut given, "seed")?.unwrap_or(SEED),
+            hear,
         };
         no_more(&given)?;
         Ok(ask)
@@ -184,6 +216,61 @@ pub(crate) fn clock(seconds: f32) -> String {
     }
 }
 
+/// Says the lines of `hear` at a point of a fit, into a folder of its own.
+/// Takes that are there already are passed over.
+struct Heard {
+    words: Vec<String>,
+    copied: samples::Row,
+    reference: Vec<f32>,
+    dir: PathBuf,
+    seed: u64,
+}
+
+impl Heard {
+    fn new(hear: &Hear, ask: &Teach, part: &Path) -> Result<Self> {
+        let text = fs::read_to_string(&hear.words)
+            .with_context(|| format!("the words, {}", hear.words.display()))?;
+        let words: Vec<_> = samples::words(&text).into_iter().map(String::from).collect();
+        ensure!(!words.is_empty(), "{} has no words", hear.words.display());
+        let copied = samples::pick(&samples::rows(&ask.lines)?, hear.like.as_deref())?.clone();
+        let reference = audio::read(&copied.path)?;
+        Ok(Self {
+            words,
+            copied,
+            reference,
+            dir: part.join(POINTS),
+            seed: ask.seed,
+        })
+    }
+
+    fn point<B: burn::tensor::backend::AutodiffBackend>(
+        &self,
+        model: &mut Model<B>,
+        step: usize,
+        say: &mut dyn FnMut(&str),
+    ) -> Result<()> {
+        let dir = self.dir.join(point_dir(step));
+        fs::create_dir_all(&dir).with_context(|| format!("the folder {}", dir.display()))?;
+        // Before the first step it is the base, and nothing is learnt.
+        if step > 0 {
+            model.save_adapter(&dir.join(ADAPTER), step)?;
+        }
+        model.resting(|model| {
+            for (i, text) in self.words.iter().enumerate() {
+                let file = dir.join(format!("{:02}.wav", i + 1));
+                if file.is_file() {
+                    continue;
+                }
+                say(&format!("saying {} of {} after step {step}", i + 1, self.words.len()));
+                samples::take_of(model, &self.reference, &self.copied, text, self.seed, &file)?;
+            }
+            anyhow::Ok(())
+        })?;
+        say(&format!("point {step}: {}", dir.display()));
+        Ok(())
+    }
+}
+
 /// Teaches the voice, or goes on where it was stopped. `say` is told how far
 /// it is, a line at a time.
 pub fn run<B: Backend>(
@@ -212,6 +299,16 @@ pub fn run<B: Backend>(
     let (adapter, going) = (part.join(ADAPTER), part.join(GOING));
     say(&format!("Loading the base on {on}"));
     let mut model = Model::<Autodiff<B>>::load(&ask.base, device)?;
+    let heard = match &ask.hear {
+        Some(hear) => {
+            let heard = Heard::new(hear, ask, &part)?;
+            for w in &heard.words {
+                model.vocab.encode(w).with_context(|| format!("{w:?}"))?;
+            }
+            Some(heard)
+        }
+        None => None,
+    };
     let fit = Fit {
         manifest: &ask.lines,
         steps,
@@ -220,35 +317,48 @@ pub fn run<B: Backend>(
         out: &adapter,
         strict: false,
         going: Some(&going),
+        every: ask.hear.as_ref().map(|h| h.every),
     };
+    // Both what is told and what is heard are said through it, in turn.
+    let say = std::cell::RefCell::new(say);
+    let tell = |line: &str| (say.borrow_mut())(line);
     let (mut clips, mut first) = (0, 0);
     let mut unused = Vec::new();
     let mut probes = (0., 0.);
-    let mut start = Instant::now();
-    model.train(&fit, &mut |event| match event {
+    // When the steps began, less the time it was heard in between.
+    let start = Cell::new(Instant::now());
+    let mut on = |event: Event<'_>| match event {
         Event::Read { clips: n, left_out } => {
             clips = n;
             unused = left_out.to_vec();
-            say(&format!("{n} of {rows} lines are used"));
+            tell(&format!("{n} of {rows} lines are used"));
             for why in left_out {
-                say(&format!("Left out: {why}"));
+                tell(&format!("Left out: {why}"));
             }
         }
         Event::Begin { after, probe } => {
             (first, probes.0) = (after, probe);
-            start = Instant::now();
+            start.set(Instant::now());
             if after > 0 {
-                say(&format!("Going on after step {after}"));
+                tell(&format!("Going on after step {after}"));
             }
         }
         Event::Step { step, loss } => {
-            let each = start.elapsed().as_secs_f32() / (step - first) as f32;
-            say(&format!(
+            let each = start.get().elapsed().as_secs_f32() / (step - first) as f32;
+            tell(&format!(
                 "step {step} of {steps}  loss {loss:.4}  {each:.2} s a step  {} left",
                 clock(each * (steps - step) as f32)
             ));
         }
         Event::End { probe } => probes.1 = probe,
+    };
+    model.train_heard(&fit, &mut on, &mut |model, step| {
+        let begun = Instant::now();
+        if let Some(heard) = &heard {
+            heard.point(model, step, &mut |line| tell(line))?;
+        }
+        start.set(start.get() + begun.elapsed());
+        Ok(())
     })?;
     let told = readme(&Told {
         ask,
@@ -263,7 +373,7 @@ pub fn run<B: Backend>(
     fs::write(part.join("README.md"), told)?;
     fs::remove_file(&going).with_context(|| format!("clearing {}", going.display()))?;
     fs::rename(&part, &ask.out).with_context(|| format!("keeping {}", ask.out.display()))?;
-    say(&format!("Done: {}", ask.out.display()));
+    tell(&format!("Done: {}", ask.out.display()));
     Ok(())
 }
 
@@ -295,9 +405,17 @@ mod tests {
             "base a.jsonl kept --steps",
             "base a.jsonl kept --steps many",
             "base a.jsonl kept --speed 2",
+            "base a.jsonl kept --say words.txt",
+            "base a.jsonl kept --every 200",
+            "base a.jsonl kept --say words.txt --every 0",
         ] {
             assert!(Teach::of(&args(wrong)).is_err(), "{wrong}");
         }
+        assert_eq!(ask.hear, None);
+        let ask = Teach::of(&args("base a.jsonl kept --say words.txt --every 200")).unwrap();
+        let hear = ask.hear.unwrap();
+        assert_eq!((hear.words, hear.every), ("words.txt".into(), 200));
+        assert!(point_dir(200) < point_dir(1_000), "they sort");
         assert_eq!([clock(8.6), clock(125.)], ["9 s", "2 min 05 s"]);
     }
 

@@ -448,6 +448,7 @@ pub fn register(api: &mut Api) {
     // writes it, Keep adds it to the package (app::new_line).
     api.register(Box::new(super::voice_newline::VoiceNewLine));
     api.register(Box::new(super::voice_screen::VoiceScreen));
+    api.register(Box::new(super::voice_teach::VoiceTeach));
     // voice.inventory: what the sources hold for voice datasets, read only
     // (app::voice_inventory).
     api.register(Box::new(super::voice_inventory::VoiceInventory));

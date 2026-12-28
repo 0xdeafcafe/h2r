@@ -235,18 +235,18 @@ fn the_sidecar_is_installed_only_by_a_matching_stamp_and_a_tool() {
     let tool = t.0.join("whisper-cli");
     std::fs::write(&tool, b"").unwrap();
     let m = Managed::new(t.0.clone()).with_tool(tool.clone());
-    assert!(!m.installed(Backend::F5Mlx));
-    assert_eq!(m.dir(Backend::F5Mlx), t.0.join("whisper"));
-    assert!(matches!(m.launch(Backend::F5Mlx), Err(VoiceError::Setup(_))));
+    assert!(!m.installed(Backend::F5));
+    assert_eq!(m.dir(Backend::F5), t.0.join("whisper"));
+    assert!(matches!(m.launch(Backend::F5), Err(VoiceError::Setup(_))));
     // The model and a stamp of another model are not an install.
     let home = t.0.join("whisper");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join(MODEL_FILE), b"").unwrap();
     std::fs::write(home.join("installed.json"), r#"{"stamp": "old"}"#).unwrap();
-    assert!(!m.installed(Backend::F5Mlx));
-    let ok = serde_json::json!({"stamp": stamp(Backend::F5Mlx)});
+    assert!(!m.installed(Backend::F5));
+    let ok = serde_json::json!({"stamp": stamp(Backend::F5)});
     std::fs::write(home.join("installed.json"), ok.to_string()).unwrap();
-    assert!(m.installed(Backend::F5Mlx));
+    assert!(m.installed(Backend::F5));
     for b in Backend::ALL {
         assert_eq!(Backend::parse(b.id()).unwrap(), b);
     }
@@ -275,13 +275,13 @@ fn transcribing_runs_whisper_cli_on_a_16_khz_copy_and_saying_is_refused() {
     std::fs::write(home.join(MODEL_FILE), b"").unwrap();
     std::fs::write(
         home.join("installed.json"),
-        serde_json::json!({"stamp": stamp(Backend::F5Mlx)}).to_string(),
+        serde_json::json!({"stamp": stamp(Backend::F5)}).to_string(),
     )
     .unwrap();
     let clip = t.0.join("clip.wav");
     std::fs::write(&clip, audio::write_wav(&vec![1000i16; 24_000], 24_000)).unwrap();
 
-    let mut side = Managed::new(t.0.clone()).with_tool(tool).launch(Backend::F5Mlx).unwrap();
+    let mut side = Managed::new(t.0.clone()).with_tool(tool).launch(Backend::F5).unwrap();
     let mut seen = Vec::new();
     let r = side
         .call(
@@ -298,28 +298,31 @@ fn transcribing_runs_whisper_cli_on_a_16_khz_copy_and_saying_is_refused() {
     assert_eq!(std::fs::read_dir(home.join("scratch")).unwrap().count(), 0);
     assert_eq!(side.call("hello", serde_json::json!({}), &mut |_| {}).unwrap()["engine"], "whisper.cpp");
 
-    // No non-Python model clones a voice: both ops say so.
+    // It hears words and says none.
     for op in ["say", "train"] {
-        let e = side.call(op, serde_json::json!({}), &mut |_| {}).unwrap_err();
-        assert!(matches!(&e, VoiceError::Model(m) if m.contains("no non-Python model")), "{e}");
+        assert!(side.call(op, serde_json::json!({}), &mut |_| {}).is_err(), "{op}");
     }
 }
 
+/// What says lines is found and what it starts from is not there: it can be
+/// taught once that is fetched, and says nothing until then.
 #[test]
-fn a_library_failure_is_said_as_a_sentence_not_a_traceback() {
+fn a_voice_needs_its_program_and_then_what_it_starts_from() {
+    use super::sidecar::{Backend, Launcher, Managed, no_base, no_model};
+    let t = Temp::new("speaker");
+    let none = Managed::new(t.0.clone());
+    if super::f5::beside().is_none() {
+        assert_eq!(none.teaches(Backend::F5).unwrap_err().to_string(), no_model());
+    }
+    let m = none.with_speaker(t.0.join("voice-f5"));
+    assert!(m.teaches(Backend::F5).is_ok() && m.needs_base());
+    assert_eq!(m.speaks(Backend::F5).unwrap_err().to_string(), no_base());
+    assert!(!m.says(Backend::F5) && m.launch_speaker(Backend::F5).is_err());
+}
+
+#[test]
+fn a_failure_of_the_voice_model_is_a_short_sentence() {
     use super::readable;
-    // The MLX call that took a tuple it could not read.
-    let raw = "TypeError: normal(): incompatible function arguments. The following argument \
-               types are supported: 1. normal(shape: Sequence[int] = [], dtype: Dtype | None = \
-               float32, loc: scalar | array | None = None) Invoked with types: tuple";
-    let said = readable(raw);
-    assert!(said.contains("reinstall the model"), "{said}");
-    assert!(said.contains("normal"), "{said}");
-    assert!(!said.contains("Sequence[int]"), "{said}");
-    assert_eq!(VoiceError::Model(raw.into()).readable(), said);
-    // A traceback keeps its last line.
-    let tb = "Traceback (most recent call last):\n  File \"x.py\", line 3, in say\n    boom()\nValueError: bad shape\n";
-    assert_eq!(readable(tb), "The local voice model failed: ValueError: bad shape");
     // Memory, and a long plain text.
     assert!(readable("RuntimeError: Out of memory").contains("shorter line"));
     let long = "word ".repeat(200);

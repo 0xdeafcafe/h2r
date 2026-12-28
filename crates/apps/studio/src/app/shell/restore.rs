@@ -607,6 +607,7 @@ page_records! {
         if had_pick && picked.is_none() {
             app.log_only("Restart: the selected voice line is unavailable");
         }
+        // Teach comes back as the lines: what it learnt is on the disk.
         app.voices.pane = if setup { Pane::Setup } else { Pane::Lines };
         app.voices.view = crate::app::voice_lines::View {
             shown,

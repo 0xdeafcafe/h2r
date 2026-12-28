@@ -35,6 +35,17 @@ pub struct Standing {
     pub learnt: Option<String>,
 }
 
+/// What a voice says along the way while it is taught.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hear {
+    /// A file with a line of words for each take.
+    pub words: PathBuf,
+    /// After how many steps each time.
+    pub every: u64,
+    /// The line it copies, by part of its path.
+    pub like: Option<String>,
+}
+
 /// What a voice is taught from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lesson {
@@ -46,6 +57,7 @@ pub struct Lesson {
     pub out: PathBuf,
     /// How long it learns; the maker's own length when `None`.
     pub steps: Option<u64>,
+    pub hear: Option<Hear>,
 }
 
 /// What was learnt.
@@ -156,7 +168,7 @@ mod tests {
         assert_eq!(service.standing(SERVICE_VOICE).say, Ok(()));
         let why = service.standing("cortana").say.unwrap_err();
         assert!(why.contains("announcer"), "{why}");
-        let lesson = Lesson { voice: SERVICE_VOICE.into(), manifest: PathBuf::new(), out: PathBuf::new(), steps: None };
+        let lesson = Lesson { voice: SERVICE_VOICE.into(), manifest: PathBuf::new(), out: PathBuf::new(), steps: None, hear: None };
         let refused = service.train(&lesson, &mut |_| {}, &|_| {}).unwrap_err();
         assert!(matches!(&refused, VoiceError::Setup(w) if w.contains("learns none")), "{refused:?}");
         assert!(!service.stays());

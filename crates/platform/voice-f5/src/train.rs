@@ -38,6 +38,15 @@ pub struct Fit<'a> {
     /// Where all that is needed to go on is kept every [`KEEP`] updates. A
     /// fit asked for with the same rows and numbers goes on from it.
     pub going: Option<&'a Path>,
+    /// Stop to be heard after this many updates, before the first and after
+    /// the last ([`Model::train_heard`]).
+    pub every: Option<usize>,
+}
+
+/// Whether a fit of `steps` that is heard every `every` updates is heard
+/// after `step`.
+pub fn heard_at(step: usize, steps: usize, every: Option<usize>) -> bool {
+    every.is_some_and(|n| step == steps || step.is_multiple_of(n.max(1)))
 }
 
 /// How many updates a fit that is stopped can lose.
@@ -286,7 +295,7 @@ impl<B: Backend> Model<B> {
         }
     }
 
-    fn save_adapter(&mut self, path: &Path, step: usize) -> Result<()> {
+    pub(crate) fn save_adapter(&mut self, path: &Path, step: usize) -> Result<()> {
         let mut tensors = Vec::new();
         for (key, layer) in self.dit.targets() {
             for (suffix, p) in ["A", "B"]
@@ -361,6 +370,24 @@ impl<B: Backend> Model<B> {
 }
 
 impl<B: AutodiffBackend> Model<B> {
+    /// Does `work` with what is learnt so far, and keeps no gradients of
+    /// it: to say a line in the middle of a fit.
+    pub(crate) fn resting<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
+        let mut kept = Vec::new();
+        for (_, layer) in self.dit.targets() {
+            let pair = layer.lora.take();
+            layer.lora = pair
+                .as_ref()
+                .map(|p| p.each_ref().map(|x| Matrix::from_inner(x.clone().inner())));
+            kept.push(pair);
+        }
+        let made = work(self);
+        for ((_, layer), pair) in self.dit.targets().into_iter().zip(kept) {
+            layer.lora = pair;
+        }
+        made
+    }
+
     /// Keeps the matrices of a fit, Adam's two for each, and its place.
     fn keep(
         &mut self,
@@ -425,6 +452,18 @@ impl<B: AutodiffBackend> Model<B> {
     /// ([`Fit::going`]). Each epoch shuffles all supplied rows without
     /// replacement.
     pub fn train(&mut self, fit: &Fit<'_>, on: &mut dyn FnMut(Event<'_>)) -> Result<()> {
+        self.train_heard(fit, on, &mut |_, _| Ok(()))
+    }
+
+    /// [`Model::train`], which stops at each point [`Fit::every`] names and
+    /// gives `point` the model and the updates it has had. A fit that goes
+    /// on from a point does that point again: it may have been stopped in it.
+    pub fn train_heard(
+        &mut self,
+        fit: &Fit<'_>,
+        on: &mut dyn FnMut(Event<'_>),
+        point: &mut dyn FnMut(&mut Self, usize) -> Result<()>,
+    ) -> Result<()> {
         let Fit {
             manifest,
             steps,
@@ -433,6 +472,7 @@ impl<B: AutodiffBackend> Model<B> {
             out,
             strict,
             going,
+            every,
         } = *fit;
         ensure!(
             steps > 0 && lr.is_finite() && lr > 0.,
@@ -482,6 +522,9 @@ impl<B: AutodiffBackend> Model<B> {
             after,
             probe: before,
         });
+        if heard_at(after, steps, every) {
+            point(self, after)?;
+        }
         for step in after + 1..=steps {
             let index = (step - 1) % clips.len();
             if index == 0 {
@@ -518,6 +561,9 @@ impl<B: AutodiffBackend> Model<B> {
                 self.keep(path, &optim, &place, &asked)?;
             }
             on(Event::Step { step, loss: scalar });
+            if heard_at(step, steps, every) {
+                point(self, step)?;
+            }
         }
         let probe = probe(self);
         ensure!(probe.is_finite(), "non-finite probe loss");
@@ -574,6 +620,7 @@ mod tests {
             out: Path::new("b"),
             strict: false,
             going: None,
+            every: None,
         };
         let same = asked(b"rows", &fit);
         let meta = place.meta(&same);
@@ -588,6 +635,18 @@ mod tests {
             let why = Place::of(&meta, &other, 3).unwrap_err().to_string();
             assert!(why.contains("other lines or numbers"), "{why}");
         }
+    }
+
+    #[test]
+    fn a_fit_is_heard_before_it_begins_along_the_way_and_at_its_end() {
+        let at = |steps, every| {
+            (0..=steps)
+                .filter(|s| heard_at(*s, steps, every))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(at(500, Some(200)), [0, 200, 400, 500]);
+        assert_eq!(at(400, Some(200)), [0, 200, 400]);
+        assert!(at(400, None).is_empty());
     }
 
     #[cfg(feature = "cpu")]

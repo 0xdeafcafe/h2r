@@ -1,6 +1,6 @@
 # Voice cloning: new lines in a game character's voice
 
-Status: Partly built. The dataset builder, the jobs, the provider, the API and the Voice screen (setup steps, variants the assistant writes, takes, Keep) are built and tested on invented maps and a fake sidecar; the whisper.cpp sidecar, the tag-path rules and the subtitle pairing are not yet run against a disc.
+Status: Partly built. The dataset builder, the jobs, the provider, the API and the Voice screen (setup steps, variants the assistant writes, takes, Keep) are built and tested on invented maps and a fake sidecar; the voice model's own process, the whisper.cpp sidecar, the tag-path rules and the subtitle pairing are not yet run against a disc.
 Code: `crates/apps/studio/src/voice/dataset.rs` (`build`), `voice/clone.rs` (`CloneVoice`), `voice/sidecar.rs` (`Managed`, `Whisper`), `app/voices.rs` (`AppLines`, the jobs), `app/announcer.rs` (`App::voice_say` with `Engine::Clone`), `app/voice_batch.rs` (the batch), `app/new_line.rs` (new lines), `api/voice_clone.rs`, `api/voice_newline.rs`, `api/voice_screen.rs`, `voice/maker.rs` (`Maker`), `ui/screens/voice/` (the [Voice screen](design/voice.md)). Tests: `voice/dataset/tests.rs`, `voice/tests.rs`, `api/voice_screen/tests.rs`, `api/voice_clone/tests.rs`, `api/voice_newline/tests.rs`, `app/new_line.rs`.
 Switch: `H2_WHISPER_CLI`.
 
@@ -46,8 +46,7 @@ committed, and the model runs locally with the network off.
    resampling), and the two band shares. `dataset.json` beside it records
    the rules, the filter and what was dropped and why. A rebuild replaces
    the clips and keeps the Whisper's transcripts of clips with the same id.
-5. **The model** is meant to run in a sidecar Studio installs on first use
-   (below). `voice.clone.say` picks a reference line from the dataset (the
+5. **The model** runs in a process of its own (below). `voice.clone.say` picks a reference line from the dataset (the
    one named, else a subtitled line of 3 to 10 s nearest 7 s), and the
    model says the new text in that line's voice and delivery, with the
    character's fine-tuned weights when there are some.
@@ -100,45 +99,32 @@ background jobs, one at a time (`app::voices::Voices::start`);
 `voice.dataset.status` shows their stage, progress and last log lines, and
 the Voice screen's Set up how far the step is.
 
-**Not available: saying and training.** `say` and `train` refuse with
-"No voice that runs on this Mac can say new lines yet"
-(`sidecar::no_model`). F5-TTS (`f5-tts-mlx`) and Qwen3-TTS are Python libraries with no
-Rust or C++ port Studio can run, so cloning a line and the fine-tune wait
-for one. The datasets, the jobs, the provider, the API and the setup
-chain still run, over the fake sidecar in tests (`voice/fake.rs`).
+**Saying and teaching** are `voice-f5`'s, our own F5-TTS in Rust
+(`crates/platform/voice-f5`), which `Managed` looks for beside Studio and runs
+as a process of its own at the lowest priority (`voice/f5.rs`): `serve` for
+`say`, kept between lines so the model stays loaded, and `teach` for `train`.
+Without the program both refuse with "No voice that runs on this Mac can say
+new lines yet" (`sidecar::no_model`). Without the voice it starts from they
+refuse with "This Mac needs a voice to start from. Teach fetches it"
+(`sidecar::no_base`); it is in `<caches>/voice-clone/f5-base/`.
 
 ### The models
 
-| Backend | What | Clone | Fine-tune | Licence |
-|---|---|---|---|---|
-| `f5-mlx` (default) | F5-TTS | refused (no non-Python model) | refused | code MIT; weights as F5-TTS's base, CC-BY-NC-4.0 (**S**: check the model card) |
-| `qwen3-tts` | Qwen3-TTS 1.7B Base | refused (no non-Python model) | not planned | Apache-2.0 |
-
-**Design.** The backends are what a future model plugs into
-(`voice::sidecar::Backend`, `backend` on `voice.clone.say`). F5-TTS stays
-the default because its MLX port clones well from one short clean
-reference and has a training path, so the fine-tune on 20 to 60 minutes of
-one speaker could stay on the Mac. GPT-SoVITS is a PyTorch project and is
-not wired in.
+| Backend | What | Licence |
+|---|---|---|
+| `f5` | F5-TTS v1 Base, 701 MB: copies a voice from one line, and is taught one | code MIT; weights CC BY-NC 4.0 |
 
 ### The fine-tune
 
-`voice.clone.train` writes the lines with text to `model/train.jsonl` and
-starts the sidecar's `train`: the pretrained model, AdamW at 1e-5, the
-flow-matching loss of `model(mel_spec, text=, lens=)` as
-`f5_tts_mlx.trainer` computes it, gradients clipped at 1, one clip a step
-(default `max(2000, 4 × lines)` steps). The trainable parameters are saved
-to `model/model.safetensors` and recorded in `model/trained.json`; `say`
-loads them over the base model. It needs 10 minutes of speech with text
-(`MIN_TRAIN_MINUTES`) unless `min_minutes` says otherwise; a small dataset
-(the announcer's lines come to a few minutes) can give an unstable voice.
-
-Set up shows the minutes there are and keeps **Teach it** off while they are
-under 10; `min_minutes` and `backend` are the calls' alone. `qwen3-tts` clones
-from a reference line with no fine-tune: a character with a dataset
-whose lines have text (the build transcribes the rest) is cloned by
-**Say it** with no training, from a dataset clip (default: the subtitled
-line nearest 7 s, else the longest line with text up to 12 s).
+[Teaching a voice](design/voice-teach.md) is the page and its files.
+`voice.clone.train` is the same with nobody asked: it starts over from the
+lines that are fit to learn from, and what it ends with is recorded in
+`model/trained.json`, which `say` loads over the base model. It needs 10
+minutes of speech with text (`MIN_TRAIN_MINUTES`) unless `min_minutes` says
+otherwise; a small dataset (the announcer's lines come to a few minutes) can
+give an unstable voice. A character with a dataset and no fine-tune is cloned
+from one of its lines (default: the subtitled line nearest 7 s, else the
+longest line with text up to 12 s).
 
 ## Inventory
 

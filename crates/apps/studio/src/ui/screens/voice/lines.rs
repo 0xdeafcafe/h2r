@@ -259,7 +259,7 @@ impl Lines {
                 }
             }
             Pick::Made(_) | Pick::Draft(_) => {
-                if MenuRow::new("voice-line-again", "Open it again").does("Shows it as the new line, to say again or to keep").icon(Icon::Open).key(Bound::Panel("Keep the take, or open the line")).show(ui) {
+                if MenuRow::new("voice-line-again", "Open it again").does("Shows it as the new line, to say again or to keep").icon(Icon::Open).key(Bound::Panel("Keep the take, open the line, or tick it")).show(ui) {
                     self.open(cx.app, voice, &r.pick, ears);
                 }
             }

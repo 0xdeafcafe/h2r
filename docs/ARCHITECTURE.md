@@ -357,6 +357,7 @@ the workspace checks are in
 | `texture-upscale` | tools | Local texture processing and disc pack builder |  |  |
 | `texture-upscale-run` (bin `texture-upscale-run`) | tools | Local Real-ESRGAN texture inference program |  |  |
 | `texture-upscale-wire` | tools | Local texture inference pipe protocol |  |  |
+| `voice-teach` | tools | Teaching a voice from its own lines: which lines are fit to learn from and why the others are not, how far the learning is, the points it is heard at, and what is kept of it | [voice-teach.md](apps/studio/design/voice-teach.md) | in progress |
 | `water-edit` | tools | Studio's water: a look for the map's water level, rectangles, outlines, lakes that fill the ground and rivers that run down it, each one invertible edit; the surfaces they make with depth, shore, flow and foam, and what is drowned or can be forded | [water-and-sky.md](apps/studio/water-and-sky.md) | in progress |
 | `weapon-glyph` | tools | Pickup glyphs drawn from a weapon's own model, for any game: orientation from its markers, one scale clamped to retail's range, line work, the glyph set file and its font patch (docs/platform/input/button-icons.md) | [button-icons.md](platform/input/button-icons.md) |  |
 | `workspace` | tools | The package build: the builder registry, Layered tag sources and the build of a package set onto a map's TagSet (docs/apps/studio/studio-redesign.md, "Packages") | [studio-redesign.md](apps/studio/studio-redesign.md), [tag-workspace.md](tools/workspace/tag-workspace.md) | in progress |
