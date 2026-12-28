@@ -190,7 +190,7 @@ pub(super) fn draw(ui: &Ui, shell: &mut Shell, app: &mut App, r: Area, focused: 
         done = dock.top(size::TAB, |strip| draw_strip(ui, shell, app, strip, focused, actions)).flatten();
         dock.fill(|line| tabs::doc_line(ui, line.width(), focused));
         let (min, max) = area.corners();
-        if let Some(open) = level_drag::land(ui, min, max) {
+        if let Some(open) = level_drag::land_tab(ui, min, max) {
             level_drag::open(app, actions, open);
         }
     });

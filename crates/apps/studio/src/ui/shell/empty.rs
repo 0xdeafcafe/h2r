@@ -43,7 +43,7 @@ pub(super) fn tab_strip(ui: &dear_imgui_rs::Ui, app: &mut App, r: Area, actions:
         let strip = Area::here(ui, r.size()).paint(t::WINDOW);
         Dock::new(ui, strip).bottom(size::TAB_LINE, |line| tabs::doc_line(ui, line.width(), false));
         let (start, end) = strip.corners();
-        if let Some(open) = level_drag::land(ui, start, end) {
+        if let Some(open) = level_drag::land_tab(ui, start, end) {
             level_drag::open(app, actions, open);
         }
     });
