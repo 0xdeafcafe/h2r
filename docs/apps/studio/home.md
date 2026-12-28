@@ -95,7 +95,9 @@ The seven rows below show a thumbnail, name and kind, changes, package
 or game, and time. **N more** expands the list and **Fewer** folds it.
 Filtering includes the top item in the results. With no history, up to
 three starter levels appear above **Getting started**. Pictures come from
-the level catalogue or package. A kit icon fills an empty picture frame.
+the level catalogue or package. A kit icon fills a missing recent preview.
+The model, sound, voice and HUD cards in **Getting started** use the kit’s
+illustrations.
 
 ### Needs attention
 
