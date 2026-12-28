@@ -139,6 +139,7 @@ mod other_games;
 mod level_picture;
 mod palettes;
 mod place;
+mod level_mood;
 mod level_sky;
 mod fog;
 mod level_water;

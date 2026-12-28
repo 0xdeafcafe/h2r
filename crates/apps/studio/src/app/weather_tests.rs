@@ -112,3 +112,22 @@ fn a_weather_that_is_pointed_at_is_in_the_picture_alone() {
     level_docs::tick(&mut app, Instant::now());
     assert!(app.pairing.environment.own.look().is_none());
 }
+
+#[test]
+fn a_weather_keeps_the_sky_the_level_was_built_with() {
+    use sky_edit::{Backdrop, Cut, Kind, Layer, Piece};
+    let (_t, mut app) = open("weather-own-sky");
+    let cliffs = Layer::new("cliffs", Kind::Piece(Piece::new(Cut::Own { mesh: "cliffs".into() }, [90.0, 0.0, 4.0])));
+    app.weather_built_with(Sky { backdrop: Backdrop::Plain([0.0; 3].into()), horizon: false, layers: vec![cliffs.clone()], ..Sky::default() });
+    app.weather_set(&Pick::of(Weather::Rain, 0.7)).unwrap();
+    assert_eq!(app.level_sky().unwrap().layer("cliffs"), Some(&cliffs));
+}
+
+#[test]
+fn a_sky_that_cannot_be_opened_is_not_replaced() {
+    let (_t, mut app) = open("weather-no-disc");
+    app.pairing.environment.own.has_a_sky_tag();
+    let why = app.weather_set(&Pick::of(Weather::Rain, 0.7)).unwrap_err();
+    assert!(why.contains("nothing was changed"), "{why}");
+    assert_eq!(app.level_sky(), None);
+}

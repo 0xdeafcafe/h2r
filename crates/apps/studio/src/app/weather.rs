@@ -3,6 +3,11 @@
 //! falls, the lightning, the sound and the hour of the level's own sky, all in
 //! one step of Undo. A card that is pointed at is in the picture for as long
 //! as it is, by the same way as a ready-made look (`app::looks`).
+//!
+//! The sky a level was built with is kept: it is opened as a document of the
+//! pieces it is made of, and the weather goes over it.
+
+use std::sync::Arc;
 
 use sky_edit::{Clock, Day, Sky};
 use sky_weather::{Amount, Change, Now, Pick, Row, Weather};
@@ -21,6 +26,9 @@ pub struct Desk {
     of: Option<String>,
     /// The step a drag of "How much" is.
     run: Option<u64>,
+    /// The sky a level was built with, as a document, and what of it did not
+    /// come across. Cutting it reads the disc, and a card asks each frame.
+    built_with: Option<(Option<String>, Arc<(Sky, Vec<String>)>)>,
 }
 
 /// Why there is no sky from before to show.
@@ -71,17 +79,39 @@ impl App {
         self.weather.locked = locked;
     }
 
-    /// What a level with no sky of its own is given its weather over: a plain
-    /// day at the hour it stands at.
-    fn weather_under(&self) -> Sky {
-        self.level_sky().cloned().unwrap_or_else(|| {
-            let sky = Sky::default();
-            Sky { day: Day { clock: Clock::Still { hour: self.sky_hour() }, ..sky.day }, ..sky }
-        })
+    /// The sky a weather or a mood is put over, and what is to be said of it.
+    /// A level with no document of its own has its own sky all the same: it is
+    /// opened as one, the pieces it is made of, and never replaced. Only a map
+    /// with no sky at all starts from a plain day.
+    pub(super) fn sky_to_change(&mut self) -> Result<(Sky, Vec<String>), String> {
+        if let Some(sky) = self.level_sky() {
+            return Ok((sky.clone(), Vec::new()));
+        }
+        let hour = self.sky_hour();
+        let at = |sky: Sky| Sky { day: Day { clock: Clock::Still { hour }, ..sky.day }, ..sky };
+        if self.pairing.environment.own.sky_tags().is_empty() {
+            return Ok((at(Sky::default()), Vec::new()));
+        }
+        let map = light_sets::map_of(self);
+        let built = match &self.weather.built_with {
+            Some((of, built)) if *of == map => Arc::clone(built),
+            _ => {
+                let opened = self.sky_open(None, None).map_err(|why| format!("The level's own sky could not be opened, so nothing was changed: {why}"))?;
+                let mut sky = opened.sky;
+                sky.fog.extend(opened.fog);
+                let built = Arc::new((sky, opened.notes));
+                self.weather.built_with = Some((map, Arc::clone(&built)));
+                built
+            }
+        };
+        Ok((at(built.0.clone()), built.1.clone()))
     }
 
-    fn weather_of(&self, pick: &Pick, locked: &[Row]) -> Result<Change, String> {
-        sky_weather::change(&self.weather_under(), pick, self.sky_hour(), locked).map_err(|e| e.to_string())
+    fn weather_of(&mut self, pick: &Pick, locked: &[Row]) -> Result<Change, String> {
+        let (sky, mut notes) = self.sky_to_change()?;
+        let mut change = sky_weather::change(&sky, pick, self.sky_hour(), locked).map_err(|e| e.to_string())?;
+        notes.append(&mut change.notes);
+        Ok(Change { notes, ..change })
     }
 
     /// Shows the level under a weather. Asked for each frame, and gone soon
@@ -137,7 +167,7 @@ impl App {
         Ok(done)
     }
 
-    fn weather_put(&mut self, pick: &Pick, run: u64) -> Result<Done, String> {
+    pub(super) fn weather_put(&mut self, pick: &Pick, run: u64) -> Result<Done, String> {
         if let Some(why) = self.weather_off() {
             return Err(why);
         }
@@ -158,6 +188,15 @@ impl App {
         self.level_look_change(run, STEP, sky, fog, layer)?;
         self.show_nothing();
         Ok(Done { is: self.weather_said().unwrap_or_default(), rows, notes })
+    }
+}
+
+#[cfg(test)]
+impl App {
+    /// The open level as one built with `sky`.
+    pub(super) fn weather_built_with(&mut self, sky: Sky) {
+        self.pairing.environment.own.has_a_sky_tag();
+        self.weather.built_with = Some((light_sets::map_of(self), Arc::new((sky, Vec::new()))));
     }
 }
 

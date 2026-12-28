@@ -45,7 +45,7 @@ native = [
     "dep:ureq", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:guest-layout", "dep:ab_glyph", "dep:serde", "dep:studio-director",
     "dep:incursion-live", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:cmd-live", "dep:ark-install", "dep:level-sources",
     "dep:h1-store", "dep:tag-writers", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:path-array", "dep:move-teach", "dep:field-shapes",
-    "dep:level-palettes", "dep:ground-edit", "dep:sky-edit", "dep:sky-weather", "dep:skybox", "dep:asset-flow", "dep:water-edit", "dep:perf-recording", "dep:level-read",
+    "dep:level-palettes", "dep:ground-edit", "dep:sky-edit", "dep:sky-weather", "dep:level-mood", "dep:skybox", "dep:asset-flow", "dep:water-edit", "dep:perf-recording", "dep:level-read",
     "dep:building-chunks", "dep:building-kit", "dep:building-rooms", "dep:structure-pack", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu",
     "dep:frame-types", "dep:level-frame", "dep:level-objects", "dep:level-view", "level-view/process", "dep:game-render", "dep:frame-scene", "dep:film",
     "dep:video-file", "video-file/encode", "try-range/build",
@@ -96,7 +96,7 @@ web = [
     # Buildings made of a disc's own structures.
     "dep:level-read", "dep:building-chunks", "dep:building-kit", "dep:building-rooms", "dep:structure-pack",
     # The water, the sky and the light a level has of its own.
-    "dep:water-edit", "dep:sky-edit", "dep:sky-weather", "dep:skybox", "dep:sky-light", "dep:sky-clouds", "dep:starter-map", "dep:hot-render",
+    "dep:water-edit", "dep:sky-edit", "dep:sky-weather", "dep:level-mood", "dep:skybox", "dep:sky-light", "dep:sky-clouds", "dep:starter-map", "dep:hot-render",
     # The pictures a sky is made from, and a bitmap that is painted.
     "dep:image", "dep:bitmap-edit",
     # The bones of a model, which a part of it follows, and a model made of a file.
@@ -400,6 +400,8 @@ ground-edit = { path = "../../tools/ground-edit", optional = true }
 sky-edit = { path = "../../tools/sky-edit", optional = true }
 # A picked weather, or words, as changes of the sky.
 sky-weather = { path = "../../tools/sky-weather", optional = true }
+# Twelve moods: one pick for the whole look of a level.
+level-mood = { path = "../../tools/level-mood", optional = true }
 # Its pieces: the game's own skies cut, drawn and picked (src/app/sky_scene.rs).
 skybox = { path = "../../tools/skybox", optional = true }
 # A new vehicle, weapon or skybox, one step at a time (src/app/asset_docs.rs).
