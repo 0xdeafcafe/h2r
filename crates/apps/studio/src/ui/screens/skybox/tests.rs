@@ -77,7 +77,6 @@ fn the_page_has_its_picture_its_list_its_numbers_and_its_day() {
         }
         // The whole sky's numbers, and the pieces, are a tab away.
         assert_eq!(app.front_page(), Page::Sky);
-        assert!(!crate::ui::game_view::keeps_line(app), "the picture goes down to the pane's foot");
     });
 }
 

@@ -1542,7 +1542,7 @@ impl Studio {
             self.viewport.hide_surface();
             if map_is_visible(app) {
                 let [x, y] = ui.cursor_screen_pos();
-                let ([w, h], _) = game_view::pane(ui, app);
+                let ([w, h], _) = game_view::pane(ui);
                 ui.dummy([w, h]);
                 play.overlay(ui, app, Some([x, y, w, h]));
                 areas::rendered_note(ui, app, [x, y, w, h]);

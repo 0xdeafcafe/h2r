@@ -178,7 +178,7 @@ impl PlayUi {
         let [x, y] = ui.cursor_screen_pos();
         let Some([w, h]) = self.level_view.draw_level(ui, app, gpu, viewport, &self.play, cancel, actions) else {
             viewport.hide_surface();
-            let ([w, h], _) = crate::ui::game_view::pane(ui, app);
+            let ([w, h], _) = crate::ui::game_view::pane(ui);
             ui.dummy([w, h]);
             self.overlay(ui, app, Some([x, y, w, h]));
             return;

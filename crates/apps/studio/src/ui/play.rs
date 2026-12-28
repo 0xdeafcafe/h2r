@@ -682,7 +682,7 @@ impl PlayUi {
 
     /// The strip may wrap. Measure below it, even before we have a frame.
     pub(super) fn size_world(&mut self, ui: &Ui, app: &App) {
-        let (_, px) = super::game_view::pane(ui, app);
+        let (_, px) = super::game_view::pane(ui);
         self.play.world_size = Some(px.map(|side| side.clamp(64, 8192)));
     }
 
@@ -702,7 +702,7 @@ impl PlayUi {
         // Every way to play is on the toolbar; a click on the Spartan's
         // picture takes control and Escape gives it back.
         let [x, y] = ui.cursor_screen_pos();
-        let ([w, h], _) = super::game_view::pane(ui, app);
+        let ([w, h], _) = super::game_view::pane(ui);
         let rect = [x, y, w, h];
         self.game_view.draw(ui, app, gpu, viewport, &self.play, cancel, actions);
         let captured = app.pairing.input.captured();

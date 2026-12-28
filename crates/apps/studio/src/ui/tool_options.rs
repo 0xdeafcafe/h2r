@@ -229,11 +229,6 @@ fn visible_fields(mut room: f32, widths: [f32; 5]) -> [bool; 5] {
     })
 }
 
-/// Measurements overlay the picture, with no row reserved beneath it.
-pub(crate) fn footer_height(_app: &App) -> f32 {
-    0.0
-}
-
 pub(super) fn footer(ui: &Ui, app: &App, fonts: &theme::Fonts, rect: super::frame::Rect) {
     if !app.tool_options.readout || app.tool_options.shown.is_none() {
         return;

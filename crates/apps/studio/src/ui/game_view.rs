@@ -64,18 +64,9 @@ pub struct GameViewUi {
     vr: Option<Texture>,
 }
 
-/// Whether the picture leaves room under it for a line of words. The
-/// cutscene stage, the World and the Skybox say theirs elsewhere.
-pub(super) fn keeps_line(app: &App) -> bool {
-    use super::screens::{skybox, world};
-    !super::frame::cinematics_in_front(app) && !world::shows(app) && !skybox::shows(app)
-}
-
 /// One measurement for both the launch and later resize requests.
-pub(super) fn pane(ui: &Ui, app: &App) -> ([f32; 2], [u32; 2]) {
-    let footer = if keeps_line(app) { ui.text_line_height_with_spacing() + super::tool_options::footer_height(app) } else { 0.0 };
-    let avail = ui.content_region_avail();
-    let room = [avail[0].max(1.0), (avail[1] - footer).max(1.0)];
+pub(super) fn pane(ui: &Ui) -> ([f32; 2], [u32; 2]) {
+    let room = ui.content_region_avail().map(|side| side.max(1.0));
     let scale = ui.io().display_framebuffer_scale();
     (room, std::array::from_fn(|i| (room[i] * scale[i]).round() as u32))
 }
@@ -127,7 +118,7 @@ impl GameViewUi {
         actions: &mut Vec<crate::app::Action>,
     ) {
         let now = Instant::now();
-        let (room, pane_px) = pane(ui, app);
+        let (room, pane_px) = pane(ui);
         let screen = app.xbox_picture();
         let pane_px = screen.unwrap_or(pane_px);
         let whole = screen.is_some() || app.pairing.view.mode() == Mode::Player || app.pairing.input.captured();
@@ -270,7 +261,7 @@ impl GameViewUi {
         actions: &mut Vec<crate::app::Action>,
     ) -> Option<[f32; 2]> {
         use crate::play::pane_size;
-        let (size, _) = pane(ui, app);
+        let (size, _) = pane(ui);
         let scale = ui.io().display_framebuffer_scale();
         let pane_px: [u32; 2] = std::array::from_fn(|i| (size[i] * scale[i]).round() as u32);
         // The VR page's lenses are out of it a frame or two after the page.

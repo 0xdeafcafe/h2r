@@ -245,10 +245,6 @@ impl Studio {
     }
 }
 
-pub(super) fn cinematics_in_front(app: &App) -> bool {
-    app.front_page() == Page::Cinematics
-}
-
 /// The body drawn is the one the frame's description names, and the strip
 /// lights that page (docs/apps/studio/frame.md, "Pages and focus").
 /// Skipped without a wgpu adapter.
