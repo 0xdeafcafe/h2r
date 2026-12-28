@@ -13,6 +13,9 @@
 //!                                           either of its bodies ([`joint`])
 //! ```
 //!
+//! Numbers that are a shape over the model, a seat's look limits among them,
+//! are changed in the Preview's Shape view and not in the dialog (`shape`).
+//!
 //! A place is stored against a frame of its own ([`Place::frame`]) and is
 //! shown in the model's space ([`Held::stand`]).
 
@@ -26,6 +29,9 @@ use super::tag_doc::{TagDoc, TagWrite};
 use super::{App, tag_api};
 
 mod joint;
+mod shape;
+
+pub(crate) use shape::{Drawn, Entry, Shapes, entry_of, has_shapes};
 
 type V3 = [f32; 3];
 type Turn = [f32; 4];

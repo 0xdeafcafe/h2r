@@ -146,7 +146,7 @@ fn rows(
 const VIEW: MethodDef = def(
     m::TAG_VIEW,
     "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Find a field (empty clears it); `find_pick` selects an exact Names result caption or wildcard pattern and keeps the search open; `changed` sets Changed only; `unnamed` sets Show unnamed fields; `compare` sets the toolbar's Compare (`off`, `saved`, `disc`: a row whose value differs shows the other with a Revert), answered as `compare`; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's page `tabs` (its kind tab, `data`, `bytes`, `live`, `changes`) and `view` one of its kind tab's views (a weapon's `overview`, `vr_poses`; a view alone is the kind tab's), each refused naming the ones the tag has; the page in front takes the tab when it is the tag's; `aside_folded` puts away the panes beside a tag (Preview, Changes, Used by, Uses, History), giving the document their room, or shows them: the user's setting for every tag, saved with the layout, as Alt+Cmd+0 sets it. With none it only reads. `aside_folded` answers the setting. `tabs` are the tag's views in shortcut order, Changes marked `unsaved` with its count and Live `live` while a game takes the edits (`sending` while one is on its way); `tab` and `view` the tab shown, `default_tab` the one the tag opens on; `scope` the document scope (the package edits are saved into, the maps they reach); `state` `ready`, `missing` or `no_definition` (no layout: Bytes shows it); `read_only` why nothing here can be changed, null when it can. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.data` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the tag facts in display order, with the search budget's sentence last when the walk stopped at 5,000 list items; `location` the tab's view of the tag (its tab, the selected field's address, the path bar's crumbs and the top row they name, each pane's scroll, the width class and the panes' rectangles), null for a tag no tab has shown",
-    r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","find_pick?":"string (exact Names result caption or pattern)","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string (a page tab id)","view?":"string (a view of the kind tab)","compare?":"off|saved|disc","aside_folded?":"boolean","preview?":"drive|damage|fire (expanded trial in data) or local|game (effect picture)"}"#,
+    r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","find_pick?":"string (exact Names result caption or pattern)","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string (a page tab id)","view?":"string (a view of the kind tab)","compare?":"off|saved|disc","aside_folded?":"boolean","preview?":"drive|damage|fire (expanded trial in data), shape (its numbers over its model) or local|game (effect picture)"}"#,
     r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","find_pick":"string|null (selected hit key)","changed":"boolean","unnamed":"boolean","rows":"[tag.data row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label,mark:{kind:unsaved,count}|{kind:live|sending}|null}]","tab":"string (the page tab shown)","view":"string|null (the view inside the kind tab)","default_tab":"string (the tab the tag opens on)","scope":"{package,label,reach,maps:integer|null}","state":"ready|missing|no_definition","read_only":"string|null (why nothing here can be changed)","aside_folded":"boolean","compare":"off|saved|disc","location":"{address,tab,selected:{tag,path,at,len}|null,path_bar:[string],top_row,scroll:{form},class:narrow|medium|wide,own_first,widths,panes:{path_bar,found,form}}|null"}"#,
     r#"{"tag":"itmc","search":"reload"}"#,
 );
@@ -269,8 +269,13 @@ fn view(app: &mut App, p: &P) -> Reply {
                 return Err(err(code::REFUSED, "Connect a running game on the same level first"));
             }
             ("effect", PreviewRequest::Effect { game })
+        } else if name == "shape" {
+            if !crate::app::steer::has_shapes(group) {
+                return Err(err(code::REFUSED, "This kind of tag has no numbers with a shape over its model"));
+            }
+            ("data", PreviewRequest::Shape)
         } else {
-            return Err(err(code::INVALID_PARAMS, "Choose drive, damage or fire for a trial, or local or game for an effect"));
+            return Err(err(code::INVALID_PARAMS, "Choose drive, damage or fire for a trial, shape for its numbers over its model, or local or game for an effect"));
         };
         app.show_tag_tab(tag, tab, None).map_err(|why| err(code::REFUSED, why))?;
         app.frame.aside_folded = false;
@@ -1234,6 +1239,8 @@ impl Provider for TagFields {
             FIELDS,
             VIEW,
             super::tag_outline::OUTLINE,
+            super::tag_steer::READ,
+            super::tag_steer::SET,
             CHOICES,
             BYTES,
             RESET,
@@ -1276,6 +1283,8 @@ impl Provider for TagFields {
             m::TAG_VIEW => return Some(view(app, &p)),
             m::TAG_UNITS => return Some(super::tag_units::units(app, &p)),
             m::TAG_OUTLINE => return Some(super::tag_outline::outline(app, &p)),
+            m::TAG_STEER_READ => return Some(super::tag_steer::read(app, &p)),
+            m::TAG_STEER_SET => return Some(super::tag_steer::set(app, &p)),
             m::TAG_CHOICES => return Some(choices(app, &p)),
             m::TAG_BYTES => return Some(bytes(app, &p)),
             m::TAG_RESET => return Some(reset(app, &p)),

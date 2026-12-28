@@ -1,0 +1,18 @@
+[package]
+name = "field-shapes"
+description = "What a tag's numbers look like over its model in ick: look limits as fans, an entry as a cone and a circle, offsets as arrows and bounds as a ball, the balls that change them, and which field is which shape (docs/apps/studio/field-shapes.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/field-shapes.md"]
+status = "in progress"
+
+# No crate of the workspace: pure geometry and a table.
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+
+[lints]
+workspace = true

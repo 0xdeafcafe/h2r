@@ -60,6 +60,8 @@ enum Pick {
 pub struct ModelUi {
     shown: Option<(String, Result<Drawn, String>)>,
     of: Option<TagId>,
+    /// Another each time [`ModelUi::shown`] is.
+    serial: u64,
     /// The same by the game's renderer.
     whole: ObjectPicture,
     picked: Option<Pick>,
@@ -70,6 +72,13 @@ impl ModelUi {
     /// How long what moves by itself in the picture takes to come round.
     pub(crate) fn swing(&self) -> Option<f64> {
         self.whole.swing()
+    }
+
+    /// The model as it stands in the picture, where it is seen from, how big
+    /// the picture is, and a number that is another when any of them is.
+    pub(crate) fn stands(&self) -> Option<(&Posed, Camera, [u32; 2], u64)> {
+        let (_, Ok(drawn)) = self.shown.as_ref()? else { return None };
+        Some((&drawn.posed, drawn.camera, drawn.size, self.serial))
     }
 
     pub(crate) fn pick_mesh(&mut self, mesh: Under) {
@@ -260,6 +269,7 @@ fn redraw(ui: &Ui, app: &mut App, tag: TagId, group: [u8; 4], gpu: &mut Gpu<'_>,
             Drawn { posed, camera, size, bounds, texture: None, surfaces: Surfaces::default() }
         });
         st.shown = Some((key, drawn));
+        st.serial += 1;
     }
 }
 

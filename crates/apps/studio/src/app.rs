@@ -277,6 +277,7 @@ pub mod film;
 pub mod glyph_set;
 pub mod shader;
 pub mod graph_picture;
+pub(crate) mod shape_gpu;
 pub(crate) mod flat_picture;
 pub(crate) mod object_light;
 pub(crate) mod object_picture;

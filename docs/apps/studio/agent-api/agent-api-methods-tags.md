@@ -175,6 +175,14 @@ Notes on some:
   `panes` each pane's rectangle as last drawn (`path_bar`, `found`,
   `form`)
   ([tag-editing.md](../tag-editing.md#one-view-per-tab)).
+- **Shapes.** `tag.steer.read {tag, entry?}` lists the numbers that are
+  shapes over the model: a seat's look limits and entry, a target, a
+  light, the bounds. Each has its fields, what it hangs from and its
+  `parts`, the balls. `tag.steer.set {tag, path, part, value, raw?}`
+  changes one in one undo step, in degrees for an angle, and refuses past
+  where the ball goes. `tag.view {tag, field, preview: "shape"}` opens the
+  Preview's Shape view with that field drawn whole
+  ([field-shapes.md](../field-shapes.md)).
 - **The outline.** `tag.outline {tag?, at?, own_first?}` answers one
   level of the tag page's outline (`ui/tags/outline.rs`): with no `at`
   the sections, what the type is built on first, or the type's own first

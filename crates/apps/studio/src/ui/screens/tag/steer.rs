@@ -273,7 +273,7 @@ fn outside(posed: &Posed, orbit: &Orbit, size: [f32; 2]) -> Camera {
 }
 
 /// What the kit's rig sees of a picture `size` big at `min` through `camera`.
-fn lens(camera: &Camera, min: [f32; 2], size: [f32; 2]) -> Lens {
+pub(super) fn lens(camera: &Camera, min: [f32; 2], size: [f32; 2]) -> Lens {
     let [away, across, up] = camera.basis();
     Lens { eye: camera.eye(), across, up, away, tall: (camera.fov_y * 0.5).tan(), min, max: [min[0] + size[0], min[1] + size[1]] }
 }

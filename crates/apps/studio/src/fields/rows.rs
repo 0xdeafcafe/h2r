@@ -317,6 +317,9 @@ impl Cx<'_, '_> {
             // typed in: Dear ImGui's plain window hover is off then.
             let over = ui.is_window_hovered_with_flags(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM)
                 && ui.is_mouse_hovering_rect([x, y], [right, bottom]);
+            if over && self.form {
+                self.st.hover(ui, self.tag, &r.path);
+            }
             if over && ui.is_mouse_clicked(MouseButton::Left) {
                 if self.form && !self.st.cursor.field(r.address) {
                     self.st.cursor.choose(Place::Field(r.address));

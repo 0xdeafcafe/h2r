@@ -197,6 +197,8 @@ impl TagView {
 pub(crate) enum PreviewRequest {
     Trial(crate::play::try_it::Kind),
     Effect { game: bool },
+    /// Its numbers as shapes over its model.
+    Shape,
 }
 
 /// The views of every tag tab: the live one and the parked ones.

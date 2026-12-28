@@ -19,6 +19,7 @@ mod links;
 pub(in crate::ui) mod path;
 mod preview;
 pub(in crate::ui) mod reach;
+mod shape;
 pub(in crate::ui) mod side;
 pub(in crate::ui) mod steer;
 #[cfg(feature = "native")]
@@ -356,7 +357,8 @@ impl Screen for Tag {
         if view_of(app) == Some(View::Bytes) {
             cells.extend(self.bytes.cells());
         }
-        Status { hint: self.help.clone(), cells }
+        let hint = self.panes.preview.hint().filter(|_| !app.frame.aside_folded).map_or_else(|| self.help.clone(), str::to_owned);
+        Status { hint, cells }
     }
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {

@@ -20,6 +20,7 @@ mod effects;
 mod pictures;
 mod materials;
 mod models;
+mod seat_shapes;
 mod wrap;
 
 const LEVEL: &str = "beavercreek";
