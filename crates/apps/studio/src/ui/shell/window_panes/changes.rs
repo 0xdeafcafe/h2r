@@ -125,23 +125,42 @@ struct Book {
     reload: Option<Option<String>>,
 }
 
+/// The level's own steps that have a row each. What is under them has one
+/// row between them.
+const STEPS: usize = 50;
+
 const SAVED_WAITS: &str = "It is saved. The game reads it as the level loads";
 
 impl Book {
     fn of(studio: &mut Studio, app: &mut App) -> Self {
         let facts = window_panes::facts(studio, app);
         let edits = app.unsaved_rows();
+        let steps = window_panes::level_steps(app).collect();
         let saved = app.changes_waiting().map(|(package, change)| (package.to_owned(), change.to_owned())).collect();
-        Self::with(app, edits, saved, facts)
+        Self::with(app, edits, steps, saved, facts)
     }
 
-    fn with(app: &App, edits: Vec<(PendingEdit, String)>, saved: Vec<(String, String)>, facts: Option<Facts>) -> Self {
+    /// `steps` is what was done to the open level since it was saved.
+    fn with(app: &App, edits: Vec<(PendingEdit, String)>, steps: Vec<(u64, String)>, saved: Vec<(String, String)>, facts: Option<Facts>) -> Self {
         let mut book = Self { game: facts.is_some(), reload: facts.as_ref().and_then(|f| f.reload.clone()), ..Self::default() };
         let mut facts = facts;
         for (n, (edit, name)) in edits.into_iter().enumerate() {
             let keep = edit.kept_in(app);
             let stops = if edit.is_level() { "Stays in the level" } else { "Stays here, not saved" };
             let whole = match &mut facts {
+                // With no game to say what each came to, a step is a row.
+                None if edit.is_level() && !steps.is_empty() => {
+                    let mut add = |id: String, name: String| {
+                        book.lines.push(Line { id, name, icon: Icon::Save, edit: Some(edit.clone()), state: None, stops, keep: keep.clone(), opens: Opens::Edit });
+                    };
+                    for (serial, step) in steps.iter().take(STEPS) {
+                        add(format!("footer-step-{serial}"), step.clone());
+                    }
+                    if steps.len() > STEPS {
+                        add("footer-steps-older".into(), format!("{} before those", plural(steps.len() - STEPS, "edit", "edits")));
+                    }
+                    false
+                }
                 Some(facts) if edit.is_level() => {
                     for fact in std::mem::take(&mut facts.rows) {
                         if !fact.unsaved {
@@ -314,19 +333,31 @@ mod tests {
     #[test]
     fn nothing_changed_has_no_rows_and_no_count() {
         let app = App::new();
-        assert_eq!(Book::with(&app, app.unsaved_rows(), Vec::new(), None), Book::default());
+        assert_eq!(Book::with(&app, app.unsaved_rows(), Vec::new(), Vec::new(), None), Book::default());
     }
 
     #[test]
     fn one_unsaved_edit_and_no_game_says_only_where_to_keep_it() {
         let app = App::new();
-        let book = Book::with(&app, vec![level()], Vec::new(), None);
+        let book = Book::with(&app, vec![level()], Vec::new(), Vec::new(), None);
         assert_eq!((book.lines.len(), book.unsaved()), (1, 1));
         let titles: Vec<_> = book.columns().iter().map(|c| c.title).collect();
         assert_eq!(titles, ["Change", "Where to keep it"], "nothing about a game that isn't there");
         assert_eq!(book.lines[0].state, None);
         assert!(book.lines[0].keep.starts_with("Save to "), "{}", book.lines[0].keep);
         assert_eq!(book.reload, None, "no Reload with nothing to load it in");
+    }
+
+    #[test]
+    fn with_no_game_each_step_of_the_level_has_a_row() {
+        let app = App::new();
+        let steps = |n: u64| (1..=n).rev().map(|n| (n, format!("Place {n}"))).collect::<Vec<_>>();
+        let book = Book::with(&app, vec![level()], steps(2), Vec::new(), None);
+        assert_eq!(book.lines.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["Place 2", "Place 1"]);
+        assert_eq!(book.unsaved(), 2);
+        let book = Book::with(&app, vec![level()], steps(STEPS as u64 + 3), Vec::new(), None);
+        assert_eq!(book.lines.len(), STEPS + 1);
+        assert_eq!(book.lines[STEPS].name, "3 edits before those");
     }
 
     #[test]
@@ -340,7 +371,7 @@ mod tests {
                 fact("rifle", InGame::Refused("The engine has no room for it".into()), true),
             ])
         };
-        let book = Book::with(&app, vec![level()], Vec::new(), Some(told));
+        let book = Book::with(&app, vec![level()], Vec::new(), Vec::new(), Some(told));
         let words: Vec<_> = book.lines.iter().map(|l| l.state.as_ref().unwrap().word()).collect();
         assert_eq!(words, ["Live", "Next load", "Refused"], "the level itself has no row beside its own edits");
         assert_eq!(book.unsaved(), 3);
@@ -353,7 +384,7 @@ mod tests {
     #[test]
     fn what_the_game_has_and_no_edit_holds_still_has_a_row() {
         let app = App::new();
-        let book = Book::with(&app, Vec::new(), vec![("mine".into(), "faster-warthog".into())], Some(facts(vec![fact("journal", InGame::Live, false)])));
+        let book = Book::with(&app, Vec::new(), Vec::new(), vec![("mine".into(), "faster-warthog".into())], Some(facts(vec![fact("journal", InGame::Live, false)])));
         assert_eq!(book.lines.len(), 2);
         assert_eq!(book.unsaved(), 0, "neither is an unsaved edit");
         assert_eq!(book.lines[0].stops, "Goes with the game");
@@ -364,7 +395,7 @@ mod tests {
     fn an_edit_the_game_says_nothing_of_is_not_sent() {
         let app = App::new();
         let told = Facts { untold: true, ..facts(vec![fact("warthog", InGame::Live, true)]) };
-        let book = Book::with(&app, vec![level()], Vec::new(), Some(told));
+        let book = Book::with(&app, vec![level()], Vec::new(), Vec::new(), Some(told));
         let words: Vec<_> = book.lines.iter().map(|l| l.state.as_ref().unwrap().word()).collect();
         assert_eq!(words, ["Live", "Not sent"], "the level's other edits keep a row");
     }

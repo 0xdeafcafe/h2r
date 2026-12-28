@@ -162,6 +162,11 @@ fn missing(ui: &Ui, width: f32) {
     });
 }
 
+/// The browser edits no level.
+pub(super) fn level_steps(_app: &App) -> impl Iterator<Item = (u64, String)> {
+    std::iter::empty()
+}
+
 /// No game runs in the browser, so nothing is said of one.
 pub(super) fn facts(_: &mut Studio, _: &mut App) -> Option<changes::Facts> {
     None
