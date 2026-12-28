@@ -20,12 +20,11 @@ use shader_edit::graph::Graph;
 
 use super::assets::camera_track;
 use super::edit_owner::{EditOwner, capital};
-use super::game_setup::game_type::Lens;
 use super::map_undo::of_the_sky;
 use super::{Action, App, Doc, ToolKind, playlist_edit};
 
-/// How many steps a held list shows.
-pub const LISTED: usize = 15;
+pub use super::step_words::LISTED;
+use super::step_words::text_change;
 
 /// A step's number on the map's counter, and its name.
 type Numbered<'a> = (u64, Cow<'a, str>);
@@ -213,17 +212,6 @@ impl App {
         }
     }
 
-    /// The form changes of the open Game type tab, even when its text
-    /// widget owns the window's Undo command.
-    pub(crate) fn game_type_steps(&self, undo: bool, most: usize) -> Vec<String> {
-        let text = &self.rules.text;
-        if self.game_setup.game_type.lens == Lens::Presets {
-            differ(self.game_setup.presets.changes(text, undo), most, |a, b| text_change(a, b))
-        } else {
-            differ(self.rules.form.changes(text, undo), most, |a, b| text_change(a, b))
-        }
-    }
-
     /// The steps of the picture in front that has layers of its own.
     fn picture_doc_steps(&self, undo: bool, most: usize) -> Vec<String> {
         let steps = self.pixels.doc.iter().flat_map(|d| d.picture().steps(undo));
@@ -329,26 +317,6 @@ fn spoken(label: &str) -> Cow<'_, str> {
 /// `n` of `one`, in words: "a node", "3 nodes".
 fn some(n: usize, one: &str) -> String {
     if n == 1 { format!("a {one}") } else { format!("{n} {one}s") }
-}
-
-/// The first line that differs, which is where an edit of a script or of a
-/// file starts.
-fn text_change(before: &str, after: &str) -> String {
-    const LONGEST: usize = 40;
-    let (was, now) = (before.lines().count(), after.lines().count());
-    let at = before.lines().zip(after.lines()).position(|(a, b)| a != b).unwrap_or(was.min(now));
-    let (verb, line) = match now.cmp(&was) {
-        std::cmp::Ordering::Less => ("remove", before.lines().nth(at)),
-        std::cmp::Ordering::Equal => ("change to", after.lines().nth(at)),
-        std::cmp::Ordering::Greater => ("add", after.lines().nth(at)),
-    };
-    let line = line.unwrap_or_default().trim();
-    if line.is_empty() {
-        return "change the text".to_owned();
-    }
-    let short: String = line.chars().take(LONGEST).collect();
-    let more = if short.len() < line.len() { "\u{2026}" } else { "" };
-    format!("{verb} {}{more}", short.trim_end())
 }
 
 fn points_change(before: &[Point], after: &[Point]) -> String {

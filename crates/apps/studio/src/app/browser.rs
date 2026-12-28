@@ -266,6 +266,7 @@ pub mod rig;
 /// The structures of the level.
 pub mod rendered_bsp;
 pub mod rules_edit;
+pub(crate) mod step_words;
 pub mod script_edit;
 pub(crate) mod script_live;
 #[path = "browser/script_sample.rs"]

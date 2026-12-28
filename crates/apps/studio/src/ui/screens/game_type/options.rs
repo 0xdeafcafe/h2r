@@ -47,8 +47,8 @@ enum Asked {
 /// Steps taken by the Options form or the Match controls.
 pub(super) fn history(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    let undo = cx.app.game_type_steps(true, crate::app::step_names::LISTED);
-    let redo = cx.app.game_type_steps(false, crate::app::step_names::LISTED);
+    let undo = cx.app.game_type_steps(true, crate::app::step_words::LISTED);
+    let redo = cx.app.game_type_steps(false, crate::app::step_words::LISTED);
     let mut dock = Dock::new(ui, Area::here(ui, cx.room));
     dock.top(size::PANE_TOOLS, |area| bar::pane_bar(ui, "rules-history-tools", area.width(), 0.0, |end, _| {
         if end != bar::End::Left {

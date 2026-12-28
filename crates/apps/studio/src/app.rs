@@ -42,6 +42,7 @@ pub mod ground;
 pub mod commands;
 pub mod edit_owner;
 pub mod step_names;
+pub(crate) mod step_words;
 pub mod step_order;
 pub mod content_sources;
 pub mod content_library;
