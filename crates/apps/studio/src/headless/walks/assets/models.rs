@@ -137,3 +137,48 @@ fn open_level_of<'a>(run: &'a mut Run, level: &str) -> Result<Walk<'a>> {
     w.level(level);
     Ok(w)
 }
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn a_whole_look_is_pasted_on_another_as_one_step() -> Result<()> {
+    walk("assets-look-paste", |run| {
+        let mut w = open_level_of(run, "coagulation")?;
+        let mut id = TagId::NULL;
+        w.step("open-looks", |w| {
+            id = tag(w, *b"hlmt", WARTHOG)?;
+            w.until("the looks", |w| w.h.scene.find("###model-looks-0-2").is_ok())?;
+            allow_growth(w)
+        });
+        let look = |w: &mut Walk<'_>, n: usize| -> Result<String> {
+            let setup = w.app.model_setup(id).map_err(anyhow::Error::msg)?;
+            let v = setup.variants.get(n).context("the look is gone")?;
+            let worn: Vec<_> = setup.regions.iter().map(|r| v.wears(&r.name, &r.permutations)).collect();
+            let fitted: Vec<_> = v.objects.iter().map(|o| (&o.marker, &o.object)).collect();
+            Ok(format!("{worn:?} {fitted:?}"))
+        };
+        let count = w.app.model_setup(id).map_err(anyhow::Error::msg)?.variants.len();
+        let all = (0..count).map(|n| look(&mut w, n)).collect::<Result<Vec<_>>>()?;
+        let to = all.iter().position(|v| *v != all[0]).context("every look of the Warthog is the same")?;
+        let column = |w: &mut Walk<'_>, n: usize| -> Result<()> {
+            w.click(&format!("###model-looks-0-{}", 2 + n))?;
+            w.h.hold(Key::ModShift, true);
+            let down = (0..4).try_for_each(|_| w.key(Key::PageDown));
+            w.h.hold(Key::ModShift, false);
+            down
+        };
+        w.step("paste-look", |w| {
+            column(w, 0)?;
+            w.shortcut(Key::C, false)?;
+            column(w, to)?;
+            w.shortcut(Key::V, false)?;
+            ensure!(look(w, to)? != all[to], "nothing was pasted");
+            let pasted = look(w, to)?;
+            w.shortcut(Key::Z, false)?;
+            ensure!(look(w, to)? == all[to], "one Undo did not put the whole look back");
+            w.shortcut(Key::Z, true)?;
+            ensure!(look(w, to)? == pasted, "Redo did not paste it again");
+            Ok(())
+        });
+        Ok(())
+    })
+}
