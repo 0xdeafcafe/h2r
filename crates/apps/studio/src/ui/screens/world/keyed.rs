@@ -7,12 +7,13 @@ use key_curves::Keyed;
 use sky_edit::day;
 
 use super::land;
-use crate::ui::kit::button::Tool;
+use crate::theme;
+use crate::ui::kit::layout::{Area, Stick};
 use crate::ui::kit::colour::{Along, ColourField, Gradient, Kept};
 use crate::ui::kit::field::Number;
-use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{fill, line, touch};
 
 /// Why what has keys does not change while the day goes by.
 pub(super) const RUNS: &str = "The day runs: let it stand still to change what has keys";
@@ -26,7 +27,18 @@ pub(super) fn key(ui: &Ui, id: &str, here: bool, keyed: bool, off: Option<&str>)
         (false, true) => ("Key it here", "Keeps what it is now at this hour, among its other keys"),
         (false, false) => ("Change it over the day", "Puts a key at this hour. Go to another hour and change it there, and it goes from one to the other"),
     };
-    Tool::new(&format!("{id}-key"), Icon::Key, name, does).key(Bound::None).side(size::field()).switch(here).off(off).show(ui)
+    let area = Area::here(ui, [size::field(); 2]);
+    let _off = crate::ui::kit::touch::disabled::off(ui, off);
+    let hit = touch(ui, &format!("##{id}-key"), area.size(), &Tip::new(name, does));
+    let (a, b) = area.stick(Stick::Centre, [size::MARKER; 2]).corners();
+    let dl = theme::paint();
+    let ink = if off.is_some() { t::DISABLED } else { hit.ease(t::TEXT, t::LINK, t::ACCENT) };
+    if here {
+        fill(&dl, a, b, ink);
+    }
+    line(&dl, a, b, if here || hit.hovered { ink } else { t::FIELD_LINE });
+    hit.ring(ui, &dl, false);
+    hit.clicked
 }
 
 /// The hour rows are at.

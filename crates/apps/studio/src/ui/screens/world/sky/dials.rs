@@ -5,13 +5,13 @@
 use sky_edit::{Dial, Kind, Op, Sky, Worth};
 
 use crate::fields::colour::STRONGEST;
-use crate::ui::kit::colour::{Along, Gradient, Kept};
+use crate::ui::kit::colour::{Along, ColourField, Gradient, Kept};
 use crate::ui::kit::field::Number;
 use crate::ui::kit::layout::{self, Len};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::world::keyed::{self, HAS_KEYS, RUNS};
-use crate::ui::screens::world::{land, swatch};
+use crate::ui::screens::world::land;
 use crate::ui::shell::Cx;
 
 /// A key this near to the hour is the one the pane is at.
@@ -225,7 +225,11 @@ impl<'a> Dials<'a> {
                         let ends = [*lo, said.most.max(*value).min(*hi)];
                         Number::new(&id, tip, w).ends(ends).step(step, decimals).unit(of).off(off).show(ui, value)
                     }
-                    Worth::Colour(value) => swatch::colour_in(ui, &id, tip, value, w, STRONGEST, off),
+                    Worth::Colour(value) => {
+                        let colour = ColourField::new(&id, tip, w, Kept::Light).strong(STRONGEST).off(off);
+                        let colour = if part == "sun" { colour.picker_name("Sun colour") } else { colour };
+                        colour.show(ui, value).changed
+                    }
                 };
             });
         });

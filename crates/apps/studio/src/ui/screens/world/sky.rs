@@ -299,11 +299,17 @@ impl Sky {
         if self.beside {
             self.settings(cx, dials.as_ref());
         } else {
-            let note = if self.open[Part::Skies as usize] { None } else { sky.as_ref().and_then(|sky| self.skies.named(sky)) };
+            let note = if self.open[Part::Skies as usize] {
+                sky.as_ref().map(|_| self.skies.count().to_string())
+            } else {
+                sky.as_ref().and_then(|sky| self.skies.named(sky))
+            };
             let skies = if sky.is_some() { "Skies" } else { "Sky" };
             if self.band(ui, Part::Skies, "sky-skies", skies, note.as_deref().unwrap_or("")) {
                 self.skies(cx, sky.as_ref());
-                self.sky_tag(cx);
+                if sky.is_none() {
+                    self.sky_tag(cx);
+                }
             }
             let day = if sky.is_some() { "The day" } else { "Day" };
             if self.band(ui, Part::Day, "sky-day", day, "") {
@@ -312,12 +318,12 @@ impl Sky {
             if let Some(dials) = &dials {
                 self.parts(cx, dials);
             }
-            if self.band(ui, Part::Clouds, "sky-clouds", "Clouds", "") {
+            if dials.is_none() && self.band(ui, Part::Clouds, "sky-clouds", "Clouds", "") {
                 self.clouds(cx, dials.as_ref());
             }
             self.fog(cx, dials.as_ref());
             #[cfg(feature = "native")]
-            if self.band(ui, Part::Night, "sky-night", "Night", "") {
+            if dials.is_none() && self.band(ui, Part::Night, "sky-night", "Night", "") {
                 let done = game::the_night(cx);
                 self.heard(done);
             }
@@ -425,6 +431,11 @@ impl Sky {
             }
         } else {
             self.sky_actions(cx, dials.map(|d| d.sky));
+            if dials.is_some() {
+                self.sky_tag(cx);
+                let runs = cx.app.pairing.environment.playing();
+                self.clock(cx, true, runs);
+            }
             let mut timeline = false;
             let does = "Shows every track and key over the day";
             land::acts(ui, |w| timeline = Button::new("sky-keyframes", "Show day keyframes", does).width(w).show(ui));
@@ -451,6 +462,8 @@ impl Sky {
                     self.parts(cx, dials);
                     self.weather(cx, Some(dials));
                     self.wind(cx, dials);
+                } else if self.band(ui, Part::Clouds, "sky-clouds", "Clouds", "") {
+                    self.clouds(cx, Some(dials));
                 }
                 if self.band(ui, Part::Light, "sky-light", "Its light", "") {
                     self.light(cx, dials);
@@ -462,7 +475,7 @@ impl Sky {
             None => land::say(ui, Level::Info, NOT_HERE),
         }
         #[cfg(feature = "native")]
-        self.any_sky(cx);
+        self.any_sky(cx, self.beside || dials.is_some());
     }
 
     /// The parts of the sky a level was made with, while it has none of its
@@ -486,13 +499,13 @@ impl Sky {
 
     /// What the renderer adds to any sky.
     #[cfg(feature = "native")]
-    fn any_sky(&mut self, cx: &mut Cx<'_, '_>) {
+    fn any_sky(&mut self, cx: &mut Cx<'_, '_>, night: bool) {
         let ui = cx.ui;
         if self.band(ui, Part::Air, "sky-air", "The air", "") {
             let done = self.air.draw(cx);
             self.heard(done);
         }
-        if self.beside && self.band(ui, Part::Night, "sky-night", "Night", "") {
+        if night && self.band(ui, Part::Night, "sky-night", "Night", "") {
             let done = game::the_night(cx);
             self.heard(done);
         }
@@ -614,14 +627,8 @@ impl Sky {
             self.told(done);
         }
         let authored = env::own_sky(cx.app);
-        let kinds = [CycleKind::Static, CycleKind::Cycle, CycleKind::Scripted];
-        let labels = ["Stands still", "Runs", "Is a script's"];
-        let tip = Tip::new("Clock", "Whether it is always this hour, or the day goes on from it while one plays");
-        let on = if authored { usize::from(runs) } else { kinds.iter().position(|&kind| kind == cx.app.pairing.environment.draft.kind).unwrap_or(0) };
-        let labels = if authored { &labels[..2] } else { &labels[..] };
-        if let Some(n) = land::choice(ui, "sky-clock", tip, labels, on).filter(|n| *n != on) {
-            let done = env::set_kind(cx.app, kinds[n]).map(drop);
-            self.told(done);
+        if !authored {
+            self.clock(cx, authored, runs);
         }
         let time = env::clock(hour(cx.app));
         let tip = Tip::new("Hour", "Drag the day above to change the hour");
@@ -655,6 +662,19 @@ impl Sky {
         }
     }
 
+    fn clock(&mut self, cx: &mut Cx<'_, '_>, authored: bool, runs: bool) {
+        let ui = cx.ui;
+        let kinds = [CycleKind::Static, CycleKind::Cycle, CycleKind::Scripted];
+        let labels = ["Stands still", "Runs", "Is a script's"];
+        let tip = Tip::new("Clock", "Whether it is always this hour, or the day goes on from it while one plays");
+        let on = if authored { usize::from(runs) } else { kinds.iter().position(|&kind| kind == cx.app.pairing.environment.draft.kind).unwrap_or(0) };
+        let labels = if authored { &labels[..2] } else { &labels[..] };
+        if let Some(n) = land::choice(ui, "sky-clock", tip, labels, on).filter(|n| *n != on) {
+            let done = env::set_kind(cx.app, kinds[n]).map(drop);
+            self.told(done);
+        }
+    }
+
     /// What a sky of the level's own has beside its day.
     fn parts(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>) {
         let ui = cx.ui;
@@ -677,24 +697,38 @@ impl Sky {
         };
         let mut asked = None;
         let gradient = match &sky.backdrop { Backdrop::Gradient(g) => Some(g), _ => None };
-        let tools = if gradient.is_some() { size::TOOL } else { 0.0 };
-        if self.band_with(ui, Part::Behind, "sky-behind", "Behind it all", kind, tools, || {
-            let Some(g) = gradient else { return };
+        let mut ground = sky.horizon;
+        if self.band_with(ui, Part::Behind, "sky-behind", "Behind it all", kind, size::TOOL, || {
             form::Settings::popup(ui, "sky-backdrop-details", || {
-                let stops = (1..=g.stops.len()).flat_map(|n| [format!("stop{n}"), format!("stop{n}_up")]);
-                let names: Vec<_> = ["top", "horizon", "below", "darkens"].map(str::to_owned).into_iter().chain(stops).collect();
-                let fields: Vec<_> = names.iter().map(String::as_str).collect();
-                asked = dials.show(cx, "sky", &fields);
+                land::tick(
+                    ui, "sky-horizon", "Horizon", "There is ground all round",
+                    "The sun, the stars and the clouds stop at it. Off for a map in space", &mut ground,
+                );
+                if let Some(g) = gradient {
+                    let stops = (1..=g.stops.len()).flat_map(|n| [format!("stop{n}"), format!("stop{n}_up")]);
+                    let names: Vec<_> = ["top", "horizon", "below", "darkens"].map(str::to_owned).into_iter().chain(stops).collect();
+                    let fields: Vec<_> = names.iter().map(String::as_str).collect();
+                    asked = dials.show(cx, "sky", &fields);
+                }
             });
         }) {
             self.behind(cx, dials);
         }
+        if ground != sky.horizon {
+            self.edit(cx, &[Op::Horizon { on: ground }]);
+        }
         self.edit(cx, asked.as_slice());
-        let count = cx.app.sky_items().len().to_string();
-        if !self.beside && self.band(ui, Part::Layers, "sky-layers", "In the sky", &count) {
-            let (asked, done) = self.list.draw(cx, dials, &mut self.volume);
-            self.edit(cx, &asked);
-            self.heard(done);
+        if !self.beside {
+            let count = cx.app.sky_items().len().to_string();
+            let mut add = Vec::new();
+            if self.band_with(ui, Part::Layers, "sky-layers", "In the sky", &count, size::TOOL, || {
+                form::Settings::popup(ui, "sky-layer-settings", || layers::add(cx, sky, &mut add));
+            }) {
+                let (asked, done) = self.list.draw(cx, dials, &mut self.volume);
+                self.edit(cx, &asked);
+                self.heard(done);
+            }
+            self.edit(cx, &add);
         }
     }
 
@@ -749,17 +783,6 @@ impl Sky {
             _ => dials.show(cx, "sky", &[]),
         };
         self.edit(cx, asked.as_slice());
-        let mut ground = sky.horizon;
-        if land::tick(
-            ui,
-            "sky-horizon",
-            "Horizon",
-            "There is ground all round",
-            "The sun, the stars and the clouds stop at it. Off for a map in space",
-            &mut ground,
-        ) {
-            self.edit(cx, &[Op::Horizon { on: ground }]);
-        }
         let mut turn = sky.turn;
         let tip = Tip::new("Turned", "Turns all of the sky but the sun: the picture, stars, the ring, hills and planets");
         if number(ui, "sky-turn", tip, 0.0, &mut turn, [-180.0, 180.0], 0.5, "\u{b0}") {
@@ -974,9 +997,7 @@ impl Hand for Sky {
         ];
         let n = if picked { names.len() } else { names.len() - 1 };
         bar::next(ui);
-        if let Some(n) = bar::centred(ui, size::field(), || {
-            tabs::segmented_all(ui, &names[..n], &tips[..n], &stops[..n], "sky-turns", selected)
-        })
+        if let Some(n) = tabs::segmented_all(ui, &names[..n], &tips[..n], &stops[..n], "sky-turns", selected)
             && n != selected
         {
             cx.app.sky_list.turns = match n {
@@ -993,7 +1014,9 @@ impl Hand for Sky {
         bar::gap(ui);
         let runs = cx.app.pairing.environment.playing();
         let label = if runs { "Pause the day" } else { "Run the day" };
-        if Tool::new("sky-run", if runs { Icon::Pause } else { Icon::Play }, label, "Starts or pauses the clock at this hour").switch(runs).off(off).show(ui) {
+        let run = Button::new("sky-run", label, "Starts or pauses the clock at this hour")
+            .item_label("##sky-run").icon(if runs { Icon::Pause } else { Icon::Play }).tone(Tone::Ghost).off(off);
+        if run.show(ui) {
             let done = env::set_playing(cx.app, !runs).map(drop);
             self.told(done);
         }

@@ -24,6 +24,7 @@ use crate::ui::kit::touch::{fill_value, line, touch};
 /// The swatch, and the numbers after the hex.
 const SWATCH: f32 = 32.0;
 const NUMBER: f32 = 52.0;
+const NARROW_NUMBER: f32 = size::SIZE_CELL[0];
 /// The hex is left out sooner than cut.
 const HEX: f32 = 60.0;
 
@@ -53,6 +54,7 @@ pub(crate) struct ColourField<'a> {
     change: Change,
     off: Option<&'a str>,
     opens: bool,
+    picker_name: Option<&'a str>,
 }
 
 thread_local! {
@@ -80,7 +82,7 @@ impl<'a> ColourField<'a> {
 
     /// A colour whose numbers are `kept` so.
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, width: f32, kept: Kept) -> Self {
-        Self { id, tip, width, kept, most: 1.0, change: Change::None, off: None, opens: false }
+        Self { id, tip, width, kept, most: 1.0, change: Change::None, off: None, opens: false, picker_name: None }
     }
 
     /// It can be this many times stronger than white.
@@ -103,6 +105,11 @@ impl<'a> ColourField<'a> {
     /// its row.
     pub(crate) fn opens(mut self, opens: bool) -> Self {
         self.opens = opens;
+        self
+    }
+
+    pub(crate) fn picker_name(mut self, title: &'a str) -> Self {
+        self.picker_name = Some(title);
         self
     }
 
@@ -143,7 +150,7 @@ impl<'a> ColourField<'a> {
         line(&dl, on.min, on.max, edge);
         on.ring(ui, &dl, false);
         swatches::carry(ui, &on, *c);
-        let of = Of { id: on.id, name: self.tip.name, kept: self.kept, most: self.most, sheer, off: self.off };
+        let of = Of { id: on.id, name: self.picker_name.unwrap_or(self.tip.name), kept: self.kept, most: self.most, sheer, off: self.off };
         let mut changed = picker::follow(ui, &of, c);
         let list = format!("##{}-picker", self.id);
         let next = picker::passes(ui, on.id);
@@ -166,20 +173,24 @@ impl<'a> ColourField<'a> {
             changed = true;
         }
         let numbers = usize::from(self.most > 1.0) + usize::from(sheer);
-        let beside = numbers as f32 * (NUMBER + space::icon());
-        let hex_w = self.width - SWATCH - space::icon() - beside;
+        let gap = space::icon();
+        let after_hex = self.width - SWATCH - gap - HEX;
+        let number = if numbers == 0 { NUMBER } else {
+            (after_hex / numbers as f32 - gap).clamp(NARROW_NUMBER, NUMBER)
+        };
+        let hex_w = self.width - SWATCH - gap - numbers as f32 * (number + gap);
         if hex_w >= HEX {
             changed |= self.hex(ui, hex_w, c);
             bounds.hex = Some(last_box(ui));
         }
         if self.most > 1.0 {
             let tip = Tip::new("Strength", "How many times as strong as white it is");
-            changed |= self.number(ui, "strength", tip, [1.0, self.most], "\u{d7}", &mut c.strength);
+            changed |= self.number(ui, "strength", tip, number, [1.0, self.most], "\u{d7}", &mut c.strength);
             bounds.strength = Some(last_box(ui));
         }
         if sheer {
             let tip = Tip::new("How much", "How much there is of the colour");
-            changed |= self.number(ui, "alpha", tip, [0.0, 1.0], "", &mut c.alpha);
+            changed |= self.number(ui, "alpha", tip, number, [0.0, 1.0], "", &mut c.alpha);
             bounds.alpha = Some(last_box(ui));
         }
         let hit = settled(ui, on.id, changed);
@@ -203,10 +214,10 @@ impl<'a> ColourField<'a> {
         typed.is_some()
     }
 
-    fn number(&self, ui: &Ui, part: &str, tip: Tip<'_>, ends: [f32; 2], unit: &str, value: &mut f32) -> bool {
+    fn number(&self, ui: &Ui, part: &str, tip: Tip<'_>, width: f32, ends: [f32; 2], unit: &str, value: &mut f32) -> bool {
         ui.same_line_with_spacing(0.0, space::icon());
         let id = format!("{}-{part}", self.id);
-        Number::new(&id, tip, NUMBER).ends(ends).step(0.01, 2).unit(unit).change(self.change).show(ui, value)
+        Number::new(&id, tip, width).ends(ends).step(0.01, 2).unit(unit).change(self.change).show(ui, value)
     }
 }
 

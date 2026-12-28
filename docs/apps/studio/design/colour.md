@@ -36,8 +36,9 @@ A person picks what the screen shows and how much stronger than white it is
 
 ## The picker
 
-It opens beside the window its field is in, 336 wide. A press outside it keeps
-the colour and closes it; [docked](#docked) it stays.
+It opens beside its field, 336 wide and centred vertically on the field as
+far as the screen allows. Drag the title to move it. A press outside keeps
+the colour and closes it. [Docked](#docked), it stays open.
 
 | Part | Does |
 |---|---|
@@ -124,9 +125,9 @@ The frame loop draws that one frame into a picture it can read back
 | Yours | Made by hand, or from a picture (up to 12 colours) | `sources/colours.json` in the package that edits go to |
 | The game's | UNSC, Covenant, Forerunner, Flood, and each level's sky, read from the tags on the player's own disc | Studio's cache only |
 
-- The game's sets are read in the background when they are asked for. None of
-  them is in the repository, and none goes into a package
-  (`app::colours::game`).
+- When Studio shows swatches with a disc attached, it reads the game's sets
+  automatically in the background. The swatch menu can read them again.
+  The sets stay in Studio's cache (`app::colours::game`).
 - **Gradients kept** are in the same `sources/colours.json`: the stops along 0
   to 1, the numbers as they were kept, and which way that is.
 - A file that does not read is left alone and said so, never written over.
