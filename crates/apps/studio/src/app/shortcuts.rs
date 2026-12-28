@@ -1251,7 +1251,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("K"), X::Extract, "Next kind of tag"),
     panel(key("A"), X::Extract, "Pick the tags shown"),
     panel(key("X"), X::Extract, "Clear the picked tags"),
-    panel(key("Space"), X::Extract, "Pick or release this tag"),
+    over(panel(key("Space"), X::Extract, "Pick or release this tag")),
     panel(key("Up"), X::Extract, "Previous tag"),
     panel(key("Down"), X::Extract, "Next tag"),
     panel(shift("Space"), X::Extract, "Pick the range to this tag"),
