@@ -448,6 +448,9 @@ An isolated serve capture accepts `pose`.
 | `colour` | Open a real colour field by exact `target` caption or ID and optional `window` substring. `mode` is `popup` (default) or `pinned`. `stop` is a zero-based gradient stop, and `at` is the optional floating top-left position in points. |
 | `shortcut` | Stage a key capture clash on the open Shortcuts page. `context` and `key` identify the command by its standard binding. `conflict` is a chord that already clashes, for example `{context: "scene", key: "G", conflict: "F5"}`. No binding is saved. |
 
+| `package_move` | Open the native Move to a package dialog for a saved change from `from`. Choose an existing package with `to` or activate the inline name field with `new_name`. The move remains unconfirmed. |
+| `close_level: true` | Ask to close the unsaved level and draw its confirmation. The level remains open with the action held. |
+
 Missing, ambiguous or unreachable targets appear in `pose.problems`.
 A request with `paint` or `pose` answers `state` with visible tabs and
 their front and dirty flags, visible panes with point rectangles
