@@ -10,7 +10,7 @@
 use dear_imgui_rs::Ui;
 
 use super::button::Button;
-use super::card::{Shown, cover};
+use super::card::{Shown, picture};
 use super::feedback::Level as Meant;
 use super::icon::{self, Icon};
 
@@ -447,11 +447,7 @@ impl Level<'_> {
         fill(&dl, on.min, on.max, if selected { t::SELECTED_CARD } else { on.ease(t::PANE, t::WINDOW, t::BUTTON_PRESS) });
         let [x, y] = on.min;
         let foot = [on.max[0], y + PICTURE];
-        fill(&dl, on.min, foot, t::WELL);
-        match self.picture {
-            Some(picture) => cover(ui, picture, on.min, foot, [0.5; 2]),
-            None => icon::draw_at(ui, self.icon, [mid(x, w, 24.0), mid(y, PICTURE, 24.0)], 24.0, 0.6),
-        }
+        picture::preview(ui, &dl, on.min, foot, self.picture, self.icon);
         let room = w - 2.0 * space::ICON;
         let mut at = y + PICTURE + space::ICON;
         let lines = crate::ui::kit::words::wrap_lines(ui, self.tip.name, room);

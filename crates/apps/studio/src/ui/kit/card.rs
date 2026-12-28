@@ -4,9 +4,11 @@
 //! Page lists levels.
 
 pub(crate) mod captioned;
+mod illustration;
 pub(crate) mod level;
 pub(crate) mod picture;
 pub(crate) mod poster;
+pub(crate) mod topic;
 
 use dear_imgui_rs::{TextureId, Ui};
 
@@ -45,9 +47,8 @@ pub(crate) fn cover_uv(size: [u32; 2], room: [f32; 2], focus: [f32; 2]) -> ([f32
 }
 
 /// Draw a picture over `a`..`b`, filled as [`cover_uv`] says.
-pub(crate) fn cover(ui: &Ui, (texture, size): Shown, a: [f32; 2], b: [f32; 2], focus: [f32; 2]) {
-    let (from, to) = cover_uv(size, [b[0] - a[0], b[1] - a[1]], focus);
-    picture::part(ui, texture, [a, b], [from, to], theme::value_ink(theme::IMAGE));
+pub(crate) fn cover(_ui: &Ui, picture: Shown, a: [f32; 2], b: [f32; 2], focus: [f32; 2]) {
+    picture::cover_on(&theme::paint(), picture, a, b, focus);
 }
 
 /// A square application mark with a quiet inset plate while it uploads.
@@ -96,11 +97,7 @@ impl Shot<'_> {
     fn face(&self, ui: &Ui, on: &Touch, foot: f32) {
         let dl = theme::paint();
         let (a, b) = (on.min, [on.max[0], foot]);
-        fill(&dl, a, b, THUMB);
-        match self.picture {
-            Some(picture) => cover(ui, picture, a, b, [0.5; 2]),
-            None => icon::draw_at(ui, self.icon, [mid(a[0], b[0] - a[0], 24.0), mid(a[1], b[1] - a[1], 24.0)], 24.0, 0.6),
-        }
+        picture::preview(ui, &dl, a, b, self.picture, self.icon);
     }
 
     /// Its picture alone, `size`.
@@ -211,15 +208,12 @@ const MEMBER_BOX: f32 = 32.0;
 impl Card<'_> {
     fn picture(&self, ui: &Ui, a: [f32; 2], b: [f32; 2]) {
         let dl = theme::paint();
-        fill(&dl, a, b, THUMB);
         match self.picture {
             Some(picture) => {
-                ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE));
+                fill(&dl, a, b, THUMB);
+                dl.image(picture, a, b, [0.0; 2], [1.0; 2], theme::IMAGE);
             }
-            None => {
-                let mid = [(a[0] + b[0] - 24.0) * 0.5, (a[1] + b[1] - 24.0) * 0.5];
-                icon::draw_at(ui, self.icon, mid, 24.0, 0.6);
-            }
+            None => illustration::draw(ui, &dl, a, b, self.icon),
         }
     }
 
@@ -248,7 +242,7 @@ impl Card<'_> {
         let tip = if self.selected { self.tip.key(Bound::Focused("Return")) } else { self.tip };
         let on = touch(ui, &label(self.tip.name, self.id), [width, CHOICE], &tip);
         super::focus::row(ui);
-        self.words(ui, &on, on.max[0], 1.0);
+        self.words(ui, &on, on.max[0]);
         on.ring(ui, &theme::paint(), false);
         drop(off);
         on
@@ -272,14 +266,13 @@ impl Card<'_> {
 
     /// One of the things a set can have, `width` wide, laid out as a
     /// [`Self::choice`]. The box at its right says whether the set has it
-    /// (`has`) and has a tip of its own; its picture is faint while it has
-    /// not. The card, and whether the box was pressed.
+    /// (`has`) and has a tip of its own. The card, and whether the box was pressed.
     pub(crate) fn member(&self, ui: &Ui, width: f32, has: bool, tick: &Tip<'_>) -> (Touch, bool) {
         let off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let [x, y] = ui.cursor_screen_pos();
         let on = touch(ui, &label(self.tip.name, self.id), [width - MEMBER_BOX, CHOICE], &self.tip.key(Bound::Focused("Return")));
         super::focus::row(ui);
-        self.words(ui, &on, x + width, if has { 1.0 } else { 0.4 });
+        self.words(ui, &on, x + width);
         ui.set_cursor_screen_pos([x + width - MEMBER_BOX, y]);
         let boxed = touch(ui, &format!("##{}-has", self.id), [MEMBER_BOX, CHOICE], &tick.key(Bound::Focused("Space")));
         let dl = theme::paint();
@@ -292,10 +285,10 @@ impl Card<'_> {
     }
 
     /// The face of a [`Self::choice`] and its words, as far as `end`.
-    fn words(&self, ui: &Ui, on: &Touch, end: f32, bright: f32) {
+    fn words(&self, ui: &Ui, on: &Touch, end: f32) {
         self.ground(on, end);
         let x = on.min[0] + CHOICE_ICON[0];
-        icon::draw_at(ui, self.icon, [x, mid(on.min[1], CHOICE, CHOICE_ICON[1])], CHOICE_ICON[1], bright);
+        icon::draw_at(ui, self.icon, [x, mid(on.min[1], CHOICE, CHOICE_ICON[1])], CHOICE_ICON[1], 1.0);
         self.lines(ui, on, x + CHOICE_ICON[1] + space::edge());
     }
 

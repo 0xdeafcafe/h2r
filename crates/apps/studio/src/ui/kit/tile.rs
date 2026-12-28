@@ -95,13 +95,13 @@ impl Small<'_> {
         let at = ui.cursor_screen_pos();
         let on = touch(ui, &format!("##{}", self.id), room, &self.tip);
         let dl = theme::paint();
-        fill(&dl, on.min, on.max, THUMB);
         match self.picture {
-            Some(picture) => {
+            Some(texture) => {
+                fill(&dl, on.min, on.max, THUMB);
                 ui.set_cursor_screen_pos(at.map(|p| p + 1.0));
-                icon::fitted(ui, picture, self.size.map(|s| s as f32), room.map(|v| (v - 2.0).max(1.0)));
+                icon::fitted(ui, texture, self.size.map(|s| s as f32), room.map(|v| (v - 2.0).max(1.0)));
             }
-            None => icon::draw_at(ui, Icon::Picture, [0, 1].map(|i| mid(at[i], room[i], size::ICON)), size::ICON, 0.5),
+            None => picture::preview(ui, &dl, on.min, on.max, None, Icon::Picture),
         }
         thumb_edge(&dl, on.min, on.max, self.on);
         on.ring(ui, &dl, false);
@@ -148,7 +148,7 @@ impl Plate<'_> {
         let picture_h = Self::height(width) - caption;
         self.show_with(ui, [width, picture_h], caption, |dl, min, max| match self.picture {
             Some(picture) => {
-                picture::part(ui, picture, [min, max], [[0.0; 2], [1.0; 2]], theme::value_ink(theme::IMAGE));
+                dl.image(picture, min, max, [0.0; 2], [1.0; 2], theme::IMAGE);
             }
             None => {
                 let words = crate::ui::kit::words::fit(ui, self.nothing, width - 2.0 * space::icon());
@@ -169,7 +169,8 @@ impl Plate<'_> {
             let [a, b] = rect(view.frame);
             super::flat::dashed_frame(dl, a, b);
             if let Some(texture) = self.picture {
-                picture::part(ui, texture, rect(view.layer), [[0.0; 2], view.uv], theme::ink(theme::IMAGE));
+                let [a, b] = rect(view.layer);
+                dl.image(texture, a, b, [0.0; 2], view.uv, theme::IMAGE);
             }
             let [a, b] = rect(view.piece);
             line(dl, a.map(|v| v - 1.0), b.map(|v| v + 1.0), if self.picture.is_some() { t::LINK } else { t::GOLD });
@@ -335,7 +336,7 @@ impl Layer<'_> {
         fill(&dl, a, b, THUMB);
         match self.picture {
             Some(picture) => {
-                picture::part(ui, picture, [a, b], [[0.0; 2], [1.0; 2]], theme::value_ink(theme::IMAGE));
+                dl.image(picture, a, b, [0.0; 2], [1.0; 2], theme::IMAGE);
             }
             None => icon::draw(ui, self.icon, [mid(a[0], LAYER_PICTURE, size::ICON), mid(a[1], LAYER_PICTURE, size::ICON)]),
         }

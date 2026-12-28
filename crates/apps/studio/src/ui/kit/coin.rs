@@ -34,11 +34,10 @@ impl Coin<'_> {
         };
         ui.set_cursor_screen_pos([x, y]);
         let hit = tight(ui, || touch(ui, &label(self.tip.name, self.id), [w, h], &tip));
-        if let Some(texture) = self.art {
-            let alpha = if self.member { 1.0 } else if hit.hovered || self.selected { 0.62 } else { 0.36 };
-            picture::part(ui, texture, [[left, y], [left + side, y + side]], [[0.0; 2], [1.0; 2]], theme::faded(theme::IMAGE, alpha));
-        }
         let dl = theme::paint();
+        if let Some(texture) = self.art {
+            dl.image(texture, [left, y], [left + side, y + side], [0.0; 2], [1.0; 2], theme::IMAGE);
+        }
         let name = self.tip.name;
         let split = (ui.calc_text_size(name)[0] > w - 8.0).then(|| {
             name.match_indices(' ').min_by_key(|(at, _)| at.abs_diff(name.len() / 2)).map(|(at, _)| name.split_at(at))
@@ -51,7 +50,7 @@ impl Coin<'_> {
             let ink = if self.selected {
                 fill(&dl, [u, v], [u + wide, v + size::ROW], t::SELECTED);
                 t::ON_SELECTED
-            } else if self.member || hit.hovered { t::TEXT } else { t::DIM };
+            } else { t::TEXT };
             text(ui, &dl, u + 4.0, v, size::ROW, (wide - 6.0).max(1.0), ink, line);
         }
         hit.ring(ui, &dl, false);
