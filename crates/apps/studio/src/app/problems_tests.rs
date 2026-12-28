@@ -219,6 +219,26 @@ fn a_documents_count_is_the_list_narrowed_to_its_asset() {
     assert_eq!(app.asset_problems(&asset.replace('\\', "/")).len(), 1);
 }
 
+/// A weapon the disc ships with no first-person model is not a problem to
+/// put right, and one that was edited to have none is.
+#[test]
+fn a_tag_as_the_disc_has_it_is_no_problem() {
+    fn weapon(_: &mut App, _: Option<&str>) -> Result<Vec<Finding>, String> {
+        let of = |target| Finding {
+            code: "model.first_person_no_model".into(),
+            ..finding("models", Severity::Error, target, "first_person[1].model is null (tag.set path first_person[1].model)")
+        };
+        Ok(vec![of(KIT), of("weap:objects\\test\\not_in_the_map")])
+    }
+    let t = Temp::new("problems-shipped");
+    let mut app = app(&t.0);
+    app.refresh_problems_over(Some("check"), &[ContentCheck { area: "models", name: "model.check", run: weapon }]);
+    let rows: Vec<_> = app.problems.rows.iter().filter(|p| p.area == "models").collect();
+    assert_eq!(rows.len(), 1, "only the one that is not the disc's");
+    assert_eq!(rows[0].target, "weap:objects\\test\\not_in_the_map");
+    assert_eq!(rows[0].words(), "first_person[1].model is null");
+}
+
 /// What asks nothing of anyone is no row, and with a level in front the
 /// menus' and the HUDs' findings are left to their own pages.
 #[test]

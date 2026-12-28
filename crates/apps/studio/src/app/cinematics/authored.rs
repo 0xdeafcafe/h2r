@@ -129,9 +129,12 @@ pub enum Edit {
 /// The open map's package cinematics.
 #[derive(Default)]
 pub struct Authored {
-    /// The map they were read for, and the package they were read from.
+    /// The map they were read for.
     pub map: Option<String>,
-    pub package: Option<String>,
+    /// The packages they were read from, in the order they are looked in,
+    /// and the one that holds each, by script in lower case.
+    pub packages: Vec<String>,
+    pub homes: BTreeMap<String, String>,
     /// The session revision they were read at: a reopened map reads again.
     pub rev: Option<u64>,
     /// The documents as edited.
@@ -474,6 +477,40 @@ pub fn empty(doc: &Cinematic) -> bool {
         && doc.timeline.as_ref().is_none_or(|l| l.main.content_end() == 0 && l.cast.is_empty())
 }
 
+/// The cinematics of a map in several packages.
+#[derive(Default)]
+struct Held {
+    docs: Vec<Cinematic>,
+    homes: BTreeMap<String, String>,
+    issue: Option<String>,
+}
+
+/// The cinematics of `map` that `packages` hold. One script in two of them
+/// is the later one's, as it is in the game.
+fn read_packages(data: &Path, packages: &[String], map: &str) -> Held {
+    let mut held = Held::default();
+    let mut unread = Vec::new();
+    for package in packages {
+        let (docs, not) = match read_package(data, package, map) {
+            Ok(read) => read,
+            Err(why) => {
+                unread.push(format!("{package}: {why}"));
+                continue;
+            }
+        };
+        unread.extend(not);
+        for doc in docs {
+            held.homes.insert(doc.script.to_ascii_lowercase(), package.clone());
+            match held.docs.iter_mut().find(|d| d.script.eq_ignore_ascii_case(&doc.script)) {
+                Some(had) => *had = doc,
+                None => held.docs.push(doc),
+            }
+        }
+    }
+    held.issue = (!unread.is_empty()).then(|| unread.join("; "));
+    held
+}
+
 /// The cinematics of `map` that `package` holds, and why any did not read.
 fn read_package(data: &Path, package: &str, map: &str) -> Result<(Vec<Cinematic>, Vec<String>), String> {
     let (loaded, _) = crate::app::package_doc::loaded_local(data, package).map_err(|e| e.to_string())?;
@@ -504,15 +541,23 @@ impl App {
         self.loaded_map().or_else(|| self.session.map_name()).map(str::to_owned)
     }
 
-    /// The package the documents are read from: the one a save goes to, the
-    /// edit target, else Unsorted once a save has made it.
-    fn cinematic_package(&self) -> Option<String> {
-        self.edit_target().or_else(|| {
-            crate::app::package_doc::local_dir(&self.data_root(), SCRATCH).ok().map(|_| SCRATCH.to_owned())
-        })
+    /// The packages the documents are read from: every one that is on, as the
+    /// level's other edits are, and Unsorted. The one a save goes to is last,
+    /// so a cinematic saved again is the one that shows.
+    fn cinematic_packages(&self) -> Vec<String> {
+        let mut out = self.stack_packages();
+        if !out.iter().any(|p| p == SCRATCH) && crate::app::package_doc::local_dir(&self.data_root(), SCRATCH).is_ok() {
+            out.insert(0, SCRATCH.to_owned());
+        }
+        let last = self.edit_target().unwrap_or_else(|| SCRATCH.to_owned());
+        if let Some(at) = out.iter().position(|p| *p == last) {
+            let last = out.remove(at);
+            out.push(last);
+        }
+        out
     }
 
-    /// Read the open map's documents from [`Self::cinematic_package`], when another
+    /// Read the open map's documents from [`Self::cinematic_packages`], when another
     /// map than the one read is open, or the map was opened again. A
     /// re-read of the same opening (a compile's) keeps them as edited.
     pub(crate) fn cinematic_authored_read(&mut self) {
@@ -522,18 +567,11 @@ impl App {
             return;
         }
         let mut a = Authored { map: map.clone(), rev, ..Authored::default() };
-        if let Some(map) = &map
-            && let Some(package) = self.cinematic_package()
-        {
-            match read_package(&self.data_root(), &package, map) {
-                Ok((docs, unread)) => {
-                    a.saved = docs.iter().map(|d| (d.script.to_ascii_lowercase(), d.clone())).collect();
-                    a.docs = docs;
-                    a.issue = (!unread.is_empty()).then(|| unread.join("; "));
-                }
-                Err(why) => a.issue = Some(format!("{package}: {why}")),
-            }
-            a.package = Some(package);
+        if let Some(map) = &map {
+            a.packages = self.cinematic_packages();
+            let held = read_packages(&self.data_root(), &a.packages, map);
+            a.saved = held.docs.iter().map(|d| (d.script.to_ascii_lowercase(), d.clone())).collect();
+            (a.docs, a.homes, a.issue) = (held.docs, held.homes, held.issue);
         }
         self.cinematics.authored = a;
     }
@@ -809,7 +847,10 @@ impl App {
         .map_err(|e| Refusal::Refused(e.to_string()))?;
         let a = &mut self.cinematics.authored;
         a.saved.insert(doc.script.to_ascii_lowercase(), doc.clone());
-        a.package = Some(package.clone());
+        a.homes.insert(doc.script.to_ascii_lowercase(), package.clone());
+        if !a.packages.contains(&package) {
+            a.packages.push(package.clone());
+        }
         self.refresh_package_document();
         Ok(json!({"name": doc.script, "package": package, "source": source, "saved": true}))
     }
@@ -835,27 +876,23 @@ impl App {
     /// a document that is shown as it was saved is shown as it is now, and
     /// one with edits of its own keeps them.
     pub(crate) fn cinematic_files_back(&mut self, package: &str, files: &[String]) {
-        let ours = self.cinematics.authored.package.as_deref() == Some(package);
+        let ours = self.cinematics.authored.packages.iter().any(|p| p == package);
         if !ours || !files.iter().any(|f| f.ends_with(".cine.yaml")) {
             return;
         }
         let Some(map) = self.cinematics.authored.map.clone() else { return };
-        let read = read_package(&self.data_root(), package, &map);
+        let held = read_packages(&self.data_root(), &self.cinematics.authored.packages, &map);
         let a = &mut self.cinematics.authored;
-        let (docs, unread) = match read {
-            Ok(read) => read,
-            Err(why) => return a.issue = Some(format!("{package}: {why}")),
-        };
         let edited: Vec<Cinematic> = a.docs.iter().filter(|d| a.unsaved(d)).cloned().collect();
-        a.saved = docs.iter().map(|d| (d.script.to_ascii_lowercase(), d.clone())).collect();
-        a.docs = docs;
+        a.saved = held.docs.iter().map(|d| (d.script.to_ascii_lowercase(), d.clone())).collect();
+        (a.docs, a.homes) = (held.docs, held.homes);
         for doc in edited {
             match a.index(&doc.script) {
                 Some(i) => a.docs[i] = doc,
                 None => a.docs.push(doc),
             }
         }
-        a.issue = (!unread.is_empty()).then(|| unread.join("; "));
+        a.issue = held.issue;
         a.keys = KeyHistory::default();
         self.cinematic_authored_rows();
     }
@@ -989,7 +1026,7 @@ pub fn doc_json(a: &Authored, doc: &Cinematic) -> Value {
         "title": doc.title,
         "map": doc.map,
         "source": doc.source_path(),
-        "package": a.package,
+        "package": a.homes.get(&doc.script.to_ascii_lowercase()),
         "saved": !a.unsaved(doc),
         "ticks": doc.ticks(),
         "points": doc.points.iter().enumerate().map(|(i, p)| json!({"index": i, "name": p.name, "position": p.position, "orientation": p.orientation})).collect::<Vec<_>>(),

@@ -8,7 +8,7 @@ use map::TagId;
 use scenario_edit::marker_view::game_markers::Area;
 use scenario_edit::nav_view::NavPick;
 use scenario_edit::volumes::{Frame, VolumeKind};
-use scenario_edit::{BlockKind, Command, LabelKind, Session, Value, layout};
+use scenario_edit::{BlockKind, Command, LabelKind, Role, Session, Value, layout};
 
 use super::{App, tag_api};
 
@@ -265,8 +265,23 @@ impl App {
         }
     }
 
+    /// Why a new one of `kind` can't go down with no object chosen for it: the
+    /// entry would be of nothing, which nobody sees and no press finds.
+    pub(crate) fn blank_refusal(&self, kind: BlockKind) -> Option<&'static str> {
+        let block = self.session.scenario()?.block(kind);
+        let blank = kind == BlockKind::NetgameEquipment
+            || (block.def.role(Role::PaletteIndex).is_some() && block.palette.is_empty());
+        blank.then_some("Choose what goes down first: pick it in the Library or in Place")
+    }
+
     /// Add a placement at `at` (snapped by the viewport when snapping is on).
     pub(super) fn place_at(&mut self, kind: BlockKind, like: Option<usize>, at: [f32; 3]) {
+        if like.is_none()
+            && let Some(why) = self.blank_refusal(kind)
+        {
+            self.error(why);
+            return;
+        }
         let r = self.session.add_entry_at(kind, like, at);
         if let Some(n) = self.ok_or_log(r) {
             self.info(format!(

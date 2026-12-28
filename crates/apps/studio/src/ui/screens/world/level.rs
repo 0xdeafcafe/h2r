@@ -657,7 +657,7 @@ impl Tree<'_> {
     }
 
     fn new_rows(&mut self, app: &App, actions: &mut Vec<Action>, kind: BlockKind) {
-        let add = app.session.add_refusal(kind);
+        let add = app.session.add_refusal(kind).or_else(|| app.blank_refusal(kind));
         if MenuRow::new("new-place", "Place a new one").icon(Icon::Crate).does("Puts a new one where you click in the picture").off(add).show(self.ui) {
             self.did.push(Did::Copy(kind, None));
         }

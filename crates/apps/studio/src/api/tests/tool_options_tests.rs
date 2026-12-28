@@ -278,6 +278,12 @@ fn snap_to_normal_tilts_a_placement_onto_the_ramp() {
         code::REFUSED
     );
     assert_eq!(code_of(api.call(&mut app, m::TOOL_PLACE, json!({"block": "starting_locations"}))), code::INVALID_PARAMS);
+    // A weapon that comes back is of nothing until one is chosen.
+    let items = |app: &App| app.session.scenario().unwrap().block(BlockKind::NetgameEquipment).len();
+    let had = items(&app);
+    let blank = json!({"block": "netgame_equipment", "at": [1, 0, 3]});
+    assert_eq!(code_of(api.call(&mut app, m::TOOL_PLACE, blank)), code::REFUSED);
+    assert_eq!(items(&app), had);
 }
 
 #[test]

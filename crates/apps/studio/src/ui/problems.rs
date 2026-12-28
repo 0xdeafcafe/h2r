@@ -371,7 +371,7 @@ fn rows(ui: &Ui, app: &App, actions: &mut Vec<Action>, focused: bool, st: &mut P
                 Line::Many(group, key, open) => {
                     let p = &problems[group[0]];
                     let places = format!("{} places", group.len());
-                    let row = Finding::new(&format!("problems-{key}"), level(p.severity), &p.message, &places).does("Several that say the same").fold(*open).show(ui);
+                    let row = Finding::new(&format!("problems-{key}"), level(p.severity), p.words(), &places).does("Several that say the same").fold(*open).show(ui);
                     if let Some(FindingHit::Fold(to)) = row.0 {
                         if to { st.open.insert(key.clone()) } else { st.open.remove(key) };
                     }
@@ -393,10 +393,10 @@ fn one(ui: &Ui, app: &App, p: &Problem, i: usize, inside: bool, st: &mut Problem
     let (words, does) = fix(app, p);
     let more: Vec<String> = [Some(p.code.clone()), p.asset.clone(), p.field.as_ref().map(|f| format!("field {f}")), p.path.clone()].into_iter().flatten().filter(|s| !s.is_empty()).collect();
     let (id, more) = (format!("problem-{i}"), more.join("\n"));
-    let row = Finding::new(&id, level(p.severity), &p.message, place(p)).does(&more).fix(&words, does).inside(inside).selected(st.selected == Some(i), focused);
+    let row = Finding::new(&id, level(p.severity), p.words(), place(p)).does(&more).fix(&words, does).inside(inside).selected(st.selected == Some(i), focused);
     let (hit, on) = row.show(ui);
     if on.hovered && let Some(index) = app.problem_bsp(p) {
-        super::areas::bsp_tip(app, &on, index, &p.message);
+        super::areas::bsp_tip(app, &on, index, p.words());
     }
     match hit {
         Some(FindingHit::Pick) => {

@@ -140,7 +140,7 @@ pub(super) fn kinds(cx: &mut Cx<'_, '_>) -> Option<BlockKind> {
     let mut picked = None;
     for (kind, words) in PLACEABLE {
         let id = format!("piece-{}", kind.name());
-        let off = cx.app.session.add_refusal(kind);
+        let off = cx.app.session.add_refusal(kind).or_else(|| cx.app.blank_refusal(kind));
         if MenuRow::new(&id, words).does("Each press puts a new one down").radio(on == Some(kind)).off(off).show(ui) {
             picked = Some(kind);
         }
