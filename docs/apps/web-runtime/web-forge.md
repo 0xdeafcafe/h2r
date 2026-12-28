@@ -94,7 +94,7 @@ map cache is refused with both sizes.
 | What | Where | Bound |
 |---|---|---|
 | Map variants and prefabs | `h2-forge-files.json` in the origin private file system: each file's text by its path under the data root | none |
-| Firefight's kits | `<data>/maps/firefight-*`, each with its stamp | the twelve of `firefight_kit::builtin::MAPS`, each a patch of its base map |
+| Firefight's kits | `<data>/maps/firefight-*`, each with its stamp | the twelve of `firefight_kit::builtin::MAPS` and the given Map Pack's, each a patch of its base map |
 | Built maps | `<data>/maps/forge-*`, in the [data root's pack](web-content.md) | 512 MB (`KEPT_MAPS`); one that goes is built again when it is picked |
 
 The data root's index is written as soon as a built map or the kits are in it
