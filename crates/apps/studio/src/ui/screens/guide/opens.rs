@@ -22,13 +22,15 @@ impl Guide {
         let off = cx.app.try_off(topic);
         let mut hit = None;
         Area::here(ui, cx.room).scroll(ui, "##guide-opens", |column| {
-            column.inset(Pad::all(space::EDGE), |head| super::illustration::topic(cx, head, topic));
-            column.inset(Pad::sides(INSET, 0.0), |lead| lead.put(|w| prose::say(ui, t::LABEL, topic.lead, w)));
+            column.inset(Pad::all(space::EDGE), |head| super::illustration::detail(cx, head, topic));
+            column.inset(Pad { bottom: space::WORD, ..Pad::sides(INSET, 0.0) }, |lead| {
+                lead.put(|w| prose::say(ui, t::LABEL, topic.lead, w));
+            });
 
             let [done, opens, needs, practice] = &mut self.open;
             column.put(|_| band(ui, "guide-does", "What you will do", "", done));
             if *done {
-                column.inset(Pad::sides(INSET, 0.0), |list| {
+                column.inset(Pad { bottom: space::WORD, ..Pad::sides(INSET, space::GROUP) }, |list| {
                     list.gap(space::WORD);
                     for (n, said) in topic.steps.iter().enumerate() {
                         list.put(|w| prose::step(ui, n, "", said, w));
@@ -37,7 +39,7 @@ impl Guide {
             }
             column.put(|_| band(ui, "guide-opens", "It opens", "", opens));
             if *opens {
-                column.inset(Pad::sides(INSET, 0.0), |list| {
+                column.inset(Pad { bottom: space::GROUP, ..Pad::sides(INSET, 0.0) }, |list| {
                     for o in topic.opens {
                         list.put(|w| prose::thing(ui, icon(o.like), o.name, o.note, w));
                     }
@@ -107,7 +109,9 @@ fn practised(cx: &mut Cx<'_, '_>, column: &mut Column<'_>, open: &mut bool) {
         (Some(_), true) => "What you save goes to *Practice* now. Your own packages are not touched.",
         (Some(_), false) => "Everything you try goes in this one package.",
     };
-    column.inset(Pad::sides(INSET, 0.0), |inner| inner.put(|w| prose::say(ui, t::LABEL, said, w)));
+    column.inset(Pad { top: space::GROUP, ..Pad::sides(INSET, 0.0) }, |inner| {
+        inner.put(|w| prose::say(ui, t::LABEL, said, w));
+    });
     if now.things.is_none() { return; }
     let before = cx.app.practice_before();
     let back = before.as_deref().map_or_else(|| "Stop saving to it".to_owned(), |id| format!("Save to {} again", package_label(id)));

@@ -4,61 +4,60 @@
 
 use super::first::Pictures;
 use crate::app::guide::{Line, Section, Topic};
+use crate::ui::kit::layout::Column;
 use crate::ui::kit::prose;
-use crate::theme;
-use crate::ui::kit::layout::{self, Column, Dock, Edge, Len, Pad, column};
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::line;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::waveform::Band;
-use dear_imgui_rs::{StyleVar, Ui};
-use crate::ui::kit::row::Table;
 use crate::ui::shell::Cx;
+use dear_imgui_rs::Ui;
+
+mod diagram;
+pub(super) use diagram::sound;
+
+pub(super) fn peaks(id: &str) -> Option<&'static [[i16; 2]]> {
+    match id {
+        "sound" => Some(&SPRING),
+        "voice" => Some(&VOICE),
+        _ => None,
+    }
+}
+
+pub(super) fn detail(cx: &mut Cx<'_, '_>, column: &mut Column<'_>, topic: &Topic) {
+    let ui = cx.ui;
+    if let Some(peaks) = peaks(topic.id) {
+        column.band(size::GUIDE_SOUND_DETAIL, |area| Band::Preview.show(ui, peaks, area.size()));
+    } else if let Some(shown) = Pictures::read(cx.app).of(cx, topic.picture()) {
+        column.band(size::GUIDE_SOUND_DETAIL, |area| {
+            prose::plate(ui, Some(shown), crate::ui::guide::icon(topic.page), area.size());
+        });
+    }
+}
 
 pub(super) fn topic(cx: &mut Cx<'_, '_>, column: &mut Column<'_>, topic: &Topic) {
     let ui = cx.ui;
-    if topic.id == "sound" && cx.app.guide_page() == crate::app::guide::START {
-        column.band(size::SCREEN_STRIP[0], |area| Band::Preview.show(ui, &SPRING, area.size()));
-    } else if matches!(topic.id, "sound" | "voice") {
-        let voice = topic.id == "voice";
-        waves(ui, column, voice, size::LEVEL_PICTURE);
+    if let Some(peaks) = peaks(topic.id) {
+        let name = if topic.id == "voice" { "Attack" } else { "Spring" };
+        column.put(|w| prose::thing(ui, super::Icon::Sound, name, "Example", w));
+        column.band(size::LEVEL_PICTURE, |area| Band::Preview.show(ui, peaks, area.size()));
     } else if let Some(shown) = Pictures::read(cx.app).of(cx, topic.picture()) {
         let height = (column.width() * 0.5).round().min(size::DIALOG_PREVIEW);
         column.band(height, |area| prose::plate(ui, Some(shown), crate::ui::guide::icon(topic.page), area.size()));
     } else {
-        if cx.app.guide_page() == crate::app::guide::START {
-            column.put(|w| prose::thing(ui, crate::ui::guide::icon(topic.page), topic.name, "", w));
-        }
         return;
     }
     column.space(space::WORD);
 }
 
-fn waves(ui: &dear_imgui_rs::Ui, column: &mut Column<'_>, voice: bool, height: f32) {
-    let (name, peaks) = if voice { ("Attack", &VOICE) } else { ("Spring", &SPRING) };
-    column.put(|w| prose::thing(ui, super::Icon::Sound, name, "Example", w));
-    column.band(height, |area| Band::Preview.show(ui, peaks, area.size()));
-}
-
 /// Keep the editor's names with the numbered parts, even after a rewrite
 /// of the guide text. Collapse the columns as the document narrows.
 pub(super) fn parts(ui: &Ui, body: &mut Column<'_>, section: &Section) -> bool {
-    if !section.lines.iter().all(|l| matches!(l, Line::Named { .. })) {
+    let Some(parts) = section.lines.iter().map(|line| match line {
+        Line::Named { name, about } => Some((*name, *about)),
+        _ => None,
+    }).collect::<Option<Vec<_>>>() else {
         return false;
-    }
-    body.put(|width| {
-        let count = prose::names_across(width);
-        let _padding = ui.push_style_var(StyleVar::CellPadding([space::ICON, space::ICON]));
-        let Some(table) = Table::plain(ui, "##guide-numbered-parts", count, [width, 0.0]) else { return };
-        for (row, group) in section.lines.chunks(count).enumerate() {
-            table.row(0.0);
-            for (i, line) in group.iter().enumerate() {
-                if let Line::Named { name, about } = line {
-                    table.cell(i);
-                    column(ui, |cell| cell.put(|w| prose::step(ui, row * count + i, name, about, w)));
-                }
-            }
-        }
-    });
+    };
+    prose::callouts(ui, body, &parts);
     true
 }
 
@@ -118,54 +117,3 @@ const VOICE: [[i16; 2]; 192] = [
     [-3023, 4789], [-1048, 931], [-1805, 2470], [-2697, 2257], [-3376, 4176], [-8851, 8339], [-3314, 3715], [-3532, 3546],
     [-3337, 1608], [-2163, 2711], [-1766, 2241], [-2218, 2144], [-2151, 704], [-1686, 2174], [-1651, 1608], [-1190, 1250],
 ];
-
-/// Where each numbered part sits in the Sound editor. These are labels,
-/// never a second set of controls that appear to play or edit the examples.
-pub(super) fn sound(ui: &dear_imgui_rs::Ui, column: &mut Column<'_>, section: &Section) -> bool {
-    if column.width() < size::DIALOG_CREATION || section.lines.len() != 8 {
-        return false;
-    }
-    let names: Vec<_> = section.lines.iter().filter_map(|line| match line {
-        Line::Named { name, .. } => Some(*name),
-        _ => None,
-    }).collect();
-    if names.len() != 8 || names[0] != "The bar" || names[7] != "Status bar" {
-        return false;
-    }
-    let label = |column: &mut Column<'_>, n: usize| {
-        column.put(|w| prose::step(ui, n, "", &format!("*{}*", names[n]), w));
-        column.space(space::WORD);
-    };
-    column.band(size::FORM_W, |diagram| {
-        let (a, b) = diagram.paint(t::WINDOW).corners();
-        line(&theme::paint(), a, b, t::LINE);
-        let mut dock = Dock::new(ui, diagram.pad(Pad::all(space::EDGE)));
-        dock.gap(space::EDGE);
-        let foot = dock.cut(Edge::Bottom, Len::Is(size::STATUS));
-        let side = dock.cut(Edge::Right, Len::Is(size::LEFT.0));
-        dock.fill(|area| {
-            layout::column_wide(ui, area.width(), |tracks| {
-                tracks.put(|width| layout::across(ui, [width, size::PANE_TOOLS], &[Len::REST; 2], space::EDGE, |n, cell| {
-                    layout::column_wide(ui, cell.width(), |part| label(part, n));
-                }));
-                label(tracks, 2);
-                waves(ui, tracks, false, size::VALUE_ROW_NUMBER);
-                tracks.space(space::WORD);
-                label(tracks, 3);
-                waves(ui, tracks, true, size::VALUE_ROW_NUMBER);
-            });
-        });
-        side.draw(ui, |area| layout::column_wide(ui, area.width(), |properties| {
-            for n in 4..7 {
-                label(properties, n);
-                if let Line::Named { about, .. } = section.lines[n] {
-                    properties.put(|w| prose::say(ui, t::LABEL, about, w));
-                }
-                properties.space(space::EDGE);
-            }
-        }));
-        foot.draw(ui, |area| prose::step(ui, 7, "", &format!("*{}*", names[7]), area.width()));
-    });
-    column.space(space::EDGE);
-    true
-}

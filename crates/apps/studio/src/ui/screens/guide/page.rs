@@ -1,7 +1,7 @@
 //! A page that says how something is done: of an editor, of keeping and
 //! sharing, of something to make, or every key there is.
 
-use dear_imgui_rs::{StyleVar, TableColumnWidth, Ui};
+use dear_imgui_rs::Ui;
 
 use super::{Guide, attempt, topic_on, tries};
 use crate::app::guide::{self, KEYS, Line, Section, Text, Topic};
@@ -9,17 +9,11 @@ use crate::app::shortcuts::{self, Context};
 use crate::ui::guide::{icon, show};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Area, Column, Len, Pad, Stick, column};
+use crate::ui::kit::layout::{Area, Column, Len, Pad, Stick};
 use crate::ui::kit::prose;
-use crate::ui::kit::start::{INSET, Link};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::row::Table;
-use crate::ui::kit::words::{Words, push_title_at};
 use crate::ui::shell::Cx;
-
-/// Round a page, and between its parts.
-const APART: f32 = INSET + space::EDGE;
 
 /// What was pressed on a page.
 enum Hit {
@@ -35,51 +29,61 @@ impl Guide {
         let sound = id == "sound";
         let topic = topic_on(id);
         let off = topic.and_then(|topic| cx.app.try_off(topic));
-        let lead = guide::topic_of(id)
+        let text = guide::read(id);
+        let making = guide::topic_of(id);
+        let lead = making
             .map(|t| t.lead)
-            .or(guide::read(id).map(|t| t.lead))
+            .or(text.map(|t| t.lead))
             .unwrap_or("Every key, and where it works. A place's keys work while it has the keyboard.");
         let mut hit = None;
         let all = Area::here(ui, cx.room).pad(Pad::sides(space::EDGE, 0.0));
-        let width = if sound { size::DIALOG_WIDE } else { 2.0 * size::RIGHT.1[1] };
+        let width = if sound { size::GUIDE_SOUND_ARTICLE } else { size::GUIDE_ARTICLE };
         all.stick(Stick::Top, [width, all.height()]).scroll(ui, &format!("##guide-{id}"), |column| {
-            column.inset(Pad::sides(0.0, APART), |article| {
+            column.inset(Pad::sides(0.0, prose::ARTICLE_INSET), |article| {
                 let does = topic.map(tries).unwrap_or_default();
-                let try_it = topic.map(|topic| {
-                    let button = Button::new("guide-try", "Try it", &does).key(Bound::Own("Enter")).tone(Tone::Primary).off(off.as_deref()).wide(ui);
-                    (topic, button)
-                });
-                let try_width = try_it.map_or(0.0, |(_, button)| button.natural(ui));
-                let cells = [Len::REST, Len::Is(try_width)];
-                let lengths = &cells[..if try_it.is_some() { 2 } else { 1 }];
-                article.put(|width| {
-                    layout::across(ui, [width, size::TITLE], lengths, space::EDGE, |cell, area| {
-                        if let Some((topic, button)) = try_it.filter(|_| cell == 1) {
-                            area.stick(Stick::Right, [try_width, size::dialog_button_height()]).draw(ui, |area| {
-                                if button.width(area.width()).show(ui) {
-                                    hit = Some(Hit::Try(topic));
-                                }
-                            });
-                        } else {
-                            let title = crate::ui::kit::words::fit(ui, guide::title(id), area.width());
-                            if sound {
-                                let _title = push_title_at(ui, size::PANE_TITLE);
-                                crate::ui::kit::words::body(ui, title);
-                            } else {
-                                Words::Title.show(ui, &fonts, &title);
-                            }
+                let try_it = Button::new("guide-try", "Try it", &does)
+                    .key(Bound::Own("Enter")).tone(Tone::Primary).off(off.as_deref()).wide(ui);
+                let head = |words: &mut Column<'_>| {
+                    if sound {
+                        words.put(|w| prose::article_title(ui, guide::title(id), w));
+                        words.space(space::MOVE_GAP);
+                        words.put(|w| prose::article_intro(ui, fonts.regular, lead, w));
+                    } else {
+                        words.put(|w| prose::head(ui, guide::title(id), w));
+                        words.space(space::WORD);
+                        words.put(|w| prose::say(ui, t::LABEL, lead, w));
+                    }
+                    if let Some(text) = text.filter(|text| !text.opens.is_empty()) {
+                        words.space(space::MOVE_GAP + space::GROUP);
+                        words.put(|w| prose::sources(ui, &text.opens, w));
+                    }
+                };
+                if let Some(topic) = topic {
+                    let mut action = |body: &mut Column<'_>| {
+                        if body.put(|w| try_it.width(w.min(try_it.natural(ui))).show(ui)) {
+                            hit = Some(Hit::Try(topic));
                         }
-                    });
-                });
-                article.space(space::ICON);
-                article.put(|w| prose::say(ui, t::LABEL, lead, w));
-                article.space(space::WORD);
+                    };
+                    let wide = try_it.natural(ui);
+                    if article.width() >= size::DOC_MIN {
+                        article.beside(&[Len::REST, Len::Is(wide)], prose::SECTION_GAP, |n, cell| {
+                            if n == 0 { head(cell); } else { action(cell); }
+                        });
+                    } else {
+                        head(article);
+                        article.space(space::WORD);
+                        action(article);
+                    }
+                } else {
+                    head(article);
+                }
                 if let Some(topic) = topic && !sound {
+                    article.space(space::WORD);
                     super::illustration::topic(cx, article, topic);
                 }
-                let next = match (guide::topic_of(id), guide::read(id)) {
+                let next = match (making, text) {
                     (Some(topic), _) => made(ui, article, topic),
-                    (_, Some(text)) => told(cx, article, text),
+                    (_, Some(text)) => told(ui, article, text, sound.then_some(&mut self.sound_mark)),
                     _ => { every_key(ui, article); None },
                 };
                 hit = next.map(Hit::Go).or(hit.take());
@@ -93,62 +97,69 @@ impl Guide {
     }
 }
 
-/// The plain table keeps each column at its natural height.
-fn two_columns<R>(ui: &Ui, body: &mut Column<'_>, id: &str, left: impl FnOnce(&mut Column<'_>), right: impl FnOnce(&mut Column<'_>) -> R) -> Option<R> {
+/// Two article columns, or one under the other when room runs out.
+fn two_columns<R>(body: &mut Column<'_>, mut left: impl FnMut(&mut Column<'_>), mut right: impl FnMut(&mut Column<'_>) -> R) -> Option<R> {
     if body.width() >= size::DIALOG_CREATION {
-        return body.put(|width| {
-            let _padding = ui.push_style_var(StyleVar::CellPadding([INSET, 0.0]));
-            let table = Table::plain(ui, id, 2, [width, 0.0])?;
-            table.column("Left", Some(TableColumnWidth::Stretch(1.0)));
-            table.column("Right", Some(TableColumnWidth::Stretch(1.0)));
-            table.row(0.0);
-            table.cell(0);
-            column(ui, left);
-            table.cell(1);
-            Some(column(ui, right))
+        let mut result = None;
+        body.beside(&[Len::REST; 2], space::GUIDE_COLUMNS, |i, column| {
+            if i == 0 {
+                left(column);
+            } else {
+                result = Some(right(column));
+            }
         });
+        return result;
     }
     left(body);
     Some(right(body))
 }
 
+fn heading(ui: &Ui, body: &mut Column<'_>, name: &str) {
+    body.put(|w| prose::head(ui, name, w));
+    body.space(space::WORD);
+}
+
 /// The pages to read next, each with why. The one pressed.
 fn read_next(ui: &Ui, body: &mut Column<'_>, pages: &[(&'static str, &'static str)]) -> Option<&'static str> {
-    body.put(|w| prose::head(ui, "Read next", w));
+    if pages.is_empty() {
+        return None;
+    }
+    heading(ui, body, "Read next");
     let mut hit = None;
-    for (id, why) in pages {
+    for (n, (id, why)) in pages.iter().enumerate() {
+        if n > 0 {
+            body.space(space::GROUP);
+        }
         let key = format!("guide-next-{id}");
         let tip = Tip::new(guide::title(id), why);
-        if body.put(|w| Link::new(&key, icon(id), tip).show(ui, w)) {
+        if body.put(|w| prose::next_link(ui, &key, icon(id), tip, w)) {
             hit = Some(*id);
         }
-        let pad = Pad { left: size::ICON + space::WORD, bottom: space::ICON, ..Pad::default() };
-        body.inset(pad, |under| under.put(|w| prose::say(ui, t::DIM, why, w)));
     }
     hit
 }
 
 /// A page of something to make: what is done, and what opens.
 fn made(ui: &Ui, body: &mut Column<'_>, topic: &'static Topic) -> Option<&'static str> {
-    body.space(APART);
-    two_columns(ui, body, "##guide-make-columns", |left| {
-        left.put(|w| prose::head(ui, "What you will do", w));
+    body.space(prose::SECTION_GAP);
+    two_columns(body, |left| {
+        heading(ui, left, "What you will do");
         left.gap(space::WORD);
         for (n, said) in topic.steps.iter().enumerate() {
             left.put(|w| prose::step(ui, n, "", said, w));
         }
-        left.space(APART);
+        left.space(prose::SECTION_GAP);
     }, |right| {
-        right.put(|w| prose::head(ui, "It opens", w));
+        heading(ui, right, "It opens");
         for o in topic.opens {
             right.put(|w| prose::thing(ui, icon(o.like), o.name, o.note, w));
         }
         if !topic.needs.is_empty() {
-            right.space(APART);
-            right.put(|w| prose::head(ui, "Needs", w));
+            right.space(prose::SECTION_GAP);
+            heading(ui, right, "Needs");
             right.put(|w| prose::thing(ui, Icon::Info, topic.needs, "", w));
         }
-        right.space(APART);
+        right.space(prose::SECTION_GAP);
         read_next(ui, right, &[(topic.editor, "every part of the editor it is made in"), ("packages", "where it is kept, and sharing it")])
     }).flatten()
 }
@@ -176,34 +187,43 @@ fn key_table(ui: &Ui, body: &mut Column<'_>, title: &str, rows: &Keys) {
     if rows.is_empty() {
         return;
     }
-    body.put(|w| prose::head(ui, title, w));
+    heading(ui, body, title);
     let rows: Vec<(Vec<String>, &str)> = rows.iter().map(|(keys, does)| (keys.clone(), does.as_str())).collect();
     body.put(|w| prose::keys(ui, &rows, w));
-    body.space(APART);
+    body.space(prose::SECTION_GAP);
 }
 
 /// A page with a text of its own: what is where across it, then what is
 /// done at the left, and the keys at the right.
-fn told(cx: &Cx<'_, '_>, body: &mut Column<'_>, text: &'static Text) -> Option<&'static str> {
-    let ui = cx.ui;
-    let opens = text.opens.join(", ");
-    body.put(|w| prose::say(ui, t::DIM, &format!("Opens from {opens}"), w));
-    body.space(APART);
+fn told(ui: &Ui, body: &mut Column<'_>, text: &'static Text, mut sound_mark: Option<&mut Option<usize>>) -> Option<&'static str> {
     let named = |s: &&Section| s.title == "What is where";
+    let mut diagram_y = None;
     for section in text.sections.iter().filter(named) {
-        if cx.app.guide_page() != "sound" || !super::illustration::sound(ui, body, section) {
-            body.put(|w| prose::head(ui, section.title, w));
+        if body.width() >= size::DIALOG_CREATION && sound_mark.is_some() {
+            body.space(size::ICON);
+            body.band(size::GUIDE_DIAGRAM, |area| {
+                diagram_y = Some(area.corners().0[1] - ui.window_pos()[1] + ui.scroll_y());
+                super::illustration::sound(ui, area, sound_mark.as_deref().copied().flatten());
+            });
+            body.space(size::ICON);
+        } else {
+            body.space(prose::SECTION_GAP);
+            heading(ui, body, section.title);
         }
         if !super::illustration::parts(ui, body, section) {
             section_lines(ui, body, section);
         }
-        body.space(APART);
     }
-    two_columns(ui, body, "##guide-article-columns", |left| {
+    body.space(prose::SECTION_GAP);
+    two_columns(body, |left| {
         for section in text.sections.iter().filter(|s| !named(s)) {
-            left.put(|w| prose::head(ui, section.title, w));
-            section_lines(ui, left, section);
-            left.space(APART);
+            heading(ui, left, section.title);
+            if let (Some(mark), Some(y), "Five things people do first") = (sound_mark.as_deref_mut(), diagram_y, section.title) {
+                sound_steps(ui, left, section, mark, y);
+            } else {
+                section_lines(ui, left, section);
+            }
+            left.space(prose::SECTION_GAP);
         }
     }, |right| {
         let current = places();
@@ -220,6 +240,22 @@ fn told(cx: &Cx<'_, '_>, body: &mut Column<'_>, text: &'static Text) -> Option<&
         }
         read_next(ui, right, &next)
     }).flatten()
+}
+
+fn sound_steps(ui: &Ui, body: &mut Column<'_>, section: &Section, mark: &mut Option<usize>, diagram_y: f32) {
+    let parts = [0, 2, 0, 1, 4];
+    for (n, line) in section.lines.iter().enumerate() {
+        let Line::Step { name, about } = line else { continue };
+        if n > 0 {
+            body.space(space::WORD);
+        }
+        let id = format!("guide-sound-show-{n}");
+        let button = Button::new(&id, "Show me", "Shows this part of the Sound editor above").tone(Tone::Link);
+        if body.put(|w| prose::step_link(ui, n, name, about, button, w)) {
+            *mark = parts.get(n).copied();
+            ui.set_scroll_y((diagram_y - space::WORD).max(0.0));
+        }
+    }
 }
 
 /// The lines of a section, those of one kind together.
@@ -260,7 +296,7 @@ fn section_lines(ui: &Ui, body: &mut Column<'_>, section: &'static Section) {
 
 /// Every key, a table for each place.
 fn every_key(ui: &Ui, body: &mut Column<'_>) {
-    body.space(APART);
+    body.space(prose::SECTION_GAP);
     let places = places();
     if body.width() < size::DIALOG_CREATION {
         for (place, rows) in &places {
@@ -278,12 +314,12 @@ fn every_key(ui: &Ui, body: &mut Column<'_>) {
         }
     }
     let [left, right] = columns;
-    let _ = two_columns(ui, body, "##guide-key-columns", |column| {
-        for (place, rows) in left {
+    let _ = two_columns(body, |column| {
+        for (place, rows) in &left {
             key_table(ui, column, place.title(), rows);
         }
     }, |column| {
-        for (place, rows) in right {
+        for (place, rows) in &right {
             key_table(ui, column, place.title(), rows);
         }
     });
