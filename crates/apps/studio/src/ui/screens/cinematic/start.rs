@@ -9,7 +9,7 @@ use crate::ui::kit::card::{Card, CHOICE};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
@@ -60,7 +60,8 @@ impl Start {
         let asked = cx.app.cinematics.authored.form.is_some();
         let foot = if asked { size::BUTTON + space::WORD } else { 0.0 };
         let tall = size::ROW + (CHOICE + space::WORD) * CARDS.len() as f32 + foot;
-        Area::here(ui, cx.room).pad(Pad::all(space::EDGE)).stick(Stick::Centre, [WIDE, tall])
+        Area::here(ui, cx.room).pad(Pad::all(space::EDGE)).stick(Stick::Centre, [WIDE + 2.0 * space::WORD, tall + 2.0 * space::WORD])
+            .paint(t::DOCUMENT).pad(Pad::all(space::WORD))
             .scroll(ui, "##cine-start-cards", |column| {
                 column.gap(space::WORD);
                 column.put(|_| words::bold_text(ui, &cx.studio.fonts(), "How does it start?"));
