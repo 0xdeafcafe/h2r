@@ -76,7 +76,8 @@ nothing of a pen.
 ## Layers
 
 Click selects, ⇧ and ⌘ select more, a drag orders them, a double click on the
-name renames. The eye hides one; ⌥ with it hides the rest. Right click has
+name renames. The eye on a row hides one; ⌥ with it hides the rest. The tools
+over the rows add, duplicate, mask, hide and delete the picked one. Right click has
 duplicate, join, mask, clear and lock. **As on the disc** is at the bottom of
 every disc picture and can't be painted: **Put back** shows it through.
 

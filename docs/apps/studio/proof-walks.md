@@ -64,7 +64,9 @@ the saved file in the second Studio because the native file chooser has no
 headless window.
 
 The walks that go with one drawing each sit in `headless/walks/assets/`, a file
-to an area. `effects.rs` has the effect page, an effect with nothing in it, the
+to an area. `pictures.rs` has a level's textures moved together and kept, the
+tools over a picture's layers, and a new picture with the format and the smaller
+copies it was asked for. `effects.rs` has the effect page, an effect with nothing in it, the
 colour picker and Change many.
 
 ## Interfaces
