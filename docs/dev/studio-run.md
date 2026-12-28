@@ -83,6 +83,9 @@ and `.` (the whole answer). `$O`, `$DATA`, `$DISC`, `$H2_DISC`, `$AREA` and
 the place of the first one. When one of them does not work then, each failure
 after it says so: it may be of a level that is not there.
 
+A feature that ends with ick's "Unsaved changes" question still open failed,
+whatever its calls answered: the question lies over every picture after it.
+
 `$O` starts with four made-up files: `frames.csv`, a table of 60 frames, one
 of them a hitch; `dolly.jma`, a camera's movement of 46 frames; `gen.go`, a
 program that draws a badge for Make's From code; and `any.png`. A data

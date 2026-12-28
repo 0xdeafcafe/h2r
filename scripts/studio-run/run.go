@@ -256,6 +256,13 @@ func (r *Run) file(f *File) error {
 			if d.ok, err = r.steps(f, ft, ft.Steps); err != nil {
 				return err
 			}
+			if asks := r.asking(); d.ok && asks != "" {
+				d.ok = false
+				res := r.blank(f, ft, &Step{Kind: "note", Line: ft.Line})
+				res.State, res.OK, res.Call = "failed", false, ""
+				res.Why = "it left a question open over the window: " + asks
+				r.write(res)
+			}
 			if !d.ok && !r.o.goOn {
 				t := time.Now()
 				if err := r.clean(f); err != nil {
@@ -280,6 +287,25 @@ func (r *Run) file(f *File) error {
 	}
 	fmt.Printf("%-22s %4d ok %3d failed %3d pictures %8s\n", f.Name, good, bad, look, seconds(time.Since(t)))
 	return nil
+}
+
+// asking is the question that waits in ick's window, or "". Nothing after it
+// is seen in a picture, so a feature that leaves one open failed.
+func (r *Run) asking() string {
+	v, err := r.ick.conn.call("shell.dialogs", json.RawMessage("{}"), usualLimit)
+	if err != nil {
+		return ""
+	}
+	return question(v)
+}
+
+func question(v any) string {
+	for _, d := range rowsOf(v) {
+		if open, _ := d["open"].(bool); open && d["id"] == "unsaved" {
+			return short(plain(d["asks"]), 160)
+		}
+	}
+	return ""
 }
 
 // ready says which feature this one stands on did not work, or 0. What was

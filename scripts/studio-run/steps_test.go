@@ -252,3 +252,15 @@ func TestARestartKeepsTheLevelThatWasMade(t *testing.T) {
 		t.Fatal(why)
 	}
 }
+
+func TestAQuestionLeftOpenIsSeen(t *testing.T) {
+	var v any
+	json.Unmarshal([]byte(`{"dialogs":[{"id":"new","open":true},{"id":"unsaved","open":true,"asks":"Save 1 change before opening another level?"}]}`), &v)
+	if got := question(v); got != "Save 1 change before opening another level?" {
+		t.Fatal(got)
+	}
+	json.Unmarshal([]byte(`{"dialogs":[{"id":"new","open":true}]}`), &v)
+	if got := question(v); got != "" {
+		t.Fatal(got)
+	}
+}
