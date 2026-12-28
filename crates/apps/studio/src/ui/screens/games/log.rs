@@ -13,7 +13,7 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::lines::{self, Pick};
-use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size};
 use crate::ui::shell::Cx;
 
@@ -117,7 +117,12 @@ impl Games {
                 t::LABEL
             };
             let lit = picked.as_deref().is_some_and(|p| is(&shown[n], p)) && line.head;
-            lines::line(ui, "games-log", n, pick, &line.time, &line.words, ink, lit);
+            // An older log has no times, and its headings say how long.
+            let time = if line.at.is_empty() { &line.time } else { &line.at };
+            let hit = lines::line(ui, "games-log", n, pick, time, &line.words, ink, lit);
+            if hit.hovered && line.head && !line.time.is_empty() {
+                tips::last(ui, &Tip::new(&format!("Took {}", line.time), "How long that level took, minutes and seconds"));
+            }
         }));
         // A press on a line that went wrong picks its level.
         let line = log.pick.range().filter(|r| log.pick.range() != before && r.0 == r.1).and_then(|r| all.get(*shown.get(r.0)?))?;

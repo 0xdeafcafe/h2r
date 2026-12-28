@@ -86,5 +86,6 @@ fn a_lacked_file_that_is_dropped_goes_in_beside_its_level() {
     assert_eq!((app.games_copying(), app.games_adding()), (Some("bitmaps.map"), None), "its folder is no new game");
     app.wait_games_shared();
     assert_eq!(std::fs::read(custom.join("bitmaps.map")).unwrap(), pictures);
-    assert!(app.games_copying().is_some_and(|_| app.games_rows().iter().any(|r| r.id == id)));
+    let rows = app.games_rows();
+    assert_eq!(app.games_picked(&rows).map(|r| &r.id), Some(&id), "its game is the one looked at");
 }

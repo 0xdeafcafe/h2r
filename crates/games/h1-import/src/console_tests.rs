@@ -53,3 +53,13 @@ fn the_log_keeps_every_line_under_its_map() {
     assert!(text.contains("== a30 =="));
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn a_second_is_said_once_before_the_lines_that_came_in_it() {
+    let mut lines = Lines::default();
+    let at = Duration::from_millis;
+    lines.extend_at(at(5_000), ["== a10 ==".to_owned()]);
+    lines.extend_at(at(5_900), [took(at(5_900)), "  row 1".to_owned()]);
+    lines.extend_at(at(7_100), ["== a30 ==".to_owned()]);
+    assert_eq!(lines.text("# log"), "# log\n  at 5\n== a10 ==\n  took 5.9 s\n  row 1\n  at 7\n== a30 ==\n");
+}

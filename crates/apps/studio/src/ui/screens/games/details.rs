@@ -6,7 +6,7 @@ use std::path::Path;
 use dear_imgui_rs::{StyleVar, Ui};
 
 use super::list::{AGAIN, DELETE, OFF, converting, show_in_manager};
-use super::{Ask, Games, Keep, evolved, levels};
+use super::{Ask, Games, Keep, again, evolved, levels};
 use crate::app::App;
 use crate::app::films::size_line;
 use crate::app::frame::plural;
@@ -284,6 +284,7 @@ impl Games {
                 ask = self.few_left_out(cx, &row, None).or(ask.take());
             }
             if matches!(row.state, State::Failed | State::Stopped(_)) {
+                ask = self.converted(cx, &row).or(ask.take());
                 // With a level picked the key deletes that.
                 let key = if row.deletes() && level.is_some() { Bound::None } else { Bound::Own("Backspace") };
                 let off = Button::new("games-take-off", "Remove from list…", OFF).key(key).off(cx.app.games_stays(&row));
@@ -357,6 +358,29 @@ impl Games {
             }
         });
         ask
+    }
+
+    /// What a conversion that went wrong left, and the two ways to do it
+    /// again.
+    fn converted(&mut self, cx: &mut Cx<'_, '_>, row: &Row) -> Option<Ask> {
+        let ui = cx.ui;
+        let game = row.store.filter(|_| row.converts())?;
+        if !band(ui, &mut self.shut, "games-did", "Converted", "") {
+            return None;
+        }
+        if let Some(ms) = cx.app.imports_header(game).1 {
+            fact(ui, "games-did-when", "When", &format!("The last time something of {} was converted", label(game)), &stamp(ms));
+        }
+        fact(ui, "games-did-opens", "Opens", "How many of its levels open", &format!("{} of {}", row.open(), plural(row.levels.len(), "level", "levels")));
+        let stopped = matches!(row.state, State::Stopped(_));
+        let none = (row.failed().next().is_none() && !stopped).then_some("No level of it failed");
+        let does = if stopped { "Goes on from where it stopped" } else { "Converts the levels that failed, and no others" };
+        let all = format!("Do all {} again", row.levels.len());
+        let acts = [
+            Button::new("games-try-failed", "Try again", does).key(Bound::Own("R")).off(none),
+            Button::new("games-do-all", &all, AGAIN).off(converting(&row.state)),
+        ];
+        buttons(ui, &acts).map(|n| Ask::Convert(row.id.clone(), if n == 0 { again(row) } else { What::all() }))
     }
 
     /// When it was converted, how much of it, and the way to do it again.

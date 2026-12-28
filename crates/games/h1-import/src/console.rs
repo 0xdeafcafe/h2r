@@ -111,21 +111,58 @@ pub fn took(time: Duration) -> String {
     format!("  took {}", seconds(time))
 }
 
+/// The line of a log that says when the lines after it came: whole seconds
+/// since the Unix epoch. Studio shows them as a clock would.
+fn at(time: Duration) -> String {
+    format!("  at {}", time.as_secs())
+}
+
+/// The lines of an import log in order, each second said once before the
+/// lines that came in it ([`at`]).
+#[derive(Clone, Debug, Default)]
+pub struct Lines {
+    lines: Vec<String>,
+    /// The second said last.
+    second: Option<u64>,
+}
+
+impl Lines {
+    /// Adds `lines`, which came now.
+    pub fn extend(&mut self, lines: impl IntoIterator<Item = String>) {
+        self.extend_at(timeline::host_clock::since_unix_epoch(), lines);
+    }
+
+    fn extend_at(&mut self, time: Duration, lines: impl IntoIterator<Item = String>) {
+        if self.second.replace(time.as_secs()) != Some(time.as_secs()) {
+            self.lines.push(at(time));
+        }
+        self.lines.extend(lines);
+    }
+
+    /// The text of the log under `title`.
+    pub fn text(&self, title: &str) -> String {
+        let mut text = format!("{title}\n");
+        for l in &self.lines {
+            text.push_str(l);
+            text.push('\n');
+        }
+        text
+    }
+}
+
 /// Every line of the run, in order: the console's and the detail it left out.
 #[derive(Debug, Default)]
-pub struct Log {
-    lines: Vec<String>,
-}
+pub struct Log(Lines);
 
 impl Log {
     /// Adds `line`.
     pub fn push(&mut self, line: impl Into<String>) {
-        self.lines.push(line.into());
+        self.0.extend([line.into()]);
     }
 
     /// Adds a map's heading, then its lines come under it.
     pub fn section(&mut self, stem: &str) {
-        self.lines.push(format!("== {stem} =="));
+        self.0.extend([format!("== {stem} ==")]);
     }
 
     /// Writes the log (a failure is said by the caller).
@@ -133,12 +170,7 @@ impl Log {
         if let Some(dir) = path.parent() {
             hostfs::create_dir_all(dir)?;
         }
-        let mut text = String::from("# Halo 1 import: the full detail of the last run, map by map\n");
-        for l in &self.lines {
-            text.push_str(l);
-            text.push('\n');
-        }
-        hostfs::write(path, text)
+        hostfs::write(path, self.0.text("# Halo 1 import: the full detail of the last run, map by map"))
     }
 }
 

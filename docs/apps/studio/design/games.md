@@ -170,7 +170,11 @@ done of its kind, story or multiplayer, since a story level takes minutes and
 the others do not. After the last level the lightmaps and textures of all of
 them are finished, which has no measure: it says "Nearly done".
 
-The log has how long each level took beside its heading.
+Each line of the log has the time it came, by the clock here, and a level's
+heading says how long the level took under the pointer. The converters write
+a line `  at <seconds>` before the lines of each second
+(`h1_import::console::Lines`), which the page reads as a time and does not
+show (`app::imports::log_all`).
 
 | What the page says | What is true |
 |---|---|
@@ -261,6 +265,9 @@ what to do. **Try again** converts the levels that failed and no others.
 **Leave it out** ends the red without fixing it: the level stays in the list in
 grey, and **Count it again** takes that back. **Show the log** brings the Log
 pane to the front at the level.
+
+Below it **Converted** says when that was and how many levels open, with
+**Try again** and **Do all 6 again**, which makes every level from the start.
 
 ### A file that is missing
 

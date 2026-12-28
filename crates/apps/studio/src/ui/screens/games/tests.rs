@@ -275,6 +275,11 @@ fn a_level_that_lacks_a_file_can_have_it_copied_in() {
         frames(h, app, 3);
         press(h, app, "###games-heard", Button::Left);
         assert!(app.games.said.is_none());
+        // Something else is converted, so what is asked for waits.
+        app.install_for_test("something else", None);
+        assert!(has(h, "###games-try-failed") && has(h, "###games-do-all"));
+        press(h, app, "###games-try-failed", Button::Left);
+        assert_eq!(app.games_json()["waiting"], serde_json::json!([id]));
     });
 }
 
