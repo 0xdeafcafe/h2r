@@ -199,6 +199,11 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
                 }
             }
         }
+        // Give the live picture first use of every wake, even when a whole
+        // picker's worth of offscreen views is queued.
+        if let Some(request) = woken.bsp_request {
+            request.answer(shared, |picture| level.bsp_picture(&wanted, picture));
+        }
         until = sooner(again, captures.iter().map(|(_, t)| *t).min());
         if seen && ready {
             until = sooner(until, settling.wake());
