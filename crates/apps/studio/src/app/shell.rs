@@ -763,6 +763,7 @@ impl App {
             Doc::GameContent => false,
             Doc::Forge => self.forge_variants.open.as_ref().is_some_and(|open| open.dirty()),
             Doc::Map => self.tool_dirty(ToolKind::Scenario) || self.tool_dirty(ToolKind::Textures),
+            Doc::Hud => self.tool_dirty(ToolKind::Hud) || !self.sandbox_design.unsaved().is_empty(),
             other => self.tool_dirty(other.holder().expect("a tool document")),
         }
     }

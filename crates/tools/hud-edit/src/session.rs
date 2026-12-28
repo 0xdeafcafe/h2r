@@ -238,6 +238,11 @@ impl HudSession {
     pub fn is_dirty(&self) -> bool {
         self.undo.last().map_or(0, |e| e.serial) != self.saved
     }
+    /// The edits as they are have been kept: none is unsaved until the
+    /// next one. Undo still takes them back.
+    pub fn mark_saved(&mut self) {
+        self.saved = self.undo.last().map_or(0, |e| e.serial);
+    }
     /// The HUDs whose widgets differ from the map.
     pub fn edited(&self) -> Vec<TagId> {
         self.open.values().filter(|h| h.is_dirty()).map(|h| h.id).collect()
@@ -648,7 +653,7 @@ impl HudSession {
             let _ = hostfs::remove_file(&tmp);
         }
         let n = r?;
-        self.saved = self.undo.last().map_or(0, |e| e.serial);
+        self.mark_saved();
         self.saved_path = Some(out.to_path_buf());
         Ok(n)
     }
