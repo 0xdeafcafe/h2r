@@ -137,6 +137,10 @@ pub(crate) const SAMPLE_VIEW: [[f32; 4]; 2] = [[0.24, 0.42, 0.58, 1.0], [0.42, 0
 /// The colours the Kit page's samples hold: a day's horizon from midnight
 /// to midnight, a fog as it goes away, a glow as it cools, and smoke.
 pub(crate) mod sample {
+    pub(crate) const ARMOUR: [f32; 3] = [0.0, 0.48, 0.8];
+    pub(crate) const LAMP: [f32; 3] = [6.0, 3.4, 1.2];
+    pub(crate) const DAY_TIMES: [[f32; 3]; 4] = [[0.01, 0.015, 0.04], [0.9, 0.32, 0.12], [0.25, 0.5, 1.0], [1.4, 0.35, 0.1]];
+    pub(crate) const SKY_HEIGHTS: [[f32; 3]; 3] = [[0.05, 0.12, 0.35], [0.2, 0.4, 0.75], [0.85, 0.6, 0.4]];
     pub(crate) const HORIZON: [[f32; 4]; 5] = [NIGHT, [0.8, 0.42, 0.24, 1.0], [0.35, 0.58, 0.9, 1.0], [0.85, 0.36, 0.18, 1.0], NIGHT];
     const NIGHT: [f32; 4] = [0.02, 0.03, 0.08, 1.0];
     pub(crate) const FOG: [[f32; 4]; 3] = [[0.4, 0.5, 0.6, 0.0], [0.4, 0.5, 0.6, 0.6], [0.7, 0.75, 0.8, 1.0]];
