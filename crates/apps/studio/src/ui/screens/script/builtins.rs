@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use dear_imgui_rs::{Key, ListClipper, Ui};
+use dear_imgui_rs::{Key, Ui};
 use hs::{NameFrom, Purpose};
 
 use super::shown;
@@ -280,13 +280,11 @@ impl Builtins {
                 words_in(ui, "No function has that in it");
             }
             let reveal = moved.then(|| rows.iter().position(|row| matches!(row, At::Of(index) if Some(*index) == self.at))).flatten();
-            let mut seen = ListClipper::new(rows.len()).items_height(size::ROW).begin(ui);
-            if let Some(at) = reveal {
-                seen.include_item_by_index(at);
-            }
-            for n in seen.iter() {
-                let Some(row) = rows.get(n) else { continue };
-                match row {
+            crate::ui::kit::row::tree::clipped(ui, 0..rows.len(), reveal, |n| match &rows[n] {
+                At::Group(_, _, open) => (0, Some(*open), false),
+                At::Of(index) => (1, None, self.at == Some(*index)),
+            }, |n| {
+                match &rows[n] {
                     At::Group(group, many, open) => {
                         let (id, words, does) = match Purpose::ALL.get(*group) {
                             Some(of) => (of.id(), of.label(), of.does()),
@@ -299,7 +297,7 @@ impl Builtins {
                         }
                     }
                     At::Of(index) => {
-                        let Some(line) = self.line(*index) else { continue };
+                        let Some(line) = self.line(*index) else { return };
                         let id = format!("builtin-{index}");
                         let does = about(l, *index);
                         let row = Row::new(&id, &line.call).tree(1, None).note(&line.returns).dim(l.naming.from(*index).is_none()).does(&does);
@@ -311,7 +309,7 @@ impl Builtins {
                 if reveal == Some(n) && !ui.is_item_visible() {
                     ui.set_scroll_here_y(0.5);
                 }
-            }
+            });
         }));
         if let Some((group, open)) = fold {
             self.open[group] = open;

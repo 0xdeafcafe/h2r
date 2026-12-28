@@ -160,6 +160,11 @@ pub(crate) const SPLASH_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.165];
 pub(crate) const STEP_DONE: [f32; 4] = rgb(44, 90, 44);
 /// Between two rows of a box on a page.
 pub(crate) const ROW_LINE: [f32; 4] = [0.188, 0.188, 0.2, 1.0];
+pub(crate) const TREE_OPEN: [[f32; 4]; 2] = [rgb(48, 48, 53), rgb(43, 43, 47)];
+pub(crate) const TREE_DEPTH_TWO: [f32; 4] = rgb(32, 32, 35);
+pub(crate) const TREE_DEPTH_DEEP: [f32; 4] = rgb(27, 27, 30);
+pub(crate) const TREE_HOVER: [f32; 4] = rgb(55, 55, 61);
+pub(crate) const TREE_GUIDE: [f32; 4] = rgb(85, 85, 92);
 
 /// The status bar while the game has the controls, and with nothing open.
 pub(crate) const PLAYING: [f32; 4] = [0.796, 0.333, 0.012, 1.0];
@@ -532,6 +537,7 @@ pub(crate) mod size {
 
     /// A tree's or a list's row, and a level of its indent.
     pub(crate) const ROW: f32 = 20.0;
+    pub(crate) const TREE_ROW: f32 = 22.0;
     pub(crate) const TABLE_ROW: f32 = 24.0;
     /// Output's drawer, job list, filter and lightmap preview.
     pub(crate) const OUTPUT_STEP_TIME: f32 = 44.0;

@@ -91,6 +91,11 @@ palette! {
     0x2e2e31 => 0xe3e3e8, 0x252526, 0.0; // Column seam
     0x2b2b2e => 0xe4e4e9, 0x252526, 0.0; // Cell seam
     0x2b2b2f => 0xf2f2f6, 0xf1f1f1, 0.0; // Nested list
+    0x303035 => 0xe9e9ee, 0xf1f1f1, 0.0; // Open branch
+    0x202023 => 0xf5f5f8, 0xf1f1f1, 0.0; // Tree depth two
+    0x1b1b1e => 0xf0f0f4, 0xf1f1f1, 0.0; // Deeper branches
+    0x37373d => 0xe1e1ea, 0xf1f1f1, 0.0; // Tree hover
+    0x55555c => 0x898b99, 0x252526, 0.0; // Tree guide
     0x4a4a50 => 0x747681, 0x2d2d30, 3.0; // Dialog outline
     0x35353a => 0xfafafc, 0xf1f1f1, 0.0; // Dialog title
     0x252527 => 0xe6e6ec, 0xf1f1f1, 0.0; // Dialog foot

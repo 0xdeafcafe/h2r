@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dear_imgui_rs::{ListClipper, Ui};
+use dear_imgui_rs::Ui;
 use map::{FourCC, TagId};
 use serde_json::Value;
 #[cfg(not(feature = "native"))]
@@ -424,7 +424,13 @@ fn tree_view(cx: &mut Cx<'_, '_>, links: &mut Links, side: Side, key: &TagKey, r
     let lines = tree(&all, &links.shut, &links.whole);
     let (mut fold, mut rest, mut did) = (None, None, None);
     crate::ui::kit::row::Rows::default().scroll(ui, &format!("##tag-{}-rows", side.id()), room, || {
-        for i in ListClipper::new(lines.len()).items_height(size::row()).begin(ui).iter() {
+        let picked = links.picked.clone();
+        let shut = &links.shut;
+        crate::ui::kit::row::tree::clipped(ui, 0..lines.len(), None, |i| match &lines[i] {
+            Line::Group(g) => (0, (!g.items.is_empty()).then(|| !shut.contains(&g.id)), false),
+            Line::Item(_, item) => (1, None, picked.as_ref() == Some(&item.target)),
+            Line::Rest(_) => (1, None, false),
+        }, |i| {
             match &lines[i] {
                 Line::Group(g) => {
                     let open = !g.items.is_empty() && !links.shut.contains(&g.id);
@@ -464,7 +470,7 @@ fn tree_view(cx: &mut Cx<'_, '_>, links: &mut Links, side: Side, key: &TagKey, r
                     }
                 }
             }
-        }
+        });
     });
     if let Some((id, open)) = fold {
         if open {

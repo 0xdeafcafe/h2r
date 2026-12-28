@@ -1187,7 +1187,7 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
         let names = rows.iter().map(|row| match &tree.nodes[row.node] {
             Node::Folder { name, .. } | Node::Tag { name, .. } => name.as_str(),
         });
-        let movement = tree_step(ui, at, rows.len(), (height / size::ROW) as usize, shape)
+        let movement = tree_step(ui, at, rows.len(), (height / size::TREE_ROW) as usize, shape)
             .or_else(|| keys::jump(ui, names, at).map(Step::Move));
         if let Some(Step::Move(i)) = movement {
             target = Some(i);
@@ -1217,12 +1217,18 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
     let mut on_it = None;
     row::Rows::default().scroll(ui, "##library-tree-here", [0.0, height], || {
         if let Some(at) = target {
-            tag_explorer::scroll_to(ui, at);
+            row::tree::scroll_to(ui, at);
         }
         if rows.is_empty() {
             row::group(ui, if st.folds.filtering() { "No tags match" } else { "No tags" });
         }
-        for i in ListClipper::new(rows.len()).items_height(size::ROW).begin(ui).iter() {
+        let picked_folder = folder_on.clone();
+        let picked_tag = st.selected.clone();
+        let metadata: Vec<_> = rows.iter().map(|row| match &tree.nodes[row.node] {
+            Node::Folder { path, .. } => (row.depth, Some(st.folds.is_open(path)), picked_folder.as_ref() == Some(path)),
+            Node::Tag { address, .. } => (row.depth, None, picked_folder.is_none() && picked_tag.as_ref() == Some(address)),
+        }).collect();
+        row::tree::clipped(ui, 0..rows.len(), None, |i| metadata[i], |i| {
             let row = rows[i];
             match &tree.nodes[row.node] {
                 Node::Folder { name, path, count, .. } => {
@@ -1274,7 +1280,7 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
                     }
                 }
             }
-        }
+        });
     });
     if on_it.is_some() {
         st.selected.clone_from(&on_it);

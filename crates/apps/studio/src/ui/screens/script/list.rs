@@ -4,14 +4,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dear_imgui_rs::{Key, ListClipper, Ui};
+use dear_imgui_rs::{Key, Ui};
 use hs::Item;
 
 use crate::app::scripts::nav::{self, Draft, Filter, Hit, Key as DraftKey};
 use crate::app::scripts::{Entry, Loaded};
 use crate::app::{Action, App, ScriptAction};
 use crate::ui::interact;
-use crate::ui::kit::{bar, feedback, form};
+use crate::ui::kit::{bar, feedback};
 use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
@@ -206,7 +206,7 @@ impl List {
         if io.key_shift() || io.key_alt() || io.key_ctrl() || io.key_super() {
             return None;
         }
-        let page = (ui.content_region_avail()[1] / size::row()).max(1.0) as i32;
+        let page = (ui.content_region_avail()[1] / size::TREE_ROW).max(1.0) as i32;
         let by = [(Key::DownArrow, 1), (Key::UpArrow, -1), (Key::PageDown, page), (Key::PageUp, -page), (Key::Enter, 0)];
         let by = by.into_iter().find(|(key, _)| ui.is_key_pressed(*key))?.1;
         let visible: Vec<_> = rows.iter().filter_map(|row| match row {
@@ -271,7 +271,7 @@ impl List {
         }
         let selected = app.scripts.selected;
         let (mut fold, mut drop) = (None, None);
-        area.draw(ui, |area| Rows::default().rooted().scroll(ui, "##scripts-list", area.size(), || {
+        area.draw(ui, |area| Rows::default().scroll(ui, "##scripts-list", area.size(), || {
             if changed && !grouped {
                 ui.set_scroll_y(0.0);
             }
@@ -280,13 +280,12 @@ impl List {
                 let Some(row) = rows.get(n) else { return };
                 match row {
                     At::Group(group, many, open) => {
-                        let mut expanded = *open;
                         let title = group.title();
-                        if form::band(ui, &group.id(), &title, &many.to_string(), &mut expanded) {
-                            fold = Some((*group, expanded));
+                        let hit = Row::new(&group.id(), &title).tree(0, Some(*open)).icon(Icon::Folder)
+                            .note(&many.to_string()).does("Folds and opens these definitions").show(ui);
+                        if hit.clicked || hit.opened || hit.fold.is_some() {
+                            fold = Some((*group, hit.fold.unwrap_or(!open)));
                         }
-                        let does = if *open { "Fold this group. Left folds and Right opens" } else { "Open this group. Left folds and Right opens" };
-                        crate::ui::kit::tips::last(ui, &Tip::new(&title, does).key(Bound::Focused("Space")));
                     }
                     At::Def(hit, depth) => {
                         let e = &l.entries[hit.entry];
@@ -340,24 +339,12 @@ impl List {
                     ui.set_scroll_here_y(0.5);
                 }
             };
-            // Only clip runs of definitions. A folding band is taller than a row.
-            let mut first = 0;
-            let bands = rows.iter().enumerate().filter_map(|(i, row)| matches!(row, At::Group(..)).then_some(i));
-            for i in bands.chain(std::iter::once(rows.len())) {
-                if i > first {
-                    let mut seen = ListClipper::new(i - first).items_height(size::row()).begin(ui);
-                    if let Some(at) = reveal.filter(|n| (first..i).contains(n)) {
-                        seen.include_item_by_index(at - first);
-                    }
-                    for n in seen.iter() {
-                        draw(first + n);
-                    }
-                }
-                if i < rows.len() {
-                    draw(i);
-                }
-                first = i + 1;
-            }
+            crate::ui::kit::row::tree::clipped(ui, 0..rows.len(), reveal, |n| match &rows[n] {
+                At::Def(hit, depth) => (*depth, None, selected == Some(hit.item)),
+                At::Line(_) | At::Gone(_) => (1, None, false),
+                At::GoneHead => (0, None, false),
+                At::Group(_, _, open) => (0, Some(*open), false),
+            }, &mut draw);
         }));
         if let Some(key) = drop {
             drafts.remove(&key);

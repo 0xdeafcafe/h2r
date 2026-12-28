@@ -428,7 +428,7 @@ pub(crate) fn row_drawn(ui: &Ui, id: u32, a: [f32; 2], b: [f32; 2]) {
 /// keyboard order: Tab goes in and out of it.
 pub(crate) fn scroll(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
     child(ui, id, size, WindowFlags::empty(), || {
-        body();
+        super::row::tree::scope(ui, body);
         super::drag::scroll_near_edge(ui);
     });
 }

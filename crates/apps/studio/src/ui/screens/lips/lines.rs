@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use dear_imgui_rs::{ListClipper, StyleVar};
+use dear_imgui_rs::StyleVar;
 use map::TagId;
 
 use super::super::model::parts::tools;
@@ -172,15 +172,17 @@ impl Lines {
                 return;
             }
             if moved && let Some(at) = rows.iter().position(|r| matches!(r, At::Line(n) if Some(lines[*n].id) == front)) {
-                let y = at as f32 * size::ROW;
+                let y = at as f32 * size::TREE_ROW;
                 let top = ui.scroll_y();
-                if y < top || y + size::ROW > top + h {
+                if y < top || y + size::TREE_ROW > top + h {
                     ui.set_scroll_y((y - h * 0.5).max(0.0));
                 }
             }
-            let seen = ListClipper::new(rows.len()).items_height(size::ROW).begin(ui);
-            for row in seen.iter().filter_map(|n| rows.get(n)) {
-                match row {
+            crate::ui::kit::row::tree::clipped(ui, 0..rows.len(), None, |i| match &rows[i] {
+                At::Group { name, .. } => (0, Some(searched || !folded.contains(name)), false),
+                At::Line(n) => (1, None, front == Some(lines[*n].id)),
+            }, |i| {
+                match &rows[i] {
                     At::Group { name, lines } => {
                         let open = searched || !folded.contains(name);
                         let icon = if open { Icon::FolderOpen } else { Icon::Folder };
@@ -199,7 +201,7 @@ impl Lines {
                         }
                     }
                 }
-            }
+            });
         });
         if let Some(name) = folds
             && !self.folded.remove(&name)
