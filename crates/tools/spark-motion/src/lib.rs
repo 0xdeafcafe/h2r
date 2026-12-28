@@ -1,0 +1,22 @@
+//! Wick, the brass lantern that helps in ick, as numbers: where he hangs,
+//! how he is turned, how bright his flame is ([`Body`]), the faces he is
+//! drawn with ([`lantern`]) and the light he points with ([`beam`])
+//! (docs/apps/studio/spark.md). Nothing here knows a window or a clock: the
+//! same steps give the same pose.
+
+pub mod beam;
+mod body;
+pub mod lantern;
+
+pub use body::{Body, FRAME, Mood, Pose, Want};
+
+/// A flat shape with one colour a corner: red, green, blue and how solid.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shape {
+    pub points: [[f32; 2]; 4],
+    pub inks: [[f32; 4]; 4],
+}
+
+pub(crate) fn mix(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}

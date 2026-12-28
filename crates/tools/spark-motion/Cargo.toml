@@ -1,0 +1,13 @@
+[package]
+name = "spark-motion"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "How ick's helper Wick moves and is drawn: springs, the lantern's shape, its flame and the beam it points with"
+
+[package.metadata.h2]
+doc = ["apps/studio/spark.md"]
+status = "in progress"
+
+[lints]
+workspace = true
