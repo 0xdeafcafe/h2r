@@ -17,6 +17,11 @@ impl Session {
         doc.scenario.plants_doc(&doc.name)
     }
 
+    /// Whether the laid plants differ from those last saved.
+    pub fn plants_unsaved(&self) -> bool {
+        self.doc.as_ref().is_some_and(|d| *d.scenario.plants() != d.saved_plants)
+    }
+
     /// Lay what `plants` says on the map just opened. It counts as saved,
     /// and undo stops at it. A document that does not fit the map is
     /// refused and the map stays as it opened.

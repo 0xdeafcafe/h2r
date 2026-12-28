@@ -15,12 +15,13 @@ use editor_core::MapSource;
 use hostfs::PathExt;
 use serde::{Deserialize, Serialize};
 use starter_map::disc::Folder;
-use starter_map::placed::{self, Placements};
+use starter_map::placed::{self, Add, Change, Pack, Placements};
 use starter_map::{Kind, Request, Template, progress};
+use structure_pack::Recipe;
 use structure_pack::pack::FOLDER as PACK;
 
 /// What is asked of a job.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Ask {
     /// A new map called `title`. `replace` takes the place of a map of that
@@ -33,6 +34,9 @@ pub enum Ask {
     /// The map `name` again, with exactly the structures of `placed` (a
     /// `Placements` as TOML) standing in it.
     Stand { name: String, placed: String, building: Option<Building> },
+    /// The map `name` again, with rocks of other levels stood in its ground
+    /// as well: `add` places them and `recipes` cut them out of the disc.
+    Rocks { name: String, add: Vec<Add>, recipes: Vec<Recipe> },
 }
 
 /// A building that is stood for the first time: Studio has its shape, and the
@@ -118,12 +122,25 @@ pub fn run(ask: &Ask, data: &Path, maps: &Path, says: impl Fn(&str, usize, usize
             let built = starter_map::build::build_from(&Template::named("empty")?, &request, &disc, Some(&mesh))?;
             starter_map::write(&built, data, false)
         }
-        Ask::Again { name } => starter_map::build::rebuild_from(data, name, None, &disc),
+        Ask::Again { name } => {
+            let placed = starter_map::load_placed(&content::store::maps_dir(data).join(name), name)?;
+            cut_lacking(data, maps, &placed)?;
+            starter_map::build::rebuild_from(data, name, None, &disc)
+        }
         Ask::Stand { name, placed, building } => {
             let placed = Placements::parse(placed).map_err(starter_map::Error::Structure)?;
             if let Some(building) = building {
                 dress(building, data, maps)?;
             }
+            cut_lacking(data, maps, &placed)?;
+            starter_map::build::rebuild_from(data, name, Some(&placed), &disc)
+        }
+        Ask::Rocks { name, add, recipes } => {
+            let mut placed = starter_map::load_placed(&content::store::maps_dir(data).join(name), name)?;
+            cut_lacking(data, maps, &placed)?;
+            cut_more(data, maps, recipes)?;
+            let pack = Pack::open(data)?;
+            placed.change(&pack.index, &Change { add: add.clone(), ..Change::default() }).map_err(starter_map::Error::Structure)?;
             starter_map::build::rebuild_from(data, name, Some(&placed), &disc)
         }
     });
@@ -134,6 +151,21 @@ pub fn run(ask: &Ask, data: &Path, maps: &Path, says: impl Fn(&str, usize, usize
     let gone = before.keys().filter(|path| !files.contains_key(*path)).cloned().collect();
     files.retain(|path, bytes| before.get(path) != Some(bytes));
     Ok(Made { name: written.name, notes, files, gone })
+}
+
+/// Cuts the structures that stand in a map and the pack is not handed: rocks,
+/// which are no part of any level's own list. A building is no part of the
+/// pack.
+fn cut_lacking(data: &Path, maps: &Path, placed: &Placements) -> starter_map::Result<()> {
+    let stands = |r: &&Recipe| placed.placed.iter().any(|p| p.key == r.key);
+    let recipes: Vec<Recipe> = placed.recipes.iter().filter(stands).cloned().collect();
+    cut_more(data, maps, &recipes)
+}
+
+fn cut_more(data: &Path, maps: &Path, recipes: &[Recipe]) -> starter_map::Result<()> {
+    let source = MapSource::Folder(maps.to_owned());
+    let cut = level_read::pack_levels::add(&source, &data.join(PACK), recipes);
+    cut.map(drop).map_err(|e| starter_map::Error::Structure(format!("{e:#}")))
 }
 
 /// The picker supplies one named file, mounted alongside the base maps.

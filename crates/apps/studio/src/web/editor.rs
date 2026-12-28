@@ -343,6 +343,16 @@ impl Editor {
         self.app.maps_listed(missing, of, failed, unkept);
     }
 
+    /// The map `map` is next of those read for the palettes.
+    pub fn palettes_reading(&mut self, map: String, done: usize, of: usize) {
+        self.app.palettes_reading(map, done, of);
+    }
+
+    /// The palettes of the disc, or why there are none.
+    pub fn palettes_came(&mut self, got: Result<(Vec<u8>, Vec<String>), String>, unkept: Option<String>) {
+        self.app.palettes_came(got, unkept);
+    }
+
     pub fn structure_export_off(&self) -> Option<&'static str> {
         if self.app.start.reading.is_some() {
             return Some("Wait until the open level is ready");
@@ -927,6 +937,7 @@ impl Editor {
         }
         self.app.read_tables();
         self.app.poll_mixes();
+        self.app.paint_along();
         self.app.poll_reads();
         self.app.poll_building();
         self.app.poll_every_map();

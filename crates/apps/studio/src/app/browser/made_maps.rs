@@ -38,6 +38,10 @@ pub(super) enum For {
     Structures,
     /// The shapes of its block-out.
     Brushes,
+    /// The rocks Paint laid.
+    Rocks,
+    /// The plants Paint laid.
+    Plants,
 }
 
 impl For {
@@ -49,6 +53,8 @@ impl For {
             For::Buildings => "its buildings stand",
             For::Structures => "its structures stand",
             For::Brushes => "the block-out is built",
+            For::Rocks => "the rocks are built in",
+            For::Plants => "the plants are built in",
         }
     }
 
@@ -60,6 +66,8 @@ impl For {
             For::Buildings => "with its buildings where they stand",
             For::Structures => "with its structures where they stand",
             For::Brushes => "with its block-out as it is",
+            For::Rocks => "with the rocks in its ground",
+            For::Plants => "with its plants",
         }
     }
 }
@@ -70,9 +78,11 @@ pub(super) struct Stands {
 }
 
 /// The levels that the pack's structures of `placed` are cut from: the page
-/// gives the build what it has of each.
+/// gives the build what it has of each. A rock is in none of those lists, and
+/// the build cuts it itself.
 fn cut_from(placed: &Placements) -> Vec<String> {
-    let stands = |key: &str| placed.placed.iter().any(|p| p.key == key);
+    let listed = structure_pack::Recipes::built_in().map(|all| all.structures).unwrap_or_default();
+    let stands = |key: &str| placed.placed.iter().any(|p| p.key == key) && listed.iter().any(|r| r.key == key);
     let levels: BTreeSet<&str> = placed.recipes.iter().filter(|r| stands(&r.key)).map(|r| r.level.as_str()).collect();
     levels.into_iter().map(str::to_owned).collect()
 }
@@ -238,6 +248,12 @@ impl App {
         self.start_build_of(name, what, &serde_json::json!({ "again": { "name": name } }), levels)
     }
 
+    /// Have `ask` done to the package `name`, with what stands in it already.
+    pub(super) fn start_build_asked(&mut self, name: &str, what: For, ask: &serde_json::Value) -> Result<(), StructureError> {
+        let levels = cut_from(&self.structures_placed(name)?);
+        self.start_build_of(name, what, ask, levels)
+    }
+
     /// Build the package `name` again with exactly the structures of `to`
     /// standing in it. `building` is one that has no pictures yet: what it is
     /// kept under, and the levels its pictures are in.
@@ -269,6 +285,10 @@ impl App {
     fn start_build_of(&mut self, name: &str, what: For, ask: &serde_json::Value, levels: Vec<String>) -> Result<(), StructureError> {
         if self.opened_package() == Some(name) && self.structures_unsaved() {
             return Err(Refused(format!("{name} has edits that are not saved. Save it first: it opens again once {}", what.done())));
+        }
+        let rocks = self.place_tools.rocks.waiting();
+        if self.opened_package() == Some(name) && rocks > 0 && what != For::Rocks {
+            return Err(Refused("rocks wait to be built in, and this would lose them: build them in under Paint, or take them back, first".into()));
         }
         level_docs::flush(self);
         self.start_build(name, Some(what), ask, None, levels).map_err(Refused)?;
@@ -326,6 +346,9 @@ impl App {
         }
         if matches!(r.again, Some((_, For::Buildings))) {
             self.building_built(done);
+        }
+        if matches!(r.again, Some((_, For::Rocks))) {
+            self.rocks_built(done);
         }
     }
 
@@ -425,6 +448,10 @@ impl App {
         };
         if let Some(name) = &r.replaces {
             self.forget_map(name);
+        }
+        // Every build takes the plants in, and a new map has none.
+        if let Err(why) = self.plants_wait.set(&built.name, false) {
+            self.error(format!("which maps have plants to build in was not written: {why}"));
         }
         self.made_maps.went = Some(true);
         self.build_over(&r, true);

@@ -80,7 +80,6 @@ pub(crate) mod measure_tool;
 mod mist_tool;
 pub(crate) mod framing;
 pub(crate) mod ghost;
-#[cfg(feature = "native")]
 pub(crate) mod launch;
 #[cfg(feature = "native")]
 pub(crate) mod level;
@@ -91,7 +90,6 @@ pub(crate) mod mesh_tool;
 mod paint;
 mod path_mesh;
 pub(crate) mod path_tool;
-#[cfg(feature = "native")]
 pub(crate) mod place_tools;
 #[cfg(feature = "native")]
 pub(crate) mod playtest;

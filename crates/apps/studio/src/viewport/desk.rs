@@ -21,10 +21,12 @@ use crate::app::path_tool::PathTool;
 #[cfg(feature = "native")]
 use crate::app::{
     NavHistory, NavLocation,
-    map_text::MapText, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
-    playtest_static::Readiness, tag_doc::TagDoc, textures::Textures, training::Watching,
+    map_text::MapText, physics_lab::PhysicsLab, playtest_shown::Shown,
+    playtest_static::Readiness, textures::Textures, training::Watching,
 };
+use crate::app::place_tools::PlaceTools;
 use crate::app::standing::Standing;
+use crate::app::tag_doc::TagDoc;
 use crate::app::blockout::Blockout;
 use crate::app::blockout_plan::Plans;
 use crate::app::bsp_areas::BspAreas;
@@ -64,7 +66,6 @@ pub(crate) struct Desk<'a> {
     /// when it shows none (`LevelView::run_undrawn`).
     #[cfg(feature = "native")]
     pub(crate) undrawn: Option<&'a [u32]>,
-    #[cfg(feature = "native")]
     pub(crate) tags: &'a TagDoc,
     #[cfg(feature = "native")]
     pub(crate) map_text: &'a MapText,
@@ -87,7 +88,6 @@ pub(crate) struct Desk<'a> {
     pub(crate) terrain: &'a TerrainTool,
     pub(crate) building: &'a BuildingTool,
     /// Scatter and the launcher.
-    #[cfg(feature = "native")]
     pub(crate) place_tools: &'a PlaceTools,
     pub(crate) blockout: &'a Blockout,
     /// Block-out's plan layer and its drafts.
@@ -223,7 +223,6 @@ pub(crate) struct DeskMut<'a> {
     /// when it shows none (`LevelView::run_undrawn`).
     #[cfg(feature = "native")]
     pub(crate) undrawn: Option<&'a [u32]>,
-    #[cfg(feature = "native")]
     pub(crate) tags: &'a TagDoc,
     #[cfg(feature = "native")]
     pub(crate) map_text: &'a MapText,
@@ -246,7 +245,6 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) terrain: &'a mut TerrainTool,
     pub(crate) building: &'a mut BuildingTool,
     /// Scatter and the launcher.
-    #[cfg(feature = "native")]
     pub(crate) place_tools: &'a mut PlaceTools,
     pub(crate) blockout: &'a mut Blockout,
     /// Block-out's plan layer and its drafts.
@@ -291,7 +289,6 @@ impl DeskMut<'_> {
             apart: self.apart,
             #[cfg(feature = "native")]
             undrawn: self.undrawn,
-            #[cfg(feature = "native")]
             tags: self.tags,
             #[cfg(feature = "native")]
             map_text: self.map_text,
@@ -307,10 +304,8 @@ impl DeskMut<'_> {
             water: self.water,
             terrain: self.terrain,
             building: self.building,
-            #[cfg(feature = "native")]
             place_tools: self.place_tools,
             blockout: self.blockout,
-            #[cfg(feature = "native")]
             plan: self.plan,
             areas: self.areas,
             bsp: self.bsp,

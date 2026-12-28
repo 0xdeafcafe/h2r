@@ -73,7 +73,7 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds under `native`: paint, the marks of the shown decal (`viewport/decals.rs`), Forge. Block-out, the sculpt brush, the cinematics, the ground, the water, the sky, the lights, the squads, the creatures, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds under `native`: the paint of a mesh, the marks of the shown decal (`viewport/decals.rs`), Forge. Block-out, the sculpt brush, the cinematics, the ground, the water, the sky, the lights, the squads, the creatures, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|
@@ -143,7 +143,7 @@ What each waits for:
 | Ground: its build into a level of the disc | only [a map made here](web-editor.md#a-map-made-here) is built again. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
 | Creature: one of another level, its picture | a package brings the first in; the second is the model's own picture. Each stands as a mark ([creatures.md](../studio/creatures.md#in-a-browser)) |
 | Sky: the planet and the light settings | tags of the map's sky and a running game's dials |
-| Paint: the pictures of the materials, and painting with things | the disc's textures, and the palettes of every map |
+| Paint: the pictures of the materials | the disc's textures |
 | Water: the list of what the level came with, looks beyond the plain one | a running game lists the first, and its materials make the second. What is placed or drawn keeps its look, and a build uses it |
 | World: Scatter, Lean and Turn in Place, the pieces in the Library | the level palettes, which are read off every map of the disc. Place puts down a new entry of a kind; a tag is dragged out of the Library |
 | World: the structure, a structure of the player's pack | what a press picks of the structure is the running game's answer; the pack is a package |

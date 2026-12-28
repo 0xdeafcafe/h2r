@@ -236,6 +236,31 @@ The Building tool makes buildings of the structures of the disc's levels ([the t
 - The Index stays in the module's memory. A list over a 64th of it is refused (`list_too_big`).
 - Not measured: how long a disc takes to read, and what its Index takes.
 
+## What every map has
+
+Paint's other side, **Paint things**, lays the things of the palettes: rocks, plants, animals and what else a level places, of every map of the open disc or folder. The first time it opens on a disc it reads the maps, and lists nothing until all of them are in.
+
+```text
+ a map ─> h2w_palettes_part ─> part ─> IndexedDB, store "palettes" ─┐
+          (worker of its own, a map at a time)                       │
+ Paint <─ level_palettes::Catalogue <─ h2w_palettes_join <───────────┘
+```
+
+| Part | Where |
+|---|---|
+| A map's part and the join of them, one code with `h2studio`'s read | `crates/tools/level-read/src/palettes.rs`, `crates/apps/h2-web/src/palettes.rs` |
+| Reading the maps in turn, and keeping each | `web/src/halo2/studio/palettes.ts` |
+| The catalogue, one person's favourites and last placed | `crates/apps/studio/src/app/browser/palettes.rs` |
+| The brush, the eraser, and what is laid: the native build's | `app/place_tools.rs`, `app/brush_tool.rs`, `app/plants.rs`, `app/rocks.rs`, `app/place_bring.rs`, `viewport/place_tools.rs` |
+| The builds that take rocks and plants in | `app/browser/ground_builds.rs`, `h2_web::made_maps::Ask::Rocks` |
+
+- A map's part is kept in `h2studio-from-your-disc` under the reader's version and the map's own bytes, so it is read once. A read that is stopped goes on from the maps that are kept.
+- **On a level of the disc** the brush lays what the level has, plants of any map, and any other map's objects. Save writes the plants document and a `take` for each thing the level lacks into the package saves go to, then the level that names them ([editor-scenario.md](../studio/editor-scenario.md#from-another-map)). [Building the package](#a-package-built) reads them off the disc, and says there what cannot be carried over. The takes are not counted as they are picked, since the page has no tag tree.
+- **On a map made here** it lays what the map's own tags have, and the rocks of every level. Rocks wait as rings until **Build them in**: that saves, and a worker cuts them from the disc and stands them in the ground, with the ones built in before. Plants are saved in `maps/<map>/sources/<map>/`, beside the ground, and **Build them in** puts them in the map the game plays. No other map's object is laid there: packages are built on the disc's own levels.
+- A thing of another map has no model until its level is opened, so the picture has a mark in its place. The list shows each thing's palette icon.
+- A patched copy, and Play, refuse a level that places another map's things, and name them: a copy written on the page cannot hold a tag the map does not have.
+- The ground of a level that was not made here is drawn and kept with the level, and no build of ick puts it in, on the page or on a computer ([ground.md](../studio/ground.md)).
+
 ## Halo and Halo 3
 
 Levels of Halo and Halo 3 are converted by the game's own runtime and kept in
@@ -453,7 +478,7 @@ The World's tools and the game type page write the package files `h2studio` writ
 - `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction. File names in both directions use `/`, including the leading `/data/`.
 - A file that comes back does not cover one written since the page opened.
 - Two pages open at once keep the files of whichever wrote last.
-- The disc and its maps are not kept. What is made of them, the [buildings](#buildings), the [ready-made structures](../studio/structure-pack.md#in-the-browser) and the [lists of tags](#every-maps-tags-at-once), is in a database of its own, marked "built from your disc", and so is the map of each package [made here](#a-map-made-here). What is placed on a level is, once it is saved. The ground, the sky and its clouds, the mist and the flocks are no part of a patched copy.
+- The disc and its maps are not kept. What is made of them, the [buildings](#buildings), the [ready-made structures](../studio/structure-pack.md#in-the-browser) and the [lists of tags](#every-maps-tags-at-once) and [what every map can place](#what-every-map-has), is in a database of its own, marked "built from your disc", and so is the map of each package [made here](#a-map-made-here). What is placed on a level is, once it is saved. The ground, the sky and its clouds, the mist and the flocks are no part of a patched copy.
 - A level's sky, its water and its mist are written as they change, and are over the level again when it opens ([fog.md](../studio/design/fog.md#where-it-is-kept)).
 - A browser that cannot keep a file says so in the Log.
 
@@ -467,6 +492,7 @@ Each file of a tool is in its package's folder, here Unsorted's:
 | A sky of the level's own | `packages/scratch/sources/<map>/sky.json`, with the pictures it uses beside it |
 | What is placed on a level, once it is saved | `packages/scratch/levels/<map>.level.toml`, and its paths' recipes, `<map>.paths.json` beside it |
 | The flocks, once they are saved | `packages/scratch/levels/<map>.creatures.toml` |
+| The plants, once they are saved | `packages/scratch/levels/<map>.plants.toml`, or `maps/<map>/sources/<map>/plants.toml` in [a map made here](#a-map-made-here) |
 | A building, once it is saved | `packages/scratch/sources/<map>/<name>.building.yaml`, or `maps/<map>/sources/<name>.building.yaml` in [a map made here](#a-map-made-here) |
 | A sound, once it is saved | over one of the level's, `packages/scratch/sources/sounds/<name>/`; a new one, `packages/scratch/sounds/`; the tracks of a looping one, `packages/scratch/sources/music/<its path>/` |
 | Geometry, once it is saved | `packages/scratch/maps/<map>/geometry.bps` and `geometry.base.toml` |
@@ -612,7 +638,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A block-out that follows as it is drawn while it is walked | [the game in the page](web-play.md) takes edits only as it starts | **Build** in **Level > Block-out** puts the shapes in the level ([a map made here](#a-map-made-here)), and **Play** walks it |
 | Parts of the game's own models in a model put together (**Build it here**) | Extract reads them (`app::extract`, over `cmd-live`), and it is native only | **Build it here** puts boxes and outlines drawn on the ground together, and a thing can start from a whole model in the game |
 | Other clouds for a level the game gives some | `workspace::check_set` turns the later of two packages off that add one tag to a level, and `content/sky` adds these. The page draws the painted clouds of those levels in their place (`level_clouds::in_the_painting`), so a change would not show | the clouds are shown. Any other level takes clouds of its own, and the Skybox [builds it](#a-package-built) with them |
-| Painting with things, and new ground in a level of the disc | the things come from a list of what every map of the disc has, and only a map made here is built again | Place. Ground is built into [a map made here](#a-map-made-here), and **Download the ground** hands over its file for any other level |
+| Another map's things on a map made here | a page builds packages on the disc's own levels, and a map made here is none of them ([what every map has](#what-every-map-has)) | Paint its own things and the rocks of every level on it, or work on a level of the disc |
 | A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
 | A Forge map made or changed | Forge (`app/forge_mode.rs`) is native only | [Playlists](#playlists) plays the Forge maps of the packages that are on |
 | Whether a level is ready to play, and where its bots can walk | both come of the `bots` crate (`app/bot_nav.rs`, `app/playtest_static.rs`), which the page's build leaves out | [Play](web-play.md) walks it |

@@ -1934,6 +1934,17 @@ impl App {
         (!maps.is_empty()).then_some((key, maps))
     }
 
+    /// The page has the disc's maps alone, and what it read of them.
+    #[cfg(not(feature = "native"))]
+    pub fn foreign_tag(&self, asset: &str) -> Option<(tags::repo::TagKey, Vec<String>)> {
+        if !self.session.is_open() || asset_tag(&self.tags, asset).is_ok() {
+            return None;
+        }
+        let key = super::place_bring::key_of(asset)?;
+        let maps = self.maps_with(&key);
+        (!maps.is_empty()).then_some((key, maps))
+    }
+
     /// `does`, then how the dragged tag is shared: an edit of a tag one map
     /// holds stays in that map.
     fn with_sharing(&self, does: String, asset: &str) -> String {
@@ -2010,7 +2021,6 @@ impl App {
             }
             // An object of another map is placed at once, and comes in with
             // the level's package.
-            #[cfg(feature = "native")]
             (Payload::Tag(asset), Target::Viewport { at }) if self.brings_placed(asset) => {
                 if !at.iter().all(|x| x.is_finite()) {
                     return Err("the drop point is not a finite position".into());
@@ -2054,10 +2064,7 @@ impl App {
                 if !at.iter().all(|x| x.is_finite()) {
                     return Err("the drop point is not a finite position".into());
                 }
-                let t = asset_tag(&self.tags, asset);
-                #[cfg(feature = "native")]
-                let t = t.map_err(|why| self.not_here(asset, why));
-                let t = t?;
+                let t = asset_tag(&self.tags, asset).map_err(|why| self.not_here(asset, why))?;
                 if &t.group.0 == b"char" {
                     if let Some(why) = self.squad_growth_off() {
                         return Err(why);
@@ -2149,7 +2156,6 @@ impl App {
             return Ok(format!("{words}. Undo puts it back."));
         }
         self.drop_check(payload, target)?;
-        #[cfg(feature = "native")]
         if let (Payload::Tag(asset), Target::Viewport { at }) = (payload, target)
             && self.brings_placed(asset)
         {
@@ -2263,7 +2269,6 @@ impl App {
                     .apply(Command { label: format!("place {name}"), ops, merge: None })
                     .map_err(|e| e.to_string())?;
                 self.session.select(Some((kind, index)));
-                #[cfg(feature = "native")]
                 self.palette_placed(&[asset.strip_prefix("tag:").unwrap_or(asset).to_owned()]);
                 Ok(format!(
                     "placed {name} as {} {index} at {:.2}, {:.2}, {:.2}",

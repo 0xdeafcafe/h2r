@@ -28,7 +28,6 @@ use scenario_edit::geometry::{Ray, Vec3};
 use timeline::host_clock::Instant;
 
 use super::App;
-#[cfg(feature = "native")]
 use super::place_tools::AreaKind;
 use super::rays::ground_hit;
 use crate::viewport::desk::DeskMut;
@@ -2051,11 +2050,13 @@ impl DeskMut<'_> {
     }
 }
 
-#[cfg(feature = "native")]
 impl App {
     /// Ground's or Paint's pointer on the sheet, or neither.
     pub(crate) fn terrain_hold(&mut self, holding: Holding) -> Result<(), String> {
         if holding != Holding::Nothing {
+            // On the page another level may have another base.
+            #[cfg(not(feature = "native"))]
+            self.blockout.retry_gauges();
             self.blockout_read_gauges();
             // The pane offers to take the floor plate away; a map whose
             // block-out does not read has none to offer.
@@ -2092,34 +2093,6 @@ impl App {
         if self.place_tools.scatter.brushing() {
             self.paint_things_away();
         }
-        self.terrain_hold(Holding::Nothing)
-    }
-}
-
-/// The browser's: Paint has the ground's layers, and the pane says why it
-/// has no things (docs/apps/studio-web/viewport-desk.md, "The shell").
-#[cfg(not(feature = "native"))]
-impl App {
-    pub(crate) fn terrain_hold(&mut self, holding: Holding) -> Result<(), String> {
-        if holding != Holding::Nothing {
-            // Another level may have another base.
-            self.blockout.retry_gauges();
-            self.blockout_read_gauges();
-            let _ = self.terrain_see_plates();
-        }
-        self.desk_mut().terrain_hold(holding)
-    }
-
-    pub fn paints_things(&self) -> bool {
-        self.terrain.things.unwrap_or(false)
-    }
-
-    pub(crate) fn paint_hold(&mut self, things: Option<bool>) -> Result<(), String> {
-        self.terrain.things = things.or(self.terrain.things);
-        self.terrain_hold(if self.paints_things() { Holding::Nothing } else { Holding::Coat })
-    }
-
-    pub(crate) fn terrain_let_go(&mut self) -> Result<(), String> {
         self.terrain_hold(Holding::Nothing)
     }
 }

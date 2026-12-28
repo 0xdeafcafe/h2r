@@ -232,6 +232,7 @@ impl App {
     /// Show the level `session` has open beside the tags already read, with
     /// what was edited of them.
     pub(crate) fn open_level(&mut self, session: scenario_edit::Session) {
+        self.rocks_left();
         // The new session has none of the documents laid over it, even when
         // it is the same level again.
         level_docs::read_again(self);
@@ -257,6 +258,8 @@ impl App {
 
     /// Close the level. The tags stay open, with their edits.
     pub(crate) fn close_level(&mut self) {
+        self.rocks_left();
+        self.forget_brought();
         self.colours_closed();
         self.map_picture = Default::default();
         self.put_tool_away();
@@ -293,6 +296,13 @@ impl App {
         // The patched copy holds the placed pieces as part of the level.
         self.settle_pieces()?;
         self.push_tag_patches();
+        let brought: Vec<&str> = self.brought_used().into_iter().map(|c| super::tag_tree::leaf(&c.key.path)).collect();
+        if !brought.is_empty() {
+            return Err(format!(
+                "the level places {} of other maps, and a copy written here can't hold what it does not have. Save, then build the level's package under Sharing: that has them",
+                brought.join(", ")
+            ));
+        }
         if self.session.creatures_doc().is_ok_and(|doc| doc.is_some()) {
             self.info("The flocks are no part of a patched copy: Save keeps them in the package saves go to");
         }
@@ -301,6 +311,9 @@ impl App {
         }
         if self.mouths_beside() {
             self.info("A patched copy keeps the mouths its sounds came with: Save keeps the ones you drew in the package saves go to");
+        }
+        if self.session.plants_doc().is_ok_and(|doc| doc.is_some()) {
+            self.info("The plants you laid are no part of a patched copy: Save keeps them with the level, and building that puts them in");
         }
         if let Some(package) = level_docs::kept_in(self) {
             let home = self.package_name(package);
@@ -311,6 +324,8 @@ impl App {
 
     /// Close the map: its tags, its level and their tabs.
     pub(crate) fn close_map(&mut self) {
+        self.rocks_left();
+        self.forget_brought();
         self.colours_closed();
         self.map_picture = Default::default();
         self.put_tool_away();

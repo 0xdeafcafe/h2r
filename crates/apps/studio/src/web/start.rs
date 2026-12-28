@@ -80,6 +80,11 @@ pub enum Ask {
     Lists { read: bool },
     /// End that reading.
     StopLists,
+    /// What every map of the disc can place: `kept` for what this browser has
+    /// when it has all, `read` to read the maps it lacks, `again` every map.
+    Palettes(&'static str),
+    /// End that reading. The maps that are read stay kept.
+    StopPalettes,
     /// Build a map of the visitor's own out of the disc
     /// (`h2_web::made_maps::Ask`, as JSON), or the package `own` again. The
     /// ready-made structures of the levels `structures` go with it.

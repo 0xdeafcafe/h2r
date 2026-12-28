@@ -69,9 +69,9 @@ pub const GATED: &[Gated] = &[
         instead: "the World shows them. Any other level takes clouds of its own, and Build in the Skybox makes the level with them",
     },
     Gated {
-        name: "Painting with things, and new ground in a level of the disc",
-        why: "the things come from a list of what every map of the disc has, and only a map made here is built again",
-        instead: "Place puts down what is in the level. Ground is built into a map made with File > New, and saves its land as a file for any other level",
+        name: "Another map's things on a map made here",
+        why: "a page builds packages on the disc's own levels, and a map made here is none of them",
+        instead: "Paint lays its own things and the rocks of every level on it. A level of the disc takes any map's things",
     },
     Gated {
         name: "A Forge map made or changed",

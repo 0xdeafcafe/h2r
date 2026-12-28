@@ -20,6 +20,18 @@ pub(crate) struct ObjectPictures {
     cutouts: cutout::Cutouts,
 }
 
+impl ObjectPictures {
+    /// Whether pictures of the palettes' things are being drawn.
+    pub(crate) fn waiting(&self) -> bool {
+        false
+    }
+
+    /// Goes up when the store of them starts again.
+    pub(crate) fn turn(&self) -> u32 {
+        0
+    }
+}
+
 impl App {
     /// The pictures of the palettes' things are read from every level of a
     /// disc, which the page does not do.

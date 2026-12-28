@@ -27,16 +27,30 @@ use scenario_edit::geometry::Vec3;
 use super::App;
 use super::edit_lines;
 use super::interact::asset_tag;
+#[cfg(feature = "native")]
 use super::patch_store::bring::Preview;
 use super::place_tools::Item;
 use super::tag_tree::leaf;
 use crate::viewport::scatter::Point;
 
+#[cfg(feature = "native")]
 pub(super) mod play;
 
 /// The label of the takes Save writes. It takes those out again, and no
 /// other.
 const LABEL: &str = "Placed on the level";
+
+/// Why the other levels cannot say who has a tag, and what makes them.
+const OTHERS_UNREAD: &str = if cfg!(feature = "native") {
+    "the other levels' tags are not on this computer to bring it from"
+} else {
+    "the other levels' tags are not read yet: All levels in the Library reads them"
+};
+const SET_UP: &str = if cfg!(feature = "native") {
+    "set up the tag library, in the Library under Tags, to bring it in from another"
+} else {
+    "All levels in the Library reads the others, to bring it in from one of them"
+};
 
 const DECR: FourCC = FourCC(*b"DECR");
 const CREA: FourCC = FourCC(*b"crea");
@@ -78,6 +92,18 @@ fn same(a: &TagKey, b: &TagKey) -> bool {
     a.group == b.group && a.path.eq_ignore_ascii_case(&b.path)
 }
 
+/// Whether `key` is a Halo 1 or Halo 3 thing of the store on this computer.
+/// A page has none.
+fn is_converted(key: &TagKey) -> bool {
+    #[cfg(feature = "native")]
+    return super::cross_game::is_converted(key);
+    #[cfg(not(feature = "native"))]
+    {
+        let _ = key;
+        false
+    }
+}
+
 impl App {
     /// The block a tag of `group` is placed in, by the palettes' own groups.
     pub fn placing_block(&self, group: FourCC) -> Option<BlockKind> {
@@ -96,12 +122,25 @@ impl App {
 
     /// Whether the level is saved in a package: neither a map file of its
     /// own nor a map package's.
+    #[cfg(feature = "native")]
     pub(crate) fn kept_in_package(&self) -> bool {
         self.level_goes_to_package() && self.saved_path().is_none() && self.session.package_dir().is_none()
     }
 
+    /// Why the open level takes nothing of another map whatever is done, if
+    /// it does not. A page builds packages on the disc's own levels alone.
+    pub(crate) fn brings_nothing(&self) -> Option<&'static str> {
+        #[cfg(feature = "native")]
+        return None;
+        #[cfg(not(feature = "native"))]
+        self.takes_nothing()
+    }
+
     /// Why nothing of another map can be placed on the open level.
     pub fn bring_refusal(&self) -> Option<String> {
+        if let Some(why) = self.brings_nothing() {
+            return Some(why.into());
+        }
         if !self.level_goes_to_package() {
             return Some("another map's things come in with a save, and what is changed here is saved nowhere".into());
         }
@@ -119,7 +158,7 @@ impl App {
     /// Why no other level can be asked for `asset` yet: their tags are not
     /// read. `None` when they are, and for what no level places.
     fn others_unread(&self, asset: &str) -> Option<String> {
-        let key = key_of(asset).filter(|k| self.places_group(k.group) && !super::cross_game::is_converted(k))?;
+        let key = key_of(asset).filter(|k| self.places_group(k.group) && !is_converted(k))?;
         let name = leaf(&key.path);
         let status = self.index_status();
         match status["state"].as_str()? {
@@ -128,7 +167,7 @@ impl App {
                 status["maps_done"], status["maps_total"]
             )),
             "none" => Some(format!(
-                "{name} is not in this level, and the other levels' tags are not on this computer to bring it from"
+                "{name} is not in this level, and {OTHERS_UNREAD}"
             )),
             "failed" => Some(format!("{name} is not in this level, and the other levels did not read: {}", status["error"].as_str()?)),
             _ => None,
@@ -181,6 +220,7 @@ impl App {
 
     /// A take of each of `keys` into the open level, counted. Nothing is
     /// written.
+    #[cfg(feature = "native")]
     pub fn takes_preview(&mut self, keys: &[TagKey]) -> Result<Vec<Preview>, String> {
         if keys.is_empty() {
             return Ok(Vec::new());
@@ -200,6 +240,7 @@ impl App {
 
     /// Name each of `previews` on the open level, to place at once: its ids,
     /// in order. All of them, or none when one cannot come.
+    #[cfg(feature = "native")]
     pub fn bring_in(&mut self, previews: &[Preview]) -> Result<Vec<TagId>, String> {
         if previews.is_empty() {
             return Ok(Vec::new());
@@ -229,12 +270,28 @@ impl App {
             Ok(id) => return Ok(id),
             Err(why) => why,
         };
-        let Some((key, _)) = self.foreign_tag(asset) else { return Err(self.not_here(asset, why)) };
+        let Some((key, maps)) = self.foreign_tag(asset) else { return Err(self.not_here(asset, why)) };
         if !self.places_group(key.group) {
             return Err(format!("{} is not something a level places", leaf(&key.path)));
         }
+        self.bring_key(asset, key, &maps)
+    }
+
+    #[cfg(feature = "native")]
+    fn bring_key(&mut self, asset: &str, key: TagKey, _maps: &[String]) -> Result<TagId, String> {
         let previews = self.takes_preview(&[key])?;
         self.bring_in(&previews)?.first().copied().ok_or_else(|| format!("{asset} did not come in"))
+    }
+
+    /// The page has no tree to count what comes with it: the build of the
+    /// package reads that off the disc, and says what cannot be carried over.
+    #[cfg(not(feature = "native"))]
+    fn bring_key(&mut self, asset: &str, key: TagKey, maps: &[String]) -> Result<TagId, String> {
+        if let Some(why) = self.bring_refusal() {
+            return Err(why);
+        }
+        let from = maps.iter().find(|m| self.disc_has(m)).ok_or_else(|| format!("no level of the open disc has {asset}"))?;
+        self.expect(Coming { key, from: from.clone() })
     }
 
     /// Why `asset` can't be placed, `why` being what the open level says of
@@ -246,7 +303,7 @@ impl App {
         if self.index_status()["state"] == "building" {
             return format!("{name} is not in this level, and the tag library that finds it in others is still being read");
         }
-        format!("{name} is not in this level: set up the tag library, in the Library under Tags, to bring it in from another")
+        format!("{name} is not in this level: {SET_UP}")
     }
 
     /// Whether a drop of `asset` on the viewport places it from another map.
@@ -301,7 +358,7 @@ impl App {
 
     /// The tags to come the level names: in a palette, as plants, or in a
     /// flock.
-    fn brought_used(&self) -> Vec<&Coming> {
+    pub(super) fn brought_used(&self) -> Vec<&Coming> {
         let Some(s) = self.session.scenario() else { return Vec::new() };
         let plants = self.session.plants();
         let used = |(id, c): &(&TagId, &Coming)| {

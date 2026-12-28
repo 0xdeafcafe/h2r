@@ -6,17 +6,25 @@
 //! The build saves the level, cuts what the player's pack lacks from their
 //! disc (`level_read::pack::add`), stands the rocks in the map
 //! (`starter_map::place_structures`) and opens it again as it was seen. Only
-//! a map made by New map can be built again so.
+//! a map made by New map can be built again so. The page has its worker
+//! do it (`app/browser/ground_builds.rs`).
 
 use std::collections::BTreeSet;
 
 use level_palettes::{Footing, Recipe, Route};
+#[cfg(feature = "native")]
 use scenario_edit::BlockKind;
-use scenario_edit::geometry::{Camera, Tri, Vec3};
-use starter_map::placed::{Add, Change, Pack};
+#[cfg(feature = "native")]
+use scenario_edit::geometry::Camera;
+use scenario_edit::geometry::{Tri, Vec3};
+use starter_map::placed::Add;
+#[cfg(feature = "native")]
+use starter_map::placed::{Change, Pack};
 
 use super::place_tools::{Item, PlaceTools};
-use super::{App, SaveTarget};
+use super::App;
+#[cfg(feature = "native")]
+use super::SaveTarget;
 use crate::viewport::brush;
 use crate::viewport::desk::DeskMut;
 use crate::viewport::scatter::Point;
@@ -36,7 +44,7 @@ const ON_GROUND: f32 = 0.05;
 /// of a rock, is another floor.
 const STEEPEST: f32 = 2.0;
 /// Why the level takes no edit while it is built.
-const BUILDING: &str = "the rocks are being built into this level: it opens again when they are in";
+pub(super) const BUILDING: &str = "the rocks are being built into this level: it opens again when they are in";
 
 /// A rock on the brush or laid.
 #[derive(Clone, Debug, PartialEq)]
@@ -100,6 +108,7 @@ struct Stroke {
 }
 
 /// What was in sight when the build started.
+#[cfg(feature = "native")]
 #[derive(Clone, Debug, PartialEq)]
 struct Seen {
     package: String,
@@ -117,6 +126,7 @@ pub struct Rocks {
     wanted: bool,
     /// How many of [`Self::strokes`] the build that runs has.
     building: Option<usize>,
+    #[cfg(feature = "native")]
     seen: Option<Seen>,
 }
 
@@ -210,6 +220,18 @@ impl Rocks {
         let used = (0..self.known.len()).filter(|n| laid().any(|l| l.rock == *n));
         (laid().map(add).collect(), used.map(|n| self.known[n].recipe.clone()).collect())
     }
+
+    /// [`Self::asked`] of every stroke there is.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn asked_all(&self) -> (Vec<Add>, Vec<Recipe>) {
+        self.asked(self.strokes.len())
+    }
+
+    /// The build that has every stroke there is runs.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn build_started(&mut self) {
+        self.building = Some(self.strokes.len());
+    }
 }
 
 impl PlaceTools {
@@ -284,6 +306,7 @@ impl App {
 
     /// Build the rocks that wait into the level: it is saved, built on a
     /// thread of its own, and opens again as it is seen now.
+    #[cfg(feature = "native")]
     pub fn rocks_build(&mut self) -> Result<(), String> {
         if self.place_tools.rocks.waiting() == 0 {
             return Err("no rocks wait to be built in".into());
@@ -310,6 +333,7 @@ impl App {
     }
 
     /// Starts the build that was asked for once the level is saved.
+    #[cfg(feature = "native")]
     pub(crate) fn poll_rocks(&mut self) -> Result<(), String> {
         if !self.place_tools.rocks.wanted || self.saves.busy() {
             return Ok(());
@@ -341,12 +365,14 @@ impl App {
     }
 
     /// `package` opens again after a build, looked at as now.
+    #[cfg(feature = "native")]
     pub(super) fn keep_view(&mut self, package: &str) {
         let seen = Seen { package: package.to_owned(), camera: *self.session.camera(), selected: self.session.selection() };
         self.place_tools.rocks.seen = Some(seen);
     }
 
     /// The build came to nothing: the level is still open.
+    #[cfg(feature = "native")]
     pub(super) fn drop_view(&mut self) {
         self.place_tools.rocks.seen = None;
     }
@@ -360,7 +386,10 @@ impl App {
             rocks.strokes.drain(..strokes);
             rocks.undone.clear();
         } else {
-            rocks.seen = None;
+            #[cfg(feature = "native")]
+            {
+                rocks.seen = None;
+            }
             self.session.hold(None);
         }
     }
@@ -377,6 +406,7 @@ impl App {
 
     /// `package` is open: look at it as before the build, when it is the one
     /// the rocks went into.
+    #[cfg(feature = "native")]
     pub(super) fn rocks_seen_again(&mut self, package: &str) {
         let Some(seen) = self.place_tools.rocks.seen.take().filter(|s| s.package == package) else { return };
         *self.session.camera_mut() = seen.camera;

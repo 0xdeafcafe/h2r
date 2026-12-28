@@ -191,6 +191,17 @@ impl App {
         held
     }
 
+    /// How far the levels are read, by the names of the native build's
+    /// (`app/graph.rs`): `ready`, `building`, `none` or `failed`.
+    pub(crate) fn index_status(&self) -> serde_json::Value {
+        match &self.every_map.stage {
+            _ if self.every_map.index().is_some() => serde_json::json!({ "state": "ready" }),
+            Stage::Reading { done, of, .. } => serde_json::json!({ "state": "building", "maps_done": done, "maps_total": of }),
+            Stage::Failed(why) => serde_json::json!({ "state": "failed", "error": why }),
+            Stage::NoDisc | Stage::Looking | Stage::Unread { .. } | Stage::Read => serde_json::json!({ "state": "none" }),
+        }
+    }
+
     /// The maps of the disc as a patch asks of them, each with those of
     /// `keys` it holds; `None` until every map's list is in.
     pub(crate) fn disc_maps(&self, keys: &[TagKey]) -> Option<BTreeMap<String, MapInfo>> {

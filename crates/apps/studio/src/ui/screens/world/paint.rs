@@ -2,9 +2,7 @@
 //! level with things from the palettes (docs/apps/studio/ground.md, "In the
 //! editor"). What a layer or a thing does is `app::terrain::coat`'s.
 
-#[cfg(feature = "native")]
 mod grass;
-#[cfg(feature = "native")]
 mod things;
 
 use std::sync::Arc;
@@ -50,11 +48,8 @@ pub(super) struct Paint {
     materials: Materials,
     plants: Option<fn(&mut Paint)>,
     /// The store the pictures on the GPU are of (`ObjectPictures::turn`).
-    #[cfg(feature = "native")]
     turn: u32,
-    #[cfg(feature = "native")]
     things: things::Things,
-    #[cfg(feature = "native")]
     grass: grass::Grass,
 }
 
@@ -68,11 +63,8 @@ impl Default for Paint {
             turned: Draft::default(),
             materials: Materials::default(),
             plants: None,
-            #[cfg(feature = "native")]
             turn: 0,
-            #[cfg(feature = "native")]
             things: Default::default(),
-            #[cfg(feature = "native")]
             grass: Default::default(),
         }
     }
@@ -274,22 +266,6 @@ fn open_shader(cx: &mut Cx<'_, '_>, name: &str, path: &str) {
     }
 }
 
-/// What grows on a layer, where there is no disc to read plants from.
-#[cfg(not(feature = "native"))]
-fn no_grass(ui: &Ui) {
-    let off = Some("Plant palettes need the desktop editor and the disc maps");
-    let tip = Tip::new("Grass blades", "The small plants that grow where this layer lies");
-    land::property(ui, "paint-grass", tip, None, |width| {
-        let field = TagField {
-            id: "paint-grass", tip, icon: Icon::Scenery, path: "", class: "DECR", missing: false, takes: &["DECR"],
-            width, change: Change::None, off,
-        };
-        field.show(ui);
-    });
-    let tip = Tip::new("How thick", "How close the plants stand");
-    land::number(ui, "paint-grass-thick", tip, 0.0, &mut 0.0, |n| n.ends([0.0, 100.0]).step(0.5, 0).unit("%").off(off));
-}
-
 /// `picture` on the GPU, once it is drawn.
 pub(super) fn texture(cx: &mut Cx<'_, '_>, id: &str, picture: Option<Arc<Picture>>) -> Option<TextureId> {
     cx.studio.map_list.picture(cx.gpu, &format!("{PICTURES}{id}"), &picture?)
@@ -421,12 +397,7 @@ impl Paint {
         }
         form::band(ui, "paint-plants", "Plants on this layer", "", &mut self.open[3]);
         if self.open[3] {
-            #[cfg(feature = "native")]
-            {
-                asked = asked.and(self.grass.draw(cx, picked));
-            }
-            #[cfg(not(feature = "native"))]
-            no_grass(ui);
+            asked = asked.and(self.grass.draw(cx, picked));
             let plants = self.plants;
             let off = plants.is_none().then_some("Plant palettes need the desktop editor and the disc maps");
             let mut paint_plants = false;
@@ -568,11 +539,8 @@ impl Hand for Paint {
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if cx.app.paints_things() {
-            #[cfg(feature = "native")]
-            {
-                things::options(cx);
-                bar::gap(ui);
-            }
+            things::options(cx);
+            bar::gap(ui);
             switch_brush(cx, true);
             return;
         }
@@ -604,32 +572,17 @@ impl Hand for Paint {
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
-        #[cfg(feature = "native")]
-        {
-            self.plants = Some(|paint| paint.things.plants());
-            let turn = cx.app.object_thumbnails.turn();
-            if std::mem::replace(&mut self.turn, turn) != turn {
-                cx.studio.map_list.forget(cx.gpu, PICTURES);
-            }
+        self.plants = Some(|paint| paint.things.plants());
+        let turn = cx.app.object_thumbnails.turn();
+        if std::mem::replace(&mut self.turn, turn) != turn {
+            cx.studio.map_list.forget(cx.gpu, PICTURES);
         }
         land::inspector(ui, "##paint-pane", room, || {
             if !cx.app.paints_things() {
                 return self.layers(cx);
             }
-            #[cfg(feature = "native")]
             self.things.draw(cx);
-            #[cfg(not(feature = "native"))]
-            {
-                let area = [ui.content_region_avail()[0], 7.0 * size::ROW];
-                let action = Some(("Open Place", "Place objects from the open level"));
-                if feedback::empty(ui, "paint-no-palettes", Icon::Scenery, "Disc palettes need desktop Studio", "", action, area)
-                    && let Err(why) = cx.app.take_world_tool(WorldTool::Place)
-                {
-                    cx.app.info(why);
-                }
-            }
         });
-        #[cfg(feature = "native")]
         if cx.app.object_thumbnails.waiting() {
             crate::perf::keep_drawing("paint pictures");
         }
@@ -645,11 +598,7 @@ impl Hand for Paint {
 
     fn status(&self, app: &App) -> Status {
         let hint = if app.paints_things() {
-            #[cfg(feature = "native")]
-            let hint = things::hint(app);
-            #[cfg(not(feature = "native"))]
-            let hint = String::new();
-            hint
+            things::hint(app)
         } else {
             land::not_ready(app).unwrap_or_else(|| {
                 let layer = app.coat().and_then(|coat| coat.materials.get(app.terrain.layer)).map(|m| material_words(&m.name));

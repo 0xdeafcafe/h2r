@@ -14,7 +14,7 @@ use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
 use super::{
     GizmoSurface, Gpu, Over, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool, camera_tool, camera_track, cinematics, creatures, daylight, encounters, event_tool,
-    fog_tool, game_setup, ghost, light_tool, measure_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, pool_tool, sculpt, sky_tool, structures, terrain_tool, water_tool,
+    fog_tool, game_setup, ghost, light_tool, measure_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, place_tools, pool_tool, sculpt, sky_tool, structures, terrain_tool, water_tool,
 };
 
 /// What the tools keep between frames.
@@ -104,6 +104,7 @@ impl ToolView {
         self.creature.world(desk, marks);
         self.event.world(desk, marks);
         game_setup::world(desk, marks);
+        place_tools::world(desk, marks);
     }
 }
 
@@ -111,7 +112,12 @@ pub(super) fn selection_free(desk: &Desk<'_>) -> bool {
     objects(desk) && !editing_mesh(desk) && desk.cinematics.point.is_none()
 }
 
-pub(super) fn focus(_desk: &Desk<'_>, _focus: &mut picture_marks::Focus) {}
+/// The marks an armed tool works on.
+pub(super) fn focus(desk: &Desk<'_>, focus: &mut picture_marks::Focus) {
+    if desk.place_tools.scatter.armed {
+        focus.kinds.insert(desk.place_tools.scatter.item.block);
+    }
+}
 
 pub(super) fn begin(_ui: &Ui, _stage: &dyn Stage, _over: &Over<'_>, _actions: &mut Vec<StageAction>) {}
 
@@ -159,6 +165,8 @@ impl ViewportView {
         // Block-out mode: the grid, the gauges and the Draft preview.
         let underlay = self.tools.underlay.sync(gpu, &stage.desk());
         blockout::overlay(ui, &stage.desk(), camera, origin, size, underlay, by_game);
+        // Scatter's area and points, and the selected launcher's arc.
+        place_tools::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         // The Water tool's outlines and handles.
         water_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         pool_tool::overlay(ui, stage, camera, origin, size);
@@ -288,7 +296,14 @@ impl ViewportView {
             return true;
         }
         // (viewport/creatures.rs)
-        self.creature_input(stage, pointer, Press { double, ..press }, free, size)
+        if self.creature_input(stage, pointer, Press { double, ..press }, free, size) {
+            return true;
+        }
+        // Scatter's area drag and its brush, the launcher's target and its
+        // handles (viewport/place_tools.rs).
+        let took = place_tools::input(ui, &mut stage.desk_mut(), pointer, press, free, size);
+        stage.brush_laid();
+        took
     }
 
     #[allow(clippy::too_many_arguments)]

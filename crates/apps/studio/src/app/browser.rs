@@ -245,6 +245,11 @@ pub mod panel_state {
 mod own_picture;
 pub mod panes;
 pub mod path_tool;
+pub mod brush_tool;
+pub mod place_bring;
+pub mod place_tools;
+pub mod plants;
+pub mod rocks;
 pub mod patch_store;
 pub mod playlist_edit;
 mod playlist_save;
@@ -414,6 +419,8 @@ pub(crate) mod disc_reads;
 mod documents;
 #[path = "browser/every_map.rs"]
 pub(crate) mod every_map;
+#[path = "browser/ground_builds.rs"]
+mod ground_builds;
 #[path = "browser/made_maps.rs"]
 pub(crate) mod made_maps;
 #[path = "browser/package_levels.rs"]
@@ -446,6 +453,8 @@ pub(crate) mod object_picture;
 pub(crate) mod object_pictures;
 #[path = "browser/packages.rs"]
 pub(crate) mod packages;
+#[path = "browser/palettes.rs"]
+pub(crate) mod palettes;
 #[path = "browser/sky_parts.rs"]
 mod sky_parts;
 #[path = "browser/pages.rs"]
@@ -721,6 +730,8 @@ enum Steps {
     Ground,
     /// The building in hand.
     Building,
+    /// The rocks Paint laid that wait to be built in.
+    Rocks,
     /// The cameras the Camera tool moved.
     Cameras,
     /// The level's own sky, light and water.
@@ -780,6 +791,14 @@ pub struct App {
     my_skies: sky_place::Mine,
     /// Path.
     pub path_tool: path_tool::PathTool,
+    /// Scatter, the brush of things, and the launcher.
+    pub place_tools: Box<place_tools::PlaceTools>,
+    /// What the level has from other maps.
+    pub(crate) place_bring: place_bring::PlaceBring,
+    /// The maps made here whose plants wait for a build.
+    plants_wait: ground_builds::PlantsWait,
+    /// What every map of the disc can place.
+    pub(crate) palettes: palettes::Palettes,
     /// Geometry: the areas of the level, what is open of them and its edits.
     pub areas: bsp_areas::BspAreas,
     structure_cache: level_structure::Cache,
@@ -990,6 +1009,10 @@ impl App {
             sky_shelf: Default::default(),
             my_skies: Default::default(),
             path_tool: Default::default(),
+            place_tools: Default::default(),
+            place_bring: Default::default(),
+            palettes: Default::default(),
+            plants_wait: Default::default(),
             areas: Default::default(),
             structure_cache: Default::default(),
             bsp: Default::default(),
@@ -1310,6 +1333,9 @@ impl App {
         if self.world_tool() == world_tool::WorldTool::Building {
             chain.push(Steps::Building);
         }
+        if self.world_tool() == world_tool::WorldTool::Paint {
+            chain.push(Steps::Rocks);
+        }
         if self.cameras_take_undo() {
             chain.push(Steps::Cameras);
         }
@@ -1323,6 +1349,10 @@ impl App {
             Steps::Water => if undo { map_undo } else { map_redo },
             Steps::Ground => if undo { self.terrain.can_undo() } else { self.terrain.can_redo() },
             Steps::Building => if undo { self.building.can_undo() } else { self.building.can_redo() },
+            Steps::Rocks => {
+                let (can_undo, can_redo) = self.place_tools.rocks.can(self.session.step_serial());
+                if undo { can_undo } else { can_redo }
+            }
             Steps::Cameras => if undo { self.cinematic_can().0 } else { self.cinematic_can().1 },
             Steps::Environment => self.environment_can_undo(undo),
         })
@@ -1341,6 +1371,7 @@ impl App {
                     self.error(why.to_string());
                 }
             }
+            Steps::Rocks => self.place_tools.rocks.step(undo),
             Steps::Cameras => self.run_cinematic(CinematicAction::Undo { redo: !undo }),
             Steps::Environment => {
                 self.environment_step(undo);
@@ -1778,6 +1809,8 @@ impl App {
             modeling: &self.modeling,
             surgery: &self.surgery,
             lighting_tool: &self.lighting_tool,
+            tags: &self.tags,
+            place_tools: &self.place_tools,
             path_tool: &self.path_tool,
             standing: &self.standing,
             encounters: &self.encounters,
@@ -1817,6 +1850,8 @@ impl App {
             modeling: &self.modeling,
             surgery: &self.surgery,
             lighting_tool: &mut self.lighting_tool,
+            tags: &self.tags,
+            place_tools: &mut self.place_tools,
             path_tool: &mut self.path_tool,
             standing: &self.standing,
             encounters: &self.encounters,
@@ -1865,6 +1900,10 @@ impl Stage for App {
 
     fn authored_menu(&mut self, ui: &dear_imgui_rs::Ui, id: &str) {
         crate::ui::cinematic_menu(ui, self, id);
+    }
+
+    fn brush_laid(&mut self) {
+        App::brush_laid(self);
     }
 
     fn desk(&self) -> Desk<'_> {

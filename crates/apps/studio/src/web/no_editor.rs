@@ -192,6 +192,17 @@ impl Editor {
         });
     }
 
+    pub fn palettes_reading(&mut self, map: String, done: usize, of: usize) {
+        self.said.push((Tone::Info, format!("{map}: {done} of {of}")));
+    }
+
+    pub fn palettes_came(&mut self, got: Result<(Vec<u8>, Vec<String>), String>, _unkept: Option<String>) {
+        self.said.push(match got {
+            Ok((catalogue, _)) => (Tone::Info, format!("palettes of {} bytes", catalogue.len())),
+            Err(why) => (Tone::Bad, why),
+        });
+    }
+
     pub fn structure_export_off(&self) -> Option<&'static str> {
         None
     }

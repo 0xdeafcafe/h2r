@@ -22,6 +22,7 @@ mod goto;
 mod ground;
 mod hand;
 mod keyed;
+mod entries;
 mod items;
 mod joining;
 pub(super) mod land;

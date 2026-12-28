@@ -285,6 +285,19 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
                 unkept: field(e, "unkept").as_string(),
             }
         }
+        "palettesReading" => Incoming::PalettesReading { map: string(e, "map"), done: count(e, "done"), of: count(e, "of") },
+        "palettes" => {
+            let got = match field(e, "catalogue").dyn_into::<Uint8Array>() {
+                Ok(bytes) => {
+                    let problems = field(e, "problems").dyn_into::<Array>();
+                    let problems = problems.map(|a| a.iter().filter_map(|why| why.as_string()).collect()).unwrap_or_default();
+                    // Refused before it is copied into the shared memory.
+                    list_too_big(u64::from(bytes.length()), memory()).map_or_else(|| Ok((bytes.to_vec(), problems)), Err)
+                }
+                Err(_) => Err(string(e, "why")),
+            };
+            Incoming::Palettes { got, unkept: field(e, "unkept").as_string() }
+        }
         "building" => Incoming::Building { doing: string(e, "doing"), done: count(e, "done"), of: count(e, "of") },
         "built" => Incoming::Built(built(e)),
         "packing" => Incoming::Packing { doing: string(e, "doing"), done: count(e, "done"), of: count(e, "of") },
@@ -427,6 +440,8 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::StopStructures => host_request("stopStructures", "", None),
         Request::Lists { read } => host_request("lists", if read { "read" } else { "" }, None),
         Request::StopLists => host_request("stopLists", "", None),
+        Request::Palettes(how) => host_request("palettes", how, None),
+        Request::StopPalettes => host_request("stopPalettes", "", None),
         Request::PickOther(game) => host_request("otherDisc", game.id(), None),
         Request::PickOtherFolder => host_request("otherCollection", "", None),
         Request::ForgetOther(game) => host_request("forgetOther", game.id(), None),
