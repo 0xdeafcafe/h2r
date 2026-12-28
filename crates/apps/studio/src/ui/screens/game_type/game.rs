@@ -467,6 +467,13 @@ mod tests {
     }
 
     #[test]
+    fn the_strip_says_how_the_script_stands_before_any_match_has_it() {
+        let r = RulesEditor::default();
+        assert_eq!(stands(&r, false), (Level::Info, "No match is running".to_owned()));
+        assert_eq!(stands(&r, true).1, "The match does not have the script yet");
+    }
+
+    #[test]
     fn the_match_is_started_again_only_while_one_runs() {
         assert_eq!(restart_off(&App::new()).as_deref(), Some("No match is running"));
     }

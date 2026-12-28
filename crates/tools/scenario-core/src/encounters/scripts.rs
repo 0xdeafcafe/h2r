@@ -56,7 +56,6 @@ fn names(raw: &[u8], at: usize, name: &str) -> bool {
 impl Encounters {
     /// What names the script `name`.
     pub fn script_uses(&self, name: &str) -> ScriptUses {
-|rows: &'_ [Vec<u8>], at: usize| rows.iter().map(|r| (r.clone(), at)).collect::<Vec<_>>();
         ScriptUses {
             squads: count(
                 self.squads.iter().map(|s| {

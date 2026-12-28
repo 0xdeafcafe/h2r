@@ -131,3 +131,28 @@ fn the_lines_that_ran_are_lit_while_the_game_has_this_text() {
     ed.refresh();
     assert!(ed.lit().is_empty(), "the game runs another text");
 }
+
+#[test]
+fn a_restart_says_why_in_a_few_words() {
+    let reasons = |all: &[&str]| all.iter().map(|r| (*r).to_owned()).collect::<Vec<_>>();
+    let more = SCRIPT.replace("global var", "option lives: int 1..5 = 1 \"Lives\"\nglobal var");
+    assert_eq!(restart_words(None, SCRIPT, &reasons(&["no script runs in this game"])), "the script went in");
+    assert_eq!(restart_words(Some(SCRIPT), SCRIPT, &[]), "you asked for it");
+    assert_eq!(restart_words(Some(SCRIPT), &more, &reasons(&["the options differ"])), "a new option");
+    assert_eq!(restart_words(Some(&more), SCRIPT, &reasons(&["the options differ"])), "an option was taken out");
+    let why = reasons(&["the variable n is another kind", "and more"]);
+    assert_eq!(restart_words(Some(SCRIPT), SCRIPT, &why), "the variable n is another kind");
+}
+
+#[test]
+fn only_a_match_started_again_has_a_time() {
+    let mut ed = running();
+    let (first, why) = ed.live.restarted.clone().unwrap();
+    assert_eq!(why, "the script went in");
+    ed.set_text(SCRIPT.replace("n + 1", "n + 2"));
+    ed.queue_reload().unwrap();
+    ed.outbox = None;
+    answer(&mut ed, Reloaded::InPlace, &[]);
+    ed.go_live(Instant::now());
+    assert_eq!(ed.live.restarted, Some((first, why)), "in place starts nothing again");
+}
