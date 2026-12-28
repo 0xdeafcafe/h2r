@@ -77,14 +77,14 @@ Each kind of item has one place, and none is listed in two (a test in
 |---|---|
 | Back, Forward | step along the [chain](#the-chain). Each direction lists up to 15 places |
 | New | the [New dialog](editor-scenario.md#new-maps) with Level selected. The arrow lists File > New |
-| Open | the [Open dialog](#opening-a-level). The arrow lists File > Open and Recent levels |
+| Open | the [Open dialog](#opening-a-level). A right click lists File > Open and Recent levels |
 | Save, Save all | the document in front, or every one with unsaved work |
 | Undo, Redo | as the Edit menu, naming the edit |
-| Play | plays the open level, and is lit and says **Playing** while the game has the pointer and keys. Its arrow lists the ways to play, and the box after it what you play as. With a package that changes the level its tooltip says `Play with <package>` and the list has **Without the package** ([With the package](editor-play.md#with-the-package)) |
-| Where Play goes | after Play: this computer, or a [device](design/devices.md#from-anywhere). Play then says **Play on Living Room**, and Pause, Resume and Stop are that device's |
-| Building, Game audio is off | beside Play: the package on its way in and how long it has taken; and, once a sound was saved from the level, that the game is silent, with **Turn on** |
+| Play | plays the open level, and is lit and says **Playing** while the game has the pointer and keys. Its arrow lists the ways to play, where Play goes, who you are in the running level, and **Rebuild the game**. The box after it says what you play as. With a package that changes the level its tooltip says `Play with <package>` and the list has **Without the package** ([With the package](editor-play.md#with-the-package)) |
+| Where Play goes | **Play on** in Play's menu: this computer, or a [device](design/devices.md#from-anywhere). Play's tooltip then says **Play on Living Room**, and Pause, Resume and Stop are that device's |
+| Building, Turn on game audio | at the right, before Saves to: the package on its way in and how long it has taken; and, once a sound was saved from the level, the way out of a silent game |
 | Pause, Stop, Restart | the running game |
-| Rebuild the game | builds `h2` from your source and starts the game again on it (⌘B); lit while it builds, when a press stops the build. **Before and after** stands beside it once a build has run ([engine-loop.md](engine-loop.md)). It is there while the last game's `h2` came from a cargo target directory |
+| Rebuild the game | in Play's menu: builds `h2` from your source and starts the game again on it (⌘B); lit while it builds, when a press stops the build. **Before and after** stands under it once a build has run ([engine-loop.md](engine-loop.md)). It is there while the last game's `h2` came from a cargo target directory |
 | What waits on you | a restart or a reload that has to be asked for, as buttons with its words |
 | Saves to | the working package ([Saves to](#saves-to)) |
 
@@ -198,8 +198,8 @@ joins.
 |---|---|
 | Icon and name | what the document is; tabs of one name are told apart by the nearest part of their key |
 | `*` | unsaved work |
-| Pin | turned on its side for the preview tab: a press keeps it ([Opening tags](#opening-tags)) |
-| Cross | closes the tab, asking about its edits. Home and the level have none |
+| Pin | on the tab in front and the one under the pointer. A preview tab's lies on its side: a press keeps it ([Opening tags](#opening-tags)). An unpinned page closes when you go to another; the level stays until it is closed |
+| Cross | closes the tab, asking about its edits. The level's closes the level. Home has none |
 | Tooltip | where a tag's edits land (one map, or every map that uses it), and what is unsaved |
 | The arrow at the end | every open document, the hidden ones among them |
 

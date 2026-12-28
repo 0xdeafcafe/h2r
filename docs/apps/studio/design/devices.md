@@ -211,7 +211,7 @@ page does, but for a set-up, which is the person's.
 | `###device-pause`, `###device-step`, `###device-debugger`, `##device-log-find`, `###device-log-level-<n>` | The game that runs |
 | `###device-crash-<id>`, `###device-frame-<n>` | A crash and a place of its stack |
 | `###device-details`, `###device-by-hand-<action>`, `###device-clean`, `###device-forget` | Details |
-| `###bar-play-on`, `###menu-play-on-<id>`, `###menu-play-on-add` | The box beside Play |
+| `###menu-bar-play-on`, `###menu-play-on-<id>`, `###menu-play-on-add` | **Play on** in Play's menu |
 
 ## Related
 

@@ -188,6 +188,22 @@ pub(super) fn row(ui: &dear_imgui_rs::Ui, label: &str, grid: RowGrid, top: f32, 
     });
 }
 
+/// Record the slots of the visible row rather than the width of its words.
+pub(super) fn list_row(label: &str, rect: [f32; 4], grid: RowGrid, arrow: bool, icon: bool) {
+    let left = rect[0];
+    let mut metrics = [("name_inset", grid.name - left), ("right_gap", rect[2] - grid.end), ("", 0.0), ("", 0.0)];
+    let mut count = 2;
+    if arrow {
+        metrics[count] = ("arrow_inset", grid.arrow - left);
+        count += 1;
+    }
+    if icon {
+        metrics[count] = ("icon_inset", grid.icon - left);
+        count += 1;
+    }
+    crate::paint_probe::structure("list-row", label, rect, &metrics[..count]);
+}
+
 /// A declared list can include section breaks and clipped ranges. In a
 /// general-purpose pane compare consecutive rows, stopping at other content.
 fn check_rows(drawn: &[Drawn]) -> Vec<String> {
