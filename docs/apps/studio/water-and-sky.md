@@ -318,11 +318,15 @@ Undo and Redo take the changes of all three in the order they were made
 
 | In the pane | Has |
 |---|---|
-| The picked water | its name, height, size, place, turn, depth, and for a stream its speed and width; **Dig its bed** cuts the ground with `river::dig`, which is a step of the ground's |
-| **Look** | each look as a picture. A press gives it to the picked water, or with none picked to the next one made |
-| **How it looks** | the look's numbers. They change all water of that look; **Keep as new** makes a look for this water alone, **As it was** puts a preset back |
-| **Moves**, **Being in it** | flow; whether things float, how far one sees under water, whether it drowns |
-| **In this level** | **All low ground**, the ground's own water level, then each body, then what [`water.add` placed](water.md) and the water the level came with |
+| The picked water | Its name, height and what the ground beneath it allows |
+| **Look** | Three pictures and the common settings. A press applies the look to the picked water or the next one made. **More looks** has the rest |
+| **Moves**, **Under the water** | Flow, whether things float, how far one sees under water and whether it drowns |
+| **More water settings** | Shape, position, wave and foam details. **Keep as new** makes a look for this water alone. **As it was** restores a preset |
+| **Shape** | Size, position and turn for a rectangle placed with [`water.add`](water.md) |
+
+Pick existing water under **Water** in **Level**. **All low ground** is
+available on a ground sheet. Pick built-in water for its style controls.
+The toolbar removes a selected sheet or body.
 
 What a gesture makes of a body is `app::pools`, with no screen. **Tests:**
 `app::pools`, `one_drag_on_the_ground_is_a_sheet_of_water`,
@@ -340,21 +344,17 @@ the top:
 
 | Band | Has |
 |---|---|
-| **Ready-made looks** | a sky, clouds and fog that go together, in one press ([the looks](design/skybox.md#ready-made-looks)) |
-| **Skies** | each preset as a picture of itself, towards its sun or its ring. A press gives the level that sky, whole. Under them **Take the level's own apart**, whether the game has it yet, and **Take the sky away** |
-| **The day** | the sun's height over the hours with the sun on it, and a gold mark at each hour something has a key. A press or a drag sets the hour, Left and Right a quarter of one. Dawn, Noon, Dusk, Night; the **Clock** stands or runs, and how long a day takes; the way the sun goes |
-| **Sun** | strength, colour, size, glow, how much the air reddens it |
-| **Behind it all** | the colours from overhead down, or a picture from the disk; the horizon; how far all of it is turned |
-| **In the sky** | clouds, hills, moons, planets, pieces, the ring and stars, the nearest at the top; on a level whose sky has no clouds of its own, those of its `clds` tag above them all ([the list](design/skybox.md#the-list)). Under the list, the name and the numbers of the one pressed last, **Nearer**, **Further** and **Remove**. A colour with keys has its whole day as a gradient |
-| **Fog** | how far one sees through the air, a list with an eye each when the sky has several fogs, and **Open the Fog tool**, which has the rest ([fog.md](design/fog.md)) |
-| **Weather**, **Wind** | rain, snow, lightning, thunder; the wind's way, speed and gusts |
-| **Its light** | how strong the sky's light and the moon's are, and the light from above and from below when they are not the sky's |
-| **The air**, **Night**, **Getting used to the light** | what the renderer adds to any sky: the atmosphere, the night's light and Evolve's exposure ([light-lens.md](light-lens.md#sections)) |
+| **Sky** | Three preset pictures and **More skies**. A press applies a whole sky |
+| **Day** | Drag the sun to set the hour. The curve shows the keyed hours. Set the clock, the sun's strength and colour, and how long a running day takes |
+| **Clouds** | The picked cloud layer or the first one. A level with its own cloud tag has **More cloud settings** for pictures and presets |
+| **Fog** | Visibility and **Open the Fog tool** for the [full editor](design/fog.md) |
+| **Night**, **Lightning and weather** | The night light and the sky's weather |
+| **More sky settings** | Skybox, day keyframes, hour presets, [ready-made looks](design/skybox.md#ready-made-looks), sun path, backdrop, [layers](design/skybox.md#the-list), wind, light, air and exposure |
 
 Under the bands, while the day or the light of the level is not saved, **Save** and
 **Put back**, and **As the game has it** while anything is changed.
 
-**The day** under the picture has a row for the horizon, for each part of the
+**Show day keyframes** opens a pane under the picture with a row for the horizon, for each part of the
 sky and for what else has keys, midnight to midnight. It is the
 [Skybox's pane](design/skybox.md#the-day), and a button in it adds the mists.
 

@@ -130,13 +130,17 @@ impl Names {
 /// Who member `i` of squad `s` is, and what it carries: its own, else its
 /// squad's.
 pub(super) fn member(state: &EncounterState, names: &Names, s: usize, i: usize) -> String {
-    let Some(squad) = state.now.squads.get(s) else { return String::new() };
-    let Some(raw) = squad.starts.get(i) else { return String::new() };
+    let (who, weapon) = member_parts(state, names, s, i);
+    weapon.map_or_else(|| who.to_owned(), |w| format!("{who}, {w}"))
+}
+
+pub(super) fn member_parts<'a>(state: &EncounterState, names: &'a Names, s: usize, i: usize) -> (&'a str, Option<&'a str>) {
+    let Some(squad) = state.now.squads.get(s) else { return ("", None) };
+    let Some(raw) = squad.starts.get(i) else { return ("", None) };
     let own = |own: i16, squad: i16| if own >= 0 { own } else { squad };
     let who = named(&names.characters, own(enc::start_character(raw), squad.character()));
     let weapon = named(&names.weapons, own(enc::start_weapon(raw), squad.weapon()));
-    let who = who.unwrap_or("nobody");
-    weapon.map_or_else(|| who.to_owned(), |w| format!("{who}, {w}"))
+    (who.unwrap_or("nobody"), weapon)
 }
 
 pub(super) fn area(state: &EncounterState, zone: i16, area: i16) -> Option<String> {

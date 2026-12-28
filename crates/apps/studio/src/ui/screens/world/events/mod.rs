@@ -4,6 +4,7 @@
 
 mod form;
 mod list;
+mod scope;
 mod sheet;
 
 use std::sync::Arc;
@@ -15,7 +16,7 @@ use crate::app::events::make::Put;
 use crate::app::events::{EventAction, EventsNow, EventsView, Reading, words};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::{bar, feedback};
 use crate::ui::screens::game_type;
@@ -85,7 +86,6 @@ impl Hand for Events {
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let now = self.read(cx.app);
         let ui = cx.ui;
-        let start = ui.cursor_screen_pos()[0];
         let off = now.reading.why();
         for (n, (put, id, icon, name, does)) in PUTS.into_iter().enumerate() {
             if n > 0 {
@@ -96,12 +96,7 @@ impl Hand for Events {
             }
         }
         bar::gap(ui);
-        try_tools(cx, "event");
-        let words = tried(cx.app).unwrap_or_else(|| "Try this event".into());
-        bar::next(ui);
-        if ui.cursor_screen_pos()[0] - start + ui.calc_text_size(&words)[0] < cx.room[0] {
-            bar::word(ui, &words);
-        }
+        try_tools(cx);
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
@@ -123,18 +118,22 @@ impl Hand for Events {
     }
 
     fn status(&self, app: &App) -> Status {
-        let count = self.now.list.events.len();
+        let here = scope::here(app, &self.now.list.events);
+        let count = here.len();
         let mut cells = Vec::new();
         if let Some(words) = tried(app) {
             cells.push(Cell { id: "event-tried", words, does: "The game plays this event alone. Press to put the whole script back", acts: true });
         }
-        let wrong = (0..count).filter(|i| self.now.problems(*i).next().is_some()).count();
+        let wrong = here.into_iter().filter(|&i| self.now.problems(i).next().is_some()).count();
         if wrong > 0 {
             let words = if wrong == 1 { "1 event has a problem".into() } else { format!("{wrong} events have problems") };
             cells.push(Cell { id: "event-problems", words, does: "Goes to the first event with something wrong", acts: true });
         }
         let words = if count == 1 { "1 event".into() } else { format!("{count} events") };
-        cells.push(Cell { id: "event-count", words, does: "How many events the level has", acts: false });
+        let does = if app.bsp_now().is_some() { "Events in this BSP and events without a BSP" } else { "How many events are in the level" };
+        if self.now.reading == Reading::Ready {
+            cells.push(Cell { id: "event-count", words, does, acts: false });
+        }
         let mut hint = self.hint(app);
         if !hint.ends_with('.') {
             hint.push('.');
@@ -147,7 +146,7 @@ impl Hand for Events {
             "event-tried" => cx.actions.push(Action::Event(EventAction::PutBack)),
             "event-problems" => {
                 let now = self.read(cx.app);
-                let first = (0..now.list.events.len()).find(|i| now.problems(*i).next().is_some());
+                let first = scope::here(cx.app, &now.list.events).into_iter().find(|&i| now.problems(i).next().is_some());
                 cx.actions.push(Action::Event(EventAction::Select(first)));
                 cx.show_pane("event");
             }
@@ -177,13 +176,15 @@ impl Hand for Events {
 
 impl Events {
     fn hint(&self, app: &App) -> String {
-        if let Some(why) = self.now.reading.why() {
-            return why;
+        match self.now.reading {
+            Reading::NoScript | Reading::BuiltIn(_) => return "Open Event to start a script for this level".into(),
+            Reading::Unread => return "Open Script to fix the event lines".into(),
+            Reading::Ready => {}
         }
         let event = app.events.selected.and_then(|i| self.now.list.events.get(i));
         let row = event.zip(app.events.action).and_then(|(e, row)| e.actions.get(row));
         match (app.events.put, row) {
-            (Put::Area, _) => "Drag on the ground to draw an area, or press one".into(),
+            (Put::Area, _) => "Drag on the ground to draw an area, or click an existing one".into(),
             (Put::Squad, Some(Does::Order { .. })) => "Press the squad the order is for".into(),
             (Put::Squad, _) => "Press a squad to spawn it, or an area or a thing for a Firefight squad".into(),
             (Put::Place, Some(row)) => format!("Press where this happens: {}", words::action(row)),
@@ -202,21 +203,19 @@ fn tried(app: &App) -> Option<String> {
     })
 }
 
-/// Play the picked event alone, and put the script back. `id` tells the
-/// bar's from the pane's.
-fn try_tools(cx: &mut Cx<'_, '_>, id: &str) {
+/// Play the picked event alone, and put the script back.
+fn try_tools(cx: &mut Cx<'_, '_>) {
     let picked = cx.app.events.selected;
     let off = if picked.is_none() { Some("Pick an event first".into()) } else { cx.app.event_try_off() };
-    let (play, back) = (format!("{id}-try"), format!("{id}-back"));
-    let does = "Starts the match again with this event alone, a second into the round";
-    if Tool::new(&play, Icon::Play, "Try this event", does).off(off.as_deref()).show(cx.ui)
+    let does = "Restarts the match with this event alone, one second into the round";
+    if Button::new("event-try", "Try this event", does).icon(Icon::Play).off(off.as_deref()).show(cx.ui)
         && let Some(i) = picked
     {
         cx.actions.push(Action::Event(EventAction::Try(i)));
     }
     bar::next(cx.ui);
     let off = cx.app.events_tried().is_none().then_some("No event is being tried");
-    if Tool::new(&back, Icon::Refresh, "Put the script back", "Starts the match again with every event").off(off).show(cx.ui) {
+    if Tool::new("event-back", Icon::Refresh, "Put the script back", "Restarts the match with every event").off(off).show(cx.ui) {
         cx.actions.push(Action::Event(EventAction::PutBack));
     }
 }
@@ -227,13 +226,13 @@ fn no_list(cx: &mut Cx<'_, '_>, now: &EventsNow, id: &str, room: [f32; 2]) {
     let first = now.findings.first().map(ToString::to_string).unwrap_or_default();
     let (icon, words, hint, act, does) = match &now.reading {
         Reading::Ready => return,
-        Reading::NoScript => (Icon::Script, "No game type script is open".to_owned(), "Events are part of one", start, EventAction::Start),
+        Reading::NoScript => (Icon::Script, "No script for events".to_owned(), "Start with a script for this level.", start, EventAction::Start),
         Reading::BuiltIn(game) => {
             (Icon::Script, format!("The open script plays {game}"), "A built-in game holds no events", start, EventAction::Start)
         }
         Reading::Unread => {
             let show = Some(("Show the script", "Shows the events as text, where the line can be put right"));
-            (Icon::Warning, "A line of the events was changed by hand".to_owned(), first.as_str(), show, EventAction::View(EventsView::Script))
+            (Icon::Warning, "The event list could not be read".to_owned(), first.as_str(), show, EventAction::View(EventsView::Script))
         }
     };
     if feedback::empty(cx.ui, id, icon, &words, hint, act, room) {

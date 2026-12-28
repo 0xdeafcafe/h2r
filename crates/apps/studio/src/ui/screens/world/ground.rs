@@ -11,12 +11,13 @@ use super::hand::Hand;
 use super::land::{self, Draft};
 use crate::app::App;
 use crate::app::terrain::caves::{self, CaveWays, End};
-use crate::app::terrain::{Halves, ShapeTool, TerrainTool, Ways};
+use crate::app::terrain::{Halves, ShapeTool, Tally, TerrainTool, Ways};
 use crate::app::world_tool::WorldTool;
-use crate::ui::kit::button::{self, Button, Tone};
-use crate::ui::kit::feedback::Level;
+use crate::ui::kit::button::{self, Button, Tone, Tool};
+use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tile::{self, Tile};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -28,6 +29,16 @@ use crate::web::start::Ask;
 /// The pane's id.
 const PANE: &str = "ground";
 
+const TOOLS: [ShapeTool; 12] = [
+    ShapeTool::Raise, ShapeTool::Dig, ShapeTool::Smooth, ShapeTool::Flatten,
+    ShapeTool::Ramp, ShapeTool::Roughen, ShapeTool::Erode, ShapeTool::Copy,
+    ShapeTool::PullUp, ShapeTool::Slice, ShapeTool::Mirror, ShapeTool::Lock,
+];
+const MORE_TOOLS: [ShapeTool; 7] = [
+    ShapeTool::CutOut, ShapeTool::Cliff, ShapeTool::Hole, ShapeTool::Cave,
+    ShapeTool::Land, ShapeTool::Water, ShapeTool::Edge,
+];
+
 pub(super) struct Ground {
     /// Which of the pane's parts are open: the tool's, the whole ground's,
     /// the water's, the checks, the built map's.
@@ -37,7 +48,7 @@ pub(super) struct Ground {
 
 impl Default for Ground {
     fn default() -> Self {
-        Self { open: [true; 5], water: Draft::default() }
+        Self { open: [true, true, true, true, false], water: Draft::default() }
     }
 }
 
@@ -128,8 +139,8 @@ fn hint(tool: &TerrainTool) -> String {
 const FALLOFFS: [(Falloff, &str); 4] =
     [(Falloff::Smooth, "Round"), (Falloff::Linear, "Cone"), (Falloff::Sphere, "Dome"), (Falloff::Constant, "Straight sides")];
 const SIDES: [(Side, &str); 3] = [(Side::Both, "Cut and fill"), (Side::Cut, "Only cut"), (Side::Fill, "Only fill")];
-const HALVES: [(Halves, &str); 4] =
-    [(Halves::One, "Off"), (Halves::EastWest, "East and west"), (Halves::NorthSouth, "North and south"), (Halves::HalfTurn, "Half a turn")];
+const HALVES: [(Halves, &str); 3] =
+    [(Halves::EastWest, "East and west"), (Halves::NorthSouth, "North and south"), (Halves::HalfTurn, "Half a turn")];
 const SYMMETRIES: [(Symmetry, &str); 2] = [(Symmetry::Mirror, "As in a mirror"), (Symmetry::HalfTurn, "Turned half round")];
 const ENDS: [(End, &str); 3] = [(End::Chamber, "A chamber"), (End::Wall, "A wall of rock"), (End::Opening, "Another opening")];
 
@@ -267,8 +278,15 @@ fn options(ui: &Ui, tool: ShapeTool, w: &mut Ways, here: f32) {
         ShapeTool::Smooth | ShapeTool::Lock => {}
     }
     if !matches!(tool, ShapeTool::Mirror | ShapeTool::Slice | ShapeTool::Erode | ShapeTool::Land | ShapeTool::Water) {
-        let tip = Tip::new("Mirror as I go", "Does the same on the other side of the map");
-        one(ui, "ground-halves", tip, &HALVES, &mut w.halves);
+        let label = "Mirror as I go";
+        let does = "Does the same on the other side of the map";
+        let mut mirrored = w.halves != Halves::One;
+        if land::tick(ui, "ground-mirror-as-i-go", label, "", does, &mut mirrored) {
+            w.halves = if mirrored { Halves::EastWest } else { Halves::One };
+        }
+        if mirrored {
+            one(ui, "ground-halves", Tip::new("Across", "How another stroke is made on the other side"), &HALVES, &mut w.halves);
+        }
     }
 }
 
@@ -299,7 +317,7 @@ fn weather(ui: &Ui, w: &mut Ways, [rain, settle]: [&str; 2]) {
     let usual = Ways::default();
     let tip = Tip::new("Rain", "How hard water cuts into the ground");
     land::number(ui, rain, tip, usual.rain, &mut w.rain, |n| n.ends([0.0, 1.0]));
-    let tip = Tip::new("Heat", "How readily heat and frost break steep ground, so that it slides down");
+    let tip = Tip::new("Settle", "How readily loose ground slides down");
     land::number(ui, settle, tip, usual.settle, &mut w.settle, |n| n.ends([0.0, 1.0]));
 }
 
@@ -377,24 +395,64 @@ fn whole(cx: &mut Cx<'_, '_>) {
     }
 }
 
-fn checks(ui: &Ui, app: &App) {
-    let tally = app.terrain.tally();
-    if !tally.whole {
-        land::say(ui, Level::Info, "Looking over the ground");
-    }
-    match tally.holes {
-        0 => land::say(ui, Level::Done, "The ground has no holes to fall through"),
-        _ => land::say(ui, Level::Warning, "The ground has holes someone could fall through"),
-    }
-    for (name, part) in &tally.steep {
-        let (level, words) = land::climbs(name, *part);
-        land::say(ui, level, &words);
-    }
-    for (level, words) in cave_checks(&app.terrain) {
-        land::say(ui, level, &words);
+fn sheet_checks(tally: &Tally) -> Vec<(Level, String)> {
+    let mut rows = Vec::new();
+    if tally.whole {
+        rows.push(if tally.holes == 0 {
+            (Level::Done, "No holes in the ground".into())
+        } else {
+            let cells = crate::ui::kit::words::thousands(tally.holes as usize);
+            let words = if tally.holes == 1 { "ground cell has" } else { "ground cells have" };
+            (Level::Warning, format!("{cells} {words} no floor"))
+        });
+        rows.extend(tally.steep.iter().map(|(name, part)| land::climbs(name, *part)));
+    } else {
+        rows.push((Level::Info, "Checking the ground…".into()));
     }
     let level = if tally.blocks * 10 >= MAX_BLOCKS * 9 { Level::Warning } else { Level::Done };
-    land::say(ui, level, &format!("{} of {MAX_BLOCKS} ground blocks used", tally.blocks));
+    rows.push((level, format!("{} of {MAX_BLOCKS} ground blocks used", tally.blocks)));
+    rows
+}
+
+fn checks(ui: &Ui, app: &App) {
+    for (level, words) in sheet_checks(&app.terrain.tally()).into_iter().chain(cave_checks(&app.terrain)) {
+        land::say(ui, level, &words);
+    }
+}
+
+/// Structure faces are counted by the chosen BSP's tag. The ground sheet
+/// checks count their own blocks across the level.
+pub(super) fn structure_facts(app: &mut App) -> Option<String> {
+    let index = usize::from(app.bsp_now()?);
+    let tag = *app.session.scenario()?.structure_bsps().ok()?.get(index)?;
+    bsp_faces(&app.bsp_groups(), tag)
+}
+
+fn bsp_faces(groups: &[geometry_edit::areas::BspGroup], tag: map::TagId) -> Option<String> {
+    let group = groups.iter().find(|group| group.tag == tag)?;
+    let faces = group.faces();
+    let unit = if faces == 1 { "face" } else { "faces" };
+    Some(format!("{} · {} {unit}", group.label, crate::ui::kit::words::thousands(faces)))
+}
+
+fn empty(cx: &mut Cx<'_, '_>) {
+    let plate = !cx.app.terrain_plates().is_empty();
+    let lay = if plate { "Replace floor plate" } else { "Lay ground sheet" };
+    let detail = structure_facts(cx.app).unwrap_or_else(|| {
+        if plate { "The floor plate can be replaced with sculptable ground" }
+        else { "Lay a sheet to sculpt ground, or edit the level's structure" }.to_owned()
+    });
+    let picked = feedback::empty_state_actions(
+        cx.ui, "", "No ground sheet", &detail, &["Edit geometry", lay], Some(7.0 * size::ROW),
+    );
+    let result = match picked {
+        Some(0) => cx.app.take_world_tool(WorldTool::Geometry),
+        Some(1) => cx.app.terrain_lay_first(true),
+        _ => return,
+    };
+    if let Err(why) = result {
+        cx.app.error(why);
+    }
 }
 
 /// Who goes in each cave, where a roof is gone, and that the game has none of
@@ -532,14 +590,38 @@ impl Ground {
         {
             cx.app.info(why);
         }
+        if cx.app.terrain.sheet().and_then(|sheet| sheet.ground().water()).is_some() {
+            let look = cx.app.level_water().map_or_else(
+                || water_edit::Level::default().look,
+                |waters| waters.level.look.clone(),
+            );
+            let mut title = look;
+            if let Some(first) = title.get_mut(..1) {
+                first.make_ascii_uppercase();
+            }
+            let tip = Tip::new("Look", "Opens the water's look for all low ground");
+            let mut edit = false;
+            land::property(ui, "ground-water-look", tip, None, |width| {
+                edit = Button::new("ground-water-look-edit", &title, tip.does).icon(Icon::Water).width(width).beside_field().show(ui);
+            });
+            if edit {
+                match cx.app.take_world_tool(WorldTool::Water) {
+                    Ok(()) => cx.app.pool_pick(Some(water_edit::LEVEL.to_owned())),
+                    Err(why) => cx.app.info(why),
+                }
+            }
+        }
     }
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
+        if cx.app.terrain.sheet().is_none() && cx.app.terrain.problem().is_none() && cx.app.terrain.opening().is_none() {
+            return empty(cx);
+        }
         if !land::ready(cx) {
             return;
         }
-        let tools = ShapeTool::ALL.map(|tool| Tile {
+        let tools = TOOLS.map(|tool| Tile {
             id: tool.id(),
             icon: icon(tool),
             tip: Tip::new(tool.name(), does(tool)),
@@ -547,11 +629,22 @@ impl Ground {
             off: None,
         });
         if let Some(n) = tile::grid(ui, 4, &tools) {
-            cx.app.terrain.tool = ShapeTool::ALL[n];
+            cx.app.terrain.tool = TOOLS[n];
         }
         let tool = cx.app.terrain.tool;
-        form::band(ui, "ground-tool", tool.name(), "", &mut self.open[0]);
+        form::band_with(ui, "ground-tool", tool.name(), "", &mut self.open[0], size::TOOL + space::ICON, || {
+            let more = Tool::new("ground-more", Icon::Down, "More ground tools", "Choose another way to shape the ground")
+                .on(MORE_TOOLS.contains(&tool)).show(ui);
+            button::fly_out(ui, "ground-more", more, || {
+                for other in MORE_TOOLS {
+                    if MenuRow::new(other.id(), other.name()).icon(icon(other)).does(does(other)).radio(tool == other).show(ui) {
+                        cx.app.terrain.tool = other;
+                    }
+                }
+            });
+        });
         if self.open[0] {
+            let tool = cx.app.terrain.tool;
             let here = cx.app.terrain.sheet().map_or(0.0, |s| s.recipe().z);
             options(ui, tool, &mut cx.app.terrain.ways, here);
             again(cx);
@@ -593,6 +686,9 @@ impl Hand for Ground {
     }
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
+        if cx.app.terrain.sheet().is_none() {
+            return;
+        }
         let tool = cx.app.terrain.tool;
         if matches!(tool, ShapeTool::Slice | ShapeTool::Mirror | ShapeTool::Water | ShapeTool::Cave | ShapeTool::Edge) {
             return;
@@ -612,8 +708,7 @@ impl Hand for Ground {
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
         let under = app.terrain.under()?;
-        let blocks = under.blocks.as_ref().map(|why| format!("  {why}")).unwrap_or_default();
-        Some((app.terrain.tool.name().to_owned(), format!("{}  Slope {:.0}\u{b0}{blocks}", under.shape, under.slope)))
+        Some((app.terrain.tool.name().to_owned(), format!("Height {:.1}  Slope {:.0}\u{b0}", under.z, under.slope)))
     }
 
     fn status(&self, app: &App) -> Status {
@@ -632,6 +727,49 @@ impl Hand for Ground {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_grid_and_more_menu_offer_every_shape_tool_once() {
+        for tool in ShapeTool::ALL {
+            assert_eq!(TOOLS.iter().chain(&MORE_TOOLS).filter(|&&one| one == tool).count(), 1, "{tool:?}");
+        }
+        assert_eq!(&TOOLS[..4], &[ShapeTool::Raise, ShapeTool::Dig, ShapeTool::Smooth, ShapeTool::Flatten]);
+    }
+
+    #[test]
+    fn incomplete_counts_do_not_pass_ground_checks() {
+        let mut tally = Tally { blocks: 25, steep: vec![("warthog".into(), Some(0.1))], ..Tally::default() };
+        let pending = sheet_checks(&tally);
+        assert_eq!(pending.len(), 2);
+        assert_eq!(pending[0].0, Level::Info);
+        assert!(pending[1].1.starts_with("25 of "));
+        tally.whole = true;
+        let complete = sheet_checks(&tally);
+        assert_eq!(complete[0], (Level::Done, "No holes in the ground".into()));
+        assert!(complete[1].1.contains("10%"));
+        tally.holes = 12;
+        assert_eq!(sheet_checks(&tally)[0], (Level::Warning, "12 ground cells have no floor".into()));
+    }
+
+    #[test]
+    fn faces_come_from_the_chosen_structure_only() {
+        let group = |id, faces| geometry_edit::areas::BspGroup {
+            tag: map::TagId(id),
+            name: format!("rooms\\{id}"),
+            label: format!("BSP {id}"),
+            clusters: vec![geometry_edit::areas::AreaRow {
+                target: geometry_edit::Target::new(geometry_edit::TargetKind::Cluster, map::TagId(id), 0),
+                name: "Cluster 0".into(),
+                label: String::new(),
+                faces,
+                local: true,
+            }],
+            instances: Vec::new(),
+        };
+        let groups = [group(1, 200), group(2, 1)];
+        assert_eq!(bsp_faces(&groups, map::TagId(2)).as_deref(), Some("BSP 2 · 1 face"));
+        assert_eq!(bsp_faces(&groups, map::TagId(3)), None);
+    }
 
     #[test]
     fn every_tool_says_what_a_press_does_and_no_two_look_alike() {

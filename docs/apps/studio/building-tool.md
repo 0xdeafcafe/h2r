@@ -59,14 +59,15 @@ calls.
 | Where | What |
 |---|---|
 | Buildings, under the picture | The style, how long and how high, **Make buildings**, how far that is, and the cards. A press on a card takes it in hand |
-| Building, at the right | Its picture, its size and triangles, its name, and what is done with it. F2 in **Name** edits the filename used on the next save. Return keeps it and Escape puts it back. A blank or taken name stays in the field with the reason beside it |
+| Building outline, at the left | Floors and open edges of the building in hand |
+| Building, at the right | Name, style and source, then Shape, the chosen floor, Checks and More tools. F2 in **Name** edits the filename used on the next save. Return keeps it and Escape puts it back. A blank or taken name stays in the field with the reason beside it |
 | Pieces that fit, under the picture | **What fits** opens the matching pieces for this handle or part. Search by change, size or triangle count. A press takes one, in one step of Undo |
 | Ends and wings | A row for each side, wing and open side: one less, one more, and **What fits** |
 | Storeys and roof | Each storey's height, dragged or typed, and what other roof fits |
 | Openings and stairs | **Add an opening**, **Add stairs**, and a row for each: take it away, and what else fits. The one under the pointer is marked on the picture |
 | Checks | Each check in a sentence, right or wrong |
-| In this map | The buildings the package has a file of. One that stands in the map comes in hand where it stands |
-| The bar over the picture | **Outside** shows the building in the right pane. **Inside** looks down into one storey and **Cutaway** shows its edges at an angle. The floor picker highlights that storey on the level. Carry, facing and snap position the building |
+| In this level | The buildings the package has a file of. One that stands in the map comes in hand where it stands |
+| The bar over the picture | **Outside** leaves the building in the World picture. **Inside** looks down into one storey and **Cutaway** shows its edges at an angle. The floor picker highlights that storey on the level. Carry, facing and snap position the building |
 
 **Place** builds it into the map. Once it stands there the button is
 **Update**, and **Place another** gives one more to put down. **More like

@@ -58,6 +58,14 @@ fn a_squad_picked_in_the_list_shows_its_members_and_the_one_picked_its_rows() {
     assert!(h.scene.find("pane-world-squad>###start-character").is_err());
     click(&mut h, &mut app, "pane-world-squad>###squad-start-1");
     assert_eq!(app.encounters.selected, Some(Target::Start(0, 1)));
+    assert!(h.scene.find("pane-world-squad>###start-character-name").is_err(), "character overrides are under More");
+    let row = |field: &str| h.scene.find(&format!("pane-world-squad>###{field}")).unwrap().0[1];
+    assert!(row("squad-team-name") < row("squad-start-1"));
+    assert!(row("squad-start-1") < row("start-initial_weapon-name"));
+    assert!(row("start-initial_weapon-name") < row("start-position-name"));
+    assert!(row("start-position-name") < row("start-facing-name"));
+    assert!(row("start-facing-name") < row("squad-initial_order-name"));
+    click(&mut h, &mut app, "pane-world-squad>###squad-more");
     assert!(h.scene.find("pane-world-squad>###start-character").is_ok());
     // A repeat pick follows the member again. The squad row returns to its parent.
     click(&mut h, &mut app, "pane-world-squad>###squad-start-1");
@@ -93,9 +101,13 @@ fn a_level_with_no_squads_says_how_to_put_one_there() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("squad-hand-none");
     let mut app = level(&t, fixture::fixture_with_named_volumes());
-    let h = window(&mut app, WorldTool::Squad);
-    assert!(h.scene.find("pane-world-squad>###squad-first").is_ok());
+    let mut h = window(&mut app, WorldTool::Squad);
     assert!(h.scene.find("pane-world-squads>##squad-new").is_ok());
+    app.encounter_apply(EncounterAction::Arm(None)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    click(&mut h, &mut app, "pane-world-squad>###squad-first");
+    assert_eq!(app.encounters.placing, Some(Placing::Squad));
+    assert!(app.session.encounters().unwrap().now.squads.is_empty(), "the first click on the ground places the squad");
 }
 
 #[test]
@@ -157,4 +169,31 @@ fn area_names_are_unique_within_their_zone() {
     assert!(e.check_rename(Target::Zone(other), "ZONE_A").is_err());
     assert!(e.check_rename(Target::Area(0, extra), " ").is_err());
     assert!(!names::can_rename(Target::Start(0, 0)));
+}
+
+#[test]
+fn the_squad_count_uses_the_chosen_bsp_even_with_all_rows_visible() {
+    use scenario_edit::encounters::Val;
+
+    let t = Temp::new("squad-bsp-count");
+    let mut app = level(&t, fixture::fixture_with_encounters_at_end());
+    for (target, field, value) in [
+        (Target::Zone(0), "manual_bsp", 0),
+        (Target::Squad(1), "initial_zone", -1),
+    ] {
+        app.encounter_apply(EncounterAction::Set { target, fields: vec![(field.into(), Val::Int(value))] }).unwrap();
+    }
+    let count = |app: &App| {
+        Squads::default().status(app).cells.into_iter().find(|c| c.id == "squad-count").unwrap().words
+    };
+    app.areas.rendered.current = Some(0);
+    assert!(!app.bsp_only());
+    assert_eq!(count(&app), "1 squad");
+    app.areas.rendered.only = true;
+    assert!(visible(&app, Target::Squad(0)));
+    assert!(!visible(&app, Target::Squad(1)));
+    app.areas.rendered.current = Some(1);
+    assert_eq!(count(&app), "0 squads");
+    app.areas.rendered.current = None;
+    assert_eq!(count(&app), "2 squads");
 }

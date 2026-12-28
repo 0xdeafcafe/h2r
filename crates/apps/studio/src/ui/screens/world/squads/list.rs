@@ -24,7 +24,7 @@ use crate::ui::kit::{bar, feedback, find, menu, tabs};
 
 const VIEWS: [(&str, &str); 6] = [
     ("Squads", "Who fights in the level"),
-    ("Areas", "Where they can stand, by zone"),
+    ("Areas by zone", "Where squads can stand"),
     ("Orders", "Which areas squads are sent to"),
     ("Groups", "Squads that scripts and orders take together"),
     ("Problems", "What is wrong with them, and with where they go"),
@@ -35,7 +35,7 @@ const AREAS: usize = 1;
 const PROBLEMS: usize = 4;
 const GAME: usize = 5;
 
-const SEARCH_W: f32 = 180.0;
+const SEARCH_W: f32 = size::FACT_LABEL[1] + size::ICON;
 
 #[derive(Default)]
 pub(super) struct List {
@@ -87,13 +87,20 @@ const fn col(title: &'static str, width: f32) -> Column<'static> {
 }
 
 fn columns(view: usize) -> &'static [Column<'static>] {
-    const SQUAD: [Column<'static>; 8] =
-        [col("Name", 0.0), col("Who", 0.0), col("Weapon", 0.0), col("Team", 80.0), col("Members", 72.0), col("Zone", 0.0), col("Order", 0.0), col("Called by", 0.0)];
-    const AREA: [Column<'static>; 3] = [col("Name", 0.0), col("Zone", 0.0), col("Firing points", 100.0)];
-    const ORDER: [Column<'static>; 4] = [col("Name", 0.0), col("Primary areas", 0.0), col("Secondary areas", 0.0), col("Squads", 72.0)];
-    const GROUP: [Column<'static>; 4] = [col("Name", 0.0), col("In", 0.0), col("Order", 0.0), col("Squads", 72.0)];
-    const WRONG: [Column<'static>; 2] = [col("What is wrong", 0.0), col("Of", 180.0)];
-    const LIVE: [Column<'static>; 4] = [col("Squad", 0.0), col("Does", 0.0), col("Combat", 80.0), col("Looks at", 120.0)];
+    const SQUAD: [Column<'static>; 7] = [
+        col("Squad", 0.0),
+        col("Members", size::VALUE_ROW_NUMBER),
+        col("Team", size::FACT_LABEL[0]),
+        col("Character", size::FACT_LABEL[0]),
+        col("Weapon", 0.0),
+        col("Order", 0.0),
+        col("Called by", 0.0),
+    ];
+    const AREA: [Column<'static>; 3] = [col("Name", 0.0), col("Zone", 0.0), col("Firing points", size::LABEL_W)];
+    const ORDER: [Column<'static>; 4] = [col("Name", 0.0), col("Primary areas", 0.0), col("Secondary areas", 0.0), col("Squads", size::VALUE_ROW_NUMBER)];
+    const GROUP: [Column<'static>; 4] = [col("Name", 0.0), col("In", 0.0), col("Order", 0.0), col("Squads", size::VALUE_ROW_NUMBER)];
+    const WRONG: [Column<'static>; 2] = [col("What is wrong", 0.0), col("Of", size::FACT_LABEL[1] + size::TOOL)];
+    const LIVE: [Column<'static>; 4] = [col("Squad", 0.0), col("Does", 0.0), col("Combat", size::FACT_LABEL[0]), col("Looks at", size::FACT_LABEL[1])];
     match view {
         SQUADS => &SQUAD,
         AREAS => &AREA,
@@ -200,8 +207,16 @@ impl List {
         let from = x + w - space::ICON - SEARCH_W;
         if ui.item_rect_max()[0] + space::WORD < from {
             ui.set_cursor_screen_pos([from, mid(y, size::PANE_TOOLS, size::SEARCH)]);
-            let tip = Tip::new("Search squads", "Finds a row by any word in it");
-            field::search(ui, "squads-find", tip, "Search", s.search, SEARCH_W);
+            let words = match self.view {
+                SQUADS => "Search squads",
+                AREAS => "Search areas",
+                2 => "Search orders",
+                3 => "Search groups",
+                PROBLEMS => "Search problems",
+                _ => "Search live squads",
+            };
+            let tip = Tip::new(words, "Finds a row by any word in it");
+            field::search(ui, "squads-find", tip, words, s.search, SEARCH_W);
         }
         end_at(ui, [x, y + size::PANE_TOOLS]);
     }
@@ -251,7 +266,7 @@ impl List {
         let ui = s.ui;
         let mut columns = columns(self.view).to_vec();
         if self.view == SQUADS && s.app.areas.rendered.cached().is_some_and(|l| l.len() > 1) {
-            columns.push(col("BSP", 116.0));
+            columns.push(col("BSP", size::LABEL_W));
         }
         let columns = columns.as_slice();
         self.sorted = self.sorted.filter(|(by, _)| *by < columns.len());
@@ -266,9 +281,10 @@ impl List {
         if let Some((by, down)) = self.sorted {
             sort(&mut all, by, down);
         }
+        let view = if self.view == AREAS { "areas".to_owned() } else { VIEWS[self.view].0.to_lowercase().replace(' ', "-") };
         scroll(ui, "##squad-rows", [w, (h - size::BAND).max(1.0)], || {
             for entry in &all {
-                let id = format!("{}-{}", VIEWS[self.view].0.to_lowercase().replace(' ', "-"), entry.n);
+                let id = format!("{view}-{}", entry.n);
                 if let Some(target) = entry.target
                     && names::rename_row(ui, s.state, target, &id, &mut self.naming, s.acts)
                 {
@@ -406,11 +422,10 @@ fn entries(view: usize, s: &Shown<'_>) -> Vec<Entry> {
                 let team = team(&q.raw);
                 let cells = vec![
                     q.name(),
+                    q.starts.len().to_string(),
+                    team,
                     names.character(q.character()),
                     names.weapon(q.weapon()),
-                    team,
-                    q.starts.len().to_string(),
-                    names.zone(q.zone()),
                     names.order(q.order()),
                     s.callers.get(&q.name().to_ascii_lowercase()).map_or_else(|| {
                         use crate::app::events::Reading;

@@ -19,7 +19,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Shown, Vector};
-use crate::ui::kit::form::band;
+use crate::ui::kit::form::{band, band_with};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
@@ -27,17 +27,18 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::scroll;
 use crate::ui::screens::cinematic::{at_rest, went};
-use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
+use crate::ui::shell::{Cx, Pane, Place, Status};
 use crate::viewport::GizmoOp;
 
 const PANE: &str = "cameras";
 const PICK: &str = "Pick a camera first";
+const SELECT: (&str, &str) = ("Return to Select", "Go back to selecting things in the level");
 const THROUGH: &str = "Stop looking through the camera first";
 const HERE_WORDS: &str = "Put it where I look from";
 const HERE_DOES: &str = "Moves the picked camera to where the level is seen from now";
 const PICTURE_WORDS: &str = "Take the level's picture";
 const PICTURE_DOES: &str = "Looks through this camera and frames the picture shown in the map list";
-const MOVES: &str = "The view and the camera move as one: fly, or drag with the middle button. Every move is one step of Undo";
+const MOVES: &str = "The camera moves as you fly or drag with the middle button";
 
 pub(super) struct Camera {
     /// The level's cameras, as the last frame found them.
@@ -51,11 +52,22 @@ pub(super) struct Camera {
     held: Option<(usize, View)>,
     list_open: bool,
     picked_open: bool,
+    lens_open: bool,
+    picture_open: bool,
 }
 
 impl Default for Camera {
     fn default() -> Self {
-        Self { known: LevelCameras::default(), free: None, aimed: None, held: None, list_open: true, picked_open: true }
+        Self {
+            known: LevelCameras::default(),
+            free: None,
+            aimed: None,
+            held: None,
+            list_open: true,
+            picked_open: true,
+            lens_open: true,
+            picture_open: true,
+        }
     }
 }
 
@@ -67,10 +79,6 @@ fn act(action: CinematicAction) -> Action {
 fn turned(view: &View, roll: f32) -> Vec3 {
     let turn = authored::look_at([0.0; 3], view.forward());
     [turn[0], turn[1], roll]
-}
-
-fn count(n: usize) -> String {
-    format!("{n} camera{}", if n == 1 { "" } else { "s" })
 }
 
 impl Camera {
@@ -130,7 +138,8 @@ impl Camera {
 
     fn list(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        band(ui, "cameras-own", "The level's cameras", &self.known.own.len().to_string(), &mut self.list_open);
+        let count = self.known.own.len().to_string();
+        band_with(ui, "cameras-own", "Level cameras", &count, &mut self.list_open, 0.0, || {});
         if !self.list_open {
             return;
         }
@@ -138,8 +147,14 @@ impl Camera {
             let index = camera.index;
             let id = format!("camera-{index}");
             let does = "Double-click or press Enter to look through this camera. Right-click or press the menu key for actions";
-            let note = if camera.opens { "Opens here" } else { "" };
             let picked = cx.app.cinematics.point == Some(index);
+            let note = if camera.opens {
+                "Opens here"
+            } else if picked && cx.app.world.through {
+                "Looking through"
+            } else {
+                ""
+            };
             let hit = Row::new(&id, &camera.name).list().icon(Icon::Camera).note(note)
                 .selected(picked, cx.focused).does(does).show(ui);
             let asks_menu = hit.at.asks_menu(ui);
@@ -170,7 +185,7 @@ impl Camera {
             return;
         }
         let Some((index, point)) = cx.app.level_camera().map(|(i, p)| (i, p.clone())) else {
-            land::say(ui, Level::Info, "Pick a camera above, or click one in the picture");
+            land::say(ui, Level::Info, "Choose a camera in the list or in the picture");
             return;
         };
         let name = Tip::new("Name", "What the map calls it: a script finds it by this");
@@ -196,51 +211,65 @@ impl Camera {
             let orientation = if turned_to { degrees.map(f32::to_radians) } else { point.orientation };
             cx.actions.push(act(CinematicAction::Gesture { index, position, orientation }));
         }
-        land::acts(ui, |w| {
-            let through = cx.app.world.through;
-            let (words, does) = look_words(through);
-            if Button::new("camera-look", words, does).icon(Icon::Show).width(w).show(ui) {
+        let through = cx.app.world.through;
+        let (words, does) = look_words(through);
+        land::action_row(ui, |_, buttons| {
+            if buttons.show(Button::new("camera-look", words, does)) {
                 cx.app.look_through_camera(!through);
             }
-        });
-        lens(cx);
-        land::acts(ui, |w| {
-            if Button::new("camera-here", HERE_WORDS, HERE_DOES).icon(Icon::Target).width(w)
-                .off(cx.app.world.through.then_some(THROUGH)).show(ui)
-            {
+            if buttons.show(Button::new("camera-here", HERE_WORDS, HERE_DOES).off(through.then_some(THROUGH))) {
                 here(cx, index);
             }
         });
-        if cx.app.map_picture.framing() {
-            super::level_picture::framing_controls(cx, None, "camera-picture");
+    }
+
+    fn lens(&mut self, cx: &mut Cx<'_, '_>) {
+        use crate::camera::{DEFAULT_FOV, MAX_FOV, MIN_FOV};
+
+        let ui = cx.ui;
+        band_with(ui, "camera-lens-section", "Lens", "Preview only", &mut self.lens_open, 0.0, || {});
+        if !self.lens_open {
             return;
         }
-        land::acts(ui, |w| {
-            if Button::new("camera-picture", PICTURE_WORDS, PICTURE_DOES).icon(Icon::Picture)
-                .width(w).off(cx.app.picture_off()).show(ui)
-            {
-                frame_picture(cx);
-            }
-        });
+        let tip = Tip::new("Field of view", "Field of view in degrees across a 4:3 view")
+            .key(Bound::Own("Enter"));
+        let mut fov = cx.app.camera_fov();
+        if land::number(ui, "camera-lens", tip, DEFAULT_FOV, &mut fov, |field| {
+            field.ends([MIN_FOV, MAX_FOV]).step(0.5, 1).usual(DEFAULT_FOV).unit("°")
+        }) {
+            cx.actions.push(Action::SetCameraFov(fov));
+        }
+        if cx.app.map_picture.framing() {
+            let tip = Tip::new("Guides", "The frame is divided into thirds to help compose the picture");
+            land::property(ui, "camera-guides", tip, None, |w| {
+                Shown::new("camera-guides-value", tip, "Thirds", w).show(ui);
+            });
+        }
     }
-}
 
-fn lens(cx: &mut Cx<'_, '_>) {
-    use crate::camera::{DEFAULT_FOV, MAX_FOV, MIN_FOV};
-
-    let tip = Tip::new("Lens (Preview only)", "Field of view in degrees across a 4:3 view. The level camera stores its name, position and turn")
-        .key(Bound::Own("Enter"));
-    let mut fov = cx.app.camera_fov();
-    if land::number(cx.ui, "camera-lens", tip, DEFAULT_FOV, &mut fov, |field| {
-        field.ends([MIN_FOV, MAX_FOV]).step(0.5, 1).usual(DEFAULT_FOV).unit("°")
-    }) {
-        cx.actions.push(Action::SetCameraFov(fov));
+    fn picture(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        band(ui, "camera-picture-section", "Level picture", "", &mut self.picture_open);
+        if !self.picture_open {
+            return;
+        }
+        if cx.app.map_picture.framing() {
+            super::level_picture::framing_controls(cx, None, "camera-picture");
+        } else {
+            land::acts(ui, |w| {
+                if Button::new("camera-picture", PICTURE_WORDS, PICTURE_DOES).icon(Icon::Picture)
+                    .width(w).off(cx.app.picture_off()).show(ui)
+                {
+                    frame_picture(cx);
+                }
+            });
+        }
     }
 }
 
 fn look_words(through: bool) -> (&'static str, &'static str) {
     if through {
-        ("Stop looking through it", "Gives the level back the view it had")
+        ("Leave camera", "Returns to the free camera")
     } else {
         ("Look through it", MOVES)
     }
@@ -277,6 +306,12 @@ fn frame_picture(cx: &mut Cx<'_, '_>) {
     match cx.app.frame_picture(true) {
         Ok(()) => cx.app.look_through_camera(true),
         Err(why) => cx.app.info(why),
+    }
+}
+
+fn select(cx: &mut Cx<'_, '_>) {
+    if let Err(why) = cx.app.take_world_tool(WorldTool::Select) {
+        cx.app.info(why);
     }
 }
 
@@ -327,16 +362,6 @@ impl Hand for Camera {
         if Tool::new("camera-rotate", Icon::Rotate, "Turn", "Shows a ring round the picked camera").on(*op == GizmoOp::Rotate).off(off).show(ui) {
             *op = GizmoOp::Rotate;
         }
-        bar::gap(ui);
-        if Tool::new("camera-through", Icon::Show, "Look through it", MOVES).switch(through).off(none).show(ui) {
-            cx.app.look_through_camera(!through);
-        }
-        bar::next(ui);
-        if Tool::new("camera-to-view", Icon::Target, HERE_WORDS, HERE_DOES).off(off).show(ui)
-            && let Some((index, _)) = cx.app.level_camera()
-        {
-            here(cx, index);
-        }
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
@@ -346,13 +371,16 @@ impl Hand for Camera {
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
         if let Some(why) = &self.known.unread {
-            feedback::empty(ui, "cameras-unread", Icon::Warning, "The level's cameras could not be read", why, None, room);
+            if feedback::empty(ui, "cameras-unread", Icon::Warning, "Could not read the level cameras", why, Some(SELECT), room) {
+                select(cx);
+            }
             return;
         }
         if self.known.own.is_empty() {
-            let (mut hint, page) = match self.known.cinematic {
-                0 => (String::new(), None),
-                n => (cinematic_count(n), Some(("Open Cinematics", "Open the cameras used in the level's cinematics"))),
+            let (id, mut hint, action) = if self.known.cinematic > 0 {
+                ("cameras-cinematic", cinematic_count(self.known.cinematic), ("Open Cinematics", "Open the level's shot cameras"))
+            } else {
+                ("cameras-none", String::new(), SELECT)
             };
             if let Some(why) = self.known.unsure {
                 if !hint.is_empty() {
@@ -360,8 +388,12 @@ impl Hand for Camera {
                 }
                 hint.push_str(why);
             }
-            if feedback::empty(ui, "cameras-none", Icon::Camera, "The level has no camera of its own", &hint, page, room) {
-                cinematics(cx);
+            if feedback::empty(ui, id, Icon::Camera, "No level cameras", &hint, Some(action), room) {
+                if self.known.cinematic > 0 {
+                    cinematics(cx);
+                } else {
+                    select(cx);
+                }
             }
             return;
         }
@@ -371,45 +403,22 @@ impl Hand for Camera {
             }
             self.list(cx);
             self.picked(cx);
+            if cx.app.level_camera().is_some() {
+                self.lens(cx);
+                self.picture(cx);
+            }
         });
     }
 
-    fn facts(&self, app: &App) -> Option<(String, String)> {
-        let (index, point) = app.level_camera()?;
-        let name = self.known.own.iter().find(|c| c.index == index)?.name.clone();
-        let [x, y, z] = point.position;
-        let at = format!("at {x:.1}, {y:.1}, {z:.1}");
-        Some((name, if app.world.through { format!("you look through it, {at}") } else { at }))
-    }
-
     fn status(&self, app: &App) -> Status {
-        let hint = if self.known.unread.is_some() {
-            "The level's cameras are unavailable."
-        } else if self.known.own.is_empty() {
-            "This level has no camera of its own."
-        } else if app.world.through {
-            "Hold the right button and fly to move the camera. Esc stops looking through it."
+        let hint = if app.world.through {
+            "Hold the right button and fly to move the camera. Esc leaves it."
         } else if app.level_camera().is_some() {
-            "Drag the arrows to move it, or look through it and fly. Esc lets go of it."
+            "Drag an arrow to move the camera. Choose Turn for rotation."
         } else {
-            "Click a camera, or pick one at the right."
+            ""
         };
-        let mut cells = Vec::new();
-        if self.known.unread.is_none() {
-            let does = "How many cameras the level has of its own";
-            cells.push(Cell { id: "camera-count", words: count(self.known.own.len()), does, acts: false });
-        }
-        if self.known.cinematic > 0 {
-            let words = format!("{} in cinematics", self.known.cinematic);
-            cells.push(Cell { id: "camera-cinematics", words, does: "The cameras its cinematics are shot from. Opens Cinematics, which has them", acts: true });
-        }
-        Status { hint: hint.to_owned(), cells }
-    }
-
-    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        if id == "camera-cinematics" {
-            cinematics(cx);
-        }
+        Status { hint: hint.to_owned(), cells: Vec::new() }
     }
 
     fn taken(&mut self, cx: &mut Cx<'_, '_>) {

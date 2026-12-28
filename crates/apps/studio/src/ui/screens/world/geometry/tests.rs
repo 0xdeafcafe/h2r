@@ -48,29 +48,44 @@ fn click(h: &mut Headless, app: &mut App, target: &str) {
     h.step(app, &Step::Wait(3)).unwrap();
 }
 
+fn bar_tool(h: &mut Headless, app: &mut App, id: &str, check: fn(&mut Headless, &mut App, &str)) {
+    let on_bar = format!("tools-world>{id}");
+    if h.scene.find(&on_bar).is_ok() {
+        check(h, app, &on_bar);
+    } else {
+        click(h, app, "tools-world>##world-more");
+        check(h, app, id);
+        // Close the overflow before looking for a tool on the toolbar again.
+        if h.scene.find(id).is_ok() {
+            click(h, app, "win:tools-world@1,1");
+        }
+    }
+}
+
 /// `a` as a call makes it: what it has to read is read where it is.
 fn act(app: &mut App, a: WholeAction) {
     app.reads_for_call(false, |app| app.perform(whole(a), false)).unwrap();
 }
 
 #[test]
-fn the_tool_opens_the_level_with_every_operation_on_its_pane() {
+fn the_tool_opens_the_level_with_operations_in_the_toolbar() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("geometry-hand-open");
     let mut app = level(&t);
     let mut h = tool(&mut app);
     assert_eq!(app.level_tab(), Some(LevelTab::Geometry));
-    for op in BuildOp::ALL {
-        let part = format!("pane-world-geometry>###{}", op.id());
-        assert!(h.scene.find(&part).is_ok(), "{part}");
+    for op in [BuildOp::Pull, BuildOp::Inset] {
+        assert!(h.scene.find(&format!("tools-world>###{}", op.id())).is_ok());
+        assert!(h.scene.find(&format!("pane-world-geometry>###{}", op.id())).is_err());
     }
-    for part in ["pane-world-geometry>###geometry-do", "tools-world>##geometry-lasso", "tools-world>##geometry-soft"] {
-        assert!(h.scene.find(part).is_ok(), "{part}");
+    assert!(h.scene.find("pane-world-geometry>###geometry-do").is_err(), "Pull out has one launcher");
+    for section in ["geometry-op", "geometry-surface", "geometry-room", "geometry-limits"] {
+        assert!(h.scene.find(&format!("pane-world-geometry>###{section}")).is_ok());
     }
     // Another tool closes nothing that was changed, and brings its own pane.
     click(&mut h, &mut app, "strip-world>##move");
     assert_eq!((app.world_tool(), app.level_tab()), (WorldTool::Move, Some(LevelTab::Outliner)));
-    assert!(h.scene.find("pane-world-geometry>###pull").is_err());
+    assert!(h.scene.find("tools-world>###pull").is_err());
 }
 
 #[test]
@@ -100,11 +115,13 @@ fn the_bar_changes_what_a_click_and_a_drag_take() {
         mode: None,
     });
     assert!(app.modeling.session.mesh(room).unwrap().selection().faces().eq([face]));
-    click(&mut h, &mut app, "tools-world>##geometry-lasso");
+    bar_tool(&mut h, &mut app, "##geometry-lasso", click);
     assert_eq!(app.bsp.whole_tools.select, SelectTool::Lasso);
     assert!(app.bsp.whole_tools.soft, "a move is soft until it is said not to be");
-    assert!(h.scene.find("tools-world>##geometry-reach").is_ok(), "how far it reaches comes with it");
-    click(&mut h, &mut app, "tools-world>##geometry-soft");
+    bar_tool(&mut h, &mut app, "##geometry-reach", |h, _, id| {
+        assert!(h.scene.find(id).is_ok(), "how far it reaches comes with it");
+    });
+    bar_tool(&mut h, &mut app, "##geometry-soft", click);
     assert!(!app.bsp.whole_tools.soft);
     assert!(h.scene.find("tools-world>##geometry-reach").is_err(), "and goes with it");
 }
@@ -121,12 +138,12 @@ fn an_operation_is_tried_kept_as_one_step_and_put_back_by_undo() {
     act(&mut app, WholeAction::Select(WholeSelect::All));
     h.step(&mut app, &Step::Wait(2)).unwrap();
     let before = faces(&mut app);
-    click(&mut h, &mut app, "pane-world-geometry>###inset");
+    click(&mut h, &mut app, "tools-world>###inset");
     assert_eq!(app.desk().whole_trying().map(|t| t.op), Some(BuildOp::Inset));
     click(&mut h, &mut app, "pane-world-geometry>###geometry-put-back");
     assert!(app.desk().whole_trying().is_none());
     assert_eq!(faces(&mut app), before);
-    click(&mut h, &mut app, "pane-world-geometry>###inset");
+    click(&mut h, &mut app, "tools-world>###inset");
     click(&mut h, &mut app, "pane-world-geometry>###geometry-keep-it");
     assert!(app.desk().whole_trying().is_none());
     assert!(faces(&mut app) > before);
@@ -154,7 +171,7 @@ fn escape_puts_the_tool_away_and_the_level_keeps_its_edits() {
 fn with_no_level_open_the_pane_says_so_and_the_hint_what_to_do() {
     let app = App::new();
     let hand = Geometry::default();
-    assert!(hand.status(&app).hint.contains("Open the level's geometry"));
+    assert!(hand.status(&app).hint.is_empty(), "the pane owns the open action");
     assert!(hand.status(&app).cells.is_empty());
     assert_eq!(hand.facts(&app), None);
 }
@@ -167,7 +184,7 @@ fn the_facts_and_the_hint_follow_the_selection_and_the_checks_what_is_open() {
     act(&mut app, WholeAction::Open { tag: None, instances: false });
     let mut hand = Geometry::default();
     hand.now.read(&mut app);
-    assert_eq!(hand.facts(&app), Some(("2 faces".into(), "Sealed   Collision in step".into())));
+    assert_eq!(hand.facts(&app), Some(("".into(), "Closed   Collision in step".into())));
     assert!(hand.status(&app).hint.starts_with("Click the level"));
     assert!(hand.now.off(BuildOp::Inset).is_some(), "nothing is selected to work on");
     assert!(hand.now.save_off.is_some(), "and nothing was changed to save");
@@ -175,12 +192,10 @@ fn the_facts_and_the_hint_follow_the_selection_and_the_checks_what_is_open() {
     hand.now.read(&mut app);
     assert!(hand.now.has_faces, "all corners also select their faces for materials");
     assert!(hand.now.off(BuildOp::Pull).is_some());
-    assert!(!hand.status(&app).hint.contains("E pulls it out"));
     act(&mut app, WholeAction::Select(WholeSelect::Room(0)));
     hand.now.read(&mut app);
     assert_eq!(hand.facts(&app).unwrap().0, "2 faces");
     assert_eq!((hand.now.off(BuildOp::Inset), hand.now.rooms.clone()), (None, vec![0]));
-    assert!(hand.status(&app).hint.contains("E pulls it out"));
     assert_eq!(hand.now.materials.iter().map(|m| m.1).sum::<usize>(), 2);
 }
 
@@ -194,7 +209,7 @@ fn the_strip_and_the_bar_have_every_tool_and_the_way_out() {
     let mut h = tool(&mut app);
     let handles = [("geometry-turn", GizmoOp::Rotate), ("geometry-size", GizmoOp::Scale), ("geometry-move", GizmoOp::Translate)];
     for (part, op) in handles {
-        click(&mut h, &mut app, &format!("tools-world>##{part}"));
+        bar_tool(&mut h, &mut app, &format!("##{part}"), click);
         assert_eq!((h.studio.viewport.op, app.world_tool()), (op, WorldTool::Geometry), "{part}");
     }
     click(&mut h, &mut app, "strip-world>##select");
@@ -220,7 +235,7 @@ fn the_chip_names_the_one_area_that_is_picked() {
     act(&mut app, WholeAction::Open { tag: None, instances: false });
     app.areas.selected = Some(target);
     hand.now.read(&mut app);
-    assert_eq!(hand.facts(&app).unwrap().0, "2 faces");
+    assert_eq!(hand.facts(&app).unwrap().0, "", "a BSP total belongs in Limits");
 }
 
 #[test]
@@ -235,12 +250,45 @@ fn every_operation_has_a_picture_and_says_what_it_does() {
 fn whether_the_game_takes_it_is_said_in_words() {
     let edge = [[0.0; 3], [1.0, 0.0, 0.0]];
     let mut health = Health::default();
-    assert_eq!(sealed(&health), "Sealed");
+    assert_eq!(sealed(&health), "Closed");
     health.seal = Seal { open: vec![edge], ..Seal::default() };
-    assert_eq!(sealed(&health), "Not sealed: 1 open edge");
+    assert_eq!(sealed(&health), "1 open edge");
     health.seal.non_manifold.push(edge);
-    assert_eq!(sealed(&health), "Not sealed: 2 open edges");
+    assert_eq!(sealed(&health), "2 open edges");
     assert_eq!(collision(CollisionState::InStep { removed: 2, added: 3 }), "Collision in step");
     assert_eq!(collision(CollisionState::Stale), "Collision is behind");
     assert_eq!((count(1, "face", "faces"), count(14_622, "face", "faces")), ("1 face".into(), "14,622 faces".into()));
+}
+
+#[test]
+fn the_limits_use_the_open_bsp_and_refresh_when_its_scope_changes() {
+    let t = Temp::new("geometry-bsp-limits");
+    let mut app = level(&t);
+    let tag = app.bsp_groups()[0].tag;
+    act(&mut app, WholeAction::Open { tag: Some(tag), instances: false });
+    let mut now = Now::default();
+    now.read(&mut app);
+
+    let limits = form::limit_rows(now.health.as_ref().unwrap());
+    assert_eq!(now.status.as_ref().unwrap().tag, tag);
+    assert_eq!(limits.map(|(_, name, _, _)| name), ["Faces", "Rooms", "Openings"]);
+    assert_eq!(limits[1].3.used, 1);
+    assert_eq!(limits[2].3.used, 0);
+
+    // Reopening a BSP with placed pieces changes scope even if the mesh
+    // revision is identical. Selection and material data must be read again.
+    now.materials.clear();
+    act(&mut app, WholeAction::Open { tag: Some(tag), instances: true });
+    now.read(&mut app);
+    assert!(now.status.as_ref().unwrap().instances);
+    assert_eq!(now.materials.iter().map(|(_, faces)| faces).sum::<usize>(), 2);
+    assert_eq!(form::limit_rows(now.health.as_ref().unwrap()), limits);
+}
+
+#[test]
+fn sliding_the_texture_keeps_its_size_and_turn() {
+    let MeshOp::UvTransform { matrix } = form::texture(1.0, 0.0, [0.25, -0.5]) else {
+        panic!("slide must change only the UV transform");
+    };
+    assert_eq!(matrix, [[1.0, 0.0, 0.25], [0.0, 1.0, -0.5]]);
 }

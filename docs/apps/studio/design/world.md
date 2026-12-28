@@ -155,6 +155,7 @@ The view keeps the way it looks.
 | Part | Does |
 |---|---|
 | A placement's row | Its name and kind on one line. The name shortens first. Hover for both in full |
+| Numbered placements | **One row for the same things** folds a series such as `palm_01`, `palm_02` under **palm** with its count, including variations of the same model. Expand it to pick one by its script name |
 | A group's row | Its count lines up with the counts at every depth. **Only what the level has** starts on and hides empty groups. Counts from items and water still to be read stay visible. A group with no rows has no triangle |
 | Click, double click | Selects and leaves the camera, goes to it |
 | The eye, on hover or keyboard focus | Hides it here. The crossed eye stays visible until it is shown again. The game still has it |
@@ -172,10 +173,14 @@ The view keeps the way it looks.
 
 Name and kind, then what it is, where it is, when it comes back, which game
 types have it, and its state in the running game with **Put it back**. Many
-picked at once show the values they share; the rest say "differ" and a typed
-value goes to all. A trigger volume has its box and what uses it.
+picked at once show the values they share. The rest say "differ" and a typed
+value goes to all. **Search properties** finds a placement field by label or
+file name, including fields in the closed **Every field** group. The Camera
+tool draws the level's camera handles. The Cinematics overlay of shot points
+and direction lines stays off the World picture unless a package cinematic is on display. A trigger volume has its box and what uses it.
 
-**Faces** puts a square at each face centre. Drag one or choose a side,
+The Volume tool offers **Add trigger** when nothing is selected. **Box**
+moves the whole volume. **Faces** puts a square at each face centre. Drag one or choose a side,
 enter a signed distance and press **Move face**. Positive goes outwards.
 **Keep opposite** holds the far side still. Untick it to grow or shrink
 both sides equally. Each length stops at 0.01 units. **Isolate** hides other
@@ -183,7 +188,8 @@ trigger outlines. With Volume in hand, `volume.select {"index":0,"focus":true,"f
 picks the front face. Sides 0 to 5 are back, front, right, left, bottom and top.
 
 **Used by** opens the matching trigger, condition or action in the open
-events script. Kill and structure links use volume indices. A sound action
+events script. **Other uses** lists kill and structure links by volume index,
+including both BSPs of a switch. **Checks** follows the links. A sound action
 can use a named area as its source. **Sound** opens placed sound scenery,
 whose reach is a sphere or a vertical cylinder. **Fog** opens the mist
 document. Neither shape is stored on the trigger. Background sound, reverb
@@ -205,10 +211,10 @@ With nothing selected the pane is about the level
 |---|---|
 | At the top | Its name, to type, and what kind of level it is |
 | Shown to players | What the game's lists say of it, to type, and its picture. A press on the picture [frames another](level-picture.md) |
-| Plays as | The game types, a tick on each that what is placed makes playable. The tooltip says what the others need |
-| Limits | Faces, rooms, and the weapons and vehicles that come back, each a bar up to [the most there can be](#limits) |
-| Parts | Of a level of several: which one the running game draws |
-| What is in it, File | How far it reaches, what is counted in it, its map file. Closed at first |
+| Mission | Campaign difficulty, player starts and any chosen starting location, then the level's English objective text. Long lines show in full on hover |
+| Plays as | Multiplayer only. A tick marks each game type supported by the level's placements. The tooltip says what the others need |
+| Limits | Solid faces and rooms of the selected structure, each a bar up to [the most there can be](#limits). Multiplayer also shows the level's weapons and vehicles that come back |
+| What is in it, File | Size and drawn faces of the selected structure, scripts and cinematics of the level, and the map file. Closed at first |
 
 ### Sound and Decal
 
@@ -225,7 +231,9 @@ in the picture until the level is
 
 The pane lists the cameras the level has of its own: its
 [camera points](../cinematics.md#camera-points) that no script of its cinematics goes
-to. Those of its cinematics are a count, and a press on it opens Cinematics.
+to. A count links to Cinematics. The selected camera's pose and
+**Look through it** sit above **Lens**. During framing, **Level picture**
+shows the crop, **Cancel** and **Use this view**.
 
 | To | Do |
 |---|---|
@@ -300,8 +308,9 @@ placement limits and which changes Undo can recover.
 | How it lands | On the ground, with the slope, onto the marker near it. Scatter has its own ground and slope settings |
 | Each one differs | Turn, tilt and roll; in a scatter, turn and size |
 | Scatter | Box, circle, volume or flag, a number or so many by the area, how far apart, how far from what is there, **Shuffle** |
-| More like this | Up to six pictures. A press takes that one |
-| Room in the level | How many of its kind there are, and the most there can be |
+| More like this | One row of up to four pictures. A press takes that one |
+| Limits | The level-wide count against the engine limit and, where known, the original Xbox limit |
+| Launcher | With a placement selected, aim a lift or jump pad at a target |
 
 A piece from another level is placed at once, by each of the three, and Save
 puts it in this level's package
@@ -310,8 +319,12 @@ picture does not have its model, so the ghost shows it where it stands.
 
 ### Ground
 
-Sixteen tools: raise, dig, cut out, cliff, smooth, flatten, ramp, roughen, erode, new land, copy, pull
-up, slice, mirror, water, lock. Size, strength and soft edge are in the options bar;
+The grid has Raise, Dig, Smooth, Flatten, Ramp, Roughen, Erode, Copy, Pull up,
+Slice, Mirror and Lock. **More** holds Cut out, Cliff, Hole, Cave, New land,
+Water and Edge. Without a ground sheet, choose **Edit geometry** for the
+current structure or **Lay ground sheet** to make one.
+
+Size, strength and soft edge are in the options bar.
 `[` and `]` change the size, with ⇧ the strength. ⌃ digs and ⇧ smooths while
 held.
 
@@ -322,10 +335,11 @@ Escape stops them.
 
 ### Paint
 
-Up to four layers, as in a picture editor: an eye, a sample, the name, what
-lays it, its share of the ground. **Lies on its own** sets the slope and
-height a layer takes without painting. A stroke is by hand and stays over it.
-The facts line says what is under the pointer.
+**Layers** adds and removes layers, up to four. Each row has an eye,
+a sample, a name and a share of the whole ground sheet. The selected
+layer's material comes next. **Lies on its own** sets the slope and height
+a layer takes without painting. A stroke stays over it. **Plants** follows
+the layer rules. With no sheet, **Open Ground** leads to the tool that makes one.
 
 ### Water
 
@@ -341,7 +355,7 @@ Skies as pictures, the day as a curve with the sun on it, clouds, weather,
 the night and the air. Dragging the sun along the curve sets the hour. **Run the day**
 plays it. **Clock** says whether it stands still, runs, or is a script's.
 
-**The day** under the picture has the sky's keys by the hour, as the
+**More sky settings → Show day keyframes** opens the sky’s keys by the hour under the picture, as the
 [Skybox](skybox.md#the-day) does. Its parts:
 [the Sky tool](../water-and-sky.md#the-sky-tool).
 
@@ -362,10 +376,11 @@ Its parts: [the Light tool](../lighting-editor.md).
 
 ### Geometry
 
-Points, edges, faces or whole pieces, then an operation: pull out, inset,
+**Level structure** lists the parts on the left. The toolbar chooses
+points, edges, faces or whole pieces, then an operation such as pull out, inset,
 bevel, cut, divide, slice in half, bridge, fill, mirror, copy half,
 weld, delete. The pane has the operation's numbers, the surface, the room and
-the limits. The number follows the pointer or is typed; Return keeps it,
+the open BSP’s limits. **Wrap** sits below the picture. The number follows the pointer or is typed; Return keeps it,
 Escape puts it back. An edge that opens the level to the void is red, with
 **Not sealed** beside it, while the operation is still being tried. Its parts:
 [the Geometry tool](../bsp-editing.md#the-geometry-tool).
@@ -373,8 +388,10 @@ Escape puts it back. An edge that opens the level to the void is red, with
 ### Building
 
 **Buildings**, at the bottom, makes some in a style and shows them as cards.
-The one in hand is in the right pane, with what is wrong with it in words, and
-goes over the ground as lines until a press puts it down. Its parts:
+The left outline lists floors and open edges. The right pane has the
+shape, chosen floor and checks. **Pieces that fit** opens matching cards
+below the picture. The building appears as lines over the ground until a
+press puts it down. Its parts:
 [the Building tool](../building-tool.md#the-tool).
 
 ### Colours
@@ -402,6 +419,14 @@ beside it: the game's own list and lobby with the level on them, and its name
 and description ([level-picture.md](level-picture.md)). Escape puts the frame
 away before it does anything else.
 
+### Playing
+
+During a game the **Game** pane opens on the right. In Select and in the
+player's view, **Spartan** and **Free cam** switch cameras above the picture.
+**Take controls** gives the game the mouse and keys. Escape gives them back
+and restores the camera. In Free cam the other tools keep their own options.
+The player sees the picture without the selected item's facts.
+
 ### Round
 
 A round of a clanker's training, played back in the picture. It is under the
@@ -412,7 +437,7 @@ picture, so the tool in hand keeps its own pane
 
 An event reads as a sentence: when, only if, after, how often, do. The list
 is at the bottom and the picked event in the right pane. Drag its **Do** rows
-to order them. **Play** in the options bar tries this event alone. **Script**
+to order them. **Try this event** in the options bar tries this event alone. **Script**
 shows the same events as text, and an edit in either shows in the other.
 Each tool's parts and presses: [squads](../encounters.md#the-tool),
 [events](../events.md#the-tool), [creatures](../creatures.md#the-tool).
@@ -430,9 +455,10 @@ Each tool's parts and presses: [squads](../encounters.md#the-tool),
 | Scenery | 32,767; 2,000 on an Xbox | the same |
 | Crates | 8,192; 1,024 on an Xbox | the same |
 
-Properties shows ours with nothing selected, and under it as many weapons and
-vehicles as an Xbox holds. Faces are the solid ones, of the part of the level
-that has the most.
+With nothing selected, Properties names the current BSP beside **Limits** on
+levels with several structures. Picking another BSP changes its face and room
+counts even when the Level tree lists all placements. The two equipment bars
+compare the same multiplayer level total with the engine and Xbox limits.
 
 ## States
 

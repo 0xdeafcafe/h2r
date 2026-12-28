@@ -12,7 +12,6 @@ use super::{Cx, fact, shown};
 #[cfg(feature = "native")]
 use crate::app::Action;
 use crate::app::MapFacts;
-use crate::theme;
 use crate::ui::kit::button;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, Limit, TagField, TagHit};
@@ -28,16 +27,14 @@ use crate::ui::screens::parts::facts::band;
 #[cfg(feature = "native")]
 use crate::ui::screens::parts::thumbnail;
 
-/// The tallest its picture is drawn.
-#[cfg(feature = "native")]
-const PICTURE_H: f32 = 180.0;
-
 /// What was read of the open level, and what it was read of.
 struct Read {
-    of: (String, Option<String>, u64, bool),
+    of: (String, Option<String>, u64, Option<u64>, bool),
     facts: Option<MapFacts>,
     /// `Multiplayer level, on the disc`.
     kind: String,
+    /// Placing a player start or changing structure invalidates the count.
+    starts: Option<(u64, u16, usize)>,
 }
 
 pub(super) struct LevelSide {
@@ -62,24 +59,33 @@ impl LevelSide {
         // A map file opened by itself is no map of the source.
         let named = cx.app.loaded_map().or_else(|| cx.app.session.map_name().filter(|_| cx.app.session.source().is_some()));
         let Some(map) = named.map(str::to_owned) else {
-            land::say(ui, Level::Info, "This level has no map file yet");
+            land::say(ui, Level::Info, "Save the level to give it a name and a picture");
             return;
         };
-        let of = (map, cx.app.session.package_dir().map(str::to_owned), cx.app.session.world_rev(), cx.app.session.collision().is_some());
+        let session = &cx.app.session;
+        let placements = (session.cache_type() == Some(map::CacheType::Multiplayer)).then(|| session.placement_rev());
+        let of = (map, session.package_dir().map(str::to_owned), session.world_rev(), placements, session.collision().is_some());
         if self.read.as_ref().is_none_or(|r| r.of != of) {
             let facts = cx.app.map_facts();
-            self.read = Some(Read { kind: cx.app.level_kind(facts.as_ref()), of, facts });
+            self.read = Some(Read { kind: cx.app.level_kind(facts.as_ref()), of, facts, starts: None });
         }
         self.told(cx);
         let Self { shut, read, .. } = self;
-        let facts = read.as_ref().and_then(|r| r.facts.as_ref());
-        if let Some(facts) = facts.filter(|f| f.multiplayer() || !f.game_types.is_empty())
+        let Some(Read { facts, starts, .. }) = read else { return };
+        let facts = facts.as_ref();
+        if let Some(facts) = facts.filter(|f| f.multiplayer())
             && band(ui, shut, "level-plays", "Plays as", "")
         {
             plays(ui, facts);
         }
+        if let Some(facts) = facts.filter(|f| f.kind == map::CacheType::Campaign)
+            && band(ui, shut, "level-mission", "Mission", "")
+        {
+            mission(cx, facts, starts);
+        }
+        let structure = if cx.app.scenario_bsps().len() > 1 { cx.app.areas.rendered.label() } else { String::new() };
         if let Some(facts) = facts
-            && band(ui, shut, "level-limits", "Limits", "")
+            && band(ui, shut, "level-limits", "Limits", &structure)
         {
             limits(cx, facts);
         }
@@ -172,22 +178,65 @@ fn picture(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let picture = cx.app.level_card().and_then(|c| c.picture.clone());
     let texture = picture.as_ref().and_then(|p| cx.studio.map_list.picture(cx.gpu, "level-properties", p));
-    let shape = picture.map_or([220, 207], |p| [p.width.max(1), p.height.max(1)]);
-    let [x, y] = ui.cursor_screen_pos();
-    let left = size::LABEL_W + space::TAB;
-    let room = (ui.content_region_avail()[0] - left - size::MARKER - 2.0 * space::FIELD).max(1.0);
-    let tall = (room * shape[1] as f32 / shape[0] as f32).min(PICTURE_H).round();
-    let wide = (tall * shape[0] as f32 / shape[1] as f32).round();
-    ui.set_cursor_screen_pos([x + left, y + space::ICON]);
+    let shape = picture.map_or([1, 1], |p| [p.width.max(1), p.height.max(1)]);
     let off = cx.app.picture_off();
     let tip = Tip::new("Set its picture", "The picture the game lists the level by. A press frames another in the world").picture(texture);
-    let pressed = {
+    let mut pressed = false;
+    let row = Property { id: "level-picture-row", tip: Tip::new("Picture", tip.does), fixed: true, ..Property::default() };
+    row.show(ui, |w, _| {
         let _off = crate::ui::kit::touch::disabled::off(ui, off);
-        thumbnail(ui, "level-picture", &tip, texture, shape, [wide, tall])
-    };
-    end_at(ui, [x, y + tall + 2.0 * space::ICON]);
+        pressed = thumbnail(ui, "level-picture", &tip, texture, shape, [w, size::LEVEL_PICTURE]);
+    });
     if pressed {
         cx.actions.push(Action::LevelPicture);
+    }
+}
+
+/// The launch choice takes precedence over the same map in a campaign draft.
+fn mission(cx: &Cx<'_, '_>, facts: &MapFacts, cached: &mut Option<(u64, u16, usize)>) {
+    use scenario_edit::BlockKind::StartingLocations;
+    let app = &*cx.app;
+    let draft = app.game_setup.campaign.missions.iter().find(|m| app.campaign_mission_open(&m.map));
+    #[cfg(feature = "native")]
+    let draft = app.pairing.mission.as_deref().filter(|m| app.campaign_mission_open(&m.map)).or(draft);
+    let difficulty = draft.and_then(|m| m.difficulty.as_deref()).map_or_else(|| "Player's choice".to_owned(), |d| {
+        let mut name = d.to_owned();
+        if let Some(first) = name.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        name
+    });
+    let ui = cx.ui;
+    shown(ui, "level-difficulty", Tip::new("Difficulty", "The mission's starting difficulty, set in Campaigns"), &difficulty);
+    let total = app.session.scenario().map_or(0, |s| s.block(StartingLocations).len());
+    let starts = if let Some(bsp) = app.bsp_now().filter(|_| app.session.collision().is_some() && app.areas.rendered.cached().is_some_and(|b| b.len() > 1)) {
+        let rev = app.session.placement_rev();
+        let here = match *cached {
+            Some((r, b, count)) if (r, b) == (rev, bsp) => count,
+            _ => {
+                let count = app.session.markers().iter().filter(|m| m.block == StartingLocations && app.bsp_at(m.position) == Some(bsp)).count();
+                *cached = Some((rev, bsp, count));
+                count
+            }
+        };
+        format!("{here} here of {total}")
+    } else {
+        total.to_string()
+    };
+    shown(ui, "level-starts", Tip::new("Player starts", "Open Player starts in Level to select a starting location"), &starts);
+    if let Some(index) = draft.and_then(|m| m.start) {
+        shown(ui, "level-first-start", Tip::new("Starts at", "The starting location chosen for this mission"), &format!("#{index}"));
+    }
+    let tip = Tip::new("Objectives", "The mission's objective text in the level file");
+    match facts.objectives.as_deref() {
+        Some([]) => shown(ui, "level-objectives", tip, "None in this level"),
+        None => fact(cx, "level-objectives", tip, Err("The mission's objective list could not be read")),
+        Some(lines) => {
+            for (i, line) in lines.iter().enumerate() {
+                let name = format!("Objective {}", i + 1);
+                shown(ui, &format!("level-objective-{i}"), Tip { name: &name, ..tip }, line);
+            }
+        }
     }
 }
 
@@ -210,16 +259,21 @@ fn plays(ui: &Ui, facts: &MapFacts) {
 fn limits(cx: &mut Cx<'_, '_>, facts: &MapFacts) {
     let ui = cx.ui;
     let l = cx.app.level_limits(facts);
-    let several = if l.parts > 1 { "The part of the level that has the most is counted: each has this much room" } else { "" };
+    let several = "Each structure has its own limit";
     let row = |id: &str, tip: Tip<'_>, now: usize, most: usize| {
         Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| Limit { id: &format!("{id}-of"), tip, now, most, width: w }.show(ui));
     };
-    let [now, most] = l.faces;
-    if cx.app.session.collision().is_some() {
-        row("level-faces", Tip::new("Faces", "The solid faces of its ground and walls: what is stood on, driven on and shot at").note(several), now, most);
+    let faces = Tip::new("Faces", "Solid faces of the ground and walls that players and shots hit").note(several);
+    if let Some([now, most]) = l.faces {
+        row("level-faces", faces, now, most);
+    } else {
+        fact(cx, "level-faces", faces, Err("Collision data is unavailable for this structure"));
     }
     if let Some([now, most]) = l.rooms {
         row("level-rooms", Tip::new("Rooms", "What the level is cut into, so that only what can be seen is drawn").note(several), now, most);
+    }
+    if !facts.multiplayer() {
+        return;
     }
     let [now, most, xbox] = l.items;
     row("level-items", Tip::new("Weapons, vehicles", "Those that come back once they are taken, and the powerups with them"), now, most);
@@ -252,7 +306,7 @@ fn holds(cx: &mut Cx<'_, '_>) {
         cx,
         "level-drawn-faces",
         Tip::new("Drawn faces", "The triangles of its ground, walls and built-in pieces as they are drawn"),
-        Ok(crate::ui::kit::words::thousands(counts.faces)),
+        (counts.bsps > 0).then(|| crate::ui::kit::words::thousands(counts.faces)).ok_or(NO_SHAPE),
     );
     fact(cx, "level-scripts", Tip::new("Scripts", "What the level does by itself"), counts.scripts.map(crate::ui::kit::words::thousands).ok_or(NO_SCRIPTS));
     fact(cx, "level-cinematics", Tip::new("Cinematics", "The scenes its scripts play"), counts.cinematics.map(crate::ui::kit::words::thousands).ok_or(NO_SCENES));
