@@ -55,6 +55,7 @@ struct Drawn {
     batches: GameplayStats,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn record_gameplay_frame(
         &self,

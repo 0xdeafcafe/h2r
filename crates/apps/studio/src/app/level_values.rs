@@ -177,6 +177,7 @@ fn disc_payload(doc: &TagDoc, tag: TagId, pair: u32) -> Option<Vec<u8>> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What an edit of `tag` (`<group>:<path>`) is for: the last choice made
     /// for the map document `of` is of, else where the bench's edits go.

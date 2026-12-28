@@ -925,6 +925,7 @@ fn is_source(path: &Path) -> bool {
     path.is_dir() || path.extension().and_then(|e| e.to_str()).is_some_and(|e| ["iso", "xiso", "map"].contains(&e.to_ascii_lowercase().as_str()))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn link_map(&self) -> Option<&str> {
         self.shown_map_name().or_else(|| self.session.map_name())
@@ -2702,6 +2703,7 @@ mod tests {
 }
 
 #[cfg(feature = "native")]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Route every Cancel button to the operation its progress describes.
     pub(crate) fn cancel_work(&mut self, task: &super::activity::Task) {

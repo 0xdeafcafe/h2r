@@ -44,6 +44,7 @@ impl Revision {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn change_colours(&mut self, level: bool) -> Result<(), String> {
         serve(self);

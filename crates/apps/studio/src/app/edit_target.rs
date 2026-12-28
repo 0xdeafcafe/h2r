@@ -490,6 +490,7 @@ pub fn maps_words(m: &Maps) -> String {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Take back the tag steps past `mark` (an undo-length mark) for a
     /// command that was refused after it changed something, and write the

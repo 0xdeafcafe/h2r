@@ -55,6 +55,7 @@ fn plates(doc: &Document) -> Vec<&Brush> {
     doc.brushes.iter().filter(flat).filter(|b| top(b) - lowest <= 0.05).collect()
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl DeskMut<'_> {
     /// Whatever stood on `was` stands on the ground as it is now.
     fn terrain_carry(&mut self, was: &Stood) {
@@ -96,6 +97,7 @@ impl DeskMut<'_> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Reads the open map's block-out, which says whether it has a floor
     /// plate. A level that is no map made here has none.

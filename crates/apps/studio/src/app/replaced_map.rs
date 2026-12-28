@@ -71,6 +71,7 @@ fn record(folder: &Path, shares: &[package_doc::Share]) -> Result<(), String> {
     fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why map `name` is not to be moved out of the way: it is kept as it is
     /// saved, so its unsaved edits would be lost.

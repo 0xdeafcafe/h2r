@@ -267,6 +267,7 @@ impl Drop for PlayCheck {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn play_check_dir(&self) -> PathBuf {
         self.data_root().join("studio").join("play-check")

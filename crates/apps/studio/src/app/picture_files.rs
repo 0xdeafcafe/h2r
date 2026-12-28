@@ -51,6 +51,7 @@ pub fn open(path: &Path) -> Result<(String, Clip), String> {
     Ok((name, clip))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// A drop replaces the file preview or adds a reference to the visible draft.
     #[cfg(feature = "native")]

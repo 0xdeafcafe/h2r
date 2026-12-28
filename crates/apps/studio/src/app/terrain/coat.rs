@@ -101,6 +101,7 @@ pub fn rule_of(paint: &Paint, at: usize) -> Option<&Rule> {
     paint.rules.iter().rev().find(|r| r.material == at)
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What the ground can be made of, as a layer names it.
     pub fn coat_offers(&self) -> &'static [String] {
@@ -246,6 +247,7 @@ impl App {
 }
 
 #[cfg(feature = "native")]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Picks `id` of the palettes for the brush, or takes it out. A thing
     /// of another map comes in with what it needs (`App::bring_named`); a

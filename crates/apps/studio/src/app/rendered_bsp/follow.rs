@@ -83,6 +83,7 @@ impl RenderedBsp {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub fn bsp_now(&self) -> Option<u16> {
         self.areas.rendered.current

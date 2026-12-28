@@ -93,6 +93,7 @@ pub struct PackageSave {
     pub height: u32,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The cost of image `image` of bitmap `tag` at `want` (default: what
     /// a pending reshape asks, else as stored). Refused as the reshape

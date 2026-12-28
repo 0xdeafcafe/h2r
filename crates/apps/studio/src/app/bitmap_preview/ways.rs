@@ -227,6 +227,7 @@ pub(crate) fn looks(way: Way) -> Orbit {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The object whose ways are shown: the one the picture is on, or else
     /// the first that wears it.

@@ -21,6 +21,7 @@ use super::extract::{Item, Kind};
 #[derive(Default)]
 pub struct OpenMap(Mutex<Option<(u64, bool)>>);
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether the open map holds something built from the disc, or its
     /// edits do and no save has marked it yet. The map is read once for each
@@ -70,6 +71,7 @@ impl App {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether the open map's structure is its maker's: New map made the map,
     /// or built it from the recipe someone shared. Where the disc is in such a
@@ -106,6 +108,7 @@ pub(crate) struct GeometryPatch {
     pub marked: Option<String>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The patch `write` makes from the disc's map to `changes` over it as
     /// `edit` lays them. What it gives of the disc's own geometry is copied

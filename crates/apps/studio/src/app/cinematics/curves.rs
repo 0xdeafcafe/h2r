@@ -155,6 +155,7 @@ pub fn curves_json(name: &str, c: &Curves) -> Value {
     })
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl crate::app::App {
     /// Recording `name`'s channels, decoded from its stream as the map
     /// has it, with its unit control version.

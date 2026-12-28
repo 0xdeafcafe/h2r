@@ -135,6 +135,7 @@ impl Gate {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether Studio may bake `map` (the module's rule).
     pub fn light_bake_verdict(&self, map: &str) -> Verdict {

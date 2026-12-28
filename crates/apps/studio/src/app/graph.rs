@@ -52,6 +52,7 @@ pub(crate) enum LinkPeers {
 }
 
 #[cfg(not(feature = "native"))]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn request_link_peers(&mut self, _: map::TagId) {}
 
@@ -1281,6 +1282,7 @@ impl GraphState {
 pub struct NotReady(pub Value);
 
 #[cfg(feature = "native")]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Start reading or building the Index of the tags tree, unless it is
     /// current or running. A tree that is not there is no Index.
@@ -1472,6 +1474,7 @@ impl App {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// How a tag is shared, for the lines that say what an edit or a drop
     /// touches: `This map only` when `map` alone holds it, else `shared by

@@ -244,6 +244,7 @@ impl Skin {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether what wears the picture in front is a weapon: its longest way
     /// is called by its barrel.

@@ -51,6 +51,7 @@ fn mode_of(made: &Brought) -> Option<TagId> {
     made.tags.iter().find(|(group, _, _)| group.0 == *b"mode").map(|(_, _, id)| *id)
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The render models of the open map that are made of files.
     pub(super) fn own_modes(&self) -> Vec<TagId> {

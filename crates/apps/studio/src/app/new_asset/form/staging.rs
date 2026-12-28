@@ -23,6 +23,7 @@ pub struct Staged {
     pub alpha: bool,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Replaces the preview with the decoded picture. A failed read leaves
     /// the current draft available.

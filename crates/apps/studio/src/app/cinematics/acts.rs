@@ -599,6 +599,7 @@ pub struct Heard {
 /// The parts of a wave a second: enough for a bar across the screen.
 const WAVE: usize = 60;
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// A title for a new cinematic that no other has.
     pub fn cinematic_free_title(&self) -> String {

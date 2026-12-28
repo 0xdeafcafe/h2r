@@ -339,6 +339,7 @@ impl Doc {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The surface the front page brings forward.
     pub fn surface(&self) -> Surface {
@@ -563,6 +564,7 @@ impl Tabs {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The open tabs, in order.
     pub fn tabs(&self) -> &[Tab] {

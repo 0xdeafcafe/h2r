@@ -134,6 +134,7 @@ fn read_cast(file: &std::path::Path) -> Result<Cast, VoiceError> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn cast_file(&self, voice: &str) -> PathBuf {
         self.voices_dir().join(voice).join(CAST)

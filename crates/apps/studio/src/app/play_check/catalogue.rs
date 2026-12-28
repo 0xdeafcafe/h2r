@@ -52,6 +52,7 @@ impl PlayCheck {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn poll_play_check_catalogue(&mut self) {
         self.poll_play_check_report();

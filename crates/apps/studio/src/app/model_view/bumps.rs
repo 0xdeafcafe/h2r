@@ -299,6 +299,7 @@ struct Blank {
     materials: Vec<u16>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What the look of `tag` in the picture bumps into things with.
     pub(crate) fn model_bumps(&mut self, tag: TagId) -> Result<Arc<Bumps>, String> {

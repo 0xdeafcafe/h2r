@@ -239,6 +239,7 @@ fn group_of(kind: PickKind) -> Option<[u8; 4]> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Placement `placement` of BSP `bsp`'s instanced geometry: its
     /// definition and how many of the BSP's placements use it.

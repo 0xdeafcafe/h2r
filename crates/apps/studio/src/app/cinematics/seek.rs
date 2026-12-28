@@ -804,6 +804,7 @@ impl Driver {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl crate::app::App {
     /// The own game's socket when the playhead may seek it.
     pub fn cinematic_seek_gate(&self) -> Result<Endpoint, String> {

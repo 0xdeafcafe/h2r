@@ -238,6 +238,7 @@ impl Spark {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The step counter: it goes up with every change to what is open.
     fn spark_changes(&self) -> u64 {

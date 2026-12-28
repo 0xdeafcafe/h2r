@@ -20,6 +20,7 @@ pub struct Label {
     pub long: String,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What a new conversation is about now.
     pub fn assistant_about(&self) -> About {

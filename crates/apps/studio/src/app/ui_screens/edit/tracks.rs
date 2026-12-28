@@ -80,6 +80,7 @@ fn label(part: Part, to: f32) -> String {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn ui_track_tag(&mut self, place: Place) -> Result<TagId, String> {
         let name = match place {

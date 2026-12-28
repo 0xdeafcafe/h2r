@@ -85,6 +85,7 @@ impl Mix {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// An empty sound: its number.
     pub fn mix_new(&mut self) -> u64 {

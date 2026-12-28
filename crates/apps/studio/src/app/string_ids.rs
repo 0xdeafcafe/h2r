@@ -819,6 +819,7 @@ pub struct Done {
     pub sorted: usize,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Add `text` to the map's names, for no field yet: one undo step.
     pub(crate) fn string_add(&mut self, text: &str) -> Result<u32, String> {

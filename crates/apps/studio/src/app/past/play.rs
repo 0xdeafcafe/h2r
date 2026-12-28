@@ -5,6 +5,7 @@ use crate::App;
 use crate::app::audition::Clip;
 use crate::app::package_journal::dir_of;
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Plays side `side` of the sound that is shown from `along` it, a share
     /// of its length. `None` stops.

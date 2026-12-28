@@ -59,6 +59,7 @@ impl Coming {
 
 const NOTHING: &str = "Nothing waits here";
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn past_reviews_rev(&mut self, _: bool) -> (u64, usize, usize) {
         (0, 0, 0)

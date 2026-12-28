@@ -37,6 +37,7 @@ impl Layer {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Browser and explicit cold exports. Native frames receive the plan
     /// from the worker started at level open.

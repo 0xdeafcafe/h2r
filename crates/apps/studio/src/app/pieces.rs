@@ -544,6 +544,7 @@ fn same(a: &Drawn, b: &Drawn) -> bool {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The HUD or the menu in front, seen as one.
     pub fn flat_front(&self) -> Option<Front> {

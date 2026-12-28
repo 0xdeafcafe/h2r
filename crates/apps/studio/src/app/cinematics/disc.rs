@@ -91,6 +91,7 @@ impl Disc {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Makes the shown cutscene of the disc ready for the picture, if it is
     /// not.

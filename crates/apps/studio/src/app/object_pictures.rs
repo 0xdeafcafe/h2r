@@ -175,6 +175,7 @@ fn key(disc: &str, id: &str) -> ThumbKey {
     ThumbKey { checksum: half(0), tag: half(8) }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Poll the existing thumbnail worker before looking up visible rows.
     pub(crate) fn begin_object_cutouts(&mut self) {

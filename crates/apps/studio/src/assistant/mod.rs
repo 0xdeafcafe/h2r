@@ -322,6 +322,7 @@ impl Assistant {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Reads the conversations and the settings, the first time they are
     /// wanted. The files are read off the window's thread.

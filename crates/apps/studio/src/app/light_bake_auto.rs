@@ -333,6 +333,7 @@ impl Runner for JobRunner<'_> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// A level was saved: a big level's lighting bakes now.
     pub fn light_bake_saved(&mut self) {

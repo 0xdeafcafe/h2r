@@ -167,6 +167,7 @@ impl Sum {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The package Play takes for the open level.
     fn play_package_id(&self) -> String {

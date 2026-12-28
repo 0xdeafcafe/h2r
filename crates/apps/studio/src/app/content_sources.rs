@@ -265,6 +265,7 @@ fn watch(mut folder: PathBuf, mut places: Places, data: PathBuf, ask: Receiver<A
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The folder looked in, if any.
     pub fn content_folder(&self) -> Option<PathBuf> {
@@ -745,6 +746,7 @@ impl App {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The tag store's levels: the game's own builder unless a test gave
     /// another.

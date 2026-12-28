@@ -149,6 +149,7 @@ fn word(input: Input) -> &'static str {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Starts the walk where the page is, or ends it.
     pub(super) fn menus_play(&mut self, on: bool) -> Result<(), String> {

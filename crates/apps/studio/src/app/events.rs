@@ -231,6 +231,7 @@ fn sorted(names: impl Iterator<Item = String>) -> Vec<String> {
     set.into_iter().collect()
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn events_key(&self) -> Key {
         Key {

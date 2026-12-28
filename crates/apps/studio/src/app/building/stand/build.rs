@@ -13,6 +13,7 @@ use crate::app::structure::StructureError::{self, Refused};
 /// What a building's pictures are read off.
 pub(super) type Disc = MapSource;
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn standing_disc(&self) -> Result<Disc, StructureError> {
         self.whole_disc().ok_or_else(|| Refused("a building's pictures are read off your Halo 2 disc: open it first".into()))

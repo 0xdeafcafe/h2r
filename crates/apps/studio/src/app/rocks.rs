@@ -219,6 +219,7 @@ impl PlaceTools {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl DeskMut<'_> {
     /// Lay `points`, each with which rock stands there, to be built in. Each
     /// is sunk to stand in the ground there ([`Rock::height`]).
@@ -252,6 +253,7 @@ fn words(n: usize) -> String {
     format!("{n} rock{}", if n == 1 { "" } else { "s" })
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why no rock can be laid on the open level, if none can.
     pub fn rocks_refusal(&self) -> Option<&'static str> {

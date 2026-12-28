@@ -6,6 +6,7 @@ use super::{DraftNotes, TagsOf};
 use crate::App;
 use crate::app::tag_doc::TagDoc;
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The document the Tags tool shows and edits: the browsed map's while
     /// one is browsed, else the open map's.

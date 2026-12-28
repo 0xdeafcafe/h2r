@@ -19,6 +19,7 @@ pub(super) struct Requests {
     jobs: BTreeMap<FourCC, Job>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn request_link_peers(&mut self, source: TagId) {
         let Some(group) = self.shown_tags().tag(source).map(|tag| tag.group) else {

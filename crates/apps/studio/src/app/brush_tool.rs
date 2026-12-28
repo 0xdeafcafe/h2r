@@ -167,6 +167,7 @@ pub fn said(stroke: &Painting, painting: bool) -> String {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl DeskMut<'_> {
     /// What the brush lays as it is set, made again when the level or a
     /// setting changes.

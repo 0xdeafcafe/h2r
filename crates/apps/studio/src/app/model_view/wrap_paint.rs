@@ -149,6 +149,7 @@ pub(super) struct Rest {
     missing: usize,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The pictures of the model `tag` shows as they are once `changes` are
     /// done to its meshes, and what is to be said of them.

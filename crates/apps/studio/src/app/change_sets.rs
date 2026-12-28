@@ -163,6 +163,7 @@ pub(crate) struct Compared {
     told: Option<Result<Arc<Vec<Fit>>, String>>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn change_set_file(&self, id: &str) -> Result<PathBuf, String> {
         // An id is a name of ours: it cannot leave the folder.

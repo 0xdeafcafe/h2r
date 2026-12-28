@@ -94,6 +94,7 @@ pub fn fix_for(error: &str) -> Option<&'static str> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Points the Codex link at Studio's settings file in the data root
     /// (the saved model), once per data root.
@@ -291,6 +292,7 @@ impl App {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The Codex link as `codex.status` answers it, the status read again
     /// when `refresh` or stale.

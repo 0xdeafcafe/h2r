@@ -60,6 +60,7 @@ pub(super) fn picked_changes<'a>(
         .collect()
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Which tag each is in, and how many things in the level have it.
     fn colour_notes(&self, of: TagsOf, items: &[Found]) -> Vec<String> {

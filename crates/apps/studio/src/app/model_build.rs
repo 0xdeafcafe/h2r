@@ -513,6 +513,7 @@ impl Pieces {
 /// What the model is made from, as Undo and what is said of it call it.
 const FROM: &str = "what you built";
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The parts of the model of `from`, an object or a model.
     pub(crate) fn pieces_of(&self, from: TagId) -> Result<Pieces, String> {

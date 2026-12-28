@@ -124,6 +124,7 @@ fn with_curve(loose: &LooseTag, field: &str, shape: &Shape) -> Result<LooseTag, 
         .map_err(|e| e.to_string())
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn is_effect(&self, tag: TagId) -> Result<(), String> {
         let t = self.shown_tags().tag(tag).ok_or("no such tag")?;

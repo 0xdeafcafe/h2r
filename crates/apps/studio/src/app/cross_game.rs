@@ -512,6 +512,7 @@ pub fn read_kept(root: &Path) -> Arc<Converted> {
     read
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The converted games' maps in the tags tree.
     pub fn converted_tags(&self) -> Arc<Converted> {

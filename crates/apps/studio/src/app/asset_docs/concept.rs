@@ -76,6 +76,7 @@ fn try_words(asset: &Asset) -> String {
     format!("Concept picture of one {kind} for a game: {words}\n\nOne {kind} alone, all of it in the picture, seen from the front left and a little above, on a plain light grey floor in even light. No people and no words.")
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The picture of a thing of the game, and none while it is drawn.
     pub(crate) fn asset_tag_picture(&mut self, key: &TagKey) -> Result<Arc<Picture>, String> {

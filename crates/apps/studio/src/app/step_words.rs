@@ -53,6 +53,7 @@ pub(crate) fn graph_change(before: &Graph, after: &Graph) -> String {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The Sky tool's: its own list, with the steps of the tags it changes in
     /// their place in it.

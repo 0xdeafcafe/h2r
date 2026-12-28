@@ -96,6 +96,7 @@ pub(crate) fn with<T>(home: &StoreHome, f: impl FnOnce(&mut Open) -> Result<T, S
     })
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Where the converted thing `key` is read from. `disc` is a Halo 2
     /// disc, whose shared maps the level is built over.

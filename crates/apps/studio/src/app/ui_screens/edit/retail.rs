@@ -49,6 +49,7 @@ fn rect_of(field: &RetailField, v: &serde_json::Value, base: [i16; 4]) -> Option
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Screen tag `tag` in the map's tag document, or why it can't be
     /// edited there.

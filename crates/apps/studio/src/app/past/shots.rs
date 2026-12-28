@@ -191,6 +191,7 @@ fn source_of(app: &App) -> Option<PathBuf> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Has the thing in front of detail `shown` of entry `key` drawn, once.
     pub(super) fn past_draw(&mut self, key: &str, shown: &str) {

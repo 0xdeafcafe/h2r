@@ -116,6 +116,7 @@ pub struct GettingReady {
     at_once: bool,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The disc being read for the tag library. None when it is not.
     pub(crate) fn reading(&self) -> Option<Reading> {

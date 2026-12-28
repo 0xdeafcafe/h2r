@@ -22,6 +22,7 @@ fn index_of(target: &str) -> Option<usize> {
     target.rsplit_once('#')?.1.parse().ok()
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// A row for each flag of the open map the game leaves out.
     pub(super) fn left_out_flag_rows(&self) -> Vec<Problem> {

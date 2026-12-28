@@ -432,6 +432,7 @@ fn of_ticks(id: String, name: String, alphas: &[u8]) -> Line {
     Line { id, name, does, from, to, curve, top: "100%".to_owned(), ..Line::default() }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Where everything that is picked stands now.
     pub(super) fn menus_stand(&mut self, front: &Front) -> Stand {

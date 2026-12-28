@@ -97,6 +97,7 @@ fn with_things(to: &Placements, now: &Placements) -> Placements {
     out
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The joins the ground has with building `id`.
     fn joins_with(&self, id: u32) -> Vec<Join> {

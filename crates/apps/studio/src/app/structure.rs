@@ -115,6 +115,7 @@ pub struct MeshAsk {
     pub new_map: bool,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The open package when New map made it (its directory has a
     /// `report.json`).
@@ -500,6 +501,7 @@ impl App {
 }
 
 #[cfg(test)]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Show `name` as the open package, as opening it does.
     pub(crate) fn open_package_for_test(&mut self, name: &str) {

@@ -557,6 +557,7 @@ pub struct Share {
 /// (`App::packages_written`), the account and the unsaved edits.
 type Stamp = (String, u64, u64, Option<Xuid>, usize);
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The open edits that would go to package `id`.
     fn unsaved_for(&self, id: &str) -> usize {

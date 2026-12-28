@@ -393,6 +393,7 @@ impl Desk<'_> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl DeskMut<'_> {
     /// The Scatter section's preview, made again when its inputs change.
     pub(crate) fn scatter_preview(&mut self) -> Option<&Scatter> {
@@ -609,6 +610,7 @@ impl DeskMut<'_> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Trigger volume `index`'s box as a scatter area.
     pub fn scatter_volume(&self, index: usize) -> Result<Region, String> {

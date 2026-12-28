@@ -829,6 +829,7 @@ impl VrDesk {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl crate::app::App {
     /// Write what changed on the VR page, and say where.
     pub fn save_vr(&mut self) -> Result<(), String> {

@@ -540,6 +540,7 @@ fn source_game(s: &Source) -> Option<StoreGame> {
     store_game(s.kind.game())
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Every game's conversions, read now (a read within [`FRESH`] stands).
     pub(super) fn imports_read(&mut self, force: bool) -> Arc<[GameRead]> {

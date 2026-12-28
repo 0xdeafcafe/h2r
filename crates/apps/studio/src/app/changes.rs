@@ -133,6 +133,7 @@ fn summaries_of(set: &GameSet) -> Vec<Summary> {
     out
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Every local package with its counts, Unsorted first and the rest by
     /// when they were last written. Unsorted is listed when it is not made

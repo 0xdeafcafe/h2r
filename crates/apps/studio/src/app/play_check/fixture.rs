@@ -25,6 +25,7 @@ impl Fixture {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn play_check_stand_in(&mut self, on: bool) -> Result<(), String> {
         if self.play_check.fixture.is_none() && self.play_check.running() {

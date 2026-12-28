@@ -136,6 +136,7 @@ fn gun(map: ShownMap, unit: TagId, weapon: &str) -> Result<Arc<Gun>, String> {
     Ok(Arc::new(Gun { piece: Arc::new(piece), hand }))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The weapons he can be given. None while they are read.
     pub(crate) fn mocap_weapons(&mut self) -> Option<Result<Arc<[Weapon]>, String>> {

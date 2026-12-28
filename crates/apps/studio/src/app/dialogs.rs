@@ -125,6 +125,7 @@ pub enum DialogError {
     Invalid(String),
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether dialog `id` is open now.
     pub fn dialog_open(&self, id: &str) -> bool {

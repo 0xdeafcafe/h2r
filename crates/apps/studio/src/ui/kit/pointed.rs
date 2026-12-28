@@ -15,6 +15,12 @@ struct Seen {
     typed: Option<u32>,
     /// The whole names of their windows, to scroll one ([`bring`]).
     windows: Vec<(u32, String)>,
+    /// Those of the frame before, and what is drawn off with no word why, for a
+    /// test that presses every one (`headless::hits`).
+    #[cfg(test)]
+    last_windows: Vec<(u32, String)>,
+    #[cfg(test)]
+    mute: Vec<String>,
 }
 
 /// A whole frame's controls, named.
@@ -46,7 +52,14 @@ pub(super) fn saw(name: &str, does: &str, off: Option<String>, min: [f32; 2], ma
     // SAFETY: as above. A press by mouse ends over the part; one by the
     // keyboard ends with no button let go.
     let mouse = unsafe { sys::igIsMouseReleased_Nil(0) };
+    #[cfg(test)]
+    // SAFETY: as above.
+    let mute = off.is_none() && unsafe { sys::igGetItemFlags() } & sys::ImGuiItemFlags_Disabled as sys::ImGuiItemFlags != 0;
     SEEN.with_borrow_mut(|s| {
+        #[cfg(test)]
+        if mute {
+            s.mute.push(name.to_owned());
+        }
         if edited {
             s.typed = Some(key);
         } else if let_go && (hovered || !mouse) {
@@ -95,5 +108,29 @@ pub(crate) fn bring(control: &Control) {
 
 /// The names of the windows of the frame before are let go.
 pub(crate) fn forget_windows() {
+    SEEN.with_borrow_mut(|s| {
+        #[cfg(test)]
+        s.last_windows.clone_from(&s.windows);
+        s.windows.clear();
+    });
+}
+
+/// The whole name of the window `control` was in in the last frame.
+#[cfg(test)]
+pub(crate) fn window_of(control: &Control) -> Option<String> {
+    SEEN.with_borrow(|s| s.last_windows.iter().rev().find(|(key, _)| *key == control.key).map(|(_, name)| name.clone()))
+}
+
+/// What was drawn off with no word why, since the last look.
+#[cfg(test)]
+pub(crate) fn mute() -> Vec<String> {
+    SEEN.with_borrow_mut(|s| std::mem::take(&mut s.mute))
+}
+
+/// [`bring`] between two frames, when the last one's windows are let go.
+#[cfg(test)]
+pub(crate) fn bring_again(control: &Control) {
+    SEEN.with_borrow_mut(|s| s.windows.clone_from(&s.last_windows));
+    bring(control);
     SEEN.with_borrow_mut(|s| s.windows.clear());
 }

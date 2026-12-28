@@ -526,6 +526,7 @@ pub fn position(session: &Session, block: BlockKind, index: u32) -> Option<[f32;
     s.get(block, index as usize, "position").ok()?.as_vec3()
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The tool's state, made afresh for another map and read from the
     /// edit target's Siege variant of the map the first time.

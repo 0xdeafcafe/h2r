@@ -143,6 +143,7 @@ impl Mix {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The open level's looping sound called `path`.
     pub(super) fn loop_tag(&self, path: &str) -> Option<TagId> {

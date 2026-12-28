@@ -130,6 +130,7 @@ impl Shaped {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Shapes a mouth in package cinematic `name` (the shown one without):
     /// that of whoever says the line `clip`, on a Face clip as long as it,

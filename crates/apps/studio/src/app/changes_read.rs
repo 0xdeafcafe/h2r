@@ -92,6 +92,7 @@ pub(super) fn past_of(data: &std::path::Path, pkg: &str) -> Result<(Vec<Change>,
     Ok((changes, items_of(data, pkg)?))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What reading package `pkg` takes.
     pub(super) fn reading_of(&mut self, pkg: &str) -> Reading {

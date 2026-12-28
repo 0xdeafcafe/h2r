@@ -23,6 +23,7 @@ pub struct PlaylistPlace {
     pub own: bool,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn save_playlist_item(&mut self, target: &str) -> Result<PathBuf, Refusal> {
         let file = self.hoppers.build().map_err(|e| Refusal::Refused(e.to_string()))?;

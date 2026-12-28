@@ -65,6 +65,7 @@ impl BotNavState {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Where the open map's bot data stands.
     pub fn bot_nav_state(&self) -> BotNavState {

@@ -110,6 +110,7 @@ impl Row {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why no level of `row` can be deleted now, if none can.
     pub fn games_delete_off(&self, row: &Row) -> Option<&'static str> {

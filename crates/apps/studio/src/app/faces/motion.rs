@@ -176,6 +176,7 @@ impl Taken {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The person's face now, or at the playhead.
     pub fn faces_person(&self) -> Option<&FaceFrame> {

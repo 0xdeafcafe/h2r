@@ -55,6 +55,7 @@ fn all_ops(waters: &Waters, level: bool, of: Halo) -> Vec<Op> {
     ops
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whose water is made next.
     pub fn water_next_of(&self) -> Halo {

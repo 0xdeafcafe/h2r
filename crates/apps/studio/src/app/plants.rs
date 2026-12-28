@@ -155,6 +155,7 @@ impl Desk<'_> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl DeskMut<'_> {
     /// The level's plants with one at each of `points` as well, by set. Why
     /// they cannot be laid, when they cannot.
@@ -183,6 +184,7 @@ impl DeskMut<'_> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The item that places tag `id` of the open level: its palette entry,
     /// or the one placing it adds, or the decorator set its plants are of.

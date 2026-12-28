@@ -61,6 +61,7 @@ fn why(e: CopyRefusal) -> String {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The sound in front, when `file` is one that goes into it.
     pub(crate) fn drops_into(&self, file: &Path) -> Option<u64> {

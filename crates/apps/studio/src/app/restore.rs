@@ -205,6 +205,7 @@ impl ContinuePlan {
 }
 
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Replace the recovery offer during an isolated drawing capture.
     pub(crate) fn tour_home_session(&mut self, snapshot: Value, interrupted: bool) -> (Option<HeldSession>, Option<SafeStart>) {

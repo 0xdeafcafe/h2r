@@ -38,6 +38,7 @@ pub struct Done {
     pub notes: Vec<String>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why the level can be given no weather.
     pub fn weather_off(&self) -> Option<String> {

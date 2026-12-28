@@ -535,6 +535,7 @@ fn read_package(data: &Path, package: &str, map: &str) -> Result<(Vec<Cinematic>
     Ok((docs, unread))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The open map's name as the documents scope it.
     pub(super) fn cinematic_map(&self) -> Option<String> {

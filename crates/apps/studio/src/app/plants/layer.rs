@@ -118,6 +118,7 @@ fn on(ground: &Ground, at: usize, set: Option<&str>) -> impl Fn(&str, [f32; 3]) 
     move |of, p| set.is_none_or(|s| s.eq_ignore_ascii_case(of)) && ground.material_at([p[0], p[1]]) == Some(at)
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What grows on the layer `at`: `want` if it is given, else the set
     /// most of the plants there are of.

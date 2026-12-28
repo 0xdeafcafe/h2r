@@ -51,6 +51,7 @@ impl LightmapsView {
 
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Level > Lightmaps and `lighting.view {open}`: the World's Light tool
     /// on its lightmaps' section ([`Self::lightmaps_section`]), with the side

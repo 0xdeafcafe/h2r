@@ -24,6 +24,7 @@ pub(super) const OFF: Option<&str> = None;
 pub(super) type Disc = MapSource;
 type Worker = (Receiver<Came>, Say);
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn rooms_source(&self) -> Option<Disc> {
         self.whole_disc()

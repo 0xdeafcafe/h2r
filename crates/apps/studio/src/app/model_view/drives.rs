@@ -36,6 +36,7 @@ fn is_vehicle(doc: &TagDoc, tag: TagId) -> bool {
     doc.tag(tag).is_some_and(|t| t.group.0 == *b"vehi")
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The vehicle `tag` drives like: what it is a copy of, or else another
     /// of the level's own with the same numbers. None once they differ from

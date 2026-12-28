@@ -93,6 +93,7 @@ pub fn level_spots<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>) -> V
     out
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The saved spots' file under the data root. A test that set no data
     /// root gets one of its own under the temp folder.

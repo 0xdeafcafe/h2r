@@ -122,6 +122,7 @@ impl HudTool {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Draw HUD `name` of the document shown, and follow it. `false` when
     /// the document has no such HUD.
@@ -430,6 +431,7 @@ impl App {
 
 /// Where the HUDs of a document are read from, and where their edits go.
 #[cfg(feature = "native")]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The document tags are shown from.
     fn hud_place(&self) -> String {
@@ -472,6 +474,7 @@ impl App {
 
 /// The same of the one map that is open.
 #[cfg(not(feature = "native"))]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn hud_place(&self) -> String {
         format!("{:?} {}", self.loaded_map(), self.picture_world())

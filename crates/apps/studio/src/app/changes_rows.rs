@@ -304,6 +304,7 @@ pub(super) fn rows_of(view: super::patch_store::PatchView, data: &Path) -> Packa
     out
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Move only the tag rows a Save wrote, retaining other fields in
     /// the same patches. Use the journal's overlap and current-value

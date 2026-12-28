@@ -293,6 +293,7 @@ impl Home {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The clouds are painted in the level's own sky, so they have no depth of
     /// their own and no place to be dragged to.

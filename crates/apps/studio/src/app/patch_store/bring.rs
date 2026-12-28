@@ -197,6 +197,7 @@ fn repo_for(root: &std::path::Path, map: &str) -> Result<TagRepo, String> {
         .map_err(|e| e.to_string())
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The maps a bring goes to when none are named: the open level.
     pub fn bring_default_maps(&self) -> Result<Maps, String> {

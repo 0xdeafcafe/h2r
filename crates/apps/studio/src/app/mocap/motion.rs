@@ -190,6 +190,7 @@ pub(crate) const LINES: [(Joint, Joint); 15] = [
 /// Where each joint of his is in a picture of `camera`, 0 to 1.
 pub(crate) type Places = [Option<[f32; 2]>; mocap::JOINTS];
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The bones of who is on the page, matched to a person's joints.
     pub(crate) fn mocap_rig(&mut self) -> Result<Arc<Rig>, String> {

@@ -110,6 +110,7 @@ pub(super) struct BlockAt {
     source_start: u32,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn ui_retail_block_at(&self, tag: TagId, path: &str) -> Result<BlockAt, String> {
         let (at, _, f) = tag_api::resolve(&self.tags, tag, path)?;

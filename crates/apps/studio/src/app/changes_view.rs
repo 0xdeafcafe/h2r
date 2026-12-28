@@ -362,6 +362,7 @@ fn lines_of(p: &Patch) -> Vec<Line> {
     set.chain(block).collect()
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether `id` is a package there is. Unsorted is always one.
     fn changes_listed(&self, id: &str) -> bool {

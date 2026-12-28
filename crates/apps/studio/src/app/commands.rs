@@ -603,6 +603,7 @@ impl std::fmt::Display for Refused {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why the keys and the Edit menu don't edit the level's placements
     /// now (Delete, Duplicate, Snap to ground, and Cut, Copy and Paste of

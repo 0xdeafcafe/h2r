@@ -76,6 +76,7 @@ fn refusal(e: CopyRefusal) -> AnimError {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Ports `req.animations` from one graph onto another
     /// (`anim.port`; the Model screen's Bring clips). Every clip goes through

@@ -94,6 +94,7 @@ fn start(style: Style, had: Option<Arc<Ready>>, disc: Option<MapSource>, doing: 
     Ok(Work { say, ended })
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Starts `job` with the structures of `of`, read off the disc first when
     /// they are not at hand.

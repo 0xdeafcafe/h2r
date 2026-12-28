@@ -46,6 +46,7 @@ pub(super) struct Cutouts {
     cold: bool,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Called once per visible Objects list. The open-map reader can run
     /// inline, so take at most one new read per frame on that path.

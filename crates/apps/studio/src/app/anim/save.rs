@@ -43,6 +43,7 @@ fn animation_error(e: AnimError) -> CopyRefusal {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The socket and the Clip screen save through this path. The package
     /// item is scoped to this map's variant of the graph.

@@ -137,6 +137,7 @@ pub fn name_of(front: &Front) -> String {
 /// Those a player comes to first, by what their names start with.
 const FIRST: [&str; 3] = ["main menu", "start", "settings"];
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The menus there are, the game's and ours, by the place a player meets
     /// them in. The HUDs are [`App::menus_huds`].

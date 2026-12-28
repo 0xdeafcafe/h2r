@@ -791,6 +791,7 @@ fn spawn_call(
     rx
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Launch the open level in the game type the readiness check calls
     /// `name` (`game.play {mode: "launch", variant}`): a fresh start as a

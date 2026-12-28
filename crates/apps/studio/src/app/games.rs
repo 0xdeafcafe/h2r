@@ -821,6 +821,7 @@ fn state_of(row: &Row, install: &str, wrong: Option<&str>) -> State {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The rows of the page, made again only when what they are from has
     /// changed.

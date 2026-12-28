@@ -222,6 +222,7 @@ pub(crate) struct PictureMaterial {
     read: Option<Read>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The material the picture in front is in, as it is now. Nothing while
     /// what wears the picture is still being read, on a worker.

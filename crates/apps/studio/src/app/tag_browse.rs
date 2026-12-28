@@ -213,6 +213,7 @@ fn session_reader(source: &scenario_edit::MapSource) -> Result<Reader, String> {
     Ok((Box::new(reader), Some((base, len)), "the open scenario".to_owned()))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The document the Tags tool shows: the browsed map's, else the open
     /// map's.
@@ -742,6 +743,7 @@ impl Locator {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What tag `id` of the shown map's resources are: for a bitmap its
     /// images, for a sound its pitch ranges, permutations and chunks

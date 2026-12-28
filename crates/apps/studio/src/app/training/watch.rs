@@ -404,6 +404,7 @@ impl Training {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Watch round `round` of step `n` in the World, with its map open.
     pub fn training_watch(&mut self, n: u32, round: &str) -> Result<(), String> {

@@ -649,6 +649,7 @@ pub fn apply(points: &mut Vec<Point>, edit: &PointEdit) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The track `name` names: a package item (`item:<package>:<n>`), else a
     /// tag (`trak:<path>` or a path) a turned-on package adds, else the open

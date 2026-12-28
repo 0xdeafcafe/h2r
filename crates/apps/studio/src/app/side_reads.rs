@@ -166,6 +166,7 @@ impl SideReads {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether reads and saves go to a worker now rather than run inline.
     pub(super) fn aside(&self) -> bool {

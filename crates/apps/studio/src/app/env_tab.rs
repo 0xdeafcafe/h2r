@@ -48,6 +48,7 @@ pub fn tab_of(id: &str) -> LevelTab {
 }
 
 #[cfg(feature = "native")]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Asks for section `id`: the tool that has it is taken when a level is
     /// open, and shows it.
@@ -61,6 +62,7 @@ impl App {
 }
 
 #[cfg(not(feature = "native"))]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Asks for section `id`: the World comes in front with the tool that has
     /// it, and shows it.

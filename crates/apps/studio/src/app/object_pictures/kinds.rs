@@ -94,6 +94,7 @@ impl Kinds {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The game's picture for a kind of thing, asked for when it is new.
     /// None until it is there, and while there is no whole disc.

@@ -156,6 +156,7 @@ fn json_text(text: &str) -> String {
     quoted[1..quoted.len() - 1].to_owned()
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The map, package and scope an Agent request is about; `scope` is the
     /// tag tab's, when the request is about a tag. `None` with no level open.

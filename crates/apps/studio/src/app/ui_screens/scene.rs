@@ -279,6 +279,7 @@ impl UiScreens {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// One frame towards the 3D scene of the retail screen shown, its load
     /// started when it is new. Draws the screen's picture again when a

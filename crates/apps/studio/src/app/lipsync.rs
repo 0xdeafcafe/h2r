@@ -63,6 +63,7 @@ pub(crate) fn read_wave(path: &Path) -> Result<Wave, SoundError> {
     Wave::from_audio(&bytes).map_err(|e| SoundError::Refused(format!("{}: {e}", path.display())))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The curve of permutation `permutation` of range `range` of sound
     /// `id` as keys within `tolerance` ([`TOLERANCE`] with none). Refused

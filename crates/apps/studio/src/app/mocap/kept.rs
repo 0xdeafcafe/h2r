@@ -123,6 +123,7 @@ fn read(folder: &Path) -> Result<Bench, String> {
     })
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn mocap_root(&self) -> PathBuf {
         self.data_root().join("studio").join("mocap")

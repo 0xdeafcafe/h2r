@@ -957,6 +957,7 @@ pub struct BuildParams {
     pub asr: bool,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// `<data root>/voices`.
     pub fn voices_dir(&self) -> PathBuf {

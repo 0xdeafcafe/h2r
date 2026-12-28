@@ -85,6 +85,7 @@ fn why(refused: ImageRefusal) -> &'static str {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn object_paint(&mut self) -> Vec<Paint> {
         let now = self.painted_now();

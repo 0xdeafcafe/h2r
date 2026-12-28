@@ -17,6 +17,7 @@ use super::{MENU_MAP, MENU_SCRIPT};
 #[cfg(feature = "native")]
 use crate::app::Action;
 
+#[cfg_attr(test, heard_macro::heard)]
 impl crate::app::App {
     /// Give shot `shot` of cutscene `name` `travel` ticks of travel.
     pub fn cinematic_set_travel(&mut self, name: &str, shot: usize, travel: u32) -> Result<Landed, Refusal> {

@@ -334,6 +334,7 @@ impl TerrainTool {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl DeskMut<'_> {
     /// The handle `which` of the last step was taken at `from`: the step is
     /// done again as it is dragged. One of a cave dug before that is a step

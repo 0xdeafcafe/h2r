@@ -60,6 +60,7 @@ impl Loaded {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Keep a state mesh in its authored position, using the same origin
     /// and axes as the undamaged model.

@@ -298,6 +298,7 @@ fn picture_use(
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Count the things that would see a change to this picture or material.
     pub(crate) fn make_picture_used_by(&mut self, target: &Target) -> Result<usize, String> {

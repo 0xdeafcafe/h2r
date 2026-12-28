@@ -895,6 +895,7 @@ pub(crate) fn document_of(data: &Path, name: &str) -> Result<(PathBuf, Document)
 
 // The App's side.
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Follows the package's block-out document: `map`, else the open
     /// package's, else the one already followed.

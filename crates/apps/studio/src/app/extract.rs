@@ -507,6 +507,7 @@ fn stage_file(path: &Path, bytes: &[u8]) -> Result<tempfile::NamedTempFile, Stri
     stage().map_err(|e| format!("{}: {e}", path.display()))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The tags of the map in front that Extract can write, each with its
     /// kind, in the map's order.

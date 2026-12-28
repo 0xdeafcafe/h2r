@@ -422,6 +422,7 @@ impl Panel {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The panels the window draws for the scope and surface shown, in
     /// the order `ui::Studio::frame` builds them.

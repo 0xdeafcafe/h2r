@@ -28,6 +28,7 @@ pub(super) struct PoseChain {
     source_bones: HashMap<TagId, Vec<Option<String>>>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// A drag's step: every edit made with it is one Undo.
     pub fn pose_drag(&mut self) -> Result<Gesture, AnimError> {
@@ -276,6 +277,7 @@ fn graph_bone_names(app: &App, tag: TagId) -> Option<Vec<Option<String>>> {
     Some(graph.nodes.iter().map(|n| n.name.resolve(&draft.strings).ok().flatten().map(str::to_owned)).collect())
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn pose_saved_start(&self, preset: &Preset) -> Result<ShelfPose, String> {
         let nodes = self.pose_nodes().map_err(|e| e.to_string())?;

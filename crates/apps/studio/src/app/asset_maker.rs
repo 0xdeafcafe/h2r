@@ -65,6 +65,7 @@ fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The tag path of bitmap `key` of the open map (so its game is known).
     pub fn make_bitmap_name(&mut self, key: &str) -> Result<String, String> {
@@ -942,6 +943,7 @@ fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> Ma
     c
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The capability table (`make.kinds`): each kind by
     /// Classic and by AI maker, what each needs and whether it runs now.

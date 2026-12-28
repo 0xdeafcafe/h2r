@@ -230,6 +230,7 @@ impl BspAreas {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// [`BspAreas::groups`] of the open map.
     pub fn bsp_groups(&mut self) -> Arc<Vec<BspGroup>> {
@@ -368,6 +369,7 @@ mod tests {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Resolve a point without changing the selection or the camera.
     pub fn bsp_at(&self, point: [f32; 3]) -> Option<u16> {

@@ -23,6 +23,7 @@ pub struct Looks {
     pub own: usize,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The looks picked for the objects of the map the Tags tool shows.
     pub(crate) fn pose_worn(&self) -> Worn {

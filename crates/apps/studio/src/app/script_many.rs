@@ -68,6 +68,7 @@ fn word(item: Item) -> &'static str {
     if matches!(item, Item::Global(_)) { "global" } else { "script" }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Every place `what` stands in the scripts as they are written, with
     /// `new` for each: what Replace all puts in.

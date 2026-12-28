@@ -374,6 +374,7 @@ impl Troupe {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The cameras of the shots of `piece` that play an animation.
     pub(super) fn cinematic_cameras(&mut self, piece: &SetPiece) -> Sampled {

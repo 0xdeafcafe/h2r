@@ -12,6 +12,7 @@ use super::App;
 use super::shader::{SlotKind, SlotValue};
 use super::textures::BitmapAction;
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The facts of bitmap slot `slot` of shader `shader`, read with the
     /// document's edits.

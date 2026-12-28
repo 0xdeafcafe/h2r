@@ -259,6 +259,7 @@ impl Painter {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Starts over for another level. Once a frame.
     pub(crate) fn pictures_follow(&mut self) {

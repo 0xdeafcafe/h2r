@@ -297,6 +297,7 @@ pub struct Opened {
 }
 
 #[cfg(feature = "native")]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether `map` (none: the shown one) is the map the Tags tool shows.
     pub(crate) fn fx_render_is_shown(&self, map: Option<&str>) -> bool {

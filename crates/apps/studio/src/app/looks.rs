@@ -30,6 +30,7 @@ pub struct Looks {
     asked: Option<(Asked, Instant)>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Shows `look` in the level's picture. Asked for each frame, and gone
     /// soon after the last.

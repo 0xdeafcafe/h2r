@@ -25,6 +25,7 @@ pub(crate) fn name_of(typed: &str) -> Result<String, String> {
     Ok(name.to_owned())
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn film_folder(&self) -> PathBuf {
         self.data_root().join("studio").join("short-films")

@@ -462,6 +462,7 @@ impl UiScreens {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// [`crate::app::Action::UiEdit`]: runs the edit; a refusal or failure
     /// goes to the log and to `ui_screens.edit.last_error`.

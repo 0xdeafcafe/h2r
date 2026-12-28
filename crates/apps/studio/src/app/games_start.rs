@@ -121,6 +121,7 @@ fn write(from: &Source, data: &Path, name: &str, title: &str, plays: Plays) -> R
     Ok(Written { name: name.to_owned(), kind: plays, dir, map_id: manifest.map_id().to_string(), scenario: String::new(), replaced: None, before: None, timings: Vec::new() })
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What a level of `row` is copied from; none for one ick does not open
     /// as a Halo 2 level.

@@ -13,6 +13,7 @@ use crate::app::pose::{Character, CharacterRow, characters_in};
 use crate::app::pose_ask::Ask;
 use crate::app::side_reads::Then;
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether there is a game to take a character of.
     pub(crate) fn pose_has_game(&self) -> bool {

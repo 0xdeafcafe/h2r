@@ -531,6 +531,7 @@ fn texel(picture: &Picture, uv: [f32; 2]) -> [u8; 3] {
     picture.rgba.get(i..i + 3).map_or(BESIDE, |c| [c[0], c[1], c[2]])
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The materials `piece` is drawn with, and the pictures of each.
     pub fn model_materials(&self, piece: &Piece) -> Vec<Made> {

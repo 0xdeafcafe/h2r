@@ -94,6 +94,7 @@ pub enum EditOwner {
     Tool(ToolKind),
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The owners Undo and Redo try, front first.
     fn edit_chain(&self) -> Vec<EditOwner> {

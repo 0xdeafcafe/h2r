@@ -238,6 +238,7 @@ fn put(flock: usize, tag: Option<TagId>, a: &Animal) -> Shown {
     Shown { flock, tag, at: a.at, axes: axes(a.forward), size: a.size }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The preview as it is now: once a frame, before the World is drawn.
     /// Answers whether it moves, and so wants another frame.

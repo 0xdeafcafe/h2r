@@ -1,0 +1,132 @@
+//! The command catalogue: each command by its item of the menu bar and by its
+//! key, on the invented level with its first weapon picked. Both send the same,
+//! and one that is off sends nothing.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use super::pages::{Go, LEVEL};
+use super::*;
+use crate::app::commands::catalogue::{self, Bind, CATALOGUE, Def, Menu, Run};
+use crate::app::shortcuts;
+use crate::app::world_tool::WorldTool;
+
+const AWAY: [f32; 2] = [-1.0e4, -1.0e4];
+
+/// Commands whose item and key may part, each with its reason.
+const APART: &[(&str, &str)] = &[];
+
+impl Hand<'_> {
+    fn item(&mut self, d: &Def) -> Result<Came> {
+        self.again()?;
+        self.act(AWAY, |hand| {
+            hand.h.as_mut().expect("a window").pick_menu_item(&hand.app, d.id, false);
+            hand.frames(2)
+        })
+    }
+
+    fn key(&mut self, chord: shortcuts::Chord) -> Result<Came> {
+        self.again()?;
+        self.act(AWAY, |hand| {
+            crate::ui::interact::press(hand.h().ctx.io_mut(), chord);
+            hand.frames(3)
+        })
+    }
+
+    fn again(&mut self) -> Result<()> {
+        if self.clean { Ok(()) } else { self.build() }
+    }
+}
+
+fn one(hand: &mut Hand<'_>, d: &Def, row: &mut Row) -> Result<()> {
+    hand.again()?;
+    let off = catalogue::off(&hand.app, d);
+    if let Some(why) = &off {
+        let _ = writeln!(row.lines, "    off: {why}");
+        if why.trim().is_empty() {
+            row.fault("is off, and says no reason");
+        }
+    }
+    let there = hand.h.as_mut().expect("a window").studio.has_menu_item(&hand.app, d.id);
+    let item = if there { Some(hand.item(d)?) } else { None };
+    if let Some(came) = &item {
+        row.came("menu", came);
+        if off.is_some() && !came.sent.is_empty() {
+            row.fault("is off, and its item still sends");
+        }
+        if off.is_none() && came.nothing() && matches!(d.run, Run::Command(_) | Run::Page(_) | Run::Act(_) | Run::Tool(_) | Run::Row(_)) {
+            row.fault("is on, and its item does nothing");
+        }
+    }
+    let Bind::Shell(command) = d.key else { return Ok(()) };
+    let Some(chord) = shortcuts::shell_row(command).map(|row| row.chord) else { return Ok(()) };
+    let key = hand.key(chord)?;
+    row.came(&format!("key {}", spelt(chord)), &key);
+    if off.is_some() && !key.sent.is_empty() {
+        row.fault("is off, and its key still sends");
+    }
+    let names = |came: &Came| came.opened.iter().map(|t| t.words().to_owned()).collect::<Vec<_>>();
+    if let Some(item) = &item
+        && (item.sent != key.sent || names(item) != names(&key))
+        && !APART.iter().any(|(id, _)| *id == d.id)
+    {
+        row.fault("does one thing by its item and another by its key");
+    }
+    Ok(())
+}
+
+/// The same words on every machine.
+fn spelt(chord: shortcuts::Chord) -> String {
+    let mut out = String::new();
+    for (held, word) in [(chord.ctrl, "Ctrl+"), (chord.alt, "Alt+"), (chord.shift, "Shift+"), (chord.cmd, "Cmd+")] {
+        if held {
+            out.push_str(word);
+        }
+    }
+    out + chord.key
+}
+
+fn commands_of(name: &'static str, title: &'static str, menus: &[Menu]) {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let page = Page { name, title, go: Go::With(WorldTool::Select), ..LEVEL };
+    let mut hand = Hand::on(&page).unwrap_or_else(|why| panic!("{name}: {why:#}"));
+    let (mut table, mut faults) = (format!("{title}\n\n"), Vec::new());
+    for d in CATALOGUE.iter().filter(|d| menus.contains(&d.menu) && !matches!(d.run, Run::System(_) | Run::Clip(_)) && (d.shown)(&hand.app)).collect::<Vec<_>>() {
+        let mut row = Row::new(&Control { id: format!("{} ({}: {})", d.id, d.place(), d.label), ..Control::default() }, &hand.room.0);
+        match catch_unwind(AssertUnwindSafe(|| one(&mut hand, d, &mut row))) {
+            Ok(Ok(())) => {}
+            Ok(Err(why)) => {
+                row.fault(&format!("{why:#}"));
+                hand.clean = false;
+            }
+            Err(_) => {
+                row.fault("panics");
+                hand.recover().unwrap_or_else(|why| panic!("{name}: after {} panicked: {why:#}\n{table}", d.id));
+            }
+        }
+        table.push_str(&row.lines);
+        faults.extend(row.faults.into_iter().map(|why| format!("{} {why}", d.id)));
+    }
+    heard::stop();
+    faults.extend(compare(name, &table));
+    assert!(faults.is_empty(), "{title}:\n{}", faults.join("\n"));
+}
+
+#[test]
+fn the_file_and_edit_menus_and_their_keys() {
+    commands_of("menu-file-edit", "The File and Edit menus", &[Menu::Studio, Menu::File, Menu::Edit]);
+}
+
+#[test]
+fn the_view_and_window_menus_and_their_keys() {
+    commands_of("menu-view-window", "The View, Window and Help menus", &[Menu::View, Menu::Window, Menu::Help]);
+}
+
+#[test]
+fn the_level_and_tag_menus_and_their_keys() {
+    commands_of("menu-level-tag", "The Level and Tag menus", &[Menu::Level, Menu::Tag]);
+}
+
+#[test]
+fn the_game_animate_and_tools_menus_and_their_keys() {
+    commands_of("menu-game-tools", "The Game, Animate and Tools menus", &[Menu::Game, Menu::Animate, Menu::Tools]);
+}

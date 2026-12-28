@@ -374,6 +374,7 @@ fn stands(state: &State) -> &'static str {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The window's part, once a frame: what the person does, what the open
     /// page needs, and the work of the disc at hand.

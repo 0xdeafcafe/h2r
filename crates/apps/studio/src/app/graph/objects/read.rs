@@ -308,6 +308,7 @@ impl Cache {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The window never waits. A socket read can join the same worker.
     pub(crate) fn library_objects(&mut self, index: Option<Arc<Index>>, wait: bool) -> Result<Option<Arc<Book>>, String> {

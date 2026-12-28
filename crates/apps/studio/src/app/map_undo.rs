@@ -75,6 +75,7 @@ pub(super) enum Stack {
     Painted(map::TagId),
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The mesh and Geometry's room and surface properties share this order.
     pub(super) fn geometry_steps(&self, undo: bool) -> Vec<(u64, &str, bool)> {

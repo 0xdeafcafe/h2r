@@ -132,6 +132,7 @@ pub fn map_mode_of(label: &str) -> Option<MapMode> {
     MapMode::of(&starter_name(label).to_ascii_lowercase())
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The game type the page is on: the open script's starter label when
     /// it is an unsaved starter, else its package item's asset id.
@@ -212,6 +213,7 @@ impl App {
 }
 
 /// Another game type in the page's place.
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Open the game type `key` (a starter's label, or a script item's
     /// asset id with its `file`) on `lens`. A different script replaces
@@ -256,6 +258,7 @@ impl App {
 
 /// What each lens saves, and the page for the socket.
 #[cfg(feature = "native")]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why `lens` cannot save now; `None` when it can. Nothing to save is
     /// not a refusal: Save writes what is open.

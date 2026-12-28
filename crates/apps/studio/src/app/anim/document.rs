@@ -115,6 +115,7 @@ fn document_frame(clip: &AnimDoc, frame: f32) -> f32 {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// A new session document, its steps numbered on the tag document's
     /// clock (`TagDoc::next_step`): the steps of a graph's tab are its

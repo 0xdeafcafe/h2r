@@ -677,6 +677,7 @@ pub enum Resolve {
     Cancel,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl crate::app::App {
     /// New, Open and a starter pick: the editor's one dirty check. With
     /// unsaved edits (or a disk conflict) the replacement waits on

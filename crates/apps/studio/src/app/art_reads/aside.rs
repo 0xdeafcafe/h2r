@@ -85,6 +85,7 @@ impl<K: Clone + PartialEq, V: Send + 'static> Reads<K, V> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// How a read runs here: on a worker, or inline.
     pub(in crate::app) fn reads_from(&self) -> bool {
@@ -109,6 +110,7 @@ impl Disc {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn disc(&self) -> Disc {
         Disc

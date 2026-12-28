@@ -89,6 +89,7 @@ impl PlayCheck {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn play_check_mark(&mut self, game: Game, name: &str, check: &str, known: bool) -> Result<(), String> {
         self.poll_play_check_report();

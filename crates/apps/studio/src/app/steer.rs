@@ -248,6 +248,7 @@ fn whose(path: &str) -> Option<&str> {
     path.rfind("camera_tracks[").map(|at| &path[..at])
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What the field at `path` of `tag` places, and over which model.
     pub fn steer_place(&mut self, tag: TagId, path: &str) -> Result<Place, String> {

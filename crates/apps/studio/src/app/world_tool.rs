@@ -244,6 +244,7 @@ pub fn piece_block(piece: &str) -> Option<BlockKind> {
 }
 
 #[cfg(feature = "native")]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The tool in hand.
     pub fn world_tool(&self) -> WorldTool {
@@ -364,6 +365,7 @@ impl App {
 /// The browser's: the tools `viewport/no_tools.rs` leaves, and no level
 /// closed (docs/apps/studio-web/viewport-desk.md, "The shell").
 #[cfg(not(feature = "native"))]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub fn world_tool(&self) -> WorldTool {
         match self.world.hand {
@@ -429,6 +431,7 @@ impl App {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Take Geometry: the whole level, not the one area picked last. A level
     /// with none to open says so (`WholeAction::Open`).
@@ -442,6 +445,7 @@ impl App {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// `tool`'s key went down at `now`, in seconds. It is in hand at once.
     pub fn press_world_tool(&mut self, tool: WorldTool, now: f64) {

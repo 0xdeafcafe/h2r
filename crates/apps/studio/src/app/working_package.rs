@@ -119,6 +119,7 @@ pub fn new_package(name: &str, known: &[(String, String, bool)]) -> NewPackage {
     NewPackage::Taken { id, name, local, free }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The edit target: a local package. The bar draws it every frame: its
     /// file is among the packages, so it is read again when they were written.

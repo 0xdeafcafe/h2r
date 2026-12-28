@@ -298,6 +298,7 @@ impl Taken {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The map the screens show, as it is now.
     pub(super) fn shown_objects(&mut self) -> Of {

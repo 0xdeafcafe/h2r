@@ -66,6 +66,7 @@ fn mirrored(doc: &Document, across: &Across<'_>) -> (Document, Count) {
     (Document { brushes, ..doc.clone() }, Count { copied: of(Side::Copied), taken: of(Side::Gone) })
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The open map's block-out. The document this left, when it is another
     /// one than there was.

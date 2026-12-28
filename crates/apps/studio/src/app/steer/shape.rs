@@ -143,6 +143,7 @@ fn light(doc: &TagDoc, tag: TagId, n: u32, posed: &Posed) -> Result<Drawn, Strin
     stood(doc, what, row, "", from, frame)
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The shapes of `entry` of `tag`, then those of the tag itself, on its
     /// model as it is `posed`.

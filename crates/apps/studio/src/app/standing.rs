@@ -259,6 +259,7 @@ impl Standing {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Each frame, once a level that was read and a map that was built are in.
     pub(crate) fn poll_structures(&mut self) {

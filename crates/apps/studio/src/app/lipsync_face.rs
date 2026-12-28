@@ -616,6 +616,7 @@ const VOCALIZATIONS: u32 = 0xc;
 const VOCALIZATION_SIZE: u32 = 0x10;
 const VOCALIZATION_SOUND: u32 = 0xc;
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The actors the face can show: every biped of the shown map, and
     /// every character whose `unit` is one of them, by path.

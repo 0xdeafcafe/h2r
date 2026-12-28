@@ -491,6 +491,7 @@ fn best<'a, T>(names: impl Iterator<Item = (T, &'a str)>, words: &[&str]) -> Opt
         .map(|(id, _)| id)
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Show `page` of the guide, with Back to the one before.
     pub fn open_guide(&mut self, page: &str) -> Result<(), String> {
@@ -545,6 +546,7 @@ impl App {
 /// No package of its own is made to practise on in the browser: what is tried
 /// is the level that is open, and closing it lets the changes go.
 #[cfg(not(feature = "native"))]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why each of the topics cannot be tried here, in their order.
     pub fn try_offs(&self) -> Vec<Option<String>> {

@@ -514,6 +514,7 @@ pub fn held_to(e: &Element, to: usize) -> Option<Vec<(String, Json)>> {
     Some(out)
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Has the HUD `name` in hand as its file is now.
     pub fn package_follow(&mut self, name: &str) -> Result<(), String> {

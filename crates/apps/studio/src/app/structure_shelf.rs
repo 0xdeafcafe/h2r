@@ -47,6 +47,7 @@ impl StructureShelf {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The pack. None when the player has built none.
     pub(crate) fn structure_shelf(&mut self) -> Result<Option<Arc<Pack>>, String> {

@@ -467,6 +467,7 @@ fn beside(chosen: &[(Target, &Mesh)]) -> Vec3 {
     if n == [0.0; 3] { [0.0, 0.0, 1.0] } else { n }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// `steps` with what keeps the seams closed after them: where they put
     /// a corner on an area's border, the areas that meet it there get the

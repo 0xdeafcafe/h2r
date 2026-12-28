@@ -101,6 +101,7 @@ pub struct Compare {
     pub view: Result<H1View, String>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The packages under the data root, as the Maps list groups them.
     pub fn packages(&self) -> &[PackageEntry] {

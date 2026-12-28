@@ -861,6 +861,7 @@ pub fn copy(
     Ok(reply)
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Write the `like:` item for **New from this...** and `asset.copy`.
     pub fn asset_copy(

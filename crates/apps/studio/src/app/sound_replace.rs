@@ -204,6 +204,7 @@ fn written(dir: &Path, stem: &str, counts: &[usize]) -> Option<(BTreeMap<Place, 
     Some((takes, Placing { class: doc.class, distance: doc.distance, pitch_cents: doc.pitch_cents, volume_db: doc.volume_db, format: doc.format }))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The last replacement of permutation `permutation` of range `range`
     /// of `id` made here, after its trim.

@@ -15,6 +15,7 @@ fn tag(name: &str) -> Option<String> {
     Some(kept.trim().to_owned()).filter(|t| !t.is_empty())
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why a clanker cannot be seated now, or none.
     pub fn training_play_off(&self) -> Option<&'static str> {

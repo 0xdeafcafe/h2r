@@ -478,6 +478,7 @@ impl PathTool {
 }
 
 /// What a save, the socket and the panel call.
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Read the picked palette models through the same model reader that
     /// supplies the Place tool. A draft can use a model with no placements.
@@ -570,6 +571,7 @@ impl App {
 }
 
 /// What a save writes beside the map.
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The recipe file of the open map in the map package at `dir`.
     #[cfg(feature = "native")]
@@ -935,6 +937,7 @@ impl Desk<'_> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl DeskMut<'_> {
     /// Follow the open level: another one drops the paths of the last and
     /// reads its own; an edit or an undo finds the paths again.

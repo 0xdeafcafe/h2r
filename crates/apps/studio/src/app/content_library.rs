@@ -325,6 +325,7 @@ pub fn short(kind: Kind) -> &'static str {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Games and Home distinguish copies by folder or disc image. Include
     /// the relative path when even the last component is the same.

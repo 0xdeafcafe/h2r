@@ -69,6 +69,7 @@ impl GripSource {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn vr_grip(&self, doc: Doc) -> Option<&GripSource> {
         match &self.source_asset(doc)?.view {

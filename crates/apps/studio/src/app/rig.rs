@@ -128,6 +128,7 @@ pub(crate) fn bone_name(bones: &[Bone], bone: usize) -> String {
     bones.get(bone).and_then(|b| b.name.clone()).unwrap_or_else(|| format!("bone {bone}"))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The address of `tag`'s model, when it is one and is here.
     fn model_root(&self, tag: TagId) -> Result<u32, String> {

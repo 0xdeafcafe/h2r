@@ -1155,6 +1155,7 @@ pub fn delete(app: &mut App, i: usize) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The camera on a sphere, with no wall of the level in between.
     pub(super) fn framed_clear(&self, centre: [f32; 3], radius: f32) -> scenario_edit::geometry::Camera {

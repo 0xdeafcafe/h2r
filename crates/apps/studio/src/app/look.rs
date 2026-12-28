@@ -268,6 +268,7 @@ fn disc_swatches(app: &App, base: &str, starter: &Starter) -> Swatches {
     out
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// `<pkg>/sources/<map>` of the followed block-out.
     fn look_sources(&self) -> Option<PathBuf> {

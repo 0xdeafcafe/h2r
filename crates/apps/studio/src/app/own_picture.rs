@@ -39,6 +39,7 @@ impl OwnPicture {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The picture document `doc` is, when it is one that a package adds.
     pub(crate) fn own_picture(&self, doc: Doc) -> Option<OwnPicture> {

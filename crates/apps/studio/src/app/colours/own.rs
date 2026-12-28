@@ -308,6 +308,7 @@ impl Open {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The open package's own sets of colours, or why its file does not read.
     pub(crate) fn own_colours(&mut self) -> Result<Vec<Set>, String> {

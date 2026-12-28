@@ -835,6 +835,7 @@ fn refused(e: impl Into<String>) -> RpcError {
     err(code::REFUSED, e)
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// `<pkg>/sources/<map>` of the followed block-out.
     fn concept_sources(&self) -> Option<PathBuf> {

@@ -101,6 +101,7 @@ impl Host for TagHost<'_> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The address of `tag`'s graph, when it is one and is here.
     fn graph_root(&self, tag: TagId) -> Result<u32, String> {

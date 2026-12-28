@@ -126,6 +126,7 @@ fn structure_list(what: What) -> Option<&'static str> {
     })
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Every limit of the open level and what the level has of it, in the
     /// list's order; none with no level open. The structure's are of the

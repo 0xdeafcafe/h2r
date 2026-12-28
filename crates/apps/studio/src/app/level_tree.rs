@@ -33,6 +33,7 @@ pub struct Deep {
 #[derive(Default)]
 pub struct OpenMap(Mutex<Option<(u64, Vec<Deep>)>>);
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The structures of the open map the game cannot walk, when it is one
     /// made here: the disc's own levels are not read for it, as none is so.

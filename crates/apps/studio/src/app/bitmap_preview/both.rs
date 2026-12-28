@@ -54,6 +54,7 @@ fn joined(first: Canvas, second: Canvas, across: bool) -> Picture {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The game's list of directions, when the picture in front is of bumps
     /// that can be kept by it; why they can't be; none for any other.

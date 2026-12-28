@@ -537,6 +537,7 @@ pub struct OwnState {
 /// What a [`Look`] depends on.
 type Stamp = (TagId, u64, u64, u64, Vec<Use>);
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why no use on the open map can have a tag of its own.
     pub fn own_refusal(&self) -> Option<String> {

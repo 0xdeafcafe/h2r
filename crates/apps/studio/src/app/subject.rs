@@ -252,6 +252,7 @@ pub fn spawn_tag(doc: &TagDoc, subject: TagId) -> Result<(TagId, Kind), String> 
         .ok_or_else(|| format!("{own}: no scenery, weapon, vehicle or equipment tag uses it"))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The subject: the tag in front, else the one selected in the Tags
     /// tool (where the front document is a tool's, not a tag's).

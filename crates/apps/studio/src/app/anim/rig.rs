@@ -497,6 +497,7 @@ pub struct KeyedPose {
     pub rest: Option<String>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether the document is an overlay (its keys are deltas).
     pub fn anim_doc_overlay(&self, doc: u64) -> Result<bool, AnimError> {

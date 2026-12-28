@@ -240,6 +240,7 @@ pub fn drawn(plan: &Plan, receipt: Option<&Receipt>) -> Vec<Drawn> {
 
 // The App's side.
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// `sources/<map>/plan.yaml` of the block-out document being followed.
     pub fn plan_path(&self) -> Option<PathBuf> {

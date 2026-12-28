@@ -524,6 +524,7 @@ pub(super) fn batch_label(labels: &[String], many: &str) -> Result<String, Strin
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// `tag` of the shown map with its unsaved edits, whole.
     pub(crate) fn loose_tag(&self, tag: TagId) -> Result<LooseTag, String> {

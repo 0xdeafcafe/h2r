@@ -50,6 +50,7 @@ impl Desk {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub fn controls_import(&mut self, png: &[u8]) -> Result<(), String> {
         if self.controls.stock() {

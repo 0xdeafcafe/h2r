@@ -337,6 +337,7 @@ pub fn sheet(from: Vec3, to: Vec3) -> Option<Shape> {
     size.iter().all(|side| *side >= LEAST).then(|| Shape::Rectangle { at: [(from[0] + to[0]) * 0.5, (from[1] + to[1]) * 0.5], size, turn: 0.0, z: snap(from[2]) + LIFT })
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The picked body, while the level still has it.
     pub fn pool(&self) -> Option<&Body> {

@@ -165,6 +165,7 @@ impl Game {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// How the read of the disc goes, or why it failed.
     pub(crate) fn game_colours_said(&self) -> Option<String> {

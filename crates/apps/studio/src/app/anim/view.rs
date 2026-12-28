@@ -26,6 +26,7 @@ pub struct Shown {
     pub base: Option<usize>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What stays on screen when a graph is read again: the same document,
     /// the same clip by name, the same model and base. `None` when the view

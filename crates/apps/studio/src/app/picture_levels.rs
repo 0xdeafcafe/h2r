@@ -65,6 +65,7 @@ fn moves(list: &mut Vec<Patch>, tags: &[String], level: Option<&str>, everywhere
     true
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Where picture `tag` (`bitm:<path>`) is changed. None for one that a
     /// package adds.

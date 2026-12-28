@@ -49,6 +49,7 @@ pub(crate) struct Outlined {
     placements: u64,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Outline every placement in the level that `tag` is in, straight or
     /// through another tag. They stay through picks and edits, until

@@ -66,6 +66,7 @@ fn faces_word(n: usize) -> String {
     if n == 1 { "1 face".into() } else { format!("{n} faces") }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What dropping the shader `asset` on the ray's surface would do, or
     /// why it is refused. Reads only.

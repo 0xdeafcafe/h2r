@@ -389,6 +389,7 @@ impl StageLight {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// `rig` and `background` as a posed character's picture takes them: not
     /// lit, the flat rig, with the level's light under the spot left off.

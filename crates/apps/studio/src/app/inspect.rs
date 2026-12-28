@@ -380,6 +380,7 @@ fn append(level: &mut LevelSoup, area: Area, s: Source) {
     level.spans.push(Span { area, triangles: t0..level.source.triangles.len() as u32, first_vertex: v0 });
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn inspect_findings(&self, face: &str) -> Option<usize> {
         if self.inspect_cache.rev != Some(self.session.world_rev()) {
@@ -556,6 +557,7 @@ impl App {
 
 /// Hold `e` as the explanation of its own address, as the lens finds it.
 #[cfg(test)]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn seed_face(&mut self, e: Explained) {
         self.inspect_sync();

@@ -58,6 +58,7 @@ pub(crate) fn corner(size: [u16; 2], at: [f32; 2]) -> [i16; 2] {
     ]
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Where a thing of `size` goes on `front` by itself: a free place, or
     /// the middle where there is none.

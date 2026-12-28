@@ -91,6 +91,7 @@ impl Review {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub fn review_stale(&self) -> bool {
         self.map_review

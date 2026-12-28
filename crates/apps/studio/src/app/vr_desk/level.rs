@@ -27,6 +27,7 @@ fn walled(hit: impl Fn(&Ray) -> Option<V3>, from: V3, to: V3) -> bool {
     met.is_some_and(|p| (p[0] - at[0]).hypot(p[1] - at[1]) < far + NEAR)
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn vr_floor(&self, at: V3) -> Option<V3> {
         self.session.surface_hit(&Ray { origin: at, dir: [0.0, 0.0, -1.0] })

@@ -495,6 +495,7 @@ fn script_rows(app: &mut App) -> Vec<Problem> {
         .collect()
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The World's own picture stopped being drawn.
     pub(crate) fn level_drawing_rows(&self) -> Vec<Problem> {
@@ -668,6 +669,7 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
     out
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whose findings Everything open lists. With a level in front that is
     /// the level's own: what is wrong with a menu waits on the Menus page.

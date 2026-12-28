@@ -169,6 +169,7 @@ impl Bench {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The page as it is, in front.
     pub(crate) fn film_show(&mut self) {

@@ -124,6 +124,7 @@ impl ObjectLights {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Reads the open level's lights when they are not in. A picture calls
     /// it each time it is asked for.

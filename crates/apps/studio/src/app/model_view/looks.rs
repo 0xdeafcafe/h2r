@@ -117,6 +117,7 @@ fn short(tag: &str) -> &str {
     tag.rsplit(['\\', ':']).next().unwrap_or(tag)
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn dress(
         &mut self,

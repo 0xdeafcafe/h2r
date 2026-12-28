@@ -204,6 +204,7 @@ impl Desk<'_> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What the World draws of the level's collision: read from the
     /// layer switches, so the Layers list and this toggle never disagree.

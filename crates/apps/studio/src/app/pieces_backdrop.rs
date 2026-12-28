@@ -78,6 +78,7 @@ impl Board {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn backdrop_source(&self) -> Result<Source, &'static str> {
         let missing = "Play this level to take a game picture";

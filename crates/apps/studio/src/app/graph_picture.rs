@@ -989,6 +989,7 @@ fn sky(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
 // ----------------------------------------------------------- from the map
 
 #[cfg(feature = "native")]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The bitmaps `paths` name, from the shown map, each with why it is
     /// not there when it is not.

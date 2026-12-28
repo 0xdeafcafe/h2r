@@ -34,6 +34,7 @@ pub(super) fn check(binding: &[PoseBinding]) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why the take in front cannot go into the line.
     pub fn faces_put_off(&mut self) -> Option<String> {

@@ -99,6 +99,7 @@ pub(crate) fn copy_of(copies: &[Copies], section: usize) -> Option<(&Copies, usi
     copies.iter().find_map(|c| Some((c, c.sections.iter().position(|s| *s == section)?)))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The versions of render model `mode`'s parts and what draws them.
     pub(crate) fn model_copies(&self, mode: TagId) -> Result<Vec<Copies>, String> {

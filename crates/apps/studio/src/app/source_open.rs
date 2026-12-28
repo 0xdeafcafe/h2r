@@ -160,6 +160,7 @@ fn prepare(path: &Path, fallback: Option<&Path>, forced: bool, stage: &AtomicUsi
     Ok(Ready::Halo2 { source, maps, groups, fallback, exe })
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Start a source chosen in the window, or run the same preparation
     /// inline when the caller uses synchronous opens.

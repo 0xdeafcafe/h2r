@@ -149,6 +149,7 @@ fn same_turn(a: [f32; 4], b: [f32; 4]) -> bool {
     (0..4).map(|k| a[k] * b[k]).sum::<f32>().abs() > 1.0 - 1e-6
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn pose_hand_bones(&self, left: bool) -> Result<HandBones, String> {
         let nodes = self.pose_nodes().map_err(|e| e.to_string())?;

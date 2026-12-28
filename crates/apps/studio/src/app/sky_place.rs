@@ -25,6 +25,7 @@ pub enum TakeTo {
     MySkies(String),
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The number of a new drag, for [`App::sky_put_at`] and
     /// [`App::sky_size_to`]: all that is done under one is one step of Undo.

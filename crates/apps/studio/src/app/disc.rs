@@ -42,6 +42,7 @@ pub(super) fn open_map_name(app: &App) -> Option<&str> {
     app.loaded_map().or_else(|| app.session.map_name())
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn disc_action(&mut self, action: DiscAction) -> Result<(), String> {
         match action {

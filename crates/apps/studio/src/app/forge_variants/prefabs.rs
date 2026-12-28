@@ -40,6 +40,7 @@ impl Batch {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     fn forge_batch(
         &mut self,

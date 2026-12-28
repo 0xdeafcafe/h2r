@@ -13,6 +13,7 @@ use crate::app::{Action, App};
 #[derive(Clone, Debug, PartialEq)]
 pub struct LevelsFrom(Option<PathBuf>, Option<PathBuf>, usize, bool);
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What [`Self::campaign_levels`] reads now: they are read again when it
     /// is another.
@@ -168,6 +169,7 @@ impl TestLevel {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Match setup offers only Halo 2 levels that can open without an import.
     pub(crate) fn test_levels(&mut self) -> Vec<TestLevel> {
@@ -372,6 +374,7 @@ impl MatchView {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn show_mission_level(&mut self, map: &str, actions: &mut Vec<Action>) {
         use crate::app::level_catalog::What;
@@ -389,6 +392,7 @@ impl App {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn skull_tint(tier: content::skull_about::SkullTier) -> [f32; 3] {
         match tier {

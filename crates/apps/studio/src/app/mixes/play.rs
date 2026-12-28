@@ -271,6 +271,7 @@ impl Mix {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The game's sound that sound `id` goes into, when the open level has
     /// it.

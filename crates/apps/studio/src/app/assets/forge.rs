@@ -163,6 +163,7 @@ pub fn forge_items(tags_root: &Path, set: &GameSet, q: &Query) -> Result<Value, 
     }))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The rows of a kind the tree's own list does not answer: the
     /// **Voices**, the **Forge variants** and the **Forge items**. `None`

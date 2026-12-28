@@ -426,6 +426,7 @@ pub struct Played {
 pub const MISSION_SETTINGS_SENT: &str =
     "It plays on the mission's difficulty, skulls, start and end. Co-op seats count in a lobby, and this game has one player";
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Open campaign `path` of local package `package`.
     pub fn campaign_open(&mut self, package: &str, path: &str) -> Result<(), Refusal> {

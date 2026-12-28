@@ -48,6 +48,7 @@ impl Document {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn cover_drop_target(&self) -> Option<&str> {
         let doc = &self.package_document;

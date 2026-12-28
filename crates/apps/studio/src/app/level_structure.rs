@@ -53,6 +53,7 @@ pub(crate) fn room_words(index: u32) -> String {
     format!("Room {index}")
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What the structure in hand is made of. None: no structure is in
     /// hand, because the level has several and the camera is in none.

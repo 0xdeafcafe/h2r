@@ -16,6 +16,7 @@ pub(super) struct SavedGeometry {
     pub(super) patch: Vec<u8>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The geometry that a package keeps of the map `name`: the package a
     /// save goes to before the others that are on. One that is not shown,

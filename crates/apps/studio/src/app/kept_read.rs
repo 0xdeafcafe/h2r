@@ -87,6 +87,7 @@ impl<K: Clone + PartialEq, T: Send + 'static> Kept<K, T> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether a [`Kept`] is read on a thread now.
     pub(crate) fn reads_kept_aside(&self) -> bool {

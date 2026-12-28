@@ -83,6 +83,7 @@ fn first() -> &'static Area {
     areas::by_id(areas::FIRST).unwrap_or(&areas::PARTS[0].areas[0])
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The area in front.
     pub fn globals_area(&self) -> &'static Area {

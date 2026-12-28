@@ -131,6 +131,7 @@ fn terrain_file(package: &Path, map: &str) -> PathBuf {
 }
 
 #[cfg(feature = "native")]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The packages and files the tools keep their documents in.
     pub(crate) fn tool_store(&self) -> HostStore {

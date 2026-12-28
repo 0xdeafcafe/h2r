@@ -116,6 +116,7 @@ fn supported_games(kind: map::CacheType, markers: impl FnOnce() -> std::collecti
         .collect()
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The open level's card: its package's when it has one, a store
     /// level's (a converted Halo 1 or Halo 3 level, `App::store_level_card`),
@@ -217,6 +218,7 @@ pub struct LevelCounts {
     pub cinematics: Option<usize>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// With several structures, never report the first one's numbers while
     /// the editor is still finding the current one. Groups are keyed by tag.
@@ -264,6 +266,7 @@ impl App {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// How many scripts the level has, once they are read.
     fn scripts_counted(&self) -> Option<usize> {

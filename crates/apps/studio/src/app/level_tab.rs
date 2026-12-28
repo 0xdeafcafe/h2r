@@ -125,6 +125,7 @@ impl LevelTab {
 /// The browser's level has no tabs: which it would be goes by the page in
 /// front, a mode's places that are shown, and the tool.
 #[cfg(not(feature = "native"))]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub fn level_tab(&self) -> Option<LevelTab> {
         if !self.session.is_open() {
@@ -138,6 +139,7 @@ impl App {
 }
 
 #[cfg(feature = "native")]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn level_tab_key(&self) -> Option<String> {
         if let Some(map) = self.loaded_halo1() {

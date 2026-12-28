@@ -104,6 +104,7 @@ pub fn brows(nodes: &[Node], rest: &[NodeDefault]) -> Vec<Brow> {
     out
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The character's brow bones, each with its weight as posed. None for
     /// a skeleton without them.

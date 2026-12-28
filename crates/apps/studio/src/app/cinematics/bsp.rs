@@ -139,6 +139,7 @@ pub fn own_switch(piece: &SetPiece, tick: u32) -> Option<BspRef> {
         .last()
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The BSP the shown scene plays in by the scripts that call it, else
     /// by where its first shot's camera is ([`inherited`], [`anchor`]).

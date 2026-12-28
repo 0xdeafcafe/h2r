@@ -41,6 +41,7 @@ impl super::CreaturesTool {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Give the map just opened the flocks the enabled packages have for it.
     pub(in crate::app) fn open_creatures_item(&mut self) {
@@ -113,6 +114,7 @@ impl App {
 
 /// The flocks and the game's copy of the level.
 #[cfg(feature = "native")]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// A play copy was made with the flocks as they are.
     pub(in crate::app) fn creatures_copied(&mut self) {

@@ -21,6 +21,7 @@ pub(super) fn small(art: &Art) -> Art {
     if art.width.max(art.height) > SIDE { Arc::new(shrink(art, SIDE)) } else { art.clone() }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Makes the small picture of the first of `keys` that was not tried
     /// yet.

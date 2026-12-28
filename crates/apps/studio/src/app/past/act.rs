@@ -91,6 +91,7 @@ fn take_back(
     Ok(went)
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Do what the History page, or an entry shown elsewhere, asks for.
     pub fn run_past(&mut self, ask: Ask) {

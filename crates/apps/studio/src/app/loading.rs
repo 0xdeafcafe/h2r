@@ -551,6 +551,7 @@ fn work(
     Ok(Landed::Level { read, package, laid, tags, copy: early })
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The package whose saved geometry the open level is shown with.
     pub fn laid_geometry(&self) -> Option<&str> {

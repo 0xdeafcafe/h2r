@@ -203,6 +203,7 @@ impl Mix {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Makes `moves` in `package`, and has every saved document of it go
     /// where `gone` leaves it. It is then called what `place` says of where

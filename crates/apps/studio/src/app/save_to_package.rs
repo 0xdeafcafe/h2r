@@ -15,6 +15,7 @@ const WHOLE: &str = if cfg!(feature = "native") {
     "File > Save patched copy downloads it with the whole map"
 };
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// File > Save for a map with no home of its own: the tags' draft is
     /// filed as patches in package `id` (`App::save_tags`), the level

@@ -23,6 +23,7 @@ use crate::app::{Action, App, ToolKind};
 
 pub use super::page::{Dest, LinkPage, Page};
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn open_string_labels(&mut self) -> Action {
         self.map_text.front = true;
@@ -228,6 +229,7 @@ pub fn tool_key(tool: ToolKind) -> &'static str {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// A tab's stable key: the same for the tab's whole life, whatever its
     /// document shows. The map's tab is `world`; a tool's document its

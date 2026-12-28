@@ -272,6 +272,7 @@ fn parse(name: &str, text: &str) -> Result<Graph, String> {
     serde_json::from_str(text).map_err(|e| format!("{name}: this is not a shader graph: {e}"))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The tag a loose tag's reference names, whole, when this map has its
     /// data.

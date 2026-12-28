@@ -153,6 +153,7 @@ pub fn picture(preview: &[u8]) -> Picture {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The Map Pack group's maps, in the game's order: the open map pack
     /// disc's, else the installed ones.

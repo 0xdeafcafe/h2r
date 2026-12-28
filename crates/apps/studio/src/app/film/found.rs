@@ -259,6 +259,7 @@ impl Found {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The lists for the disc that is open: started the first time they are
     /// asked for, and longer as each level is read.

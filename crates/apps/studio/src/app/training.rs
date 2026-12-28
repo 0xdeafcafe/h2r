@@ -763,6 +763,7 @@ fn kept(dir: &Path) -> Option<Kept> {
     Some(Kept { id: round_id(dir), name: run.name, made: run.made, steps: run.steps.len(), of: run.setup.steps, reward })
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The multiplayer maps of the open source: their files' names, and what
     /// they are called.

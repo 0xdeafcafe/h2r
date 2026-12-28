@@ -573,6 +573,7 @@ fn anchor(found: &Found<'_>, name: &str) -> Option<Anchor> {
     Some(Anchor { object: from.name.clone(), position: from.position.map(f64::from), yaw: f64::from(from.yaw) })
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Changes the timeline of the document `name` names (else the shown
     /// one) as one undo step: the ids of what it made.

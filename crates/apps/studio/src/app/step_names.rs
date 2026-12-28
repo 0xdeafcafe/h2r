@@ -34,6 +34,7 @@ fn differ<T>(changes: impl Iterator<Item = (T, T)>, most: usize, did: impl Fn(T,
     changes.take(most).map(|(before, after)| did(before, after)).collect()
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The names of the steps Undo (`undo`), or Redo, takes, the next one
     /// first and at most `most`: empty with none to take.

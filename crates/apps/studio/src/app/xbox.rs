@@ -225,6 +225,7 @@ impl Work {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why the open level can't go to the original Xbox, if it can't.
     pub fn xbox_export_off(&self) -> Option<&'static str> {
@@ -650,6 +651,7 @@ fn problem(code: &str, severity: Severity, message: String, what: &str, place: &
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The rows of the last check: what stops an export is an error, the rest
     /// is noted.

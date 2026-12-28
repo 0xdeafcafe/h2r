@@ -293,6 +293,7 @@ pub(super) fn clean_name(name: &str) -> Result<String, String> {
     Ok(n.to_owned())
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The local packages a picture can be kept in, by id.
     pub fn new_asset_packages(&self) -> Vec<String> {

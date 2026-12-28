@@ -184,6 +184,7 @@ pub fn resolution_json(patch: &Patch, r: &Resolution) -> Value {
     })
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The class of each map of the tree, from its manifest.
     #[cfg(feature = "native")]

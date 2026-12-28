@@ -39,6 +39,7 @@ pub(super) struct Carried {
     pub reach: Vec<[f32; 3]>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What the look of `setup` carries, on `body` posed as `nodes`. What
     /// cannot be drawn is said in `notes`.

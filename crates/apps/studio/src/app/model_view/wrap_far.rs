@@ -254,6 +254,7 @@ pub(super) fn wear_one((made, a): (&[Made], u16), (others, b): (&[Made], u16)) -
 /// Steps for the copies, and what is to be said of them.
 type Along = (Vec<(MeshTarget, Vec<MeshOp>)>, Vec<String>);
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What becomes of the copies drawn from further away of the parts of
     /// `tag`'s model that `changes` changes.

@@ -40,6 +40,7 @@ fn frame(size: [u32; 2]) -> [u32; 2] {
     size.map(|n| n.clamp(16, 2048))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Use a real object even if the paint editor is previewing a swatch.
     /// Keep the same wearer across all results and the Before view.

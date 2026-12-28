@@ -139,6 +139,7 @@ fn kind_of(name: &str) -> ClipKind {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What is wrong with document `doc` worn by `model`, the worst first.
     pub(crate) fn anim_found(&mut self, doc: u64, model: Option<&str>) -> Result<Findings, AnimError> {

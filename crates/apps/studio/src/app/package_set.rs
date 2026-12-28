@@ -179,6 +179,7 @@ impl Cache {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The package set for the window's per-frame reads: the baked
     /// packages and the folders under the data root, read once per

@@ -57,6 +57,7 @@ impl Slot {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// His model once it is read. The first call begins to read it, beside
     /// the frames; another Halo 1 opened since is read in its place only

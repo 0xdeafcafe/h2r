@@ -340,6 +340,7 @@ impl Batch {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Moves the batch on by one step: a running row is said; else the
     /// next queued row starts running (so a frame shows it so before the

@@ -10,6 +10,7 @@ use crate::app::App;
 use crate::app::bench_stage::StageView;
 use crate::app::map_pack::Picture;
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn hud_vitals(&self) -> Option<[f32; 2]> {
         let (_, player) = self.pairing.player()?;

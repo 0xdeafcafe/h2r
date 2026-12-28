@@ -332,6 +332,7 @@ fn target(session: &Session, loaded: Option<&str>, package: impl FnOnce() -> Str
 }
 
 /// What the panels, the socket and the running game's answers call.
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The package edits go to and the map the water is for, or why water
     /// cannot be placed now ([`target`]).
@@ -448,6 +449,7 @@ impl Desk<'_> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl DeskMut<'_> {
     /// The package edits go to and the map the water is for ([`target`]).
     pub(super) fn water_target(&self) -> Result<(String, String), String> {

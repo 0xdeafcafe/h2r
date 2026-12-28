@@ -900,6 +900,7 @@ fn defaults(piece: &Piece) -> Vec<NodeDefault> {
         .collect()
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Whether `page` shows the tag in front as a model: its own tab, or an
     /// object's Model lens.

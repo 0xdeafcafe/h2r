@@ -98,6 +98,7 @@ pub(crate) struct History {
     steps: BTreeMap<u64, Arc<Step>>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Count the typed references that will change with this level name.
     pub(crate) fn preview_script_rename(

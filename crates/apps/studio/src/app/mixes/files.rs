@@ -45,6 +45,7 @@ fn read(path: &Path) -> Result<Wave, String> {
     Wave::import(&bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Opens a WAV, a FLAC or a saved document, in front. One that is open
     /// comes to the front.

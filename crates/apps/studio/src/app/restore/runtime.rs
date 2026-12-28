@@ -50,6 +50,7 @@ impl Pending {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(super) fn restart_marker(&mut self, prior: Option<RunMarker>, owns_marker: bool) {
         self.frame.restart.prior = prior;

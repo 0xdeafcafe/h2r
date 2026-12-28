@@ -1074,6 +1074,7 @@ fn open_source(
         .ok_or_else(|| "the source did not open as an authored asset".into())
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// A snapshot of the strip, with the front identified separately from
     /// order, and any tab behind a link page identified by the same key.

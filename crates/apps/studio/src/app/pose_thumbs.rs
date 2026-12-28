@@ -65,6 +65,7 @@ fn address(map: &str, object: TagId) -> String {
     format!("{}/{:08x}", map.to_ascii_lowercase(), object.0)
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The picture of character `object` of the source's map `map`, asked
     /// of the worker when it is new and the worker has few waiting.

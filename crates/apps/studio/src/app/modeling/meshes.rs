@@ -15,6 +15,7 @@ pub(crate) struct LevelMeshes {
     models: Option<std::sync::Arc<crate::app::tag_doc::BroughtMap>>,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The open map, to read its meshes from.
     pub(crate) fn level_meshes(&self) -> Result<LevelMeshes, String> {

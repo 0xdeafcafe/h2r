@@ -758,6 +758,7 @@ pub fn diff(
 
 // ---- the window ----
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// [`super::Action::ForkAsset`]: **Fork for this map** on the open
     /// map, into the edit target (else Unsorted, `App::save_package`).

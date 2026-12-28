@@ -176,6 +176,7 @@ fn label_of(tag: &str) -> String {
     format!("Sounds of {tag}")
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Looping sound `path` as it is once `package` is built. One that
     /// neither has yet is empty.

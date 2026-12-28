@@ -706,6 +706,7 @@ pub fn default_dir(data_root: &Path) -> PathBuf {
     data_root.join("tag-bundles")
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// [`super::Action::TagExport`]: write tags of the shown document as a
     /// bundle to `out` (refused inside a Git checkout).

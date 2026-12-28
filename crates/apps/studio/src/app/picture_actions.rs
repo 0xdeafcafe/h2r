@@ -25,6 +25,7 @@ struct PickedRow {
     target: Target,
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Only a whole, mapped colour texture has model parts. A sprite or
     /// a package-only reference still has its original flat view.

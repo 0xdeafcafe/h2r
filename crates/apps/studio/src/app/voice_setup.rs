@@ -481,6 +481,7 @@ fn say(f: &Facts, of: &Pronouns) -> Card {
     card
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Every voice's id: the game's, then the user's own.
     pub fn voice_ids(&self) -> Vec<String> {

@@ -1797,6 +1797,7 @@ impl Default for App {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     pub(crate) fn campaign_evolved_scan(&self) -> Option<&campaign_evolved_scan::Scan> { self.campaign_evolved_scan.as_ref() }
     pub fn new() -> Self {
@@ -2370,6 +2371,11 @@ impl App {
     /// Run an action. One that would drop unsaved edits is held instead,
     /// and [`Self::pending`] asks the user ([`Self::resolve`]).
     pub fn dispatch(&mut self, action: Action) {
+        // A test that listens keeps what the hand sent (docs/apps/studio/ui-hits.md).
+        #[cfg(all(test, feature = "native"))]
+        if heard::takes(&action) {
+            return;
+        }
         // The Playlists page is a Live admin's: the Live menu shows its
         // row to an admin alone, and a page route asks again.
         let playlists = matches!(&action, Action::OpenPage(key) if key == "playlists")

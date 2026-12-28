@@ -77,6 +77,7 @@ impl Checkpoints {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The open map's checkpoints, oldest first.
     pub fn checkpoints(&self) -> &[Checkpoint] {
