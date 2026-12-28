@@ -230,7 +230,10 @@ fn hint(app: &App) -> String {
         if let Some(why) = &trying.error {
             return format!("{why}. Esc puts it back.");
         }
-        let axes = if trying.op == BuildOp::Pull || trying.op.has_plane() { "X, Y, Z keep it to one axis." } else { "Move the pointer or type a number." };
+        if trying.op == BuildOp::Pull {
+            return "E pulls out, I insets, B rounds, K cuts. X, Y and Z keep to one axis. Return keeps it, Esc puts it back.".into();
+        }
+        let axes = if trying.op.has_plane() { "X, Y, Z keep it to one axis." } else { "Move the pointer or type a number." };
         return format!("{axes} Return keeps it. Esc puts it back.");
     }
     let tools = &app.bsp.whole_tools;

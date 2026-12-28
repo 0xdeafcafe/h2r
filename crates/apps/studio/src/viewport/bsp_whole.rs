@@ -8,7 +8,7 @@
 //! click keeps it, Esc or a right click takes it back. With Paint on, a
 //! left drag paints the base map of the face under the pointer.
 //!
-//! E, I, B and Ctrl+R try the operation they name, which then follows
+//! E, I, B and K try the operation they name, which then follows
 //! the pointer or a typed number ([`super::bsp_build`]), as the Geometry
 //! tool's tiles do. The edges the edits opened are drawn red.
 //!
@@ -170,10 +170,10 @@ impl WholeInput {
                 actions.push(whole(WholeAction::Op { ops: vec![MeshOp::Mode { mode: SelectMode::Face }], merge: None }));
                 return true;
             }
-            if pressed(Key::B) {
-                let op = BuildOp::Bevel;
+            if let Some((_, op)) = [(Key::B, BuildOp::Bevel), (Key::K, BuildOp::Cut)].into_iter().find(|&(key, _)| pressed(key)) {
+                let ray = (op == BuildOp::Cut && hovered).then(|| self.ray_at(io.mouse_pos())).flatten();
                 self.hint = None;
-                actions.push(whole(WholeAction::Try { op, tools: desk.bsp.build.started(op), ray: None }));
+                actions.push(whole(WholeAction::Try { op, tools: desk.bsp.build.started(op), ray }));
                 return true;
             }
             // O proportional, C paint selection, P paint the texture.

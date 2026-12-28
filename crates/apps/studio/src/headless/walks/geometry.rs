@@ -149,6 +149,10 @@ fn round_edge(w: &mut Walk<'_>, wall: Wall, slot: u16) -> Result<()> {
     let before = w.app.modeling.session.mesh(wall.room).context("no wall mesh")?;
     ensure!(before.selection().edges().count() == 1, "click did not pick one edge");
     let counts = before.counts();
+    w.key(Key::K)?;
+    ensure!(w.app.desk().whole_trying().is_some_and(|t| t.op == BuildOp::Cut), "K did not start Cut");
+    w.key(Key::Escape)?;
+    ensure!(counts_at(&w.app)? == counts, "Escape did not put Cut back");
     w.key(Key::B)?;
     ensure!(w.app.desk().whole_trying().is_some_and(|t| t.op == BuildOp::Bevel && t.error.is_none()),
         "B did not round the edge: {:?}", w.app.desk().whole_trying().map(|t| &t.error));

@@ -176,7 +176,7 @@ const fn keys(op: BuildOp) -> Bound {
         BuildOp::Pull => Bound::Own("E"),
         BuildOp::Inset => Bound::Own("I"),
         BuildOp::Bevel => Bound::Own("B"),
-        BuildOp::Cut => Bound::Own("Ctrl+R"),
+        BuildOp::Cut => Bound::Own("K"),
         BuildOp::Bridge | BuildOp::Fill => Bound::Own("F"),
         BuildOp::Delete => Bound::Own("X"),
         _ => Bound::Focused("Return"),
@@ -405,7 +405,11 @@ impl Form {
             } else {
                 does(op)
             };
-            let key = if part.is_some() && op == BuildOp::Bevel { Bound::Own("Ctrl+B") } else { keys(op) };
+            let key = match (part.is_some(), op) {
+                (true, BuildOp::Bevel) => Bound::Own("Ctrl+B"),
+                (true, BuildOp::Cut) => Bound::Own("Ctrl+R"),
+                _ => keys(op),
+            };
             if Tool::new(&id, icon(op), name, tip).key(key).on(part.is_none() && build.op == op).off(off).show(ui) {
                 if let Some(k) = command {
                     tools::key(cx, part, k);

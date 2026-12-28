@@ -418,7 +418,7 @@ every edit is a `WholeAction` (`app/bsp_whole.rs`).
 | A, Alt+A, Ctrl+I, L, Ctrl+=, Ctrl+- | all, none, invert, linked, grow, shrink (over seams) |
 | G, R, S | a live drag about the whole selection's centre: X, Y, Z keep it to an axis (Shift: the plane without it), a typed number sets it, Enter or a click keeps it, Esc or a right click takes it back |
 | O | proportional editing; during a drag the wheel (or Page Up, Page Down) grows and shrinks its radius, drawn as a circle round the pivot |
-| E, I, B, Ctrl+R | try Pull out, Inset, Round or Cut (through the edge under the pointer). The number follows the pointer or is typed (a cut's in hundredths). X, Y and Z set the direction or plane. In Pull, the arrows do the same, and choosing the same direction again goes straight out. Return or a click away from the arrows keeps the edit. Esc or right click puts it back (`viewport/bsp_build.rs`). |
+| E, I, B, K | try Pull out, Inset, Round or Cut (through the edge under the pointer). The number follows the pointer or is typed (a cut's in hundredths). X, Y and Z set the direction or plane. In Pull, the arrows do the same, and choosing the same direction again goes straight out. Return or a click away from the arrows keeps the edit. Esc or right click puts it back (`viewport/bsp_build.rs`). |
 | M, X, Ctrl+X, F, Shift+D, ... | merge (at the whole selection's centre), delete, dissolve, fill, duplicate: the keymap of [modeling.md](../../tools/mesh-edit/modeling.md#the-tools-in-the-window) on every cluster with a selection |
 | The gizmo | the same live drag as G, R and S |
 | P | paint the texture: a left drag paints the base map under the pointer |
