@@ -970,7 +970,9 @@ zero-tick frame before mounting the simulation.
 
 World opens **Game** beside the picture when a round starts
 (`ui/screens/world/mod.rs`, `ui/play.rs`). Click the Spartan picture to
-play. Escape gives back a borrowed unit first, then releases the keys.
+play. The picture offers this only when a click takes the controls. Inspect,
+an armed Forge piece and the level editor keep their own clicks. Escape
+gives back a borrowed unit first, then releases the keys.
 The picture toolbar switches between **Spartan** and **Free cam** and takes
 or releases the controls. **Playing** shows the map, game mode, live player count and who has the keys.
 **Advanced** holds the controller choices, Director, Grip and session diagnostics.

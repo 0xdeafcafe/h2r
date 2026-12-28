@@ -60,6 +60,11 @@ fn draw_trigger_volume() -> Result<()> {
                 "click did not take Volume"
             );
             aim(w, floor.at[0])?;
+            let picture = crate::probe::items().into_iter()
+                .find(|item| item.label == "##game-view-picture")
+                .context("missing World picture under the Volume tool")?;
+            w.check(picture.tip.contains("selected tool") && !picture.tip.contains("play"),
+                format!("Volume picture offered the wrong action: {}", picture.tip));
             w.input(super::Step::Down)?;
             aim(w, floor.at[1])?;
             w.input(super::Step::Up)?;
