@@ -1,6 +1,6 @@
 //! **Appears in**: the kinds of game a placed thing is there for, as Level's
 //! Properties and a Forge variant's both show it
-//! (docs/apps/studio/design/world.md, "Properties"). A row is a kind, and
+//! (docs/apps/studio/design/world.md, "Select"). A row is a kind, and
 //! under it are the game types that play with that kind's weapons and
 //! vehicles (`App::game_types_by_kind`), each of which opens on a press.
 //!
