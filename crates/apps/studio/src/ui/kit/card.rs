@@ -24,8 +24,8 @@ pub(crate) type Shown = (TextureId, [u32; 2]);
 
 /// The .th face shared by picture cards and tiles.
 pub(super) const THUMB: [f32; 4] = t::THUMB;
-pub(super) const NAME_LINE: f32 = 16.0;
-pub(super) const CAPTION_LINE: f32 = 14.0;
+pub(super) const NAME_LINE: f32 = size::BODY_LINE;
+pub(super) const CAPTION_LINE: f32 = size::CAPTION_LINE;
 pub(super) const CAPTION_PAD: f32 = 2.0;
 
 /// One point inside the thumbnail and, when selected, one outside it.
@@ -91,7 +91,7 @@ impl ShotSize {
         match self {
             Self::Standard => (width * 9.0 / 16.0).round(),
             Self::Shelf => 84.0,
-            Self::Object => 68.0,
+            Self::Object => size::OBJECT_PICTURE[1],
         }
     }
 }
@@ -238,7 +238,7 @@ pub(crate) const BUILDING: [f32; 2] = [BUILDING_PICTURE[0], BUILDING_PICTURE[1] 
 pub(crate) const PICTURE_ROW: f32 = size::ROW;
 /// How tall a way to go on is, and the inset and size of its icon.
 pub(crate) const CHOICE: f32 = 52.0;
-const CHOICE_ICON: [f32; 2] = [13.0, 22.0];
+const CHOICE_ICON: [f32; 2] = [13.0, 24.0];
 /// The room of the box at the right of a [`Card::member`].
 const MEMBER_BOX: f32 = 32.0;
 
@@ -257,10 +257,10 @@ pub(crate) enum PicturedChoice {
 impl PicturedChoice {
     fn metrics(self) -> (f32, [f32; 2], f32) {
         match self {
-            Self::TestLevel => (45.0, [64.0, 36.0], 4.0),
-            Self::Rotation => (80.0, [140.0, 64.0], 8.0),
-            Self::Recent => (52.0, [68.0, 40.0], 6.0),
-            Self::Package => (84.0, [76.0, 76.0], 4.0),
+            Self::TestLevel => (45.0, size::TEST_LEVEL_PICTURE, 4.0),
+            Self::Rotation => (80.0, size::ROTATION_PICTURE, 8.0),
+            Self::Recent => (52.0, size::RECENT_PICTURE, 6.0),
+            Self::Package => (84.0, size::PACKAGE_THUMB, 4.0),
             Self::CampaignSaved => (52.0, [72.0, 40.0], 6.0),
             Self::CampaignSource => (56.0, [84.0, 44.0], 6.0),
         }

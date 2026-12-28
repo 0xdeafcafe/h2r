@@ -19,7 +19,7 @@ pub(crate) const HEAD: f32 = size::BAND;
 pub(crate) const SITTING: f32 = 22.0;
 pub(crate) const POINT: f32 = size::BAND;
 
-const PICTURE: [f32; 2] = [68.0, 40.0];
+const PICTURE: [f32; 2] = size::RECENT_PICTURE;
 const PICTURE_ICON: f32 = 20.0;
 const DOT: f32 = size::MARKER;
 const POINT_RADIUS: f32 = size::MARKER * std::f32::consts::FRAC_1_SQRT_2;
