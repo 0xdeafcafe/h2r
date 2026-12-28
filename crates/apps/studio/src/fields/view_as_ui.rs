@@ -121,7 +121,7 @@ impl Cx<'_, '_> {
         let apply = layout::column(ui, |column| {
             let _wrap = ui.push_text_wrap_pos(0.0);
             column.gap(space::GROUP);
-            column.put(|width| math_kind(ui, width, f, &mut d));
+            math_kind(ui, column, f, &mut d);
             column.put(|width| math_values(ui, width, &mut d, length_unit));
             math_preview(ui, column, &mut d);
             column.put(|_| ui.separator());
@@ -140,19 +140,22 @@ impl Cx<'_, '_> {
     }
 }
 
-fn math_kind(ui: &Ui, width: f32, f: &Field, d: &mut view_as::Draft) {
-    words::wrapped(ui, super::row::label(f));
+fn math_kind(ui: &Ui, column: &mut Column<'_>, f: &Field, d: &mut view_as::Draft) {
+    column.put(|_| words::wrapped(ui, super::row::label(f)));
     let kinds = ViewAs::options(d.vals.len());
     let labels: Vec<&str> = kinds.iter().map(|k| k.words()).collect();
     let on = kinds.iter().position(|k| *k == d.kind).unwrap_or(usize::MAX);
-    let view = Combo::new("math-as", Tip::new("View as", "What the numbers are"), d.kind.words(), width);
-    if let Some(kind) = view.choose(ui, &labels, on).and_then(|i| kinds.get(i)) {
+    let kind = column.put(|width| {
+        let view = Combo::new("math-as", Tip::new("View as", "What the numbers are"), d.kind.words(), width);
+        view.choose(ui, &labels, on).and_then(|i| kinds.get(i))
+    });
+    if let Some(kind) = kind {
         d.kind = *kind;
         d.message = None;
     }
     if d.kind.is_length() {
         let does = format!("Shows lengths in metres. 1 world unit is {} m", view_as::WORLD_UNIT_METRES);
-        button::check(ui, "math-metres", &Tip::new("Metres", &does), &mut d.metres, false, None);
+        column.put(|_| button::check(ui, "math-metres", &Tip::new("Metres", &does), &mut d.metres, false, None));
     }
 }
 
@@ -163,7 +166,7 @@ fn math_tiles(ui: &Ui, width: f32, tall: f32, count: usize, draw: impl FnMut(usi
     layout::tiles(ui, width, [least.max(size::VALUE_ROW_INLINE), tall], space::FIELD, count, draw);
 }
 
-fn math_values(ui: &Ui, width: f32, d: &mut view_as::Draft, length_unit: Option<&str>) {
+fn math_values(ui: &Ui, width: f32, d: &mut view_as::Draft, length_unit: Option<&'static str>) {
     let mut shown = d.shown();
     let names = view_as::component_names(d.kind, shown.len());
     let unit = match d.kind {
@@ -178,9 +181,10 @@ fn math_values(ui: &Ui, width: f32, d: &mut view_as::Draft, length_unit: Option<
     let line = ui.text_line_height();
     let mut edited = false;
     math_tiles(ui, width, line + space::GROUP + size::field(), shown.len(), |i, tile| {
-        let mut cell = layout::Dock::new(ui, tile).gap(space::GROUP);
+        let mut cell = layout::Dock::new(ui, tile);
+        cell.gap(space::GROUP);
         cell.top(line, |name| {
-            let text = words::fit(ui, names[i], name.width());
+            let text = words::fit(ui, &names[i], name.width());
             words::coloured(ui, theme::FAINT, text);
         });
         cell.fill(|value| {
@@ -276,7 +280,7 @@ fn math_expressions(ui: &Ui, column: &mut Column<'_>, d: &mut view_as::Draft) {
     let names = view_as::component_names(d.kind, d.vals.len());
     column.put(|width| {
         math_tiles(ui, width, size::field(), names.len(), |i, cell| {
-            let name = names[i];
+            let name = &names[i];
             TextField::new(&format!("math-expr{i}"), Tip::new(name, "Expression for this value"), name, cell.width())
                 .show(ui, &mut d.exprs[i]);
         });
