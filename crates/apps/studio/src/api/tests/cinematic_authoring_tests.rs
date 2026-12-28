@@ -310,6 +310,13 @@ fn a_saved_cinematic_is_package_source_a_fresh_window_lists() {
     assert_eq!(unsorted["package"], "scratch", "{unsorted}");
     let text = std::fs::read_to_string(t.path(&format!("data/packages/scratch/{source}"))).unwrap();
     assert!(text.contains("name: later"), "{text}");
+    // And it is there when the level is opened again.
+    let mut again = App::new();
+    again.set_data_root(t.path("data"));
+    let mut api3 = Api::new();
+    call(&mut api3, &mut again, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    let l = call(&mut api3, &mut again, m::CINEMATIC_LIST, json!({}));
+    assert_eq!((&l["authored"][0]["name"], &l["authored"][0]["saved"]), (&json!("the_arrival"), &json!(true)), "{l}");
 }
 
 #[test]

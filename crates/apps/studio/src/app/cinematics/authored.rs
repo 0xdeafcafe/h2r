@@ -29,6 +29,7 @@ use ::workspace::cinematic::{self as cine, Change, Cinematic, Flag, Key, Point, 
 use super::{Facts, Landed, Refusal, Row, history, line};
 use crate::app::App;
 use crate::app::camera_keys::KeyHistory;
+use crate::app::patch_store::SCRATCH;
 
 /// What a new cinematic starts as. The ones with cameras place them from
 /// the World view.
@@ -498,7 +499,15 @@ impl App {
         self.loaded_map().or_else(|| self.session.map_name()).map(str::to_owned)
     }
 
-    /// Read the open map's documents from the edit target, when another
+    /// The package the documents are read from: the one a save goes to, the
+    /// edit target, else Unsorted once a save has made it.
+    fn cinematic_package(&self) -> Option<String> {
+        self.edit_target().or_else(|| {
+            crate::app::package_doc::local_dir(&self.data_root(), SCRATCH).ok().map(|_| SCRATCH.to_owned())
+        })
+    }
+
+    /// Read the open map's documents from [`Self::cinematic_package`], when another
     /// map than the one read is open, or the map was opened again. A
     /// re-read of the same opening (a compile's) keeps them as edited.
     pub(crate) fn cinematic_authored_read(&mut self) {
@@ -509,7 +518,7 @@ impl App {
         }
         let mut a = Authored { map: map.clone(), rev, ..Authored::default() };
         if let Some(map) = &map
-            && let Some(package) = self.edit_target()
+            && let Some(package) = self.cinematic_package()
         {
             match read_package(&self.data_root(), &package, map) {
                 Ok((docs, unread)) => {
