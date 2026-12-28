@@ -84,6 +84,22 @@ pub fn arrow(from: V3, to: V3, radius: f32) -> Vec<Face> {
     out
 }
 
+/// A box about `centre`, `half` as far as each of its faces along `axes`.
+pub fn block(centre: V3, axes: [V3; 3], half: f32) -> Vec<Face> {
+    let axes = axes.map(unit);
+    let mut out = Vec::with_capacity(6);
+    for k in 0..3 {
+        let (u, v) = (scale(axes[(k + 1) % 3], half), scale(axes[(k + 2) % 3], half));
+        for side in [1.0, -1.0] {
+            let way = scale(axes[k], side);
+            let at = add(centre, scale(way, half));
+            let corner = |a: f32, b: f32| add(at, add(scale(u, a), scale(v, b)));
+            out.push(Face { corners: vec![corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0)], out: way });
+        }
+    }
+    out
+}
+
 /// A ring of `radius` about `axis` through `centre`, its tube `tube` thick.
 pub fn ring(centre: V3, axis: V3, radius: f32, tube: f32) -> Vec<Face> {
     let a = unit(axis);

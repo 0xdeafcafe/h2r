@@ -310,7 +310,7 @@ fn has_root(
     false
 }
 
-fn has_model(session: &Session, marker: &Marker) -> bool {
+pub(super) fn has_model(session: &Session, marker: &Marker) -> bool {
     session.has_placement_model(marker)
         || (session.native_loaded()
             && marker
@@ -391,7 +391,7 @@ fn model_bounds(session: &Session, tag: TagId, bare: Option<&LiveMesh>) -> Optio
     None
 }
 
-fn model(
+pub(super) fn model(
     outline: &mut Outline,
     session: &Session,
     tag: TagId,

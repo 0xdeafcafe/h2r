@@ -132,7 +132,7 @@ impl Hand for Arrange {
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
-        if cx.ui.is_key_pressed_with_repeat(Key::Escape, false) || cx.studio.viewport.modal.is_some() || super::playing(cx.app).is_some() {
+        if cx.ui.is_key_pressed_with_repeat(Key::Escape, false) || cx.studio.viewport.has_keys(cx.ui) || super::playing(cx.app).is_some() {
             self.selection = BoxSelect::default();
         }
         // Take the pointer for the box instead of starting a move on the

@@ -34,6 +34,9 @@ use crate::ui::kit::drag::{self, Carried};
 
 /// How much of a ghost shows: less than the thing itself does.
 const SHOWN: f32 = 0.82;
+/// What a thing on its way left shows less still, and blue, so that it is not
+/// taken for the thing.
+const LEFT: [f32; 4] = [0.55, 0.78, 1.0, 0.4];
 /// The most that stand at once. A scatter of more shows its first.
 const MOST: usize = 400;
 /// The ring where one goes, and the line that says which way it faces, for
@@ -102,12 +105,15 @@ pub(crate) struct Ghosts {
     /// What the screen asks for each frame: taken as it is drawn.
     pub(crate) next: Option<Next>,
     pub(crate) standing: Vec<(Arc<Piece>, Vec<Stand>)>,
+    /// Where what is on its way stood ([`super::left_behind`]).
+    pub(super) left: Vec<(Arc<Piece>, Vec<Stand>)>,
     pub(crate) people: Vec<Person>,
     /// What a cutscene of the disc lights them with. None is Studio's own.
     pub(crate) light: Option<Lit>,
     /// Where the next one goes, as last drawn.
     landing: Option<Placed>,
     shown: Option<Shown<Standing>>,
+    left_shown: Option<Shown<Standing>>,
     acting: Option<Shown<Acting>>,
     people_outlines: Outlines,
     people_depth: OutlineDepth,
@@ -244,7 +250,21 @@ impl Ghosts {
     }
 }
 
+const STAND: Draws<Standing> = |ghost, gpu, standing, camera| ghost.render(gpu.device, gpu.queue, standing, camera);
+
 impl ViewportView {
+    /// What was left, under every handle.
+    pub(super) fn ghosts_left(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, over: &Over<'_>) {
+        let left = std::mem::take(&mut self.tools.ghost.left);
+        let shown = &mut self.tools.ghost.left_shown;
+        if left.is_empty() {
+            return Shown::put_away(shown, gpu);
+        }
+        if let Some(id) = Shown::picture(shown, gpu, sorted(&left), over.camera, pixels(ui, over), None, STAND) {
+            lay(ui, over, id, LEFT);
+        }
+    }
+
     /// Draws what is asked for over the picture. `free` is a pointer on the
     /// picture and off everything over it.
     pub(super) fn ghosts(&mut self, ui: &Ui, stage: &mut dyn Stage, gpu: &mut Gpu<'_>, over: &Over<'_>, free: bool) -> bool {
@@ -252,6 +272,13 @@ impl ViewportView {
         let actor = self.people(ui, gpu, over, free && !ui.io().key_alt(), show_handles);
         if let Some(track) = actor.filter(|_| ui.is_mouse_clicked(MouseButton::Left)) {
             stage.dispatch(StageAction::Cinematic(CinematicAction::AuthorPick(Some(Pick::Track(track)))));
+        }
+|| ghost.render(gpu.device, gpu.queue, standing, camera);
+        let left = std::mem::take(&mut self.tools.ghost.left);
+        if left.is_empty() {
+            Shown::put_away(&mut self.tools.ghost.left_shown, gpu);
+        } else if let Some(id) = Shown::picture(&mut self.tools.ghost.left_shown, gpu, sorted(&left), over.camera, pixels(ui, over), None, draw) {
+            lay(ui, over, id, LEFT);
         }
         let next = self.tools.ghost.next.take();
         let mut groups = std::mem::take(&mut self.tools.ghost.standing);
@@ -263,10 +290,9 @@ impl ViewportView {
         if let (Some(Next { piece: Some(piece), .. }), Some(to)) = (&next, self.tools.ghost.landing) {
             groups.insert(0, (piece.clone(), vec![Stand::turned(to.at, to.ypr, to.scale)]));
         }
-        let draw: Draws<Standing> = |ghost, gpu, standing, camera| ghost.render(gpu.device, gpu.queue, standing, camera);
         let shown = &mut self.tools.ghost.shown;
-        if let Some(id) = Shown::picture(shown, gpu, sorted(&groups), over.camera, pixels(ui, over), None, draw) {
-            lay(ui, over, id, SHOWN);
+        if let Some(id) = Shown::picture(shown, gpu, sorted(&groups), over.camera, pixels(ui, over), None, STAND) {
+            lay(ui, over, id, [1.0, 1.0, 1.0, SHOWN]);
         }
         // While it is turned the card would only be in the way.
         if let (Some(card), Some(to)) = (next.and_then(|next| next.card), self.tools.ghost.landing)
@@ -292,7 +318,7 @@ impl ViewportView {
         let Some(id) = Shown::picture(acting, gpu, cast(&people), over.camera, pixels(ui, over), light, draw) else {
             return None;
         };
-        lay(ui, over, id, 1.0);
+        lay(ui, over, id, [1.0; 4]);
         if !show_handles {
             return None;
         }
@@ -401,10 +427,10 @@ fn pixels(ui: &Ui, over: &Over<'_>) -> [u32; 2] {
     std::array::from_fn(|k| (over.size[k] * scale[k]).round().clamp(1.0, 8192.0) as u32)
 }
 
-/// Picture `id` over all of `over`, `shown` of it.
-fn lay(ui: &Ui, over: &Over<'_>, id: ExternalTextureId, shown: f32) {
+/// Picture `id` over all of `over`, in `ink`.
+fn lay(ui: &Ui, over: &Over<'_>, id: ExternalTextureId, ink: [f32; 4]) {
     let (a, b) = (over.origin, [over.origin[0] + over.size[0], over.origin[1] + over.size[1]]);
-    ui.get_window_draw_list().add_image(id.texture_id(), a, b, [0.0; 2], [1.0; 2], theme::ink([1.0, 1.0, 1.0, shown]));
+    ui.get_window_draw_list().add_image(id.texture_id(), a, b, [0.0; 2], [1.0; 2], theme::ink(ink));
 }
 
 #[cfg(test)]

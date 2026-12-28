@@ -21,6 +21,7 @@ use super::StageAction;
 use super::cloud_marks::CloudSeen;
 use super::desk::{Desk, DeskMut};
 use super::gizmo_mark::GizmoMark;
+use super::left_behind::Own;
 use super::live_records::Hit;
 use super::mirror::ModelBounds;
 use super::placed::Placed;
@@ -57,6 +58,12 @@ pub(crate) trait Stage {
     /// The free camera's speed, in world units a second.
     fn fly_speed(&self) -> f32;
     fn set_fly_speed(&mut self, speed: f32);
+
+    /// The model of a tag the level places, asked for the first time it is
+    /// wanted.
+    fn own_model(&mut self, _tag: map::TagId) -> Own {
+        Own::None
+    }
 
     /// The viewport is about to draw over a picture of this aspect.
     fn begin_world(&mut self, _aspect: f32) {}
