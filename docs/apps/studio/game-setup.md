@@ -58,9 +58,9 @@ Game type page, Match
 |  SWAT                |       Test level and objectives      | Find an option       |
 |  Duel                |                                      | Match options        |
 | Test level           |                                      | Team options         |
-| Search               | Start time                           | Equipment            |
-|  Level pictures      | 00       06       12       18     24 | Script options       |
-|                      | Use level light   Sun moves   Length |                      |
+| Search               | Time of day    Level light           | Equipment            |
+|  Level pictures      | Use level light   Sun moves   Length | Script options       |
+|                      | 00       06       12       18     24 |                      |
 +----------------------+--------------------------------------+----------------------+
 ```
 

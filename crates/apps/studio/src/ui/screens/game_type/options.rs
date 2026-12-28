@@ -4,7 +4,9 @@
 
 use dear_imgui_rs::Ui;
 
-use super::super::parts::{opens, row, words_in};
+use super::super::parts::{button, opens, row, words_in};
+use super::check;
+use crate::app::rules_edit::RulesEditor;
 use crate::app::rules_edit::form::{Light, Read};
 use crate::ui::kit::button::{Button, Tone, tick};
 use crate::ui::kit::feedback::{self, Level};
@@ -24,12 +26,15 @@ const WIDE: f32 = 560.0;
 /// Which bands are open.
 pub(super) struct Side {
     options: bool,
+    details: bool,
+    picked: Option<String>,
     light: bool,
+    requirements: check::Requirements,
 }
 
 impl Default for Side {
     fn default() -> Self {
-        Self { options: true, light: true }
+        Self { options: true, details: true, picked: None, light: true, requirements: Default::default() }
     }
 }
 
@@ -149,15 +154,38 @@ fn light(ui: &Ui, wide: bool, l: &Light, was: Option<&Light>, off: Option<&str>)
 }
 
 /// Every row of what the script declares.
-fn rows(ui: &Ui, wide: bool, side: &mut Side, read: &Read, was: &Read) -> Option<Asked> {
+fn rows(ui: &Ui, wide: bool, side: &mut Side, read: &Read, was: &Read, rules: &RulesEditor) -> Option<Asked> {
     let mut asked = None;
     let count = read.options.len();
-    if opens(ui, "rules-options", "Options", &count.to_string(), &mut side.options) {
+    if opens(ui, "rules-options", "Script defaults", &count.to_string(), &mut side.options) {
         if count == 0 {
-            words_in(ui, "This script declares none. One is a line of it, such as option kill_points: int 1..5 = 1 \"Kill points\"");
+            words_in(ui, "Add an option to the script to set its starting value here.");
         }
         for o in &read.options {
-            asked = option(ui, wide, o, was.options.iter().find(|w| w.name == o.name)).or(asked);
+            if let Some(action) = option(ui, wide, o, was.options.iter().find(|w| w.name == o.name)) {
+                side.picked = Some(o.name.clone());
+                asked = Some(action);
+            }
+        }
+    }
+    let declarations = || rules.analysis.outline.iter().filter(|s| s.detail.starts_with("option:"));
+    if asked.is_none() && let Some(item) = declarations().find(|s| (s.range.0..s.range.1).contains(&rules.cursor)) {
+        side.picked = Some(item.name.clone());
+    }
+    let picked = read.options.iter().find(|o| Some(&o.name) == side.picked.as_ref()).or(read.options.first());
+    if let Some(o) = picked && opens(ui, "rules-option-info", &o.label, "", &mut side.details) {
+        if !o.about.is_empty() {
+            words_in(ui, &o.about);
+        }
+        if matches!(o.holds, Holds::Number | Holds::Time) {
+            words_in(ui, &format!("Range   {} to {}", o.words(o.lo), o.words(o.hi)));
+        }
+        if let Some(item) = declarations().find(|s| s.name == o.name) {
+            let line = rules.text[..item.at].matches('\n').count() + 1;
+            let label = format!("Declaration, line {line}");
+            if button(ui, Button::new("rules-declaration", &label, "Show this option in the script").tone(Tone::Link)) {
+                asked = Some(Asked::Declared(o.name.clone()));
+            }
         }
     }
     if opens(ui, "rules-light", "Time of day", "", &mut side.light) {
@@ -195,8 +223,13 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
         return;
     }
     let was = rules.form_was().clone();
+    rules.refresh();
     let mut asked = None;
-    scroll(ui, "##rules-options", [w, h], || asked = rows(ui, w >= WIDE, side, &read, &was));
+    scroll(ui, "##rules-options", [w, h], || {
+        asked = rows(ui, w >= WIDE, side, &read, &was, &cx.app.rules);
+        check::requirements(cx, &mut side.requirements);
+    });
+    let rules = &mut cx.app.rules;
     let done = match asked {
         None => return,
         Some(Asked::Option(name, value)) => rules.set_option(&name, value),
@@ -217,7 +250,6 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::rules_edit::RulesEditor;
 
     #[test]
     fn a_value_dropped_is_read_as_the_option_it_lands_on_takes_it() {

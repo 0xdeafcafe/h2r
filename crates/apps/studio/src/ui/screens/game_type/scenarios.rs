@@ -9,10 +9,10 @@ use crate::ui::kit::event_strip;
 
 use dear_imgui_rs::Ui;
 
-use crate::app::App;
+use crate::app::{Action, App};
 use crate::app::rules_edit::cases::{Case, CaseRun, KEPT_SECONDS, Origin, Outcome};
 use crate::app::rules_edit::{RulesEditor, byte_at};
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::Number;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::lines::{self, Pick};
@@ -104,8 +104,8 @@ fn tools(ui: &Ui, app: &App, w: f32, count: usize, asked: &mut Option<Asked>) {
         *asked = Some(Asked::Run(None));
     }
     bar::next(ui);
-    let keep = Tool::new("rules-cases-keep", Icon::Add, "Keep a match", "Plays a match with invented players and keeps it as a scenario of this script");
-    if keep.off(app.rules.keep_refusal()).show(ui) {
+    let keep = Button::new("rules-cases-keep", "Keep a match…", "Simulates a match and saves its result as a test for this script").icon(Icon::Add);
+    if bar::centred(ui, size::button(), || keep.off(app.rules.keep_refusal()).show(ui)) {
         *asked = Some(Asked::Keep);
     }
     bar::gap(ui);
@@ -143,7 +143,7 @@ fn list(ui: &Ui, r: &RulesEditor, cases: &[Case], side: &mut Side, focused: bool
         let picked = side.picked.as_deref() == Some(case.name.as_str());
         let does = format!("{says}. Return runs this scenario. {does}");
         let note = if current { &says[..] } else { "Earlier run" };
-        let row = Row::new(&id, &words).list().icon(icon).note(note).tree(0, open).does(&does).selected(picked, focused);
+        let row = Row::new(&id, &words).icon(icon).note(note).tree(0, open).does(&does).selected(picked, focused);
         let hit = row.trail_on_hover(Icon::Play, "Run it", "Runs this scenario").show(ui);
         if let Some(open) = hit.fold {
             if open { side.shut.remove(&case.name) } else { side.shut.insert(case.name.clone()) };
@@ -298,16 +298,27 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
         side.picked = played.min_by_key(|(_, run)| (!r.case_is_now(run), run.passed())).map(|(case, _)| case.name.clone());
     }
     let mut asked = None;
-    tools(ui, cx.app, w, cases.len(), &mut asked);
-    let room = [w, (h - size::PANE_TOOLS).max(1.0)];
     if cases.is_empty() {
-        let off = cx.app.rules.keep_refusal();
-        let hint = off.unwrap_or("Keep a match of it: it passes while the script scores that match the same");
-        let act = off.is_none().then_some(("Keep a match\u{2026}", "Plays a match with invented players and keeps it as a scenario"));
-        if feedback::empty(ui, "rules-cases-none", Icon::Play, "No scenarios try this script yet", hint, act, room) {
-            asked = Some(Asked::Keep);
+        let unsaved = cx.app.rules.path.is_none();
+        let (hint, act) = if unsaved {
+            ("Save the script to keep test matches beside it.", ("Save script", "Save this game type in the selected package"))
+        } else if cx.app.rules.keep_refusal().is_some() {
+            ("Fix the script before keeping a test match.", ("Show problems", "Show the script errors"))
+        } else {
+            ("Keep a simulated match to check its score after you edit the script.", ("Keep a match…", "Choose a name and a seed"))
+        };
+        if feedback::empty(ui, "rules-cases-none", Icon::Play, "Test this script", hint, Some(act), cx.room) {
+            if unsaved {
+                cx.actions.push(Action::SaveRules);
+            } else if cx.app.rules.keep_refusal().is_some() {
+                cx.show_pane("problems");
+            } else {
+                asked = Some(Asked::Keep);
+            }
         }
     } else {
+        tools(ui, cx.app, w, cases.len(), &mut asked);
+        let room = [w, (h - size::PANE_TOOLS).max(1.0)];
         let beside = w >= BESIDE;
         let list_w = if beside { LIST_W.min(w * 0.45) } else { w };
         let r = &cx.app.rules;

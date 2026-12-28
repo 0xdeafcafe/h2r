@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use crate::app::rules_edit::{RulesEditor, outline::{self, Item}};
-use crate::ui::kit::{field, form, row::Row, tips::Tip, tokens::{size, space}, touch::scroll};
+use crate::ui::kit::{field, form, icon::Icon, row::Row, tips::Tip, tokens::{size, space}, touch::scroll};
 use crate::ui::shell::Cx;
 
 #[derive(Default)]
@@ -21,6 +21,7 @@ pub(super) struct Outline {
 }
 
 const GROUPS: [&str; 8] = ["Handlers", "Functions", "Options", "Map labels", "Variables", "Presets", "Sections", "Other declarations"];
+const ICONS: [Icon; GROUPS.len()] = [Icon::Event, Icon::Script, Icon::Settings, Icon::Flag, Icon::Label, Icon::Rules, Icon::Folder, Icon::Script];
 
 fn group(item: &Item) -> usize {
     if item.name.starts_with("on ") { 0 }
@@ -117,7 +118,7 @@ impl Outline {
                     } else { format!("Go to line {line}. {}", s.detail) };
                     let selected = current == Some(i);
                     let name = s.name.strip_prefix("on ").unwrap_or(&s.name);
-                    let hit = Row::new(&format!("rules-outline-{i}"), name).tree(s.depth, fold)
+                    let hit = Row::new(&format!("rules-outline-{i}"), name).icon(ICONS[g]).tree(s.depth, fold)
                         .note(&line.to_string()).does(&help).selected(selected, cx.focused).show(ui);
                     if selected && moved && !filtering { ui.set_scroll_here_y(0.5); }
                     if let Some(open) = hit.fold {
