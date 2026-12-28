@@ -15,6 +15,7 @@ use super::{P, Reply, err};
 use crate::App;
 use crate::app::map_cards::MapEntry;
 use crate::app::edit_owner::EditOwner;
+use crate::app::shell::Page;
 use crate::app::step_names::LISTED;
 use crate::app::textures::on_the_model;
 use crate::app::{Action, Doc, SaveTarget, ToolKind};
@@ -262,7 +263,10 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::DOC_SAVE => match p.opt_str("doc")? {
             Some("rules") => super::game_script::save_item(app, p),
             None if app.front_doc() == Some(Doc::Rules) => super::game_script::save_item(app, p),
-            _ => save(app, map_for_tags(doc_kind(app, p)?), p.bool("replace_map_variants")?),
+            named => match front_save(app).filter(|_| named.is_none()) {
+                Some((doc, action)) => save_front(app, doc, action),
+                None => save(app, map_for_tags(doc_kind(app, p)?), p.bool("replace_map_variants")?),
+            },
         },
         m::DOC_SAVE_AS => {
             let t = map_for_tags(doc_kind(app, p)?);
@@ -461,6 +465,25 @@ fn keeps_map_variants(app: &App, path: &Path) -> Result<(), RpcError> {
     let mut e = err(code::REFUSED, format!("{why}. Pass \"replace_map_variants\": true to save over them"));
     e.data = Some(json!({"why": "map_variants_mismatch", "path": path.display().to_string()}));
     Err(e)
+}
+
+/// The document in front and what Save does on it in the window, when that
+/// is a save of its own: an asset, a material, a voice. None for the level,
+/// its tags and what a tool holds, which [`save`] writes.
+pub(super) fn front_save(app: &App) -> Option<(Doc, Result<Action, &'static str>)> {
+    let Page::Doc(doc) = app.front_page() else { return None };
+    let action = app.save_action();
+    let of_a_tool = match &action {
+        Ok(action) => matches!(action, Action::Save | Action::SaveHopper),
+        Err(_) => matches!(doc, Doc::Map | Doc::Playlists | Doc::Ui | Doc::Hud | Doc::Package | Doc::Tag(_)),
+    };
+    (!of_a_tool && doc != Doc::Rules).then_some((doc, action))
+}
+
+fn save_front(app: &mut App, doc: Doc, action: Result<Action, &'static str>) -> Reply {
+    let action = action.map_err(|why| err(code::REFUSED, format!("{why}. To save the level, pass \"doc\": \"map\"")))?;
+    let log = run(app, action, false)?;
+    Ok(json!({ "saved": true, "doc": app.doc_id(doc), "log": log }))
 }
 
 /// `replace`: a playlist save may replace map variants that were not read.

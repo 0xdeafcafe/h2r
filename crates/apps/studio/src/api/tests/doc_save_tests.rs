@@ -57,6 +57,27 @@ fn rules_and_playlist_save_to_unsorted_then_only_in_the_chosen_package() {
 }
 
 #[test]
+fn a_save_that_names_nothing_is_of_the_document_in_front() {
+    let t = Temp::new("front-save");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    asset_flow_tests::setup(&mut api, &mut app, &t);
+    let unsaved = |api: &mut Api, app: &mut App| call(api, app, "asset.state", json!({}))["unsaved"].clone();
+    assert_eq!(unsaved(&mut api, &mut app), true);
+
+    // The level, by its name, leaves the asset as it is.
+    let _ = api.call(&mut app, m::DOC_SAVE, json!({"doc": "map"}));
+    assert_eq!(unsaved(&mut api, &mut app), true);
+
+    let doc = app.front_doc().unwrap();
+    let saved = call(&mut api, &mut app, m::DOC_SAVE, json!({}));
+    assert_eq!((&saved["saved"], &saved["doc"]), (&json!(true), &json!(app.doc_id(doc))), "{saved}");
+    assert_eq!(unsaved(&mut api, &mut app), false);
+    let text = std::fs::read_to_string(t.path("data/packages/mine/assets/farm_truck/asset.yaml")).unwrap();
+    assert!(text.contains("a farm truck"));
+}
+
+#[test]
 fn the_baked_smg_pose_opens_offline_and_saves_as_a_package_item() {
     let t = Temp::new("vr-grip-doc");
     let mut app = App::new();

@@ -979,9 +979,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DOC_SAVE,
-        "Save a variant, rules script or playlist as an item of the edit target (with none, Unsorted (`scratch`)). Save a map to its destination or record its edits in the edit target as patches",
-        r#"{"doc?":"map|variant|rules|playlists (default: the tool shown)","replace_map_variants?":"boolean (playlists: save over map variants beside the file that are for another version of it)"}"#,
-        r#"{"saved":"boolean","path?":"string","bytes?":"integer","edit_target?":"string","log?":"[string]","reload?":"object|null"}"#,
+        "Save a variant, rules script or playlist as an item of the edit target (with none, Unsorted (`scratch`)). Save a map to its destination or record its edits in the edit target as patches. An asset, a material, a voice or another document in front is saved as Save in the window does, and `doc` answers which",
+        r#"{"doc?":"map|variant|rules|playlists (default: the document in front)","replace_map_variants?":"boolean (playlists: save over map variants beside the file that are for another version of it)"}"#,
+        r#"{"saved":"boolean","doc?":"string","path?":"string","bytes?":"integer","edit_target?":"string","log?":"[string]","reload?":"object|null"}"#,
         r#"{"doc":"map"}"#,
     ),
     def(
