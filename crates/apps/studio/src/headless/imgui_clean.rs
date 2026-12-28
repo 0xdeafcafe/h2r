@@ -174,6 +174,18 @@ fn tag_tabs(h: &mut Headless, app: &mut App, opened: &mut Opened, group: &[u8; 4
     }
 }
 
+/// The colours in a window of their own, over a page with no side for them.
+fn colours_float(h: &mut Headless, app: &mut App) {
+    use crate::ui::kit::colour::many::{self, Item};
+    let page = "Home, with the colours over it";
+    many::open("Colours", vec![Item { key: "one".into(), name: "One".into(), most: 1.0, ..Item::default() }]);
+    frames(h, app, page, 4);
+    assert!(many::is_open(), "{page}: the colours were not drawn");
+    many::close();
+    many::told();
+    frames(h, app, page, 2);
+}
+
 /// Every page of the app, at the current size.
 fn every_page(h: &mut Headless, app: &mut App, opened: &mut Opened) {
     visit(h, app, opened, "the opened level");
@@ -198,6 +210,8 @@ fn every_page(h: &mut Headless, app: &mut App, opened: &mut Opened) {
     }
     app.dispatch(Action::ShowHome);
     visit(h, app, opened, "Home");
+    // Home has no side for the colours: they float over it.
+    colours_float(h, app);
     menus(h, app, "Home");
 }
 
