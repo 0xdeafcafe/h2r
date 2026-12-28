@@ -108,6 +108,7 @@ struct Request {
     dialog: Option<dialogs::Dialog>,
     home_query: Option<String>,
     home_session: Option<home::Session>,
+    home_disc: Option<home::Disc>,
     dirty: Option<Dirty>,
     assistant: Option<Assistant>,
     upscale: Option<Upscale>,
@@ -137,6 +138,7 @@ impl Request {
                 || request.dialog.is_some()
                 || request.home_query.is_some()
                 || request.home_session.is_some()
+                || request.home_disc.is_some()
                 || request.dirty.is_some()
                 || request.assistant.is_some()
                 || request.upscale.is_some()
@@ -175,6 +177,7 @@ pub(super) struct Pose {
     memory: Option<Memory>,
     history: bool,
     home_session: Option<home::Session>,
+    home_disc: Option<home::Disc>,
     upscale: bool,
     profiler: bool,
     vr: bool,
@@ -298,6 +301,9 @@ impl StandIns {
                 pose.memory = request.memory;
             }
             pose.history = self.history.is_some();
+            if let Some(disc) = request.home_disc {
+                pose.home_disc = Some(disc);
+            }
             if let Some(session) = request.home_session {
                 pose.home_session = Some(session);
             }
@@ -445,7 +451,7 @@ impl Provider for StandIns {
         vec![def(
             METHOD,
             "Select stand-in data for isolated headless captures. Choices supply the pages’ ordinary device, game, recording, job, catalogue, picture and conversation state. Dirty makes one unsaved edit in the isolated level. Clear removes the stand-ins.",
-            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package","home_query?":"string","home_session?":"interrupted|missing-disc","dirty?":"world","assistant?":"none|settings|conversation","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
+            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","dirty?":"world","assistant?":"none|settings|conversation","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
             r#"{"stand_in":"boolean","game":"none|running|playing|drive"}"#,
             r#"{"game":"running"}"#,
         ), rig::METHOD]
@@ -504,7 +510,7 @@ fn dirty_world(app: &mut App) -> Result<(), agent_proto::RpcError> {
 }
 
 thread_local! {
-    static CAPTURE: Cell<Pose> = const { Cell::new(Pose { game: Game::None, memory: None, history: false, home_session: None, upscale: false, profiler: false, vr: false, making: false, film: false }) };
+    static CAPTURE: Cell<Pose> = const { Cell::new(Pose { game: Game::None, memory: None, history: false, home_session: None, home_disc: None, upscale: false, profiler: false, vr: false, making: false, film: false }) };
 }
 
 struct Restore(Pose);
@@ -522,6 +528,11 @@ pub(super) fn expected_activity(reason: &str) -> bool {
     (pose.upscale && matches!(reason, "larger-pictures" | "upscale"))
         || (pose.game == Game::Drive && reason == "tag trial picture")
         || (pose.making && reason == "maker-picture")
+}
+
+pub(crate) fn home_disc_refusal() -> Option<(&'static str, &'static str)> {
+    matches!(CAPTURE.get().home_disc, Some(home::Disc::Refused))
+        .then_some(("Downloads/holiday.iso", "It opened, but there are no maps in it"))
 }
 
 pub(crate) fn vr_readings() -> bool {
@@ -598,8 +609,15 @@ pub(super) fn capture(pose: Pose, app: &mut App, draw: impl FnOnce(&mut App) -> 
     if game == Game::Playing {
         app.pairing.play_state = PlayState::Playing;
     }
+    let extraction = matches!(pose.home_disc, Some(home::Disc::Reading)).then(|| {
+        let reading = crate::app::workspace::Workspace::tour_reading(app.data_root());
+        std::mem::replace(&mut app.workspace, reading)
+    });
     let home = pose.home_session.map(|session| home::show(app, session));
     let result = draw(app);
+    if let Some(workspace) = extraction {
+        app.workspace = workspace;
+    }
     if let Some((held, safe)) = home {
         (app.frame.held_session, app.frame.safe_start) = (held, safe);
     }

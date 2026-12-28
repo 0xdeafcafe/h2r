@@ -8,6 +8,13 @@ use crate::{
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+pub(super) enum Disc {
+    Reading,
+    Refused,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub(super) enum Session {
     Interrupted,
     MissingDisc,
@@ -26,6 +33,17 @@ pub(super) fn show(app: &mut App, session: Session) -> (Option<HeldSession>, Opt
         "chain": {"links": [], "cursor": 0}
     });
     app.tour_home_session(snapshot, matches!(session, Session::Interrupted))
+}
+
+#[cfg(test)]
+#[test]
+fn the_disc_read_is_at_map_eleven_without_a_worker() {
+    let workspace = crate::app::workspace::Workspace::tour_reading(std::path::PathBuf::new());
+    assert_eq!(
+        workspace.extraction(),
+        Some((11, 27, Some("Old Mombasa".into())))
+    );
+    assert!(workspace.extraction_disc().unwrap().ends_with("halo2.iso"));
 }
 
 #[cfg(test)]
