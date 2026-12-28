@@ -635,8 +635,8 @@ impl Sheet {
             return;
         }
 
-        // This card follows a point in the graph's pan and zoom, which the
-        // area containers cannot anchor to. Its contents use the same flow as a pane.
+        // Anchor to the selected node in graph space. Keep the whole
+        // card inside the canvas when the node reaches an edge.
         let (origin, _) = area.corners();
         let (min, max) = safe.corners();
         let left = self.view.point([n.at[0], n.at[1] + canvas::PICTURE + space::EDGE]);
@@ -646,12 +646,13 @@ impl Sheet {
         }
         let right = origin[0] + right;
         let x = if right + width <= max[0] { right } else { origin[0] + left[0] - space::EDGE - width };
-        ui.set_cursor_screen_pos([
-            x.clamp(min[0], (max[0] - width).max(min[0])),
-            (origin[1] + left[1]).clamp(min[1], (max[1] - high).max(min[1])),
-        ]);
+        let card = safe.pad(Pad {
+            left: (x - min[0]).clamp(0.0, safe.width() - width),
+            top: (origin[1] + left[1] - min[1]).clamp(0.0, safe.height() - high),
+            ..Pad::default()
+        }).stick(Stick::TopLeft, [width, high]);
         let mut pick_picture = false;
-        still(ui, "##material-call", [width, high], || {
+        card.draw(ui, |card| still(ui, "##material-call", card.size(), || {
             bar::glass(ui, [width, high]);
             layout::column_wide(ui, width, |column| {
                 column.inset(pad, |column| {
@@ -678,7 +679,7 @@ impl Sheet {
                     });
                 });
             });
-        });
+        }));
         if pick_picture {
             self.pick_picture = Some(picked);
             cx.show_pane("properties");
