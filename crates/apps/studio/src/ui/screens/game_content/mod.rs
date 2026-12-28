@@ -28,20 +28,16 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::card::{CHOICE, Card};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Column, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::{feedback, field, form};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
-const FIND_W: f32 = 200.0;
-/// The least a card is wide, and the room between two.
-const CARD_W: f32 = 340.0;
-const GAP: f32 = space::WORD;
 const OBJECTS_PANE: &str = "objects";
 /// The object shelf leaves the preview visible above it.
-const OBJECTS_H: f32 = 316.0;
+const OBJECTS_H: f32 = size::RIGHT.0;
 
 /// The author's own first.
 const ORIGINS: [Origin; 3] = [Origin::Package, Origin::BuiltIn, Origin::Example];
@@ -169,11 +165,11 @@ impl GameContent {
         }
     }
 
-    fn cards(&mut self, cx: &mut Cx<'_, '_>, rows: &[Row]) {
+    fn cards(&mut self, cx: &mut Cx<'_, '_>, column: &mut Column<'_>, rows: &[Row]) {
         let ui = cx.ui;
         for (name, of) in groups(rows) {
             let mut open = !self.shut.contains(&name);
-            if form::band(ui, &format!("content-group-{name}"), &name, &of.len().to_string(), &mut open) {
+            if column.put(|_| form::band(ui, &format!("content-group-{name}"), &name, &of.len().to_string(), &mut open)) {
                 if open {
                     self.shut.remove(&name)
                 } else {
@@ -183,16 +179,13 @@ impl GameContent {
             if !open {
                 continue;
             }
-            let [x, y] = ui.cursor_screen_pos();
-            let room = ui.content_region_avail()[0] - GAP;
-            let across = ((room / (CARD_W + GAP)) as usize).max(1);
-            let width = (room / across as f32 - GAP).max(1.0).floor();
-            for (n, row) in of.iter().enumerate() {
-                let cell = [(n % across) as f32, (n / across) as f32];
-                ui.set_cursor_screen_pos([x + GAP + cell[0] * (width + GAP), y + GAP + cell[1] * (CHOICE + GAP)]);
-                self.card(cx, row, width);
-            }
-            end_at(ui, [x, y + GAP + of.len().div_ceil(across) as f32 * (CHOICE + GAP)]);
+            column.inset(Pad::sides(space::EDGE, space::GROUP), |cards| {
+                cards.put(|width| {
+                    layout::tiles(ui, width, [size::EMPTY_WIDTH, CHOICE], space::EDGE, of.len(), |n, cell| {
+                        self.card(cx, of[n], cell.width());
+                    });
+                });
+            });
         }
     }
 
@@ -286,8 +279,7 @@ impl Screen for GameContent {
         if rows.is_empty() {
             return self.nothing(cx);
         }
-        let room = cx.room;
-        scroll(cx.ui, "##game-content-cards", room, || self.cards(cx, &rows));
+        Area::here(cx.ui, cx.room).scroll(cx.ui, "##game-content-cards", |column| self.cards(cx, column, &rows));
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
@@ -348,7 +340,8 @@ impl Screen for GameContent {
                 return;
             }
         }
-        bar::ends(ui, cx.room[0], if show { 0.0 } else { FIND_W }, |end| match end {
+        let find_width = size::LEFT.1[0];
+        bar::ends(ui, cx.room[0], if show { 0.0 } else { find_width }, |end| match end {
             bar::End::Left => {
                 if let Some(i) = crate::ui::kit::tabs::switch(ui, "content-collection", &COLLECTIONS, usize::from(!show)) {
                     cx.app.game_setup.objects.show = Some(i == 0);
@@ -361,7 +354,7 @@ impl Screen for GameContent {
             bar::End::Right if show => {},
             bar::End::Right => bar::centred(ui, size::SEARCH, || {
                 let tip = Tip::new("Find a game type", "Shows only those with these words in their name, package or presets");
-                field::search(ui, "content-search", tip, "Find a game type", &mut cx.app.game_setup.content_query, FIND_W);
+                field::search(ui, "content-search", tip, "Find a game type", &mut cx.app.game_setup.content_query, find_width);
             }),
         });
         self.new.show(cx);

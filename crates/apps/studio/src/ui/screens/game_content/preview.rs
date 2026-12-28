@@ -198,7 +198,7 @@ impl Look {
         let tip = Tip::new("Look", "Shows this model's parts in a saved look");
         bar::said(cx.ui, "Look");
         bar::next(cx.ui);
-        let look = Combo::new("content-look", tip, names[self.selected], 112.0).bar().off((names.len() <= 1).then_some("The model has one look"));
+        let look = Combo::new("content-look", tip, names[self.selected], size::DIALOG_LABEL).bar().off((names.len() <= 1).then_some("The model has one look"));
         if let Some(n) = look.choose(cx.ui, &names, self.selected) {
             self.selected = n;
             self.damage = State::New;
@@ -214,7 +214,7 @@ impl Look {
         let labels: Vec<_> = self.states.iter().map(|s| if *s == State::New { "None" } else { s.label() }).collect();
         let at = self.states.iter().position(|&s| s == self.damage).unwrap_or(0);
         let tip = Tip::new("Damage", "Shows the damaged versions this look defines");
-        let damage = Combo::new("content-damage", tip, labels.get(at).copied().unwrap_or("None"), 104.0).bar()
+        let damage = Combo::new("content-damage", tip, labels.get(at).copied().unwrap_or("None"), size::LABEL_W).bar()
             .off((labels.len() <= 1).then_some("This look has no damage states"));
         if let Some(n) = damage.choose(cx.ui, &labels, at) {
             self.damage = self.states[n];
