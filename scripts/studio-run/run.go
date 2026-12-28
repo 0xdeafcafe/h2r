@@ -569,6 +569,10 @@ func (r *Run) one(res *Result, s *Step) bool {
 	}
 	t := time.Now()
 	v, err := r.call(s.Kind, s.Method, params, s.Limit)
+	for end := t.Add(s.Limit); s.Until && err == nil && !r.holds(s, v) && time.Now().Before(end); {
+		time.Sleep(500 * time.Millisecond)
+		v, err = r.call(s.Kind, s.Method, params, max(time.Until(end), usualLimit))
+	}
 	res.TookMS = time.Since(t).Milliseconds()
 	r.lastKind = s.Kind
 	r.last = v
@@ -611,6 +615,25 @@ func (r *Run) one(res *Result, s *Step) bool {
 		}
 		res.Log = tail(p.log, 12)
 		return bad("crashed", how)
+	}
+	return true
+}
+
+// holds says whether every want of a step is so in this answer. One that
+// needs a value nobody kept is left for [Run.lines] to speak of.
+func (r *Run) holds(s *Step, v any) bool {
+	for _, l := range s.After {
+		if l.Kind != "want" || l.Op == "ok" || l.Op == "refused" {
+			continue
+		}
+		right, lack := r.words(l.Value)
+		now := *l
+		if lack == "" {
+			now.Path, lack = r.words(l.Path)
+		}
+		if lack == "" && judge(&now, v, right) != "" {
+			return false
+		}
 	}
 	return true
 }

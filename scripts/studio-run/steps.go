@@ -40,6 +40,7 @@ type Step struct {
 	Why    string // of a left line
 	All    bool   // of `reset all`: the packages of earlier areas off too
 	Limit  time.Duration
+	Until  bool    // asked again until its wants hold, inside the limit
 	After  []*Line // set, want, pic and see, in the order written
 	Line   int
 }
@@ -111,14 +112,15 @@ func parseFile(path string) (*File, []error) {
 	in := bufio.NewScanner(src)
 	in.Buffer(nil, 4<<20)
 	limit := usualLimit
+	until := false
 	n := 0
 	fail := func(form string, a ...any) {
 		bad = append(bad, fmt.Errorf("%s:%d: %s", filepath.Base(path), n, fmt.Sprintf(form, a...)))
 	}
 	var last *Step
 	add := func(s *Step) {
-		s.Line, s.Limit = n, limit
-		limit = usualLimit
+		s.Line, s.Limit, s.Until = n, limit, until
+		limit, until = usualLimit, false
 		last = s
 		if len(f.Features) == 0 {
 			f.Setup = append(f.Setup, s)
@@ -181,13 +183,13 @@ func parseFile(path string) (*File, []error) {
 				fail("not a method: %s", method)
 			}
 			add(&Step{Kind: word, Method: method, Params: params})
-		case "limit":
+		case "limit", "until":
 			s, err := strconv.ParseFloat(rest, 64)
 			if err != nil || s <= 0 {
-				fail("limit takes seconds: %s", rest)
+				fail("%s takes seconds: %s", word, rest)
 				continue
 			}
-			limit = time.Duration(s * float64(time.Second))
+			limit, until = time.Duration(s*float64(time.Second)), word == "until"
 		case "reset", "restart":
 			if rest != "" && (word != "reset" || rest != "all") {
 				fail("%s takes nothing but all, after reset: %s", word, rest)

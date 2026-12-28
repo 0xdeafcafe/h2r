@@ -2,6 +2,9 @@ package main
 
 import (
 	"embed"
+	"image"
+	"image/color"
+	"image/png"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -9,16 +12,18 @@ import (
 )
 
 // Files the steps open that only a game or a person would leave: a table of
-// frames and two recordings. Every number in them is made up.
+// frames, a camera's movement, a program that draws a badge and two
+// recordings. Every number in them is made up.
 //
 //go:embed made-up
 var madeUp embed.FS
 
 // giveFiles writes the made-up files: those of `out` in the out folder, as
-// `$O/frames.csv`, and those of `data` in a data folder of the runner's own.
+// `$O/frames.csv`, with a picture beside them, and those of `data` in a data
+// folder of the runner's own.
 func giveFiles(from, to string) error {
 	root := "made-up/" + from
-	return fs.WalkDir(madeUp, root, func(path string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(madeUp, root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
@@ -32,4 +37,34 @@ func giveFiles(from, to string) error {
 		}
 		return os.WriteFile(at, b, 0o644)
 	})
+	if err != nil || from != "out" {
+		return err
+	}
+	return paint(filepath.Join(to, "any.png"))
+}
+
+// paint makes any.png, orange with two pale bands. A picture in the
+// repository would be a Git LFS pointer to whoever builds without LFS.
+func paint(file string) error {
+	const side = 256
+	m := image.NewNRGBA(image.Rect(0, 0, side, side))
+	for y := range side {
+		for x := range side {
+			c := color.NRGBA{200, 100, 30, 255}
+			if x/32 == 2 || x/32 == 5 {
+				c = color.NRGBA{225, 225, 210, 255}
+			}
+			c.R -= uint8(y / 8)
+			m.SetNRGBA(x, y, c)
+		}
+	}
+	f, err := os.Create(file)
+	if err != nil {
+		return err
+	}
+	if err := png.Encode(f, m); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
