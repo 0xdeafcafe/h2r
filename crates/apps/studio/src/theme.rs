@@ -525,9 +525,9 @@ pub const PRIMARY_INK: [f32; 4] = rgb(255, 255, 255);
 pub const POPUP: [f32; 4] = WELL;
 pub const OVERLAY: [f32; 4] = POPUP;
 pub const POPUP_HOVER: [f32; 4] = rgb(51, 51, 52);
-/// The row pointed at in a menu, a submenu and a drop-down's list: far
-/// enough from [`POPUP`] to be seen at a glance.
-pub const MENU_HOVER: [f32; 4] = rgb(68, 68, 73);
+/// The row pointed at in a menu, a submenu and a drop-down's list, and a
+/// name of the menu bar: far enough from [`POPUP`] to be seen at a glance.
+pub const MENU_HOVER: [f32; 4] = rgb(62, 62, 64);
 /// Row separators, a waveform's centre line, table cell lines. Never on a
 /// card ([`RULE`] there).
 pub const LINE_SOFT: [f32; 4] = INPUT;

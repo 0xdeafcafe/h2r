@@ -139,6 +139,7 @@ pub(crate) const TOKENS: &[Token] = &[
     colour!(kit.LIST),
     colour!(kit.VALUE),
     colour!(kit.PICKED),
+    colour!(kit.TAB_INK),
     colour!(kit.TIP),
     colour!(kit.TIP_EDGE),
     colour!(kit.PLAYING),

@@ -11,7 +11,7 @@ use super::super::button::{Button, ButtonKind};
 use super::super::icon;
 use super::super::tips::Bound;
 use super::super::tokens::{self as t, size, space};
-use super::super::touch::{fill, text};
+use super::super::touch::text;
 use super::super::words;
 use super::progress_of;
 #[cfg(feature = "native")]
@@ -260,7 +260,8 @@ fn empty_block(
     pressed
 }
 
-/// A state banner with a square rule, optional expandable message and action.
+/// A state in its place: a mark in its colour, an expandable message and an
+/// action.
 #[cfg(feature = "native")]
 pub(crate) fn banner(
     ui: &Ui,
@@ -270,10 +271,6 @@ pub(crate) fn banner(
     detail: Option<&str>,
     action: Option<Button<'_>>,
 ) -> bool {
-    const RULE: f32 = 3.0;
-    const INSET: f32 = 10.0;
-    let [x, y] = ui.cursor_screen_pos();
-    ui.indent_by(INSET);
     let mut pressed = false;
     ui.group(|| {
         crate::ui::kit::words::coloured(ui, colour, glyph);
@@ -288,13 +285,6 @@ pub(crate) fn banner(
         }
         pressed = action.is_some_and(|button| button.show(ui));
     });
-    ui.unindent_by(INSET);
-    fill(
-        &theme::paint(),
-        [x, y],
-        [x + RULE, ui.item_rect_max()[1]],
-        colour,
-    );
     pressed
 }
 

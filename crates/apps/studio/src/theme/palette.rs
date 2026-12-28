@@ -149,8 +149,7 @@ palette! {
     0x222223 => 0xf5f6f9, 0xf1f1f1, 0.0; // Canvas stripe
     0x272728 => 0xf0f1f5, 0xf1f1f1, 0.0; // Pane stripe
     0x333334 => 0xe1e4eb, 0xf1f1f1, 0.0; // Popup hover
-    0x444449 => 0xcbd4e2, 0xf1f1f1, 0.0; // Menu hover
-    0x3e3e40 => 0xd6dae2, 0xf1f1f1, 0.0; // Toolbar hover
+    0x3e3e40 => 0xcbd4e2, 0xf1f1f1, 0.0; // Menu, toolbar and tab hover
     0x55555a => 0x72767e, 0x2d2d30, 3.0; // Ruler tick and modal edge
     0x2a2a2d => 0xd1d3da, 0x252526, 0.0; // Track divider
     0x68217a => 0x68217a, 0xffffff, 4.5; // Nothing open

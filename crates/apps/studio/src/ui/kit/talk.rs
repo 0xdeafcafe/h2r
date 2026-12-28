@@ -19,8 +19,6 @@ const LINES: (f32, f32) = (3.0, 10.0);
 /// Inside a message's box and a card.
 const PAD: f32 = space::EDGE;
 const COMPOSER_MIN: f32 = 56.0;
-const MESSAGE_EDGE: f32 = 2.0;
-const STATUS_EDGE: f32 = 3.0;
 const COMPARISON_CAPTION: f32 = size::BAND;
 /// The tallest a picture is among the words.
 const PICTURE: f32 = 180.0;
@@ -142,20 +140,21 @@ pub(crate) fn labels(ui: &Ui, all: &[Label<'_>], width: f32) -> Option<usize> {
 /// What the owner said, in a box of its own.
 pub(crate) fn yours(ui: &Ui, id: &str, said: &str, width: f32) -> Touch {
     let [x, y] = ui.cursor_screen_pos();
-    let room = (width - 2.0 * PAD - MESSAGE_EDGE).max(1.0);
+    let room = (width - 2.0 * PAD).max(1.0);
     let tall = markdown::typed(ui, id, None, said, room, t::TEXT) + 2.0 * PAD;
     let tip = Tip::new("Your message", "Return, or a right click, has what can be done with it").beside();
     let on = touch(ui, &label("Your message", id), [width, tall], &tip);
     let dl = theme::paint();
     fill(&dl, [x, y], [x + width, y + tall], on.ease(t::FIELD, t::FIELD_HOVER, t::BUTTON_PRESS));
-    fill(&dl, [x, y], [x + MESSAGE_EDGE, y + tall], t::INFO);
-    markdown::typed(ui, id, Some([x + MESSAGE_EDGE + PAD, y + PAD]), said, room, t::TEXT);
+    line(&dl, [x, y], [x + width, y + tall], t::LINE);
+    markdown::typed(ui, id, Some([x + PAD, y + PAD]), said, room, t::TEXT);
     on.ring(ui, &dl, false);
     end_at(ui, [x, y + tall]);
     on
 }
 
-/// A change or question on its own surface. Status colours add a rule.
+/// A change or question on its own surface, its edge in the colour of its
+/// state.
 /// `body` has the width inside the card. The cursor is left under it.
 pub(crate) fn card(ui: &Ui, width: f32, edge: [f32; 4], body: impl FnOnce(f32)) {
     let [x, y] = ui.cursor_screen_pos();
@@ -167,10 +166,7 @@ pub(crate) fn card(ui: &Ui, width: f32, edge: [f32; 4], body: impl FnOnce(f32)) 
     let dl = theme::paint();
     let end = [x + width, foot];
     fill(&dl, [x, y], end, t::DOCUMENT);
-    line(&dl, [x, y], end, t::LINE);
-    if edge != t::ACCENT && edge != t::LINE {
-        fill(&dl, [x, y], [x + STATUS_EDGE, foot], edge);
-    }
+    line(&dl, [x, y], end, if edge == t::ACCENT { t::LINE } else { edge });
     drop(layers);
     end_at(ui, [x, foot]);
 }
