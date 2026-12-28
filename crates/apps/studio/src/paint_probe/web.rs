@@ -34,3 +34,9 @@ pub(crate) fn box_paint(
 pub(crate) fn structure(_: &'static str, _: &str, _: Rect, _: &[(&'static str, f32)]) {}
 pub(crate) fn form_row(_: &str, _: Rect, _: f32, _: Rect) {}
 pub(crate) fn form_group(_: &str, _: Rect, _: f32, _: f32) {}
+
+pub(crate) mod pose {
+    pub(crate) fn anchor(_: &str, _: &str, _: [f32; 2], _: Option<bool>) -> Option<bool> { None }
+    pub(crate) fn tab(_: &str, _: &str, _: bool, _: bool) {}
+    pub(crate) fn menu(_: &str) {}
+}
