@@ -383,7 +383,7 @@ impl Code {
         let to = last(cx.app).is_some().then(|| keep::target(cx.app, made, usual).ok().flatten()).flatten();
         if let Some(to) = to {
             let dir = recipe_dir(&to.dir, &to.file);
-            let at = dir.strip_prefix(&to.dir).unwrap_or(&dir).to_string_lossy().replace('\\', "/");
+            let at = hostfs::slash_path(dir.strip_prefix(&to.dir).unwrap_or(&dir));
             keep::words(cx, Level::Info, &format!("Keep adds {} and {}, and the script, its values and its record in {at}/", to.tag, to.file));
             if dir.exists() {
                 keep::words(cx, Level::Warning, &format!("{at}/ has another tag's recipe"));
