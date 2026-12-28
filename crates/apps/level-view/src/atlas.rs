@@ -4,7 +4,7 @@
 
 use scenario_edit::collision_view::{CollisionSurface, SurfaceClass};
 use scenario_edit::encounters::{audit::zone_bsp, start_position};
-use scenario_edit::geometry::{Bounds, Ray, Tri, Vec3, add, dot, scale, sub};
+use scenario_edit::geometry::{Bounds, LitWorld, Ray, Tri, Vec3, WorldPart, add, dot, scale, sub};
 use scenario_edit::nav_view::{ON_SECTOR, inside_xy, ring_normal};
 use scenario_edit::{BlockKind, Session};
 
@@ -87,15 +87,16 @@ impl Atlas {
         }
 
         // Some cinematic structures have only invisible collision. The
-        // opaque triangles still carry their shape. The session's world
-        // is flattened, so test the cluster on the open side of each
-        // triangle before assigning it to a structure.
+        // opaque triangles still carry their shape. Use exact mesh runs
+        // where retained. With only a flattened world (e.g. the browser),
+        // check the cluster on the open side of each triangle.
+        let world = session.world().0;
         for i in 0..n {
-            if floors[i].is_empty() || walls[i].is_empty() {
-                opaque_faces(session.world().0, &mut floors[i], &mut walls[i], |p| {
-                    n == 1 || collision.is_some_and(|c| c.cluster_in(i, p).is_some())
-                });
-            }
+            if !floors[i].is_empty() && !walls[i].is_empty() { continue; }
+            let run = session.picker_geometry().and_then(|lit| opaque_run(world, lit, i));
+            opaque_faces(run.unwrap_or(world), &mut floors[i], &mut walls[i], |p| {
+                run.is_some() || n == 1 || collision.is_some_and(|c| c.cluster_in(i, p).is_some())
+            });
         }
 
         // A recorded structure breaks ties at overlapping starts. Keep
@@ -126,6 +127,9 @@ impl Atlas {
                     }
                 }
             }
+        }
+        for (rings, &start) in floors.iter_mut().zip(&starts) {
+            remove_roofs(rings, start);
         }
         let mut atlas = Self::fit(&floors);
         for (i, rings) in floors.iter().enumerate() {
@@ -311,6 +315,19 @@ impl Atlas {
     }
 }
 
+/// Session::world is geometry::opaque_triangles over the same parts,
+/// in order. A BSP that failed to read has no entry in bsp_parts.
+fn opaque_run<'a>(world: &'a [Tri], lit: &LitWorld, bsp: usize) -> Option<&'a [Tri]> {
+    let tag = lit.bsps.get(bsp)?.bsp;
+    let (_, range) = lit.bsp_parts.iter().find(|(id, _)| *id == tag)?;
+    let count = |parts: &[WorldPart]| {
+        parts.iter().filter(|p| !p.transparent).map(|p| p.tris.len()).sum::<usize>()
+    };
+    let start = count(lit.parts.get(..range.start)?);
+    let len = count(lit.parts.get(range.clone())?);
+    world.get(start..start + len)
+}
+
 fn opaque_faces<'a>(
     world: &'a [Tri], floors: &mut Vec<Ring<'a>>, walls: &mut Vec<Wall<'a>>,
     belongs: impl Fn(Vec3) -> bool,
@@ -335,6 +352,23 @@ fn opaque_faces<'a>(
         }
     }
     if need_floor { playable(floors); }
+}
+
+/// A run of roofs or ceilings above an empty storey can survive the
+/// size filter, even in many small pieces. Follow the floor elevations
+/// continuously up from a grounded start, including sloping streets.
+fn remove_roofs(rings: &mut Vec<Ring<'_>>, start: Option<Vec3>) {
+    if rings.len() < 2 { return; }
+    let low = |ring: Ring<'_>| ring.iter().map(|p| p[2]).fold(f32::INFINITY, f32::min);
+    rings.sort_unstable_by(|a, b| low(a).total_cmp(&low(b)));
+    let mut ceiling = start.map_or_else(|| low(rings[(rings.len() - 1) / 2]), |p| p[2]);
+    let mut keep = 0;
+    for &ring in rings.iter() {
+        if low(ring) > ceiling + 2. * ON_SECTOR { break; }
+        for p in ring { ceiling = ceiling.max(p[2]); }
+        keep += 1;
+    }
+    rings.truncate(keep);
 }
 
 /// Trim *before* fitting or choosing a standing point. A sector facing up
@@ -482,6 +516,35 @@ mod tests {
         assert_eq!(part.walls[at(4., 3.)], 0, "the ramp has climbed above the wall");
         assert_eq!(part.walls[at(1., 4.)], 0, "invisible closing face");
         assert!(part.walls.iter().filter(|&&w| w > 0).count() < SIDE * 2);
+    }
+
+    #[test]
+    fn elevated_street_and_detached_roof() {
+        let ramp = [[0., 0., 0.], [6., 0., 3.], [6., 6., 3.], [0., 6., 0.]];
+        let upper = [[6., 0., 3.], [8., 0., 3.], [8., 6., 3.], [6., 6., 3.]];
+        let roof = upper.map(|p| add(p, [0., 0., 3.]));
+        let mut rings: Vec<Ring<'_>> = vec![&roof, &upper, &ramp];
+        remove_roofs(&mut rings, Some([0.; 3]));
+        assert_eq!(rings, vec![ramp.as_slice(), upper.as_slice()]);
+    }
+
+    #[test]
+    fn opaque_runs_account_for_glass_and_unreadable_bsps() {
+        use map::TagId;
+        use scenario_edit::geometry::{BspLighting, BspLit};
+        let mesh = |transparent| WorldPart {
+            tris: vec![[0, 1, 2]], transparent, ..WorldPart::default()
+        };
+        let lit = LitWorld {
+            bsps: (0..3).map(|id| BspLit { bsp: TagId(id), lighting: BspLighting::NoLightmap }).collect(),
+            bsp_parts: vec![(TagId(0), 0..2), (TagId(2), 2..3)],
+            parts: vec![mesh(false), mesh(true), mesh(false)],
+            ..LitWorld::default()
+        };
+        let tri = Tri { p: [[0.; 3]; 3], n: [0., 0., 1.] };
+        let world = [tri, Tri { n: [0., 1., 0.], ..tri }];
+        assert!(opaque_run(&world, &lit, 1).is_none());
+        assert_eq!(opaque_run(&world, &lit, 2), Some(&world[1..]));
     }
 
     #[test]
