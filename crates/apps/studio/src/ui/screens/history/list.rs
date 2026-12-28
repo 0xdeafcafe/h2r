@@ -17,7 +17,7 @@ use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Column, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::moment::{HEAD, MOMENT, Moment, POINT, SITTING, day_head, head, point, sitting};
+use crate::ui::kit::moment::{HEAD, MOMENT, Moment, POINT, SITTING, day_head, point, sitting};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::Touch;
@@ -162,17 +162,13 @@ impl History {
             let (row, day) = self.rows.get(n);
             let on = picked.is_some() && row.entry() == picked;
             column.band(height(row), |area| match row {
-                Row::Head { words, count } => match day {
-                    Some(day) => {
-                        if day_head(ui, &day.id(), words, *count, self.rows.is_open(*day), width) {
-                            toggled = Some(*day);
-                        }
+                Row::Head { words, count } => {
+                    if let Some(day) = day
+                        && day_head(ui, &day.id(), words, *count, self.rows.is_open(*day), width)
+                    {
+                        toggled = Some(*day);
                     }
-                    None => {
-                        let waits = matches!(&self.rows.get(n + 1).0, Row::Entry(e) if book.entries()[*e].stands == Stands::Waiting);
-                        head(ui, words, *count, waits.then_some(t::LINK), width);
-                    }
-                },
+                }
                 Row::Sitting(words) => sitting(ui, words, width),
                 Row::Entry(e) => {
                     let entry = &book.entries()[*e];

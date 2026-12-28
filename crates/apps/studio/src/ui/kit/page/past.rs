@@ -80,8 +80,8 @@ pub(super) fn draw(ui: &Ui, p: &mut Past) {
     });
     ui.dummy([1.0, space::EDGE]);
     ui.group(|| {
-        moment::head(ui, "Waiting for you", 2, Some(t::LINK), 260.0);
-        moment::head(ui, "Today", 14, None, 260.0);
+        moment::day_head(ui, "kit-waiting", "Waiting for you", 2, true, 260.0);
+        moment::day_head(ui, "kit-day", "Today", 14, false, 260.0);
         moment::sitting(ui, "09:12 to 11:40", 260.0);
     });
     ui.same_line_with_spacing(0.0, 2.0 * space::EDGE);

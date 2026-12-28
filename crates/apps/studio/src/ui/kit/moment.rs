@@ -106,22 +106,9 @@ fn face(on: &Touch, selected: bool, lit: bool) -> [f32; 4] {
     }
 }
 
-/// The heading of a group: its day, and how many it has. One that asks for
-/// something has a line of `mark` at its left.
-pub(crate) fn head(ui: &Ui, words: &str, count: usize, mark: Option<[f32; 4]>, width: f32) {
-    let [x, y] = ui.cursor_screen_pos();
-    let dl = theme::paint();
-    fill(&dl, [x, y], [x + width, y + HEAD], t::BAND);
-    if let Some(mark) = mark {
-        fill(&dl, [x, y], [x + 3.0, y + HEAD], mark);
-    }
-    head_words(ui, &dl, [x, y], width, words, count);
-    end_at(ui, [x, y + HEAD]);
-}
-
-/// A day heading that keeps its count when its entries are folded.
+/// The heading of a group, which keeps its count when its entries are folded.
 pub(crate) fn day_head(ui: &Ui, id: &str, words: &str, count: usize, open: bool, width: f32) -> bool {
-    let does = if open { "Folds the day's entries" } else { "Shows the day's entries" };
+    let does = if open { "Folds what is under it" } else { "Shows what is under it" };
     let note = count.to_string();
     let tip = Tip::new(words, does).note(&note).key(Bound::Focused("Space"));
     let on = tight(ui, || touch(ui, &label(words, id), [width, HEAD], &tip));
