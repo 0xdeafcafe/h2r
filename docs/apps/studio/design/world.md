@@ -155,7 +155,7 @@ The view keeps the way it looks.
 | Part | Does |
 |---|---|
 | A placement's row | Its whole name, then what it is in the room left |
-| Numbered placements | **One row for the same things** folds a series such as `palm_01`, `palm_02` under **palm** with its count when they share a tag. Expand it to pick one by its script name |
+| Numbered placements | **One row for the same things** folds a series such as `palm_01`, `palm_02` under **palm** with its count, including variations of the same model. Expand it to pick one by its script name |
 | A group's row | Its count. A group with none is grey, and one with no rows has no triangle |
 | Click, double click | Selects and leaves the camera, goes to it |
 | The eye, on hover | Hides it here. The game still has it |

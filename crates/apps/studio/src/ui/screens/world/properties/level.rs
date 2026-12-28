@@ -33,6 +33,8 @@ struct Read {
     facts: Option<MapFacts>,
     /// `Multiplayer level, on the disc`.
     kind: String,
+    /// Placing a player start or changing structure invalidates the count.
+    starts: Option<(u64, u16, usize)>,
 }
 
 pub(super) struct LevelSide {
@@ -65,11 +67,12 @@ impl LevelSide {
         let of = (map, session.package_dir().map(str::to_owned), session.world_rev(), placements);
         if self.read.as_ref().is_none_or(|r| r.of != of) {
             let facts = cx.app.map_facts();
-            self.read = Some(Read { kind: cx.app.level_kind(facts.as_ref()), of, facts });
+            self.read = Some(Read { kind: cx.app.level_kind(facts.as_ref()), of, facts, starts: None });
         }
         self.told(cx);
         let Self { shut, read, .. } = self;
-        let facts = read.as_ref().and_then(|r| r.facts.as_ref());
+        let Some(Read { facts, starts, .. }) = read else { return };
+        let facts = facts.as_ref();
         if let Some(facts) = facts.filter(|f| f.multiplayer())
             && band(ui, shut, "level-plays", "Plays as", "")
         {
@@ -78,7 +81,7 @@ impl LevelSide {
         if let Some(facts) = facts.filter(|f| f.kind == map::CacheType::Campaign)
             && band(ui, shut, "level-mission", "Mission", "")
         {
-            mission(cx, facts);
+            mission(cx, facts, starts);
         }
         let structure = if cx.app.scenario_bsps().len() > 1 { cx.app.areas.rendered.label() } else { String::new() };
         if let Some(facts) = facts
@@ -190,7 +193,7 @@ fn picture(cx: &mut Cx<'_, '_>) {
 }
 
 /// The launch choice takes precedence over the same map in a campaign draft.
-fn mission(cx: &Cx<'_, '_>, facts: &MapFacts) {
+fn mission(cx: &Cx<'_, '_>, facts: &MapFacts, cached: &mut Option<(u64, u16, usize)>) {
     use scenario_edit::BlockKind::StartingLocations;
     let app = &*cx.app;
     let draft = app.game_setup.campaign.missions.iter().find(|m| app.campaign_mission_open(&m.map));
@@ -206,8 +209,16 @@ fn mission(cx: &Cx<'_, '_>, facts: &MapFacts) {
     let ui = cx.ui;
     shown(ui, "level-difficulty", Tip::new("Difficulty", "The mission's starting difficulty, set in Campaigns"), &difficulty);
     let total = app.session.scenario().map_or(0, |s| s.block(StartingLocations).len());
-    let starts = if let Some(bsp) = app.bsp_now().filter(|_| app.areas.rendered.cached().is_some_and(|b| b.len() > 1)) {
-        let here = app.session.markers().iter().filter(|m| m.block == StartingLocations && app.bsp_at(m.position) == Some(bsp)).count();
+    let starts = if let Some(bsp) = app.bsp_now().filter(|_| app.session.collision().is_some() && app.areas.rendered.cached().is_some_and(|b| b.len() > 1)) {
+        let rev = app.session.placement_rev();
+        let here = match *cached {
+            Some((r, b, count)) if (r, b) == (rev, bsp) => count,
+            _ => {
+                let count = app.session.markers().iter().filter(|m| m.block == StartingLocations && app.bsp_at(m.position) == Some(bsp)).count();
+                *cached = Some((rev, bsp, count));
+                count
+            }
+        };
         format!("{here} here of {total}")
     } else {
         total.to_string()

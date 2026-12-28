@@ -184,11 +184,11 @@ impl App {
     /// How near the open level is to its limits, from the `facts` held of it.
     pub(crate) fn level_limits(&mut self, facts: &MapFacts) -> LevelLimits {
         use map::limits::Limits;
-        let index = self.bsp_now().unwrap_or_default();
-        let rooms = self.current_structure().map(|(_, rooms, _)| [rooms, ROOMS]);
+        let structure = self.inspected_structure();
+        let rooms = structure.and_then(|(_, tag)| self.bsp_groups().iter().find(|g| g.tag == tag).map(|g| [g.clusters.len(), ROOMS]));
         let items = self.session.scenario().map_or(0, |s| s.block(scenario_edit::BlockKind::NetgameEquipment).len());
         LevelLimits {
-            faces: facts.solid_faces(index).map(|n| [n, geometry_edit::collision_build::Limits::STRUCTURE.surfaces]),
+            faces: structure.and_then(|(index, _)| facts.solid_faces(index)).map(|n| [n, geometry_edit::collision_build::Limits::STRUCTURE.surfaces]),
             rooms,
             items: [items, Limits::ENGINE.netgame_equipment, Limits::RETAIL.netgame_equipment],
         }
@@ -211,12 +211,18 @@ pub struct LevelCounts {
 }
 
 impl App {
-    /// Match by tag. A missing group must not shift later BSPs by one.
-    fn current_structure(&mut self) -> Option<(map::TagId, usize, usize)> {
+    /// With several structures, never report the first one's numbers while
+    /// the editor is still finding the current one. Groups are keyed by tag.
+    fn inspected_structure(&mut self) -> Option<(u16, map::TagId)> {
         let bsps = self.scenario_bsps();
-        let current = self.bsp_now().unwrap_or_default();
-        let tag = bsps.iter().find(|b| b.index == current)?.tag;
-        self.bsp_groups().iter().find(|g| g.tag == tag).map(|g| (tag, g.clusters.len(), g.faces()))
+        let bsp = match bsps.as_slice() {
+            [only] => only,
+            many => {
+                let current = self.bsp_now()?;
+                many.iter().find(|b| b.index == current)?
+            }
+        };
+        Some((bsp.index, bsp.tag))
     }
 
     /// The BSP and face counts alone: cheap enough for the card's summary.
@@ -235,10 +241,12 @@ impl App {
         if self.has_executable() {
             self.sync_cinematics();
         }
-        let group = self.current_structure();
-        let mut counts = LevelCounts { bsps: usize::from(group.is_some()), faces: group.map_or(0, |(_, _, faces)| faces), ..LevelCounts::default() };
+        let tag = self.inspected_structure().map(|(_, tag)| tag);
+        let groups = self.bsp_groups();
+        let group = groups.iter().find(|g| Some(g.tag) == tag);
+        let mut counts = LevelCounts { bsps: usize::from(group.is_some()), faces: group.map_or(0, |g| g.faces()), ..LevelCounts::default() };
         let mut bounds = scenario_edit::geometry::Bounds::EMPTY;
-        for geom in self.areas.geoms(&self.session).iter().filter(|g| !g.is_empty() && group.is_some_and(|(tag, _, _)| tag == g.target.tag)) {
+        for geom in self.areas.geoms(&self.session).iter().filter(|g| !g.is_empty() && Some(g.target.tag) == tag) {
             bounds.add(geom.min);
             bounds.add(geom.max);
         }
