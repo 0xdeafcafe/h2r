@@ -30,6 +30,7 @@ launch choices. See [the game view](../game-view.md#bots).
 
 Shift+P takes Place and brings Pieces forward. Option+C opens Perspective
 at the bar, with framing, flying speed, lens and connected camera modes.
+In Squads, Creatures and Events, **Show > Perspective** holds the same camera choices.
 Option+V opens Show. Use a layer's menu to solo it or restore the other
 layers. Placements can be hidden separately from their marks. Dragging a
 placement over Show opens the list of drop targets. Drawing includes the
@@ -113,8 +114,11 @@ clears a brush mix. Paint pieces opens Paint.
 | A mesh file | Opens **Bring in** |
 
 **Show** ticks what is drawn over the picture: names, player starts, flags,
-areas, lights, sounds, collision, rooms, walkable ground, the grid. A name's
+areas, lights, sounds, collision, rooms, walkable ground, respawns and the grid. A name's
 arrow shows only that one.
+
+During play, the bar shows the elapsed map time and mode when the connected
+game reports its tick rate and current map.
 
 **Show > Preview as** picks this game or the file the original Xbox gets ([xbox-export.md](../xbox-export.md#play-it-as-the-original-has-it)).
 

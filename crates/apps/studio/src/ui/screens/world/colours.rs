@@ -30,6 +30,7 @@ use crate::ui::kit::colour::many::{self, Face};
 #[cfg(feature = "native")]
 use crate::ui::kit::colour::many::{Shows, in_corner};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tokens::size;
 #[cfg(feature = "native")]
 use crate::ui::kit::icon;
 #[cfg(feature = "native")]
@@ -39,7 +40,7 @@ use crate::ui::kit::tabs::{switch, switch_width};
 #[cfg(feature = "native")]
 use crate::ui::kit::tips::Tip;
 #[cfg(feature = "native")]
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::space;
 #[cfg(feature = "native")]
 use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::shell::{Cell, Cx, Pane, Place};
@@ -87,8 +88,8 @@ pub(super) fn panes(app: &App) -> Vec<Pane> {
     }
     let (sheet, changes) = if many::textures_open() { ("Textures", "Recolour") } else { ("Colours", "Change many") };
     vec![
-        Pane::new(SHEET, sheet, Icon::Colour, Place::Foot).size(252.0),
-        Pane::new(CHANGES, changes, Icon::Colour, Place::Right).size(304.0),
+        Pane::new(SHEET, sheet, Icon::Colour, Place::Foot).size(size::DIALOG_CAP),
+        Pane::new(CHANGES, changes, Icon::Colour, Place::Right).size(size::RIGHT.0),
     ]
 }
 

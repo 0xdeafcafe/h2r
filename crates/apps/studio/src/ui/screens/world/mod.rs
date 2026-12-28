@@ -637,7 +637,7 @@ impl Screen for World {
         panes.push(Pane::new(PROPERTIES, title, icon, Place::Right).size(size::RIGHT.0));
         if self.game.is_some() {
             panes.push(Pane::new("game", "Game", Icon::Play, Place::Right).size(size::RIGHT.0));
-            panes.push(Pane::new("play-changes", "Changes during play", Icon::Undo, Place::Foot).size(160.0));
+            panes.push(Pane::new("play-changes", "Changes during play", Icon::Undo, Place::Foot).size(size::LIST_SIDE_MIN));
         }
         panes.extend(aside::here(app).into_iter().map(aside::Aside::pane));
         panes.extend(colours::panes(app));
@@ -686,7 +686,7 @@ impl Screen for World {
         let (ui, w) = (cx.ui, cx.room[0]);
         let n = self.at(cx.app.world_tool());
         let round = self.game.is_some() && (self.player_view(cx.app) || cx.app.world_tool() == WorldTool::Select);
-        let width = if round { view::NAV_W } else { view::WIDTH };
+        let width = view::width(cx, round);
         let right_width = width + if cx.app.scenario_bsps().len() > 1 { crate::ui::areas::BSP_WIDTH + bar::NEXT } else { 0.0 };
         let rests = playing(cx.app);
         let _rests = crate::ui::kit::touch::disabled::off(ui, rests);
