@@ -59,6 +59,8 @@ pub enum AssetAction {
     OwnSheet { id: u64, path: PathBuf },
     /// The line on the sheet, in its pixels, is so many metres long.
     Scale { id: u64, from: [f32; 2], to: [f32; 2], metres: f32 },
+    /// A picture of the person's own as the colours of a material.
+    Colour { id: u64, material: String, path: PathBuf },
     /// The model from a mesh file.
     ModelFile { id: u64, path: PathBuf },
     /// The model of the pieces put together on the page.
@@ -461,7 +463,7 @@ impl App {
         let on = match &action {
             A::Make { .. } | A::Open { .. } => None,
             A::Save(id) | A::Sheet(id) | A::StopPictures(id) | A::ModelBuilt(id) | A::ModelAi(id) | A::ModelAiStop(id) | A::ModelTurn(id) | A::ModelApart(id) | A::Guess(id) | A::TryIt(id) => Some(*id),
-            A::Step { id, .. } | A::Edit { id, .. } | A::Pictures { id, .. } | A::OwnPicture { id, .. } | A::LikeFile { id, .. } | A::Like { id, .. } | A::OwnSheet { id, .. } | A::Scale { id, .. } | A::MendAll { id, .. } | A::ModelFile { id, .. } | A::Mend { id, .. } => Some(*id),
+            A::Step { id, .. } | A::Edit { id, .. } | A::Pictures { id, .. } | A::OwnPicture { id, .. } | A::LikeFile { id, .. } | A::Like { id, .. } | A::OwnSheet { id, .. } | A::Colour { id, .. } | A::Scale { id, .. } | A::MendAll { id, .. } | A::ModelFile { id, .. } | A::Mend { id, .. } => Some(*id),
         };
         let done = match action {
             A::Make { package, name, kind, start } => self.asset_make(&package, &name, kind, start).map(drop),
@@ -476,6 +478,7 @@ impl App {
             A::LikeFile { id, path } => self.asset_like_file(id, &path),
             A::Like { id, like } => self.asset_like(id, like),
             A::OwnSheet { id, path } => self.asset_own_sheet(id, &path).map(drop),
+            A::Colour { id, material, path } => self.asset_colour(id, &material, &path).map(drop),
             A::Scale { id, from, to, metres } => self.asset_scale(id, from, to, metres).map(drop),
             A::ModelFile { id, path } => self.asset_model_file(id, &path),
             A::ModelBuilt(id) => self.asset_model_built(id),

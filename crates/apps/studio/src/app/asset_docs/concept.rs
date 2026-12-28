@@ -6,7 +6,7 @@
 //! picture made from one says so in the file beside it, and is held to the
 //! same rule.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use asset_flow::doc::UNITS_PER_METRE;
@@ -315,6 +315,18 @@ impl App {
         Ok(at)
     }
 
+    /// A picture of the person's own as the colours of `material`. Its file.
+    pub(crate) fn asset_colour(&mut self, id: u64, material: &str, path: &Path) -> Result<String, String> {
+        let (bytes, disc) = self.asset_read_picture(path)?;
+        let picture = self.asset_put_picture(id, "materials", &bytes, disc)?;
+        let kept = picture.clone();
+        self.asset_change(id, "Colours of a material", |a| {
+            let m = a.materials.entry(material.to_owned()).or_default();
+            (m.colour, m.shader, m.way) = (Some(picture), None, Way::Import);
+        })?;
+        Ok(kept)
+    }
+
     /// The model sheet from a file of the person's own.
     pub(crate) fn asset_own_sheet(&mut self, id: u64, path: &Path) -> Result<String, String> {
         let (bytes, disc) = self.asset_read_picture(path)?;
@@ -354,9 +366,4 @@ impl App {
         Ok(long)
     }
 
-    /// Where picture files of an asset are opened from: nothing remembers
-    /// one, so the page always asks.
-    pub(crate) fn asset_picture_path(&self, id: u64, rel: &str) -> Option<PathBuf> {
-        self.asset_file(id, rel).ok()
-    }
 }

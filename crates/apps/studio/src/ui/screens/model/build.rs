@@ -59,7 +59,7 @@ struct Grab {
 type DrawnOf = (u64, Orbit, [u32; 2]);
 
 #[derive(Default)]
-pub(super) struct Build {
+pub(in crate::ui::screens) struct Build {
     pick: Pick,
     /// The model whose parts are listed.
     from: Option<Pieces>,
@@ -119,6 +119,29 @@ impl Build {
         Area::here(ui, cx.room).draw(ui, |area| self.stage(cx, desk, &mut body, area));
         again_soon(was, &body);
         cx.app.model_view.build = Some((tag, body));
+    }
+
+    /// The pieces of a model no tag has yet, over `area`: a new asset's
+    /// (`ui::screens::asset`). `refused` is why the last thing was not done.
+    #[cfg(feature = "native")]
+    pub(in crate::ui::screens) fn stage_of(&mut self, cx: &mut Cx<'_, '_>, refused: &mut Option<String>, body: &mut Body, area: Area) {
+        let was = (body.rev(), body.orbit);
+        let mut desk = Desk::default();
+        self.stage(cx, &mut desk, body, area);
+        *refused = desk.refused.or(refused.take());
+        again_soon(was, body);
+    }
+
+    /// Their properties, with no button that ends it. Why it can't be built
+    /// yet.
+    #[cfg(feature = "native")]
+    pub(in crate::ui::screens) fn side_of(&mut self, cx: &mut Cx<'_, '_>, refused: &mut Option<String>, body: &mut Body) -> Option<String> {
+        let was = (body.rev(), body.orbit);
+        let mut desk = Desk::default();
+        self.lists(cx, &mut desk, body);
+        *refused = desk.refused.or(refused.take());
+        again_soon(was, body);
+        waits(body)
     }
 
     fn stage(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, body: &mut Body, area: Area) {
@@ -243,6 +266,22 @@ impl Build {
     /// Whether it was built.
     fn panel(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId, body: &mut Body) -> bool {
         let ui = cx.ui;
+        self.lists(cx, desk, body);
+        let off = cx.app.mesh_refusal(tag).or_else(|| waits(body));
+        let mut action = None;
+        actions(ui, space::WORD, [
+            Button::new("build-make", "Build it", "Makes one model of the pieces, each a part of it, and goes to Shape").tone(if off.is_none() { Tone::Primary } else { Tone::default() }).off(off.as_deref()),
+            Button::new("build-back", "Not this", "Goes back to the ways to start one. The pieces stay until another level is opened"),
+        ], |n| action = Some(n));
+        if action == Some(1) {
+            body.open = false;
+        }
+        action == Some(0) && self.make(cx, desk, tag, body)
+    }
+
+    /// The pieces, where more come from, and what is picked of them.
+    fn lists(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, body: &mut Body) {
+        let ui = cx.ui;
         let mut open = true;
         band(ui, "build-pieces", "Pieces", &body.pieces().len().to_string(), &mut open);
         self.pieces(cx, body);
@@ -253,19 +292,6 @@ impl Build {
         if body.of_the_disc() {
             words_in(ui, "Pieces of the game's models come from your disc, so a package with this model stays on this machine. What you draw is yours.");
         }
-
-        let none = body.pieces().is_empty().then(|| "There is no piece yet".to_owned());
-        let drawing = body.drawing.is_some().then(|| "Close the outline first, or leave it with Escape".to_owned());
-        let off = cx.app.mesh_refusal(tag).or(none).or(drawing);
-        let mut action = None;
-        actions(ui, space::WORD, [
-            Button::new("build-make", "Build it", "Makes one model of the pieces, each a part of it, and goes to Shape").tone(if off.is_none() { Tone::Primary } else { Tone::default() }).off(off.as_deref()),
-            Button::new("build-back", "Not this", "Goes back to the ways to start one. The pieces stay until another level is opened"),
-        ], |n| action = Some(n));
-        if action == Some(1) {
-            body.open = false;
-        }
-        action == Some(0) && self.make(cx, desk, tag, body)
     }
 
     fn make(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId, body: &Body) -> bool {
@@ -359,6 +385,14 @@ impl Build {
             body.add(from, part);
         }
     }
+}
+
+/// Why `body` can't be made a model yet.
+fn waits(body: &Body) -> Option<String> {
+    if body.pieces().is_empty() {
+        return Some("There is no piece yet".to_owned());
+    }
+    body.drawing.is_some().then(|| "Close the outline first, or leave it with Escape".to_owned())
 }
 
 /// What is said once it is built.
