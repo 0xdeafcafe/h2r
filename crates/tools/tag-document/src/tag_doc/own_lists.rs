@@ -23,11 +23,11 @@ impl TagDoc {
     /// path of the tag reaches the same ones, the list it ends on (for a
     /// change of its elements) among them. Answers how many were copied, each
     /// a step for the caller to squash with its edit.
-    pub(crate) fn own_lists(&mut self, tag: TagId, path: &str) -> Result<usize, String> {
+    pub fn own_lists(&mut self, tag: TagId, path: &str) -> Result<usize, String> {
         let ends = path.char_indices().filter(|(_, c)| *c == '[').map(|(i, _)| i).chain([path.len()]);
         let mut made = 0;
         for end in ends.collect::<Vec<_>>() {
-            let (at, _, f) = crate::app::tag_api::resolve(self, tag, &path[..end])?;
+            let (at, _, f) = crate::tag_api::resolve(self, tag, &path[..end])?;
             let Kind::Block(child) = &f.kind else { continue };
             let pair = at + f.offset;
             let (n, a) = self.block(tag, pair, child).ok_or("the list is outside the tag's address space")?;

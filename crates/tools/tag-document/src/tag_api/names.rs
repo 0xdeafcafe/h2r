@@ -33,7 +33,7 @@ pub fn block_name(kind: BlockKind) -> String {
 
 /// The tag the `bytes` of a field of `kind` name, when it is one that names
 /// a tag.
-pub(crate) fn reference_target(kind: &Kind, bytes: &[u8]) -> Option<TagId> {
+pub fn reference_target(kind: &Kind, bytes: &[u8]) -> Option<TagId> {
     let datum = match kind {
         Kind::TagRef { .. } => bytes.get(4..8)?,
         Kind::Datum { .. } => bytes.get(..4)?,
@@ -81,7 +81,7 @@ fn type_name(registry: &Registry, group: FourCC) -> String {
         b"jmad" => "Animation graph",
         b"effe" => "Effect",
         b"ligh" => "Light",
-        _ => return format!("{} tag", crate::app::kinds::group_id(group)),
+        _ => return format!("{} tag", crate::kinds::group_id(group)),
     };
     name.to_owned()
 }
@@ -388,7 +388,7 @@ mod tests {
 
 /// Only explicit names. Animation keys, pickup prompts and variant names
 /// describe something else, even when they are the first string in a tag.
-pub(crate) fn authored_name(doc: &TagDoc, id: TagId) -> Option<String> {
+pub fn authored_name(doc: &TagDoc, id: TagId) -> Option<String> {
     let tag = doc.tag(id)?;
     let layout = doc.layout(id)?;
     layout.fields.iter()

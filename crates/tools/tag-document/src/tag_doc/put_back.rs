@@ -28,18 +28,18 @@ impl Step {
 impl TagDoc {
     /// The steps that were put back, each with the step that did it, while
     /// both stand.
-    pub(crate) fn put_back_steps(&self) -> impl Iterator<Item = (u64, u64)> {
+    pub fn put_back_steps(&self) -> impl Iterator<Item = (u64, u64)> {
         self.pairs.iter().copied().filter(|(step, by)| self.has_step(*step, true) && self.has_step(*by, true))
     }
 
     /// Whether step `serial` can be put back by a step of its own, once
     /// nothing is on top of it.
-    pub(crate) fn puts_back(&self, serial: u64) -> bool {
+    pub fn puts_back(&self, serial: u64) -> bool {
         self.undo.iter().any(|s| s.serial == serial && s.is_plain())
     }
 
     /// Why step `serial` can't be put back now.
-    pub(crate) fn put_back_refusal(&self, serial: u64) -> Option<String> {
+    pub fn put_back_refusal(&self, serial: u64) -> Option<String> {
         let Some(i) = self.undo.iter().position(|s| s.serial == serial) else {
             return Some("It is not one of the level's changes any more".into());
         };
@@ -55,7 +55,7 @@ impl TagDoc {
 
     /// Puts step `serial` back as a step called `label`. The new step's
     /// number.
-    pub(crate) fn put_back(&mut self, serial: u64, label: String) -> Result<u64, String> {
+    pub fn put_back(&mut self, serial: u64, label: String) -> Result<u64, String> {
         if let Some(why) = self.put_back_refusal(serial) {
             return Err(why);
         }
@@ -72,12 +72,12 @@ impl TagDoc {
 
     /// The tag step `serial` changed, `None` for a step over several, and
     /// the addresses it wrote.
-    pub(crate) fn step_reach(&self, serial: u64) -> Option<(Option<TagId>, Vec<(u32, u32)>)> {
+    pub fn step_reach(&self, serial: u64) -> Option<(Option<TagId>, Vec<(u32, u32)>)> {
         self.undo.iter().find(|s| s.serial == serial).map(|s| (s.tag, s.ranges()))
     }
 
     /// Whether something step `serial` wrote is not saved.
-    pub(crate) fn step_unsaved(&self, serial: u64) -> bool {
+    pub fn step_unsaved(&self, serial: u64) -> bool {
         let (Some(step), Some(l)) = (self.undo.iter().find(|s| s.serial == serial), self.loaded.as_ref()) else { return false };
         let differs = |((region, at), _, after): &((Region, u32), Vec<u8>, Vec<u8>)| {
             let end = at.saturating_add(after.len() as u32);

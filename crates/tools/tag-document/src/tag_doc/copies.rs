@@ -13,7 +13,7 @@ use super::*;
 
 /// What a copy is a copy of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Copied {
+pub struct Copied {
     /// Itself, for a tag that is a copy of none: one a package makes from a
     /// mesh file ([`super::brought`]).
     pub like: TagId,
@@ -73,7 +73,7 @@ impl Lay<'_> {
 impl TagDoc {
     /// Put a copy of `like`, as the disc has it, in the document as `path`,
     /// with the id `id`, which no tag has. One undo step.
-    pub(crate) fn copy_tag(&mut self, like: TagId, id: TagId, path: &str, filed: bool) -> Result<(), String> {
+    pub fn copy_tag(&mut self, like: TagId, id: TagId, path: &str, filed: bool) -> Result<(), String> {
         if let Some(why) = self.copying_refusal(like) {
             return Err(why);
         }
@@ -107,7 +107,7 @@ impl TagDoc {
     }
 
     /// Why `like` can't be copied.
-    pub(crate) fn copying_refusal(&self, like: TagId) -> Option<String> {
+    pub fn copying_refusal(&self, like: TagId) -> Option<String> {
         let Some(from) = self.tag(like) else { return Some("no such tag".into()) };
         if let Access::Read(why) | Access::None(why) = &from.access {
             return Some(format!("{}: {why}", from.name));
@@ -134,18 +134,18 @@ impl TagDoc {
     }
 
     /// How many bytes of tag memory a copy of `like` takes.
-    pub(crate) fn copy_size(&self, like: TagId) -> Result<u32, String> {
+    pub fn copy_size(&self, like: TagId) -> Result<u32, String> {
         self.lay_copy(like).map(|(_, bytes)| bytes.len() as u32)
     }
 
     /// The bytes of tag memory the copies a build is still to add take.
-    pub(crate) fn copies_size(&self) -> u32 {
+    pub fn copies_size(&self) -> u32 {
         self.copies().iter().filter_map(|(id, _)| self.tag(*id)).map(|t| t.size.next_multiple_of(16)).sum()
     }
 
     /// Take the copies `ids` out of the document, which nothing in it names
     /// any more. One undo step, of the first of them.
-    pub(crate) fn drop_copies(&mut self, ids: &[TagId]) -> Result<(), String> {
+    pub fn drop_copies(&mut self, ids: &[TagId]) -> Result<(), String> {
         let gone: Vec<_> = ids.iter().filter_map(|id| Some((self.tag(*id)?.clone(), self.copied(*id)?))).collect();
         let Some((first, _)) = gone.first() else { return Ok(()) };
         if let Some((t, _)) = gone.iter().find(|(t, _)| self.brought_as(t.id).is_some()) {
@@ -165,7 +165,7 @@ impl TagDoc {
 
     /// The copies a package makes that were taken out of the document since:
     /// the next Save takes them out of the package.
-    pub(crate) fn taken_out(&self) -> Vec<String> {
+    pub fn taken_out(&self) -> Vec<String> {
         let names = self.loaded.iter().flat_map(|l| l.taken_out.values());
         names.map(|(group, path)| format!("{}:{path}", tags::defs::fourcc_text(*group))).collect()
     }
@@ -191,8 +191,7 @@ impl TagDoc {
 
     /// Stands for the copies as they are, and 0 with none: whether what a
     /// build adds to a map's file is what it was at the last save.
-    #[cfg(feature = "native")]
-    pub(crate) fn copies_key(&self) -> u64 {
+    pub fn copies_key(&self) -> u64 {
         let copies = self.copies();
         let Some(l) = self.loaded.as_ref().filter(|_| !copies.is_empty()) else { return 0 };
         let mut h = content_hash::Hasher::default();
@@ -219,7 +218,7 @@ impl TagDoc {
 
     /// Make the edits of the copy just made the bytes it starts from: a
     /// package before its own has them.
-    pub(crate) fn copy_base(&mut self, id: TagId) {
+    pub fn copy_base(&mut self, id: TagId) {
         let Some(at) = self.tag(id).map(|t| t.address) else { return };
         self.settle_tag(id);
         // The room from there on is its own: nothing took any since.
@@ -229,7 +228,7 @@ impl TagDoc {
     }
 
     /// An id for a copy in a document with no level to give it one.
-    pub(crate) fn copy_id(&self) -> TagId {
+    pub fn copy_id(&self) -> TagId {
         (0u32..)
             .map(|n| TagId(0xffff_0000 | n))
             .find(|id| self.tag(*id).is_none())
@@ -237,13 +236,13 @@ impl TagDoc {
     }
 
     /// What `id` is a copy of; `None` for a tag of the map.
-    pub(crate) fn copied(&self, id: TagId) -> Option<Copied> {
+    pub fn copied(&self, id: TagId) -> Option<Copied> {
         self.loaded.as_ref()?.copies.get(&id).copied()
     }
 
     /// The map's own tag that `id` is, or is a copy of, or the tag a mesh
     /// file made it.
-    pub(crate) fn root_like(&self, id: TagId) -> TagId {
+    pub fn root_like(&self, id: TagId) -> TagId {
         let mut at = id;
         while let Some(c) = self.copied(at).filter(|c| c.like != at) {
             at = c.like;
@@ -252,7 +251,7 @@ impl TagDoc {
     }
 
     /// Whether `name` (`<group>:<path>`) is one of the document's copies.
-    pub(crate) fn is_copy_named(&self, name: &str) -> bool {
+    pub fn is_copy_named(&self, name: &str) -> bool {
         let named = |id: &TagId| self.tag(*id).is_some_and(|t| {
             name.split_once(':').is_some_and(|(group, path)| tags::defs::fourcc_text(t.group) == group && t.name.eq_ignore_ascii_case(path))
         });
@@ -260,7 +259,7 @@ impl TagDoc {
     }
 
     /// The document's copies, in the order they were made.
-    pub(crate) fn copies(&self) -> Vec<(TagId, Copied)> {
+    pub fn copies(&self) -> Vec<(TagId, Copied)> {
         if self.loaded.as_ref().is_none_or(|l| l.copies.is_empty()) {
             return Vec::new();
         }
@@ -269,7 +268,7 @@ impl TagDoc {
     }
 
     /// A package makes `id` now: no undo takes it away.
-    pub(crate) fn copy_filed(&mut self, id: TagId) {
+    pub fn copy_filed(&mut self, id: TagId) {
         if let Some(c) = self.loaded.as_mut().and_then(|l| l.copies.get_mut(&id)) {
             c.filed = true;
         }
@@ -287,7 +286,7 @@ impl TagDoc {
 
     /// Why a field of `tag` may not name `to`: the map file it is written to
     /// does not hold a copy.
-    pub(crate) fn naming_refusal(&self, tag: TagId, to: TagId) -> Option<String> {
+    pub fn naming_refusal(&self, tag: TagId, to: TagId) -> Option<String> {
         let to = self.copied(to).and_then(|_| self.tag(to))?;
         let structure = self.tag(tag).is_some_and(|t| t.group.0 == *b"sbsp");
         (self.copied(tag).is_none() && !structure).then(|| {

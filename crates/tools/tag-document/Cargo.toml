@@ -1,0 +1,28 @@
+[package]
+name = "tag-document"
+description = "A level's tags as the tag editor holds them: fields by name, edits and undo, what uses what, and the search of a level's values, for Studio and the browser's workers"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/editor-tags.md"]
+status = "in progress"
+
+[features]
+# What Studio's tests hold a drawn page to: how often a document is read.
+counts = []
+
+[dependencies]
+# A model put together, laid into the document as it is into a package.
+content.workspace = true
+content-hash.workspace = true
+map.workspace = true
+# A level's placements and palettes, and the patches its save path takes.
+scenario-edit = { path = "../scenario-edit", default-features = false }
+serde_json.workspace = true
+tags.workspace = true
+
+[lints]
+workspace = true

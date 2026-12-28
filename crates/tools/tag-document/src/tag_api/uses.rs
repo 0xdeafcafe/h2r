@@ -10,25 +10,25 @@ use scenario_edit::Scenario;
 use serde_json::{Value, json};
 
 use super::{TagDoc, placement_root};
-use crate::app::tag_doc::Access;
+use crate::tag_doc::Access;
 
 /// The reverse index: for each tag, the tags that refer to it and the
 /// field path in each that does. The scenario tag is out of it — its
 /// references are the placements', which [`uses`] reads from the live
 /// scenario.
 #[derive(Default)]
-pub(crate) struct Index {
+pub struct Index {
     edges: HashMap<TagId, Vec<(TagId, String)>>,
 }
 
 impl Index {
     /// The tags that name `tag`, each with the field it does in.
-    pub(crate) fn names(&self, tag: TagId) -> &[(TagId, String)] {
+    pub fn names(&self, tag: TagId) -> &[(TagId, String)] {
         self.edges.get(&tag).map_or(&[], Vec::as_slice)
     }
 
     /// `tag` and every tag that reaches it.
-    pub(crate) fn reaching(&self, tag: TagId) -> HashSet<TagId> {
+    pub fn reaching(&self, tag: TagId) -> HashSet<TagId> {
         let mut seen = HashSet::from([tag]);
         let mut queue = vec![tag];
         while let Some(at) = queue.pop() {
@@ -86,7 +86,7 @@ impl Uses {
 /// The index over `doc`'s tags, cached by its revision: a reference edit
 /// changes it without changing the document's shape. `skip` leaves a tag
 /// out (the scenario's).
-pub(crate) fn build(doc: &TagDoc, skip: Option<TagId>) -> Index {
+pub fn build(doc: &TagDoc, skip: Option<TagId>) -> Index {
     let mut edges: HashMap<TagId, Vec<(TagId, String)>> = HashMap::new();
     for t in doc.tags() {
         if Some(t.id) == skip || matches!(t.access, Access::None(_)) {

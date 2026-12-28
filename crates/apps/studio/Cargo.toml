@@ -284,6 +284,8 @@ tags.workspace = true
 h3-tags.workspace = true
 tag-repo-build.workspace = true
 tag-links.workspace = true
+# The tag editor's document, with no program around it (src/app/tag_doc.rs re-exports it).
+tag-document = { path = "../../tools/tag-document" }
 # Which picture a field of numbers has, and its handles (src/fields/picture.rs;
 # docs/apps/studio/field-pictures.md).
 field-pictures = { path = "../../tools/field-pictures" }
@@ -507,6 +509,8 @@ libc = { workspace = true }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
+# How often a page read the document (src/fields/table/tests.rs).
+tag-document = { path = "../../tools/tag-document", features = ["counts"] }
 # The UI screens' tests read the checkout's `ui` package docs
 # (game_core::ui_kit::data::docs, behind `testing`).
 game-core = { path = "../../extensions/game-core", default-features = false, features = ["testing"] }

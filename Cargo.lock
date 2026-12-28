@@ -6627,6 +6627,7 @@ dependencies = [
  "structure-pack",
  "studio-proto",
  "tag-defs-data",
+ "tag-document",
  "tags",
  "tempfile",
  "workspace",
@@ -13910,6 +13911,7 @@ dependencies = [
  "studio-proto",
  "superbounce",
  "tag-defs-data",
+ "tag-document",
  "tag-links",
  "tag-repo-build",
  "tag-writers",
@@ -14119,6 +14121,18 @@ dependencies = [
 [[package]]
 name = "tag-defs-data"
 version = "0.1.0"
+
+[[package]]
+name = "tag-document"
+version = "0.1.0"
+dependencies = [
+ "content",
+ "content-hash",
+ "map",
+ "scenario-edit",
+ "serde_json",
+ "tags",
+]
 
 [[package]]
 name = "tag-links"

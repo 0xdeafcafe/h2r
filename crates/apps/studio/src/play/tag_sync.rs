@@ -10,7 +10,7 @@ use super::link::Purpose;
 use super::playtest::Waiting;
 pub use super::effect::{Effect, LOADED_BSP_NOTE, effect, row};
 use super::{raw_sync, sync};
-use crate::app::live::{Change, Class, Host, Route, Target, View};
+use crate::app::live::{Change, Class, Host, Route, Target, View, reload_method};
 use crate::app::{App, TagDoc};
 use agent_proto::hot::encode_base64;
 use map::{AddressSpace, TagId};
@@ -895,7 +895,7 @@ impl super::Play {
                     app.live.owed.send = true;
                     app.live.owed.build = true;
                 }
-                Route::HostReload(host) => match host.method() {
+                Route::HostReload(host) => match reload_method(host) {
                     Some(method) if self.has_method(method) => {
                         let purpose = if host == Host::Rules {
                             Purpose::Rules

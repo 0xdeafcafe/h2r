@@ -70,6 +70,7 @@ use scenario_edit::Scenario;
 use tags::registry::{Field, Hint, Kind, Layout};
 use tags::repo::TagKey;
 
+pub use ::tag_document::fields::{hex, parse_hex};
 pub use row::{Drawn, Link, Row, rows};
 
 use crate::App;
@@ -1630,29 +1631,9 @@ fn hex_start(b: &[u8]) -> String {
     format!("{}{more}", hex(&b[..b.len().min(16)]).to_ascii_uppercase())
 }
 
-/// Bytes as space-separated hex.
-pub fn hex(b: &[u8]) -> String {
-    b.iter()
-        .map(|x| format!("{x:02x}"))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 /// Bytes as hex, 16 to a line.
 pub fn hex_lines(b: &[u8]) -> String {
     b.chunks(16).map(hex).collect::<Vec<_>>().join("\n")
-}
-
-/// Hex digits (any whitespace between bytes) as bytes.
-pub fn parse_hex(s: &str) -> Option<Vec<u8>> {
-    let digits: String = s.chars().filter(|c| !c.is_whitespace()).collect();
-    if digits.len() % 2 != 0 {
-        return None;
-    }
-    (0..digits.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).ok())
-        .collect()
 }
 
 #[cfg(test)]

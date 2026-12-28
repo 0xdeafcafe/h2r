@@ -7,9 +7,8 @@ use std::sync::Arc;
 
 use super::{App, assets, disc::open_map_name, tag_api, tag_doc::TagDoc};
 
-mod query;
 mod refs;
-pub use query::{Query, letters};
+pub use ::tag_document::query::{Query, letters};
 use refs::{Graph, GraphJob};
 pub use refs::{Reference, Relations};
 
@@ -48,7 +47,7 @@ pub struct DiscTag {
     pub group: String,
     pub path: String,
     has_payload: bool,
-    /// Of all of it that is searched ([`query::letters`]).
+    /// Of all of it that is searched ([`letters`]).
     pub letters: u64,
 }
 
