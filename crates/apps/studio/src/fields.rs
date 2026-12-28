@@ -1511,7 +1511,7 @@ impl Cx<'_, '_> {
         let text = self.st.text.entry((self.tag, a)).or_insert_with(|| current.clone());
         let lines = (shown as f32 / 16.0).ceil().clamp(2.0, 16.0);
         let size = [place.place.w, lines * ui.text_line_height_with_spacing()];
-let flags = if editable { dear_imgui_rs::InputTextMultilineFlags::empty() } else { dear_imgui_rs::InputTextMultilineFlags::READ_ONLY };
+        let flags = if editable { dear_imgui_rs::InputTextMultilineFlags::empty() } else { dear_imgui_rs::InputTextMultilineFlags::READ_ONLY };
         let pad = crate::ui::kit::layout::Pad { left: place.place.x, bottom: size::form_field(), ..Default::default() };
         let (done, active) = crate::ui::kit::layout::column_wide(ui, place.area.width(), |column| {
             column.inset(pad, |value| {
