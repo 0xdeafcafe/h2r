@@ -1149,8 +1149,9 @@ impl Studio {
             {
                 continue;
             }
-            // A text field has the keys but the command pane's.
-            if typing && command != C::CommandBar {
+            // The Assistant's own shortcut can put it away from its message box.
+            let leaves_assistant = command == C::Row("assistant") && app.frame.assistant.keys;
+            if typing && command != C::CommandBar && !leaves_assistant {
                 continue;
             }
             // The right button is held: W, A, S, D, Q and E fly the camera.

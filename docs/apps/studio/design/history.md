@@ -137,7 +137,8 @@ a drag moves the picture. Where a thing was not there before, its side says so.
 
 ### The first time
 
-There is nothing to list, so there is no list. No path is asked for.
+With no entries, **Open a level** opens the level picker. If a level is
+open, the same place offers **Save point…**, also available with `S`.
 
 ```text
                                (clock)
