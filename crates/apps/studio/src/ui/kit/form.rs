@@ -371,17 +371,22 @@ impl Settings {
 
     /// A bar tool that opens a pane of settings below it.
     pub(crate) fn popup(ui: &Ui, id: &str, draw: impl FnOnce()) {
-        let popup = format!("##{id}-settings");
-        if Tool::new(id, Icon::Settings, "Preview settings", "Changes how the preview is shown").more().answer(ui).is_some() {
-            menu::open_below(ui, &popup, false);
-        }
-        if ui.is_popup_open(&popup) {
-            let width = 260.0_f32.min((ui.io().display_size()[0] - 2.0 * space::edge()).max(size::TOOL));
-            crate::ui::kit::popup_anchor::next_popup_size([width, 0.0], [width, f32::MAX]);
-        }
-        if let Some(_popup) = menu::popup(ui, &popup) {
-            draw();
-        }
+        popup_under(ui, id, &Tool::new(id, Icon::Settings, "Preview settings", "Changes how the preview is shown").more(), draw);
+    }
+}
+
+/// The same under any tool: a press on it opens the pane.
+pub(crate) fn popup_under(ui: &Ui, id: &str, tool: &Tool<'_>, draw: impl FnOnce()) {
+    let popup = format!("##{id}-settings");
+    if tool.answer(ui).is_some() {
+        menu::open_below(ui, &popup, false);
+    }
+    if ui.is_popup_open(&popup) {
+        let width = 260.0_f32.min((ui.io().display_size()[0] - 2.0 * space::edge()).max(size::TOOL));
+        crate::ui::kit::popup_anchor::next_popup_size([width, 0.0], [width, f32::MAX]);
+    }
+    if let Some(_popup) = menu::popup(ui, &popup) {
+        draw();
     }
 }
 

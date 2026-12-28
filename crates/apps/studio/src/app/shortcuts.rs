@@ -532,7 +532,7 @@ pub enum Command {
     CloseOthers,
     ReopenClosed,
     PreviewInGame,
-    /// The World's Sky tool (View > Sky and air).
+    /// The World's Sky tool (View > Sky and weather).
     LightLens,
     /// Put the panes beside a tag away, or show them again
     /// (`App::frame.aside_folded`, the user's setting).

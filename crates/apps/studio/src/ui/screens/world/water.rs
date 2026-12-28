@@ -6,6 +6,7 @@ mod body;
 mod look;
 mod placed;
 
+pub(super) use body::looping_sound;
 pub(super) use look::card_words;
 
 use level_packs::water_authored::PLAIN;

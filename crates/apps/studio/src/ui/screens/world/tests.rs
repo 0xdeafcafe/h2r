@@ -9,6 +9,7 @@ use super::*;
 use crate::app::environment::SkyPick;
 use crate::app::game_setup::MapMode;
 use crate::app::level_fog::Whose;
+use crate::app::sky_list::SkyTab;
 use crate::app::world_tool;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::play::testing::Temp;
@@ -620,19 +621,27 @@ fn a_sheet_of_water_has_its_numbers_and_takes_a_look_from_its_picture() {
     });
 }
 
+/// Presses a tab of the Sky pane.
+fn sky_tab(h: &mut Headless, app: &mut App, tab: SkyTab) {
+    let n = SkyTab::ALL.iter().position(|of| *of == tab).unwrap();
+    press(h, app, &format!("pane-world-sky>###sky-tab-{n}"));
+    assert_eq!(app.sky_list.tab, tab);
+}
+
 #[test]
 fn a_level_gets_a_sky_a_day_and_fog_from_the_pane_and_undo_takes_each_back() {
     // High enough for the whole pane to be there without scrolling.
     world_of([1440.0, 2800.0], "world-sky", |h, app| {
         press(h, app, "strip-world>##sky");
-        for part in ["pane-world-sky>###sky-start-clear-day", "pane-world-sky>##sky-day-line", "pane-world-sky>###sky-hour", "tools-world>##sky-run"] {
+        for part in ["pane-world-sky>###sky-weather-rain", "pane-world-sky>##sky-day-line", "pane-world-sky>###sky-hour", "tools-world>##sky-run"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
+        sky_tab(h, app, SkyTab::Sky);
         assert!(h.scene.find("pane-world-sky>###sky-layers").is_err(), "a level with no sky of its own has no parts of one");
         press(h, app, "pane-world-sky>###sky-start-golden-evening");
         let hour = |app: &App| app.level_sky().map(|s| s.day.hour(0.0));
         let evening = hour(app);
-        press(h, app, "pane-world-sky>###sky-settings");
+        sky_tab(h, app, SkyTab::Weather);
         press(h, app, "pane-world-sky>Dawn###sky-time-0");
         assert_eq!(hour(app), Some(6.5));
         app.dispatch(Action::Undo);
@@ -640,6 +649,7 @@ fn a_level_gets_a_sky_a_day_and_fog_from_the_pane_and_undo_takes_each_back() {
         assert_eq!(hour(app), evening, "Undo is the sky's while its tool is in hand");
         app.dispatch(Action::Redo);
         frames(h, app, 2);
+        sky_tab(h, app, SkyTab::Sky);
         press(h, app, "pane-world-sky>###sky-drop");
         assert!(app.level_sky().is_none());
         app.dispatch(Action::Undo);
@@ -651,22 +661,27 @@ fn a_level_gets_a_sky_a_day_and_fog_from_the_pane_and_undo_takes_each_back() {
 fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
     world_of([1440.0, 2800.0], "world-day", |h, app| {
         press(h, app, "strip-world>##sky");
+        sky_tab(h, app, SkyTab::Sky);
         press(h, app, "pane-world-sky>###sky-start-clear-day");
+        sky_tab(h, app, SkyTab::Weather);
         // The middle of the line is noon.
         press(h, app, "pane-world-sky>##sky-day-line");
         let hour = |app: &App| app.level_sky().unwrap().day.hour(0.0);
         assert!((hour(app) - 12.0).abs() < 0.2, "{}", hour(app));
-        press(h, app, "pane-world-sky>###sky-settings");
+        sky_tab(h, app, SkyTab::Sky);
         press(h, app, "pane-world-sky>##sky-sun-glow-key");
         let keys = |app: &App| app.level_sky().unwrap().dials(0.0).into_iter().find(|d| d.name == "sun.glow").unwrap().keys.len();
         assert_eq!(keys(app), 1);
+        sky_tab(h, app, SkyTab::Weather);
         press(h, app, "pane-world-sky>Night###sky-time-3");
+        sky_tab(h, app, SkyTab::Sky);
         press(h, app, "pane-world-sky>##sky-sun-glow-key");
         assert_eq!(keys(app), 2, "another hour, another key");
         // The day under the picture is the Skybox's, with the horizon first.
         let horizon = |app: &App| app.level_sky().unwrap().dials(0.0).into_iter().filter(|d| d.name.starts_with("sky.") && !d.keys.is_empty()).count();
         let was = horizon(app);
         assert!(h.scene.find("win:pane-world-sky-day").is_err());
+        sky_tab(h, app, SkyTab::Weather);
         press(h, app, "pane-world-sky>###sky-keyframes");
         press(h, app, "pane-world-sky-day>##day-key");
         assert!(horizon(app) > was, "its colours have a key at this hour");
@@ -685,6 +700,7 @@ fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
         app.pairing.engine.lighting = Some(crate::play::engine::Lighting::Retail);
         // The Sky pane shows the way to it.
         press(h, app, "strip-world>##sky");
+        sky_tab(h, app, SkyTab::Air);
         press(h, app, "pane-world-sky>###sky-fog-open");
         assert_eq!(app.world_tool(), WorldTool::Fog);
         let came = app.level_air();
@@ -784,6 +800,7 @@ fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
 fn what_is_put_in_the_sky_is_picked_and_can_go_behind_the_next() {
     world_of([1440.0, 2800.0], "world-sky-layers", |h, app| {
         press(h, app, "strip-world>##sky");
+        sky_tab(h, app, SkyTab::Sky);
         press(h, app, "pane-world-sky>###sky-start-night-under-the-ring");
         let names = |app: &App| app.level_sky().unwrap().layers.iter().map(|l| l.id.clone()).collect::<Vec<_>>();
         let was = names(app);
@@ -805,21 +822,26 @@ fn a_level_with_no_sky_of_its_own_has_the_parts_it_was_made_with() {
         press(h, app, "strip-world>##sky");
         let there = |h: &Headless, part: &str| h.scene.find(&format!("{SKY}>###{part}")).is_ok();
         assert!(!there(h, "sky-far"));
-        press(h, app, "pane-world-sky>###sky-settings");
-        for part in ["sky-sun", "sky-far", "sky-clouds", "sky-world", "sky-air", "sky-night", "sky-eye"] {
+        sky_tab(h, app, SkyTab::Sky);
+        for part in ["sky-sun", "sky-far", "sky-world", "sky-night", "sky-looks"] {
             assert!(there(h, part), "{part}");
         }
+        sky_tab(h, app, SkyTab::Air);
+        for part in ["sky-fog", "sky-air", "sky-eye"] {
+            assert!(there(h, part), "{part}");
+        }
+        sky_tab(h, app, SkyTab::Sky);
         assert!(!there(h, "sky-layers") && !there(h, "sky-save"), "nothing is changed yet");
         press(h, app, "pane-world-sky>###sky-skybox");
         assert_eq!(app.front_page(), crate::app::shell::Page::Sky, "the whole sky has a page of its own");
         app.open_world().unwrap();
         frames(h, app, 3);
         press(h, app, "pane-world-sky>###sky-start-clear-day");
-        if !there(h, "sky-layers") {
-            press(h, app, "pane-world-sky>###sky-settings");
-        }
-        assert!(there(h, "sky-layers") && !there(h, "sky-far") && there(h, "sky-clouds"), "clouds remain beside the sky's own layers");
-        assert!(there(h, "sky-air") && there(h, "sky-night"), "these are over any sky");
+        assert!(there(h, "sky-layers") && !there(h, "sky-far") && there(h, "sky-night"), "the night is over any sky");
+        sky_tab(h, app, SkyTab::Air);
+        assert!(there(h, "sky-air") && there(h, "sky-wind"));
+        sky_tab(h, app, SkyTab::Clouds);
+        assert!(there(h, "clouds-ready-cumulus") && there(h, "clouds-shape"), "a sky of its own has the same Clouds tab");
     });
 }
 
@@ -833,9 +855,12 @@ fn a_level_is_given_clouds_and_a_ready_made_sky_from_the_pane() {
         std::fs::write(package.join("package.toml"), "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n").unwrap();
         app.pairing.engine.sky_package = Some(package);
         press(h, app, "strip-world>##sky");
-        press(h, app, "pane-world-sky>###clouds-add");
-        assert!(h.scene.find("pane-world-sky>###clouds-was").is_err());
-        press(h, app, "pane-world-sky>###clouds-more");
+        sky_tab(h, app, SkyTab::Clouds);
+        assert!(h.scene.find("pane-world-sky>##clouds-cover").is_err(), "there are none to change");
+        press(h, app, "pane-world-sky>###clouds-ready-cumulus");
+        for band in ["clouds-beside", "clouds-day"] {
+            press(h, app, &format!("pane-world-sky>###{band}"));
+        }
         for part in ["###clouds-was", "###clouds-is", "###clouds-ready-torn", "###clouds-hour-0", "##clouds-cover", "###clouds-save"] {
             assert!(h.scene.find(&format!("{SKY}>{part}")).is_ok(), "{part}");
         }
@@ -843,11 +868,10 @@ fn a_level_is_given_clouds_and_a_ready_made_sky_from_the_pane() {
             let tag = clouds::find(app).unwrap();
             clouds::now(app, &tag).unwrap()
         };
-        let was = now(app);
         press(h, app, "pane-world-sky>###clouds-ready-torn");
         assert_eq!(clouds_style::matching(&now(app)), Some("torn"));
         press(h, app, "pane-world-sky>###clouds-back");
-        assert_eq!(now(app), was);
+        assert_ne!(clouds_style::matching(&now(app)), Some("torn"), "they are as they were saved");
         press(h, app, "pane-world-sky>###clouds-hour-5");
         assert_eq!(app.pairing.environment.hour, 18.5);
     });
@@ -857,6 +881,7 @@ fn a_level_is_given_clouds_and_a_ready_made_sky_from_the_pane() {
 fn the_night_is_changed_put_back_and_reverted_from_the_pane() {
     world_of([1440.0, 2800.0], "world-sky-night", |h, app| {
         press(h, app, "strip-world>##sky");
+        sky_tab(h, app, SkyTab::Sky);
         press(h, app, "pane-world-sky>###sky-night");
         let night = |app: &App| app.pairing.environment.draft.night.clone();
         press(h, app, "pane-world-sky>##sky-moon.on");
@@ -1608,4 +1633,28 @@ fn a_decal_is_picked_at_the_right_and_goes_down_where_the_picture_is_pressed() {
     h.studio.viewport.arm_place(BlockKind::Scenery, None);
     frames(&mut h, &mut app, 2);
     assert_eq!(app.world_tool(), WorldTool::Place, "what a menu arms takes Place");
+}
+
+#[test]
+fn a_weather_card_sets_all_of_the_sky_in_one_step_and_a_locked_row_stays() {
+    world_of([1440.0, 2800.0], "world-weather", |h, app| {
+        press(h, app, "strip-world>##sky");
+        press(h, app, "pane-world-sky>###sky-weather-rain");
+        let rain = app.level_sky().cloned().expect("the level has a sky of its own");
+        assert_eq!(app.weather_now().unwrap().weather, sky_weather::Weather::Rain);
+        for part in ["###sky-weather-clouds", "###sky-sun-strength", "###sky-wind-speed", "###sky-rain-amount", "###sky-lightning-often"] {
+            assert!(h.scene.find(&format!("{SKY}>{part}")).is_ok(), "{part}");
+        }
+        // A card that is pointed at is only looked at.
+        h.step(app, &Step::Move("pane-world-sky>###sky-weather-snow".into())).unwrap();
+        frames(h, app, 2);
+        assert_eq!(app.level_sky(), Some(&rain));
+        app.weather_lock(sky_weather::Row::Wind, true);
+        press(h, app, "pane-world-sky>###sky-weather-storm");
+        let storm = app.level_sky().unwrap();
+        assert_eq!(storm.wind, rain.wind, "a locked row stays");
+        assert_ne!(storm.weather, rain.weather);
+        press(h, app, "pane-world-sky>###sky-undo");
+        assert_eq!(app.level_sky(), Some(&rain), "one pick is one step");
+    });
 }

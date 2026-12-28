@@ -1505,7 +1505,7 @@ impl Level {
     /// The level itself, and what it has one of.
     fn heads(&mut self, ui: &Ui, app: &App, focused: bool, did: &mut Vec<Did>) {
         let sky = app.world_tool() == WorldTool::Sky;
-        let hit = Row::new("level-sky", "Sky and air")
+        let hit = Row::new("level-sky", "Sky and weather")
             .icon(Icon::Sky)
             .tree(1, Some(self.open.contains("level-sky")))
             .selected(sky, focused)

@@ -53,8 +53,8 @@ const SKY: MethodDef = def(
 
 const TAB: MethodDef = def(
     m::ENV_TAB,
-    "A section of the World's Sky tool or its Light tool (docs/apps/studio/light-lens.md, \"Sections\"): `tab` takes the tool that has it and opens it there: sun, sky, clouds and world are Sky's; bounce, bake (ick custom maps only) and more are Light's. Without it only reads. The tool draws it at its next frame. Answers the section asked for last and every id",
-    r#"{"tab?":"sun|sky|clouds|world|bounce|bake|more"}"#,
+    "A section of the World's Sky tool or its Light tool (docs/apps/studio/light-lens.md, \"Sections\"): `tab` takes the tool that has it and opens it there: sun, sky, clouds, world, weather, fog and air are Sky's; bounce, bake (ick custom maps only) and more are Light's. Without it only reads. The tool draws it at its next frame. Answers the section asked for last and every id",
+    r#"{"tab?":"sun|sky|clouds|fog|world|weather|air|bounce|bake|more"}"#,
     r#"{"tab":"string","tabs":"[string]"}"#,
     r#"{"tab":"sky"}"#,
 );

@@ -64,7 +64,7 @@ icons! {
         r##"<path fill='#4ea6ea' d='M8 1c3 4 5 6.500 5 9a5 5 0 0 1-10 0c0-2.500 2-5 5-9z'/><path fill='#a8d6f7' d='M5.200 9.500c0 2 1 3.200 2.600 3.500-2.800.3-3.800-1.700-2.600-3.500z'/>"##
     Fog "Fog, effects."
         r##"<path fill='#d0d0d0' d='M4 9a3 3 0 0 1 .3-5.900A4 4 0 0 1 12 4.200 2.500 2.500 0 0 1 12.500 9z'/><path fill='#8a8a8f' d='M2 11h9v1.500H2zM5 13.500h9V15H5z'/>"##
-    Sky "Sky and air."
+    Sky "Sky and weather."
         r##"<path fill='#e8c15a' d='M11 1a4 4 0 1 1-4 4 4 4 0 0 1 4-4z'/><path fill='#d0d0d0' d='M3.500 14a2.700 2.700 0 0 1 .3-5.400 3.700 3.700 0 0 1 7-.2A2.800 2.800 0 0 1 11.500 14z'/>"##
     Light "A light, lighting."
         r##"<path fill='#e8c15a' d='M8 1a4.600 4.600 0 0 0-2.500 8.500V11h5V9.500A4.600 4.600 0 0 0 8 1z'/><path fill='#d0d0d0' d='M5.500 12h5v1.200h-5zM6.500 14h3v1h-3z'/>"##
