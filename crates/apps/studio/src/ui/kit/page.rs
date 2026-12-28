@@ -882,6 +882,17 @@ fn rows(ui: &Ui, fonts: &Fonts, s: &mut Sample) {
             row::TableRow::Standard.show(ui, &format!("kit-table-{n}"), &columns, cells, n == 1, true, None);
         }
     });
+    heading(ui, "Shortcut");
+    let binding = [
+        Column { title: "Command", width: 180.0, right: false },
+        Column { title: "Keys", width: 128.0, right: false },
+        Column { title: "What it does", width: 0.0, right: false },
+    ];
+    let chord = Bound::Own("Cmd+K").chord();
+    scroll(ui, "##kit-binding", [700.0, size::BAND + size::TABLE_ROW], || {
+        row::table_head(ui, "kit-binding-head", &binding, None);
+        row::TableRow::Binding.show(ui, "kit-binding-find", &binding, &["Search", &chord, "Finds a command"], false, false, None);
+    });
     heading(ui, "What is wrong");
     findings::levels(ui, "kit-levels", &[(Level::Error, 1, true), (Level::Warning, 2, true), (Level::Info, 14, false)]);
     scroll(ui, "##kit-findings", [700.0, size::BAND + 3.0 * size::row() + 2.0], || {
@@ -892,7 +903,7 @@ fn rows(ui: &Ui, fonts: &Fonts, s: &mut Sample) {
     });
     heading(ui, "A log");
     let log = [("0:00", "opened /Volumes/Games/mappack.iso (9 maps)", t::TEXT), ("0:04", "no shader for objects/decal_4", t::WARN), ("0:09", "the build failed: 1 error", t::ERROR)];
-    lines::list(ui, "##kit-log", [700.0, 50.0], log.len(), false, None, |n| {
+    lines::list(ui, "##kit-log", [700.0, 3.0 * lines::LINE], log.len(), false, None, |n| {
         let (time, words, ink) = log[n];
         lines::line(ui, "kit-line", n, &mut s.lines, time, words, ink, false);
     });
