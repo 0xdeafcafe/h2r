@@ -383,7 +383,7 @@ impl Screen for Devices {
         if adding || app.devices.shown().is_none() {
             if adding && app.devices.board.set_up.is_some() {
                 panes.push(Pane::new("checks", "Setup checks", Icon::Device, Place::Right).size(size::DEVICE_INSPECTOR));
-                panes.push(Pane::new("setup-log", "Output", Icon::Console, Place::Foot).size(size::DEVICE_OUTPUT));
+                panes.push(Pane::new("setup-log", "Setup log", Icon::Console, Place::Foot).size(size::DEVICE_OUTPUT));
             } else if app.devices.has_machine() {
                 panes.push(Pane::new("connect", "Connection", Icon::Link, Place::Right).size(size::DEVICE_INSPECTOR));
             }

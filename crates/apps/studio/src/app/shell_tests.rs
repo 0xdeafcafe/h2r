@@ -998,6 +998,20 @@ fn a_cancelled_close_keeps_the_front_and_the_history() {
     assert_eq!(app.front_page(), Page::Link(crate::app::shell::LinkPage::Home));
 }
 
+/// The same level closed and opened with no frame drawn between is a new
+/// level: its page is the level's, not the tag that was in front before.
+#[test]
+fn a_closed_level_is_forgotten_before_the_next_frame() {
+    let t = Temp::new("close-forgets");
+    let mut app = app(&t.0);
+    app.dispatch(Action::OpenDoc(Doc::Tag(kit_id())));
+    app.sync_bench();
+    assert!(app.frame.level_seen.is_some());
+    app.dispatch(Action::CloseDoc(Doc::Map));
+    assert!(!app.session.is_open());
+    assert_eq!((app.frame.level_seen.as_ref(), app.frame.level_started.as_ref()), (None, None));
+}
+
 /// Two packages' items of one name are two tabs with two keys, and the
 /// map's tab is the pinned World page.
 #[test]

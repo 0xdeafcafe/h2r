@@ -261,7 +261,7 @@ impl Devices {
         }
         let disc = step_note(now, Need::Disc);
         if check_band(ui, "setup-discs", "Disc images", &disc) {
-            super::content::defaults(ui, cx.app.devices.sends(now.kind), self.setup.root.as_deref());
+            super::content::defaults(ui, cx.app.devices.sends(now.kind), self.setup.root.as_deref(), cx.app.play_disc().as_deref());
             let note = if disc.is_empty() {
                 "The project looks for disc/halo2.iso.".into()
             } else {

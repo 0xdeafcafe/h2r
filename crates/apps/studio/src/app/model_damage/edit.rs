@@ -12,7 +12,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 
 use super::hit::MOST;
-use super::plan::{Plan, State, Step, Warning};
+use super::plan::{Part, Plan, State, Step, Warning};
 use crate::app::App;
 use crate::app::model_view::{self, Setup, block, set};
 use crate::app::tag_doc::BlockOp;
@@ -1010,7 +1010,7 @@ impl Plan {
                 out.push(Warning {
                     part: Some(name.to_owned()),
                     states: Vec::new(),
-                    words: format!("{name} has {} that no step shows", names.join(", ")),
+                    words: format!("{name} has a version no step shows: {}", names.join(", ")),
                     offer: Some((
                         "Show them",
                         vec![Edit::Fill {
@@ -1047,6 +1047,11 @@ impl App {
                 setup.variants.len()
             ));
         }
+        let worn = |app: &App| -> Vec<Vec<Part>> {
+            let plan = |v| Plan::read(&app.tags, hlmt, Some(v)).map(|p| p.parts).unwrap_or_default();
+            (0..setup.variants.len()).map(plan).collect()
+        };
+        let before = if every_look { Vec::new() } else { worn(self) };
         let mut done = Vec::new();
         self.tag_step(label(edits), |app| {
             for (i, edit) in edits.iter().enumerate() {
@@ -1068,8 +1073,27 @@ impl App {
             }
             Ok(())
         })?;
+        // The disc keeps looks that are alike in one place, so a change to
+        // one of them is a change to the others.
+        let after = if every_look { Vec::new() } else { worn(self) };
+        let along: Vec<&str> = changed_looks(&before, &after)
+            .into_iter()
+            .filter(|v| Some(*v) != look)
+            .map(|v| setup.variants[v].name.as_str())
+            .collect();
+        if !along.is_empty() {
+            let says = format!("Changed in {} too, which share this on the disc. Undo, then keep a copy of the look to change it alone", along.join(", "));
+            self.info(says.clone());
+            done.push(says);
+        }
         Ok(done)
     }
+}
+
+/// The looks that draw something else than before.
+fn changed_looks(before: &[Vec<Part>], after: &[Vec<Part>]) -> Vec<usize> {
+    let same = |a: &[Part], b: &[Part]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.choices == b.choices);
+    (0..before.len().min(after.len())).filter(|&v| !same(&before[v], &after[v])).collect()
 }
 
 /// The undo step's name.

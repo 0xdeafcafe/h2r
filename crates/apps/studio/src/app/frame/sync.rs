@@ -123,7 +123,7 @@ impl App {
 
     /// The open level, after forgetting the last level's lens, peek and
     /// framing the first time it is seen.
-    fn see_level(&mut self) -> Option<String> {
+    pub(in crate::app) fn see_level(&mut self) -> Option<String> {
         let level = self.loaded_map().map(str::to_owned);
         if level != self.frame.level_seen {
             self.frame.peek = None;

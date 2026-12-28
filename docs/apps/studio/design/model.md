@@ -419,7 +419,7 @@ of Undo.
 | `[` and `]` | The look before and after |
 | H, ⌥H | Hides the part, shows them all |
 | L, ⇧L | The next light, the one before. Not in Shape |
-| T, ⇧T | What moves in its materials runs or stops, an eighth further. In Shape T alone |
+| T, ⇧T | What moves in its materials runs or stops, an eighth further. In Shape T alone. Damage has no button for it on the bar |
 | F | Fits the part |
 | Z | The game's light, or plain colours |
 

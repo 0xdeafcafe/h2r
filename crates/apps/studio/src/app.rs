@@ -2413,6 +2413,8 @@ impl App {
                 self.loaded = None;
                 self.saved_path = None;
                 self.forget_library_state();
+                // The same level opened again before a frame is drawn is a new one.
+                self.see_level();
             }
             ToolKind::Playlists => self.hoppers.close(),
             ToolKind::Hud => self.hud = Default::default(),

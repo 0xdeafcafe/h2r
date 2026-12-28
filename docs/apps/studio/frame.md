@@ -208,7 +208,7 @@ catalogue ──► the window's menus, and the system's on macOS
 
 | Menu | Holds |
 |---|---|
-| The product's (macOS only) | About, Hide, Hide Others, Show All, Quit. In the window About is in Help and Quit in File |
+| The product's (macOS only) | About, Restart ick, Hide, Hide Others, Show All, Quit. In the window About is in Help and Quit in File |
 | File | New ▸ (New..., level from mesh, picture, picture like another, picture or sound from code, material, sound, sound or model from a file, effect, tag: [what each is made with](asset-makers.md#what-each-kind-is-made-with-makekinds)), Open ▸ (Open a level, disc or map, maps folder, package), Games, Save, Save all, Close level, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command pane.... Edit follows the panel with the keys |
 | View | Back, Forward, Home (Cmd+1), World, Frame level, Frame selection, Snapping ▸, Halo 1 overlay, Sky and weather, Game text (⌥T), Review, Assistant, Layout ▸ (Fold the panes away, Lock layout, Reset layout) |

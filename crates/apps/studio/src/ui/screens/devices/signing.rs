@@ -335,7 +335,9 @@ impl Signing {
             if !setup && let Some(note) = &self.teams.note {
                 column.put(|_| said(ui, None, note));
             } else if !setup && draft.is_none() && selected.is_empty() && configured.is_none() && self.pending.is_none() {
-                column.put(|_| said(ui, Some(Level::Warning), if self.teams.teams.is_empty() {
+                column.put(|_| said(ui, Some(Level::Warning), if !self.requested {
+                    "The teams of this Mac were not read. The desktop app reads them."
+                } else if self.teams.teams.is_empty() {
                     "No signing team was found. Add your Apple account in Xcode, under Settings > Accounts, then read the teams again."
                 } else {
                     "To install it, pick the team that signs it."

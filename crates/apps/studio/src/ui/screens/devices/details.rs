@@ -218,7 +218,7 @@ impl Devices {
             }
             row::group(ui, &format!("What goes on every {}", device.kind.words()));
             let root = self.details.root().cloned();
-            let open_disc = cx.app.play_disc().and_then(|d| d.parent().map(std::path::Path::to_path_buf));
+            let open_disc = cx.app.play_disc();
             let Details { sends, discs, .. } = &mut self.details;
             content::rows(ui, device.kind, sends, discs, root.as_deref(), open_disc.as_deref(), cx.studio.dialogs);
             if std::mem::take(&mut self.details.to_signing) {

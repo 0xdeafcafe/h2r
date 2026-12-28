@@ -5,7 +5,7 @@ use dear_imgui_rs::Ui;
 
 use super::{Devices, PAD, content, copied, list::{edge_fact, fold_band}, plays, said};
 use crate::app::device_hub::told;
-use crate::devices::{Ask, Device, Kind, Mend, Reach, Run, Stage, Stands};
+use crate::devices::{Ask, Device, Holds, Kind, Mend, Reach, Run, Stage, Stands};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::device::Model;
@@ -108,7 +108,8 @@ impl Devices {
         let side = if ui.content_region_avail()[0] < size::DIALOG_WIDTH { size::VALUE_ROW_INLINE } else { size::DIALOG_LABEL };
         let bright = if device.reach.here() { 1.0 } else { 0.7 };
         let model = told::model(device);
-        let status = told::holds(&device.holds);
+        let unlinked = matches!(device.holds, Holds::Unknown) && cx.app.devices.unlinked(&device.id);
+        let status = if unlinked { format!("Not linked with {} yet", host_shell::words::this_computer()) } else { told::holds(&device.holds) };
         let lines = if device.never.is_none() { 3.0 } else { 2.0 };
         let height = side.max(size::TITLE + lines * (size::ROW + space::ICON));
         layout::column(ui, |column| {
@@ -143,14 +144,18 @@ impl Devices {
                 let pad = Pad { left: PAD, right: PAD, top: 0.0, bottom: space::EDGE };
                 column.inset(pad, |column| {
                     column.gap(space::ICON);
-                    column.put(|room| self.play_button(cx, device, room));
+                    let note = column.put(|room| self.play_button(cx, device, room));
+                    if let Some(note) = note {
+                        column.put(|room| words::paragraph(ui, &note, t::DIM, room));
+                    }
                 });
             }
         });
     }
 
-    /// The one button, and what it would play.
-    fn play_button(&mut self, cx: &mut Cx<'_, '_>, device: &Device, room: f32) {
+    /// The one button. What it would play, or why it is off, for the line
+    /// below it.
+    fn play_button(&mut self, cx: &mut Cx<'_, '_>, device: &Device, room: f32) -> Option<String> {
         let ui = cx.ui;
         let big = |b: Button<'_>, most: f32| {
             let b = b.big();
@@ -164,14 +169,14 @@ impl Devices {
             if big(stop.key(Bound::Own("S")).off(off), room) {
                 self.stop(cx.app, device);
             }
-            return;
+            return None;
         }
         if device.reach == Reach::Untrusted && device.never.is_none() {
             let words = format!("Set up {name}");
             if big(Button::new("device-set-up", &words, "Goes through what it needs, step by step").tone(Tone::Primary), room) {
                 self.set_up(cx.app, device.kind);
             }
-            return;
+            return None;
         }
         let link = cx.app.devices.unlinked(&device.id);
         let words = if link { format!("Link and play on {name}") } else { format!("Play on {name}") };
@@ -198,12 +203,11 @@ impl Devices {
                 self.stop(cx.app, device);
             }
         });
-        let what = match &off {
+        Some(match &off {
             Some(why) => why.clone(),
             None if link => format!("The first time, this links {name} with this computer: ick then sends levels there, reads the log and stops the game. Only this computer can, and only games you build here."),
             None => plays(cx, device.kind, &play),
-        };
-        words::paragraph(ui, &what, t::DIM, room);
+        })
     }
 
     /// The run to it: its stages, what happens now and how long that takes;

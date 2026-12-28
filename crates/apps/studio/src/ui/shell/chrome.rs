@@ -9,6 +9,7 @@ use crate::app::shortcuts::Command as K;
 use crate::app::{Action, App};
 use crate::theme;
 use crate::ui::kit::bar::{self, Top};
+use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
@@ -17,6 +18,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch;
 use crate::ui::{Studio, about, interact};
+use crate::update::Restart;
 
 /// The rows and the open documents' tabs together: what floats over the
 /// page starts this far down.
@@ -63,7 +65,9 @@ impl Studio {
         let title = dock.cut(Edge::Top, Len::Is(size::TITLE));
         let menus = dock.cut(Edge::Top, Len::Is(size::MENU_BAR));
         let tools = dock.cut(Edge::Top, Len::Is(size::toolbar()));
-        self.title_row(ui, app, title);
+        if self.title_row(ui, app, title) {
+            app.dispatch(Action::RestartStudio);
+        }
         let ask = self.want_menu.take();
         row(ui, "##menu-row", menus, || {
             bar::top(ui, Top::Menu, menus.width());
@@ -80,8 +84,10 @@ impl Studio {
         }
     }
 
-    fn title_row(&mut self, ui: &Ui, app: &App, area: Area) {
+    /// Whether ick is to start again: a new one is there, and it was pressed.
+    fn title_row(&mut self, ui: &Ui, app: &App, area: Area) -> bool {
         self.chrome.free = None;
+        let mut restart = false;
         row(ui, "##title-row", area, || {
             bar::top(ui, Top::Title, area.width());
             let mut dock = Dock::new(ui, area);
@@ -90,6 +96,12 @@ impl Studio {
                 Edge::Right,
                 Len::Part { share: 0.4, least: 0.0, most: size::WINDOW_SEARCH },
             );
+            // Over every page, for as long as it waits.
+            if let Some(waits) = app.update.bar_items().into_iter().find(|i| i.kind == Restart::Studio) {
+                let button = Button::new("title-update", waits.label, &waits.tip).tone(Tone::Primary);
+                let slot = dock.gap(space::WORD).cut(Edge::Right, Len::Is(button.natural(ui)));
+                restart = slot.stick(Stick::Right, [slot.width(), size::BUTTON]).draw(ui, |_| button.show(ui)).unwrap_or(false);
+            }
             let free = dock.rest();
             let (a, b) = free.corners();
             self.chrome.free = Some([a, b]);
@@ -111,6 +123,7 @@ impl Studio {
 
             find.stick(Stick::Right, [find.width(), size::SEARCH]).draw(ui, |area| self.title_find(ui, area.width()));
         });
+        restart
     }
 
     fn title_find(&mut self, ui: &Ui, width: f32) {

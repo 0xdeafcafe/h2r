@@ -421,13 +421,13 @@ impl Update {
             }
             items.push(BarItem {
                 kind: Restart::Studio,
-                label: "Update ready · Restart",
+                label: "Restart to update",
                 tip,
             });
         } else if !self.restart_needed.is_empty() {
             items.push(BarItem {
                 kind: Restart::Studio,
-                label: "Restart needed",
+                label: "Restart ick",
                 tip: format!("Applies on restart: {}", self.restart_needed.join("; ")),
             });
         }
@@ -658,7 +658,7 @@ mod tests {
         assert_eq!(
             items.iter().map(|i| (i.kind, i.label)).collect::<Vec<_>>(),
             [
-                (Restart::Studio, "Update ready · Restart"),
+                (Restart::Studio, "Restart to update"),
                 (Restart::Game, "Game out of date · Restart game"),
             ]
         );
@@ -675,13 +675,13 @@ mod tests {
         assert_eq!(update.restart_reasons(), ["the redraw mode"]);
         let items = update.bar_items();
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0].label, "Restart needed");
+        assert_eq!(items[0].label, "Restart ick");
         assert!(items[0].tip.contains("the redraw mode"));
 
         update.studio_ready = true;
         let items = update.bar_items();
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0].label, "Update ready · Restart");
+        assert_eq!(items[0].label, "Restart to update");
         assert!(items[0].tip.contains("the redraw mode"));
     }
 

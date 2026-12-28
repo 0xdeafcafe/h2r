@@ -64,3 +64,21 @@ fn every_version_named_for_a_state_gets_a_step() {
     assert_eq!(steps[0].shows, Some(Some("lamp_destroyed".into())));
     assert!(to_fill(&plan, plan.part("wheel").unwrap()).is_empty());
 }
+
+#[test]
+fn a_look_that_changed_along_with_another_is_found() {
+    use crate::app::model_damage::plan::{Choice, Part};
+    let look = |shows: &str| {
+        vec![Part {
+            name: "windshield".into(),
+            section: None,
+            versions: vec!["base".into(), "medium".into()],
+            choices: vec![Choice { shows: Some(shows.into()), chance: 1.0, path: String::new(), hurt: Default::default() }],
+        }]
+    };
+    let before = [look("base"), look("base"), look("base")];
+    let mut section_only = look("base");
+    section_only[0].section = Some(1);
+    let after = [look("medium"), look("medium"), section_only];
+    assert_eq!(changed_looks(&before, &after), [0, 1], "a new section is not another look");
+}
