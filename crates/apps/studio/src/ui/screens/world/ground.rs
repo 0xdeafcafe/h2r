@@ -349,28 +349,26 @@ fn whole(cx: &mut Cx<'_, '_>) {
     if let Some((name, done, of)) = cx.app.terrain.running() {
         land::say(ui, Level::Info, &format!("{name}, step {done} of {of}"));
         land::progress(ui, Some(done as f32 / of.max(1) as f32));
-        land::acts(ui, |room| {
-            let half = ((room - space::WORD) * 0.5).floor();
-            if Button::new("ground-stop-run", "Stop here", "Keeps what is done so far, as one step of Undo").width(half).show(ui) {
+        land::action_row(ui, |room, buttons| {
+            let half = ((room - space::word()) * 0.5).floor();
+            if buttons.show(Button::new("ground-stop-run", "Stop here", "Keeps what is done so far, as one step of Undo").width(half)) {
                 cx.app.desk_mut().terrain_stop();
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
             let back = Button::new("ground-drop-run", "Put it back", "Stops, and leaves the ground as it was before").tone(Tone::Plain);
-            if back.width(half).show(ui) {
+            if buttons.show(back.width(half)) {
                 cx.app.desk_mut().terrain_cancel();
             }
         });
         return;
     }
     let mut asked = Ok(());
-    land::acts(ui, |room| {
-        let half = ((room - space::WORD) * 0.5).floor();
-        if Button::new("ground-wear", "Wear it down", "Lets rain and falling earth shape the whole ground").width(half).show(ui) {
+    land::action_row(ui, |room, buttons| {
+        let half = ((room - space::word()) * 0.5).floor();
+        if buttons.show(Button::new("ground-wear", "Wear it down", "Lets rain and falling earth shape the whole ground").width(half)) {
             asked = cx.app.desk_mut().terrain_wear();
         }
-        ui.same_line_with_spacing(0.0, space::WORD);
         let new = Button::new("ground-new", "New ground", "Makes the whole ground again from the style and the seed").tone(Tone::Plain);
-        if new.width(half).show(ui) {
+        if buttons.show(new.width(half)) {
             asked = cx.app.desk_mut().terrain_renew();
         }
     });

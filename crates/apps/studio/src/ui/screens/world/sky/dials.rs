@@ -206,17 +206,18 @@ impl<'a> Dials<'a> {
         let tip = Tip::new(said.name, said.does).note(if keyed { HAS_KEYS } else { "" });
         let (mut worth, mut changed, mut flipped) = (dial.worth, false, false);
         land::property(ui, &id, tip, None, |width| {
-            let w = width - size::FIELD - space::ICON;
-            changed = match &mut worth {
-                Worth::Number { value, range: [lo, hi], unit: of } => {
-                    let (of, step, decimals) = unit(*of);
-                    let ends = [*lo, said.most.max(*value).min(*hi)];
-                    Number::new(&id, tip, w).ends(ends).step(step, decimals).unit(of).off(off).show(ui, value)
-                }
-                Worth::Colour(value) => swatch::colour_in(ui, &id, tip, value, w, STRONGEST, off),
-            };
-            ui.same_line_with_spacing(0.0, space::ICON);
-            flipped = keyed::key(ui, &id, here, keyed, self.runs.then_some(RUNS));
+            crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+                let w = width - size::field() - space::icon();
+                changed = row.item(w, |ui| match &mut worth {
+                    Worth::Number { value, range: [lo, hi], unit: of } => {
+                        let (of, step, decimals) = unit(*of);
+                        let ends = [*lo, said.most.max(*value).min(*hi)];
+                        Number::new(&id, tip, w).ends(ends).step(step, decimals).unit(of).off(off).show(ui, value)
+                    }
+                    Worth::Colour(value) => swatch::colour_in(ui, &id, tip, value, w, STRONGEST, off),
+                });
+                flipped = row.item(size::field(), |ui| keyed::key(ui, &id, here, keyed, self.runs.then_some(RUNS)));
+            });
         });
         if flipped {
             return self.sky.flip_key(&dial.name, self.hour).ok();

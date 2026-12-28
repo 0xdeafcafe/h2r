@@ -9,7 +9,9 @@ use dear_imgui_rs::{Key, Ui};
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
 use crate::app::shortcuts::Command;
+use crate::ui::kit::bar;
 use crate::ui::kit::tips::{self, Bound};
+use crate::ui::kit::tokens::{size, space};
 use crate::viewport::placing::{self, Nudge};
 use crate::viewport::{GizmoOp, ViewportView};
 
@@ -36,8 +38,10 @@ pub(super) fn button(ui: &Ui, app: &mut App, viewport: &mut ViewportView) -> boo
     hovered
 }
 
+const STEP_WIDTH: f32 = 80.0;
+
 fn step_combo(ui: &Ui, id: &str, suffix: &str, value: &mut f32, steps: &[f32]) {
-    if let Some(_combo) = crate::ui::kit::field::combo(ui, &format!("##{id}"), &format!("{value}{suffix}"), 80.0) { // tip: the caller's
+    if let Some(_combo) = crate::ui::kit::field::combo(ui, &format!("##{id}"), &format!("{value}{suffix}"), STEP_WIDTH) { // tip: the caller's
         for &s in steps {
             if crate::ui::kit::row::option_row(ui, format!("{s}{suffix}"), s == *value) {
                 *value = s;
@@ -97,15 +101,20 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
     ];
     let width = rich_width(ui, &placing).max(rich_width(ui, &snapping)).max(rich_width(ui, &display));
     let _density = theme::density(ui, theme::Density::Compact);
-    let col = ui.cursor_pos()[0] + crate::ui::kit::tokens::rich_menu::MENU_PAD_X + crate::ui::kit::tokens::rich_menu::MENU_ICON_COL;
+    let col = ui.cursor_pos()[0] + space::word() + crate::ui::kit::tokens::rich_menu::MENU_ICON_COL;
 
     crate::ui::kit::menu::rich::menu_group(ui, "Nudge", width);
     ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
-    step_combo(ui, "nudge", " wu", &mut app.tool_options.nudge, &NUDGE_STEPS);
-    tips::says(ui, "Nudge: how far an arrow key moves what is picked, and PgUp or PgDn lifts or lowers it");
-    ui.same_line();
-    step_combo(ui, "angle-nudge", "\u{b0}", &mut app.tool_options.angle_nudge, &ANGLE_NUDGE_STEPS);
-    tips::says(ui, "Turn: how far an arrow key with Shift turns what is picked");
+    bar::action_group(ui, |row| {
+        row.item(STEP_WIDTH, |ui| {
+            step_combo(ui, "nudge", " wu", &mut app.tool_options.nudge, &NUDGE_STEPS);
+            tips::says(ui, "Nudge: how far an arrow key moves what is picked, and PgUp or PgDn lifts or lowers it");
+        });
+        row.item(STEP_WIDTH, |ui| {
+            step_combo(ui, "angle-nudge", "\u{b0}", &mut app.tool_options.angle_nudge, &ANGLE_NUDGE_STEPS);
+            tips::says(ui, "Turn: how far an arrow key with Shift turns what is picked");
+        });
+    });
 
     crate::ui::kit::menu::rich::menu_group(ui, "Handles", width);
     ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
@@ -152,21 +161,21 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
     crate::ui::kit::menu::rich::menu_group(ui, "Gravity's slope limit", width);
     ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
     let o = &mut app.tool_options;
-    if crate::ui::kit::number::number_f32(ui, "max-nudge-slope", &mut o.max_slope, 48.0, 0.5, 1) {
+    if crate::ui::kit::number::number_f32_with_unit(ui, "max-nudge-slope", &mut o.max_slope, 48.0, 0.5, 1, None, "\u{b0}", None).0 {
         o.max_slope = if o.max_slope.is_finite() { o.max_slope.clamp(0.0, 90.0) } else { 45.0 };
     }
     tips::says(ui, "With gravity, a nudge onto a surface steeper than this is refused");
-    ui.same_line();
-    crate::ui::kit::words::muted(ui, "\u{b0}");
 
     crate::ui::kit::menu::rich::menu_group(ui, "Random turn on create", width);
     ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
-    for (axis, name) in ["Yaw", "Pitch", "Roll"].into_iter().enumerate() {
-        if axis != 0 {
-            ui.same_line();
+    bar::action_group(ui, |row| {
+        for (axis, name) in ["Yaw", "Pitch", "Roll"].into_iter().enumerate() {
+            let width = size::CHECK + space::tab() + ui.calc_text_size(name)[0];
+            row.item(width, |ui| {
+                tips::told(ui, crate::ui::kit::button::inline::checkbox(ui, &format!("{name}##random-{axis}"), &mut o.random[axis]), "Gives each new object a different turn this way");
+            });
         }
-        tips::told(ui, crate::ui::kit::button::inline::checkbox(ui, &format!("{name}##random-{axis}"), &mut o.random[axis]), "Gives each new object a different turn this way");
-    }
+    });
 }
 
 /// The nudge keys over the viewport: the arrows move the selection along
@@ -309,20 +318,20 @@ pub(super) fn footer(ui: &Ui, app: &App, fonts: &theme::Fonts, rect: super::fram
     });
     let visible = visible_fields(rect.size[0] - 16.0, widths);
     ui.group(|| {
-        let mut first = true;
-        for (i, value) in values.iter().enumerate().filter(|(i, _)| visible[*i]) {
-            if !first {
-                ui.same_line_with_spacing(0.0, FIELD_GAP);
+        bar::action_group_spaced(ui, FIELD_GAP, |row| {
+            for (i, value) in values.iter().enumerate().filter(|(i, _)| visible[*i]) {
+                let label = (labels[i], None);
+                let number = (value.as_str(), Some(theme::TEXT));
+                let (left, right) = if i < 3 { (label, number) } else { (number, label) };
+                row.item(widths[i], |ui| ui.group(|| {
+                    bar::action_group_spaced(ui, VALUE_GAP, |pair| {
+                        pair.item(ui.calc_text_size(left.0)[0], |ui| crate::ui::kit::words::readout(ui, left.0, left.1));
+                        pair.item(ui.calc_text_size(right.0)[0], |ui| crate::ui::kit::words::readout(ui, right.0, right.1));
+                    });
+                }));
             }
-            first = false;
-            let label = (labels[i], None);
-            let number = (value.as_str(), Some(theme::TEXT));
-            let (left, right) = if i < 3 { (label, number) } else { (number, label) };
-            crate::ui::kit::words::readout(ui, left.0, left.1);
-            ui.same_line_with_spacing(0.0, VALUE_GAP);
-            crate::ui::kit::words::readout(ui, right.0, right.1);
-        }
-        if first {
+        });
+        if !visible.contains(&true) {
             crate::ui::kit::words::readout(ui, "…", None);
         }
     });

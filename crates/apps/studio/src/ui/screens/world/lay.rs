@@ -300,12 +300,11 @@ fn scatters(cx: &mut Cx<'_, '_>) {
         _ => None,
     };
     let (mut lay, mut again) = (false, false);
-    land::acts(ui, |room| {
-        let half = ((room - space::WORD) * 0.5).floor();
+    land::action_row(ui, |room, buttons| {
+        let half = ((room - space::word()) * 0.5).floor();
         let words = if count == 0 { "Place".to_owned() } else { format!("Place {count}") };
-        lay = Button::new("place-lay", &words, "Puts them all down, as one step of Undo").tone(Tone::Primary).width(half).off(off).show(ui);
-        ui.same_line_with_spacing(0.0, space::WORD);
-        again = Button::new("place-again", "Shuffle", "Moves them all about, by the same rules").width(half).show(ui);
+        lay = buttons.show(Button::new("place-lay", &words, "Puts them all down, as one step of Undo").tone(Tone::Primary).width(half).off(off));
+        again = buttons.show(Button::new("place-again", "Shuffle", "Moves them all about, by the same rules").width(half));
     });
     if again {
         cx.app.place_reroll();

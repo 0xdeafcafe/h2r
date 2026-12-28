@@ -17,7 +17,6 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::row;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
 use crate::ui::screens::world::{land, swatch};
 use crate::ui::shell::Cx;
 
@@ -196,12 +195,11 @@ pub(in crate::ui::screens) fn bodies(cx: &mut Cx<'_, '_>) -> Result<(), String> 
     }
     let has = sky_presets::current(cx.app).is_some();
     let (mut back, mut again) = (false, false);
-    land::acts(ui, |w| {
+    land::action_row(ui, |w, buttons| {
         let half = land::half(w);
         let off = (!has).then_some("They are not those of a kept sky");
-        back = Button::new("sky-bodies-back", "Put them back", "As the sky they are from has them").width(half).off(off).show(ui);
-        ui.same_line_with_spacing(0.0, space::WORD);
-        again = Button::new("sky-bodies-again", "Read them again", "Finds them in the level's own sky").width(half).show(ui);
+        back = buttons.show(Button::new("sky-bodies-back", "Put them back", "As the sky they are from has them").width(half).off(off));
+        again = buttons.show(Button::new("sky-bodies-again", "Read them again", "Finds them in the level's own sky").width(half));
     });
     if let Some(name) = picked {
         sky3d::choose_preset(cx.app, &name).map(|said| cx.app.info(said))

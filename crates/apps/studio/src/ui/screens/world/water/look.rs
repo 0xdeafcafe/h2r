@@ -11,7 +11,6 @@ use crate::ui::kit::card::Card;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
 use crate::ui::screens::world::{land, swatch};
 use crate::ui::shell::Cx;
 
@@ -146,17 +145,16 @@ fn numbers(cx: &mut Cx<'_, '_>, on: &Target, waters: &Waters, was: &Look) {
     }
     let own = waters.looks.iter().any(|l| l.name == was.name);
     let mine = !Look::presets().iter().any(|l| l.name == was.name);
-    land::acts(ui, |w| {
+    land::action_row(ui, |w, buttons| {
         let half = land::half(w);
-        if Button::new("water-look-new", "Keep as new", "Makes another look of these numbers, for this water alone to have").width(half).show(ui) {
+        if buttons.show(Button::new("water-look-new", "Keep as new", "Makes another look of these numbers, for this water alone to have").width(half)) {
             let named = new_name(waters, &was.name);
             on.keep_look(cx, Look { name: named, ..was.clone() });
         }
-        ui.same_line_with_spacing(0.0, space::WORD);
         let (words, does) = if mine { ("Take it away", "Takes this look out of the map") } else { ("As it was", "Gives the look back the numbers it came with") };
         let used = mine && uses(waters, &was.name);
         let off = if used { Some("Water has this look: give it another first") } else { (!own).then_some("It is as it came") };
-        if Button::new("water-look-back", words, does).width(half).off(off).show(ui) {
+        if buttons.show(Button::new("water-look-back", words, does).width(half).off(off)) {
             on.edit(cx, &[Op::RemoveLook { name: was.name.clone() }]);
         }
     });

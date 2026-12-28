@@ -107,14 +107,13 @@ impl Sheet {
             let done = cx.app.desk_mut().water_set(&s.id, rect, height, None);
             told(cx.app, done);
         }
-        land::acts(ui, |w| {
-            let half = ((w - space::WORD) * 0.5).floor();
-            if Button::new("water-go", "Go to it", "Brings it to the middle of the picture").width(half).show(ui) {
+        land::action_row(ui, |w, buttons| {
+            let half = ((w - space::word()) * 0.5).floor();
+            if buttons.show(Button::new("water-go", "Go to it", "Brings it to the middle of the picture").width(half)) {
                 parts::go_to(cx.app, s.centre(), (x1 - x0).max(y1 - y0));
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
             let remove = Button::new("water-remove", "Remove", "Takes this water out of the level").key(Bound::Shell(Command::Delete));
-            if remove.width(half).show(ui) {
+            if buttons.show(remove.width(half)) {
                 cx.app.desk_mut().water_remove_selected();
             }
         });

@@ -3,6 +3,7 @@
 
 use dear_imgui_rs::{SliderFlags, Ui};
 
+use crate::ui::kit::{bar, form::Settings};
 use crate::ui::kit::menu::rich::MenuItem;
 use crate::ui::kit::menu::rich::MenuRow;
 use super::layers;
@@ -282,63 +283,76 @@ pub(super) fn draw(
     let right_width = more + menus.iter().map(|&tool| if tool == Tool::View { view_width(ui) } else { crate::ui::kit::menu::rich::menu_width(ui, tool.title()) }).sum::<f32>();
     let mut drawn = false;
     for group in [strip.transform, strip.placement, strip.mode] {
-        for (i, &tool) in group.iter().enumerate() {
-            if i > 0 {
-                ui.same_line();
-            } else if drawn {
-                crate::ui::kit::bar::strip_rule(ui);
-            }
-            draw_tool(ui, app, viewport, actions, hint, tool);
-            drawn = true;
+        if group.is_empty() {
+            continue;
         }
+        if drawn {
+            crate::ui::kit::bar::strip_rule(ui);
+        }
+        bar::action_group_spaced(ui, spacing, |row| {
+            for &tool in group {
+                let width = match tool {
+                    Tool::Forge => crate::ui::kit::button::button_width(ui, "Forge"),
+                    Tool::BlockoutBrush => crate::ui::kit::menu::rich::menu_width(ui, &capitalised(&app.blockout.tool)) - spacing,
+                    _ => theme::control_h(),
+                };
+                row.item(width, |ui| draw_tool(ui, app, viewport, actions, hint, tool));
+            }
+        });
+        drawn = true;
     }
-    // Anchor the menus even if none of the editing tools fit.
+    // The menus meet the viewport's measured right edge even if the editing
+    // tools overflow into More.
     let at = (right - right_width).max(left);
     if drawn {
         ui.same_line_with_pos(at - ui.window_pos()[0] + ui.scroll_x());
     } else {
         ui.set_cursor_screen_pos([at, ui.cursor_screen_pos()[1]]);
     }
-    if let Some(_popup) = crate::ui::kit::menu::rich::drop_menu(ui, "More", "toolbar-more", "The viewport's other tools, by what they do", Bound::None, || {
-        !menus.contains(&Tool::View) && layers::placement_drag_over(ui)
-    }) {
-        let hidden: Vec<Tool> = strip.hidden().collect();
-        let rows = more_rows(app, viewport, narrow, &hidden);
-        match crate::ui::kit::menu::rich::rich_rows(ui, &rows, false) {
-            Some(More::Find) => asked.find = true,
-            Some(More::Bsps) => asked.bsps = true,
-            Some(More::MapText) => viewport.arm_map_text(app),
-            Some(More::NewTag) => {
-                if let Some(map) = crate::app::places::here_map(app) {
-                    super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map));
+    bar::action_group_spaced(ui, spacing, |row| {
+        row.item(more, |ui| {
+            if let Some(_popup) = crate::ui::kit::menu::rich::drop_menu(ui, "More", "toolbar-more", "The viewport's other tools, by what they do", Bound::None, || {
+                !menus.contains(&Tool::View) && layers::placement_drag_over(ui)
+            }) {
+                let hidden: Vec<Tool> = strip.hidden().collect();
+                let rows = more_rows(app, viewport, narrow, &hidden);
+                match crate::ui::kit::menu::rich::rich_rows(ui, &rows, false) {
+                    Some(More::Find) => asked.find = true,
+                    Some(More::Bsps) => asked.bsps = true,
+                    Some(More::MapText) => viewport.arm_map_text(app),
+                    Some(More::NewTag) => {
+                        if let Some(map) = crate::app::places::here_map(app) {
+                            super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map));
+                        }
+                    }
+                    Some(More::Tool(tool)) => match sub_popup(tool) {
+                        Some(id) => {
+                            ui.open_popup(id);
+                        }
+                        None => run_tool(app, viewport, actions, tool),
+                    },
+                    None => {}
+                }
+                // The lists a row opens, over More.
+                for tool in hidden.iter().copied().filter(|t| sub_popup(*t).is_some()) {
+                    let Some(_sub) = begin_sub(ui, sub_popup(tool).unwrap_or_default()) else { continue };
+                    match tool {
+                        Tool::Snap => snap_body(ui, app, viewport, actions, hint),
+                        Tool::Options => super::tool_options::controls(ui, app, viewport),
+                        Tool::Place => place_body(ui, app, viewport),
+                        Tool::View => layers::controls(ui, app, actions),
+                        Tool::Camera => camera_body(ui, app, actions),
+                        Tool::BlockoutBrush => brush_body(ui, app),
+                        _ => {}
+                    }
                 }
             }
-            Some(More::Tool(tool)) => match sub_popup(tool) {
-                Some(id) => {
-                    ui.open_popup(id);
-                }
-                None => run_tool(app, viewport, actions, tool),
-            },
-            None => {}
+        });
+        for &tool in menus {
+            let width = if tool == Tool::View { view_width(ui) } else { crate::ui::kit::menu::rich::menu_width(ui, tool.title()) };
+            row.item(width - spacing, |ui| draw_tool(ui, app, viewport, actions, hint, tool));
         }
-        // The lists a row opens, over More.
-        for tool in hidden.iter().copied().filter(|t| sub_popup(*t).is_some()) {
-            let Some(_sub) = begin_sub(ui, sub_popup(tool).unwrap_or_default()) else { continue };
-            match tool {
-                Tool::Snap => snap_body(ui, app, viewport, actions, hint),
-                Tool::Options => super::tool_options::controls(ui, app, viewport),
-                Tool::Place => place_body(ui, app, viewport),
-                Tool::View => layers::controls(ui, app, actions),
-                Tool::Camera => camera_body(ui, app, actions),
-                Tool::BlockoutBrush => brush_body(ui, app),
-                _ => {}
-            }
-        }
-    }
-    for &tool in menus {
-        ui.same_line();
-        draw_tool(ui, app, viewport, actions, hint, tool);
-    }
+    });
     asked
 }
 
@@ -864,15 +878,23 @@ fn draw_tool_base(
             drop(off);
         }
         Tool::View => {
-            layers::show_menu(ui, app, actions);
-            if ui.is_item_hovered() {
-                *hint = Some("Choose whose markers stay drawn".into());
-            }
-            ui.same_line();
-            layers::view_menu(ui, app, actions);
-            if ui.is_item_hovered() {
-                *hint = Some("Choose what the viewport draws".into());
-            }
+            let spacing = ui.clone_style().item_spacing()[0];
+            bar::action_group_spaced(ui, spacing, |row| {
+                let width = crate::ui::kit::menu::rich::menu_width(ui, "Show") - spacing;
+                row.item(width, |ui| {
+                    layers::show_menu(ui, app, actions);
+                    if ui.is_item_hovered() {
+                        *hint = Some("Choose whose markers stay drawn".into());
+                    }
+                });
+                let width = crate::ui::kit::menu::rich::menu_width(ui, "View") - spacing;
+                row.item(width, |ui| {
+                    layers::view_menu(ui, app, actions);
+                    if ui.is_item_hovered() {
+                        *hint = Some("Choose what the viewport draws".into());
+                    }
+                });
+            });
         }
         Tool::Camera => {
             camera_menu(ui, app, actions);
@@ -948,15 +970,14 @@ fn snap_body(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
     if crate::ui::kit::menu::rich::rich_row(ui, &grid, width) {
         snap.grid = !snap.grid;
     }
-    step_row(ui, width);
-    if step(ui, hint, "Grid step", "how far a move jumps, in world units", "", &mut snap.grid_step, &GRID_STEPS) {
+    let settings = Settings::new(ui, &["Step"]);
+    if settings.show(ui, "Step", |w| step(ui, hint, "Grid step", "how far a move jumps, in world units", "", &mut snap.grid_step, &GRID_STEPS, w)) {
         snap.grid = true;
     }
     if crate::ui::kit::menu::rich::rich_row(ui, &angle, width) {
         snap.angle = !snap.angle;
     }
-    step_row(ui, width);
-    if step(ui, hint, "Angle step", "how far a turn jumps, in degrees", "\u{b0}", &mut snap.angle_step, &ANGLE_STEPS) {
+    if settings.show(ui, "Step", |w| step(ui, hint, "Angle step", "how far a turn jumps, in degrees", "\u{b0}", &mut snap.angle_step, &ANGLE_STEPS, w)) {
         snap.angle = true;
     }
     // The ground: one action and two switches, each with its key.
@@ -979,16 +1000,6 @@ fn snap_body(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
     if crate::ui::kit::menu::rich::rich_row(ui, &align, width) {
         app.tool_options.ground_align = !app.tool_options.ground_align;
     }
-}
-
-/// The "Step" caption a setting row's step list sits after, aligned with
-/// the rows' titles.
-fn step_row(ui: &Ui, width: f32) {
-    let x = ui.cursor_pos()[0];
-    ui.set_cursor_pos([x + crate::ui::kit::tokens::rich_menu::MENU_PAD_X + crate::ui::kit::tokens::rich_menu::MENU_ICON_COL, ui.cursor_pos()[1]]);
-    ui.align_text_to_frame_padding();
-    crate::ui::kit::words::coloured(ui, theme::DIM, "Step");
-    ui.same_line_with_pos(x + width - 72.0);
 }
 
 /// The Add placement button: its list arms placing a new entry of a block (a
@@ -1212,8 +1223,9 @@ fn step(
     suffix: &str,
     value: &mut f32,
     steps: &[f32],
+    room: f32,
 ) -> bool {
-    let combo = crate::ui::kit::field::combo(ui, &format!("##{name}"), &format!("{value}{suffix}"), 72.0); // tip: describe gives it
+    let combo = crate::ui::kit::field::combo(ui, &format!("##{name}"), &format!("{value}{suffix}"), room.min(72.0)); // tip: describe gives it
     let mut changed = false;
     if let Some(_combo) = combo {
         for &s in steps {

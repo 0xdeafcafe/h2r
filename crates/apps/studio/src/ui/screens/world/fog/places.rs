@@ -435,15 +435,14 @@ impl Picked {
         let all = matches!(was.shape, Shape::Painted { .. });
         let [thinnest, thickest] = plan.ends();
         let (mut fill, mut clear) = (false, false);
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = land::half(w);
             let does = if all { "All of the box it was painted in is as thick as its thickest" } else { "All of it is as thick as its thickest" };
             let even = (thinnest == thickest && thickest > 0.0).then_some("It is as thick all over");
-            fill = Button::new("fog-fill-paint", "Fill", does).width(half).off(even).show(ui);
-            ui.same_line_with_spacing(0.0, space::WORD);
+            fill = buttons.show(Button::new("fog-fill-paint", "Fill", does).width(half).off(even));
             let does = if all { "Takes the paint off. None of it is left until you paint more" } else { "Takes the paint off. It is whole again, as it was before the brush" };
             let none = (all && thickest == 0.0).then_some("There is no paint on it");
-            clear = Button::new("fog-unpaint", "Clear", does).width(half).off(none).show(ui);
+            clear = buttons.show(Button::new("fog-unpaint", "Clear", does).width(half).off(none));
         });
         // A shape without paint is even already.
         let even = |amount: f32| (all || amount != 1.0).then(|| Plan::even(amount));

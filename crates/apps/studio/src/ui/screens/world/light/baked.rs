@@ -12,7 +12,6 @@ use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
 use crate::ui::screens::world::{land, swatch};
 use crate::ui::shell::Cx;
 
@@ -137,15 +136,14 @@ impl Baked {
         let moving = self.area.is_none() && cx.app.light_picked().is_some_and(|r| r.bake == Some(Bake::Dynamic));
         let off = cx.app.light_bake.queue.active().then_some("Other levels are being baked: wait for them, or stop them in Jobs");
         let mut ask = None;
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = land::half(w);
             let does = format!("Bakes the light of {} again", area_words(area).to_lowercase());
             let none = moving.then_some("The picked light lights moving things alone: there is nothing of it to bake");
-            if Button::new("light-bake-area", "Bake this area", &does).width(half).off(off.or(none)).show(ui) {
+            if buttons.show(Button::new("light-bake-area", "Bake this area", &does).width(half).off(off.or(none))) {
                 ask = Some(Bsps::One(area));
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
-            if Button::new("light-bake-all", "Bake the level", "Bakes the light of every area again").width(half).off(off).show(ui) {
+            if buttons.show(Button::new("light-bake-all", "Bake the level", "Bakes the light of every area again").width(half).off(off)) {
                 ask = Some(Bsps::All);
             }
         });
@@ -173,13 +171,12 @@ fn asked(cx: &mut Cx<'_, '_>) -> bool {
     let Some(ask) = cx.app.light_bake.confirm.clone() else { return false };
     land::say(ui, Level::Info, &ask.question());
     let mut go = None;
-    land::acts(ui, |w| {
+    land::action_row(ui, |w, buttons| {
         let half = land::half(w);
-        if Button::new("light-bake-yes", "Bake", "Bakes the lighting now").tone(Tone::Primary).width(half).show(ui) {
+        if buttons.show(Button::new("light-bake-yes", "Bake", "Bakes the lighting now").tone(Tone::Primary).width(half)) {
             go = Some(true);
         }
-        ui.same_line_with_spacing(0.0, space::WORD);
-        if Button::new("light-bake-no", "Not now", "Leaves the lighting as it is").width(half).show(ui) {
+        if buttons.show(Button::new("light-bake-no", "Not now", "Leaves the lighting as it is").width(half)) {
             go = Some(false);
         }
     });
@@ -256,11 +253,10 @@ fn recipe_numbers(cx: &mut Cx<'_, '_>, mut edit: RecipeEdit) -> Result<RecipeEdi
         land::say(ui, Level::Warning, "Other levels are baked by these too");
     }
     let (mut save, mut back) = (false, false);
-    land::acts(ui, |w| {
+    land::action_row(ui, |w, buttons| {
         let half = land::half(w);
-        save = Button::new("light-recipe-save", "Save", "Keeps these for every bake of the level from here on").tone(Tone::Primary).width(half).show(ui);
-        ui.same_line_with_spacing(0.0, space::WORD);
-        back = Button::new("light-recipe-back", "Put back", "Takes the last saved ones again").width(half).show(ui);
+        save = buttons.show(Button::new("light-recipe-save", "Save", "Keeps these for every bake of the level from here on").tone(Tone::Primary).width(half));
+        back = buttons.show(Button::new("light-recipe-back", "Put back", "Takes the last saved ones again").width(half));
     });
     if save {
         match cx.app.light_recipe_write(&edit) {

@@ -10,7 +10,6 @@ use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::Number;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
 use crate::ui::screens::world::{land, swatch};
 use crate::ui::shell::Cx;
 
@@ -188,15 +187,13 @@ fn file(cx: &mut Cx<'_, '_>, root: &std::path::Path) -> Option<Result<(), String
     }
     let to = format!("Keeps every room that was changed, in {}", clusters::path(root, c.map().unwrap_or_default()).display());
     let (mut save, mut load, mut clear) = (false, false, false);
-    land::acts(ui, |w| {
+    land::action_row(ui, |w, buttons| {
         let half = land::half(w);
-        save = Button::new("light-rooms-save", "Save the rooms", &to).tone(Tone::Primary).width(half).off(save_off(c)).show(ui);
-        ui.same_line_with_spacing(0.0, space::WORD);
+        save = buttons.show(Button::new("light-rooms-save", "Save the rooms", &to).tone(Tone::Primary).width(half).off(save_off(c)));
         let none = c.saved.is_none().then_some("None of them was ever saved");
-        load = Button::new("light-rooms-load", "As saved", "Reads the saved rooms again and puts them in the game")
+        load = buttons.show(Button::new("light-rooms-load", "As saved", "Reads the saved rooms again and puts them in the game")
             .width(half)
-            .off(c.read_only.as_deref().or(none))
-            .show(ui);
+            .off(c.read_only.as_deref().or(none)));
     });
     land::acts(ui, |w| {
         let none = c.effective().is_none_or(|e| e.clusters.is_empty()).then_some("No room was changed");

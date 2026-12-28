@@ -375,13 +375,12 @@ impl Sheet<'_> {
                 }
                 parts::lines(ui, Icon::Warning, t::WARN, &issue.text);
                 let Some(at) = issue.at.filter(|_| issue.kind == Kind::Mismatch) else { continue };
-                land::acts(ui, |w| {
+                land::action_row(ui, |w, buttons| {
                     let half = halves(w, 2);
-                    if Button::new(&format!("take-{at:x}"), "Take the game's", "Keeps the value the game has now").width(half).show(ui) {
+                    if buttons.show(Button::new(&format!("take-{at:x}"), "Take the game's", "Keeps the value the game has now").width(half)) {
                         self.asked.fix = Some(Apply::Take(at));
                     }
-                    ui.same_line_with_spacing(0.0, space::WORD);
-                    if Button::new(&format!("overwrite-{at:x}"), "Send it again", "Writes this value over the game's").width(half).show(ui) {
+                    if buttons.show(Button::new(&format!("overwrite-{at:x}"), "Send it again", "Writes this value over the game's").width(half)) {
                         self.asked.fix = Some(Apply::Overwrite(at));
                     }
                 });
@@ -479,21 +478,23 @@ impl Sheet<'_> {
     /// A list of tags, and the way to the one it says.
     fn reference(&mut self, look: &Look<'_>, icon: Icon, words: &[&str], on: Option<usize>, tag: Option<TagRef>) -> Option<usize> {
         let ui = self.ui;
-        let mut combo = Combo::new(look.id, look.tip, look.words, (look.w - size::FIELD).max(1.0)).icon(icon).change(look.change);
-        // The level names one it does not have.
-        if on.is_none() && !look.differ {
-            combo = combo.ink(t::ERROR);
-        }
-        let picked = combo.choose(ui, words, on.filter(|_| !look.differ).unwrap_or(usize::MAX));
-        ui.same_line_with_spacing(0.0, 0.0);
-        let target = tag.filter(|r| !look.differ && !r.is_none() && self.scenario.tags.contains_key(&r.id));
-        let off = target.is_none().then_some(if look.differ { "They do not have the same one" } else { "It names no tag of this level" });
-        if Tool::new(&format!("{}-open", look.id), Icon::FolderOpen, "Open", "Opens the tag in a tab").side(size::FIELD).off(off).show(ui)
-            && let Some(r) = target
-        {
-            self.open(r.id);
-        }
-        picked
+        crate::ui::kit::bar::action_group_spaced(ui, 0.0, |row| {
+            let field_w = (look.w - size::field()).max(1.0);
+            let mut combo = Combo::new(look.id, look.tip, look.words, field_w).icon(icon).change(look.change);
+            // The level names one it does not have.
+            if on.is_none() && !look.differ {
+                combo = combo.ink(t::ERROR);
+            }
+            let picked = row.item(field_w, |ui| combo.choose(ui, words, on.filter(|_| !look.differ).unwrap_or(usize::MAX)));
+            let target = tag.filter(|r| !look.differ && !r.is_none() && self.scenario.tags.contains_key(&r.id));
+            let off = target.is_none().then_some(if look.differ { "They do not have the same one" } else { "It names no tag of this level" });
+            if row.item(size::field(), |ui| Tool::new(&format!("{}-open", look.id), Icon::FolderOpen, "Open", "Opens the tag in a tab").side(size::field()).off(off).show(ui))
+                && let Some(r) = target
+            {
+                self.open(r.id);
+            }
+            picked
+        })
     }
 
     /// A place, or a turn in degrees, a number to an axis. Each axis goes to
@@ -502,28 +503,29 @@ impl Sheet<'_> {
         let ui = self.ui;
         let turn = f.role == Role::Rotation;
         let axes = if turn { ["roll", "pitch", "yaw"] } else { ["X", "Y", "Z"] };
-        let each = ((look.w - 2.0 * space::ICON) / 3.0).max(1.0);
-        for (axis, letter) in axes.into_iter().enumerate() {
-            if axis > 0 {
-                ui.same_line_with_spacing(0.0, space::ICON);
+        let each = ((look.w - 2.0 * space::icon()) / 3.0).max(1.0);
+        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+            for (axis, letter) in axes.into_iter().enumerate() {
+                let (k, sign) = axis_component(turn, axis);
+                let differs = values.iter().any(|o| o.as_vec3().is_some_and(|o| o[k] != v[k]));
+                let name = format!("{} {letter}", look.tip.name);
+                let mut to = if turn { degrees(sign * v[k]) } else { v[k] };
+                row.item(each, |ui| {
+                    let at = ui.cursor_screen_pos();
+                    let (step, decimals) = if turn { (0.5, 1) } else { (0.05, 2) };
+                    let number = Number::new(&format!("{}-{axis}", look.id), Tip { name: &name, ..look.tip }, each)
+                        .step(step, decimals)
+                        .change(look.change)
+                        .differs(differs)
+                        .show(ui, &mut to);
+                    if number {
+                        let to = if turn { sign * to.to_radians() } else { to };
+                        self.asked.edits.push((f.name, FieldEdit::Component(k, to), f.name));
+                    }
+                    fill(&theme::paint(), at, [at[0] + theme::AXIS_EDGE, at[1] + size::field()], theme::AXES[axis]);
+                });
             }
-            let (k, sign) = axis_component(turn, axis);
-            let differs = values.iter().any(|o| o.as_vec3().is_some_and(|o| o[k] != v[k]));
-            let name = format!("{} {letter}", look.tip.name);
-            let mut to = if turn { degrees(sign * v[k]) } else { v[k] };
-            let at = ui.cursor_screen_pos();
-            let (step, decimals) = if turn { (0.5, 1) } else { (0.05, 2) };
-            let number = Number::new(&format!("{}-{axis}", look.id), Tip { name: &name, ..look.tip }, each)
-                .step(step, decimals)
-                .change(look.change)
-                .differs(differs)
-                .show(ui, &mut to);
-            if number {
-                let to = if turn { sign * to.to_radians() } else { to };
-                self.asked.edits.push((f.name, FieldEdit::Component(k, to), f.name));
-            }
-            fill(&theme::paint(), at, [at[0] + theme::AXIS_EDGE, at[1] + size::FIELD], theme::AXES[axis]);
-        }
+        });
     }
 
     /// The game types it is in a match of, as a tick each. False when its
@@ -571,16 +573,15 @@ impl Sheet<'_> {
         let int = |field| self.scenario.get(self.kind, self.index, field).ok().and_then(Value::as_int);
         let group = self.scenario.flag_group(self.index);
         let next = self.scenario.next_free_identifier(int("type").unwrap_or(-1));
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = halves(w, 2);
             let words = format!("Select all {}", group.len());
             let off = (group.len() < 2).then_some("It is the only one of its number and type");
-            if Button::new("placed-group", &words, "Selects every flag with this number and type").width(half).off(off).show(ui) {
+            if buttons.show(Button::new("placed-group", &words, "Selects every flag with this number and type").width(half).off(off)) {
                 self.asked.actions.push(Action::SelectMany(group.iter().map(|&i| (self.kind, i)).collect()));
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
             let off = (int("identifier") == Some(next)).then_some("It has the first number that is free");
-            if Button::new("placed-free", &format!("Take number {next}"), "Gives it the first number no flag of its type has").width(half).off(off).show(ui) {
+            if buttons.show(Button::new("placed-free", &format!("Take number {next}"), "Gives it the first number no flag of its type has").width(half).off(off)) {
                 self.asked.edits.push(("identifier", FieldEdit::Set(Value::Int(next)), "identifier"));
             }
         });
@@ -591,9 +592,11 @@ impl Sheet<'_> {
         let ui = self.ui;
         let around = said::neighbours(self.scenario.block(kind).len(), index);
         let off = around.is_none().then_some("It is the only one of its kind");
-        let back = Tool::new("placed-previous", Icon::Back, "The one before", "Selects the one of its kind before it, and goes there").off(off).show(ui);
-        ui.same_line_with_spacing(0.0, 0.0);
-        let on = Tool::new("placed-next", Icon::Forward, "The next one", "Selects the next one of its kind, and goes there").off(off).show(ui);
+        let (back, on) = crate::ui::kit::bar::action_group_spaced(ui, 0.0, |row| {
+            let back = row.item(size::TOOL, |ui| Tool::new("placed-previous", Icon::Back, "The one before", "Selects the one of its kind before it, and goes there").off(off).show(ui));
+            let on = row.item(size::TOOL, |ui| Tool::new("placed-next", Icon::Forward, "The next one", "Selects the next one of its kind, and goes there").off(off).show(ui));
+            (back, on)
+        });
         if let Some((before, after)) = around.filter(|_| back || on) {
             let to = if back { before } else { after };
             self.asked.actions.extend([Action::Select(Some((kind, to))), Action::FocusSelected]);
@@ -602,14 +605,13 @@ impl Sheet<'_> {
 
     fn place_acts(&mut self) {
         let ui = self.ui;
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = halves(w, 2);
             let drop = Button::new("placed-drop", "Drop", "Lowers it onto the ground under it").key(Bound::Shell(crate::app::shortcuts::Command::SnapToGround));
-            if drop.width(half).show(ui) {
+            if buttons.show(drop.width(half)) {
                 self.asked.actions.push(crate::ui::snap_to_ground_action(self.app));
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
-            if Button::new("placed-face", "Face me", "Turns it towards where you look from").width(half).show(ui) {
+            if buttons.show(Button::new("placed-face", "Face me", "Turns it towards where you look from").width(half)) {
                 self.asked.actions.push(Action::FacePoint(None));
             }
         });
@@ -623,18 +625,16 @@ impl Sheet<'_> {
     fn acts(&mut self) {
         let ui = self.ui;
         let off = self.app.session.remove_selection_refusal();
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = halves(w, 2);
-            if Button::new("placed-go", "Go to it", "Brings it to the middle of the picture")
+            if buttons.show(Button::new("placed-go", "Go to it", "Brings it to the middle of the picture")
                 .key(Bound::Shell(crate::app::shortcuts::Command::Frame))
-                .width(half)
-                .show(ui)
+                .width(half))
             {
                 self.asked.actions.push(Action::FocusSelected);
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
             let delete = Button::new("placed-delete", "Delete", "Takes it out of the level").key(Bound::Shell(crate::app::shortcuts::Command::Delete));
-            if delete.width(half).off(off).show(ui) {
+            if buttons.show(delete.width(half).off(off)) {
                 self.asked.actions.push(Action::Delete);
             }
         });
@@ -682,7 +682,7 @@ struct Look<'a> {
 /// The width of one of `n` buttons side by side in `w`.
 pub(super) fn halves(w: f32, n: usize) -> f32 {
     let n = n.max(1) as f32;
-    ((w - (n - 1.0) * space::WORD) / n).floor().max(1.0)
+    ((w - (n - 1.0) * space::word()) / n).floor().max(1.0)
 }
 
 /// What the pane is called for the selection, and what it is.
@@ -889,7 +889,7 @@ mod tests {
 
     #[test]
     fn buttons_side_by_side_fill_the_column() {
-        assert_eq!(halves(100.0 + space::WORD, 2), 50.0);
+        assert_eq!(halves(100.0 + space::word(), 2), 50.0);
         assert_eq!(halves(0.0, 2), 1.0);
     }
 }

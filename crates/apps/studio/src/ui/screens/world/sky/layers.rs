@@ -381,19 +381,19 @@ pub(in crate::ui::screens) fn order(cx: &mut Cx<'_, '_>, sky: &Sky, picked: &Pic
     };
     let mut what = None;
     land::acts(ui, |w| {
-        let w = ((w - 2.0 * space::ICON) / 3.0).floor();
-        if Button::new("sky-nearer", "Nearer", "Puts it before the next one").width(w).off(end(true, "Nothing is nearer")).show(ui) {
-            what = Some(Arrange::Nearer);
-        }
-        ui.same_line_with_spacing(0.0, space::ICON);
-        if Button::new("sky-further", "Further", "Puts it behind the next one").width(w).off(end(false, "Nothing is further off")).show(ui) {
-            what = Some(Arrange::Further);
-        }
-        ui.same_line_with_spacing(0.0, space::ICON);
-        let off = volume.then_some(sky_list::VOLUME_ALONE);
-        if Button::new("sky-layer-remove", "Remove", "Takes it out of the sky").width(w).off(off).show(ui) {
-            what = Some(Arrange::Remove);
-        }
+        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |buttons| {
+            let w = ((w - 2.0 * space::icon()) / 3.0).floor();
+            if buttons.show(Button::new("sky-nearer", "Nearer", "Puts it before the next one").width(w).off(end(true, "Nothing is nearer"))) {
+                what = Some(Arrange::Nearer);
+            }
+            if buttons.show(Button::new("sky-further", "Further", "Puts it behind the next one").width(w).off(end(false, "Nothing is further off"))) {
+                what = Some(Arrange::Further);
+            }
+            let off = volume.then_some(sky_list::VOLUME_ALONE);
+            if buttons.show(Button::new("sky-layer-remove", "Remove", "Takes it out of the sky").width(w).off(off)) {
+                what = Some(Arrange::Remove);
+            }
+        });
     });
     what.map_or(Ok(()), |what| cx.app.sky_arrange(&what))
 }

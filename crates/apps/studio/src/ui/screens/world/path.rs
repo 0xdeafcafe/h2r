@@ -19,7 +19,6 @@ use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 
@@ -155,12 +154,11 @@ impl Pane {
             return;
         };
         let (mut remove, mut keep) = (false, false);
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = land::half(w);
-            remove = Button::new("path-remove", "Remove it", "Takes the path and its pieces out of the level").width(half).show(ui);
-            ui.same_line_with_spacing(0.0, space::WORD);
+            remove = buttons.show(Button::new("path-remove", "Remove it", "Takes the path and its pieces out of the level").width(half));
             let does = "Forgets the line and leaves the pieces as things of their own. Undo does not bring the line back";
-            keep = Button::new("path-bake", "Keep the pieces", does).width(half).show(ui);
+            keep = buttons.show(Button::new("path-bake", "Keep the pieces", does).width(half));
         });
         let done = if remove {
             cx.app.desk_mut().path_remove(&id).map(drop)
@@ -335,12 +333,11 @@ impl Pane {
         changed |= number(ui, "path-scale", tip, 1.0, &mut recipe.points[i].scale, |n| n.ends([0.1, 4.0]).step(0.01, 2));
         let last = ((!closed && i + 1 >= n) || n < 2).then_some("There is no point after it");
         let (mut more, mut gone) = (false, false);
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, buttons| {
             let half = land::half(w);
             let does = "Puts a point halfway to the next. The line keeps its shape";
-            more = Button::new("path-point-split", "Add one after", does).width(half).off(last).show(ui);
-            ui.same_line_with_spacing(0.0, space::WORD);
-            gone = Button::new("path-point-remove", "Remove it", "Takes the point out of the path").width(half).show(ui);
+            more = buttons.show(Button::new("path-point-split", "Add one after", does).width(half).off(last));
+            gone = buttons.show(Button::new("path-point-remove", "Remove it", "Takes the point out of the path").width(half));
         });
         if more {
             cx.app.path_tool.point = split(&mut recipe.points, closed, i);

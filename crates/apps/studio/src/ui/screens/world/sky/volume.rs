@@ -463,15 +463,14 @@ fn keep(cx: &mut Cx<'_, '_>, tag: &CloudTag) -> Result<(), String> {
     land::say(ui, Level::Info, &kept);
     let same = tag.saved == clouds::now(cx.app, tag);
     let mut what = None;
-    land::acts(ui, |w| {
+    land::action_row(ui, |w, buttons| {
         let w = land::half(w);
         let off = same.then_some("They are as they were");
-        if Button::new("clouds-back", "Put back", "All of them as they were when the level opened, or as they were added").width(w).off(off).show(ui) {
+        if buttons.show(Button::new("clouds-back", "Put back", "All of them as they were when the level opened, or as they were added").width(w).off(off)) {
             what = Some(Do::PutBack);
         }
-        ui.same_line_with_spacing(0.0, space::WORD);
         let does = "Takes them out of the level. Adding clouds brings the same ones back";
-        if Button::new("clouds-remove", "Remove", does).width(w).show(ui) {
+        if buttons.show(Button::new("clouds-remove", "Remove", does).width(w)) {
             what = Some(Do::Remove);
         }
     });
@@ -494,20 +493,20 @@ fn keep(cx: &mut Cx<'_, '_>, tag: &CloudTag) -> Result<(), String> {
     };
     let mut what = None;
     land::acts(ui, |w| {
-        let w = ((w - 2.0 * space::ICON) / 3.0).floor();
-        let off = pending.as_ref().err().map(String::as_str);
-        if Button::new("clouds-save", "Save", &does).tone(Tone::Primary).width(w).off(off).show(ui) {
-            what = Some(Do::Save);
-        }
-        ui.same_line_with_spacing(0.0, space::ICON);
-        if Button::new("clouds-back", "Put back", "All of them as they were last saved").width(w).off(off).show(ui) {
-            what = Some(Do::PutBack);
-        }
-        ui.same_line_with_spacing(0.0, space::ICON);
-        let does = "Takes them out of the level. Adding clouds brings the same ones back";
-        if Button::new("clouds-remove", "Remove", does).width(w).off(plan.as_deref()).show(ui) {
-            what = Some(Do::Remove);
-        }
+        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |buttons| {
+            let w = ((w - 2.0 * space::icon()) / 3.0).floor();
+            let off = pending.as_ref().err().map(String::as_str);
+            if buttons.show(Button::new("clouds-save", "Save", &does).tone(Tone::Primary).width(w).off(off)) {
+                what = Some(Do::Save);
+            }
+            if buttons.show(Button::new("clouds-back", "Put back", "All of them as they were last saved").width(w).off(off)) {
+                what = Some(Do::PutBack);
+            }
+            let does = "Takes them out of the level. Adding clouds brings the same ones back";
+            if buttons.show(Button::new("clouds-remove", "Remove", does).width(w).off(plan.as_deref())) {
+                what = Some(Do::Remove);
+            }
+        });
     });
     match (what, tag.saved) {
         (Some(Do::Save), _) => clouds::save(cx.app).map(|said| cx.app.info(said)),

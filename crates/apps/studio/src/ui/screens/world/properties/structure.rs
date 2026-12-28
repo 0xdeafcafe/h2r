@@ -15,7 +15,6 @@ use crate::ui::kit::field::{Change, Number, Vector};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
 use crate::ui::screens::world::{land, parts, structures};
 use crate::ui::shell::Cx;
 
@@ -96,18 +95,16 @@ fn place(cx: &Cx<'_, '_>, mut at: Vec3, mut turn: f32) -> Option<(Vec3, f32)> {
 
 fn acts(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    land::acts(ui, |w| {
+    land::action_row(ui, |w, buttons| {
         let each = halves(w, 3);
-        if Button::new("structure-go", "Go to it", "Brings it to the middle of the picture").key(Bound::Shell(Command::Frame)).width(each).show(ui) {
+        if buttons.show(Button::new("structure-go", "Go to it", "Brings it to the middle of the picture").key(Bound::Shell(Command::Frame)).width(each)) {
             cx.actions.push(Action::FocusSelected);
         }
-        ui.same_line_with_spacing(0.0, space::WORD);
-        if Button::new("structure-duplicate", "Duplicate", "Stands another one beside it").key(Bound::Shell(Command::Duplicate)).width(each).show(ui) {
+        if buttons.show(Button::new("structure-duplicate", "Duplicate", "Stands another one beside it").key(Bound::Shell(Command::Duplicate)).width(each)) {
             cx.actions.push(Action::Duplicate);
         }
-        ui.same_line_with_spacing(0.0, space::WORD);
         let delete = Button::new("structure-delete", "Delete", "Takes it out of the level").key(Bound::Shell(Command::Delete));
-        if delete.width(each).show(ui) {
+        if buttons.show(delete.width(each)) {
             cx.actions.push(Action::Delete);
         }
     });
@@ -153,15 +150,14 @@ fn build(cx: &mut Cx<'_, '_>, stage: &Stage) {
         }),
         Stage::Failed(_) => {
             let outdated = cx.app.structures_outdated();
-            land::acts(ui, |w| {
+            land::action_row(ui, |w, buttons| {
                 let each = halves(w, if outdated { 2 } else { 1 });
-                if Button::new("structure-again", "Try again", "Builds the map with its structures again").tone(Tone::Primary).width(each).show(ui) {
+                if buttons.show(Button::new("structure-again", "Try again", "Builds the map with its structures again").tone(Tone::Primary).width(each)) {
                     cx.actions.push(Action::Stand(StandAction::Retry));
                 }
                 if outdated {
-                    ui.same_line_with_spacing(0.0, space::WORD);
                     let does = "Your pack cuts one of the structures another way than this map has it: takes the pack's";
-                    if Button::new("structure-renew", "Use my pack's cut", does).width(each).show(ui) {
+                    if buttons.show(Button::new("structure-renew", "Use my pack's cut", does).width(each)) {
                         cx.actions.push(Action::Stand(StandAction::Renew));
                     }
                 }

@@ -12,7 +12,6 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, Combo, Number, Vector};
 use crate::ui::kit::form;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
 use crate::ui::screens::world::land;
 use crate::ui::shell::Cx;
 
@@ -68,15 +67,14 @@ impl Volume {
                 land::say(ui, Level::Info, why);
             }
             next = area(ui, &v.frame, locked.as_deref().or(unplaced));
-            land::acts(ui, |w| {
+            land::action_row(ui, |w, buttons| {
                 let half = halves(w, 2);
                 let go = Button::new("volume-go", "Go to it", "Brings it to the middle of the picture").key(Bound::Shell(Command::Frame));
-                if go.width(half).off(unplaced).show(ui) {
+                if buttons.show(go.width(half).off(unplaced)) {
                     cx.actions.push(Action::FocusSelected);
                 }
-                ui.same_line_with_spacing(0.0, space::WORD);
                 let delete = Button::new("volume-delete", "Delete", "Takes it out of the level").key(Bound::Shell(Command::Delete));
-                if delete.width(half).off(kept.as_deref()).show(ui) {
+                if buttons.show(delete.width(half).off(kept.as_deref())) {
                     cx.actions.push(Action::RemoveVolume(VolumeKind::Trigger, index));
                 }
             });

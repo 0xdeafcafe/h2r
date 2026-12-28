@@ -77,7 +77,7 @@ impl Hand for Events {
         bar::gap(ui);
         try_tools(cx, "event");
         let words = tried(cx.app).unwrap_or_else(|| "Try this event".into());
-        ui.same_line_with_spacing(0.0, 0.0);
+        bar::next(ui);
         if ui.cursor_screen_pos()[0] - start + ui.calc_text_size(&words)[0] < cx.room[0] {
             bar::word(ui, &words);
         }

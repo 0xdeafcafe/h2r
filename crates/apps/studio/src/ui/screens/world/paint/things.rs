@@ -312,17 +312,16 @@ fn rocks(ui: &Ui, app: &mut App) {
         n => format!("{n} rocks are laid and not in the ground yet"),
     };
     land::say(ui, Level::Info, &words);
-    land::acts(ui, |room| {
-        let half = ((room - space::WORD) * 0.5).floor();
+    land::action_row(ui, |room, row| {
+        let half = ((room - space::word()) * 0.5).floor();
         let build = Button::new("paint-rocks-build", "Build them in", "Saves the level, builds the rocks into its ground and opens it again as you see it");
-        if build.width(half).beside_field().show(ui)
+        if row.show(build.width(half).beside_field())
             && let Err(why) = app.rocks_build()
         {
             app.info(why);
         }
-        ui.same_line_with_spacing(0.0, space::WORD);
         let back = Button::new("paint-rocks-back", "Take back", "Takes up every rock that is not in the ground yet");
-        if back.width(half).beside_field().show(ui) {
+        if row.show(back.width(half).beside_field()) {
             app.place_tools.rocks.clear();
         }
     });

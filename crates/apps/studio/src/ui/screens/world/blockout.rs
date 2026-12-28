@@ -29,7 +29,6 @@ use crate::ui::kit::menu::{self, MenuRow};
 #[cfg(feature = "native")]
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 #[cfg(feature = "native")]
@@ -170,11 +169,10 @@ impl Blockout {
         #[cfg(not(feature = "native"))]
         ground::building(cx);
         let mut leave = false;
-        land::acts(ui, |w| {
+        land::action_row(ui, |w, row| {
             let half = land::half(w);
-            try_it(cx, half);
-            ui.same_line_with_spacing(0.0, space::WORD);
-            leave = Button::new("blockout-leave", "Leave block-out", "Puts the grid and this pane away. The brushes stay").width(half).show(ui);
+            row.item(half, |_| try_it(cx, half));
+            leave = row.show(Button::new("blockout-leave", "Leave block-out", "Puts the grid and this pane away. The brushes stay").width(half));
         });
         if leave {
             cx.app.blockout_toggle(false);

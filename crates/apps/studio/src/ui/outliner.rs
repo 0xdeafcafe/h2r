@@ -190,33 +190,38 @@ impl super::Studio {
             (Some(_), Some(pic)) => self.map_list.picture(gpu, "outliner-level", pic),
             _ => None,
         };
-        if let (Some(size), Some(tex)) = (thumb, tex) {
-            crate::ui::kit::tile::media_image(ui, tex, size);
-            tips::says(ui, &name);
-            ui.same_line_with_spacing(0.0, gap);
-        }
         let mut cut = false;
-        ui.group(|| {
-            let room = ui.content_region_avail()[0].max(1.0);
-            {
-                let _bold = ui.push_font(self.fonts.bold);
-                let shown = theme::fit_key(ui, &name, room);
-                words::body(ui, &shown);
-                if shown != name {
+        crate::ui::kit::bar::action_group_spaced(ui, gap, |row| {
+            let mut room = avail;
+            if let (Some(size), Some(tex)) = (thumb, tex) {
+                row.item(size[0], |ui| {
+                    crate::ui::kit::tile::media_image(ui, tex, size);
                     tips::says(ui, &name);
-                }
+                });
+                room -= size[0] + gap;
             }
-            theme::caption_label(ui, &crate::ui::kit::overlay::fit_text(ui, &summary, room));
-            if !description.is_empty() {
-                let lines = crate::ui::kit::form::layout::wrap_value(&description, room, |s| ui.calc_text_size(s)[0]);
-                let (lines, more) = clip_lines(lines, CARD_LINES);
-                cut = more;
-                let last = lines.len().saturating_sub(1);
-                for (i, line) in lines.iter().enumerate() {
-                    let line = if more && i == last { theme::fit(ui, &format!("{line}{}", theme::ELLIPSIS), room) } else { line.clone() };
-                    words::coloured(ui, theme::look_colour(theme::DIM), &line);
+            row.item(room, |ui| ui.group(|| {
+                let room = ui.content_region_avail()[0].max(1.0);
+                {
+                    let _bold = ui.push_font(self.fonts.bold);
+                    let shown = theme::fit_key(ui, &name, room);
+                    words::body(ui, &shown);
+                    if shown != name {
+                        tips::says(ui, &name);
+                    }
                 }
-            }
+                theme::caption_label(ui, &crate::ui::kit::overlay::fit_text(ui, &summary, room));
+                if !description.is_empty() {
+                    let lines = crate::ui::kit::form::layout::wrap_value(&description, room, |s| ui.calc_text_size(s)[0]);
+                    let (lines, more) = clip_lines(lines, CARD_LINES);
+                    cut = more;
+                    let last = lines.len().saturating_sub(1);
+                    for (i, line) in lines.iter().enumerate() {
+                        let line = if more && i == last { theme::fit(ui, &format!("{line}{}", theme::ELLIPSIS), room) } else { line.clone() };
+                        words::coloured(ui, theme::DIM, &line);
+                    }
+                }
+            }));
         });
         if cut {
             tips::says(ui, &description);
