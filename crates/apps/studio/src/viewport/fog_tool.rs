@@ -21,11 +21,11 @@ use super::stage::Stage;
 use super::{Pointer, Press};
 use crate::app::rays::{axis_param, ground_hit};
 use crate::theme::{ACCENT, faded};
+use crate::ui::kit::{layout::Area, tokens::{self as t, size, space}};
 
 const GOLD: [f32; 4] = [0.95, 0.80, 0.45, 0.8];
 const WORDS: [f32; 4] = [1.0; 4];
 const SHORE: [f32; 4] = [0.45, 0.80, 1.0, 0.9];
-const BEHIND: [f32; 4] = [0.05, 0.06, 0.07, 0.8];
 /// How near a handle the pointer is to take it, in points.
 const REACH: f32 = 11.0;
 /// How long the arrow is, and how far from its middle the square on the mist
@@ -211,15 +211,10 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
             }
         }
     };
-    let say = |at: [f32; 2], words: &str| {
-        let [w, h] = ui.calc_text_size(words);
-        let at = [at[0] + 14.0, at[1] - h - 10.0];
-        list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0], BEHIND)
-            .filled(true)
-            .rounding(3.0)
-            .build();
-        list.add_text(at, WORDS, words);
-        crate::ui::kit::overlay::record_overlay(words, at, [w, h]);
+    let picture = Area::new(origin, size);
+    let say = |[x, y]: [f32; 2], words: &str| {
+        let beside = [x + size::ICON, y - size::TOOL - space::ICON];
+        super::picture_marks::tool_readout(ui, picture, beside, words, t::TEXT);
     };
     let dashed = |[x0, y0]: [f32; 2], [x1, y1]: [f32; 2], colour: [f32; 4]| {
         let count = (apart([x0, y0], [x1, y1]) / DASH).clamp(1.0, 200.0) as usize;

@@ -21,11 +21,11 @@ use crate::app::pools::{self, Drag, Way};
 use crate::app::rays::{axis_param, ground_hit};
 use crate::app::water::snap;
 use crate::theme::{ACCENT, faded};
+use crate::ui::kit::{layout::Area, tokens::{self as t, size, space}};
 
 const OUTLINE: [f32; 4] = [0.45, 0.80, 1.0, 0.7];
 const FILL: [f32; 4] = [0.20, 0.55, 0.85, 0.35];
 const WORDS: [f32; 4] = [1.0; 4];
-const BEHIND: [f32; 4] = [0.05, 0.06, 0.07, 0.8];
 /// How near a corner, a bend or an arrow's tip the pointer is to take it, and
 /// how near an edge for a corner to go in it, in points.
 const REACH: f32 = 10.0;
@@ -361,12 +361,10 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
             }
         }
     };
-    let say = |at: [f32; 2], words: &str| {
-        let [w, h] = ui.calc_text_size(words);
-        let at = [at[0] + 14.0, at[1] - h - 10.0];
-        list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0], BEHIND).filled(true).rounding(3.0).build();
-        list.add_text(at, WORDS, words);
-        crate::ui::kit::overlay::record_overlay(words, at, [w, h]);
+    let picture = Area::new(origin, size);
+    let say = |[x, y]: [f32; 2], words: &str| {
+        let beside = [x + size::ICON, y - size::TOOL - space::ICON];
+        super::picture_marks::tool_readout(ui, picture, beside, words, t::TEXT);
     };
     for body in pools.waters().map_or(&[][..], |w| &w.bodies) {
         let picked = tool.picked.as_deref() == Some(body.id.as_str());
@@ -387,7 +385,7 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
             list.add_triangle([x, tip - 6.0], [x + 6.0, tip + 6.0], [x - 6.0, tip + 6.0], ACCENT).filled(true).build();
             crate::ui::kit::overlay::record_overlay_block("water height", [x - 7.0, tip - 7.0], [14.0; 2]);
             if matches!(tool.drag, Some(Drag::Height { .. })) {
-                say([x, tip], &format!("{:.2} high", at[2]));
+                say([x, tip], &format!("Height {:.2}", at[2]));
             }
         }
     }
