@@ -10,11 +10,9 @@ use super::{Cx, Row, le, rows};
 use crate::app::string_ids::{Ask, Field, Kept};
 use crate::app::tag_doc::strings;
 use crate::app::{Action, TagAction, TagDoc};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len};
 use crate::ui::kit::string_id::{Found, Known, StringField, StringHit};
 use crate::ui::kit::tokens::size;
-
-/// The least a name has beside **Steer in 3D**.
-const NAME_MIN: f32 = 200.0;
 
 /// The names of `doc` that fit `text`, with how many places use each.
 pub(crate) fn find(doc: &TagDoc, uses: &Kept, text: &str) -> Found {
@@ -39,8 +37,9 @@ impl Cx<'_, '_> {
             crate::perf::keep_drawing("string uses");
         }
         let facts = self.facts(r);
-        let steer = self.steer_room(r, width, NAME_MIN);
-        let (width, from) = (steer.map_or(width, |s| s.width), self.ui.cursor_screen_pos());
+        let steer = self.steer_room(r, width, size::LEFT.1[0]);
+        let width = steer.map_or(width, |s| s.width);
+        let area = Area::here(self.ui, [width, size::field()]);
         let field = StringField {
             id: "v",
             tip: rows::tip(r, &facts),
@@ -52,11 +51,18 @@ impl Cx<'_, '_> {
             off: r.read_only,
         };
         let hit = field.show(self.ui, &mut self.st.typing, |text| find(doc, &uses, text));
-        self.part(r, 1, [from[0] + width - 2.0 * size::FIELD, from[1]], size::FIELD);
+        if !value.is_empty() {
+            let mut trailing = Dock::new(self.ui, area);
+            trailing.cut(Edge::Right, Len::Is(size::FIELD));
+            let open = trailing.cut(Edge::Right, Len::Is(size::FIELD));
+            if !open.is_empty() {
+                self.part(r, 1, open.corners().0, open.width());
+            }
+        }
         let uses_shown = self.part_pressed(r) == Some(1) && !value.is_empty();
         let hit = hit.or(uses_shown.then_some(StringHit::Open));
         if let Some(room) = steer {
-            self.steer_beside(r, from, room);
+            self.steer_beside(r, area.corners().0, room);
         }
         let set = match hit {
             None => return,
