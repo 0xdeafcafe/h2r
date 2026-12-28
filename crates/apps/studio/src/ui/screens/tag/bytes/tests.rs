@@ -150,7 +150,7 @@ fn a_byte_is_in_a_run_or_is_not() {
 #[test]
 fn the_fields_give_way_to_the_bytes_when_it_is_narrow() {
     let needs = [600.0, 330.0];
-    assert_eq!(share(1400.0, needs, TREE_W), (Some(TREE_W), 16));
+    assert_eq!(share(1400.0, needs, TREE_W), (Some(264.0), 16));
     assert_eq!(share(1400.0, needs, 400.0), (Some(400.0), 16), "as a drag left it");
     // Narrower, then eight bytes to a row, then no list of fields.
     assert_eq!(share(600.0 + size::PANE_GAP + 200.0, needs, TREE_W), (Some(200.0), 16));
