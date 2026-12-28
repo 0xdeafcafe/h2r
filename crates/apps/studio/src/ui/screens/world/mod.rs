@@ -63,6 +63,9 @@ pub(super) mod view;
 pub(in crate::ui) use view::{request_camera, request_show};
 mod water;
 
+#[cfg(feature = "native")]
+use game_values::limits::Near;
+
 use crate::app::env_tab;
 use crate::app::interact::{Payload, Target};
 use crate::app::level_tab::LevelTab;
@@ -843,6 +846,10 @@ impl Screen for World {
         }
         cells.extend(goto::cell(app));
         #[cfg(feature = "native")]
+        if let Some(words) = app.limit_warning(app.world.piece.as_deref().and_then(|id| lay::block_of(app, id))) {
+            cells.push(Cell { id: "world-limit", words, does: "How many an original Xbox keeps. Opens Limits", acts: true });
+        }
+        #[cfg(feature = "native")]
         if let Some(fps) = app.picture_fps() {
             cells.push(Cell { id: "world-fps", words: format!("{fps:.0} fps"), does: "How many pictures of the level come in a second. Opens the Profiler, which says what they wait for", acts: true });
         }
@@ -860,6 +867,11 @@ impl Screen for World {
         }
         if id == "world-uses" {
             cx.app.stop_outlines();
+            return;
+        }
+        #[cfg(feature = "native")]
+        if id == "world-limit" {
+            cx.app.show_limits(None);
             return;
         }
         #[cfg(feature = "native")]
@@ -981,7 +993,14 @@ impl World {
     fn placement_facts(app: &App) -> Option<(String, String)> {
         let (rev, id, count) = app.world.last_piece.as_ref()?;
         (*rev == app.session.world_rev()).then(|| {
-            (format!("{} placed", place::piece_words(id)), format!("{count} this session"))
+            let mut said = format!("{count} this session");
+            // From nine in ten: how many of its kind the original keeps.
+            if let Some(c) = lay::block_of(app, id).and_then(|kind| app.placed_count(kind))
+                && let Some(now) = c.now.filter(|_| c.near() != Near::Room)
+            {
+                said += &format!("  {} {} on an original Xbox", c.limit.unit.number(now), c.limit.unit.most(c.limit.xbox));
+            }
+            (format!("{} placed", place::piece_words(id)), said)
         })
     }
 

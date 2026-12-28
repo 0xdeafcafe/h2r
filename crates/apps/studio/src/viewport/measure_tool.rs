@@ -7,6 +7,7 @@
 
 use dear_imgui_rs::Ui;
 use scenario_edit::geometry::{Camera, Vec3, add, dot, scale, sub};
+pub(crate) use game_values::motion::{GRAVITY, jump_height};
 use scenario_edit::layers::LayerId;
 
 use super::stage::Stage;
@@ -14,9 +15,6 @@ use super::tools::{Pointer, Press};
 use super::{Over, ViewportView, placing};
 use crate::ui::kit::marks;
 
-/// Halo 2's standard gravity, world units a second squared (the float at
-/// `0x4455d8`; docs/engine/sim-objects/object-update-bodies-units.md).
-pub(crate) const GRAVITY: f32 = 4.171_259_4;
 /// How wide and how high the smallest doorways of the game's own levels are,
 /// in world units
 /// (docs/apps/studio-director/notes/2026-12-20-retail-interiors.md).
@@ -30,11 +28,6 @@ const NEAR: f32 = 0.05;
 
 /// A line from one place of the level to another.
 pub(crate) type Line = [Vec3; 2];
-
-/// How high a player gets who leaves the ground at `velocity`.
-pub(crate) fn jump_height(velocity: f32) -> f32 {
-    velocity * velocity / (2.0 * GRAVITY)
-}
 
 /// How far a line goes, in world units.
 #[derive(Clone, Copy, Debug, PartialEq)]

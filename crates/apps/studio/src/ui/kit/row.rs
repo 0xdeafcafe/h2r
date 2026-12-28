@@ -1057,6 +1057,58 @@ pub(crate) fn inked_row(
     hit
 }
 
+/// One cell of a [`metered_row`].
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum MeterCell<'a> {
+    Words(&'a str),
+    /// A count over its bar and the most at its right, in a field's frame:
+    /// how full it is, and the bar's colour.
+    Meter { now: &'a str, most: &'a str, along: f32, ink: [f32; 4] },
+}
+
+impl<'a> MeterCell<'a> {
+    fn words(&self) -> &'a str {
+        match self {
+            Self::Words(words) | Self::Meter { now: words, .. } => words,
+        }
+    }
+}
+
+/// A dense table's row with counts drawn on their bars. The first cell is
+/// words, with `icon` in the list's gutter.
+pub(crate) fn metered_row(
+    ui: &Ui, id: &str, icon: Option<Icon>, tip: &Tip<'_>, columns: &[Column<'_>], cells: &[MeterCell<'_>], selected: bool, focused: bool,
+) -> Touch {
+    let grid = Rows::here(ui).unwrap_or_default().table_grid(ui);
+    let height = TableRow::Dense.height();
+    let hit = TableRow::Dense.drawn(ui, id, tip, columns, selected, focused, |n, [x, y], w, ink| match cells.get(n) {
+        Some(MeterCell::Words(words)) if n == 0 => {
+            if let Some(icon) = icon.filter(|_| grid.icon + size::ICON <= x + w) {
+                icon::on_face(ui, icon, [grid.icon, mid(y, height, size::ICON)], size::ICON, 1.0, ink == t::ON_SELECTED);
+            }
+            text(ui, &theme::paint(), grid.name, y, height, x + w - space::icon() - grid.name, ink, words);
+        }
+        Some(MeterCell::Words(words)) => cell(ui, &columns[n], [x, y], w, height, ink, words),
+        Some(MeterCell::Meter { now, most, along, ink: bar }) => {
+            let dl = theme::paint();
+            let tall = size::field();
+            let (left, top) = (x + space::edge(), mid(y, height, tall));
+            let wide = (w - 2.0 * space::edge()).max(0.0);
+            let end = [left + wide, top + tall];
+            fill(&dl, [left, top], end, t::FIELD);
+            fill(&dl, [left, top], [left + (wide * along.clamp(0.0, 1.0)).round(), end[1]], *bar);
+            line(&dl, [left, top], end, t::FIELD_LINE);
+            let most_w = ui.calc_text_size(most)[0].ceil();
+            text(ui, &dl, left + space::FIELD, top, tall, wide - most_w - 3.0 * space::FIELD, t::TEXT, now);
+            text(ui, &dl, end[0] - most_w - space::FIELD, top, tall, most_w + 1.0, t::DIM, most);
+        }
+        None => {}
+    });
+    let words: Vec<&str> = cells.iter().map(MeterCell::words).collect();
+    crate::ui::interact::copy_row(ui, &words);
+    hit
+}
+
 /// Dense data shares the list pitch. File and binding tables have taller
 /// cells. A binding's second column holds the current shortcut. In a
 /// four-column binding table, the third column is the default shortcut.

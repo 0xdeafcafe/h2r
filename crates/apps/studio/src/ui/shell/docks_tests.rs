@@ -162,15 +162,15 @@ fn a_pane_let_go_docks_where_the_side_says() {
 }
 
 #[test]
-fn the_six_foot_panes_appear_in_drawing_order() {
+fn the_seven_foot_panes_appear_in_drawing_order() {
     let Some(mut rig) = Rig::new() else { return };
     let mut left = 0.0;
-    for id in ["problems", "jobs", "changes", "review", "console", "chat"] {
+    for id in ["problems", "jobs", "changes", "limits", "review", "console", "chat"] {
         let rect = rig.rect(&format!("##edge-row>###edge-{id}")).expect(id);
         assert!(rect[0] >= left, "{id}: {rect:?}");
         left = rect[2];
     }
-    for id in ["changes", "review", "chat"] {
+    for id in ["changes", "limits", "review", "chat"] {
         rig.pick(id);
         assert_eq!(rig.app.frame.drawer, Drawer::parse(id));
         assert!(rig.rect(&format!("win:###pane-window-{id}")).is_some(), "{id}");

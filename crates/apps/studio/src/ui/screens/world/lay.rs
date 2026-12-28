@@ -8,6 +8,8 @@ use super::{land, other_games};
 use super::pieces;
 use super::place::{Way, piece_words, preview};
 use super::properties::shown;
+use crate::app::App;
+use crate::app::map_facts::limit_of;
 use crate::app::piece_models::Model;
 use crate::app::place_piece::InHand;
 use crate::app::place_tools::{AreaKind, Item};
@@ -135,10 +137,9 @@ impl Lay {
             }
         }
         self.like(cx, &id);
-        let kind = block_of(cx, &id);
+        let kind = block_of(cx.app, &id);
         if let Some(kind) = kind {
-            form::band(ui, "place-room", "Limits", "", &mut self.open[4]);
-            if self.open[4] {
+            if limits_band(cx, "place-room", "", &mut self.open[4]) {
                 room(cx, kind);
             }
         }
@@ -167,7 +168,7 @@ impl Lay {
         let from = cx.app.palettes.held().zip(entry.as_ref()).map(|(c, e)| c.from(e)).or_else(|| other.as_ref().map(|o| o.from.clone())).unwrap_or_default();
         let icon = entry.as_ref().map(pieces::icon_of).or_else(|| other.as_ref().map(|o| o.icon)).unwrap_or(Icon::Crate);
         let tip = Tip::new(&name, "What the next press puts down. Press to pick another in the Library");
-        let kind = block_of(cx, id).map_or("", |block| scenario_edit::layout::block(block).label);
+        let kind = block_of(cx.app, id).map_or("", |block| scenario_edit::layout::block(block).label);
         let note = preview::source(kind, &from);
         let mut facts = Vec::new();
         let model = world_tool::piece_block(id).is_none();
@@ -230,12 +231,12 @@ impl Lay {
 }
 
 /// The kind of thing piece `id` is in the level.
-fn block_of(cx: &Cx<'_, '_>, id: &str) -> Option<BlockKind> {
+pub(super) fn block_of(app: &App, id: &str) -> Option<BlockKind> {
     if let Some(kind) = world_tool::piece_block(id) {
         return Some(kind);
     }
     let group = id.strip_prefix("tag:")?.split(':').next()?;
-    cx.app.placing_block(::tags::defs::parse_fourcc(group)?)
+    app.placing_block(::tags::defs::parse_fourcc(group)?)
 }
 
 fn lands(cx: &mut Cx<'_, '_>, way: Way) {
@@ -516,15 +517,6 @@ fn scatter_source(cx: &mut Cx<'_, '_>) {
     });
 }
 
-fn xbox_limit(kind: BlockKind) -> Option<usize> {
-    use map::limits::Limits;
-    if kind == BlockKind::NetgameEquipment {
-        return Some(Limits::RETAIL.netgame_equipment);
-    }
-    let ty = usize::try_from(scenario_edit::layout::block(kind).object_type?).ok()?;
-    Some(Limits::RETAIL.placements_of(ty)).filter(|&n| n > 0)
-}
-
 /// How many of its kind the level has, and what it can hold.
 fn room(cx: &mut Cx<'_, '_>, kind: BlockKind) {
     let ui = cx.ui;
@@ -535,17 +527,42 @@ fn room(cx: &mut Cx<'_, '_>, kind: BlockKind) {
             Limit { id: &format!("{id}-of"), tip, now: have, most, width }.show(ui);
         });
     };
-    let tip = Tip::new(def.label, "How many the whole level has, and the most the game holds");
-    if let Some(most) = def.max_count {
+    let name = if kind == BlockKind::NetgameEquipment { "Come back" } else { def.label };
+    let tip = Tip::new(name, "How many the whole level has, and the most the game holds");
+    let told = limit_of(kind);
+    let whole = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
+    if let Some(most) = told.map(|l| whole(l.here)).or(def.max_count) {
         limit("place-have", tip, most);
-        if let Some(xbox) = xbox_limit(kind) {
-            limit("place-xbox", Tip::new("On an Xbox", "How many of this kind the original game holds across the level"), xbox);
-        }
     } else {
         shown(ui, "place-have", tip, &thousands(have));
     }
+    if let Some(l) = told {
+        limit("place-xbox", Tip::new("On an Xbox", "How many of this kind the original game holds across the level"), whole(l.xbox));
+        if let Some(left) = l.left(have as u64) {
+            land::say(ui, Level::Warning, &format!("{left}."));
+        }
+    }
     if let Some(why) = cx.app.session.add_refusal(kind) {
         land::say(ui, Level::Warning, why);
+    }
+}
+
+/// The heading of a level's limits, with a link to all of them. The browser
+/// has no pane of them.
+pub(super) fn limits_band(cx: &mut Cx<'_, '_>, id: &str, note: &str, open: &mut bool) -> bool {
+    #[cfg(not(feature = "native"))]
+    return form::band(cx.ui, id, "Limits", note, open);
+    #[cfg(feature = "native")]
+    {
+        let ui = cx.ui;
+        let link = format!("{id}-all");
+        let all = Button::new(&link, "Show all", "Opens Limits: everything the level fills, beside an original Xbox").tone(Tone::Link).beside_field();
+        let mut hit = false;
+        form::band_with(ui, id, "Limits", note, open, all.natural(ui), || hit = all.show(ui));
+        if hit {
+            cx.app.show_limits(None);
+        }
+        *open
     }
 }
 
@@ -553,7 +570,7 @@ fn room(cx: &mut Cx<'_, '_>, kind: BlockKind) {
 mod tests {
     use super::*;
     use crate::app::shell_tests::{Temp, level_app};
-    use crate::app::{Action, App};
+    use crate::app::Action;
     use crate::headless::{Headless, ONE_CONTEXT};
     use crate::script::{Button as Mouse, Step};
     use crate::ui::screens::world::tests::window;
@@ -562,9 +579,9 @@ mod tests {
 
     #[test]
     fn place_limits_follow_the_kind_in_hand() {
-        assert_eq!(xbox_limit(BlockKind::Scenery), Some(2000));
-        assert_eq!(xbox_limit(BlockKind::NetgameEquipment), Some(100));
-        assert_eq!(xbox_limit(BlockKind::StartingLocations), None);
+        assert_eq!(limit_of(BlockKind::Scenery).map(|l| l.xbox), Some(2000));
+        assert_eq!(limit_of(BlockKind::NetgameEquipment).map(|l| l.xbox), Some(100));
+        assert_eq!(limit_of(BlockKind::StartingLocations), None);
     }
 
     fn press(h: &mut Headless, app: &mut App, part: &str) {

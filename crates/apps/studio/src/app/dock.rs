@@ -30,13 +30,14 @@ pub enum Panel {
     Problems,
     Jobs,
     Changes,
+    Limits,
     Review,
     Console,
     Chat,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 19] = [
+    pub const ALL: [Panel; 20] = [
         Panel::World,
         Panel::Library,
         Panel::Inspector,
@@ -53,6 +54,7 @@ impl Panel {
         Panel::Problems,
         Panel::Jobs,
         Panel::Changes,
+        Panel::Limits,
         Panel::Review,
         Panel::Console,
         Panel::Chat,
@@ -128,6 +130,7 @@ impl Panel {
             Panel::Problems => Some(Drawer::Problems),
             Panel::Jobs => Some(Drawer::Jobs),
             Panel::Changes => Some(Drawer::Changes),
+            Panel::Limits => Some(Drawer::Limits),
             Panel::Review => Some(Drawer::Review),
             Panel::Console => Some(Drawer::Console),
             Panel::Chat => Some(Drawer::Chat),
@@ -140,6 +143,7 @@ impl Panel {
             Drawer::Problems => Panel::Problems,
             Drawer::Jobs => Panel::Jobs,
             Drawer::Changes => Panel::Changes,
+            Drawer::Limits => Panel::Limits,
             Drawer::Review => Panel::Review,
             Drawer::Console => Panel::Console,
             Drawer::Chat => Panel::Chat,
@@ -175,7 +179,8 @@ const SIDE: [Panel; 11] = [
     Panel::Scripts,
     Panel::Cinematics,
 ];
-const DRAWERS: [Panel; 6] = [Panel::Problems, Panel::Jobs, Panel::Changes, Panel::Review, Panel::Console, Panel::Chat];
+const DRAWERS: [Panel; 7] =
+    [Panel::Problems, Panel::Jobs, Panel::Changes, Panel::Limits, Panel::Review, Panel::Console, Panel::Chat];
 
 impl Region {
     pub const ALL: [Region; 4] = [Region::Library, Region::Main, Region::Side, Region::Drawer];

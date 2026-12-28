@@ -158,6 +158,10 @@ pub(super) fn selected(app: &App) -> Option<(String, String)> {
     }
     let all = session.selection();
     let &[(kind, index)] = all.as_slice() else {
+        #[cfg(feature = "native")]
+        if let Some(said) = app.limit_picked_words(all.len()) {
+            return Some(said);
+        }
         return (!all.is_empty()).then(|| (format!("{} selected", all.len()), String::new()));
     };
     let (name, what) = called(app, kind, index);

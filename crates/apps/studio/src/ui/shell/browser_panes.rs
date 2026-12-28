@@ -31,7 +31,7 @@ pub(super) enum WindowPane {
     Missing,
 }
 
-pub(super) fn status_hint(_: &Cx<'_, '_>, _: Option<WindowPane>, _: bool) -> Option<&'static str> {
+pub(super) fn status_hint(_: &mut Cx<'_, '_>, _: Option<WindowPane>, _: bool) -> Option<String> {
     None
 }
 
