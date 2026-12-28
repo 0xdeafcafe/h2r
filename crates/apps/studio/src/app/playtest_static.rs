@@ -175,6 +175,13 @@ pub struct Problem {
     pub plain: String,
 }
 
+impl Problem {
+    /// A way down that nothing leads back up from.
+    pub fn is_drop(&self) -> bool {
+        self.kind == Kind::OneWay && self.text.starts_with("a drop")
+    }
+}
+
 /// What a game type's card offers to put right a need: one click adds
 /// the missing placement near the team's spawns, selected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1629,6 +1636,7 @@ mod tests {
         assert!(r.ok(), "one-way links are info: {:?}", r.problems);
         let traps: Vec<_> = r.info.iter().filter(|p| p.kind == Kind::OneWay).collect();
         assert_eq!(traps.len(), 1, "{traps:?}");
+        assert!(traps[0].is_drop());
         assert_eq!(traps[0].target, Some(Target::Poly(3)));
         assert!(
             traps[0].text.starts_with("a drop link"),

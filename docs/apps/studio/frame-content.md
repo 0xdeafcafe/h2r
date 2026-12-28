@@ -137,7 +137,14 @@ Pick a blocked start to frame it. **Move it out** looks for nearby ground clear
 of collision, other starts and placed object bounds, moves it as one undo
 step and checks again. **Show both** selects scenery with a shared script
 name. **Show the gap** frames a disconnected area from the level readiness
-report. See `app/problems/level.rs`.
+report, and **Show me** a drop with no way back up on foot. The check reads
+the walkable floor on its own thread, so these join the list a moment later
+while the pane shows. See `app/problems/level.rs`.
+
+| Finding | When | Its link |
+|---|---|---|
+| N lights changed since the last bake | a level made here, for each BSP out of date. The lights are counted from the last whole bake this session saw, against the level as saved. With no count the row says the baked light is out of date | **Bake this area** bakes that BSP at the quality picked in Light. It is a job, not an edit: Undo has nothing to take back |
+| NAME is changed and not in a package | a tag of the open level has an unsaved change (`app/problems/unpackaged.rs`) | **Add to PACKAGE** saves that tag alone to the package edits go to. The save is a change in History |
 
 Problems groups what repeats by source, check and severity. Expand
 a group to open an individual location. The totals and

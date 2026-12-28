@@ -946,7 +946,9 @@ pub enum Action {
     /// Put every netgame flag the game leaves out in play, in one undo step
     /// (`app::flag_rules`).
     FixLeftOutFlags,
-    MoveBlockedStart(problems::Problem),
+    /// Do what the link of a level check's row names: move the start out of
+    /// the wall, bake the area, add the tag to the package (`app::problems`).
+    RepairProblem(problems::Problem),
     FixBsps(Option<String>),
     /// Show a file in the Finder (`open -R`): a job's log (`app::jobs`).
     RevealPath(String),
@@ -2652,7 +2654,7 @@ impl App {
             Action::RevertAsset { asset } => self.revert_asset(&asset),
             Action::RefreshProblems(source) => self.refresh_problems(source.as_deref()),
             Action::OpenProblem(index) => self.open_problem(index),
-            Action::MoveBlockedStart(p) => self.show_placement_problem(&p, true),
+            Action::RepairProblem(p) => self.repair_problem(&p),
             Action::FixLeftOutFlags => self.fix_left_out_flags(),
             Action::FixBsps(one) => self.fix_bsps(one),
             Action::RevealPath(path) => self.reveal_path(&path),
