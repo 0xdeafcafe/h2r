@@ -148,8 +148,8 @@ tag of every map, by path, as a file tree. The unit is the tag path: a tag that
 (`scenarios > multi > lockout > lockout`), each folder with the count of the
 tags under it.
 
-A leaf has its class's icon, the tag's file name with its class as the
-extension and, in the folders of paths, its class code at the right. A tag
+A leaf has its class's icon, its name and, in the folders of paths,
+its kind in words at the right. A tag
 that can be written in the open level is bright and the others are dim. A
 `*` marks a tag edited here or supplied by an enabled package.
 

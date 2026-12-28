@@ -517,7 +517,8 @@ fn library_and_objects_find_a_retail_weapon() -> Result<()> {
         });
         w.step("find-the-rifle-in-objects", |w| {
             if w.h.scene.find("###library-side-1").is_err() {
-                w.click("###library-side")?;
+                let more = if w.h.scene.find("###library-side-2").is_ok() { "##library-filter" } else { "###library-side" };
+                w.click(more)?;
             }
             w.click("###library-side-1")?;
             ensure!(w.app.frame.tags_home.objects, "Objects did not open");

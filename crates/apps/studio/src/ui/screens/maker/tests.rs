@@ -160,6 +160,8 @@ fn the_librarys_new_lists_every_kind_there_is_to_make() {
         app.frame.tags_home.objects = false;
         app.show_library(None);
         frames(h, app, 4);
+        h.step(app, &Step::Click("##library-filter".into(), Press::Left)).unwrap();
+        frames(h, app, 2);
         h.step(app, &Step::Click("##library-new".into(), Press::Right)).unwrap();
         frames(h, app, 3);
         let kinds = CATALOGUE.iter().filter(|d| d.menu == Menu::File && d.group == "New");
