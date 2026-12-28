@@ -13,7 +13,7 @@ use timeline::host_clock::Instant;
 
 use super::cuts::{Cutting, News, Wants, goes_on, has_all};
 use super::job::{Done, Ended, Job, Progress, Say};
-use super::{BuildingTool, InHand, Of};
+use super::{BuildingTool, InHand, Kept, Of};
 use crate::app::App;
 use crate::app::structure::StructureError::{self, Failed, NoDocument};
 use crate::web::start::Ask;
@@ -182,7 +182,7 @@ impl App {
                 let done = match (&work.needs, done) {
                     // It is the same building, so there is nothing to undo.
                     (Needs::Widen, Ok(Done::Changed(hand))) => {
-                        tool.show(Some(Arc::new(*hand)));
+                        tool.show(Some(Kept::Whole(Arc::new(*hand))));
                         Ok(Done::Stopped)
                     }
                     (_, done) => done,
@@ -239,7 +239,7 @@ impl App {
     /// others too.
     fn building_widen(&mut self, sources: &[PathBuf]) {
         let tool = &mut self.building;
-        let (None, Some(hand), Some((of, all))) = (&tool.work, &tool.hand, &tool.ready) else { return };
+        let (None, Some(Kept::Whole(hand)), Some((of, all))) = (&tool.work, &tool.hand, &tool.ready) else { return };
         let (own, is_tried) = (&hand.ready, tool.widened.as_ptr() == Arc::as_ptr(hand));
         let is_wider = own.style.key == all.style.key && own.styled.sources.len() < all.styled.sources.len();
         if is_tried || of != sources || !is_wider || goes_on(own, all) {

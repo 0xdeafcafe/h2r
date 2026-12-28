@@ -6,7 +6,6 @@ use std::collections::BTreeSet;
 
 use dear_imgui_rs::Ui;
 
-use super::super::lay::limits_band;
 use super::super::level_picture;
 use super::super::{land, parts};
 use super::{Cx, fact, shown};
@@ -121,7 +120,7 @@ impl LevelSide {
         let structure = if cx.app.scenario_bsps().len() > 1 { cx.app.areas.rendered.label() } else { String::new() };
         if let Some(facts) = facts {
             let mut open = !shut.contains("level-limits");
-            if limits_band(cx, "level-limits", &structure, &mut open) {
+            if land::limits_band(cx, "level-limits", &structure, &mut open) {
                 shut.remove("level-limits");
                 limits(cx, facts);
             } else {

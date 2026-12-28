@@ -273,13 +273,6 @@ impl ViewportView {
         if let Some(track) = actor.filter(|_| ui.is_mouse_clicked(MouseButton::Left)) {
             stage.dispatch(StageAction::Cinematic(CinematicAction::AuthorPick(Some(Pick::Track(track)))));
         }
-|| ghost.render(gpu.device, gpu.queue, standing, camera);
-        let left = std::mem::take(&mut self.tools.ghost.left);
-        if left.is_empty() {
-            Shown::put_away(&mut self.tools.ghost.left_shown, gpu);
-        } else if let Some(id) = Shown::picture(&mut self.tools.ghost.left_shown, gpu, sorted(&left), over.camera, pixels(ui, over), None, draw) {
-            lay(ui, over, id, LEFT);
-        }
         let next = self.tools.ghost.next.take();
         let mut groups = std::mem::take(&mut self.tools.ghost.standing);
         self.tools.ghost.landing = next.as_ref().and_then(|next| self.landing(ui, stage, over, next.way, free));

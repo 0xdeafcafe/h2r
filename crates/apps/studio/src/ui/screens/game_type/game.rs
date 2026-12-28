@@ -233,7 +233,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut options::Side) {
     let paired = cx.app.game_paired();
     if paired {
         cx.app.rules.said.want();
-        cx.app.rules.watch.want();
+        cx.app.rules.match_watch.want();
         dock.top(size::PANE_TOOLS, |area| bar::pane_bar(ui, "rules-game-shows", area.width(), 0.0, |end, _| {
             if end != bar::End::Left {
                 return;
@@ -252,7 +252,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut options::Side) {
         let tall = (room.width() * 9.0 / 16.0).min(room.height() * PICTURE_SHARE);
         dock.top(tall, |area| picture(cx, area));
     }
-    let sides = if paired { cx.app.rules.watch.sides() } else { Vec::new() };
+    let sides = if paired { cx.app.rules.match_watch.sides() } else { Vec::new() };
     if !sides.is_empty() {
         let shown = sides.len().min(SIDES);
         dock.top(shown as f32 * size::ROW, |area| area.scroll(ui, "##rules-score", |col| col.put(|_| score(ui, &sides))));

@@ -181,7 +181,7 @@ impl RulesEditor {
     /// The game left the line.
     pub fn game_gone(&mut self) {
         self.said.gone();
-        self.watch.gone();
+        self.match_watch.gone();
         if !matches!(self.reload, ReloadState::Sending(_)) {
             self.live = Live { as_typed: self.live.as_typed, ..Live::default() };
         }

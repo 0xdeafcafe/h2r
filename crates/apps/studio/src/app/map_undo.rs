@@ -254,7 +254,6 @@ impl App {
     }
 
     /// The number of the step Undo takes next.
-    #[cfg(feature = "native")]
     pub(super) fn map_newest(&self) -> Option<u64> {
         self.map_top().map(|(_, serial)| serial)
     }

@@ -184,7 +184,7 @@ fn live(r: &mut RulesEditor, p: &P) -> Reply {
     r.live.as_typed = as_typed.unwrap_or(r.live.as_typed);
     r.refresh();
     r.said.want();
-    r.watch.want();
+    r.match_watch.want();
     let (did, why) = r.went_words().unzip();
     let lines: Vec<Value> = r.watched_lines().into_iter().map(|l| json!({
         "line": l.line + 1,

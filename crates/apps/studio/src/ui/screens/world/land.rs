@@ -8,10 +8,10 @@ use crate::app::terrain::{Bristles, LEAST, a_climber, no_sheet};
 use crate::app::world_tool::WorldTool;
 use crate::app::App;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{self, Button};
+use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, Combo, Number, Vector};
-use crate::ui::kit::form::Property;
+use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -21,6 +21,25 @@ use crate::ui::shell::Cx;
 /// Keep the inspector's width and scroll boundaries with its pane.
 pub(super) fn inspector(ui: &Ui, id: &str, room: [f32; 2], body: impl FnOnce()) {
     Area::here(ui, room).scroll(ui, id, |column| column.put(|_| body()));
+}
+
+/// The heading of a level's limits, with a link to all of them. The browser
+/// has no pane of them.
+pub(super) fn limits_band(cx: &mut Cx<'_, '_>, id: &str, note: &str, open: &mut bool) -> bool {
+    #[cfg(not(feature = "native"))]
+    return form::band(cx.ui, id, "Limits", note, open);
+    #[cfg(feature = "native")]
+    {
+        let ui = cx.ui;
+        let link = format!("{id}-all");
+        let all = Button::new(&link, "Show all", "Opens Limits: everything the level fills, beside an original Xbox").tone(Tone::Link).beside_field();
+        let mut hit = false;
+        form::band_with(ui, id, "Limits", note, open, all.natural(ui), || hit = all.show(ui));
+        if hit {
+            cx.app.show_limits(None);
+        }
+        *open
+    }
 }
 
 /// A property's row. `was` is its usual value in words while it has another;

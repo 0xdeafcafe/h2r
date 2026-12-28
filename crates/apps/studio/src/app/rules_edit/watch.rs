@@ -267,11 +267,11 @@ fn dids(read: &Read, said: &Watched, names: &dyn Names) -> Vec<Did> {
 impl RulesEditor {
     /// What the match did with each line of the text that is open.
     pub fn watched_lines(&mut self) -> Vec<Line> {
-        self.watch.lines(&self.text)
+        self.match_watch.lines(&self.text)
     }
 
     pub fn did_last(&mut self) -> Vec<Did> {
-        self.watch.last(&self.text)
+        self.match_watch.last(&self.text)
     }
 }
 

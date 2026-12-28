@@ -192,8 +192,8 @@ fn rules_script_live() -> Result<()> {
             w.until_for(LIMIT, "the paired game", |w| w.app.game_paired())?;
             w.click("##rules-reload")?;
             w.until_for(LIMIT, "the first update", done)?;
-            w.until_for(LIMIT, "the match's score", |w| !w.app.rules.watch.sides().is_empty())?;
-            let sides = w.app.rules.watch.sides();
+            w.until_for(LIMIT, "the match's score", |w| !w.app.rules.match_watch.sides().is_empty())?;
+            let sides = w.app.rules.match_watch.sides();
             ensure!(sides.iter().any(|s| s.score == 4), "the score is {sides:?}");
             let lines = w.app.rules.watched_lines();
             ensure!(lines.iter().any(|l| l.line == 4 && l.value.contains('2')), "the let line has no value: {lines:?}");

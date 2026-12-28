@@ -139,7 +139,7 @@ impl Lay {
         self.like(cx, &picked);
         let kind = block_of(cx.app, &id);
         if let Some(kind) = kind {
-            if limits_band(cx, "place-room", "", &mut self.open[4]) {
+            if land::limits_band(cx, "place-room", "", &mut self.open[4]) {
                 room(cx, kind);
             }
         }
@@ -562,25 +562,6 @@ fn room(cx: &mut Cx<'_, '_>, kind: BlockKind) {
     }
     if let Some(why) = cx.app.session.add_refusal(kind) {
         land::say(ui, Level::Warning, why);
-    }
-}
-
-/// The heading of a level's limits, with a link to all of them. The browser
-/// has no pane of them.
-pub(super) fn limits_band(cx: &mut Cx<'_, '_>, id: &str, note: &str, open: &mut bool) -> bool {
-    #[cfg(not(feature = "native"))]
-    return form::band(cx.ui, id, "Limits", note, open);
-    #[cfg(feature = "native")]
-    {
-        let ui = cx.ui;
-        let link = format!("{id}-all");
-        let all = Button::new(&link, "Show all", "Opens Limits: everything the level fills, beside an original Xbox").tone(Tone::Link).beside_field();
-        let mut hit = false;
-        form::band_with(ui, id, "Limits", note, open, all.natural(ui), || hit = all.show(ui));
-        if hit {
-            cx.app.show_limits(None);
-        }
-        *open
     }
 }
 

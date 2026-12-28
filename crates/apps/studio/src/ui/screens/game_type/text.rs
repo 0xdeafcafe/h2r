@@ -174,7 +174,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, score: Option<&ScoreFix>,
     r.refresh();
     let lines: Vec<LineMark> = if r.live.runs() {
         r.said.want();
-        r.watch.want();
+        r.match_watch.want();
         marks(r)
     } else {
         Vec::new()

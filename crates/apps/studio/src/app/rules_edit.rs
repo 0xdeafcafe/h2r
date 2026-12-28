@@ -420,7 +420,7 @@ pub struct RulesEditor {
     /// What the paired game says of the script it plays.
     pub said: said::Said,
     /// What the running match does with each line.
-    pub watch: watch::Watch,
+    pub match_watch: watch::Watch,
     /// The text the game has, and what goes in as it is typed.
     pub live: live::Live,
     /// Where the cursor was before each jump.
@@ -466,7 +466,7 @@ impl Default for RulesEditor {
             replacing: None,
             form: form::Form::default(),
             said: said::Said::default(),
-            watch: watch::Watch::default(),
+            match_watch: watch::Watch::default(),
             live: live::Live::default(),
             cases: cases::Cases::default(),
         }
