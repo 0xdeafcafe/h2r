@@ -52,6 +52,9 @@ pub(crate) struct Film {
     pub ink: V3,
     pub cover: f32,
     pub edge: f32,
+    /// How much less it shines where it meets the model: one that lies on
+    /// the floor meets it everywhere.
+    pub calm: f32,
 }
 
 impl Film {

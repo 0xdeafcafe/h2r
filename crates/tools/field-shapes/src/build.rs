@@ -221,7 +221,7 @@ impl Drawing {
         if free {
             self.arc(shape, at, [-whole, whole], r, u(0.008), Stuff::new(pale(inks.accent, 0.2), 0.3));
         } else {
-            let film = Film { ink: inks.accent, cover: if level { 0.17 } else { 0.2 }, edge: 0.35 };
+            let film = Film { ink: inks.accent, cover: if level { 0.17 } else { 0.2 }, edge: 0.35, calm: 0.0 };
             self.slab(shape, at, [lo, hi], [u(HOLE), r], u(THICK), film, 1.5);
             self.arc(shape, at, [lo, hi], r, u(0.02), bright);
             self.arc(shape, at, [lo, hi], u(HOLE), u(0.01), Stuff::new(inks.accent, 0.4));
