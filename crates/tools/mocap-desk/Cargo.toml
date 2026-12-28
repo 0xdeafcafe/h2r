@@ -1,0 +1,9 @@
+[package]
+name = "mocap-desk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What the motion capture page decides: when a recording starts and ends, its undo steps, and where the character stands over the person"
+
+[lints]
+workspace = true
