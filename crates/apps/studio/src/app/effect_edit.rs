@@ -132,10 +132,18 @@ impl App {
     }
 
     /// How long a tag an effect names goes on by itself, in seconds, when
-    /// the map says: a decal's life and its fading.
+    /// the map says: a sound's longest take or a decal's life and fading.
     pub(crate) fn effect_lasts(&self, of: &Reference) -> Option<f64> {
         let doc = self.shown_tags();
         let id = tag_api::find_tag(doc, &format!("{}:{}", of.group, of.path))?;
+        let tag = doc.tag(id)?;
+        if tag.group.0 == *b"snd!" {
+            use tags::sound::SoundHeader;
+            let size = SoundHeader::SIZE as u32;
+            let bytes = doc.read(id, tag.address, size.min(tag.size))?;
+            let ms = SoundHeader::decode(&bytes).ok()?.max_play_time;
+            return (ms != 0).then(|| f64::from(ms) / 1000.0);
+        }
         match fx::read(doc, id).ok()? {
             fx::Read::Decal(d) => {
                 let middle = |[a, b]: [f32; 2]| f64::from(a + b) / 2.0;

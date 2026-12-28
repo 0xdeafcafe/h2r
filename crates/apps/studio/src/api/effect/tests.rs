@@ -110,6 +110,14 @@ fn system(event: usize, index: usize) -> Value {
 }
 
 #[test]
+fn effect_sound_length_comes_from_its_tag_header() {
+    let t = Temp::new("sound-length");
+    let (app, _) = open_map(&t, crate::api::sound::tests::sound_map());
+    let sound = effect_edit::Reference { group: "snd!".into(), path: r"objects\test\blaster".into() };
+    assert_eq!(app.effect_lasts(&sound), Some(1.741));
+}
+
+#[test]
 fn an_effect_is_read_as_a_timeline() {
     let t = Temp::new("timeline");
     let (mut app, mut api) = open(&t);
