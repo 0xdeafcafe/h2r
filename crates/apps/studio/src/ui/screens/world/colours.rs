@@ -131,7 +131,8 @@ pub(super) fn tools(ui: &Ui, app: &App) {
     let off = app.colours_no_picture();
     {
         let _off = crate::ui::kit::touch::disabled::off(ui, off);
-        if let Some(n) = switch(ui, "world-colours-shows", &SHOWS, on).filter(|_| off.is_none()) {
+        let choice = bar::centred(ui, size::field(), || switch(ui, "world-colours-shows", &SHOWS, on));
+        if let Some(n) = choice.filter(|_| off.is_none()) {
             many::show(Shows::ALL[n]);
         }
     }

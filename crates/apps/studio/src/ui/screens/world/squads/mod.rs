@@ -111,7 +111,10 @@ impl Hand for Squads {
         let off = PUTS.map(|(put, ..)| full.as_deref().or(put_off(cx.app, put)));
         let selected = PUTS.iter().position(|&(put, ..)| now == Some(put)).unwrap_or(PUTS.len());
         let icons = [Icon::Squad, Icon::Encounter, Icon::Target];
-        if let Some(n) = tabs::named_icons(ui, "squad-placement", &ids, &labels, &off, selected, &icons) {
+        let choice = bar::centred(ui, size::field(), || {
+            tabs::named_icons(ui, "squad-placement", &ids, &labels, &off, selected, &icons)
+        });
+        if let Some(n) = choice {
             // Press the active segment again to go back to picking.
             cx.actions.push(Action::Encounter(EncounterAction::Arm((n != selected).then_some(PUTS[n].0))));
         }

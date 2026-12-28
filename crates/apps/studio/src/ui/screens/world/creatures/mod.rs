@@ -122,7 +122,10 @@ impl Hand for Creatures {
         let labels = PUTS.map(|(_, _, name)| (name, "Choose what a click in the level places"));
         let off = PUTS.map(|(put, ..)| none.as_deref().or(put_off(cx.app, put)));
         let selected = PUTS.iter().position(|&(put, ..)| now == Some(put)).unwrap_or(PUTS.len());
-        if let Some(n) = tabs::named_choices(ui, "creature-placement", &ids, &labels, &off, selected, None) {
+        let choice = bar::centred(ui, size::field(), || {
+            tabs::named_choices(ui, "creature-placement", &ids, &labels, &off, selected, None)
+        });
+        if let Some(n) = choice {
             cx.actions.push(Action::Creature(CreatureAction::Arm((n != selected).then_some(PUTS[n].0))));
         }
         bar::gap(ui);
