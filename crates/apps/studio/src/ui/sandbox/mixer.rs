@@ -285,7 +285,7 @@ struct Notice {
 pub(crate) struct Mixer {
     level: Option<String>,
     setup_id: String,
-    playing: bool,
+    launched: Option<String>,
     edit: Option<Edit>,
     undo: Vec<Edit>,
     redo: Vec<Edit>,
@@ -352,11 +352,9 @@ fn sync(app: &mut App) {
     let setup_id = current(app).sandbox.id().to_owned();
     let changed = app.sandbox_design.mixer.level != level;
     app.sandbox_design.mixer.sync(level, setup_id);
-    app.sandbox_design.mixer.playing = app
-        .pairing
-        .published
-        .as_ref()
-        .is_some_and(|p| p["state"] == "connected");
+    app.sandbox_design.mixer.launched = app.pairing.published.as_ref()
+        .filter(|p| p["state"] == "connected" && p["matches"] == "same")
+        .and_then(|p| p["launched_sandbox"].as_str()).map(str::to_owned);
     if changed && !setup::multiplayer(app) {
         app.sandbox_design.mixer.mode = Mode::Campaign;
     }
@@ -439,8 +437,8 @@ pub(crate) fn tools(cx: &mut Cx<'_, '_>) {
     .tone(Tone::Primary)
     .key(RETURN)
     .off(off);
-    let pending =
-        cx.app.sandbox_design.mixer.playing && id(cx.app) != cx.app.sandbox_design.mixer.setup_id;
+    let pending = cx.app.sandbox_design.mixer.launched.as_deref()
+        .is_some_and(|active| active != id(cx.app));
     let apply = Button::new(
         "mix-apply",
         if pending {
@@ -452,7 +450,7 @@ pub(crate) fn tools(cx: &mut Cx<'_, '_>) {
     )
     .key(RETURN)
     .off(
-        off.or((id(cx.app) == cx.app.sandbox_design.mixer.setup_id)
+        off.or((!pending && id(cx.app) == cx.app.sandbox_design.mixer.setup_id)
             .then_some("Play already uses these choices")),
     );
     let mut use_setup = false;
@@ -498,6 +496,8 @@ pub(crate) fn tools(cx: &mut Cx<'_, '_>) {
                 .sandbox_design
                 .mixer
                 .refuse("Could not change Play setup", why);
+        } else if pending {
+            go = true;
         }
     }
     if go {
@@ -923,7 +923,7 @@ fn rows(
     let mode = mixer.mode;
     let mut change = None;
     let label_width = (width * 0.19).min(180.0).max(1.0);
-    let baseline = Choices::parse(&mixer.setup_id).ok();
+    let baseline = mixer.launched.as_deref().and_then(|id| Choices::parse(id).ok());
     let note_width = if width >= 500.0 { 76.0 } else { 0.0 };
     let cell_width = ((width - label_width - space::edge() - note_width) / 5.0).max(1.0);
     for axis in Axis::ALL {
@@ -1020,8 +1020,7 @@ fn rows(
                 feedback::message(ui, Level::Info, "No other sources for this part", 204.0);
             }
         });
-        let pending = mixer.playing
-            && baseline
+        let pending = baseline
                 .as_ref()
                 .is_some_and(|c| c.source(mode, axis) != source);
         if note_width > 0.0 && (pending || explicit.is_none()) {

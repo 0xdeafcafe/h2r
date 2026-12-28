@@ -2863,6 +2863,9 @@ impl Play {
             "why": why,
             "socket": self.endpoint().map(ToString::to_string),
             "map": self.map(),
+            "launched_sandbox": self.own_sandbox.as_ref()
+                .filter(|_| self.own_document.as_deref() == app.session.map_name())
+                .map(|s| s.id()),
             "phase": at.map(|a| format!("{:?}", a.phase).to_lowercase()),
             "paused": at.map(|a| a.paused || self.sim_paused),
             // The game's own session pause alone (an unmounted game still

@@ -12,7 +12,9 @@
 //!
 //! | The level under the sandbox ([`Serves`]) | Edits | The launch |
 //! |---|---|---|
-//! | `native`; a Halo 2 level in `halo2`; a store level in its own game's | any | the copy, edits included |
+//! | `native` | any | the copy, edits included |
+//! | explicit own sandbox | clean store original | build with fitted HUD pictures |
+//! | explicit own sandbox | edited or foreign | the copy, edits included |
 //! | a map the store lacks, in `halo2` | any | the copy (a Halo 2 map) |
 //! | a map the store lacks, in another game's | | refused |
 //! | not a campaign or multiplayer level | | refused |
@@ -250,6 +252,14 @@ pub fn from_store(
     }
     let serves = serves(app, data, level, sandbox)?;
     let mut unstored = Unstored::of(&app.session);
+    // Even the map's own explicit HUD needs the fitter, for instance on
+    // a blank pistol panel. Keep an editor copy whenever it has its own data.
+    if matches!(serves, Serves::Built { native: true, .. })
+        && omitted_edits(app).is_none()
+        && stock_source(&app.session, disc, data, level)
+    {
+        return Ok(true);
+    }
     // Only a store build drops the file. Check its source in that case.
     if matches!(serves, Serves::Built { native: false, .. }) {
         unstored.foreign = !stock_source(&app.session, disc, data, level);
