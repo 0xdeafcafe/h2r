@@ -194,6 +194,10 @@ impl App {
         (!self.session.is_open()).then(|| "Open a level first".to_owned())
     }
 
+    pub(crate) fn match_forge_action() -> Option<Action> {
+        Some(Action::OpenForge)
+    }
+
     pub(crate) fn match_forge_off(&self) -> Option<&'static str> {
         self.test_level_off()
     }
