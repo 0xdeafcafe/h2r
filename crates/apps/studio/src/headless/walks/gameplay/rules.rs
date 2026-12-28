@@ -232,7 +232,8 @@ fn rules_script_live() -> Result<()> {
             saved(w, 5)?;
             ensure!(matches!(&w.app.rules.reload, ReloadState::Refused(why) if why.contains("option bounty changed")),
                 "the refusal is not kept: {:?}", w.app.rules.reload);
-            w.words("pane-game-type-game", "Not updated");
+            // On the status bar, whichever pane is in front.
+            w.words("", "Not updated");
             Ok(())
         });
         w.step("as-i-type", |w| {
