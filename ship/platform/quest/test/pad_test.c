@@ -5,6 +5,7 @@
 //   cc -Wall -Wextra -I ship/platform/quest/app/src/main/cpp ship/platform/quest/app/src/main/cpp/{pose,xrmath}.c ship/platform/quest/test/pad_test.c -lm -o "$TMPDIR/pad_test" && "$TMPDIR/pad_test"
 #include "pose.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -254,11 +255,14 @@ static void pointers(void) {
     CHECK(!p.valid);
     struct pose_slot slot={0}; struct h2_immersive a=sample(1,0), b=sample(2,0), out;
     a.pointers[0]=(struct h2_pointer){.valid=true,.pressed=true,.down=true,.pos={0.25f,0.75f}};
-    b.pointers[0]=a.pointers[0]; b.pointers[0].pressed=false;
+    a.press_id = 1;
+    b.pointers[0]=(struct h2_pointer){.valid=true,.pos={0.75f,0.5f}};
     pose_slot_put(&slot,&a); pose_slot_put(&slot,&b);
     CHECK(pose_slot_take(&slot,&out) && out.pointers[0].pressed);
+    CHECK(out.press_id == 1 && out.pointers[0].pos[1] == 0.75f && !out.pointers[0].down);
     pose_slot_failed(&slot,&out); pose_slot_put(&slot,&b);
     CHECK(pose_slot_take(&slot,&out) && out.pointers[0].pressed);
+    CHECK(out.press_id == 1 && out.pointers[0].pos[1] == 0.75f && !out.pointers[0].down);
     pose_slot_clear_pointers(&slot); pose_slot_failed(&slot,&out); pose_slot_put(&slot,&b);
     CHECK(pose_slot_take(&slot,&out) && !out.pointers[0].pressed);
     char json[2048]; CHECK(pose_json(&a,json,sizeof json)>0);
@@ -329,7 +333,100 @@ static void coalesced_swing_and_bounded_history(void) {
 
 }
 
+// A 1.6 x 0.9 m panel two metres away. Aim at the middle of
+// the second 40-unit row of pointer_tap_tests::fixture, then flinch.
+static void menu_aim(void) {
+    struct cursor_settings cfg = {.generation=1, .size_deg=0.8f, .smooth_ms=40, .fast_dps=60,
+        .hold_ms=90, .press=0.6f, .release=0.4f, .stick=0.35f, .resume_deg=0.65f};
+    float panel[12] = {0,0,-2, 0,0,0,1, 1.6f,0.9f,0.004f,0.025f,1};
+    float head[3] = {0};
+    struct h2_hand hand = {.ok=3,.aim_q={0,0,0,1},.aim_p={0,0.075f,0}};
+    struct h2_pad pad = {.lt=1};
+    struct cursor_state state = {0};
+    int64_t time = 0;
+#define AIM() cursor_step(&state, &cfg, panel, head, &hand, &pad, time += 14 * MS)
+    struct cursor_frame f = AIM();
+    CHECK(f.point.valid && !f.point.down && fabsf(f.point.pos[1]*480-200) < 0.001f);
+    CHECK(f.size_m > 0.027f && f.size_m < 0.029f);
+    hand.aim_p[1] += 0.003f;
+    f = AIM();
+    CHECK(f.b[1] > 0.075f && f.b[1] < 0.0765f);
+    // Settle back on the row centre, then move one row during the pull.
+    hand.aim_p[1] = 0.075f;
+    for (int i = 0; i < 30; i++) f = AIM();
+    float lit = f.point.pos[1];
+    pad.rt = 0.48f;
+    hand.aim_p[1] = 0;
+    f = AIM();
+    CHECK(f.point.pos[1] == lit && !f.point.down);
+    pad.rt = 0.9f;
+    f = AIM();
+    CHECK(f.point.pressed && f.point.down && f.point.pos[1] == lit);
+    CHECK(fabsf(f.b[1] - (0.5f - f.point.pos[1]) * panel[8]) < 1e-6f);
+    CHECK(fabsf(f.b[1] - hand.aim_p[1]) > 0.074f);
+    struct h2_immersive post = sample(7, 0);
+    post.cursor = cfg.generation;
+    post.press_id = post.id;
+    post.pointers[1] = f.point;
+    char json[2048];
+    CHECK(pose_json(&post, json, sizeof json) > 0);
+    CHECK(strstr(json, "\"pos\":[0.50000,0.41667],\"down\":true,\"pressed\":true"));
+    CHECK(strstr(json, "\"cursor\":1,\"press_id\":7"));
+    CHECK(fabsf(f.b[1] - (0.5f - 0.41667f) * panel[8]) < 0.000005f);
+    f = AIM();
+    CHECK(!f.point.pressed && f.point.down);
+    pad.rt = 0;
+    f = AIM();
+    CHECK(!f.point.down && fabsf(f.b[1]) < 1e-6f); // fast sweep, no lag
+    pad.rt = 0.45f;
+    hand.aim_p[1] = 0.075f;
+    f = AIM();
+    CHECK(fabsf(f.b[1]) < 1e-6f);
+    for (int i = 0; i < 7; i++) f = AIM();
+    CHECK(fabsf(f.b[1] - 0.075f) < 1e-6f && !f.point.down);
+    hand.aim_p[0] = 0.81f;
+    pad.rt = 1;
+    f = AIM();
+    CHECK(f.laser && !f.point.valid);
+    hand.aim_p[0] = 0;
+    f = AIM();
+    CHECK(f.point.valid && !f.point.down);
+    pad.rt = 0;
+    pad.ly = 1;
+    f = AIM();
+    CHECK(!f.point.valid);
+    pad.ly = 0;
+    hand.aim_p[1] = 0.002f;
+    f = AIM();
+    CHECK(!f.point.valid);
+    hand.aim_p[1] = 0.08f;
+    f = AIM();
+    CHECK(f.point.valid);
+    hand.ok = 0;
+    f = AIM();
+    CHECK(!f.laser);
+    hand.ok = 3;
+    pad.rt = 1;
+    f = AIM();
+    CHECK(!f.point.pressed);
+    panel[11] = 0;
+    cfg.generation++;
+    f = AIM();
+    CHECK(!f.point.pressed);
+    pad.lt = 0;
+    f = AIM();
+    CHECK(!f.point.down);
+    pad.lt = 1;
+    f = AIM();
+    CHECK(f.point.pressed);
+    cfg.generation++;
+    f = AIM();
+    CHECK(!f.point.pressed && !f.point.down);
+#undef AIM
+}
+
 int main(void) {
+    menu_aim();
     coalesced_swing_and_bounded_history();
     immersive_menu_pointer();
     pointers();
