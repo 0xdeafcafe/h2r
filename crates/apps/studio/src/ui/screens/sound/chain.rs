@@ -135,7 +135,8 @@ fn dials(effect: &mut Effect) -> Vec<Dial<'_>> {
                     (BandShape::HighShelf, _) => ("Highs", ["high-by", "high-hz"]),
                     (BandShape::Peak, 0) => ("Middle", ["peak-by", "peak-hz"]),
                     (BandShape::Peak, 1) => ("Middle", ["mid-by", "mid-hz"]),
-                    (BandShape::Peak, _) => ("Middle", ["next-by", "next-hz"]),
+                    (BandShape::Peak, 2) => ("Middle", ["next-by", "next-hz"]),
+                    (BandShape::Peak, _) => ("Middle", ["upper-by", "upper-hz"]),
                 };
                 [dial(ids[0], name, "How much louder or quieter these are", &mut b.gain_db, [-24.0, 24.0], 1, "dB"), dial(ids[1], "At", "The pitch it is from, or round", &mut b.hz, [20.0, 20_000.0], 0, "Hz")]
             })

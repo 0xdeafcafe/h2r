@@ -74,8 +74,8 @@ fn undo(h: &mut Headless, app: &mut App) {
 #[test]
 fn the_page_has_its_tools_its_tracks_and_its_pane() {
     page("sound-parts", |h, app, id| {
-        for part in ["win:screen-sound-edit", "win:pane-sound-edit-properties", "tools-sound-edit>###sound-page-edit",
-            "tools-sound-edit>###sound-page-record", "tools-sound-edit>###sound-page-game", "screen-sound-edit>##sound-play",
+        for part in ["win:screen-sound", "win:pane-sound-edit-properties", "tools-sound>###sound-page-edit",
+            "tools-sound>###sound-page-record", "tools-sound>###sound-page-game", "screen-sound>##sound-play",
             "win:pane-sound-edit-effects", "pane-sound-edit-properties>###sound-into"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
@@ -165,10 +165,11 @@ fn a_volume_point_is_made_dragged_and_deleted_on_the_waveform() {
     page("sound-line", |h, app, id| {
         let points = |app: &App| clips(app, id)[0].volume.points().to_vec();
         key(h, app, Key::V);
-        let ([left, top, right, _], _) = h.scene.find(&format!("###sound-clip-{}", clips(app, id)[0].id)).unwrap();
+        let ([left, top, right, foot], _) = h.scene.find(&format!("###sound-clip-{}", clips(app, id)[0].id)).unwrap();
         // Where the line is with no change: four fifths up what is under the
-        // clip's name.
-        let on = [(left + right) * 0.5, top + 26.0];
+        // clip's name, which is as tall as the track leaves it.
+        let room = foot - top - 20.0;
+        let on = [(left + right) * 0.5, top + 17.0 + room * 0.2];
         let mouse = |h: &mut Headless, app: &mut App, down: bool, by: f32| {
             h.mouse([on[0], on[1] + by], down);
             frames(h, app, 3);
@@ -178,9 +179,9 @@ fn a_volume_point_is_made_dragged_and_deleted_on_the_waveform() {
         let made = points(app);
         assert!(made.len() == 1 && made[0].db == 0.0, "a press on the line adds a point and changes nothing: {made:?}");
         assert!(app.mixes.get(id).unwrap().stretch.is_none());
-        mouse(h, app, true, 12.0);
-        mouse(h, app, true, 25.0);
-        mouse(h, app, false, 25.0);
+        mouse(h, app, true, room * 0.25);
+        mouse(h, app, true, room * 0.5);
+        mouse(h, app, false, room * 0.5);
         let low = points(app);
         assert!(low.len() == 1 && (-32.0..-28.0).contains(&low[0].db), "half the track down: {low:?}");
         assert_eq!(app.mixes.get(id).unwrap().steps().collect::<Vec<_>>(), ["Volume line"], "one step of Undo");
@@ -216,7 +217,7 @@ fn a_track_shows_its_spectrogram_and_is_cut_on_it() {
     page("sound-spectrogram", |h, app, id| {
         let track = app.mixes.get(id).unwrap().project().tracks[0].id;
         let on = |app: &App| app.mixes.get(id).unwrap().look.spectrograms.contains(&track);
-        press(h, app, &format!("screen-sound-edit>###sound-track-{track}-view-2"));
+        press(h, app, &format!("screen-sound>###sound-track-{track}-view-2"));
         assert!(on(app), "the switch beside its name");
         for _ in 0..200 {
             frames(h, app, 1);
@@ -256,13 +257,13 @@ fn the_part_that_goes_round_has_its_join_drawn_and_heard_with_a_key() {
 #[test]
 fn record_wants_a_window_and_then_a_take_is_begun_and_ended_by_a_press() {
     page("sound-record", |h, app, id| {
-        press(h, app, "tools-sound-edit>###sound-record");
+        press(h, app, "tools-sound>###sound-record");
         assert!(app.mix_recorder(id).is_none(), "a script is no person");
-        press(h, app, "tools-sound-edit>###sound-page-record");
+        press(h, app, "tools-sound>###sound-page-record");
         assert!(app.mix_recorder(id).is_none(), "visiting Record keeps the microphone closed");
         let heard = crate::app::mixes::record_tests::on(app, id);
         frames(h, app, 3);
-        press(h, app, "screen-sound-record>###record-take");
+        press(h, app, "screen-sound>###record-take");
         assert!(app.mix_recorder(id).unwrap().is_taking());
         let count = app.mix_recorder(id).unwrap().count_in();
         let rate = crate::app::mixes::record_tests::RATE;
@@ -272,7 +273,7 @@ fn record_wants_a_window_and_then_a_take_is_begun_and_ended_by_a_press() {
             heard.extend([0.3; 4410]);
         }
         frames(h, app, 2);
-        press(h, app, "screen-sound-record>###record-take");
+        press(h, app, "screen-sound>###record-take");
         assert!(!app.mix_recorder(id).unwrap().is_taking());
         let clips = clips(app, id);
         assert_eq!(clips.iter().map(|c| (c.take, c.len)).collect::<Vec<_>>(), [(false, u64::from(RATE)), (true, 2205)]);
@@ -318,7 +319,10 @@ fn a_marked_loop_makes_a_new_looping_sound_with_a_tick() {
         assert!(h.scene.find(tick).is_err(), "nothing goes round yet");
         app.mix_edit(id, Edit::Repeat(Some(Loop { from: 6400, to: 12_800 })), None).unwrap();
         frames(h, app, 3);
+        h.into_sight(app, "pane-sound-edit-properties", tick);
         press(h, app, tick);
+        let last = app.log().last().map(|l| l.status.clone());
+        assert!(app.mixes.get(id).unwrap().project().target.is_some(), "the tick names a new sound: {last:?}");
         let target = |app: &App| app.mixes.get(id).unwrap().project().target.clone().unwrap();
         assert_eq!((target(app).tag.as_str(), target(app).looping), (r"sounds\door", Some(Default::default())));
         assert!(h.scene.find(track).is_err(), "it has no track before it is saved");
@@ -342,6 +346,7 @@ fn a_marked_loop_makes_a_new_looping_sound_with_a_tick() {
 
         app.mix_edit(id, Edit::Target(Some(detail)), None).unwrap();
         frames(h, app, 3);
+        h.into_sight(app, "pane-sound-edit-properties", tick);
         press(h, app, tick);
         assert_eq!(target(app).looping, None);
     });
@@ -351,13 +356,13 @@ fn a_marked_loop_makes_a_new_looping_sound_with_a_tick() {
 fn a_change_that_asks_for_a_number_is_put_back_whole() {
     page("sound-ask", |h, app, id| {
         let evened = |app: &App| clips(app, id)[0].effects.slots.iter().any(|s| s.effect == Effect::NormalisePeak { dbfs: EVEN });
-        press(h, app, "tools-sound-edit>###sound-change");
+        press(h, app, "tools-sound>###sound-change");
         press(h, app, "###menu-sound-even");
         assert!(evened(app), "evened out as the panel opens");
         press(h, app, "###sound-asked-back");
         assert!(!evened(app));
         assert!(h.scene.find("###sound-asked-back").is_err(), "and the panel is gone");
-        press(h, app, "tools-sound-edit>###sound-change");
+        press(h, app, "tools-sound>###sound-change");
         press(h, app, "###menu-sound-even");
         press(h, app, "###sound-asked-keep");
         assert!(evened(app));
@@ -550,6 +555,8 @@ fn a_dialogue_uses_assigned_lines_even_after_an_empty_slot() {
         assert!(h.scene.find("###sound-line-1").is_err());
         assert!(h.scene.find("###sound-wave-clip-1").is_ok());
         assert!(h.scene.find("##sound-perm-0-0").is_ok());
+        // The bar has no room for it: it is under the arrow.
+        press(h, app, "tools-sound>##sound-disc-more");
         press(h, app, "###sound-tracks");
         let mix = app.mixes.get(front(app).unwrap()).unwrap();
         assert_eq!(mix.project().target.as_ref().unwrap().tag, r"objects\test\blaster");

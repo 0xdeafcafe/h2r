@@ -1693,6 +1693,8 @@ fn a_decal_is_picked_at_the_right_and_goes_down_where_the_picture_is_pressed() {
 #[test]
 fn the_sky_before_is_in_the_picture_while_the_button_is_down() {
     world_of([1440.0, 2800.0], "world-sky-before", |h, app| {
+        // A look sets the air too, which a level saved to a package keeps.
+        app.edits_to_target();
         press(h, app, "strip-world>##sky");
         sky_tab(h, app, SkyTab::Weather);
         press(h, app, "pane-world-sky>###sky-weather-rain");
@@ -1710,6 +1712,8 @@ fn the_sky_before_is_in_the_picture_while_the_button_is_down() {
 #[test]
 fn a_mood_card_sets_the_whole_look_in_one_step_and_the_level_names_it() {
     world_of([1440.0, 2800.0], "world-mood", |h, app| {
+        // A look sets the air too, which a level saved to a package keeps.
+        app.edits_to_target();
         press(h, app, "strip-world>##sky");
         let grade = app.pairing.environment.draft.grade;
         press(h, app, "pane-world-sky>###sky-mood-golden-hour");
@@ -1738,6 +1742,8 @@ fn a_mood_card_sets_the_whole_look_in_one_step_and_the_level_names_it() {
 #[test]
 fn a_mood_is_kept_as_ones_own_named_and_given_away() {
     world_of([1440.0, 2800.0], "world-mood-own", |h, app| {
+        // A look sets the air too, which a level saved to a package keeps.
+        app.edits_to_target();
         press(h, app, "strip-world>##sky");
         press(h, app, "pane-world-sky>###sky-mood-golden-hour");
         press(h, app, "pane-world-sky>###sky-mood-keep");
@@ -1759,6 +1765,8 @@ fn a_mood_is_kept_as_ones_own_named_and_given_away() {
 #[test]
 fn a_weather_card_sets_all_of_the_sky_in_one_step_and_a_locked_row_stays() {
     world_of([1440.0, 2800.0], "world-weather", |h, app| {
+        // A look sets the air too, which a level saved to a package keeps.
+        app.edits_to_target();
         press(h, app, "strip-world>##sky");
         sky_tab(h, app, SkyTab::Weather);
         press(h, app, "pane-world-sky>###sky-weather-rain");
