@@ -30,7 +30,7 @@ flowchart LR
 | The list | `font_edit::list`: every file but `.txt`, with the `font_table.txt` lines (engine font ids) naming each |
 | The open font | `OpenFont`: the bytes as read and as edited, 64 undo steps, `rev` bumped per edit. A drag of one number is one step (`OpenFont::joined`) |
 | The sheet | `font_edit::rows`: units whose record is neither record 0 nor U+FFFF's stand-in, and the space, each in a cell as large as the font's largest (`OpenFont::cells`) |
-| Painting | `EditBox::of` lays the glyph in a box the line's height (ascent above the baseline, descent below) and the pen step's width; `bitmap_edit::Stroke` paints it (left paints white, right rubs out); `EditBox::replacement` trims to the ink, snaps alpha to the eight run levels and keeps the pen step |
+| Painting | `EditBox::of` lays the glyph in a box the line's height (ascent above the baseline, descent below) and the pen step's width; `bitmap_edit::Stroke` paints it (left paints white, right rubs out); `EditBox::replacement` keeps the glyph's own bitmap, grown to hold ink painted outside it, so paint inside it leaves the size and offsets alone. It snaps alpha to the eight run levels and keeps the pen step |
 | Metrics | `font::edit::set_metrics`: advance, `x_offset`, and `y_offset` (rows above the baseline) |
 | Kerning | `font::edit::set_kerning`: the whole table, 96 pairs, units 1 to 255 |
 | A line of text | `font::render`: the game's layout (offsets, kerning, line height) |

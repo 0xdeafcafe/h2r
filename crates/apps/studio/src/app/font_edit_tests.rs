@@ -162,6 +162,29 @@ fn painting_writes_the_glyph_and_undo_takes_it_back() {
 }
 
 #[test]
+fn paint_inside_a_glyph_with_clear_edges_keeps_its_size_and_place() {
+    let mut o = open();
+    // Four by six with one white pixel, five above the baseline.
+    let mut pixels = vec![0x0fff; 24];
+    pixels[5] = 0xffff;
+    let place = Metrics { advance: 4, x_offset: 0, y_offset: 5 };
+    o.set_pixels(B, 4, 6, pixels, Some(place)).unwrap();
+    let mut fe = FontEdit { open: Some(o), unit: Some(B), ..FontEdit::default() };
+    let brush = Brush { size: 1.0, hardness: 1.0, ..Brush::default() };
+    let was = {
+        let p = fe.painting().unwrap();
+        let (x, y) = ((2 - p.bx.left) as f32 + 0.5, (-3 - p.bx.top) as f32 + 0.5);
+        p.stroke.get_or_insert_with(Stroke::new).to(&mut p.canvas, &brush, x, y);
+        (p.bx.left, p.bx.top, p.bx.width, p.bx.height)
+    };
+    fe.end_stroke().unwrap();
+    let r = fe.open.as_ref().unwrap().font().glyph(B).unwrap().record;
+    assert_eq!((r.width, r.height, r.advance, r.x_offset, r.y_offset), (4, 6, 4, 0, 5));
+    let p = fe.painting().unwrap();
+    assert_eq!((p.bx.left, p.bx.top, p.bx.width, p.bx.height), was, "the canvas stays under the brush");
+}
+
+#[test]
 fn metrics_and_kerning_edit_as_steps() {
     let mut o = open();
     o.set_metrics(A, Some(6), None, Some(7)).unwrap();

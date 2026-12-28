@@ -57,7 +57,7 @@ fn tag(w: &mut Walk<'_>, group: [u8; 4], path: &str) -> Result<TagId> {
     let doc = Doc::Tag(id);
     if w.app.front_doc() != Some(doc) {
         w.click("##tag-head-more")?;
-        w.click("###tag-act-new-tab")?;
+        w.click("###menu-tag-act-new-tab")?;
         w.click(&format!("##document-tabs>###document-{doc:?}"))?;
     }
     ensure!(w.app.visible_doc() == Some(doc), "{path} has no document in front");
@@ -69,7 +69,7 @@ fn form(w: &mut Walk<'_>) -> Result<()> {
         return Ok(());
     }
     w.click("##tag-head-more")?;
-    w.click("###tag-act-as-data")?;
+    w.click("###menu-tag-act-as-data")?;
     w.h.scene.find("##field-search")?;
     Ok(())
 }
@@ -944,10 +944,12 @@ fn font_paints_and_reopens_a_glyph() -> Result<()> {
         let other = glyph(&w, b'B')?;
         let field = rect(&w, CANVAS)?;
         let [x, y] = center(field);
-        let edit = [x - 134., y - 116., x + 134., y + 116.];
+        // A clear pixel between A's legs. The paint fills that one alone.
+        let clear = [x - 24., y + 60.];
+        let edit = [clear[0] - 40., clear[1] - 40., clear[0] + 40., clear[1] + 40.];
         let reference = w.last.clone();
         w.step("mouse-paint", |w| {
-            w.click(&point([x - 28., y + 10.]))?;
+            w.click(&point(clear))?;
             w.input(Step::Move("##studio-bar>##bar-maps".into()))?;
             ensure!(
                 glyph(w, b'A')? != before && glyph(w, b'B')? == other,
@@ -959,8 +961,11 @@ fn font_paints_and_reopens_a_glyph() -> Result<()> {
         w.step("mouse-picture", |w| w.compare(&reference, field, edit, true));
         w.step("keys-paint", |w| {
             w.key(Key::B)?;
+            // The first arrow marks the middle. The next ones go below the bar.
             w.key(Key::RightArrow)?;
             w.key(Key::RightArrow)?;
+            w.key(Key::DownArrow)?;
+            w.key(Key::DownArrow)?;
             w.key(Key::Enter)?;
             ensure!(
                 glyph(w, b'A')? != painted && glyph(w, b'B')? == other,
