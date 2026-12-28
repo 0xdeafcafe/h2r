@@ -487,6 +487,10 @@ fn writer_input(
             "The Mac's video writer could not add the {} track.",
             media
         );
+        // The paired producer supplies its own interleaving and waits for
+        // readiness without dropping samples. Use encoder readiness here
+        // so the muxer does not block a full picture queue behind sound.
+        let () = msg_send![&*input, setExpectsMediaDataInRealTime: Bool::YES];
         let () = msg_send![writer, addInput: &*input];
         Ok(input)
     }
