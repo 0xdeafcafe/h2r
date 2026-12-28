@@ -101,6 +101,7 @@ pub(crate) mod talk;
 pub(crate) mod things;
 pub(crate) mod tile;
 pub(crate) mod tips;
+pub(crate) mod two_up;
 pub(crate) mod tokens;
 pub(crate) mod timeline;
 pub(crate) mod tools;
