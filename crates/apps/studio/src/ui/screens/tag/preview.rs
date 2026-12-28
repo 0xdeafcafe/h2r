@@ -12,6 +12,7 @@ use ::tags::repo::TagKey;
 
 use crate::app::model_view::{Setup, SetupEdit};
 use crate::app::tag_doc::TagEntry;
+use crate::app::tag_view::PreviewRequest;
 #[cfg(feature = "native")]
 use crate::app::Doc;
 use crate::app::mixes::{MixAction, rounds};
@@ -77,6 +78,8 @@ enum Tab {
     Look,
     Materials,
     Try(Kind),
+    /// Its numbers as shapes over it ([`super::shape`]).
+    Shape,
 }
 
 /// The word of the tab that tries it, and what it is for.
@@ -103,6 +106,10 @@ fn tabs_of(shows: Shows, group: FourCC) -> Vec<(Tab, (&'static str, &'static str
     if &group.0 == b"vehi" {
         out.push((Tab::Try(Kind::Fire), ("Fire", "Leave the vehicle and try a weapon from this level")));
     }
+    // Last, so the others keep the numbers agents and trials know them by.
+    if shows == Shows::Model && crate::app::steer::has_shapes(group) {
+        out.push((Tab::Shape, ("Shape", "Draws its numbers over it, to drag them there")));
+    }
     out
 }
 
@@ -117,9 +124,10 @@ fn strip(tabs: &[(Tab, (&str, &str))], group: FourCC, selected: usize, expanded:
             Tab::Try(Kind::Drive) => 0,
             Tab::Try(Kind::Fire) => 1,
             Tab::Try(Kind::Damage) if vehicle && expanded => 2,
-            Tab::Look => 3,
-            Tab::Try(Kind::Damage) => 4,
-            Tab::Materials => 5,
+            Tab::Shape => 3,
+            Tab::Look => 4,
+            Tab::Try(Kind::Damage) => 5,
+            Tab::Materials => 6,
         });
     }
     order
@@ -140,11 +148,17 @@ pub(super) struct Preview {
     picked: Option<TagId>,
     effect: crate::fields::preview_effect::EffectUi,
     trial: super::try_it::TrialUi,
+    shape: super::shape::ShapeUi,
 }
 
 impl Preview {
     pub(super) fn expanded(&self, tag: TagId) -> bool {
         self.of == Some(tag) && self.expanded
+    }
+
+    /// What the status bar says of what the pointer is on.
+    pub(super) fn hint(&self) -> Option<&'static str> {
+        self.shape.hint()
     }
 
     /// Whether `key`'s "Loading" has been on the screen.
@@ -167,21 +181,28 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
     let tabs = tabs_of(what, t.group);
     if st.of != Some(t.id) {
         st.effect.free(cx.gpu);
+        st.shape.free(cx.gpu);
         let tab = strip(&tabs, t.group, 0, false).first().copied().unwrap_or_default();
         *st = Preview { of: Some(t.id), tab, ..Preview::default() };
     }
     let key = TagKey::new(t.group, t.name.clone());
     let map = cx.app.art_map();
-    if let Some(crate::app::tag_view::PreviewRequest::Trial(kind)) = cx.app.tag_views.take_preview(&map, t.id)
-        && let Some(n) = tabs.iter().position(|(tab, _)| *tab == Tab::Try(kind))
-    {
+    let asked = match cx.app.tag_views.take_preview(&map, t.id) {
+        Some(PreviewRequest::Trial(kind)) => Some(Tab::Try(kind)),
+        Some(PreviewRequest::Shape) => Some(Tab::Shape),
+        _ => None,
+    };
+    if let Some((n, tab)) = asked.and_then(|asked| Some((tabs.iter().position(|(tab, _)| *tab == asked)?, asked))) {
         st.tab = n;
-        st.expanded = true;
+        st.expanded = matches!(tab, Tab::Try(_));
         if what == Shows::Model {
-            cx.app.model_view.state_for(t.id).show_damage = kind == Kind::Damage;
+            cx.app.model_view.state_for(t.id).show_damage = tab == Tab::Try(Kind::Damage);
         }
     }
     st.tab = st.tab.min(tabs.len() - 1);
+    if tabs[st.tab].0 != Tab::Shape {
+        st.shape.away();
+    }
     let head = dock.cut(Edge::Top, Len::Is(size::PANE_TOOLS));
     #[cfg(feature = "native")]
     {
@@ -253,7 +274,12 @@ fn toolbar(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry, what: Shows, tab
     let words: Vec<_> = order.iter().map(|&i| tabs[i].1).collect();
     let ids: Vec<_> = order.iter().map(|i| format!("tag-preview-tab-{i}")).collect();
     let on = order.iter().position(|&i| i == st.tab).unwrap_or_default();
-    let tools_w = if what == Shows::Model { 2.0 } else { 1.0 } * size::TOOL;
+    let ends = if what == Shows::Model { 2.0 } else { 1.0 } * size::TOOL;
+    // What the shapes are of stands on the bar while there is room for it.
+    let show_w = ui.calc_text_size("Show")[0].ceil() + 2.0 * space::icon() + super::shape::picker_width() + bar::next_width();
+    let shape = tab == Tab::Shape;
+    let show_here = shape && width - ends - show_w >= size::dialog_label() + space::ICON;
+    let tools_w = if show_here { ends + show_w } else { ends };
     let available = (width - tools_w - space::ICON).max(1.0);
     let mut picked = None;
     bar::pane_tools(ui, width, tools_w, |end| match end {
@@ -275,6 +301,11 @@ fn toolbar(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry, what: Shows, tab
             }
         }
         bar::End::Right => {
+            if show_here {
+                bar::word(ui, "Show");
+                super::shape::picker(ui, &mut st.shape, t.group, super::shape::picker_width());
+                bar::next(ui);
+            }
             if trial && !compact_drive {
                 expand_trial(cx, st);
             } else if what == Shows::Model {
@@ -285,6 +316,10 @@ fn toolbar(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry, what: Shows, tab
             if what == Shows::Model {
                 bar::next(ui);
                 Settings::popup(ui, "tag-preview-settings", || {
+                    if shape && !show_here {
+                        let rows = Settings::new(ui, &["Show"]);
+                        rows.show(ui, "Show", |width| super::shape::picker(ui, &mut st.shape, t.group, width));
+                    }
                     model_options(cx, t.id);
                     tools(cx, t.id, what);
                     if compact_drive {
@@ -329,6 +364,7 @@ fn content(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry, what: Shows, tab
     }
     match what {
         Shows::Model if tab == Tab::Materials => materials(cx, st, t.id, room),
+        Shows::Model if tab == Tab::Shape => super::shape::draw(cx, &mut st.shape, t.id, room),
         Shows::Model => model(cx, t.id, room),
         Shows::Sound { looping } => sound(cx, t.id, looping, room),
         Shows::Picture => picture(cx, key, body),
@@ -809,22 +845,22 @@ mod tests {
     fn trials_lead_the_strip_without_renumbering_tabs() {
         let vehicle = FourCC(*b"vehi");
         let tabs = tabs_of(Shows::Model, vehicle);
-        assert_eq!(strip(&tabs, vehicle, 0, false), [2, 0, 3, 1]);
+        assert_eq!(strip(&tabs, vehicle, 0, false), [2, 5, 0, 3, 1]);
         assert!(strip(&tabs, vehicle, 4, false).contains(&4));
-        assert_eq!(strip(&tabs, vehicle, 2, true), [2, 4, 3, 0, 1]);
+        assert_eq!(strip(&tabs, vehicle, 2, true), [2, 4, 3, 5, 0, 1]);
         let weapon = FourCC(*b"weap");
-        assert_eq!(strip(&tabs_of(Shows::Model, weapon), weapon, 0, false), [2, 0, 1]);
+        assert_eq!(strip(&tabs_of(Shows::Model, weapon), weapon, 0, false), [2, 3, 0, 1]);
     }
 
     #[test]
     fn a_kind_has_the_tabs_of_what_it_shows() {
         let words = |group: &[u8; 4]| shows(FourCC(*group)).map(|s| tabs_of(s, FourCC(*group)).iter().map(|(_, (w, _))| *w).collect::<Vec<_>>());
-        assert_eq!(words(b"vehi"), Some(vec!["Look", "Materials", "Drive", "Damage", "Fire"]));
-        assert_eq!(words(b"weap"), Some(vec!["Look", "Materials", "Fire"]));
-        assert_eq!(words(b"hlmt"), Some(vec!["Look", "Materials", "Damage"]));
-        assert_eq!(words(b"bloc"), Some(vec!["Look", "Materials", "Damage"]));
+        assert_eq!(words(b"vehi"), Some(vec!["Look", "Materials", "Drive", "Damage", "Fire", "Shape"]));
+        assert_eq!(words(b"weap"), Some(vec!["Look", "Materials", "Fire", "Shape"]));
+        assert_eq!(words(b"hlmt"), Some(vec!["Look", "Materials", "Damage", "Shape"]));
+        assert_eq!(words(b"bloc"), Some(vec!["Look", "Materials", "Damage", "Shape"]));
         assert_eq!(words(b"effe"), Some(vec!["Look", "Fire"]));
-        assert_eq!(words(b"scen"), Some(vec!["Look", "Materials"]));
+        assert_eq!(words(b"scen"), Some(vec!["Look", "Materials", "Shape"]));
         assert_eq!(words(b"bitm"), Some(vec!["Look"]));
         assert_eq!(words(b"snd!"), Some(vec!["Play"]));
         assert_eq!(words(b"shad"), Some(vec!["Look"]));

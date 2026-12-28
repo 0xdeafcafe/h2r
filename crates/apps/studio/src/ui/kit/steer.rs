@@ -45,6 +45,8 @@ const RING: f32 = 72.0;
 /// How near the pointer has to be to a ring to take it.
 const NEAR: f32 = 7.0;
 const SEGMENTS: usize = 64;
+/// The least a ball of the picture is across, for the pointer.
+const LEAST: f32 = 16.0;
 /// Where each ring has its knob, which the keyboard goes to.
 const KNOB_AT: [f32; 3] = [0.9, 0.9, 0.7];
 const KNOB: f32 = 12.0;
@@ -121,6 +123,43 @@ impl Lens {
 
     fn holds(&self, p: [f32; 2], room: f32) -> bool {
         (0..2).all(|i| p[i] > self.min[i] + room && p[i] < self.max[i] - room)
+    }
+
+    /// A ball of the picture's as an item of its own, `r` big in the
+    /// picture's space and no smaller than a pointer can take. Draw it before
+    /// the picture, which has the pointer everywhere else, and
+    /// [`Lens::back`] after the last.
+    pub(crate) fn ball(&self, ui: &Ui, label: &str, at: V3, r: f32, tip: &Tip<'_>) -> Option<Touch> {
+        let middle = self.see(at)?;
+        let side = (2.0 * r * self.scale(self.depth(at))).max(LEAST).min(self.half()[1]).round();
+        if !self.holds(middle, side * 0.5) {
+            return None;
+        }
+        ui.set_cursor_screen_pos(middle.map(|v| (v - side * 0.5).floor()));
+        Some(touch(ui, label, [side; 2], tip))
+    }
+
+    /// The cursor back at the picture's corner.
+    pub(crate) fn back(&self, ui: &Ui) {
+        ui.set_cursor_screen_pos(self.min);
+    }
+
+    /// Another picture through the same lens, laid over this one.
+    pub(crate) fn lay(&self, ui: &Ui, picture: TextureId) {
+        ui.get_window_draw_list().add_image(picture, self.min, self.max, [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE));
+    }
+
+    /// A chip over a point of the picture; none where that is not in it.
+    pub(crate) fn chip(&self, ui: &Ui, at: V3, name: &str, facts: &str) {
+        if let Some(p) = self.see(at).filter(|p| self.holds(*p, 0.0)) {
+            bar::facts_at(ui, p, [self.min, self.max], name, facts);
+        }
+    }
+
+    /// A chip at the foot of the picture.
+    pub(crate) fn foot(&self, ui: &Ui, words: &str) {
+        let inset = space::word();
+        bar::facts(ui, [self.min[0] + inset, self.max[1] - inset], self.max[0] - self.min[0] - 2.0 * inset, words, "");
     }
 }
 

@@ -419,6 +419,8 @@ pub struct PanelState {
     /// **Steer in 3D**: the tag and the field asked for, until the Tag
     /// screen opens its dialog.
     pub(crate) steer: Option<(TagId, String)>,
+    /// The field the pointer is over ([`PanelState::hovered`]).
+    hovered: Option<(usize, TagId, String)>,
     /// The settings drawn with ([`PanelState::follow`]); a change waits
     /// for [`PanelState::store`].
     pub settings: Settings,
@@ -521,6 +523,26 @@ pub struct PanelView {
 }
 
 impl PanelState {
+    /// The pointer is over the field at `path`. Kept only when it is another.
+    pub(crate) fn hover(&mut self, ui: &Ui, tag: TagId, path: &str) {
+        let frame = ui.frame_count();
+        match &mut self.hovered {
+            Some((when, of, at)) if *of == tag && at == path => *when = frame,
+            was => {
+                *was = Some((frame, tag, path.to_owned()));
+                // The Preview, which shows it, may have drawn already.
+                crate::perf::keep_drawing("another field is pointed at");
+            }
+        }
+    }
+
+    /// The field of `tag` the pointer is over, or was in the frame before:
+    /// the form can draw after what asks.
+    pub(crate) fn hovered(&self, ui: &Ui, tag: TagId) -> Option<&str> {
+        let (when, of, path) = self.hovered.as_ref()?;
+        (*of == tag && when + 1 >= ui.frame_count()).then_some(path.as_str())
+    }
+
     /// Take this tab's view out of the panel, leaving it as a fresh tab's.
     pub fn take_view(&mut self) -> PanelView {
         self.clear_field_focus();
@@ -933,7 +955,7 @@ struct RowAt {
     place: sheet::Place,
 }
 
-fn key(address: u32) -> u64 {
+pub(crate) fn key(address: u32) -> u64 {
     0x7461_6700_0000_0000 | u64::from(address)
 }
 

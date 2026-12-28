@@ -689,6 +689,16 @@ pub(crate) fn facts(ui: &Ui, at: [f32; 2], room: f32, name: &str, facts: &str) {
     text(ui, &dl, after, y, size::TOOL, x + w - space::WORD - after + 1.0, t::LABEL, facts);
 }
 
+/// [`facts`] over a point of a picture: its middle at `at`, moved to stand
+/// whole between `min` and `max`.
+pub(crate) fn facts_at(ui: &Ui, at: [f32; 2], [min, max]: [[f32; 2]; 2], name: &str, said: &str) {
+    let gap = if said.is_empty() { 0.0 } else { CHIP_GAP };
+    let w = ui.calc_text_size(name)[0].ceil() + gap + ui.calc_text_size(said)[0].ceil() + 2.0 * space::WORD;
+    let x = (at[0] - w * 0.5).min(max[0] - w - space::WORD).max(min[0] + space::WORD).round();
+    let foot = (at[1] + size::TOOL * 0.5).min(max[1] - space::WORD).max(min[1] + space::WORD + size::TOOL).round();
+    facts(ui, [x, foot], max[0] - min[0], name, said);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

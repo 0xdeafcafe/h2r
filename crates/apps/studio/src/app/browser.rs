@@ -132,6 +132,7 @@ pub mod geometry_kind;
 pub mod graph;
 pub mod guide;
 pub mod graph_picture;
+pub(crate) mod shape_gpu;
 pub(crate) mod in_hands;
 pub mod index_links;
 pub mod interact;

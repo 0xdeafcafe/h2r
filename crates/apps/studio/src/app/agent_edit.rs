@@ -249,7 +249,7 @@ pub(crate) fn inspection(method: &str) -> bool {
         | m::PACKAGE_SHARE_CHECK | m::PACKAGE_SHARED
         | m::CHANGE_LIST | m::CHANGE_READ
         | m::PATCHES_LIST | m::DOC_LIST | m::DOC_DIFF | m::TAG_READ | m::TAG_DATA
-        | m::TAG_FIND | m::TAG_LIST | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
+        | m::TAG_STEER_READ | m::TAG_FIND | m::TAG_LIST | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
         | m::TAG_BYTES | m::TAG_ELEMENTS | m::TAG_TREE | m::TAG_REFS | m::TAG_KINDS | m::TAG_UNITS
         | m::TAG_USES | m::STRING_ID_LIST | m::STRING_ID_USES | m::TAG_REFERENCE | m::TAG_RESOURCES | m::TAG_COLOURS | m::TAG_TABLE
         | m::TAG_CHANGES | m::TAG_OWNERS | m::TAG_CHECKPOINT_LIST | m::TAG_LEVEL_READ | m::TAG_LEVEL_LIST | m::TAG_LEVEL_REACH | m::TAG_OWN_READ | m::TAG_OWN_LIST
@@ -270,6 +270,7 @@ fn is_edit(method: &str) -> bool {
     matches!(
         method,
         m::TAG_SET
+            | m::TAG_STEER_SET
             | m::TAG_RESET
             | m::TAG_BLOCK_ADD
             | m::TAG_BLOCK_REMOVE
