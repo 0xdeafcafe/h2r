@@ -329,3 +329,18 @@ fn classify(path: &str, layout: u16, usage: u16, cache: u8, format: PixelFormat)
     }
     Kind::Colour
 }
+
+/// A candidate for the Settings colour sample. The caller still checks
+/// that the decoded RGB has enough contrast to compare.
+pub fn diffuse_sample(path: &str, bitmap: &Bitmap) -> bool {
+    let path = path.to_ascii_lowercase().replace('/', "\\");
+    let Some(image) = bitmap.images.first() else { return false };
+    let layout = bitmap.header.kind.0;
+    let usage = bitmap.header.usage.0;
+    let cache = image.wire.cache_usage;
+    layout == 0 && usage == 1 && image.kind == TextureKind::D2 && image.lods[0].is_some()
+        && matches!(cache, 0 | 1 | 4 | 6 | 8 | 10 | 12 | 18)
+        && !path.contains("additive") && !path.contains("cube")
+        && !path.split('\\').any(|part| part.starts_with("default_"))
+        && matches!(classify(&path, layout, usage, cache, image.format), Kind::Colour | Kind::Cutout)
+}

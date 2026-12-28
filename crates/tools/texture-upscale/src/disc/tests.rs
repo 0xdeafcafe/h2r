@@ -29,6 +29,29 @@ fn classification_respects_usage_and_cache_before_names() {
 }
 
 #[test]
+fn diffuse_sample_refuses_defaults_additive_maps_cubes_and_bumps() {
+    let bitmap = |bump| {
+        let mut map = Map::from_reader(Cursor::new(invented(bump))).unwrap();
+        let id = map.tags().iter().find(|t| t.group == FourCC(*b"bitm")).unwrap().id;
+        let TagData::Bitmap(bitmap) = DecodedTag::read(&mut map, id).unwrap().data else {
+            panic!("missing synthetic bitmap");
+        };
+        bitmap
+    };
+    let mut diffuse = bitmap(false);
+    assert!(diffuse_sample("objects\\launcher_metal", &diffuse));
+    for path in ["DEFAULT_MATERIAL", "default_additive_cube_map", "lamp_additive", "metal_bump"] {
+        assert!(!diffuse_sample(path, &diffuse), "{path}");
+    }
+    assert!(!diffuse_sample("plain", &bitmap(true)));
+    diffuse.header.usage.0 = 2;
+    assert!(!diffuse_sample("plain", &diffuse));
+    diffuse.header.usage.0 = 1;
+    diffuse.images[0].kind = TextureKind::Cube;
+    assert!(!diffuse_sample("plain", &diffuse));
+}
+
+#[test]
 fn sprites_share_an_edge_without_a_pixel_in_common() {
     assert_eq!(rect([0.0, 0.33333, 0.0, 1.0], 24, 4), Some([0, 0, 8, 4]));
     assert_eq!(rect([0.33333, 1.0, 0.0, 1.0], 24, 4), Some([8, 0, 16, 4]));
