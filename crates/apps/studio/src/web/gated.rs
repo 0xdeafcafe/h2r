@@ -109,11 +109,6 @@ pub const GATED: &[Gated] = &[
         instead: "open a mission and press Play. Campaigns puts the levels of your disc in order and sets what each is played on",
     },
     Gated {
-        name: "The values of every level's tags searched",
-        why: "the search opens one level after another, which would hold the page up, and it is not made for a worker yet",
-        instead: "All levels in the Library lists every level's tags, opens a level that has the one you want or brings it into yours, and the search looks through the open level's values",
-    },
-    Gated {
         name: "A package shared",
         why: "Live is reached from h2studio, and package folders here are in browser storage",
         instead: "Play starts the open level with the package's changes. The package's page builds its levels for you to download, and exports it as a file h2studio opens",

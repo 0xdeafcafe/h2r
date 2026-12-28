@@ -174,6 +174,13 @@ pub enum Incoming {
     /// still to be read, `failed` could not be, and `unkept` is why the
     /// browser does not have them for the next visit.
     Lists { missing: usize, of: usize, failed: Vec<String>, unkept: Option<String> },
+    /// The level `map` is next of those looked through for a value, after
+    /// `done` of `of`.
+    ValuesReading { map: String, done: usize, of: usize },
+    /// What was found in one (`tag_document::values::Results` as JSON).
+    ValuesFound(String),
+    /// Every level is looked through, or why not.
+    ValuesDone(Option<String>),
     /// The map `map` is next of those read for the palettes, after `done` of
     /// `of`.
     PalettesReading { map: String, done: usize, of: usize },
@@ -324,6 +331,10 @@ pub enum Request {
     Palettes(&'static str),
     /// End that reading, which then sends nothing.
     StopPalettes,
+    /// Look through the levels' values: [`super::start::Ask::Values`].
+    Values(String),
+    /// End that search.
+    StopValues,
     /// Build a map out of the open disc (docs/apps/studio-web/web-editor.md,
     /// "A map made here"), or the package `own` again, with the ready-made
     /// structures of the levels `structures`, which the page has.
@@ -611,6 +622,9 @@ impl WebStudio {
             Incoming::Listing { map, done, of } => self.editor.map_listing(&map, done, of),
             Incoming::Listed { map, got } => self.editor.map_listed(&map, got),
             Incoming::Lists { missing, of, failed, unkept } => self.editor.maps_listed(missing, of, failed, unkept),
+            Incoming::ValuesReading { map, done, of } => self.editor.values_reading(map, done, of),
+            Incoming::ValuesFound(found) => self.editor.values_found(&found),
+            Incoming::ValuesDone(why) => self.editor.values_done(why),
             Incoming::PalettesReading { map, done, of } => self.editor.palettes_reading(map, done, of),
             Incoming::Palettes { got, unkept } => self.editor.palettes_came(got, unkept),
             Incoming::Building { doing, done, of } => self.editor.map_building(doing, done, of),
@@ -1182,6 +1196,8 @@ impl WebStudio {
                 Ask::StopLists => self.requests.push(Request::StopLists),
                 Ask::Palettes(how) => self.requests.push(Request::Palettes(how)),
                 Ask::StopPalettes => self.requests.push(Request::StopPalettes),
+                Ask::Values(asked) => self.requests.push(Request::Values(asked)),
+                Ask::StopValues => self.requests.push(Request::StopValues),
                 Ask::Build { ask, own, mesh, structures } => self.requests.push(Request::Build { ask, own, mesh, structures }),
                 Ask::StopBuild => self.requests.push(Request::StopBuild),
                 Ask::Pack { ask, files } => self.requests.push(Request::Pack { ask, files }),

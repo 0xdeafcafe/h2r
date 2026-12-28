@@ -192,6 +192,18 @@ impl Editor {
         });
     }
 
+    pub fn values_reading(&mut self, map: String, done: usize, of: usize) {
+        self.said.push((Tone::Info, format!("{map}: {done} of {of}")));
+    }
+
+    pub fn values_found(&mut self, found: &str) {
+        self.said.push((Tone::Info, format!("values of {} bytes", found.len())));
+    }
+
+    pub fn values_done(&mut self, why: Option<String>) {
+        self.said.push(why.map_or_else(|| (Tone::Info, "values done".to_owned()), |why| (Tone::Bad, why)));
+    }
+
     pub fn palettes_reading(&mut self, map: String, done: usize, of: usize) {
         self.said.push((Tone::Info, format!("{map}: {done} of {of}")));
     }

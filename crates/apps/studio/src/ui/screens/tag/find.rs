@@ -20,7 +20,7 @@ use map::TagId;
 use timeline::host_clock::Instant;
 
 use super::path::{element_of, section_words};
-use crate::app::disc::DiscAction;
+use crate::app::disc::{DiscAction, STOPS};
 use crate::app::frame::plural;
 use crate::app::tag_view::{FindKey, FindMode, FindScope};
 use crate::app::{Action, App, TagDoc, kinds, tag_api};
@@ -530,10 +530,6 @@ const EVERYWHERE: &str = "Looks for the words in the values of every tag of ever
 
 fn search_everywhere(st: &mut TagsUi, query: &str, actions: &mut Vec<Action>) {
     st.found.everywhere = Some(query.to_owned());
-    // `everywhere` says why the page looks no further than its one map.
-    if cfg!(not(feature = "native")) {
-        return;
-    }
     let query = query.trim_start().trim_start_matches('=').to_owned();
     actions.push(Action::Disc(DiscAction::Search { query, any: false }));
     actions.push(Action::Disc(DiscAction::Values));
@@ -551,7 +547,6 @@ pub(super) fn others(app: &mut App, st: &mut TagsUi, query: String, actions: &mu
 }
 
 /// The words of a search of every tag for a field, by its name.
-#[cfg(feature = "native")]
 fn asked_field(query: &str) -> Option<String> {
     let field = query.split_whitespace().find_map(|word| word.strip_prefix("field:"))?;
     Some(crate::app::field_addr::FieldPath::new(field.to_owned()).words())
@@ -593,7 +588,6 @@ fn results_menu(ui: &Ui, app: &mut App, walk: &Walk, heading: Area, entry: bool,
 }
 
 /// A field of some tag that has the words, and the levels it is in.
-#[cfg(feature = "native")]
 struct Far<'a> {
     hit: &'a crate::app::disc_values::Hit,
     tag: String,
@@ -602,7 +596,6 @@ struct Far<'a> {
 
 /// The hits with one line for a field that is the same in several levels,
 /// a tag's together.
-#[cfg(feature = "native")]
 fn far<'a>(hits: &'a [crate::app::disc_values::Hit]) -> Vec<Far<'a>> {
     let mut out: Vec<Far<'a>> = Vec::new();
     let mut at: HashMap<(&str, &str, &str, &str), usize> = HashMap::new();
@@ -623,11 +616,11 @@ fn far<'a>(hits: &'a [crate::app::disc_values::Hit]) -> Vec<Far<'a>> {
 }
 
 /// The fields of every tag of every level whose value has the words.
-#[cfg(feature = "native")]
 fn everywhere(ui: &Ui, app: &mut App, st: &mut TagsUi, query: &str, actions: &mut Vec<Action>) {
     let mut dock = Dock::new(ui, Area::here(ui, ui.content_region_avail()));
     st.found.said = None;
-    let reading = app.disc.value_job.is_some();
+    let doing = app.disc.reading();
+    let reading = doing.is_some();
     let empty = crate::app::disc_values::Results::default();
     let results = app.disc.values.as_ref().unwrap_or(&empty);
     let lines = far(&results.hits);
@@ -641,19 +634,23 @@ fn everywhere(ui: &Ui, app: &mut App, st: &mut TagsUi, query: &str, actions: &mu
     let shut = dock.top(size::PANE_TOOLS, |_| row::found(ui, "tag-found-close", &count, asked)).unwrap_or_default();
     if shut || escape {
         st.panel.block_keys |= escape;
+        if reading && STOPS {
+            actions.push(Action::Disc(DiscAction::Stop));
+        }
         return close(app, st);
     }
     if reading {
         dock.top(space::GROUP, |bar| feedback::progress_labelled(ui, bar.size(), None, k::ACCENT, ""));
     }
-    let note = match (reading, &app.disc.error, results.problems.as_slice()) {
-        (true, ..) => Some("Reading every level".to_owned()),
+    let note = match (doing, &app.disc.error, results.problems.as_slice()) {
+        (Some(doing), ..) => Some(doing),
         (_, Some(why), _) => Some(why.clone()),
         (_, _, [_, ..]) => Some(format!("{} could not be read", plural(results.problems.len(), "level", "levels"))),
         _ if results.truncated => Some("Only the first are listed: add a word".to_owned()),
         _ => None,
     };
     let back = dock.cut(Edge::Bottom, Len::Is(size::FORM_ROW));
+    let stop = (reading && STOPS).then(|| dock.cut(Edge::Bottom, Len::Is(size::FORM_ROW)));
     let note = note.map(|words| (dock.cut(Edge::Bottom, Len::Is(size::FORM_ROW)), words));
     dock.cut(Edge::Bottom, Len::Is(space::GROUP));
     let body = dock.rest();
@@ -700,6 +697,12 @@ fn everywhere(ui: &Ui, app: &mut App, st: &mut TagsUi, query: &str, actions: &mu
             text(ui, &theme::paint(), x, y, area.height(), area.width(), k::DIM, &words);
         });
     }
+    let stop = stop.is_some_and(|stop| {
+        stop.pad(inset).draw(ui, |area| {
+            let button = Button::new("tag-found-stop", "Stop", "Keeps what is found, and reads no more levels").tone(Tone::Link);
+            button.width(button.natural(ui).min(area.width())).show(ui)
+        }).unwrap_or_default()
+    });
     let back = back.pad(inset).draw(ui, |area| {
         let button = Button::new("tag-found-back", "Search this tag alone", "Goes back to the fields of the tag in front").tone(Tone::Link);
         button.width(button.natural(ui).min(area.width())).show(ui)
@@ -713,17 +716,10 @@ fn everywhere(ui: &Ui, app: &mut App, st: &mut TagsUi, query: &str, actions: &mu
             actions.push(Action::Disc(DiscAction::Open { map: (*map).to_owned(), tag: TagId(*tag), field: Some(line.hit.field.clone()) }));
         }
     }
-    if back {
-        st.found.everywhere = None;
+    if stop || (back && reading && STOPS) {
+        actions.push(Action::Disc(DiscAction::Stop));
     }
-}
-
-/// The same question in the browser: why it is not answered there.
-#[cfg(not(feature = "native"))]
-fn everywhere(ui: &Ui, _app: &mut App, st: &mut TagsUi, _query: &str, _actions: &mut Vec<Action>) {
-    st.found.said = None;
-    let act = Some(("Search this tag alone", "Goes back to the fields of the tag in front"));
-    if feedback::empty(ui, "tag-found-nowhere", Icon::Search, "Not in the browser", crate::app::disc::ONE_MAP, act, ui.content_region_avail()) {
+    if back {
         st.found.everywhere = None;
     }
 }

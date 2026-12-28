@@ -7,6 +7,7 @@ import { boxed, forStudio, structureFiles, unboxed } from "../../src/halo2/studi
 import { NO_ROOM, why, xboxFile } from "../../src/halo2/studio/xbox";
 import { palettes } from "../../src/halo2/studio/palettes";
 import { tagLists } from "../../src/halo2/studio/tagLists";
+import { findValues, stopValues } from "../../src/halo2/studio/values";
 import { askedFiles, discFiles, droppedOwn, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
 import type { HostEvent } from "../../src/halo2/studio/model";
 import type { DiscReport, MapReport } from "../../src/halo2/report";
@@ -208,6 +209,42 @@ describe("tagLists", () => {
     const events: HostEvent[] = [];
     await tagLists([listed("bad.map", () => Promise.reject(new Error("cut short")))], true, (e) => events.push(e));
     expect(events).toMatchObject([{ kind: "lists", missing: 0, of: 1, failed: ["bad.map: cut short"] }]);
+  });
+});
+
+describe("findValues", () => {
+  const map = (name: string) => ({ name, file: async () => ({ name: `${name}.map`, file: new File([], name) }) });
+  /** A reader that finds as many values as it is told to in each map. */
+  const reader = (hits: Record<string, number>, asked: string[] = []) => () => ({
+    ask: async <T,>(q: { op: string; ask?: string }) => {
+      const { map, room } = JSON.parse(q.ask!) as { map: string; room: number };
+      asked.push(`${map} ${room}`);
+      if (!(map in hits)) throw new Error("cut short");
+      return { hits: Array(Math.min(hits[map]!, room)).fill({}), truncated: hits[map]! > room, problems: [] } as T;
+    },
+    stop: () => {},
+  });
+  const ask = { query: "speed", any: false, room: 5 };
+  const names = (events: HostEvent[]) => events.map((e) => (e.kind === "valuesFound" ? `${e.map} ${(JSON.parse(e.found) as { hits: unknown[] }).hits.length}` : e.kind));
+
+  test("each map is handed over as it is done, and one that does not read holds up none", async () => {
+    const events: HostEvent[] = [];
+    await findValues([map("lockout"), map("bad"), map("turf")], ask, (e) => events.push(e), reader({ lockout: 2, turf: 1 }));
+    expect(names(events)).toEqual(["valuesReading", "lockout 2", "valuesReading", "bad 0", "valuesReading", "turf 1", "valuesDone"]);
+    expect(JSON.stringify(events)).toContain("bad: cut short");
+  });
+
+  test("no more maps are read once the list is full", async () => {
+    const events: HostEvent[] = [], asked: string[] = [];
+    await findValues([map("lockout"), map("turf"), map("coagulation")], ask, (e) => events.push(e), reader({ lockout: 3, turf: 9, coagulation: 1 }, asked));
+    expect(asked).toEqual(["lockout 5", "turf 2"]);
+    expect(names(events)).toEqual(["valuesReading", "lockout 3", "valuesReading", "turf 2", "valuesDone"]);
+  });
+
+  test("a stop says nothing more", async () => {
+    const events: HostEvent[] = [];
+    await findValues([map("lockout"), map("turf")], ask, (e) => { events.push(e); stopValues(); }, reader({ lockout: 1, turf: 1 }));
+    expect(names(events)).toEqual(["valuesReading"]);
   });
 });
 

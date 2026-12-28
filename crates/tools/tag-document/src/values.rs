@@ -103,8 +103,23 @@ pub fn scan_map(
     limit: usize,
     cancelled: &AtomicBool,
 ) {
+    scan_tags(results, map, doc, query, any, limit, cancelled, 0..doc.tags().len());
+}
+
+/// [`scan_map`] for some of the level's tags, by their place in it: for what
+/// has a few milliseconds a frame.
+pub fn scan_tags(
+    results: &mut Results,
+    map: &str,
+    doc: &TagDoc,
+    query: &Query,
+    any: bool,
+    limit: usize,
+    cancelled: &AtomicBool,
+    tags: std::ops::Range<usize>,
+) {
     let mut scan = Scan::new(query, any, limit, results, cancelled);
-    for tag in doc.tags() {
+    for tag in doc.tags().iter().skip(tags.start).take(tags.len()) {
         if scan.stopped() {
             break;
         }

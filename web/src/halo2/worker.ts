@@ -6,7 +6,7 @@
 
 import { pieces, type Run } from "./pieces";
 import { TWO_VERSIONS } from "./protocol";
-import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, PalettesJoined, StructuresCut, TagsListed, XboxMade } from "./protocol";
+import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, PalettesJoined, StructuresCut, TagsListed, ValuesFound, XboxMade } from "./protocol";
 
 /** Said when the browser kept the module from before the site changed. */
 const OLD_MODULE = "this page is part old and part new. Reload the page, then try again.";
@@ -56,6 +56,8 @@ interface Exports {
   // module the browser kept from before it was there.
   h2w_tag_list_key?(handle: number, pathPtr: number, pathLen: number): number;
   h2w_tag_list?(handle: number, pathPtr: number, pathLen: number): number;
+  // The values of a map that match (crates/apps/h2-web/src/values.rs); as above.
+  h2w_values_find?(handle: number, pathPtr: number, pathLen: number, askPtr: number, askLen: number): number;
   // What a map adds to the palettes (crates/apps/h2-web/src/palettes.rs); as above.
   h2w_palettes_key?(handle: number, pathPtr: number, pathLen: number): number;
   h2w_palettes_part?(filesPtr: number, filesLen: number, levelPtr: number, levelLen: number): number;
@@ -345,6 +347,18 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
           const tags = call(m, (p, n) => read(h, p, n), q.file.inside ?? "") as number;
           const list = takeSaved(m).buffer as ArrayBuffer;
           reply({ ok: { tags, list } satisfies TagsListed }, [list]);
+        } finally {
+          files.delete(h);
+        }
+        break;
+      }
+      case "values.find": {
+        const read = m.h2w_values_find;
+        if (!read) throw new Error(OLD_MODULE);
+        const h = hold(q.file.file);
+        const enc = new TextEncoder();
+        try {
+          reply({ ok: callWith(m, ([pp, pl, ap, al]) => read(h, pp!, pl!, ap!, al!), enc.encode(q.file.inside ?? ""), enc.encode(q.ask)) as ValuesFound });
         } finally {
           files.delete(h);
         }

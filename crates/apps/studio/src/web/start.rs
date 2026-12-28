@@ -85,6 +85,10 @@ pub enum Ask {
     Palettes(&'static str),
     /// End that reading. The maps that are read stay kept.
     StopPalettes,
+    /// Look through the levels' values, as `app::disc::Asked` in JSON says.
+    Values(String),
+    /// End that search.
+    StopValues,
     /// Build a map of the visitor's own out of the disc
     /// (`h2_web::made_maps::Ask`, as JSON), or the package `own` again. The
     /// ready-made structures of the levels `structures` go with it.

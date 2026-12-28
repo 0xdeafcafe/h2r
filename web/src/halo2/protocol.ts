@@ -95,6 +95,9 @@ export type Request = Base &
     /** The palettes' catalogue of `parts`, named in the order the disc has
      * their maps (`PalettesJoined`). */
     | { op: "palettes.join"; parts: DiscFile[] }
+    /** The values of a map that match `ask` (crates/apps/h2-web/src/values.rs,
+     * `Ask`), `ValuesFound`, for a worker of its own (side.ts). */
+    | { op: "values.find"; file: DiscFile; ask: string }
     /** Open a movie (intro.ts): the file at `inside` of the disc image
      * `handle`, or a loose `file` (a game folder's). Answers MovieInfo. */
     | { op: "movie.open"; handle: number; inside: string }
@@ -178,6 +181,10 @@ export interface XboxMade { check: unknown; file: Blob | null; of_disc: boolean 
 /** What `tags.list` answers: how many tags there are, and the list
  * (crates/apps/h2-web/src/tag_lists.rs, `MapTags::encode`), transferred. */
 export interface TagsListed { tags: number; list: ArrayBuffer }
+
+/** What `values.find` answers (crates/tools/tag-document/src/values.rs,
+ * `Results::json`), handed on to Studio as it is. */
+export interface ValuesFound { hits: unknown[]; truncated: boolean; problems: string[] }
 
 /** What `palettes.join` answers: how many maps it is of, what did not decode,
  * and the catalogue (crates/tools/level-palettes) as JSON, transferred. */

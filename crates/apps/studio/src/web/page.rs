@@ -285,6 +285,9 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
                 unkept: field(e, "unkept").as_string(),
             }
         }
+        "valuesReading" => Incoming::ValuesReading { map: string(e, "map"), done: count(e, "done"), of: count(e, "of") },
+        "valuesFound" => Incoming::ValuesFound(string(e, "found")),
+        "valuesDone" => Incoming::ValuesDone(field(e, "why").as_string()),
         "palettesReading" => Incoming::PalettesReading { map: string(e, "map"), done: count(e, "done"), of: count(e, "of") },
         "palettes" => {
             let got = match field(e, "catalogue").dyn_into::<Uint8Array>() {
@@ -442,6 +445,8 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::StopLists => host_request("stopLists", "", None),
         Request::Palettes(how) => host_request("palettes", how, None),
         Request::StopPalettes => host_request("stopPalettes", "", None),
+        Request::Values(asked) => host_request("values", &asked, None),
+        Request::StopValues => host_request("stopValues", "", None),
         Request::PickOther(game) => host_request("otherDisc", game.id(), None),
         Request::PickOtherFolder => host_request("otherCollection", "", None),
         Request::ForgetOther(game) => host_request("forgetOther", game.id(), None),

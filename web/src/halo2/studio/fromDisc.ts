@@ -6,7 +6,7 @@
 // visitor's disc. It is never sent anywhere, and Studio does not put it in what
 // it downloads.
 
-const STORES = ["levels", "tags", "maps", "structures", "palettes", "finds", "pictures"] as const;
+const STORES = ["levels", "tags", "maps", "structures", "palettes", "pictures"] as const;
 export type Store = (typeof STORES)[number];
 
 /** The mark on each record. */

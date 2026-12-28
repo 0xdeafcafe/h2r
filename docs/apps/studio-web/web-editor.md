@@ -261,6 +261,29 @@ Paint's other side, **Paint things**, lays the things of the palettes: rocks, pl
 - A patched copy, and Play, refuse a level that places another map's things, and name them: a copy written on the page cannot hold a tag the map does not have.
 - The ground of a level that was not made here is drawn and kept with the level, and no build of ick puts it in, on the page or on a computer ([ground.md](../studio/ground.md)).
 
+## Every level's values
+
+**Search every tag** in a tag's finder, and **Find who else sets it** on a field, look for the words in the values of every tag of every level, as `h2studio` does ([editor-tags.md](../studio/editor-tags.md)): choices, switches, names and references by what they are called, `group:`, `in:` and `field:` to keep to some of them.
+
+```text
+ the open level ─> its TagDoc, as it is changed, 4 ms a frame ──────────┐
+ each other map ─> h2w_values_find ─> its hits, one map after another ──┴─> the list
+                   (a worker of its own; a map's tags are dropped before the next)
+```
+
+| Part | Where |
+|---|---|
+| A level's tags, and the search of them, one code with `h2studio`'s | `crates/tools/tag-document` (`TagDoc`, `values`) |
+| The worker's side | `crates/apps/h2-web/src/values.rs` |
+| The maps in turn | `web/src/halo2/studio/values.ts` |
+| The open level's tags, and the list | `crates/apps/studio/src/app/browser/disc.rs` |
+| What is drawn, the native build's | `ui/screens/tag/find.rs` (`everywhere`) |
+
+- The list grows as each map is done, and names the one that is read. **Stop** ends the search and keeps what it found. It ends by itself at 200 values, and says to add a word.
+- The open level is searched as it stands on the page, with what is not saved. The page has no structure's own bytes, so for those tags the worker reads the disc's level.
+- A value in another level opens that level at the field.
+- A map that does not read is counted under the list, and the rest go on. Nothing found is kept for the next visit.
+
 ## Halo and Halo 3
 
 Levels of Halo and Halo 3 are converted by the game's own runtime and kept in
@@ -647,7 +670,6 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A HUD beside the game's own picture of it | the HUD page does not read [the game in the page](web-play.md) | Play shows the HUD with its edits, and [the HUD page](#huds) draws it at any state that is set |
 | Playlists read from Live and published | Live takes them from an admin who is signed in to `h2studio` | [Playlists](#playlists) makes them, saves them into the package and hands over the file, which `h2studio` opens and publishes |
 | A campaign started as one run, and levels of Halo and Halo 3 in it | [Play](web-play.md) starts the one level that is open, and `h2studio` converts the levels of the other games | an open mission plays from its start. [Campaigns](#skulls-and-campaigns) puts the levels of the disc in order and sets what each is played on, and Skulls makes the sets |
-| The values of every level's tags searched | the search opens one level after another (`crates/apps/studio/src/app/disc_values.rs`), which would hold the page up. Its reader, `TagDoc`, is part of Studio, so the page's workers cannot run it | [All levels](#every-maps-tags-at-once) opens a level that has the tag or brings it into the open one, and the search looks through the open level's values |
 | A package shared | Live is reached from `h2studio`, and package folders here are in browser storage | [Play](web-play.md) starts the open level with the package's changes; the package's page [builds its levels](#a-package-built) for download, and its Export is a file `h2studio` opens |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | The check for the original Xbox before a save, and its rows in Problems | it is made from what is saved, and `workspace::xbox::make` lays the whole level out again each time, in some four times the level's size of memory | **Check after each save** in File > Export > **Export map for the original Xbox (2004)...** does it in the background and lists the same rows there ([xbox-export.md](../studio/xbox-export.md#in-the-browser)) |

@@ -12,7 +12,7 @@ use ::workspace::patches::MapInfo;
 use content::package::MapScope;
 use h2_web::tag_lists::MapTags;
 
-use super::App;
+use super::{App, NavAction};
 use super::graph::{Address, Gathered, Index};
 use super::shell::Dest;
 use crate::web::start::Ask;
@@ -55,8 +55,15 @@ pub(crate) struct EveryMap {
     failed: Vec<String>,
     /// The Index, and a number no other has.
     made: Option<(Arc<Index>, u64)>,
-    /// The tag to show when the map of this name opens.
-    then: Option<(String, Address)>,
+    /// What to show when the map of this name opens.
+    then: Option<(String, Show)>,
+}
+
+/// What a level is opened for.
+enum Show {
+    Tag(Address),
+    /// A field of one of its tags, or the tag alone.
+    Field(map::TagId, Option<String>),
 }
 
 impl EveryMap {
@@ -226,22 +233,37 @@ impl App {
                 None => self.open_world(),
             };
         }
+        self.open_for(map, tag.cloned().map(Show::Tag))
+    }
+
+    /// Open the level called `map` at a field of `tag` in it, or at the tag.
+    pub(super) fn open_at_field(&mut self, map: &str, tag: map::TagId, field: Option<String>) -> Result<(), String> {
+        self.open_for(map, Some(Show::Field(tag, field)))
+    }
+
+    /// Open the level called `map`, which is not the one that is open.
+    fn open_for(&mut self, map: &str, show: Option<Show>) -> Result<(), String> {
         if let Some(doing) = &self.start.reading {
             return Err(format!("{doing} is being read: open {map} after it"));
         }
         let path = self.start.maps().find(|m| m.name == map).map(|m| m.path.clone());
         let path = path.ok_or_else(|| format!("There is no level {map} on the open disc, or converted"))?;
-        self.every_map.then = tag.map(|tag| (map.to_owned(), tag.clone()));
+        self.every_map.then = show.map(|show| (map.to_owned(), show));
         self.start.ask(Ask::Map(path));
         Ok(())
     }
 
     /// A map opened: show the tag it was opened for, if it was for one.
     pub(crate) fn show_awaited(&mut self) {
-        let Some((map, address)) = self.every_map.then.take() else { return };
-        if self.loaded_map() == Some(&map[..])
-            && let Err(why) = self.go(Dest::Hop { address, lens: "primary".to_owned() })
-        {
+        let Some((map, show)) = self.every_map.then.take() else { return };
+        if self.loaded_map() != Some(&map[..]) {
+            return;
+        }
+        let shown = match show {
+            Show::Tag(address) => self.go(Dest::Hop { address, lens: "primary".to_owned() }),
+            Show::Field(tag, path) => self.go_to_tag(NavAction::Go { tag, path, element: None }),
+        };
+        if let Err(why) = shown {
             self.error(why);
         }
     }

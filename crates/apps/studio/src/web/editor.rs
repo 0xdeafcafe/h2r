@@ -343,6 +343,21 @@ impl Editor {
         self.app.maps_listed(missing, of, failed, unkept);
     }
 
+    /// The level `map` is next of those looked through for a value.
+    pub fn values_reading(&mut self, map: String, done: usize, of: usize) {
+        self.app.values_reading(map, done, of);
+    }
+
+    /// What was found in one.
+    pub fn values_found(&mut self, found: &str) {
+        self.app.values_found(found);
+    }
+
+    /// There are no more levels to look through, or why not.
+    pub fn values_done(&mut self, why: Option<String>) {
+        self.app.values_done(why);
+    }
+
     /// The map `map` is next of those read for the palettes.
     pub fn palettes_reading(&mut self, map: String, done: usize, of: usize) {
         self.app.palettes_reading(map, done, of);
@@ -941,6 +956,7 @@ impl Editor {
         self.app.poll_reads();
         self.app.poll_building();
         self.app.poll_every_map();
+        self.app.poll_disc_values();
         self.app.poll_new_map();
         self.app.poll_structure_cuts();
         self.app.poll_structures();

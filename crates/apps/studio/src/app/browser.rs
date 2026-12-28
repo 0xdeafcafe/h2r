@@ -413,6 +413,10 @@ mod campaign_levels;
 mod cinematic_files;
 #[path = "browser/disc.rs"]
 pub mod disc;
+/// What a level's values are searched with, by the native build's name.
+pub mod disc_values {
+    pub use ::tag_document::values::*;
+}
 #[path = "browser/disc_reads.rs"]
 pub(crate) mod disc_reads;
 #[path = "browser/documents.rs"]
@@ -952,6 +956,8 @@ pub struct App {
     pub(crate) pictures: documents::Pictures,
     /// The tags of every map of the disc.
     pub(crate) every_map: every_map::EveryMap,
+    /// The search of every level's values.
+    pub disc: disc::DiscState,
     pub(crate) objects: graph::objects::Cache,
     pub(crate) object_thumbnails: object_pictures::ObjectPictures,
     /// The maps the visitor built, and the one that is being built.
@@ -1061,6 +1067,7 @@ impl App {
             shader_graphs: Default::default(),
             pictures: Default::default(),
             every_map: Default::default(),
+            disc: Default::default(),
             objects: Default::default(),
             object_thumbnails: Default::default(),
             made_maps: Default::default(),

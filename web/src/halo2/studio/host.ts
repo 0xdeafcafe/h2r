@@ -29,6 +29,7 @@ import { StudioPlay } from "./play";
 import { forgetStructures, forStudio, keptLevels, keptOf, stopStructures, structureFiles, structures } from "./structures";
 import { palettes, stopPalettes } from "./palettes";
 import { stopLists, tagLists } from "./tagLists";
+import { findValues, stopValues } from "./values";
 import { convertedMap, convertedPath, donorsIn, isOther, otherGames, reportOf } from "./otherGames";
 import { makeXbox, stopXbox, why as xboxWhy, xboxFile } from "./xbox";
 import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk, type PlayAsk, type StructureAsk, type XboxAsk } from "./model";
@@ -162,6 +163,7 @@ async function readDiscFiles(files: File[], name: string, prepared: GameFolder |
   discTurn++;
   stopCut();
   stopLists();
+  stopValues();
   stopPalettes();
   stopBuild();
   forgetStructures();
@@ -509,6 +511,30 @@ async function lists(go: boolean) {
   await tagLists(of, go, push);
 }
 
+/** Hand Studio the values that match in the maps `text` names, by their files
+ * (crates/apps/studio/src/app/browser/disc.rs, `Asked`). */
+async function values(text: string) {
+  const { maps: files, ...ask } = JSON.parse(text) as { query: string; any: boolean; room: number; maps: { name: string; file: string; structures: boolean }[] };
+  const disc = opened;
+  if (!disc) throw new Error("No disc is open.");
+  await findValues(files.map(({ name, file, structures }) => ({
+    name,
+    structures,
+    file: async () => {
+      const map = maps.find((m) => fileName(m.path).toLowerCase() === file.toLowerCase());
+      if (map) {
+        const at = disc.where(map);
+        const from = disc.file(at.handle);
+        if (!from) throw new Error("The disc is not open any more.");
+        return { name: file, file: from, inside: at.inside };
+      }
+      const row = others.rows().find((r) => fileName(convertedPath(r)).toLowerCase() === file.toLowerCase());
+      if (!row) throw new Error("The open disc does not have it.");
+      return { name: file, file: (await others.level(row.map)).file, inside: undefined };
+    },
+  })), ask, push);
+}
+
 /** Hand Studio what every map of the disc can place (palettes.ts). `how` is
  * `kept` for what this browser has of it, `read` to read the rest of the maps,
  * and `again` to read all of them. */
@@ -697,6 +723,12 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
         const why = (e as Error).message ?? String(e);
         push({ kind: "lists", missing: maps.length, of: maps.length, failed: [why] });
       });
+      break;
+    case "values":
+      await values(text).catch((e) => push({ kind: "valuesDone", why: (e as Error).message ?? String(e) }));
+      break;
+    case "stopValues":
+      stopValues();
       break;
     case "palettes":
       await readPalettes(text).catch((e) => push({ kind: "palettes", why: (e as Error).message ?? String(e) }));

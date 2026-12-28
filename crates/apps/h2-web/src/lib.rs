@@ -75,6 +75,8 @@ pub mod tag_lists;
 #[cfg(all(target_arch = "wasm32", feature = "module", feature = "maps"))]
 mod structures;
 #[cfg(feature = "maps")]
+pub mod values;
+#[cfg(feature = "maps")]
 pub mod xbox;
 
 // The page calls the module's own installer; a test binary needs one too.
@@ -359,6 +361,13 @@ mod editor {
     #[cfg(feature = "maps")]
     pub(super) fn page_region_key(handle: u32, path: &str) -> Result<String, String> {
         region(handle, path).and_then(|(base, len)| tag_lists::key(PageFile::new(handle), base, len))
+    }
+
+    /// The map as `h2w_doc_open` names it, to be read.
+    #[cfg(feature = "maps")]
+    pub(super) fn page_map(handle: u32, path: &str) -> Result<map::Map<PageFile>, String> {
+        let (base, len) = region(handle, path)?;
+        map::Map::from_region(PageFile::new(handle), base, len).map_err(|e| e.to_string())
     }
 
     /// Makes `bytes` the binary result.
