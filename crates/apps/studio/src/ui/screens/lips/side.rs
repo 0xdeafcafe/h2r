@@ -25,7 +25,7 @@ use crate::ui::shell::Cx;
 
 /// How long after the last letter the words are fitted, in seconds.
 const STOPPED: f64 = 0.6;
-const WORDS_H: f32 = 52.0;
+const WORDS_H: f32 = crate::ui::kit::tile::TILE;
 
 const NO_SHAPE: &str = "No word is said here. Pick a shape, or put the playhead on one";
 
