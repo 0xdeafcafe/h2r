@@ -21,7 +21,7 @@ fn frame(time: f64) -> Frame {
 
 fn take(frames: usize) -> Take {
     let frames = (0..frames).map(|n| frame(n as f64 / 30.0)).collect();
-    Take { format: mocap::TAKE_FORMAT, name: "Take".to_owned(), source: mocap::Source::File("wave.mov".to_owned()), height: 1.8, frames }
+    Take { format: mocap::TAKE_FORMAT, name: "Take".to_owned(), source: mocap::Source::File("wave.mov".to_owned()), height: 1.8, frames, shape: Some([720, 1280]) }
 }
 
 fn set(value: Value) -> Act {
@@ -126,4 +126,71 @@ fn what_is_out_of_view_is_said() {
     assert_eq!(take_words(&some), "Seen all through");
     some.frames[0] = there;
     assert_eq!(take_words(&some), "Legs and feet not seen for 10%");
+}
+
+fn joins(value: Value) -> Act {
+    Act::Join { set: value.as_object().unwrap().clone() }
+}
+
+#[test]
+fn how_it_joins_is_one_step_and_is_kept() {
+    let (_temp, mut app) = app("mocap-joins");
+    app.mocap.add(take(30), Vec::new());
+    app.mocap_act(&Act::Rename { name: "wave".to_owned() }).unwrap();
+    app.mocap_act(&joins(json!({"blend_in": 4, "times": 3, "legs": "stance"}))).unwrap();
+    assert_eq!((app.mocap.joined().blend_in, app.mocap.joined().times), (4, 3));
+    for wrong in [json!({"blend_in": 61}), json!({"times": 0}), json!({"moves": "ears"}), json!({"hat": true})] {
+        assert!(app.mocap_act(&joins(wrong)).is_err());
+    }
+    app.mocap_history(true);
+    assert_eq!(app.mocap.joined(), &Joined::default(), "all of them were one step");
+    app.mocap_history(false);
+    app.mocap_act(&Act::Open { name: None }).unwrap();
+    app.mocap_act(&Act::Open { name: Some("wave".to_owned()) }).unwrap();
+    assert_eq!(app.mocap.joined().times, 3);
+}
+
+#[test]
+fn a_joint_is_put_somewhere_once_near_a_time() {
+    let (_temp, mut app) = app("mocap-fix");
+    app.mocap.add(take(60), Vec::new());
+    let fix = |at, x| Act::Fix { part: Joint::LeftWrist, at: Some(at), to: [x, 0.0, 0.0] };
+    app.mocap_act(&fix(1.0, 0.1)).unwrap();
+    app.mocap_act(&fix(1.1, 0.2)).unwrap();
+    assert_eq!(app.mocap.clean().unwrap().fixes.len(), 1, "the later one stands");
+    app.mocap_act(&fix(1.6, 0.2)).unwrap();
+    assert_eq!(app.mocap.clean().unwrap().fixes.len(), 2);
+    assert!(app.mocap_act(&fix(9.0, 0.2)).is_err(), "past the end");
+    assert!(app.mocap_act(&Act::Fix { part: Joint::Root, at: None, to: [0.0; 3] }).is_err());
+    app.mocap_act(&Act::Unfix { part: Joint::LeftWrist, at: Some(1.6) }).unwrap();
+    assert!(app.mocap_act(&Act::Unfix { part: Joint::LeftWrist, at: Some(1.6) }).is_err());
+    app.mocap_history(true);
+    assert_eq!(app.mocap.clean().unwrap().fixes.len(), 2);
+}
+
+#[test]
+fn the_pictures_are_in_a_file_only_while_they_were_asked_for() {
+    let (temp, mut app) = app("mocap-pictures");
+    video(&mut app, 30);
+    app.mocap_event(Event::Ended);
+    app.mocap_act(&Act::Rename { name: "wave".to_owned() }).unwrap();
+    let file = temp.0.join("studio/mocap/wave/1.pictures");
+    assert!(!file.exists());
+    app.mocap_act(&Act::Pictures { keep: true }).unwrap();
+    assert!(file.is_file());
+    app.mocap_act(&Act::Open { name: None }).unwrap();
+    app.mocap_act(&Act::Open { name: Some("wave".to_owned()) }).unwrap();
+    assert_eq!(app.mocap.taken().unwrap().pictures.len(), 30);
+    app.mocap_act(&Act::Pictures { keep: false }).unwrap();
+    assert!(!file.exists());
+}
+
+#[test]
+fn nothing_is_put_in_the_game_without_a_character() {
+    let (_temp, mut app) = app("mocap-try");
+    app.mocap.add(take(30), Vec::new());
+    for act in [Act::Put {}, Act::Try {}, Act::PutBack {}, Act::Yours { yours: false }, Act::Over { clip: Some(0) }] {
+        assert!(app.mocap_act(&act).is_err(), "{act:?}");
+    }
+    assert!(!app.mocap_plays_level());
 }

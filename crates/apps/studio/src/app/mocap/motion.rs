@@ -9,10 +9,13 @@ use mocap_desk::Fit;
 use scenario_edit::geometry::Camera;
 use tags::anim_sample::{NodeTransform, Pose as Sample};
 
-use super::{SEEN, Step};
+use super::{SEEN, Show, Step};
 use crate::app::App;
 use crate::app::anim::{FacePose, PoseModel};
 
+/// How many ways of cleaning a take are kept: as it is, and as the camera saw
+/// it.
+const SOLVED: usize = 3;
 /// How much of a new fit is taken up in a frame, live.
 const EASE: f32 = 0.35;
 
@@ -41,7 +44,8 @@ pub(crate) struct Motion {
     pose: Option<Pose>,
     /// Another number for every pose.
     mark: u64,
-    solved: Option<(Key, Arc<Solved>)>,
+    /// The last few that were worked out, the newest last.
+    solved: Vec<(Key, Arc<Solved>)>,
     /// What is being worked out.
     waits: Option<(Key, Receiver<Solved>)>,
     fit: Option<Fit>,
@@ -74,13 +78,20 @@ impl Motion {
         match waits.try_recv() {
             Ok(solved) => {
                 if let Some((key, _)) = self.waits.take() {
-                    self.solved = Some((key, Arc::new(solved)));
-                    self.mark += 1;
+                    self.worked_out(key, Arc::new(solved));
                 }
             }
             Err(TryRecvError::Empty) => crate::perf::keep_drawing("motion capture takes"),
             Err(TryRecvError::Disconnected) => self.waits = None,
         }
+    }
+
+    fn worked_out(&mut self, key: Key, solved: Arc<Solved>) {
+        self.solved.retain(|(k, _)| *k != key);
+        self.solved.push((key, solved));
+        let over = self.solved.len().saturating_sub(SOLVED);
+        self.solved.drain(..over);
+        self.mark += 1;
     }
 
     /// The last fit, part of the way to `next`.
@@ -100,7 +111,7 @@ impl Motion {
 }
 
 /// `pose` as the character's own skeleton has it.
-fn sample(rig: &Rig, root: [f32; 3], rotations: &[[f32; 4]]) -> Sample {
+pub(super) fn sample(rig: &Rig, root: [f32; 3], rotations: &[[f32; 4]]) -> Sample {
     let first = rig.skeleton.bones.iter().position(|b| b.parent.is_none());
     let nodes = rig.skeleton.bones.iter().enumerate().map(|(n, bone)| {
         let add = if Some(n) == first { root } else { [0.0; 3] };
@@ -166,11 +177,39 @@ impl App {
     /// The take in front on the character's bones, worked out beside the
     /// page: while a change is worked out, the last one that was.
     pub(crate) fn mocap_solved(&mut self) -> Option<Arc<Solved>> {
+        let clean = self.mocap.clean()?.clone();
+        self.mocap_solved_as(clean)
+    }
+
+    /// The same as the camera saw it: nothing smoothed, no foot held and
+    /// nothing put right.
+    fn mocap_as_seen(&mut self) -> Option<Arc<Solved>> {
+        let clean = self.mocap.clean()?;
+        let raw = Clean {
+            smooth_body: 0.0,
+            smooth_arms: 0.0,
+            smooth_head: 0.0,
+            keep_snap: false,
+            plants: Some(Vec::new()),
+            looping: false,
+            limit_bends: false,
+            keep_arms_out: false,
+            fixes: Vec::new(),
+            settled: Vec::new(),
+            ..clean.clone()
+        };
+        self.mocap_solved_as(raw)
+    }
+
+    fn mocap_solved_as(&mut self, clean: Clean) -> Option<Arc<Solved>> {
         let rig = self.mocap_rig().ok()?;
         let taken = self.mocap.taken()?.clone();
-        let key = Key { of: rig.of, take: taken.id, clean: self.mocap.clean()?.clone() };
+        let key = Key { of: rig.of, take: taken.id, clean };
         let motion = &mut self.mocap.motion;
-        if motion.solved.as_ref().is_none_or(|(k, _)| *k != key) && motion.waits.is_none() {
+        if let Some((_, solved)) = motion.solved.iter().find(|(k, _)| *k == key) {
+            return Some(solved.clone());
+        }
+        if motion.waits.is_none() {
             let (send, waits) = channel();
             let (take, clean) = (taken.take, key.clean.clone());
             let made = std::thread::Builder::new().name("motion capture".into()).spawn(move || {
@@ -181,8 +220,10 @@ impl App {
                 motion.waits = Some((key.clone(), waits));
             }
         }
-        let same = |k: &Key| k.of == key.of && k.take == key.take;
-        motion.solved.as_ref().filter(|(k, _)| same(k)).map(|(_, s)| s.clone())
+        // The last one of the same take, and of the same kind.
+        let raw = |k: &Key| k.clean.smooth_body == 0.0 && k.clean.smooth_arms == 0.0 && !k.clean.limit_bends;
+        let same = |k: &Key| k.of == key.of && k.take == key.take && raw(k) == raw(&key);
+        motion.solved.iter().rev().find(|(k, _)| same(k)).map(|(_, s)| s.clone())
     }
 
     /// The same now, however long it takes: what is written into a package
@@ -192,13 +233,12 @@ impl App {
         let taken = self.mocap.taken().cloned().ok_or("Record a take first")?;
         let clean = self.mocap.clean().cloned().ok_or("Record a take first")?;
         let key = Key { of: rig.of, take: taken.id, clean };
-        if let Some((_, solved)) = self.mocap.motion.solved.as_ref().filter(|(k, _)| *k == key) {
+        if let Some((_, solved)) = self.mocap.motion.solved.iter().find(|(k, _)| *k == key) {
             return Ok(solved.clone());
         }
         let solved = Arc::new(mocap::solve(&taken.take, &key.clean, &rig.skeleton, &rig.map));
         self.mocap.motion.waits = None;
-        self.mocap.motion.solved = Some((key, solved.clone()));
-        self.mocap.motion.mark += 1;
+        self.mocap.motion.worked_out(key, solved.clone());
         Ok(solved)
     }
 
@@ -209,10 +249,28 @@ impl App {
         at.min(solved.rotations.len().saturating_sub(1))
     }
 
+    /// The take as Clean up shows it on him: cleaned, or as the camera saw it.
+    fn mocap_shown(&mut self) -> Option<Arc<Solved>> {
+        if self.mocap.show == Show::Before { self.mocap_as_seen() } else { self.mocap_solved() }
+    }
+
     /// The number of the pose he has now: another for every other.
     pub(crate) fn mocap_mark(&mut self) -> u64 {
-        let still = matches!(self.mocap.step, Step::CleanUp | Step::PutIn);
-        let frame = if still { self.mocap_solved().map_or(0, |s| self.mocap_frame(&s) as u64 + 1) } else { 0 };
+        let frame = match self.mocap.step {
+            Step::SetUp | Step::Record => 0,
+            Step::CleanUp => self.mocap_shown().map_or(0, |s| self.mocap_frame(&s) as u64 + 1),
+            Step::PutIn => {
+                let _joined = self.mocap_joining();
+                let over = self.mocap.joined().over.clone();
+                let put = &mut self.mocap.put;
+                let now = (put.mark, put.his, put.head.to_bits(), over);
+                if put.drawn.as_ref() != Some(&now) {
+                    put.drawn = Some(now);
+                    self.mocap.motion.mark += 1;
+                }
+                0
+            }
+        };
         // The mark goes up by one at a time and a take is no longer than this.
         self.mocap.motion.mark << 20 | frame.min((1 << 20) - 1)
     }
@@ -223,13 +281,14 @@ impl App {
         let c = self.pose_character().map_err(|e| e.to_string())?;
         let (doc, object) = (c.doc, c.object);
         let rig = self.mocap_rig()?;
-        let pose = if matches!(self.mocap.step, Step::CleanUp | Step::PutIn) {
-            self.mocap_solved().and_then(|s| {
+        let pose = match self.mocap.step {
+            Step::SetUp | Step::Record => self.mocap.motion.pose.as_ref().map(|p| sample(&rig, p.root, &p.rotations)),
+            Step::CleanUp => self.mocap_shown().and_then(|s| {
                 let at = self.mocap_frame(&s);
                 Some(sample(&rig, s.root.get(at).copied()?, s.rotations.get(at)?))
-            })
-        } else {
-            self.mocap.motion.pose.as_ref().map(|p| sample(&rig, p.root, &p.rotations))
+            }),
+            // While it is worked out he is at rest.
+            Step::PutIn => self.mocap_in_game(&rig).ok(),
         };
         match pose {
             Some(pose) => self.anim_doc_drawn(doc, object, pose, 0.0),

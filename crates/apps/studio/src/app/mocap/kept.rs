@@ -1,20 +1,25 @@
 //! What a capture keeps: a folder in the data root, `studio/mocap/<name>/`,
 //! with `capture.json` (what was decided) and a file for each take, which has
-//! where the joints were. No picture is in it.
+//! where the joints were. While the person has asked for it, the pictures of
+//! each take are in a file beside it, and that file goes when they no longer
+//! ask.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use hostfs as fs;
 use mocap::Take;
 use mocap_desk::History;
 use serde::{Deserialize, Serialize};
 
-use super::{Bench, Edits, Step, Taken};
+use super::put::Written;
+use super::{Bench, Edits, Put, Step, Taken};
 use crate::app::App;
 
 const FORMAT: u32 = 1;
 const FILE: &str = "capture.json";
 const TAKE: &str = "take";
+const PICTURES: &str = "pictures";
 
 /// `capture.json`.
 #[derive(Debug, Serialize, Deserialize)]
@@ -24,6 +29,9 @@ struct Kept {
     /// The number the next take gets.
     next: u32,
     edits: Edits,
+    /// The clips that were made of it, and the packages they are in.
+    #[serde(default)]
+    written: Vec<Written>,
 }
 
 /// A name that is a folder's: letters, digits, spaces, `-` and `_`.
@@ -47,6 +55,38 @@ fn file_of(folder: &Path, take: u32) -> PathBuf {
     folder.join(format!("{take}.{TAKE}"))
 }
 
+fn pictures_of(folder: &Path, take: u32) -> PathBuf {
+    folder.join(format!("{take}.{PICTURES}"))
+}
+
+/// The JPEG files of a take in one: how long each is, then the file.
+fn together(pictures: &[Arc<[u8]>]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(pictures.iter().map(|p| p.len() + 4).sum());
+    for picture in pictures {
+        out.extend_from_slice(&(picture.len() as u32).to_le_bytes());
+        out.extend_from_slice(picture);
+    }
+    out
+}
+
+/// None for a file that is cut short.
+fn apart(mut bytes: &[u8]) -> Option<Vec<Arc<[u8]>>> {
+    let mut out = Vec::new();
+    while !bytes.is_empty() {
+        let (long, rest) = bytes.split_first_chunk::<4>()?;
+        let (picture, rest) = rest.split_at_checked(u32::from_le_bytes(*long) as usize)?;
+        out.push(picture.into());
+        bytes = rest;
+    }
+    Some(out)
+}
+
+/// The pictures kept with `take`, one for each of its frames, or none.
+fn pictures(folder: &Path, id: u32, take: &Take) -> Vec<Arc<[u8]>> {
+    let kept = fs::read(pictures_of(folder, id)).ok().and_then(|bytes| apart(&bytes));
+    kept.filter(|all| all.len() == take.frames.len()).unwrap_or_default()
+}
+
 /// Written beside it first, so that a file that is there is whole.
 fn write(file: &Path, bytes: &[u8]) -> Result<(), String> {
     let failed = |e: std::io::Error| format!("{} could not be written: {e}", file.display());
@@ -67,7 +107,8 @@ fn read(folder: &Path) -> Result<Bench, String> {
         let at = file_of(folder, *id);
         let bytes = fs::read(&at).map_err(|e| format!("Take {id} could not be read: {e}"))?;
         let take = Take::from_bytes(&bytes).map_err(|e| format!("Take {id} is damaged: {e}"))?;
-        taken.push(Taken { id: *id, take: take.into(), pictures: Vec::new().into() });
+        let pictures = pictures(folder, *id, &take);
+        taken.push(Taken { id: *id, take: take.into(), pictures: pictures.into() });
     }
     let last = taken.last().map(|t| t.id);
     Ok(Bench {
@@ -76,6 +117,7 @@ fn read(folder: &Path) -> Result<Bench, String> {
         height: kept.height,
         next: kept.next.max(last.unwrap_or(0) + 1),
         edits: History::new(kept.edits),
+        put: Put { written: kept.written, ..Put::default() },
         taken,
         ..Bench::default()
     })
@@ -108,7 +150,11 @@ impl App {
             Some(name) => {
                 let name = kept.iter().find(|k| k.eq_ignore_ascii_case(name.trim())).cloned().ok_or_else(|| format!("No recording is called {name}"))?;
                 let mut bench = read(&self.mocap_root().join(&name))?;
-                let said = format!("{name} is open. Its takes have no pictures of you: those are never kept");
+                let said = if bench.taken.iter().all(|t| t.pictures.is_empty()) {
+                    format!("{name} is open. Its takes have no pictures of you: they were not kept")
+                } else {
+                    format!("{name} is open")
+                };
                 bench.name = name;
                 (bench, said)
             }
@@ -118,7 +164,7 @@ impl App {
         was.close();
         // How the page looks and which camera is chosen stay as they were.
         bench.two = was.two.clone();
-        (bench.bones, bench.mirror, bench.snap) = (was.bones, was.mirror, was.snap);
+        (bench.bones, bench.mirror, bench.snap, bench.show) = (was.bones, was.mirror, was.snap, was.show);
         (bench.cameras, bench.from) = (was.cameras.take(), was.from.take());
         bench.kept = Some(kept);
         *was = bench;
@@ -152,9 +198,10 @@ impl App {
             return Ok(());
         }
         let folder = self.mocap_folder()?;
-        let kept = Kept { format: FORMAT, height: bench.height, next: bench.next, edits: bench.edits.now().clone() };
+        let kept = Kept { format: FORMAT, height: bench.height, next: bench.next, edits: bench.edits.now().clone(), written: bench.put.written.clone() };
         let bytes = serde_json::to_vec_pretty(&kept).map_err(|e| e.to_string())?;
         write(&folder.join(FILE), &bytes)?;
+        self.mocap_keep_pictures(&folder)?;
         self.mocap.kept = Some(self.mocap_kept());
         Ok(())
     }
@@ -163,6 +210,23 @@ impl App {
         let folder = self.mocap_folder()?;
         let taken = self.mocap.taken.iter().find(|t| t.id == id).ok_or("The take is gone")?;
         write(&file_of(&folder, id), &taken.take.to_bytes()?)
+    }
+
+    /// Files of the pictures as the person decided: one for each take on the
+    /// list, or none.
+    fn mocap_keep_pictures(&self, folder: &Path) -> Result<(), String> {
+        let edits = self.mocap.edits.now();
+        for taken in &self.mocap.taken {
+            let file = pictures_of(folder, taken.id);
+            let there = fs::exists(&file).unwrap_or(false);
+            let wanted = edits.pictures && edits.takes.contains_key(&taken.id) && !taken.pictures.is_empty();
+            if wanted && !there {
+                write(&file, &together(&taken.pictures))?;
+            } else if !edits.pictures && there {
+                fs::remove_file(&file).map_err(|e| format!("{} could not be taken away: {e}", file.display()))?;
+            }
+        }
+        Ok(())
     }
 
     fn mocap_folder(&self) -> Result<PathBuf, String> {
@@ -198,6 +262,15 @@ mod tests {
     fn a_new_one_has_a_name_nothing_else_has() {
         assert_eq!(fresh(&[]), "motion_1");
         assert_eq!(fresh(&["Motion_1".to_owned(), "wave_them_on".to_owned()]), "motion_2");
+    }
+
+    #[test]
+    fn pictures_come_apart_as_they_went_together() {
+        let all: Vec<Arc<[u8]>> = vec![vec![1, 2, 3].into(), Vec::new().into(), vec![9; 300].into()];
+        let bytes = together(&all);
+        assert_eq!(apart(&bytes), Some(all));
+        assert_eq!(apart(&bytes[..bytes.len() - 1]), None, "one that is cut short is no file of ours");
+        assert_eq!(apart(&[]), Some(Vec::new()));
     }
 
     #[test]
