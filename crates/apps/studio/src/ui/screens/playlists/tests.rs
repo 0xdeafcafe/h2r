@@ -228,7 +228,8 @@ fn nothing_is_published_before_it_was_compared() {
         app.dispatch(Action::EditPlaylist(PlaylistEdit::Weight { playlist: 0, entry: 0, weight: 77 }));
         frames(h, app, 3);
         // The status line has no way to it until they are compared.
-        let status_link = |h: &Headless| h.scene.items.iter().any(|item| item.label.ends_with("###live"));
+        let status_link = |h: &Headless| h.scene.find("##status-row>###live").is_ok();
+        assert!(!app.playlist_live.read());
         assert!(!status_link(h));
         assert!(h.scene.find("win:pane-playlists-live").is_ok());
         press(h, app, "pane-playlists-live>###playlist-publish", Button::Left);

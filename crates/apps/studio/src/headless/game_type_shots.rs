@@ -17,6 +17,7 @@ use crate::app::game_setup::SetupAction;
 use crate::app::game_setup::game_content::Origin;
 use crate::app::game_setup::game_type::Lens;
 use crate::app::game_setup::presets::PresetEdit;
+use crate::app::game_setup::skulls::SkullsEdit;
 use crate::app::{Action, App};
 
 const SIZES: [[f32; 2]; 3] = [[1440.0, 900.0], [1100.0, 760.0], [900.0, 700.0]];
@@ -209,6 +210,11 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
             written.push(shot(&mut h, &mut fresh, &format!("{page}-fresh"), page, None));
             let mut used = App::new();
             used.set_data_root(t.0.join(format!("{page}-used-{}", size[0])));
+            if page == "campaigns" {
+                used.dispatch(Action::GameSetup(SetupAction::Skulls(SkullsEdit::Switch { index: 11, on: true })));
+                let package = used.save_package(None).unwrap();
+                used.skulls_save(&package).unwrap();
+            }
             super::gate::game_setup_page(&mut used, page);
             written.push(shot(&mut h, &mut used, page, page, None));
             // Add mission's picker, open over the page.
@@ -223,8 +229,9 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
                 written.push(shot(&mut h, &mut used, "campaigns-add", page, None));
                 h.mouse([-1.0e4, -1.0e4], false);
                 h.step(&mut used, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-                // The selected mission's skull picker, open.
-                click(&mut h, &mut used, "None###mission-skulls");
+                // The selected mission's saved-set picker, open.
+                click(&mut h, &mut used, "###mission-skulls");
+                assert!(h.scene.find("###menu-mission-set-0").is_ok());
                 written.push(shot(&mut h, &mut used, "campaigns-skulls", page, None));
                 h.step(&mut used, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
             }
