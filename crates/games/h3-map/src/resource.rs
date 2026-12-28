@@ -403,8 +403,18 @@ impl<R: Read + Seek> H3Map<R> {
         read_table(self, addr, count, len, what)
     }
 
-    /// Reads the `zone` tag.
-    pub fn zone(&mut self) -> Result<Zone> {
+    /// The `zone` tag, read from the map the first time only: its table has a
+    /// row for every resource, and each texture, model and sound asks for it.
+    pub fn zone(&mut self) -> Result<Arc<Zone>> {
+        if let Some(zone) = &self.zone {
+            return Ok(zone.clone());
+        }
+        let zone = Arc::new(self.read_zone()?);
+        self.zone = Some(zone.clone());
+        Ok(zone)
+    }
+
+    fn read_zone(&mut self) -> Result<Zone> {
         let id = self.singleton(zone_group())?;
         let t = self.read_tag(id)?;
         if t.len() < ZONE_MIN {
@@ -441,8 +451,17 @@ impl<R: Read + Seek> H3Map<R> {
         Ok(Zone { types, resources, definitions })
     }
 
-    /// Reads the `play` tag.
-    pub fn play(&mut self) -> Result<Play> {
+    /// The `play` tag, read from the map the first time only, as [`Self::zone`].
+    pub fn play(&mut self) -> Result<Arc<Play>> {
+        if let Some(play) = &self.play {
+            return Ok(play.clone());
+        }
+        let play = Arc::new(self.read_play()?);
+        self.play = Some(play.clone());
+        Ok(play)
+    }
+
+    fn read_play(&mut self) -> Result<Play> {
         let id = self.singleton(play_group())?;
         let t = self.read_tag(id)?;
         if t.len() < PLAY_MIN {

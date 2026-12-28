@@ -2,8 +2,10 @@
 
 use std::fmt;
 use std::io::{Read, Seek, SeekFrom};
+use std::sync::Arc;
 
 use crate::header::{HEADER_LEN, Header, NameTable, SectionKind};
+use crate::resource::{Play, Zone};
 use crate::{Error, Result};
 
 /// The largest block this reader will allocate for one read: far above any
@@ -114,6 +116,10 @@ pub struct H3Map<R> {
     strings: Vec<Option<String>>,
     /// Sorted, deduplicated tag addresses, to bound a tag's extent.
     addrs: Vec<u32>,
+    /// The `zone` and `play` tags, once asked for: every texture, model and
+    /// sound is found through these two.
+    pub(crate) zone: Option<Arc<Zone>>,
+    pub(crate) play: Option<Arc<Play>>,
 }
 
 impl<R: Read + Seek> H3Map<R> {
@@ -141,6 +147,8 @@ impl<R: Read + Seek> H3Map<R> {
             names: Vec::new(),
             strings: Vec::new(),
             addrs: Vec::new(),
+            zone: None,
+            play: None,
         };
         if map.header.index_vaddr != 0 {
             map.read_index()?;
