@@ -85,7 +85,7 @@ const fn grid_height(cap: f32) -> f32 {
 
 pub(crate) fn height(room: f32) -> f32 {
     let full = grid_height(CAP_HEIGHT);
-    if room > full + 3.0 * t::size::row() { full } else { grid_height(COMPACT_CAP_HEIGHT) }
+    if room >= full { full } else { grid_height(COMPACT_CAP_HEIGHT) }
 }
 
 pub(crate) fn show<'a>(
@@ -115,16 +115,19 @@ pub(crate) fn show<'a>(
             };
             let label = touch::label(legend(name), &format!("keycap-{id_row}-{id_col}"));
             let on = touch::touch(ui, &label, [w, h], &Tip::new(name, does));
-            let (face, edge, ink) = match light {
-                Light::Off => (t::FIELD, t::FIELD_LINE, t::DIM),
-                Light::On => (t::SELECTED_CARD, t::VALUE, t::TEXT),
-                Light::Picked => (t::ACCENT, t::LINK, t::ON_SELECTED),
-                Light::Clash => (t::FIELD, t::ERROR, t::ERROR),
+            let (top_face, bottom_face, edge, ink, caption) = match light {
+                Light::Off => (t::FIELD, t::WINDOW, t::FIELD_LINE, t::DIM, t::DIM),
+                Light::On => (t::VALUE, t::SELECTED_CARD, t::PICKED, t::TEXT, t::LABEL),
+                Light::Picked => (t::ACCENT, t::ACCENT, t::LINK, t::ON_SELECTED, t::ON_SELECTED_NOTE),
+                Light::Clash => (t::LIMIT_FULL, t::LIMIT_FULL, t::ERROR, t::TEXT, t::TEXT),
             };
-            touch::fill(&dl, on.min, on.max, on.ease(face, t::BUTTON_HOVER, t::BUTTON_PRESS));
+            let top_face = on.ease(top_face, t::BUTTON_HOVER, t::BUTTON_PRESS);
+            let bottom_face = on.ease(bottom_face, t::BUTTON_HOVER, t::BUTTON_PRESS);
+            touch::fill(&dl, [on.min[0], on.max[1]], [on.max[0], on.max[1] + GAP * 0.5], t::SHADE);
+            dl.add_rect_down(on.min, on.max, theme::ink(top_face), theme::ink(bottom_face));
             touch::line(&dl, on.min, on.max, edge);
-            const LEGEND_LINE: f32 = 16.0;
-            const CAPTION_LINE: f32 = 14.0;
+            const LEGEND_LINE: f32 = t::size::BODY_LINE;
+            const CAPTION_LINE: f32 = t::size::CAPTION_LINE;
             let second = matches!(light, Light::On | Light::Picked | Light::Clash)
                 && h >= LEGEND_LINE + CAPTION_LINE && !does.is_empty();
             let line = if second { LEGEND_LINE } else { h };
@@ -138,7 +141,7 @@ pub(crate) fn show<'a>(
             if second {
                 let _caption = crate::ui::kit::words::push_caption(ui);
                 let short = does.split([' ', ':', ',']).next().unwrap_or(does);
-                draw(short, top + line, CAPTION_LINE, ink);
+                draw(short, top + line, CAPTION_LINE, caption);
             }
             on.ring(ui, &dl, light == Light::Picked);
             if on.clicked && name != "Caps" {
