@@ -15,7 +15,7 @@ use crate::app::lips::{HZ, Showing};
 use crate::theme;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Pad, Stick};
+use crate::ui::kit::layout::{Area, Len, Pad, Stick};
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -25,9 +25,6 @@ use crate::ui::shell::Cx;
 
 /// Where the face is seen from, and how far round that is.
 pub(super) const SEEN: [(&str, f32); 4] = [("Front", 0.0), ("Between", FRAC_PI_2 * 0.5), ("His left", FRAC_PI_2), ("His right", -FRAC_PI_2)];
-
-/// The most of the picture's width the sentence takes.
-const WIDEST: f32 = 0.8;
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>, s: &Showing) {
     let ui = cx.ui;
@@ -139,7 +136,9 @@ fn caption(ui: &Ui, app: &App, s: &Showing, area: Area) {
     }
     let widths: Vec<f32> = shown.iter().map(|w| ui.calc_text_size(w)[0]).collect();
     let gap = ui.calc_text_size(" ")[0];
-    let lines = laid(&widths, gap, (area.width() * WIDEST).max(1.0));
+    let caption_width = [Len::Part { share: 0.8, least: 1.0, most: area.width() }];
+    let room = area.columns(&caption_width, 0.0)[0].width();
+    let lines = laid(&widths, gap, room);
     let long = |line: &Range<usize>| widths[line.clone()].iter().sum::<f32>() + gap * (line.len() - 1) as f32;
     let wide = lines.iter().map(long).fold(0.0, f32::max).ceil() + 2.0 * space::EDGE;
     let tall = lines.len() as f32 * size::ROW + 2.0 * space::ICON;
