@@ -134,7 +134,28 @@ impl Cx<'_, '_> {
         // Choices such as a seat's role make better short facts than a
         // string of switches. This order needs only the definition.
         let mut columns = table::choosable(child);
-        columns.retain(|f| !f.reserved && (r.field.name != "seats" || matches!(f.name.as_str(), "ai_seat_role" | "flags")));
+        columns.retain(|f| !f.reserved);
+        let seat = (r.field.name == "seats").then(|| {
+            let field = |name| columns.iter().copied().find(|f| f.name == name);
+            (field("flags"), field("ai_seat_role"), field("boarding_target_seat"))
+        });
+        let seat_role = |i: u32| {
+            let (flags, ai_role, _) = seat?;
+            let at = list.address + i * child.size;
+            let flags = flags.map_or(Value::Null, |f| titles::cell(doc, tag, at, f));
+            let has = |name| flags.as_array().is_some_and(|bits| bits.iter().any(|bit| bit.as_str() == Some(name)));
+            let role = if has("driver") {
+                Some("Driver".to_owned())
+            } else if has("gunner") {
+                Some("Gunner".to_owned())
+            } else {
+                ai_role.and_then(|f| {
+                    let role = titles::cell(doc, tag, at, f);
+                    role.as_str().filter(|name| *name != "none").map(row::words)
+                })
+            };
+            Some((role, has("boarding_seat")))
+        };
         columns.sort_by_key(|f| match f.kind {
             Kind::Enum { .. } => 0,
             Kind::Flags { .. } => 1,
@@ -144,18 +165,23 @@ impl Cx<'_, '_> {
             let i = i as u32;
             let at = list.address + i * child.size;
             let name = row::element_title(doc, tag, at, child).unwrap_or_default();
+            if let Some((role, boarding)) = seat_role(i) {
+                let facts = if boarding {
+                    let target = seat.and_then(|(_, _, field)| field)
+                        .and_then(|f| titles::cell(doc, tag, at, f).as_u64())
+                        .filter(|&target| target < u64::from(n) && target != u64::from(i));
+                    let role = target.and_then(|target| seat_role(target as u32)).and_then(|(role, _)| role);
+                    role.map_or_else(|| "Boarding".to_owned(), |role| format!("Boarding, {}", role.to_lowercase()))
+                } else {
+                    role.unwrap_or_default()
+                };
+                return Entry { name, facts };
+            }
             let cells = columns.iter().map(|f| {
                 let value = titles::cell(doc, tag, at, f);
                 match (&f.kind, &value) {
                     (Kind::Enum { .. }, Value::String(word)) if word == "none" => Value::Null,
                     (Kind::Enum { .. }, Value::String(word)) => Value::String(row::words(word)),
-                    (Kind::Flags { .. }, Value::Array(bits)) if r.field.name == "seats" => {
-                        // A camera mode is not a seat's role. Keep both
-                        // columns legible even when no AI role was assigned.
-                        let role = [("driver", "Driver"), ("gunner", "Gunner"), ("boarding_seat", "Boarding")];
-                        role.iter().find(|(flag, _)| bits.iter().any(|bit| bit.as_str() == Some(*flag)))
-                            .map_or(Value::Null, |(_, label)| Value::String((*label).to_owned()))
-                    }
                     (Kind::Flags { .. }, Value::Array(bits)) => bits.first().and_then(Value::as_str)
                         .map_or(Value::Null, |bit| Value::String(row::words(bit))),
                     _ => value,
@@ -636,15 +662,15 @@ impl Cx<'_, '_> {
         let does = format!("The number to move to, 0 to {last}");
         let words = if moving > 1 { format!("Move {moving} there") } else { "Move there".to_owned() };
         let button = Button::new("entry-move", &words, "Moves the picked entries, as one undo step").beside_field();
-        let width = size::VALUE_ROW_INLINE + space::WORD + button.natural(ui);
+        let width = size::MOVE_FIELD + space::MOVE_GAP + button.natural(ui);
         let mut move_to = None;
         column(ui, |menu| {
             menu.inset(Pad { left: size::PANE_TOOLS, ..Pad::default() }, |inner| {
                 inner.band(size::MENU_ROW, |row| {
                     let line = row.stick(Stick::Left, [width, size::field()]);
                     let mut controls = Dock::new(ui, line);
-                    controls.gap(space::WORD);
-                    let entered = controls.left(Len::Is(size::VALUE_ROW_INLINE), |area| {
+                    controls.gap(space::MOVE_GAP);
+                    let entered = controls.left(Len::Is(size::MOVE_FIELD), |area| {
                         let tip = Tip::new("Move to", &does).key(Bound::Own("Return"));
                         TextField::new("entry-move-to", tip, "Number", area.width()).off(fixed).show(ui, &mut draft);
                         ui.is_item_deactivated() && ui.is_key_pressed(Key::Enter)

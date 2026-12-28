@@ -738,7 +738,7 @@ fn shifted_index(k: u32, op: &BlockOp) -> Option<u32> {
 /// **Show empty (n)**.
 const EMPTY_FOLD: usize = 3;
 const RUN_GAP: f32 = space::FIELD;
-const RUN_MIN: f32 = size::VALUE_ROW_INLINE;
+const RUN_MIN: f32 = size::NUMBER_WELL;
 
 /// The labelled runs in the math popover share this minimum box width.
 fn run_layout(count: usize, width: f32) -> (usize, f32) {
@@ -1251,7 +1251,7 @@ impl Cx<'_, '_> {
             let got = self.boxed(r, row::axis(f, i), cell.width(), along, |w| {
                 sheet::integer(ui, &format!("##v{i}"), x, w, 0.2, lo, hi, None)
             });
-            self.part(r, i, cell.corners().0, cell.width());
+            self.part(r, i, cell);
             if let Some(taken) = got.taken {
                 out[i] = taken;
                 changed = true;
@@ -1403,7 +1403,7 @@ impl Cx<'_, '_> {
                 }
                 refused = refused.take().or(sheet::checked(ui, verdict));
                 self.after();
-                self.part(r, i, cell.corners().0, cell.width());
+                self.part(r, i, cell);
                 if run && i + 1 == v.len() {
                     // The popup anchors to this box before the run ends.
                     self.view_as_popover(a, f, &v, chosen, open_math);
@@ -1435,7 +1435,7 @@ impl Cx<'_, '_> {
         let draw = |i, cell: Area| {
             if i == 1 {
                 let pressed = show_as.width(cell.width()).show(ui);
-                self.part(r, 1, cell.corners().0, cell.width());
+                self.part(r, 1, cell);
                 if pressed || self.part_pressed(r) == Some(1) {
                     self.open_picker(r, picker::What::ShowAs);
                 }
@@ -1460,7 +1460,7 @@ impl Cx<'_, '_> {
                 self.write(a, bytes, &f.name);
             }
             self.after();
-            self.part(r, 0, cell.corners().0, cell.width());
+            self.part(r, 0, cell);
         };
         let height = size::field();
         if width >= RUN_MIN + RUN_GAP + button_w {

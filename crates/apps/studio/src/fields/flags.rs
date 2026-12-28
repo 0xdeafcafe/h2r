@@ -18,6 +18,8 @@ fn compact_name(name: &str) -> Option<&'static str> {
         "allow_vehicle_communication_animations" => "Vehicle comms animations",
         "ai_firing_disabled_by_maximum_acceleration" => "Max accel. stops AI fire",
         "boarding_need_any_passenger" => "Boarding needs a rider",
+        "not_valid_without_driver" => "Needs a driver",
+        "no_friction_with_driver" => "No friction with a driver",
         "invisible_under_major_damage" => "Hidden with major damage",
         _ => return None,
     })

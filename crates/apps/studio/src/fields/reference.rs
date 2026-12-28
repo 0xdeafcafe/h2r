@@ -18,12 +18,10 @@ use crate::app::tag_bundle::ImportOptions;
 use crate::app::{Action, TagAction, TagDoc, TagWrite, tag_api};
 use crate::theme;
 use crate::ui::kit::drag;
-use crate::ui::kit::field::{TagField, TagHit};
+use crate::ui::kit::field::{ActionBounds, TagField, TagHit};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock, Edge, Len};
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::size;
 use crate::ui::tags::preview;
 use dear_imgui_rs::MouseButton;
 
@@ -236,8 +234,13 @@ fn shown_path(doc: &TagDoc, id: u32, word: Option<FourCC>) -> String {
     }
 }
 
+/// The name shown in a reference well. Drag and hover use the full path.
+pub(super) fn caption(path: &str) -> &str {
+    path.rsplit('\\').next().unwrap_or(path)
+}
+
 impl Cx<'_, '_> {
-    /// One line: the class's icon, the path, then open, pick and clear. A
+    /// One line: the class's icon, the tag's name, then open, pick and clear. A
     /// missing target has an error line and a note under it; a reserved
     /// zero is shown only.
     pub(super) fn reference(
@@ -272,7 +275,6 @@ impl Cx<'_, '_> {
         });
         let facts = card_note(kinds.as_deref(), b.pick);
         let off = b.pick.map(|why| why.trim_end_matches('.'));
-        let area = Area::here(ui, [width, size::field()]);
         let field = TagField {
             id: "ref",
             tip: Tip::new(&r.label, rows::does(r)).note(&facts),
@@ -285,14 +287,11 @@ impl Cx<'_, '_> {
             change: self.change(r),
             off,
         };
-        let hit = field.show(ui);
-        let mut trailing = Dock::new(ui, area);
-        let clear = trailing.cut(Edge::Right, Len::Is(size::FIELD));
-        trailing.cut(Edge::Right, Len::Is(size::FIELD));
-        let open = trailing.cut(Edge::Right, Len::Is(size::FIELD));
-        for (part, tool) in [(1, open), (2, clear)] {
-            if !tool.is_empty() {
-                self.part(r, part, tool.corners().0, tool.width());
+        let mut bounds = ActionBounds::default();
+        let hit = field.show_measured(ui, caption(&path), &mut bounds);
+        for (part, tool) in [(1, bounds.open), (2, bounds.clear)] {
+            if let Some(tool) = tool {
+                self.part(r, part, tool);
             }
         }
         let hit = hit.or(match self.part_pressed(r) {
