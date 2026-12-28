@@ -172,7 +172,8 @@ zero-based `index`, and optional browser `viewport`. Set
 `reference.studio_window` to crop the native frame to an exact window name
 or a unique substring. Selector crops also accept `studio_window` inside
 the crop object. The cropped pictures keep their point scale on a common canvas. `reference` also gives the theme,
-known structural gaps, and `no_disc` for an empty first-run state.
+known structural gaps, `no_disc` for an empty first-run state, and
+`skip_example` to open the local disc without making the Canyon night project.
 
 The ordered calls open the pictured tools and documents and select
 real objects on the local disc. `$disc_dir` names the supplied disc's

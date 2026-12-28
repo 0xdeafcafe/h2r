@@ -853,6 +853,7 @@ The method reports `stand_in: true` and the selected game state.
 | `vr` | `none`, `hold`, `comfort` | Hold opens a dirty Magnum grip and displays a stand-in eye picture. Comfort holds the headset frame strip at frame 12784 against Seated, cable. Both supply the Headset pane’s stream status. |
 | `history` | `entries`, `none` | Adds dated journal changes to Tour history (stand-in), including Evening light over the canyon with its local before and after frames. |
 | `assistant` | `settings`, `conversation`, `none` | Settings shows the headless sign-in state with example skills and inactive servers. Conversation supplies messages, tool receipts, a change card with two local comparison frames and a question. |
+| `assistant_scene` | `true` | With `assistant: conversation`, copies three existing scenery rocks in the open level, selects the copies and links the change card to their undo step. |
 | `jobs` | `true`, `false` | Adds successful, running and failed rows to the job list and their logs to the isolated data directory. |
 | `job_state` | `running`, `failed`, `overflow` | With `jobs: true`, selects a 71% running job, a failed bake with its log, or enough failures for Home’s overflow action. |
 | `profiler` | `true`, `false` | Selects a hitch in a 200-frame recording with system costs, call samples and counters, compared with Base. |
@@ -864,7 +865,9 @@ The method reports `stand_in: true` and the selected game state.
 | `picture` | `none`, `file`, `paint`, `empty`, `upscale`, `draft`, `running`, `results` | Opens a staged local image, a layered or empty picture, an upscale comparison, or a Picture AI draft with an optional running job or four finished alternatives. Paint uses the open bitmap document. Picture AI reads the launcher’s material from the local disc for its model preview, with generated stand-in alternatives and no image provider. |
 | `catalogue` | `none`, `converting`, `failed`, `states`, `new`, `done`, `unread`, `gone`, `no-room`, `older` | Feeds Games with nine sources. Converting selects Narrows during the Halo 3 conversion and includes its Left out reasons. Failed selects Infinity and supplies its missing file and log. Each individual source state selects the affected row. |
 | `home_query` | Text | Enters one line into Home’s recent-work search. |
-| `dialog` | `move`, `move-new`, `close-unsaved`, `duplicate-package` | Opens the move picker for the History fixture’s saved entry, pretypes Night rifles for `move-new`, opens the level’s ordinary unsaved close confirmation, or shows the duplicate Lockout night name. The last two require an unsaved level edit or the existing Lockout night package respectively. |
+| `home_session` | `interrupted`, `missing-disc` | Supplies a held session for Home’s recovery card during capture. |
+| `home_disc` | `reading`, `refused` | Supplies first-run disc scan progress or a refused source path during capture. |
+| `dialog` | `move`, `move-new`, `close-unsaved`, `duplicate-package`, `baking` | Opens the move picker for the History fixture’s saved entry, pretypes Night rifles for `move-new`, opens the level’s ordinary unsaved close confirmation, or shows the duplicate Lockout night name. The close confirmation requires an unsaved edit and duplicate-name validation requires the Lockout night package. Baking shows the Generate lightmaps queue at 27%. |
 | `dirty` | `world` | Makes an ordinary unsaved nudge in the isolated level with the selected placement, or the first available placement. Undo or open the level again with discard to clear the draft. |
 | `clear` | `true` | Removes the stand-ins. Send this on its own. |
 

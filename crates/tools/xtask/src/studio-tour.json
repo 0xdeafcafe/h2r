@@ -27,12 +27,11 @@
       ["shell.open",{"page":"game-type:Oddball (built in)"}],
       ["shell.open",{"page":"world"}],
       ["world.tool",{"tool":"select"}],
-      ["scenario.select",{"block":"scenery","index":0,"focus":true}],
       ["shell.panel",{"panel":"assistant"}],
-      ["tour.stand_in",{"game":"running","assistant":"conversation"}]
+      ["tour.stand_in",{"game":"running","assistant":"conversation","assistant_scene":true}]
     ],
     "capture": {"pose":{"lights":true,"folds":[{"target":"coagulation","open":true},{"target":"Scenery","open":true}]}},
-    "reference": {"theme":"dark","gaps":["The conversation has a local before/after comparison. It still needs the drawing’s three selected boulders and corresponding drafts."]},
+    "reference": {"theme":"dark","gaps":["The conversation can stage three selected rocks as one undoable edit. Its level comparison remains stand-in imagery and the separate drafts still need authoring."]},
     "width": 1440,
     "height": 900
   },
@@ -2384,7 +2383,7 @@
       ["tour.stand_in",{"devices":"list","vr":"hold"}]
     ],
     "capture": {"pose":{"lights":true,"focus":"hold"}},
-    "reference": {"theme":"dark","gaps":["The headset eye and dirty grip are supplied. The held scene still needs the seated Headset and tracking settings from the drawing."]},
+    "reference": {"theme":"dark","gaps":["The dirty Magnum grip, left eye and headset connection are supplied. The drawing also needs the seated hand and reach pose."]},
     "width": 1440,
     "height": 900
   },
@@ -2400,7 +2399,7 @@
       ["tour.stand_in",{"devices":"list","vr":"comfort"}]
     ],
     "capture": {"pose":{"lights":true,"focus":"comfort"}},
-    "reference": {"theme":"dark","gaps":["The held frame strip selects 12784 and compares Seated, cable. The Meta Quest tracking and connection readings still need a headset status record."]},
+    "reference": {"theme":"dark","gaps":["The held frame, saved comparison and headset status are supplied. The native tracking panel coalesces the head and hands into one reading."]},
     "width": 1440,
     "height": 900
   },
@@ -4067,9 +4066,10 @@
     "dialog": "generate-lightmaps",
     "drawing": "dialogs",
     "calls": [
-      ["shell.dialog",{"id":"generate-lightmaps"}]
+      ["shell.dialog",{"id":"generate-lightmaps"}],
+      ["tour.stand_in",{"dialog":"baking"}]
     ],
-    "reference": {"theme":"dark","gaps":["The running-bake progress dialog with background and cancellation actions needs an isolated lightmap job."],"crop":[560,580,480,164]},
+    "reference": {"theme":"dark","gaps":["The bake queue is running at 27 percent, with 14 of 52 rooms. The native queue page has no compact Carry on behind modal."],"crop":[560,580,480,164]},
     "width": 1440,
     "height": 900
   },
@@ -4233,9 +4233,10 @@
     "page": "home",
     "drawing": "home-states",
     "calls": [
-      ["shell.open",{"page":"home"}]
+      ["shell.open",{"page":"home"}],
+      ["tour.stand_in",{"home_disc":"reading"}]
     ],
-    "reference": {"theme":"dark","gaps":["The disc-scanning progress card needs an in-flight source scan and a level already available."],"crop":[17,41,460,196]},
+    "reference": {"theme":"dark","gaps":["Home receives a disc scan at 11 of 27 and can show an available level. The native disc step still needs the drawing’s standalone card crop."],"crop":[17,41,460,196],"skip_example":true},
     "width": 1440,
     "height": 900
   },
@@ -4245,9 +4246,10 @@
     "page": "home",
     "drawing": "home-states",
     "calls": [
-      ["shell.open",{"page":"home"}]
+      ["shell.open",{"page":"home"}],
+      ["tour.stand_in",{"home_disc":"refused"}]
     ],
-    "reference": {"theme":"dark","gaps":["The first-run error card needs a refused disc source with Choose another available."],"crop":[490,41,460,196]},
+    "reference": {"theme":"dark","gaps":["Home shows holiday.iso’s refusal with Choose another. The first-run step around it still needs a native card crop."],"crop":[490,41,460,196],"no_disc":true},
     "width": 1440,
     "height": 900
   },
@@ -4257,9 +4259,10 @@
     "page": "home",
     "drawing": "home-states",
     "calls": [
-      ["shell.open",{"page":"home"}]
+      ["shell.open",{"page":"home"}],
+      ["tour.stand_in",{"home_session":"missing-disc"}]
     ],
-    "reference": {"theme":"dark","gaps":["The missing-disc recovery card needs a previously mounted source marked unavailable."],"crop":[963,41,460,196]},
+    "reference": {"theme":"dark","gaps":["The missing disc opens the existing Find it and Open a package recovery. The native card also shows Leave it."],"crop":[963,41,460,196],"no_disc":true},
     "width": 1440,
     "height": 900
   },
@@ -4269,9 +4272,10 @@
     "page": "home",
     "drawing": "home-states",
     "calls": [
-      ["shell.open",{"page":"home"}]
+      ["shell.open",{"page":"home"}],
+      ["tour.stand_in",{"home_session":"interrupted"}]
     ],
-    "reference": {"theme":"dark","gaps":["The recovery card needs a prior interrupted session with Recover and Start safe actions."],"crop":[17,274,460,196]},
+    "reference": {"theme":"dark","gaps":["Home offers Carry on, Start safe and Leave it for the interrupted session. The standalone recovery card needs a native crop."],"crop":[17,274,460,196],"skip_example":true},
     "width": 1440,
     "height": 900
   },
@@ -4283,7 +4287,7 @@
     "calls": [
       ["shell.open",{"page":"home"}]
     ],
-    "reference": {"theme":"dark","gaps":["The shared project has recent documents. This Start with pane needs a disc with an empty recent list."],"crop":[490,274,460,196]},
+    "reference": {"theme":"dark","gaps":["The local disc opens with an empty recent list. The Home Start with block needs a native crop."],"crop":[490,274,460,196],"skip_example":true},
     "width": 1440,
     "height": 900
   },

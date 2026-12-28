@@ -217,6 +217,8 @@ struct DrawingState {
     gaps: Vec<String>,
     #[serde(default)]
     no_disc: bool,
+    #[serde(default)]
+    skip_example: bool,
     crop: Option<DrawingCrop>,
     studio_window: Option<String>,
     #[serde(default)]
@@ -615,7 +617,7 @@ fn photograph(
     record: &mut Record<'_>,
     measure: bool,
 ) -> bool {
-    let example = if step.reference.as_ref().is_some_and(|state| !state.no_disc) {
+    let example = if step.reference.as_ref().is_some_and(|state| !state.no_disc && !state.skip_example) {
         match session.call("tour.example", json!({"profile": "workspace"})) {
             Ok(answer) => {
                 record.notes.extend(array(&answer["issues"]));
