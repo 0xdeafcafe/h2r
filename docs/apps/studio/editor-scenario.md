@@ -433,7 +433,8 @@ and saves one edit.
 
 **File > New > New...** (Cmd+N in the editor) opens the kit dialog in
 `ui/new_map_dialog.rs`. Choose Level, Tag, Picture, Sound, Voice, Game type,
-Cinematic or Package on the left. Tab moves to the form. Return runs its
+Cinematic or Package on the left. The centred dialog keeps its size and
+field columns when the kind changes. Tab moves to the form. Return runs its
 primary action and Escape cancels. Switching kinds keeps the fields of the
 level and tag. Picture, Voice and Cinematic continue in their own editors.
 File > New > New picture... and New sound... select Picture and Sound
@@ -443,12 +444,13 @@ Tag and leaves voice recording to the desktop.
 
 | Level field | What it does |
 |---|---|
-| Name | Sets the title. **Saves to** shows the derived package under `maps/<name>/`. |
+| Name | Starts with an unused title selected for typing. A blank or invalid name gets an inline message on leaving the field or trying to submit. |
 | Replace | On desktop, shows what another level of this name holds. [Replace and build](#in-place-of-another-map) keeps that level aside. |
 | Kind | Multiplayer or Campaign |
-| Start from | Search the starters from `map.templates` by name, description or source level. The source picture comes from that level's card when available. |
+| Start from | Search `map.templates` by name, description or source level, grouped by source. The card shows the source picture when available and two facts about the starter's contents. |
 | Made for | Pick at least one supported multiplayer game type. The starter supplies its own goals and equipment. |
-| Make | Checks the name, replacement, source level and game types before starting the build. |
+| Saves to | Chooses the working package for edits after the level builds. **New package…** makes a local package. |
+| Make | Checks the name, replacement, source level and game types. If unavailable, the reason appears beside the button. |
 
 Studio builds Halo 2 maps as a derived package that opens ready to play
 (`[base] derived = true`) in `<data>/maps/<name>/`. **Carry on behind** dismisses the progress dialog while the build runs.

@@ -9,6 +9,10 @@ use starter_map::{Kind, Template, replaced};
 #[derive(Clone, Debug)]
 pub struct NewMapForm {
     pub route: usize,
+    pub(crate) destination: crate::app::new_asset::PackageDraft,
+    pub(crate) saves_to: String,
+    pub(crate) suggest_title: bool,
+    pub(crate) suggest_package: bool,
     pub package: String,
     pub rules: Option<String>,
     pub voice: Option<String>,
@@ -64,6 +68,10 @@ impl Default for NewMapForm {
     fn default() -> Self {
         Self {
             route: 0,
+            destination: Default::default(),
+            saves_to: String::new(),
+            suggest_title: true,
+            suggest_package: true,
             package: String::new(),
             rules: None,
             voice: None,
@@ -79,20 +87,17 @@ impl Default for NewMapForm {
     }
 }
 
-/// What a map of `kind` from `t` holds, in one line.
-pub(crate) fn holds_line(t: &Template, kind: Kind) -> String {
+/// Two lines short enough to sit next to the source picture.
+pub(crate) fn starter_facts(t: &Template, kind: Kind) -> [String; 2] {
+    let count = |n: usize, noun: &str| format!("{n} {noun}{}", if n == 1 { "" } else { "s" });
     match kind {
-        Kind::Multiplayer => format!(
-            "Holds {} spawns, {} flags, {} equipment spawners and supports {}",
-            t.multiplayer.spawns.len(),
-            t.multiplayer.flags.len(),
-            t.multiplayer.items.len(),
-            t.multiplayer.modes.iter().map(|m| m.name()).collect::<Vec<_>>().join(", ")
-        ),
-        Kind::Campaign => format!(
-            "Holds the player's start and a squad of {} with {} firing positions",
-            t.campaign.ai.squad.count,
-            t.campaign.ai.zone.firing_positions.len()
-        ),
+        Kind::Multiplayer => [
+            format!("{}, {}", count(t.multiplayer.spawns.len(), "start"), count(t.multiplayer.flags.len(), "goal")),
+            count(t.multiplayer.items.len(), "equipment spawner"),
+        ],
+        Kind::Campaign => [
+            format!("One squad of {}", t.campaign.ai.squad.count),
+            count(t.campaign.ai.zone.firing_positions.len(), "firing position"),
+        ],
     }
 }

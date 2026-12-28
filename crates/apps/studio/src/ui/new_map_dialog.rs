@@ -5,7 +5,7 @@ use std::cell::OnceCell;
 use dear_imgui_rs::Ui;
 use starter_map::{Kind, Mode, Template};
 
-use super::kit::{self, button::{Button, Tone}, dialog::{Body, Dialog, Foot}, icon::Icon, row::Row, tips::Tip, words};
+use super::kit::{self, button::{Button, Tone}, dialog::{Body, Choice, Dialog, Foot}, field::{Combo, TextField}, icon::Icon, row::Row, tips::Tip};
 use super::map_list::MapListUi;
 use crate::app::new_map::{self, NewMapForm};
 use crate::app::{Action, App, rules_edit, working_package};
@@ -67,18 +67,25 @@ fn source(ui: &Ui, app: &App, form: &mut NewMapForm, starters: &[(&'static str, 
                 list.select(0);
             }
             let query = form.query.to_lowercase();
-            let matches: Vec<_> = starters.iter().filter(|(_, t)| {
+            let mut matches: Vec<_> = starters.iter().filter(|(_, t)| {
                 let text = format!("{} {} {}", t.title, t.common(form.kind).base, t.description).to_lowercase();
                 query.split_whitespace().all(|word| text.contains(word))
             }).collect();
+            matches.sort_by(|a, b| a.1.common(form.kind).base.cmp(b.1.common(form.kind).base));
             let initial = matches.iter().position(|s| s.0 == form.template).unwrap_or_default();
             let mut at = list.cursor(matches.len(), initial);
-            list.list("##starters", matches.len(), false, || {
+            let mut last = None;
+            let groups = matches.chunk_by(|a, b| a.1.common(form.kind).base == b.1.common(form.kind).base).count();
+            list.list("##starters", matches.len() + groups, false, || {
                 for (i, (name, t)) in matches.iter().copied().enumerate() {
                     let base = t.common(form.kind).base;
+                    if last != Some(base) {
+                        kit::row::group(ui, &app.name_of_map(base));
+                        last = Some(base);
+                    }
                     let image = app.starter_picture(base).and_then(|p| pictures.picture(gpu, &format!("new-base-{base}"), &p));
                     let id = format!("new-map-starter-{name}");
-                    let row = Row::new(&id, &t.title).picture(image).icon(Icon::Level).note(base).does(short(&t.description));
+                    let row = Row::new(&id, &t.title).picture(image).icon(Icon::Level).does(short(&t.description));
                     if list.pick(row, at == i) { at = i; }
                 }
             });
@@ -101,22 +108,33 @@ fn source(ui: &Ui, app: &App, form: &mut NewMapForm, starters: &[(&'static str, 
 
 fn level(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, pictures: &mut MapListUi,
          gpu: &mut Gpu<'_>) -> (Option<String>, bool) {
-    d.input("Name", "new-map-name", Tip::new("Name", "The level name in the game's menus"), "Hill", &mut form.title, None);
+    if std::mem::take(&mut form.suggest_title) && form.title.is_empty() {
+        let data = app.data_root();
+        for n in 1.. {
+            let title = if n == 1 { "Quarry".to_owned() } else { format!("Quarry {n}") };
+            let Ok(key) = starter_map::template::map_name(&title) else { break };
+            if form.look_up(&data, &key).is_none() {
+                form.title = title;
+                break;
+            }
+        }
+    }
+    let reviewed = d.form("Name", |width| {
+        let tip = Tip::new("Name", "The level name in the game's menus");
+        let changed = TextField::new("new-map-name", tip, "Level name", width).select_all().show(ui, &mut form.title);
+        d.reviewed("new-map-name", changed)
+    });
     let name = starter_map::template::map_name(&form.title);
     let there = form.look_up(&app.data_root(), name.as_deref().unwrap_or_default()).cloned();
-    if let Some(there) = there.as_ref().filter(|_| REPLACES) {
-        d.ask(&format!("{} already exists.", there.title),
-            &format!("Replacing it removes {}. File > Bring back the replaced map swaps the two.", there.holds));
-        kit::tips::told(ui, kit::button::flip_setting(ui, &format!("Replace {}", there.title), "new-map-replace", &mut form.replace),
-            "Keeps the old level aside and builds the new one in its place");
-    }
     let replaces = REPLACES && there.is_some() && form.replace;
     let taken = there.as_ref().filter(|_| !replaces).map(|t| t.title.as_str());
     let mut reason = build_reason(&form.title, name.is_ok(), taken, None)
         .or_else(|| name.as_deref().ok().filter(|_| replaces).and_then(|n| app.replace_refusal(n)));
-    d.form("Kind", |_| {
+    let name_issue = reason.clone();
+    d.form("Kind", |width| {
         let at = KINDS.iter().position(|k| k.0 == form.kind).unwrap_or_default();
-        if let Some(i) = kit::tabs::segmented_tips(ui, &KINDS.map(|k| k.1), &KINDS.map(|k| k.2), "new-map-kind", at) {
+        let tip = Tip::new("Kind", KINDS[at].2);
+        if let Some(i) = Combo::new("new-map-kind", tip, KINDS[at].1, width).choose(ui, &KINDS.map(|k| k.1), at) {
             form.kind = KINDS[i].0;
         }
     });
@@ -128,22 +146,16 @@ fn level(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, pictures: &mut
             return;
         };
         let base = chosen.common(form.kind).base;
-        let mut pick = d.form("Start from", |_| {
-            let hit = kit::button::picker(ui, &chosen.title, "new-map-source");
-            kit::tips::says(ui, "Choose a starter and the level it takes its tags from");
-            hit
+        let mut pick = d.form("Start from", |width| {
+            let tip = Tip::new("Start from", "Choose a starter and the level it takes its tags from");
+            kit::form::picker(ui, "new-map-source", tip, &chosen.title, width, Some(Icon::Level))
         });
-        d.form("", |width| {
-            if let Some(pic) = app.starter_picture(base)
-                && let Some(id) = pictures.picture(gpu, &format!("new-base-{base}"), &pic) {
-                let w = width.min(144.0);
-                pick |= kit::card::Shot {
-                    id: "new-base", tip: Tip::new(base, short(&chosen.description)), note: "",
-                    picture: Some((id, [pic.width, pic.height])), icon: Icon::Level, off: None,
-                }.alone(ui, [w, w * 0.5625]).clicked;
-            }
-            words::body(ui, format!("Source level · {base}"));
-            words::note(ui, short(&chosen.description), None);
+        let picture = app.starter_picture(base).and_then(|pic| {
+            pictures.picture(gpu, &format!("new-base-{base}"), &pic).map(|id| (id, [pic.width, pic.height]))
+        });
+        let facts = new_map::starter_facts(chosen, form.kind);
+        pick |= d.form("", |width| {
+            kit::form::source_card(ui, "new-base", width, picture, &app.name_of_map(base), [&facts[0], &facts[1]])
         });
         if form.kind == Kind::Multiplayer {
             let modes = form.modes.get_or_insert_with(|| chosen.multiplayer.modes.clone());
@@ -161,26 +173,31 @@ fn level(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm, pictures: &mut
                 }
             });
             reason = reason.take().or_else(|| mode_reason(chosen, modes));
-            d.form("Includes", |_| words::body(ui, format!("{} starts, {} goals and {} equipment spawners",
-                chosen.multiplayer.spawns.len(), chosen.multiplayer.flags.len(), chosen.multiplayer.items.len())));
-        } else {
-            d.note(new_map::holds_line(chosen, form.kind));
         }
         reason = reason.take().or_else(|| app.new_map_refusal_for(chosen, form.kind));
         if pick { form.query.clear(); }
         let mut open = pick || ui.is_popup_open(SOURCE);
         source(ui, app, form, starters, pictures, gpu, &mut open);
     });
-    if let Ok(n) = name {
-        d.form("Saves to", |_| words::body(ui, format!("maps/{n}/")));
+    d.destination_slot();
+    form.destination.draw_for_edits(ui, app, d, &mut form.saves_to);
+    reason = reason.or_else(|| form.destination.blocked(&form.saves_to).map(str::to_owned));
+    if let Some(there) = there.as_ref().filter(|_| REPLACES && (reviewed || form.replace)) {
+        d.form("", |_| {
+            let tip = Tip::new("Replace the existing level", "Keeps the old level aside. File > Bring back the replaced map swaps the two.");
+            kit::button::check(ui, "new-map-replace", &tip, &mut form.replace, false, None);
+        });
+        d.form("", |_| d.ask(&format!("Replace {}?", there.title), &format!("This replaces {}.", there.holds)));
+    } else if reviewed && let Some(why) = name_issue {
+        d.form("", |_| d.error(&why));
     }
-    if let Some(e) = app.new_map_error() {
-        super::states::failed(ui, "The level was not built", e);
+    if form.built && let Some(e) = app.new_map_error() {
+        d.form("", |_| super::states::failed(ui, "The level was not built", e));
     }
     (reason, replaces)
 }
 
-/// The same first step appears under the starters and on the disabled button.
+/// Give the first step beside the disabled button.
 /// `taken` is the map that has the name, while it is not to be replaced.
 fn build_reason(title: &str, valid: bool, taken: Option<&str>, refusal: Option<&str>) -> Option<String> {
     if title.trim().is_empty() {
@@ -200,48 +217,59 @@ fn build_reason(title: &str, valid: bool, taken: Option<&str>, refusal: Option<&
 
 /// Rules and voices already have named starters. Keep their choices when
 /// visiting another kind, independently of the level source search.
-fn choices(d: &Body<'_>, route: usize, rows: &[(String, String)], picked: &mut Option<String>) {
-    let (_, icon, does) = ROUTES[route];
+fn choices(d: &Body<'_>, route: usize, rows: &[(String, String)], picked: &mut Option<String>, query: &mut String) {
+    let (_, icon, tip) = ROUTES[route];
     let initial = rows.iter().position(|(id, _)| Some(id) == picked.as_ref()).unwrap_or_default();
-    let mut at = d.cursor(rows.len(), initial);
-    d.list("##new-options", rows.len(), false, || {
-        for (i, (_, title)) in rows.iter().enumerate() {
-            if d.pick(Row::new(&format!("new-option-{i}"), title).icon(icon).does(does), i == at) {
-                at = i;
-            }
-        }
-    });
-    d.select(at);
+    let options: Vec<_> = rows.iter().map(|(id, title)| {
+        let group = if id.is_empty() { "" } else if route == 4 { "Voices" } else { "Game types" };
+        (group, title.as_str())
+    }).collect();
+    let choice = Choice { id: "new-option", label: "Start from", tip, icon };
+    let at = choice.show(d, &options, initial, query).unwrap_or(initial);
     *picked = rows.get(at).map(|p| p.0.clone()).filter(|s| !s.is_empty());
 }
 
 fn other(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm) -> Option<String> {
+    if matches!(form.route, 2..=5) {
+        d.starter_slot();
+    }
+    let fact = |label: &str, value: &str| d.form(label, |w| {
+        kit::field::Shown::new("new-start", Tip::new(label, value), value, w).show(ui);
+    });
     match form.route {
-        1 => words::wrapped(ui, "Make a camera track here. For other tag types use the desktop editor."),
-        2 => words::wrapped(ui, "Choose a picture to paint, bring in or make in the picture editor."),
-        3 => words::wrapped(ui, "Start an empty mix and add sounds in the sound editor."),
+        1 => fact("Tag type", "Camera track"),
+        2 => fact("Start from", "Choose a source in the picture editor"),
+        3 => fact("Start from", "An empty mix in the sound editor"),
         4 => {
             let voices = app.new_voices();
             if voices.is_empty() {
+                fact("Start from", "No voices available");
                 return Some("Open a voice on the desktop to make a line".into());
             }
-            words::wrapped(ui, "Choose a voice for the new line");
-            choices(d, 4, &voices, &mut form.voice);
+            choices(d, 4, &voices, &mut form.voice, &mut form.query);
         }
         5 => {
             let mut rows = vec![(String::new(), "Blank script".to_owned())];
             rows.extend(rules_edit::starters().into_iter().map(|(name, _)| (name.clone(), name)));
-            words::wrapped(ui, "Start from");
-            choices(d, 5, &rows, &mut form.rules);
+            choices(d, 5, &rows, &mut form.rules, &mut form.query);
         }
         6 => match app.loaded_map() {
-            Some(name) => words::wrapped(ui, format!("Set up shots on {name}")),
-            None => return Some("Open a level to set up its shots".into()),
+            Some(name) => fact("Level", &app.name_of_map(name)),
+            None => {
+                fact("Level", "No level open");
+                return Some("Open a level to set up its shots".into());
+            }
         },
         7 => {
-            d.input("Name", "new-package-name", Tip::new("Name", "The name of the local package"), "Canyon night", &mut form.package, None);
-            words::wrapped(ui, "New changes will go to this package.");
-            return working_package::new_package(&form.package, &app.known_packages()).refusal();
+            let known = app.known_packages();
+            if std::mem::take(&mut form.suggest_package) && form.package.is_empty() {
+                form.package = super::package_dialogs::suggested_name(&known);
+            }
+            let issue = working_package::new_package(&form.package, &known).refusal();
+            let tip = Tip::new("Name", "New changes go to this local package");
+            let field = TextField::new("new-package-name", tip, "Package name", d.width()).select_all();
+            d.input_field("Name", field, &mut form.package, issue.as_deref());
+            return working_package::new_package(&form.package, &known).refusal();
         }
         _ => unreachable!(),
     }
@@ -298,7 +326,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, pictures:
         return;
     }
     let mut transfer = false;
-    Dialog::new(POPUP).preview().show(ui, &mut shown, |d| {
+    Dialog::new(POPUP).creation().show(ui, &mut shown, |d| {
         let mut reason = None;
         let mut replaces = false;
         d.body_named("##new-map-starters", || {
@@ -311,7 +339,6 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, pictures:
                 } else {
                     reason = other(ui, d, app, &mut form);
                 }
-                if let Some(why) = &reason { d.error(why); }
             });
         });
         if transfer { return true; }
@@ -326,8 +353,11 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, pictures:
         let cancel = Button::new("new-map-cancel", "Cancel", "Closes without creating anything");
         match d.buttons(&[(Foot::Does, build), (Foot::Leaves, cancel)]) {
             Some(Foot::Does) if form.route == 0 => {
+                let target = app.edit_target();
+                let current = target.as_deref().unwrap_or(crate::app::patch_store::SCRATCH);
                 actions.push(Action::NewMap {
                     title: form.title.clone(),
+                    saves_to: (form.saves_to != current).then(|| form.saves_to.clone()),
                     kind: form.kind,
                     template: form.template,
                     replace: replaces,
@@ -355,6 +385,88 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, pictures:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_dialog_layout_audit() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use crate::script::{Button as Mouse, Step};
+        use crate::theme::{self, Theme};
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let temp = crate::app::map_cards_tests::Temp::new("new-dialog-layout");
+        for palette in [Theme::Dark, Theme::Light] {
+            let _shot = theme::photograph(palette);
+            for width in [1000.0, 1440.0] {
+                let size = [width, 800.0];
+                let Ok(mut h) = Headless::new(size, 1.0) else { return };
+                let mut app = App::new();
+                app.set_data_root(temp.0.join("data"));
+                app.dialog_set("new-map", true, &serde_json::Value::Null, true).ok().unwrap();
+                h.frames(&mut app, 4).unwrap();
+                let frame = h.scene.find("win:###new-map").unwrap().0;
+                let saves = h.scene.find("###destination-package").unwrap().0;
+                assert!((frame[0] + frame[2] - width).abs() <= 2.0, "{frame:?}");
+                assert!((frame[1] + frame[3] - size[1]).abs() <= 2.0, "{frame:?}");
+                let pitch = kit::tokens::size::dialog_control();
+                let first = h.scene.find("###new-kind-0").unwrap().0;
+                for route in 0..ROUTES.len() {
+                    let row = h.scene.find(&format!("###new-kind-{route}")).unwrap().0;
+                    assert_eq!(row[3] - row[1], pitch);
+                    assert_eq!(row[1], first[1] + route as f32 * pitch);
+                }
+                for name in ["##new-map-name", "###new-map-kind", "###new-map-source", "##new-modes", "###destination-package"] {
+                    let rect = h.scene.find(name).unwrap().0;
+                    assert_eq!(rect[3] - rect[1], pitch, "{name}");
+                }
+                assert!(!app.dialogs.new_map.as_ref().unwrap().title.is_empty());
+                let mut grid = None;
+                for route in [0, 1, 2, 3, 4, 5, 6, 7, 0] {
+                    if grid.is_some() {
+                        h.step(&mut app, &Step::Click(format!("###new-kind-{route}"), Mouse::Left)).unwrap();
+                        h.frames(&mut app, 4).unwrap();
+                    }
+                    let id = if route == 1 { "###create-tag" } else { "###new-map" };
+                    assert_eq!(h.scene.find(&format!("win:{id}")).unwrap().0, frame, "kind {route}");
+                    if route == 1 {
+                        assert!(!app.edits.new_tag.as_ref().unwrap().path.is_empty());
+                    } else {
+                        assert_eq!(app.dialogs.new_map.as_ref().unwrap().route, route);
+                    }
+                    if route <= 1 {
+                        assert_eq!(h.scene.find("###destination-package").unwrap().0, saves);
+                    }
+                    let audit = kit::audit::forms();
+                    audit.assert_aligned();
+                    let mut count = 0;
+                    for (_, label, right, edges, actual) in audit.rows.iter().filter(|row| row.0.contains(id)) {
+                        assert_eq!(*grid.get_or_insert((*right, *edges)), (*right, *edges), "{label}");
+                        assert!((actual[1] - edges[1]).abs() <= 1.0, "{label}: {audit:?}");
+                        count += 1;
+                    }
+                    assert_eq!(count, match route { 0 => 6, 1 => 4, _ => 1 }, "kind {route}: {audit:?}");
+                    let issues: Vec<_> = crate::layout_check::check(&h.scene.items, &h.scene.windows, size)
+                        .into_iter().chain(crate::layout_check::check_items(&h.scene.items, &h.scene.windows))
+                        .filter(|f| f.window.contains(id)).collect();
+                    assert!(issues.is_empty(), "{palette:?} {width} {route}: {issues:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_blank_level_explains_make_before_showing_an_error_on_return() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1000.0, 800.0], 1.0) else { return };
+        let mut app = App::new();
+        let blank = serde_json::json!({"name": ""});
+        app.dialog_set("new-map", true, &blank, true).ok().unwrap();
+        h.frames(&mut app, 4).unwrap();
+        assert!(kit::audit::forms().errors.is_empty());
+        assert!(crate::probe::says("###new-map", "Enter a level name"));
+        h.step(&mut app, &crate::script::Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(kit::audit::forms().errors, ["Enter a level name"]);
+    }
 
     #[test]
     fn a_blank_name_explains_the_required_field_before_the_missing_base() {

@@ -119,6 +119,8 @@ pub(crate) const TOKENS: &[Token] = &[
     number!(size.DIALOG_TITLE, 28.0, 56.0),
     number!(size.DIALOG_FOOT, 40.0, 68.0),
     number!(size.DIALOG_WIDTH, 360.0, 660.0),
+    number!(size.DIALOG_REPORT, 480.0, 760.0),
+    number!(size.DIALOG_CREATION, 560.0, 900.0),
     number!(size.DIALOG_WIDE, 600.0, 1080.0),
     number!(size.DIALOG_PREVIEW, 180.0, 360.0),
     number!(size.DIALOG_ROW, 22.0, 44.0),

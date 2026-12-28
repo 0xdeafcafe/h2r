@@ -95,8 +95,52 @@ pub(crate) fn check_contained<'a>(
 /// Start recording this frame's controls (the headless frames,
 /// beside `probe::begin`); the real window never records.
 pub fn begin() {
+    #[cfg(test)]
+    FORMS.with_borrow_mut(|a| *a = FormAudit::default());
     DRAWN.with(|d| *d.borrow_mut() = Some(Vec::new()));
     overlay::begin();
+}
+
+#[cfg(test)]
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FormAudit {
+    /// Window, label, label right, allocated field edges and actual group edges.
+    pub rows: Vec<(String, String, f32, [f32; 2], [f32; 2])>,
+    pub errors: Vec<String>,
+}
+
+#[cfg(test)]
+impl FormAudit {
+    pub(crate) fn assert_aligned(&self) {
+        assert!(self.errors.is_empty(), "error on opening: {:?}", self.errors);
+        let mut grids = std::collections::HashMap::new();
+        for (window, label, right, edges, actual) in &self.rows {
+            let grid = grids.entry(window).or_insert((*right, *edges));
+            assert_eq!(*grid, (*right, *edges), "{window}: {label} moved off the form grid");
+            assert!((actual[0] - edges[0]).abs() <= 1.0 && actual[1] <= edges[1] + 1.0,
+                "{window}: {label} extends outside the field column: {actual:?} vs {edges:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static FORMS: RefCell<FormAudit> = RefCell::new(FormAudit::default());
+}
+
+#[cfg(test)]
+pub(super) fn form_row(label: &str, right: f32, edges: [f32; 2], min: [f32; 2], max: [f32; 2]) {
+    FORMS.with_borrow_mut(|a| a.rows.push((crate::probe::current_window(), label.into(), right, edges, [min[0], max[0]])));
+}
+
+#[cfg(test)]
+pub(super) fn form_error(why: &str) {
+    FORMS.with_borrow_mut(|a| a.errors.push(why.into()));
+}
+
+#[cfg(test)]
+pub(crate) fn forms() -> FormAudit {
+    FORMS.with_borrow(Clone::clone)
 }
 
 /// The controls drawn since [`begin`].

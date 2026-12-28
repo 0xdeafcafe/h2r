@@ -29,6 +29,12 @@ thread_local! {
     // A nested picker saves the enclosing form's request.
     static CHOICES: std::cell::RefCell<std::collections::HashMap<u32, usize>> = Default::default();
     static FIRST: Cell<Option<bool>> = const { Cell::new(None) };
+    static REVIEWED: std::cell::RefCell<std::collections::HashSet<(u32, u32)>> = Default::default();
+}
+
+fn forget(id: u32) {
+    CHOICES.with_borrow_mut(|c| c.remove(&id));
+    REVIEWED.with_borrow_mut(|seen| seen.retain(|(owner, _)| *owner != id));
 }
 
 pub(super) fn first_field(ui: &Ui, enabled: bool) -> bool {
@@ -43,6 +49,14 @@ pub(super) fn first_field(ui: &Ui, enabled: bool) -> bool {
 
 pub(super) fn field_height(normal: f32) -> f32 {
     if FIRST.get().is_some() { size::dialog_control() } else { normal }
+}
+
+pub(super) fn in_row<T>(draw: impl FnOnce() -> T) -> T {
+    let docked = FIRST.get().is_none();
+    if docked { FIRST.set(Some(false)); }
+    let result = draw();
+    if docked { FIRST.set(None); }
+    result
 }
 
 #[derive(Debug, PartialEq)]
@@ -72,13 +86,13 @@ pub(crate) struct Dialog<'a> {
     id: &'a str,
     title: &'a str,
     lead: &'a str,
-    wide: bool,
+    width: Option<f32>,
     close_id: &'a str,
 }
 
 impl<'a> Dialog<'a> {
     pub(crate) fn new(id: &'a str) -> Self {
-        Self { id, title: id.split("##").next().unwrap_or(id), lead: "", wide: false, close_id: "dialog-close" }
+        Self { id, title: id.split("##").next().unwrap_or(id), lead: "", width: None, close_id: "dialog-close" }
     }
 
     pub(crate) fn close_id(mut self, id: &'a str) -> Self {
@@ -98,7 +112,19 @@ impl<'a> Dialog<'a> {
     }
 
     pub(crate) fn preview(mut self) -> Self {
-        self.wide = true;
+        self.width = Some(size::dialog_wide());
+        self
+    }
+
+    /// One size for every kind in File > New.
+    pub(crate) fn creation(mut self) -> Self {
+        self.width = Some(size::dialog_creation());
+        self
+    }
+
+    /// A summary with two columns of facts and a checklist.
+    pub(crate) fn report(mut self) -> Self {
+        self.width = Some(size::dialog_report());
         self
     }
 
@@ -128,7 +154,7 @@ impl<'a> Dialog<'a> {
         let up = ui.is_popup_open(self.id);
         let id = ui.get_id(self.id).raw();
         if !up || !*want {
-            CHOICES.with_borrow_mut(|c| c.remove(&id));
+            forget(id);
         }
         if !*want {
             if up {
@@ -143,7 +169,10 @@ impl<'a> Dialog<'a> {
         let viewport = ui.main_viewport();
         let [x, y] = viewport.work_pos();
         let [w, h] = viewport.work_size();
-        let bounds = layout([w, h], self.wide);
+        let mut bounds = layout([w, h], self.width.is_some());
+        if let Some(width) = self.width {
+            bounds.width = bounds.width.min(width);
+        }
         let width = bounds.width;
         popup_anchor::next_window_bounds([width, 0.0], [width, bounds.head + bounds.body_max + bounds.foot]);
         // SAFETY: next-window request on the current UI thread.
@@ -179,7 +208,7 @@ impl<'a> Dialog<'a> {
         let done = draw(&d);
         let cancel = if !d.foot.get() { d.dismiss() } else { d.cancelled() };
         if done || cancel {
-            CHOICES.with_borrow_mut(|c| c.remove(&id));
+            forget(id);
             ui.close_current_popup();
             *want = false;
         }
@@ -278,21 +307,25 @@ impl Body<'_> {
         let ui = self.ui;
         let [x,y] = ui.cursor_screen_pos();
         let width = self.width();
-        let left = (width * 0.24).clamp(100.0,170.0).min(width * 0.4);
+        let left = (width * 0.24).round().clamp(100.0,170.0).min(width * 0.4);
         let gap = size::dialog_column();
-        let height = (self.bounds.body_max - 2.0 * size::dialog_inset()).clamp(130.0,336.0);
+        let height = (self.bounds.body_max - 2.0 * size::dialog_inset()).clamp(130.0, 12.0 * size::dialog_row());
         let mut selected = current.min(choices.len().saturating_sub(1));
         let mut in_list = !ui.is_any_item_active() && !ui.is_any_item_focused();
-        super::touch::scroll(ui,&format!("##{id}-choices"),[left,height],|| {
+        let list_h = height.min(choices.len() as f32 * size::dialog_row());
+        let dl = theme::paint();
+        fill(&dl, [x, y], [x + left, y + list_h], t::DIALOG_WELL);
+        super::touch::scroll(ui,&format!("##{id}-choices"),[left,list_h],|| {
             super::touch::tight(ui,|| {
                 for (i,&(name,icon,does)) in choices.iter().enumerate() {
                     let hit = Row::new(&format!("{id}-kind-{i}"),name).icon(icon).list()
-                        .selected(i==current,true).does(does).show(ui);
+                        .selected(i==current,true).does(does).pick(ui);
                     in_list |= hit.at.focused;
                     if hit.clicked || hit.opened { selected = i; }
                 }
             });
         });
+        line(&dl, [x, y], [x + left, y + list_h], t::FIELD_LINE);
         if in_list { selected = self.step(selected, choices.len()); }
         ui.set_cursor_screen_pos([x+left+gap,y]);
         super::touch::scroll(ui,&format!("##{id}-form-{selected}"),[(width-left-gap).max(1.0),height],|| draw(selected));
@@ -363,20 +396,25 @@ impl Body<'_> {
     }
 
     pub(crate) fn form<T>(&self, label: &str, draw: impl FnOnce(f32) -> T) -> T {
-        let ui = self.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let room = self.width();
-        let gap = size::dialog_column();
-        let col = size::dialog_label().min((room - gap) * 0.4).max(0.0);
-        let label_w = ui.calc_text_size(label)[0].ceil().min(col);
-        text(ui, &theme::paint(), x + col - label_w, y, size::dialog_control(), label_w, t::DIALOG_LABEL, label);
-        ui.set_cursor_screen_pos([x + col + gap, y]);
-        let value = draw((room - col - gap).max(1.0));
-        end_at(ui, [x, ui.item_rect_max()[1].max(y + size::dialog_control()) + space::edge()]);
-        value
+        super::form::dialog_row(self.ui, label, draw)
+    }
+
+    pub(crate) fn starter_slot(&self) {
+        let top = 2.0 * (size::dialog_control() + space::icon());
+        self.space((top - self.ui.cursor_pos()[1]).max(0.0));
+    }
+
+    /// Keep the destination below the space for three fields, a starter
+    /// preview and its options, even for kinds without a picture.
+    pub(crate) fn destination_slot(&self) {
+        let rows = 4.0 * (size::dialog_control() + space::icon());
+        let top = rows + super::form::source_height() + space::icon();
+        self.space((top - self.ui.cursor_pos()[1]).max(0.0));
     }
 
     pub(crate) fn error(&self, why: &str) {
+        #[cfg(test)]
+        super::audit::form_error(why);
         let ui = self.ui;
         let [x, y] = ui.cursor_screen_pos();
         let left = size::ICON + space::icon();
@@ -395,12 +433,26 @@ impl Body<'_> {
             let ui = self.ui;
             let at = ui.cursor_screen_pos();
             let changed = field.with_width(w).show(ui, value);
-            if let Some(why) = error.filter(|_| !changed) {
+            let reviewed = self.reviewed(field.id(), changed);
+            if let Some(why) = error.filter(|_| reviewed) {
                 line(&theme::paint(), at, [at[0] + w, at[1] + size::dialog_control()], t::DIALOG_DANGER);
                 ui.set_cursor_screen_pos([at[0], at[1] + size::dialog_control() + space::icon()]);
                 self.error(why);
             }
             changed
+        })
+    }
+
+    /// Ask just after the input. Editing clears an old diagnosis until
+    /// the person leaves the field or tries to submit the new value.
+    pub(crate) fn reviewed(&self, field: &str, changed: bool) -> bool {
+        let key = (self.id, self.ui.get_id(field).raw());
+        REVIEWED.with_borrow_mut(|seen| {
+            if changed { seen.remove(&key); }
+            if !self.blocked() && (self.ui.is_item_deactivated() || return_pressed(self.ui)) {
+                seen.insert(key);
+            }
+            seen.contains(&key)
         })
     }
 
@@ -498,7 +550,7 @@ impl Body<'_> {
         self.well(id, list_height(rows, true) - 4.0 * size::dialog_border() + extra, draw);
     }
 
-    pub(crate) fn new_row(&self, icon: Icon, id: &str, hint: &str, value: &mut String, focus: bool, issue: Option<&str>) -> bool {
+    pub(crate) fn new_row(&self, icon: Icon, id: &str, hint: &str, value: &mut String, focus: bool, issue: Option<&str>) -> (bool, bool) {
         let ui = self.ui;
         let [x, y] = ui.cursor_screen_pos();
         let w = self.width();
@@ -512,7 +564,8 @@ impl Body<'_> {
         }
         let at = ui.cursor_screen_pos();
         let width = (w - left - space::edge()).max(1.0);
-        let changed = field::TextField::new(id, Tip::new("Name", hint), hint, width).show(ui, value);
+        let changed = field::TextField::new(id, Tip::new("Name", hint), hint, width).select_all().show(ui, value);
+        let left_or_submitted = ui.is_item_deactivated() || return_pressed(ui);
         if focus {
             ui.set_scroll_here_y(0.0);
         }
@@ -525,7 +578,7 @@ impl Body<'_> {
             y + h
         };
         end_at(ui, [x, bottom]);
-        changed
+        (changed, left_or_submitted)
     }
 
     pub(crate) fn list_height(&self, rows: usize) -> f32 {
@@ -570,7 +623,7 @@ impl Body<'_> {
     ) {
         let ui = self.ui;
         let [x, y] = ui.cursor_screen_pos();
-        let height = self.preview_height();
+        let height = self.preview_height().min(size::dialog_row() * 12.0);
         let w = (self.width() - size::PANE_GAP).max(2.0);
         let usual = size::dialog_preview().min(w * 0.5);
         let ends = [usual.min(w * 0.35), (w - usual).max(usual)];
@@ -667,8 +720,23 @@ impl Body<'_> {
         let wanted = measured.clone().map(|(_, _, w)| w).sum::<f32>();
         let scale = ((room - gaps) / wanted.max(1.0)).clamp(0.0, 1.0);
         let mut at = x + w - inset - gaps - wanted * scale;
-        if !split {
-            text(ui, &dl, x + inset, y, h, (at - x - inset - gap).max(0.0), t::DIM, &self.note.borrow());
+        // A disabled action explains itself without a hover, even when a
+        // navigation button sits on the other side of the footer.
+        let reason = buttons.iter().find(|(role, _)| *role == Foot::Does).and_then(|(_, b)| b.reason())
+            .or_else(|| split.then(|| buttons.iter().find_map(|(_, b)| b.reason())).flatten());
+        let note = self.note.borrow();
+        let message = reason.unwrap_or(if split { "" } else { note.as_str() });
+        let offset = if split { measured.clone().next().map_or(0.0, |(_, _, width)| width * scale + gap) } else { 0.0 };
+        let start = x + inset + offset;
+        let available = (at + offset - start - gap).max(0.0);
+        if !message.is_empty() && available > 0.0 {
+            let lines = ui.calc_text_size_with_opts(message, false, available)[1];
+            if lines <= h && lines > ui.text_line_height() {
+                ui.set_cursor_screen_pos([start, mid(y, h, lines)]);
+                words::paragraph(ui, message, t::DIM, available);
+            } else {
+                text(ui, &dl, start, y, h, available, t::DIM, message);
+            }
         }
         let mut chosen = None;
         let mut main = false;
@@ -723,3 +791,6 @@ pub(crate) fn close_popup_unshown(id: &str) {
 
 #[cfg(test)]
 mod tests;
+
+mod choice;
+pub(crate) use choice::Choice;

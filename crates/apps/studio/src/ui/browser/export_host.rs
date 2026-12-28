@@ -56,7 +56,7 @@ impl ExportUi {
         }
         let mut shown = true;
         let mut stop = false;
-        Dialog::new(POPUP).preview().show(ui, &mut shown, |d| {
+        Dialog::new(POPUP).report().show(ui, &mut shown, |d| {
             let previous = app.xbox.this_game;
             let off = d.body_named("##xbox-rows", || self.body(ui, d, app, gpu, pictures));
             let this = app.xbox.this_game;

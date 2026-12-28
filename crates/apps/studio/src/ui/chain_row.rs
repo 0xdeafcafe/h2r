@@ -4,6 +4,7 @@
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::ButtonKind;
 use crate::ui::kit::form::layout;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::words;
 use dear_imgui_rs::{MouseButton, Ui, WindowFlags};
 
@@ -55,6 +56,7 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
         state.page = page;
         state.package = page == 2;
         state.query = app.dialogs.open_query.take().unwrap_or_default();
+        state.source_error = None;
     }
     let id = super::OPEN_DIALOG;
     let mut want = ask.is_some() || (ui.is_popup_open(id) && levels != Some(false) && packages != Some(false));
@@ -82,7 +84,6 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
     let mut reveal = None;
     Dialog::new(id).preview().show(ui,&mut want,|d| {
         if state.page == 4 {
-            let path = std::path::PathBuf::from(state.source.trim());
             let mut back = false;
             d.body(|| {
                 if let Some(progress) = app.opening_source() {
@@ -92,10 +93,14 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
                         app.cancel_source_open();
                     }
                 } else {
-                    d.input("Path","here-source-path",Tip::new("Path","A disc image, map or maps folder"),"Choose or drop a file",&mut state.source,None);
-                    if path != std::path::PathBuf::from(state.source.trim()) { state.source_error = None; }
-                    if let Some(why) = &state.source_error { d.error(&crate::plain::shown(why)); }
-                    bar::action_group(ui,|row| {
+                    if d.input("Path","here-source-path",Tip::new("Path","A disc image, map or maps folder"),
+                        "Choose or drop a file",&mut state.source,None) {
+                        state.source_error = None;
+                    }
+                    if let Some(why) = &state.source_error {
+                        d.form("", |_| d.error(&crate::plain::shown(why)));
+                    }
+                    d.form("", |_| bar::action_group(ui,|row| {
                         if row.show(kit::button::Button::new("here-source-choose","Choose disc or map","Selects a file on this computer"))
                             && let Some(p) = crate::ui::file_dialog::FileDialog::new().set_title("Open a disc image or map")
                                 .add_filter("Disc image or map",&["iso","xiso","map"]).pick_file() {
@@ -108,9 +113,13 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
                             state.source_error = None;
                         }
                         back = row.show(kit::button::Button::new("here-back","Back","Returns to the level list"));
-                    });
+                    }));
                     if let Some(folder) = app.content_folder() {
-                        words::muted(ui,format!("Disc folder   {}",folder.display()));
+                        d.form("Disc folder", |width| {
+                            let path = folder.display().to_string();
+                            let tip = Tip::new("Disc folder", &path);
+                            kit::field::Shown::new("here-disc-folder", tip, &words::fit_middle(ui, &path, width), width).show(ui);
+                        });
                     }
                 }
             });
@@ -136,31 +145,40 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
         let mut browse = false;
         let mut close_level = false;
         d.body(|| {
-            if ask.is_some() { d.select(0); }
-            if d.search("here-search","Find a level, tag or package",&mut state.query) { d.select(0); }
+            let mut reset = d.search("here-search","Find a level, tag or package",&mut state.query);
             let query = state.query.trim().to_lowercase();
             let catalog = app.level_catalog("");
             let games: Vec<_> = catalog.tabs.iter().filter(|t| t.key != crate::app::level_catalog::CONTENT).collect();
             let mut game = games.iter().position(|t| state.tab.as_deref() == Some(t.key.as_str()))
                 .or_else(||games.iter().position(|t| t.groups.iter().flat_map(|g| &g.entries).any(|e| e.current))).unwrap_or(0);
             let kinds = ["Levels","Tags","Packages","Recent"];
+            let labels: Vec<_> = games.iter().map(|t| t.label.as_str()).collect();
+            let room = d.width();
+            let tab_width = kit::tabs::segmented_width(ui, &kinds.map(str::to_owned)).min(room);
+            let x = ui.cursor_screen_pos()[0];
             bar::action_group(ui,|row| {
-                if let Some(i) = row.item(320.0,|ui| kit::tabs::segmented_tips(ui,&kinds,
-                    &["Levels in a game","Tags in the open level","Local and level packages","Recently opened levels"],"open-kinds",state.page)) {
-                    state.page = i; d.select(0);
-                }
-                if state.page == 0 && !games.is_empty() {
-                    let labels: Vec<_> = games.iter().map(|t| t.label.as_str()).collect();
-                    let tip = Tip::new("Game","Lists levels for this game");
-                    if let Some(i) = row.item(138.0,|ui|kit::field::Combo::new("here-tabs",tip,labels[game],138.0).choose(ui,&labels,game)) {
-                        game = i; state.tab = Some(games[i].key.clone()); d.select(0);
-                    }
+                if let Some(i) = row.item(tab_width,|ui| kit::tabs::choice(ui,"Show",&kinds,
+                    &["Levels in a game","Tags in the open level","Local and level packages","Recently opened levels"],"open-kinds",state.page,tab_width)) {
+                    state.page = i;
+                    reset = true;
                 }
                 if state.page == 0 && (app.session.is_open() || app.loaded_halo1().is_some()) {
                     close_level = row.show(kit::button::Button::new("here-repository","Close level","Returns to Content"));
                 }
                 browse = row.show(kit::button::Button::new("open-browse","Browse","Chooses a disc, map or folder on this computer"));
             });
+            if state.page == 0 && !labels.is_empty() {
+                let width = size::LEVEL_CARD.min(room);
+                let left = x + room - width;
+                bar::same_line_with_room(ui, width + space::edge());
+                ui.set_cursor_screen_pos([left, ui.cursor_screen_pos()[1]]);
+                let tip = Tip::new("Game","Lists levels for this game");
+                if let Some(i) = kit::field::Combo::new("here-tabs",tip,labels[game],width).icon(Icon::Disc).choose(ui,&labels,game) {
+                    game = i;
+                    state.tab = Some(games[i].key.clone());
+                    reset = true;
+                }
+            }
             let mut rows = Vec::new();
             match state.page {
                 0 => if let Some(tab) = games.get(game) {
@@ -182,8 +200,14 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
                     }
                 }
                 2 => {
+                    let summaries = app.package_summaries();
                     for (id,name) in app.local_packages() {
-                        rows.push(Choice::package(&id,&name,true));
+                        let mut row = Choice::package(&id,&name,true);
+                        if let Some(package) = summaries.iter().find(|p| p.id == id) {
+                            row.title = package.name.clone();
+                            row.detail = package.line();
+                        }
+                        rows.push(row);
                     }
                     if app.session.is_open() {
                         for p in app.session.packages() {
@@ -201,8 +225,12 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
             if state.page != 1 && !query.is_empty() {
                 rows.retain(|r| [&r.title,&r.note,&r.detail,&r.id].iter().any(|s| s.to_lowercase().contains(&query)));
             }
-            let mut at = d.selection(rows.len());
-            d.note(format!("{} {}",rows.len(),kinds[state.page].to_lowercase()));
+            let initial = if state.page == 0 && query.is_empty() { first_level(&rows) } else { 0 };
+            reset |= ask.is_some();
+            if reset { d.select(initial); }
+            let mut at = d.cursor(rows.len(), initial);
+            let (one, many) = [("level","levels"), ("tag","tags"), ("package","packages"), ("recent level","recent levels")][state.page];
+            d.note(frame::plural(rows.len(), one, many));
             let mut accept = false;
             d.split_preview(["##open-list","open-divider","##open-detail"],&mut state.side,|pane,room| match pane {
                 PreviewPane::Choices => {
@@ -210,10 +238,10 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
                         words::wrapped(ui,if state.page == 1 && app.shown_tags().tags().is_empty() { "Open a level to see its tags" }
                             else if query.is_empty() { "Nothing here yet. Browse for a file or choose another list." } else { "No matches in this list" });
                     }
-                    let height = kit::tokens::size::row();
-                    if ui.is_key_pressed(dear_imgui_rs::Key::DownArrow) || ui.is_key_pressed(dear_imgui_rs::Key::UpArrow) {
+                    let height = size::row();
+                    if reset || ui.is_window_appearing() || ui.is_key_pressed(dear_imgui_rs::Key::DownArrow) || ui.is_key_pressed(dear_imgui_rs::Key::UpArrow) {
                         let top = at as f32 * height;
-                        if top < ui.scroll_y() || top + height > ui.scroll_y() + room[1] {
+                        if reset || top < ui.scroll_y() || top + height > ui.scroll_y() + room[1] {
                             ui.set_scroll_y((top-room[1]*0.5).max(0.0));
                         }
                     }
@@ -236,13 +264,16 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
                 }
                 PreviewPane::Detail => if let Some(r) = rows.get(at) {
                     let picture = r.texture(pictures,gpu);
-                    if picture.is_some() {
-                        let shot = kit::card::Shot { id:"open-preview",tip:Tip::new(&r.title,"Opens the selection"),note:"",picture,icon:r.icon,off:r.off.as_deref() };
-                        accept |= shot.alone(ui,[room[0],room[0]*9.0/16.0]).clicked;
+                    let shot = kit::card::Shot { id:"open-preview",tip:Tip::new(&r.title,"Opens the selection"),note:"",picture,icon:r.icon,off:r.off.as_deref() };
+                    accept |= shot.alone(ui,[room[0],room[0]*9.0/16.0]).clicked;
+                    {
+                        let _title = words::push_bold(ui);
+                        words::body(ui,words::fit_middle(ui, &r.title, room[0]));
                     }
-                    words::section(ui,&r.title);
-                    words::muted(ui,&r.note);
-                    words::wrapped(ui,crate::plain::shown(r.off.as_deref().unwrap_or(&r.detail)));
+                    words::muted(ui,words::fit_middle(ui, &r.note, room[0]));
+                    if r.off.is_none() && r.detail != r.note && r.detail != r.title {
+                        words::wrapped(ui,crate::plain::shown(&r.detail));
+                    }
                 },
             });
             d.select(at);
@@ -299,6 +330,14 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
 struct Choice {
     id:String, title:String, note:String, detail:String, icon:Icon, action:Option<Pick>,
     picture:Option<std::sync::Arc<crate::app::map_pack::Picture>>, off:Option<String>, location:Option<String>,
+}
+
+/// An import command can precede every level on the disc. Preview the
+/// current level, then a level that can open, ahead of the disc itself.
+fn first_level(rows: &[Choice]) -> usize {
+    rows.iter().position(|r| matches!(r.action, Some(Pick::Back)))
+        .or_else(|| rows.iter().position(|r| matches!(r.action, Some(Pick::Level(_) | Pick::ImportOpen(..)))))
+        .unwrap_or_default()
 }
 
 impl Choice {
@@ -624,6 +663,75 @@ pub(super) fn peek_card(ui: &Ui, app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_and_export_layout_audit() {
+        use crate::app::map_cards_tests::Temp;
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use crate::script::{Button, Step};
+        use crate::theme::Theme;
+
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let temp = Temp::new("open-export-layout");
+        let path = temp.0.join("example.map");
+        std::fs::write(&path, scenario_edit::fixture::fixture_retail()).unwrap();
+        for theme in [Theme::Dark, Theme::Light] {
+            let _shot = theme::photograph(theme);
+            let Ok(mut h) = Headless::new([1000.0, 800.0], 1.0) else { return };
+            let mut app = App::new();
+            app.set_data_root(temp.0.join("data"));
+            app.dispatch(crate::app::Action::OpenSource(path.clone()));
+            let click = |name: &str| Step::Click(name.into(), Button::Left);
+            let audit = |h: &mut Headless, app: &mut App, target: &str| {
+                for width in [1000.0, 1440.0] {
+                    let size = [width, 800.0];
+                    h.resize(size);
+                    for _ in 0..4 {
+                        h.frame(app, 1.0 / 60.0).unwrap();
+                        kit::audit::forms().assert_aligned();
+                    }
+                    h.scene.find(target).unwrap();
+                    let issues = crate::layout_check::check(&h.scene.items, &h.scene.windows, size)
+                        .into_iter().chain(crate::layout_check::check_items(&h.scene.items, &h.scene.windows))
+                        .filter(|f| ["###open-", "###here-", "##here-source-", "###export-target-", "###xbox-"]
+                            .iter().any(|id| f.item.contains(*id)))
+                        .collect::<Vec<_>>();
+                    assert!(issues.is_empty(), "{theme:?} {width} {target}: {issues:?}");
+                }
+            };
+            for id in ["open-package", "scenarios"] {
+                assert!(app.dialog_set(id, true, &serde_json::Value::Null, true).is_ok());
+                audit(&mut h, &mut app, "###open-browse");
+                if id == "scenarios" {
+                    h.step(&mut app, &click("###open-browse")).unwrap();
+                    audit(&mut h, &mut app, "##here-source-path");
+                    assert!(kit::audit::forms().rows.iter().any(|r| r.1 == "Path"));
+                    h.step(&mut app, &click("###here-source-cancel")).unwrap();
+                } else {
+                    h.step(&mut app, &click("###open-selection-cancel")).unwrap();
+                }
+            }
+            app.ask_game_export();
+            audit(&mut h, &mut app, "###export-target-0");
+            h.step(&mut app, &click("###export-target-1")).unwrap();
+            app.wait_xbox();
+            audit(&mut h, &mut app, "###xbox-problems");
+        }
+    }
+
+    #[test]
+    fn open_previews_the_current_level_ahead_of_the_source() {
+        let mut rows = Vec::new();
+        for action in [Pick::Import("disc".into()), Pick::Level(OpenWith::Select("level".into())), Pick::Back] {
+            let mut row = Choice::package("id", "title", false);
+            row.action = Some(action);
+            rows.push(row);
+        }
+        assert_eq!(first_level(&rows), 2);
+        assert_eq!(first_level(&rows[..2]), 1);
+        assert_eq!(first_level(&rows[..1]), 0);
+        assert_eq!(first_level(&[]), 0);
+    }
 
     #[test]
     fn a_source_path_is_checked_before_it_opens() {

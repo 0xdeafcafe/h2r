@@ -3,7 +3,7 @@
 //! ([`crate::app::assets::NewTagContext`]). It creates a package-authored
 //! tag and opens it through `App::go`.
 use super::kit::button::{Button, Tone};
-use super::kit::dialog::{Body, Dialog, Foot};
+use super::kit::{dialog::{Body, Choice, Dialog, Foot}, field::{Combo, TextField}, icon::Icon};
 use crate::theme;
 use crate::ui::kit::tips;
 use dear_imgui_rs::Ui;
@@ -13,7 +13,6 @@ use crate::app::new_asset::keep_words;
 use crate::app::{Action, App, kinds};
 
 pub(super) const POPUP: &str = "New###create-tag";
-const GROUP_POPUP: &str = "Tag type###create-tag-type";
 
 /// Open New tag for `scope` with the page in front's context: the package
 /// it writes to, and the folder and type of the tag it shows. A header's
@@ -36,7 +35,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     let Some(mut draft) = app.edits.new_tag.take() else { return };
     let mut shown = true;
     let mut switch = None;
-    Dialog::new(POPUP).preview().show(ui, &mut shown, |d| {
+    Dialog::new(POPUP).creation().show(ui, &mut shown, |d| {
         if let Some(written) = draft.written.clone() {
             return written_view(ui, d, app, &mut draft, &written);
         }
@@ -48,63 +47,31 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
                     switch = Some(route);
                     return;
                 }
-                applies_to(ui, app, &mut draft);
-                let mut choosing = ui.is_popup_open(GROUP_POPUP);
-                d.form("Tag type", |_| {
-                    if crate::ui::kit::button::picker(ui, &group_label(draft.group), "create-tag-group") {
-                        draft.query.clear();
-                        choosing = true;
-                    }
-                    tips::says(ui, "The kind of tag to create");
-                });
-                Dialog::new(GROUP_POPUP).lead("Choose the type of the new tag.").show(ui, &mut choosing, |list| {
-                    let mut picked = None;
-                    list.body(|| {
-                        if list.search("create-tag-group-search", "Search the tag types", &mut draft.query) {
-                            list.select(0);
-                        }
-                        let words: Vec<String> = draft.query.split_whitespace().map(str::to_lowercase).collect();
-                        let mut groups: Vec<_> = draft.scope.groups().map(|g| (group_label(g), g)).collect();
-                        groups.sort_by(|a, b| a.0.cmp(&b.0));
-                        groups.retain(|(label, _)| words.iter().all(|w| label.to_lowercase().contains(w.as_str())));
-                        let mut at = list.selection(groups.len());
-                        list.list("##create-tag-groups", groups.len(), false, || {
-                            for (i, (label, group)) in groups.iter().enumerate() {
-                                let id = format!("{label}##g-{}", kinds::group_id(*group));
-                                if list.pick(super::kit::row::Row::from_label(&id).does("Chooses this tag type"), at == i) {
-                                    at = i;
-                                }
-                            }
-                        });
-                        list.select(at);
-                        picked = groups.get(at).map(|p| p.1);
-                        if picked.is_none() {
-                            super::kit::words::muted(ui, "Nothing matches");
-                        }
-                    });
-                    match list.action("create-tag-group", "Choose", false, picked.is_none().then_some("Choose a tag type")) {
-                        Some(true) => {
-                            if let Some(group) = picked {
-                                draft.group = group;
-                            }
-                            true
-                        }
-                        hit => hit.is_some(),
-                    }
-                });
-                d.form("Tag path", |width| {
+                let reviewed = d.form("Tag path", |width| {
                     let tip = tips::Tip::new("Tag path", "The folders and name of the new tag, with \\ between them");
-                    super::kit::field::TextField::new("create-tag-path", tip, "Tag path", width).show_at_end(ui, &mut draft.path, &mut draft.caret_end);
-                });
-                let path = new_tag_path(&draft.path, draft.group);
-                if let Err(why) = &path {
-                    if draft.path.trim().is_empty() || draft.path.trim_end().ends_with(['\\', '/']) {
-                        crate::ui::kit::words::note(ui, why, None);
+                    let field = TextField::new("create-tag-path", tip, "Tag path", width);
+                    let changed = if draft.caret_end {
+                        field.show_at_end(ui, &mut draft.path, &mut draft.caret_end)
                     } else {
-                        d.error(why);
+                        field.select_all().show(ui, &mut draft.path)
+                    };
+                    d.reviewed("create-tag-path", changed)
+                });
+                let mut groups: Vec<_> = draft.scope.groups().map(|g| (kinds::kind(g).label, group_label(g), g)).collect();
+                groups.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+                let options: Vec<_> = groups.iter().map(|(group, label, _)| (*group, label.as_str())).collect();
+                let current = groups.iter().position(|g| g.2 == draft.group).unwrap_or_default();
+                let choice = Choice { id: "create-tag-group", label: "Tag type", tip: "The kind of tag to create", icon: Icon::Layers };
+                if let Some(i) = choice.show(d, &options, current, &mut draft.query) {
+                    if draft.path == crate::app::assets::example_tag_path(draft.group) {
+                        draft.path = crate::app::assets::example_tag_path(groups[i].2);
                     }
+                    draft.group = groups[i].2;
                 }
-                draft.destination.draw(ui, app, d.width(), &mut draft.package);
+                applies_to(ui, d, app, &mut draft);
+                let path = new_tag_path(&draft.path, draft.group);
+                d.destination_slot();
+                draft.destination.draw(ui, app, d, &mut draft.package);
                 let blocked = draft.destination.blocked(&draft.package);
                 // The disk check follows the current inputs, including a selection made
                 // this frame. The write rechecks them in case another editor got there
@@ -117,19 +84,20 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
                 } else if draft.checked.as_ref().is_none_or(|(last, _)| *last != asked) {
                     draft.failure = None;
                     let result = app.new_tag_ready(&draft.scope, &draft.package, draft.group, &draft.path).map(|_| ());
-                    settle(&mut draft, asked.clone(), result);
+                    // A failed preflight is retried by Create. Only a failed
+                    // write should turn the main action into Retry.
+                    if matches!(result, Err(CopyRefusal::Failed(_))) {
+                        draft.checked = Some((asked.clone(), None));
+                    } else {
+                        settle(&mut draft, asked.clone(), result);
+                    }
                 }
                 let refusal = draft.checked.as_ref().and_then(|(_, why)| why.as_deref());
                 reason = path.as_ref().err().map(String::as_str).or(blocked).or(refusal).map(str::to_owned);
                 if let Some(why) = draft.failure.as_deref() {
-                    crate::ui::states::failed(ui, "ick could not write the tag", why);
-                    crate::ui::kit::words::note(ui, "Your inputs are kept. Retry checks again and creates it.", None);
-                } else if let Some(why) = refusal {
-                    crate::ui::kit::words::note(ui, why, Some(theme::ERROR));
-                } else if let Some(reason) = blocked {
-                    crate::ui::kit::words::note(ui, reason, None);
-                } else if let Ok(path) = &path {
-                    crate::ui::kit::words::note(ui, &format!("Creates {path}. It opens with its default values."), None);
+                    d.form("", |_| crate::ui::states::failed(ui, "ick could not write the tag", why));
+                } else if reviewed && let Some(why) = path.as_ref().err().map(String::as_str).or(refusal) {
+                    d.form("", |_| d.error(why));
                 }
             });
         });
@@ -193,21 +161,18 @@ fn settle(draft: &mut NewTagDraft, asked: String, result: Result<(), CopyRefusal
 /// **Applies to**: where the tag's edits reach. A choice when the scope
 /// it opened on has another valid one (every scenario, or one map), else
 /// a line.
-fn applies_to(ui: &Ui, app: &App, draft: &mut NewTagDraft) {
+fn applies_to(ui: &Ui, d: &Body<'_>, app: &App, draft: &mut NewTagDraft) {
     let choices = draft.scope.choices(app.loaded_map());
-    if choices.len() < 2 {
-        crate::ui::kit::words::note(ui, &format!("Applies to {}", draft.scope.label()), None);
-        return;
-    }
-    crate::ui::kit::words::muted(ui, "Applies to");
     let labels: Vec<String> = choices.iter().map(NewTagScope::choice_label).collect();
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let at = choices.iter().position(|c| *c == draft.scope).unwrap_or(0);
-    if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &labels, &["Which maps the tag is put in when the package is built"], "create-tag-scope", at)
-    {
-        // The next frame's check runs on the new scope before Create.
-        draft.scope = choices[i].clone();
-    }
+    d.form("Applies to", |width| {
+        let tip = tips::Tip::new("Applies to", "The levels that use the tag when the package is built");
+        let off = (choices.len() == 1).then_some("This tag has one scope");
+        if let Some(i) = Combo::new("create-tag-scope", tip, labels[at], width).off(off).choose(ui, &labels, at) {
+            draft.scope = choices[i].clone();
+        }
+    });
 }
 
 /// A tag Create wrote that did not open: its package and file, why, then
@@ -249,6 +214,49 @@ mod tests {
     use crate::app::assets::{NewTagContext, NewTagScope, new_tag_path};
     use crate::headless::Headless;
     use crate::script::Step;
+
+    #[test]
+    fn new_tag_picker_layout_audit() {
+        use crate::headless::ONE_CONTEXT;
+        use crate::script::Button;
+        use crate::theme::{self, Theme};
+        use crate::ui::kit::audit;
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let temp = crate::app::map_cards_tests::Temp::new("new-tag-pickers");
+        let click = |id: &str| Step::Click(id.into(), Button::Left);
+        for palette in [Theme::Dark, Theme::Light] {
+            let _shot = theme::photograph(palette);
+            for width in [1000.0, 1440.0] {
+                let size = [width, 800.0];
+                let Ok(mut h) = Headless::new(size, 1.0) else { return };
+                let mut app = crate::App::new();
+                app.set_data_root(temp.0.join("data"));
+                app.open_new_tag(NewTagScope::Repository, NewTagContext::default());
+                h.frames(&mut app, 4).unwrap();
+                let before = app.edits.new_tag.as_ref().unwrap().path.clone();
+                assert!(h.scene.find("##destination-name").is_err());
+                h.step(&mut app, &click("###create-tag-group")).unwrap();
+                h.scene.find("##create-tag-group-search").unwrap();
+                audit::forms().assert_aligned();
+                h.step(&mut app, &click("###create-tag-group-cancel")).unwrap();
+                h.step(&mut app, &click("###destination-package")).unwrap();
+                h.step(&mut app, &click("###menu-destination-package-0")).unwrap();
+                let audit = audit::forms();
+                audit.assert_aligned();
+                let (_, _, _, expected, actual) = audit.rows.iter()
+                    .find(|r| r.0.contains("###destination-create") && r.1 == "Name").unwrap();
+                assert!((actual[1] - expected[1]).abs() <= 1.0);
+                assert!(!app.edits.new_tag.as_ref().unwrap().destination.name.is_empty());
+                let issues: Vec<_> = crate::layout_check::check(&h.scene.items, &h.scene.windows, size)
+                    .into_iter().chain(crate::layout_check::check_items(&h.scene.items, &h.scene.windows))
+                    .filter(|f| f.window.contains("###destination-create")).collect();
+                assert!(issues.is_empty(), "{palette:?} {width}: {issues:?}");
+                h.step(&mut app, &click("###package-create-cancel")).unwrap();
+                assert_eq!(app.edits.new_tag.as_ref().unwrap().path, before);
+                assert!(app.local_packages().is_empty());
+            }
+        }
+    }
 
     /// New screen tag keeps its folder: the first key starts the name
     /// after it, and until there is one the dialog asks for it.

@@ -1,10 +1,11 @@
 //! New from this and Bring into (docs/tools/workspace/tag-workspace.md).
 //! The menu and shell.dialog share the draft. Count changes only the
-//! preview. Write is offered only for the exact text that passed Count.
+//! preview. Write is offered only for the text and package that passed Count.
 use dear_imgui_rs::Ui;
 
 use super::kit::dialog::{Body, Dialog, close_popup_unshown};
 use super::kit::feedback::{self, Level};
+use super::kit::field::Shown;
 use super::kit::tips::{self, Tip};
 use super::kit::{tokens as t, words};
 use crate::app::App;
@@ -52,21 +53,24 @@ fn body(ui: &Ui, d: &Body<'_>, app: &mut App, mut b: BringOpen) -> bool {
         let path = b.tag.split_once(':').map_or(b.tag.as_str(), |(_, p)| p);
         let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
         d.form("Tag", |w| {
-            words::paragraph(ui, name, t::TEXT, w);
-            tips::last(ui, &Tip::new("Source tag", &b.tag));
+            Shown::new("bring-tag", Tip::new("Source tag", &b.tag), name, w).show(ui);
         });
         let (label, does, hint) = if b.copy {
             ("New tag path", "Where the copy goes in the package", "")
         } else {
             ("Take it from", "The level to copy the tag from", "The first level that has it")
         };
-        let error = b.preview.as_ref().and_then(|result| result.as_ref().err()).map(String::as_str);
-        if d.input(label, "bring-text", Tip::new(label, does), hint, &mut b.text, error) {
+        if d.input(label, "bring-text", Tip::new(label, does), hint, &mut b.text, None) {
+            b.preview = None;
+        }
+        let target = b.package.get_or_insert_with(|| {
+            b.preview.as_ref().and_then(|p| p.as_ref().ok())
+                .map_or_else(|| app.patch_package(None), |p| p.destination().to_owned())
+        });
+        if b.destination.draw_for_edits(ui, app, d, target) {
             b.preview = None;
         }
         let counted = b.preview.as_ref().and_then(|p| p.as_ref().ok());
-        let target = counted.map_or_else(|| app.patch_package(None), |p| p.destination().to_owned());
-        d.form("Saves to", |w| words::paragraph(ui, &app.package_name(&target), t::TEXT, w));
         if let Some(p) = counted {
             let problems = p.problems();
             let (level, state) = if problems.is_empty() {
@@ -86,13 +90,19 @@ fn body(ui: &Ui, d: &Body<'_>, app: &mut App, mut b: BringOpen) -> bool {
             for why in problems {
                 d.form("", |_| d.error(&why));
             }
-        } else if b.preview.is_none() {
-            d.form("Count", |w| words::paragraph(ui, "Check what will be added before writing.", t::DIM, w));
+        } else if let Some(Err(why)) = &b.preview {
+            d.form("Count", |_| d.error(why));
+        } else {
+            d.form("Count", |w| {
+                let info = "Check what will be added before writing.";
+                Shown::new("bring-count", Tip::new("Count", info), info, w).show(ui);
+            });
         }
     });
     let ready = b.preview.as_ref().and_then(|p| p.as_ref().ok()).filter(|p| p.ok());
     let saved_to = ready.map(|p| app.package_name(p.destination()));
-    let off = (b.copy && b.text.trim().is_empty()).then_some("Type a path first");
+    let off = (b.copy && b.text.trim().is_empty()).then_some("Type a path first")
+        .or_else(|| b.destination.blocked(b.package.as_deref().unwrap_or_default()));
     app.patch_state.bring = Some(b);
     let primary = if saved_to.is_some() { "Write" } else { "Count" };
     match d.action("bring", primary, false, off) {
