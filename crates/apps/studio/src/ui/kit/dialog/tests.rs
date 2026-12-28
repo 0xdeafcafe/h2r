@@ -4,14 +4,14 @@ use super::*;
 fn head_body_and_foot_follow_the_sheet() {
     assert_eq!(layout([1200.0, 900.0], false), Layout { width: 480.0, head: 32.0, body_max: 788.0, foot: 48.0 });
     assert_eq!(layout([1200.0, 900.0], true).width, 760.0);
-    assert_eq!((size::dialog_inset(), size::dialog_min_button(), size::dialog_control()), (16.0, 88.0, 26.0));
+    assert_eq!((size::dialog_inset(), size::dialog_min_button(), size::dialog_control()), (16.0, 88.0, 22.0));
 }
 
 #[test]
 fn one_three_and_fifty_rows_fit_then_scroll() {
-    assert_eq!(list_height(1, false), 32.0);
-    assert_eq!(list_height(3, false), 88.0);
-    assert_eq!(list_height(3, true), 96.0);
+    assert_eq!(list_height(1, false), 26.0);
+    assert_eq!(list_height(3, false), 70.0);
+    assert_eq!(list_height(3, true), 78.0);
     assert_eq!(list_height(50, false), 256.0);
 }
 

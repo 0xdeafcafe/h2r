@@ -597,6 +597,10 @@ impl<'a> TextField<'a> {
         self.width
     }
 
+    pub(super) fn id(&self) -> &str {
+        self.id
+    }
+
     pub(super) fn with_width(mut self, width: f32) -> Self {
         self.width = width;
         self

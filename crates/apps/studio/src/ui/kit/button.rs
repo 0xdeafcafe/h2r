@@ -132,6 +132,10 @@ impl<'a> Button<'a> {
         self.off.is_none()
     }
 
+    pub(super) fn reason(&self) -> Option<&'a str> {
+        self.off
+    }
+
     pub(crate) fn width(mut self, width: f32) -> Self {
         self.width = Some(width);
         self

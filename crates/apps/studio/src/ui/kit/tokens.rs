@@ -304,9 +304,9 @@ pub(crate) mod size {
     draw_number!("size", dialog_wide, DIALOG_WIDE);
     pub(crate) const DIALOG_PREVIEW: f32 = 280.0;
     draw_number!("size", dialog_preview, DIALOG_PREVIEW);
-    pub(crate) const DIALOG_ROW: f32 = 28.0;
+    pub(crate) const DIALOG_ROW: f32 = 22.0;
     draw_number!("size", dialog_row, DIALOG_ROW);
-    pub(crate) const DIALOG_CONTROL: f32 = 26.0;
+    pub(crate) const DIALOG_CONTROL: f32 = 22.0;
     draw_number!("size", dialog_control, DIALOG_CONTROL);
     pub(crate) const DIALOG_MIN_BUTTON: f32 = 88.0;
     draw_number!("size", dialog_min_button, DIALOG_MIN_BUTTON);
