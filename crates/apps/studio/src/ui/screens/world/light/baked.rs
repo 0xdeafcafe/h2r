@@ -5,7 +5,6 @@
 use crate::app::light_bake::{self, BakeStatus, Bsps, Landing, Reload, TIERS};
 use crate::app::light_queue::{DEFAULT_MEMORY, Plan};
 use crate::app::light_recipe::{RecipeEdit, SHADE_DENSITIES};
-use crate::app::lighting::Bake;
 use crate::app::lightmaps_view::age;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::card::Card;
@@ -15,17 +14,13 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::screens::world::{land, swatch};
 use crate::ui::shell::Cx;
 
+use super::area_words;
+
 const HOW_WELL: [&str; 3] = ["Fast, to look at", "As the level is played", "The best there is"];
 
 #[derive(Default)]
 pub(super) struct Baked {
-    /// The area whose card was pressed; the picked light's, with none.
-    area: Option<u16>,
-}
-
-/// An area as a person counts them.
-fn area_words(bsp: u16) -> String {
-    format!("Area {}", bsp + 1)
+    settings_open: bool,
 }
 
 /// The last bake of the level, in a line.
@@ -47,7 +42,7 @@ fn result(status: &BakeStatus, landing: &Landing) -> (Level, String) {
 }
 
 impl Baked {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, area: Option<u16>) {
         let ui = cx.ui;
         let Some(map) = cx.app.light_bake_map(None) else {
             land::say(ui, Level::Info, "The light of a level is baked once it has a name");
@@ -63,87 +58,52 @@ impl Baked {
         // The bake that goes on by itself as the level is worked on.
         if let Some(words) = cx.app.light_bake_words(crate::app::light_bake_auto::now_ms()) {
             land::say(ui, Level::Info, &words);
-        }
-        if let Some(why) = cx.app.lightmaps_stale() {
+        } else if let Some(pages) = area.and_then(|bsp| cx.app.light_bake.auto.rest.get(&bsp)).filter(|&&pages| pages > 0) {
+            land::say(ui, Level::Warning, &format!("{} in this BSP still need a bake.", super::many(*pages, "page")));
+        } else if let Some(why) = cx.app.lightmaps_stale() {
             land::say(ui, Level::Warning, why);
         }
-        self.areas(cx, &map);
         let running = cx.app.light_bake_active();
         match &running {
             Some((other, status)) => going(cx, &map, other, status),
             None => {
-                self.bake(cx, &map);
+                Self::bake(cx, &map, area);
                 last(cx, &map);
             }
         }
         if let Some(note) = cx.app.light_bake.note.clone() {
             land::say(ui, Level::Warning, &note);
         }
-        recipe(cx, &map);
-    }
-
-    /// The area Bake this area is of: the pressed card's, else the picked
-    /// light's, else the first.
-    fn of(&self, cx: &Cx<'_, '_>) -> u16 {
-        self.area.or_else(|| cx.app.light_picked().and_then(|r| r.bsp)).unwrap_or(0)
-    }
-
-    /// A card for each area there is a bake of, with its light laid flat.
-    fn areas(&mut self, cx: &mut Cx<'_, '_>, map: &str) {
-        let ui = cx.ui;
-        let disk = cx.app.lightmaps_on_disk(map);
-        if disk.is_empty() {
-            land::say(ui, Level::Info, "None of the level's light is baked yet");
-            return;
-        }
-        let on = self.of(cx);
-        let now = crate::app::films::now_ms();
-        let mut shown = Vec::new();
-        for b in &disk {
-            let picture = cx.app.lightmaps_view.thumb(&b.bundle);
-            let key = format!("lightmaps/{}", b.bundle.display());
-            let picture = picture.and_then(|p| cx.studio.map_list.picture(cx.gpu, &key, &p));
-            let when = b.baked_ms.map_or_else(String::new, |ms| age(ms, now));
-            let does = format!("Baked {when}, {:.1} MB. Press it for Bake this area to be of it", b.bytes as f64 / 1_048_576.0);
-            shown.push((area_words(b.bsp), format!("light-area-{}", b.bsp), does, picture));
-        }
-        let cards: Vec<Card<'_>> = shown
-            .iter()
-            .zip(&disk)
-            .map(|((name, id, does, picture), b)| Card {
-                id,
-                tip: Tip::new(name, does),
-                note: "",
-                picture: *picture,
-                icon: Icon::Light,
-                selected: b.bsp == on,
-                off: None,
-            })
-            .collect();
-        if let Some(n) = swatch::cards(ui, &cards) {
-            self.area = Some(disk[n].bsp);
+        crate::ui::kit::form::band(ui, "light-bake-settings", "Bake settings", "", &mut self.settings_open);
+        if self.settings_open {
+            let tier = cx.app.light_bake.pick_tier.min(TIERS.len() - 1);
+            let tip = Tip::new("Quality", "A better bake takes longer");
+            if let Some(n) = land::choice(ui, "light-tier", tip, &HOW_WELL, tier) {
+                cx.app.light_bake.pick_tier = n;
+            }
+            if let Some(bsp) = area {
+                picture(cx, &map, bsp);
+            }
+            recipe(cx, &map);
+            several(cx);
         }
     }
 
-    fn bake(&self, cx: &mut Cx<'_, '_>, map: &str) {
+    fn bake(cx: &mut Cx<'_, '_>, map: &str, area: Option<u16>) {
         let ui = cx.ui;
         let tier = cx.app.light_bake.pick_tier.min(TIERS.len() - 1);
-        let tip = Tip::new("How well", "A better bake takes longer: Fast and As played are about 6 seconds an area");
-        if let Some(n) = land::one_of(ui, "light-tier", tip, &HOW_WELL, tier) {
-            cx.app.light_bake.pick_tier = n;
-        }
-        let area = self.of(cx);
-        let moving = self.area.is_none() && cx.app.light_picked().is_some_and(|r| r.bake == Some(Bake::Dynamic));
         let off = cx.app.light_bake.queue.active().then_some("Other levels are being baked: wait for them, or stop them in Jobs");
         let mut ask = None;
         land::action_row(ui, |w, buttons| {
             let half = land::half(w);
-            let does = format!("Bakes the light of {} again", area_words(area).to_lowercase());
-            let none = moving.then_some("The picked light lights moving things alone: there is nothing of it to bake");
-            if buttons.show(Button::new("light-bake-area", "Bake this area", &does).width(half).off(off.or(none))) {
+            let does = area.map_or_else(|| "Bakes the selected BSP".to_owned(), |area| format!("Bakes the light of {}", area_words(area)));
+            let none = area.is_none().then_some("Choose a BSP in the World toolbar first");
+            if buttons.show(Button::new("light-bake-area", "Bake this area", &does).width(half).off(off.or(none)))
+                && let Some(area) = area
+            {
                 ask = Some(Bsps::One(area));
             }
-            if buttons.show(Button::new("light-bake-all", "Bake the level", "Bakes the light of every area again").width(half).off(off)) {
+            if buttons.show(Button::new("light-bake-all", "Bake the level", "Bakes the light of every BSP").tone(Tone::Primary).width(half).off(off)) {
                 ask = Some(Bsps::All);
             }
         });
@@ -154,8 +114,24 @@ impl Baked {
     }
 }
 
+/// A preview of the selected BSP's baked light.
+fn picture(cx: &mut Cx<'_, '_>, map: &str, bsp: u16) {
+    let Some(disk) = cx.app.lightmaps_on_disk(map).into_iter().find(|row| row.bsp == bsp) else {
+        land::say(cx.ui, Level::Info, "This BSP has no saved bake.");
+        return;
+    };
+    let name = area_words(bsp);
+    let thumb = cx.app.lightmaps_view.thumb(&disk.bundle);
+    let key = format!("lightmaps/{}", disk.bundle.display());
+    let picture = thumb.and_then(|p| cx.studio.map_list.picture(cx.gpu, &key, &p));
+    let when = disk.baked_ms.map_or_else(String::new, |ms| age(ms, crate::app::films::now_ms()));
+    let does = format!("Baked {when}, {:.1} MB", disk.bytes as f64 / 1_048_576.0);
+    let card = Card { id: "light-area-preview", tip: Tip::new(&name, &does), note: "", picture, icon: Icon::Light, selected: false, off: None };
+    let _ = swatch::cards(cx.ui, &[card]);
+}
+
 /// The page that bakes more levels than this one, which any level leads to.
-pub(super) fn several(cx: &mut Cx<'_, '_>) {
+fn several(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let does = "Opens the page that bakes one level after another, and shows how far they are";
     let mut open = false;
@@ -224,7 +200,9 @@ fn recipe(cx: &mut Cx<'_, '_>, map: &str) {
         Err(why) => {
             land::say(ui, Level::Error, &why);
             let mut again = false;
-            land::acts(ui, |w| again = Button::new("light-recipe-again", "Read it again", "Reads what the bake goes by from the package").width(land::half(w)).show(ui));
+            land::acts(ui, |w| {
+                again = Button::new("light-recipe-again", "Read it again", "Reads what the bake goes by from the package").width(land::half(w)).show(ui)
+            });
             if again { cx.app.light_recipe_read(map) } else { Err(why) }
         }
     };
@@ -271,14 +249,4 @@ fn recipe_numbers(cx: &mut Cx<'_, '_>, mut edit: RecipeEdit) -> Result<RecipeEdi
         edit.values = edit.file.values();
     }
     Ok(edit)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_area_is_counted_from_one() {
-        assert_eq!([area_words(0), area_words(2)], ["Area 1", "Area 3"]);
-    }
 }

@@ -8,6 +8,7 @@ use crate::ui::kit::button::Button;
 use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{self, Change};
+use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::screens::model::parts::{Names, Picking};
@@ -86,11 +87,19 @@ pub(super) struct Looks {
     flare: Picking,
     like: Picking,
     kinds: swatch::Made<Spec>,
+    presets_open: bool,
 }
 
 impl Default for Looks {
     fn default() -> Self {
-        Self { tag: Picking::default(), pattern: Picking::default(), flare: Picking::default(), like: Picking::default(), kinds: swatch::Made::new("light-kind-") }
+        Self {
+            tag: Picking::default(),
+            pattern: Picking::default(),
+            flare: Picking::default(),
+            like: Picking::default(),
+            kinds: swatch::Made::new("light-kind-"),
+            presets_open: false,
+        }
     }
 }
 
@@ -109,6 +118,7 @@ impl Looks {
     /// Which light it is.
     pub(super) fn which(&mut self, cx: &mut Cx<'_, '_>, row: &Row) {
         let ui = cx.ui;
+        shown(ui, "light-name", Tip::new("Name", "The light’s name in Level"), &row.name);
         let tip = Tip::new("Tag", "The light it is: its colour, how far it reaches and when it shines");
         if row.kind() == LightKind::Emitter || row.to_come {
             shown(ui, "light-tag", tip, row.tag.as_deref().unwrap_or(&row.source));
@@ -132,24 +142,6 @@ impl Looks {
         if row.to_come {
             land::say(ui, Level::Info, "Its tag is the level's own: a game has it the next time it loads the level");
         }
-        let mut go = false;
-        let mut place = false;
-        land::action_row(ui, |w, buttons| {
-            let half = land::half(w);
-            let off = row.position.is_none().then_some("It has no place in the level");
-            go = buttons.show(Button::new("light-go", "Go to it", "Brings the camera round to it").width(half).off(off));
-            if row.kind() == LightKind::Tag {
-                place = buttons.show(Button::new("light-place", "Put one down", "The next press on the picture puts this light there").width(half));
-            }
-        });
-        if go {
-            let done = lighting::frame(cx.app, row);
-            super::told(cx.app, done);
-        }
-        if place {
-            cx.app.lighting_tool.next.like = row.tag.clone();
-            cx.app.light_pick(None);
-        }
     }
 
     pub(super) fn numbers(&mut self, cx: &mut Cx<'_, '_>, row: &Row) {
@@ -166,6 +158,9 @@ impl Looks {
         }
         if sun {
             return;
+        }
+        if row.cone.is_none() && row.shape.as_deref() == Some("sphere") {
+            shown(cx.ui, "light-no-cone", Tip::new("Cone", "A point light shines in all directions"), "No cone");
         }
         let tip = Tip::new("Pattern", "A picture its light shines through, as a window's bars").note(shared(row));
         if let Some(to) = picked(cx, &mut self.pattern, "light-pattern", tip, row.gel.as_deref(), "bitm") {
@@ -184,19 +179,29 @@ impl Looks {
     pub(super) fn next(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if let Some(why) = cx.app.light_next_off() {
-            land::say(ui, Level::Warning, why);
+            land::say(ui, Level::Info, why);
         }
         let like = cx.app.lighting_tool.next.like.clone();
         let tip = Tip::new("Same as", "Uses a light the level has. With none, the new one gets a look of its own");
         if let Some(to) = picked(cx, &mut self.like, "light-like", tip, like.as_deref(), "ligh") {
             cx.app.lighting_tool.next.like = to;
         }
-        if like.is_some() || cx.app.light_next_off().is_some() {
+        if cx.app.light_next_off().is_some() {
             return;
         }
-        let spec = *cx.app.lighting_tool.next.spec();
+        let next = &cx.app.lighting_tool.next;
+        let hint = if next.spot && next.like.is_none() { "Click what the new spot should light." } else { "Click the picture to place a light." };
+        land::say(ui, Level::Info, hint);
+        if next.like.is_some() {
+            return;
+        }
+        let spec = *next.spec();
         if let Some(to) = next_numbers(cx, spec) {
             cx.app.lighting_tool.next.set(to);
+        }
+        form::band(ui, "light-presets", "Light presets", "", &mut self.presets_open);
+        if !self.presets_open {
+            return;
         }
         let mut pictures = Vec::new();
         for p in PRESETS {
@@ -212,6 +217,28 @@ impl Looks {
         if let Some(n) = swatch::cards(ui, &cards) {
             cx.app.lighting_tool.next.set(PRESETS[n].spec);
         }
+    }
+}
+
+pub(super) fn actions(cx: &mut Cx<'_, '_>, row: &Row) {
+    let ui = cx.ui;
+    let mut go = false;
+    let mut place = false;
+    land::action_row(ui, |w, buttons| {
+        let half = land::half(w);
+        let off = row.position.is_none().then_some("It has no place in the level");
+        go = buttons.show(Button::new("light-go", "Go to it", "Brings the camera round to it").width(half).off(off));
+        if row.kind() == LightKind::Tag {
+            place = buttons.show(Button::new("light-place", "Put one down", "The next press on the picture puts this light there").width(half));
+        }
+    });
+    if go {
+        let done = lighting::frame(cx.app, row);
+        super::told(cx.app, done);
+    }
+    if place {
+        cx.app.lighting_tool.next.like = row.tag.clone();
+        cx.app.light_pick(None);
     }
 }
 
@@ -244,7 +271,7 @@ fn next_numbers(cx: &Cx<'_, '_>, spec: Spec) -> Option<Spec> {
     }
     let on = LIGHTS.iter().position(|l| l.0 == spec.bake).unwrap_or(0);
     let tip = Tip::new("Lights", "What it lights. The level itself is lit by it once it is baked, unless it lights moving things alone");
-    if let Some(n) = land::one_of(ui, "light-lights", tip, &LIGHTS.map(|l| l.1), on) {
+    if let Some(n) = land::choice(ui, "light-lights", tip, &LIGHTS.map(|l| l.1), on).filter(|n| *n != on) {
         to.bake = LIGHTS[n].0;
     }
     let mut words = vec!["Steady"];
@@ -314,7 +341,8 @@ mod tests {
 
     #[test]
     fn a_light_in_the_list_says_how_strong_it_is_and_if_it_waits_for_a_bake() {
-        let row = Row { id: "placed:0".into(), kind: Some(LightKind::Placed), placement: Some(0), intensity: Some(2.0), bake: Some(Bake::Baked), ..Row::default() };
+        let row =
+            Row { id: "placed:0".into(), kind: Some(LightKind::Placed), placement: Some(0), intensity: Some(2.0), bake: Some(Bake::Baked), ..Row::default() };
         assert_eq!(note(&row), "2.00\u{d7}, baked");
         assert_eq!(note(&Row { bake: Some(Bake::Both), ..row.clone() }), "2.00\u{d7}");
         assert!(does(&row).ends_with("Lights the level, once baked"));
