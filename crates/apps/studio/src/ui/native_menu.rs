@@ -469,7 +469,7 @@ fn rows(menu: Place) -> Vec<Row> {
 }
 
 /// The menus of the window's own row. The product's menu is the system's:
-/// here About is in Help and Quit in File.
+/// here About is in Help, and Restart and Quit are in File.
 fn window_heads() -> impl Iterator<Item = Place> {
     Place::ALL.into_iter().filter(|m| *m != Place::Studio)
 }
@@ -509,11 +509,12 @@ fn window_rows(app: &App, menu: Place) -> Vec<Row> {
     }
     let mut out = kept(app, rows(menu));
     let last = match menu {
-        Place::File => "quit",
-        Place::Help => "about",
+        Place::File => &["restart", "quit"][..],
+        Place::Help => &["about"][..],
         _ => return out,
     };
-    out.extend([Row::Separator, item(Entry::Def(catalogue::get(last)))]);
+    out.push(Row::Separator);
+    out.extend(last.iter().map(|id| item(Entry::Def(catalogue::get(id)))));
     out
 }
 
@@ -883,7 +884,7 @@ mod tests {
     }
 
     /// The window's row has every command the system's menus have, but the
-    /// system's own and a Live admin's: About is in Help and Quit in File.
+    /// system's own and a Live admin's: About is in Help, Restart and Quit in File.
     #[test]
     fn the_windows_menus_hold_every_command() {
         let app = App::new();
