@@ -221,7 +221,12 @@ mod tests {
         };
         let x = Tensor::from_floats([[[2.], [3.]]], &device);
         let grads = block.apply(x).sum().backward();
-        let got = up.grad(&grads).unwrap().into_data().into_vec::<f32>().unwrap();
+        let got = up
+            .grad(&grads)
+            .unwrap()
+            .into_data()
+            .into_vec::<f32>()
+            .unwrap();
         assert!(got.iter().all(|v| v.is_finite()), "{got:?}");
     }
 }
