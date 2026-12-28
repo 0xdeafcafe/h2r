@@ -302,7 +302,7 @@ fn said(cx: &mut Cx<'_, '_>, width: f32) -> Option<Ask> {
     }
     let off = (!cx.studio.dialogs).then_some(NO_WINDOW);
     let close = Button::new("games-heard", "Close", "Puts this away");
-    match cx.app.games.said.clone()? {
+    match cx.app.games_notice().cloned()? {
         Said::NoGame(path, why) => {
             let name = super::details::leaf(&path);
             let words = match why.as_str() {
@@ -315,7 +315,7 @@ fn said(cx: &mut Cx<'_, '_>, width: f32) -> Option<Ask> {
             banner.show(ui, width).map(|n| if n == 0 { Ask::Add } else { Ask::Heard })
         }
         Said::Refused(why) | Said::NotCopied(why) => {
-            let words = if matches!(cx.app.games.said, Some(Said::NotCopied(_))) { "It is still missing" } else { "That did not start" };
+            let words = if matches!(cx.app.games_notice(), Some(Said::NotCopied(_))) { "It is still missing" } else { "That did not start" };
             let banner = Banner { level: Meant::Warning, words, amount: "", bar: None, about: &why, note: "", acts: &[close] };
             banner.show(ui, width).map(|_| Ask::Heard)
         }

@@ -7,7 +7,7 @@ use serde::Deserialize;
 use crate::{
     App,
     app::{
-        games::{Far, Level, LevelState, Reason, Row, State, TourCatalogue},
+        games::{Far, Level, LevelState, Reason, Row, Said, State, TourCatalogue},
         imports::{ImportLog, LogLine},
         imports_titles::Group,
     },
@@ -391,7 +391,7 @@ pub(super) fn set(app: &mut App, pose: Catalogue) {
         }
         Catalogue::Older => HALO3,
         Catalogue::Gone => {
-            rows[H1].state = State::Kept;
+            rows[H1].state = State::Gone;
             HALO1
         }
         Catalogue::NoRoom => {
@@ -443,6 +443,13 @@ pub(super) fn set(app: &mut App, pose: Catalogue) {
         rows: Arc::from(rows),
         far,
         log,
+        last_install: matches!(pose, Catalogue::Done).then(|| (HALO3.into(), Ok(()))),
+        notice: matches!(pose, Catalogue::Unread).then(|| {
+            Said::NoGame(
+                app.data_root().join("tour-stand-in/Downloads/holiday.iso"),
+                "There are no levels on it".into(),
+            )
+        }),
         narrows: if matches!(
             pose,
             Catalogue::Converting | Catalogue::Compact | Catalogue::Done
@@ -493,7 +500,7 @@ mod tests {
         for (pose, expected) in [
             (Catalogue::New, "new"),
             (Catalogue::Done, "ready"),
-            (Catalogue::Gone, "kept"),
+            (Catalogue::Gone, "gone"),
             (Catalogue::Unread, "unread"),
             (Catalogue::NoRoom, "stopped"),
             (Catalogue::Older, "older"),
@@ -501,6 +508,11 @@ mod tests {
             set(&mut app, pose);
             let rows = app.games_rows();
             assert_eq!(app.games_picked(&rows).unwrap().state.id(), expected);
+            assert_eq!(app.content_last_install().is_some(), expected == "ready");
+            assert_eq!(
+                matches!(app.games_notice(), Some(Said::NoGame(..))),
+                expected == "unread"
+            );
         }
     }
 

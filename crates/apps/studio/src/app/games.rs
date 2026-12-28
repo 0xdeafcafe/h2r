@@ -536,6 +536,8 @@ pub(crate) struct TourCatalogue {
     pub rows: Arc<[Row]>,
     pub far: Option<Far>,
     pub narrows: Arc<[Reason]>,
+    pub last_install: Option<(String, Result<(), String>)>,
+    pub notice: Option<Said>,
     pub log: Option<(StoreGame, Vec<super::imports::LogLine>)>,
 }
 
@@ -1188,6 +1190,10 @@ impl App {
     }
 
     /// Something that was added is being looked at.
+    pub fn games_notice(&self) -> Option<&Said> {
+        self.games.tour.as_ref().and_then(|tour| tour.notice.as_ref()).or(self.games.said.as_ref())
+    }
+
     pub fn games_adding(&self) -> Option<&Path> {
         self.games.adding.as_deref()
     }

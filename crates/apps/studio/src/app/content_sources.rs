@@ -348,7 +348,7 @@ impl App {
 
     /// The last install's source and outcome.
     pub fn content_last_install(&self) -> Option<&(String, Result<(), String>)> {
-        self.content.last.as_ref()
+        self.games.tour.as_ref().and_then(|tour| tour.last_install.as_ref()).or(self.content.last.as_ref())
     }
 
     /// Between frames: start the worker the first time, take its looks, and
