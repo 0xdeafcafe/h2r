@@ -36,6 +36,8 @@ pub struct HudTool {
     pub opened: Option<String>,
     pub state: HudState,
     pub selected: Option<WidgetKey>,
+    /// Only until the first drawing. An explicit deselection stays cleared.
+    pub(super) pick_on_open: bool,
     /// The open map's tags for the generic field panel: loaded with the
     /// session, its bytes mirrored from the session's widgets on every
     /// change (the session keeps the edits and their history).
@@ -72,6 +74,7 @@ impl Default for HudTool {
             opened: None,
             state: HudState::playing(),
             selected: None,
+            pick_on_open: false,
             fields: TagDoc::default(),
             follows: None,
             why: None,
@@ -162,6 +165,10 @@ impl HudTool {
             let Ok(picture) = drawn else { return self.stale.as_ref().filter(|_| self.reading()) };
             self.stale = None;
             self.rev += 1;
+            if self.pick_on_open && self.selected.is_none() {
+                self.selected = picture.placed.iter().find(|p| p.hud == 0 && p.drawn).map(|p| p.key);
+            }
+            self.pick_on_open = false;
             let findings = checks::check(&picture);
             self.shot = Some(Shot {
                 picture,
@@ -242,6 +249,7 @@ impl HudTool {
 
     /// Another HUD is shown: nothing is left of the last one.
     fn picked(&mut self) {
+        self.pick_on_open = true;
         (self.selected, self.follows, self.was, self.before) = (None, None, None, None);
         self.redraw();
         self.stale = None;

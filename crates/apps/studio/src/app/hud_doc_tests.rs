@@ -123,6 +123,21 @@ fn fields_beside_each_other_are_one_write() {
 }
 
 #[test]
+fn the_first_drawn_piece_is_picked_once_per_hud() {
+    let (_t, mut app) = open("first-drawn");
+    let first = app.hud.shot().unwrap().picture.placed.iter().find(|p| p.hud == 0 && p.drawn).unwrap().key;
+    assert_eq!(app.hud.selected, Some(first));
+    app.dispatch(Action::HudSelect(None));
+    app.hud.redraw();
+    assert!(app.hud_show_tag(r"invented\hud\player"));
+    app.hud.shot().unwrap();
+    assert_eq!(app.hud.selected, None);
+    app.dispatch(Action::HudSelect(Some(first)));
+    assert!(app.hud_show_tag(r"invented\hud\player"));
+    assert_eq!(app.hud.selected, Some(first));
+}
+
+#[test]
 fn another_hud_of_the_same_map_is_followed_too() {
     let (_t, mut app) = open("pick");
     let s = app.hud.session.as_ref().unwrap();
