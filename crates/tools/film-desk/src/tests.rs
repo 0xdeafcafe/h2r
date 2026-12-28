@@ -250,3 +250,18 @@ fn the_stage_has_everybody_of_the_film_under_their_own_number() {
     assert_eq!(stage.lights.len(), desk.film().lights.len());
     assert!(stage.people.iter().all(|p| p.object.starts_with("bipd:")));
 }
+
+#[test]
+fn a_drag_that_comes_back_leaves_no_step_and_takes_none_before_it() {
+    let mut desk = desk();
+    desk.edit(&Edit::BlackBars { on: true }, None).unwrap();
+    let shots = desk.film().shots.len();
+    let id = desk.film().people[0].id;
+    let at = desk.film().people[0].place.position;
+    for x in [0.5, 0.0, 0.25, 0.0, 0.0] {
+        desk.edit(&Edit::Put { id, at: [at[0] + x, at[1], at[2]], facing: None }, Some(7)).unwrap();
+    }
+    assert_eq!(desk.steps(true).collect::<Vec<_>>(), ["Black bars"]);
+    assert_eq!(desk.undo().as_deref(), Some("Black bars"));
+    assert_eq!((desk.steps(false).count(), desk.film().black_bars, desk.film().shots.len()), (1, false, shots));
+}

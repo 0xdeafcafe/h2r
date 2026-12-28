@@ -72,6 +72,9 @@ pub struct Desk {
     saved: Film,
     /// The drag that the last step is of, and its name.
     drag: Option<(u64, String)>,
+    /// The names of the steps that can be taken back, and of those that can
+    /// be done again.
+    steps: [Vec<String>; 2],
     pub part: Part,
     pub see: See,
     /// Seconds.
@@ -91,6 +94,7 @@ impl Desk {
             history: History::new(film.clone()),
             saved: film,
             drag: None,
+            steps: Default::default(),
             part: Part::Stage,
             see: See::Stage,
             head,
@@ -130,11 +134,20 @@ impl Desk {
         let again = key.is_some() && key == self.drag;
         if again {
             self.history.undo();
+            self.steps[0].pop();
         }
+        let before = self.film().clone();
         let done = edit::command(self, edit).and_then(|(command, picks)| self.history.apply(&name, command).map(|()| picks));
         match done {
             Ok(picks) => {
-                self.drag = key;
+                // A step that changes nothing is none, and the next edit of its
+                // drag has none to take the place of.
+                let changed = *self.film() != before;
+                self.drag = key.filter(|_| changed);
+                if changed {
+                    self.steps[0].push(name.clone());
+                    self.steps[1].clear();
+                }
                 if let Some(id) = picks {
                     self.picked = Some(id);
                 }
@@ -144,6 +157,7 @@ impl Desk {
             Err(why) => {
                 if again {
                     self.history.redo();
+                    self.steps[0].push(name);
                 }
                 Err(why)
             }
@@ -154,6 +168,7 @@ impl Desk {
     pub fn undo(&mut self) -> Option<String> {
         self.drag = None;
         let was = self.history.undo().map(str::to_owned);
+        self.stepped(0);
         self.settle();
         was
     }
@@ -161,8 +176,20 @@ impl Desk {
     pub fn redo(&mut self) -> Option<String> {
         self.drag = None;
         let was = self.history.redo().map(str::to_owned);
+        self.stepped(1);
         self.settle();
         was
+    }
+
+    fn stepped(&mut self, from: usize) {
+        if let Some(name) = self.steps[from].pop() {
+            self.steps[1 - from].push(name);
+        }
+    }
+
+    /// The steps Undo takes back, or those Redo does again, the next first.
+    pub fn steps(&self, undo: bool) -> impl Iterator<Item = &str> {
+        self.steps[usize::from(!undo)].iter().rev().map(String::as_str)
     }
 
     /// Nothing is picked that is not there, and the playhead is in the film.
