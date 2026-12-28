@@ -1452,4 +1452,11 @@ fn closing_a_script_with_discard_drops_what_was_typed() {
     call(&mut api, &mut app, m::RULES_SET, json!({"source": "on kill do nonsense"}));
     call(&mut api, &mut app, m::SHELL_CLOSE, json!({"doc": "rules", "discard": true}));
     assert_eq!(text(&mut api, &mut app), was);
+
+    // `doc.close` takes it by the name `doc.save` has for it.
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "rules"}));
+    call(&mut api, &mut app, m::RULES_SET, json!({"source": "on kill do nonsense"}));
+    assert_eq!(code_of(api.call(&mut app, m::DOC_CLOSE, json!({"doc": "rules"}))), code::UNSAVED);
+    call(&mut api, &mut app, m::DOC_CLOSE, json!({"doc": "rules", "discard": true}));
+    assert_eq!(text(&mut api, &mut app), was);
 }
