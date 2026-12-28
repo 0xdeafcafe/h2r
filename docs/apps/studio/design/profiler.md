@@ -29,7 +29,7 @@ costs the game a little of what it measures.
 
 | Size | Points |
 |---|---|
-| Recordings | Initially 488 tall when Beside Studio is visible |
+| Recordings | Initially 488 tall when Beside ick is visible |
 | The frames | 35% of the document, capped at 144 with a selection. 49% without a selection |
 | The GPU's frames | Up to 84 |
 | The threads of a picked frame | Up to 136, scrolls |
@@ -60,7 +60,7 @@ the reference recording, and the comparison column uses the same name. A bar ext
 of zero when the cost fell and right when it rose. Every row uses the same
 scale. A blank comparison means the reference lacks that measurement.
 **Frame** shows a single frame, where the system times include their calls.
-**Hitches** keeps its own history. **Beside Studio** sits below the
+**Hitches** keeps its own history. **Beside ick** sits below the
 recording list when process readings are available. Drag the divider to
 resize it or press the heading to fold it. The table shows the last reading
 while the strip is held or a saved recording is open.
@@ -112,7 +112,7 @@ last recording edit.
 **Hitches** keeps the last 200 of the running game by themselves, each with what
 ran in it, after the strip has moved on and between runs.
 
-**Beside Studio** has what Studio, the game and the level renderer take of a
+**Beside ick** has what Studio, the game and the level renderer take of a
 core and of memory, and the frame rate of those that have one.
 
 ## Not in it yet

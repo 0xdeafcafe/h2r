@@ -350,7 +350,7 @@ impl Play {
         let cpu = was.zip(self.profiling.studio.as_ref()).and_then(|(a, b)| host_threads::Report::between(&a, b).process_cpu_percent);
         let drawn = own.frames > 0;
         let studio = Process {
-            name: "Studio",
+            name: "ick",
             does: "This window. Its frames are drawn when something changes",
             frame_ms: drawn.then_some(f64::from(own.mean_ms)),
             fps: own.fps.map(f64::from),
