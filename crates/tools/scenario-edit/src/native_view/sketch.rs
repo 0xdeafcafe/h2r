@@ -464,6 +464,7 @@ pub fn take_bakes(source: &MapSource, loads: &mut [NativeLoad], custom: bool, ro
 
 /// What the scenario places, read without anything of the structure.
 pub struct Placed {
+    pub opening: crate::session::OpeningPoses,
     pub markers: Vec<Marker>,
     /// Every object tag a placement can name, repeats among them
     /// ([`crate::Session::placed_object_tags`]).
@@ -476,7 +477,8 @@ impl Placed {
         let scenario = crate::Scenario::read(&mut map).map_err(|e| e.to_string())?;
         let markers = crate::geometry::markers(&scenario);
         let objects = crate::session::placed_objects(&scenario, &markers);
-        Ok(Self { markers, objects })
+        let opening = crate::session::OpeningPoses::of(&scenario, &markers, map.header().cache_type == map::CacheType::Multiplayer);
+        Ok(Self { markers, objects, opening })
     }
 }
 

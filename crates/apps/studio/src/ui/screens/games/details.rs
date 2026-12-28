@@ -416,7 +416,7 @@ impl Games {
             return None;
         }
         let mut ask = None;
-        scroll(ui, "##games-left-out", room, || {
+        crate::ui::kit::row::Rows::default().scroll(ui, "##games-left-out", room, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let of = level.as_ref().map(|l| &l.title).or(row.as_ref().map(|r| &r.name)).cloned().unwrap_or_default();
             words_in(ui, &format!("{of}: what the conversion could not write, and what Halo 2 has no such thing for."));
@@ -468,7 +468,7 @@ fn left_out_of(app: &mut App, row: &Row, level: Option<&Level>) -> std::sync::Ar
 fn reason_row(ui: &Ui, id: &str, reason: &Reason, open: Option<bool>) -> bool {
     let count = thousands(reason.of.len());
     let row = Line::new(id, &reason.why).note(&count).does(if open.is_some() { "Lists what it is true of" } else { "" });
-    let row = if open.is_some() { row.tree(0, open) } else { row.list() };
+    let row = row.tree(0, open);
     let hit = row.show(ui);
     open.is_some() && (hit.clicked || hit.fold.is_some())
 }

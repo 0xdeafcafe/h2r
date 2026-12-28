@@ -35,9 +35,15 @@ pub enum EditChoice {
 /// The package picker while it is open.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Picker {
+    /// Search stays independent of the name of a package being made.
+    pub find: String,
     /// The name typed for **New package...**: kept when Create fails.
     pub new_name: String,
     pub selected: Option<String>,
+    /// With no search hits there is no selection until New package is pressed.
+    pub creating: bool,
+    /// Inline validation starts on leaving the name or trying to submit.
+    pub checked_name: bool,
     /// Why the last choice did not set the target, said under the name
     /// until the name changes.
     pub error: Option<String>,
@@ -48,7 +54,15 @@ pub struct Picker {
 impl Picker {
     /// Open the picker in `slot`, its name field taking the keyboard.
     pub fn open(slot: &mut Option<Picker>) {
-        slot.get_or_insert_with(|| Picker { focus: true, ..Picker::default() });
+        slot.get_or_insert_with(|| Picker { focus: true, creating: true, ..Picker::default() });
+    }
+
+    pub(crate) fn refusal(&self, app: &App) -> Option<String> {
+        if self.creating {
+            new_package(&self.new_name, &app.known_packages()).refusal()
+        } else {
+            self.selected.is_none().then(|| "Choose a package or make one".to_owned())
+        }
     }
 }
 
@@ -182,7 +196,7 @@ impl App {
                 self.sync_edit_lines();
             }
             Err(e) => {
-                self.edits.picker = Some(Picker { new_name: typed, error: Some(e.to_string()), focus: true, selected: None });
+                self.edits.picker = Some(Picker { new_name: typed, error: Some(e.to_string()), focus: true, creating: true, ..Picker::default() });
                 self.error(e.to_string());
             }
         }

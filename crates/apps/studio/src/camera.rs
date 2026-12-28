@@ -13,7 +13,7 @@
 //!   bumpers change the speed.
 //! - **Frame** ([`frame_sphere`]) and **focus** ([`focus_point`]) give a
 //!   camera to go to; the controller glides there over [`GLIDE`] seconds.
-use scenario_edit::geometry::{Camera, Exact, Vec3, add, cross, dot, normalize, rotation, scale, sub};
+use scenario_edit::geometry::{Camera, Vec3, add, cross, dot, normalize, scale, sub};
 
 /// Fly speed when the editor starts, in world units a second.
 pub const DEFAULT_SPEED: f32 = 12.0;
@@ -508,21 +508,7 @@ pub fn focus_point(cam: &Camera, p: Vec3, max_distance: f32) -> Camera {
 /// The viewport's camera exactly at `position`, looking along `orientation`
 /// (yaw, pitch, roll), with the editor's default lens.
 pub(crate) fn camera_at(position: Vec3, orientation: Vec3) -> Option<Camera> {
-    if !position.iter().chain(&orientation).all(|x| x.is_finite()) {
-        return None;
-    }
-    let [forward, _, up] = rotation(orientation);
-    let horizontal = forward[0].hypot(forward[1]);
-    let mut camera = Camera {
-        yaw: (-forward[1]).atan2(-forward[0]),
-        pitch: (-forward[2]).atan2(horizontal).clamp(-1.5, 1.5),
-        distance: 1.0,
-        ..Camera::default()
-    };
-    camera.target = add(position, camera.forward());
-    let (near, far) = camera.near_far();
-    camera.exact = Some(Exact { eye: position, forward, up, near, far });
-    Some(camera)
+    Camera::at(position, orientation)
 }
 
 #[cfg(test)]

@@ -30,7 +30,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid, scroll};
+use crate::ui::kit::touch::{end_at, mid};
 use crate::ui::library::{editor_lens, group_code, grouped};
 use crate::ui::shell::Cx;
 use crate::ui::tags::{TagsUi, class, disc, preview};
@@ -415,7 +415,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, links: &mut Links, side: Side, key: &Tag
     }
     let lines = tree(&all, &links.shut, &links.whole);
     let (mut fold, mut rest, mut did) = (None, None, None);
-    scroll(ui, &format!("##tag-{}-rows", side.id()), room, || {
+    crate::ui::kit::row::Rows::default().scroll(ui, &format!("##tag-{}-rows", side.id()), room, || {
         for i in ListClipper::new(lines.len()).items_height(size::ROW).begin(ui).iter() {
             match &lines[i] {
                 Line::Group(g) => {
@@ -448,14 +448,11 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, links: &mut Links, side: Side, key: &Tag
                     }
                 }
                 Line::Rest(g) => {
-                    let [x, y] = ui.cursor_screen_pos();
-                    ui.set_cursor_screen_pos([x + space::ICON + size::INDENT + size::ARROW, y]);
                     let id = format!("tag-links-all-{}", g.id);
                     let words = format!("Show all {}", grouped(g.items.len()));
-                    if Button::new(&id, &words, "Lists the rest of them too").tone(Tone::Link).show(ui) {
+                    if Row::new(&id, &words).tree(1, None).does("Lists the rest of them too").show(ui).clicked {
                         rest = Some(g.id.clone());
                     }
-                    end_at(ui, [x, y + size::ROW]);
                 }
             }
         }

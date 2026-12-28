@@ -1547,7 +1547,7 @@ impl Grid<'_> {
             .filter(|n| words.is_empty() || find::fits(&choices[*n], words).is_some())
             .collect();
         let mut picked = None;
-        let h = hits.len().clamp(1, LIST_ROWS) as f32 * size::MENU_ROW;
+        let h = hits.len().clamp(1, LIST_ROWS) as f32 * size::dialog_row();
         scroll(ui, &format!("##{}-found", self.id), [w, h], || {
             if hits.is_empty() {
                 field::note(ui, "None by that name");

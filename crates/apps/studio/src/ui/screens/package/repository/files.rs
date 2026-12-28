@@ -331,7 +331,7 @@ fn file(cx: &mut Cx<'_, '_>, e: &Entry, side: Side, picked: bool, sweeping: bool
     let name = e.from.as_ref().filter(|_| side == Side::Staged).map_or_else(|| e.path.clone(), |from| format!("{from} \u{2192} {}", e.path));
     let (does_icon, does, says) = if side == Side::Staged { UNSTAGE } else { STAGE };
     let row = Row::new(&id, &name).tree(1, None).icon(icon).note(words).does("Press to see the diff. Drag a box to pick files to put in or take out together");
-    let hit = row.trail(does_icon, does, says).selected(picked, cx.focused).show(ui);
+    let hit = row.trail_on_hover(does_icon, does, says).selected(picked, cx.focused).show(ui);
     if hit.trail && !sweeping {
         turn(cx, &e.path, side);
     }

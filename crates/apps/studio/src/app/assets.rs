@@ -1158,7 +1158,7 @@ pub use super::flat_picture::shrink;
 pub use thumbs::{THUMB_EDGE, has_thumb};
 pub use browse::{Browse, BrowseMode, BrowseRow, BrowseView};
 pub use creation::CreateAsset;
-pub(crate) use creation::{NewTagContext, NewTagDraft, NewTagScope, NewTagWritten, new_tag_offers, new_tag_path};
+pub(crate) use creation::{NewTagContext, NewTagDraft, NewTagScope, NewTagWritten, example_tag_path, new_tag_offers, new_tag_path};
 pub(super) use super::source_asset::group_ref;
 pub(crate) use super::source_asset::{SourceAsset, SourceView, source_asset};
 pub use super::source_asset::tag_id;

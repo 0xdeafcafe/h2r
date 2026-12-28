@@ -536,7 +536,7 @@ fn setup_rows(ui: &Ui, app: &mut App, play: &mut Play, kept: &mut Setup, doc: &s
     let typed = !kept.find.trim().is_empty();
     let enter = typed && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
     let types = crate::ui::play::launch_entries(&kept.find);
-    let tall = types.len().clamp(1, TYPES_SHOWN) as f32 * size::MENU_ROW;
+    let tall = types.len().clamp(1, TYPES_SHOWN) as f32 * size::dialog_row();
     touch::scroll(ui, "##bar-setup-types", [TYPES, tall], || {
         if types.is_empty() {
             field::note(ui, "None by that name");

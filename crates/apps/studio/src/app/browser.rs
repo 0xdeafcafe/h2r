@@ -392,7 +392,7 @@ pub(crate) mod xbox;
 pub(crate) mod new_map {
     mod form;
     pub use form::NewMapForm;
-    pub(crate) use form::holds_line;
+    pub(crate) use form::starter_facts;
 }
 #[path = "browser/geometry.rs"]
 mod geometry_page;
@@ -549,7 +549,7 @@ pub enum Action {
     GameSetup(game_setup::SetupAction),
     /// Build a new map from a starter (`starter_map::TEMPLATES`).
     /// `replace` is never on here: a page has room for one map of each name.
-    NewMap { title: String, kind: starter_map::Kind, template: &'static str, modes: Option<Vec<starter_map::Mode>>, replace: bool },
+    NewMap { title: String, kind: starter_map::Kind, template: &'static str, modes: Option<Vec<starter_map::Mode>>, replace: bool, saves_to: Option<String> },
     SaveRules,
     /// Open other playlists.
     OpenPlaylists(PlaylistsFrom),
@@ -1537,7 +1537,7 @@ impl App {
             Action::Creature(action) => self.run_creature(action),
             Action::Event(action) => self.run_event(action),
             Action::GameSetup(action) => self.run_game_setup(action),
-            Action::NewMap { title, kind, template, modes, .. } => self.run_new_map(&title, kind, template, modes),
+            Action::NewMap { title, kind, template, modes, saves_to, .. } => self.run_new_map(&title, kind, template, modes, saves_to),
             Action::SaveRules => self.save_rules(),
             Action::OpenPlaylists(from) => self.playlists_from(from),
             Action::EditPlaylist(edit) => self.edit_playlist(edit),

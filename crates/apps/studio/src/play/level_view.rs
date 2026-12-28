@@ -872,6 +872,14 @@ impl LevelView {
         self.placed.is_some_and(|placed| placed >= at)
     }
 
+    /// A sketch of this copy is enough to capture the opening frame.
+    /// A frame of an earlier edit may still be visible during a reload.
+    pub(crate) fn sketch_ready(&self, world: u64) -> bool {
+        self.sizing.is_none() && !self.edits.waiting() && self.opens(world).is_some_and(|opens| {
+            self.picture().and_then(Picture::frame).is_some_and(|f| f.tick == Some(opens.last))
+        })
+    }
+
     /// The picture of the level at `world` is not the one it will settle
     /// on: there is none yet, more of the level is being read, or the last
     /// change is not drawn.
@@ -883,9 +891,7 @@ impl LevelView {
 
     /// The picture is of the level at `world` with every edit there is.
     pub fn rests(&self, world: u64) -> bool {
-        !self.edits.waiting() && !self.catching_up(world) && self.opens(world).is_some_and(|opens| {
-            self.picture().and_then(Picture::frame).is_some_and(|f| f.tick == Some(opens.last))
-        })
+        self.sketch_ready(world) && !self.catching_up(world)
     }
 
     /// The status and picture travel separately. A capture needs the
@@ -1301,7 +1307,11 @@ impl Play {
         // had them.
         app.place_tools.plants_drawn = if by_game { BTreeSet::new() } else { view.plants_drawn(app.session.world_rev()) };
         app.pairing.level_view = view;
-        app.refresh_bsp_pictures();
+        if app.bsp_atlas().is_some() {
+            app.refresh_bsp_pictures();
+        } else {
+            app.bsp_cache = Default::default();
+        }
         compare::drive(app, now);
         self.drive_handover(app, now);
         self.drive_upkeep(app, now);

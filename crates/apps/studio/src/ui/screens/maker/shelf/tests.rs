@@ -49,6 +49,20 @@ fn press(h: &mut Headless, app: &mut App, part: &str, button: Button) {
 }
 
 #[test]
+fn a_wide_picture_keeps_its_shape_in_the_square_row_icon() {
+    let (_t, app) = fixture("make-shelf-icon");
+    let destination = super::Destination::read(&app.package_set(), "mine").unwrap();
+    let pictures = destination.pictures.unwrap();
+    pictures[0].read_preview();
+    let preview = pictures[0].preview().unwrap();
+    assert_eq!(preview.size, [16, 8]);
+    let icon = &preview.thumbnail;
+    assert_eq!(icon.width, icon.height);
+    let filled = icon.rgba.chunks_exact(4).filter(|pixel| pixel[3] != 0).count();
+    assert_eq!(filled * 2, (icon.width * icon.height) as usize);
+}
+
+#[test]
 fn changing_destination_switches_pictures_and_opening_preserves_the_draft() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let (t, mut app) = fixture("make-shelf-open");

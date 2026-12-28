@@ -12,11 +12,11 @@ use crate::ui::kit::field::{Combo, search, seeking};
 use crate::ui::kit::form::band;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::row::Row;
+use crate::ui::kit::row::{Row, Rows};
 use crate::ui::kit::selection::{self, Drag, Sweep};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::{scroll, tight};
+use crate::ui::kit::touch::tight;
 use crate::ui::kit::{bar, focus, keys, words};
 use crate::ui::screens::changes::parts::Sight;
 use crate::ui::screens::parts::leaf;
@@ -254,7 +254,7 @@ impl List {
         let mut focused_tag = None;
         let focus_on = self.focus.take();
         let row_h = size::row();
-        scroll(ui, "##extract-tags", room, || {
+        Rows::default().scroll(ui, "##extract-tags", room, || {
             let sight = Sight::of(ui);
             let origin = ui.cursor_screen_pos();
             let view = selection::window(ui);
@@ -312,7 +312,6 @@ impl List {
                         .icon(icon(kind))
                         .of(place)
                         .note(group.unwrap_or(item.group.as_str()))
-                        .name_first()
                         .selected(checked, cx.focused)
                         .does(&does)
                         .show(ui);

@@ -11,7 +11,7 @@ use super::kit::icon::Icon;
 use super::kit::row::Row;
 use super::kit::tokens as t;
 use super::kit::words::paragraph;
-use crate::app::working_package::{EditChoice, NewPackage, new_package};
+use crate::app::working_package::{EditChoice, NewPackage, Picker, new_package};
 use crate::app::{Action, App};
 use dear_imgui_rs::Ui;
 
@@ -80,7 +80,7 @@ pub(super) fn import_dialog(ui: &Ui, app: &mut App) {
                 warn(&format!("It needs {}, which you do not have.", open.requires_missing.join(", ")));
             }
             if a.exists {
-                warn(&format!("You have {} already. This one takes its place. History can bring yours back.", a.name));
+                d.ask(&format!("Replace your copy of {}?", a.name), "You can restore your copy from History.");
             }
         });
         match d.action("import", if a.exists { "Replace" } else { "Import" }, a.exists, None) {
@@ -100,57 +100,100 @@ pub(super) fn import_dialog(ui: &Ui, app: &mut App) {
     }
 }
 
-/// Both package pickers put the name editor in the first row.
-pub(super) fn packages(
-    d: &Body<'_>,
-    rows: &[(&str, &str, String)],
-    selected: &mut Option<String>,
-    name: &mut String,
-    focus: &mut bool,
-    moving: bool,
-    issue: Option<&str>,
-) -> bool {
-    let (list, new, field, prefix) = if moving {
-        ("##changes-move-to", "changes-move-new", "changes-move-name", "changes-move-to")
+/// A search matches the displayed name and the id, in any word order.
+fn matches_package(query: &str, id: &str, name: &str) -> bool {
+    if query.is_empty() { return true; }
+    let words = format!("{name} {id}").to_lowercase();
+    query.split_whitespace().all(|word| words.contains(word))
+}
+
+pub(super) fn suggested_name(known: &[(String, String, bool)]) -> String {
+    let base = "New package";
+    match new_package(base, known) {
+        NewPackage::Taken { free, .. } => format!("{base} {}", free.rsplit('-').next().unwrap_or_default()),
+        _ => base.into(),
+    }
+}
+
+/// Both package pickers keep the draft in the first row. Filtering never
+/// moves the keyboard from the search to that row.
+pub(super) fn packages(d: &Body<'_>, app: &App, picker: &mut Picker, from: Option<&str>) {
+    let (list, new, field, prefix, search) = if from.is_some() {
+        ("##changes-move-to", "changes-move-new", "changes-move-name", "changes-move-to", "changes-move-find")
     } else {
-        ("##edit-target-list", "edit-target-new", "edit-target-name", "edit-target")
+        ("##edit-target-list", "edit-target-new", "edit-target-name", "edit-target", "edit-target-find")
     };
-    let before = selected.clone();
-    let on = selected.as_ref().map_or(0, |id| rows.iter().position(|r| r.0 == id).unwrap_or(0) + 1);
-    let at = d.step(on.min(rows.len()), rows.len() + 1);
-    *selected = at.checked_sub(1).map(|i| rows[i].0.to_owned());
-    let mut typed = false;
+    let searched = d.search(search, "Find a package", &mut picker.find);
+    let query = picker.find.trim().to_lowercase();
+    let all = app.package_summaries();
+    let rows: Vec<_> = all.iter()
+        .filter(|s| Some(s.id.as_str()) != from && matches_package(&query, &s.id, &s.name))
+        .collect();
+    let before = picker.selected.clone();
+    if searched {
+        picker.selected = rows.first().map(|s| s.id.clone());
+        picker.creating = false;
+        picker.error = None;
+        picker.checked_name = false;
+    }
+    let on = picker.selected.as_ref().and_then(|id| rows.iter().position(|s| s.id == *id)).map_or(0, |i| i + 1);
+    let at = d.step(on, rows.len() + 1);
+    picker.selected = at.checked_sub(1).map(|i| rows[i].id.clone());
+    if at == 0 && on != 0 {
+        picker.focus = true;
+        picker.creating = true;
+    }
+    if picker.selected.is_some() { picker.creating = false; }
+    if picker.focus && picker.new_name.is_empty() && picker.error.is_none() {
+        picker.new_name = suggested_name(&app.known_packages());
+    }
+    let issue = picker.error.clone().or_else(|| picker.checked_name.then(|| picker.refusal(app)).flatten());
+    let editing = picker.creating;
     let draw = || {
-        if at == 0 {
-            typed = d.new_row(
+        if editing {
+            let (typed, left) = d.new_row(
                 Icon::New,
                 field,
                 "The new package's name",
-                name,
-                std::mem::take(focus) || (before.is_some() && on == 1 && !rows.is_empty()),
-                issue,
+                &mut picker.new_name,
+                std::mem::take(&mut picker.focus),
+                issue.as_deref(),
             );
+            if typed {
+                picker.error = None;
+                picker.checked_name = false;
+            }
+            picker.checked_name |= left;
         } else if d.pick(
             Row::new(new, "New package…").icon(Icon::New).does("Makes a package with the name you type"),
             false,
         ) {
-            *selected = None;
-            *focus = true;
+            picker.selected = None;
+            picker.creating = true;
+            picker.focus = true;
         }
-        for (i, (id, label, count)) in rows.iter().enumerate() {
-            let key = format!("{prefix}-{id}");
-            let row = Row::new(&key, label).icon(Icon::Package).note(count).does("Chooses this package");
+        for (i, s) in rows.iter().enumerate() {
+            let key = format!("{prefix}-{}", s.id);
+            let count = if s.changes == 0 { "Empty".to_owned() } else { s.line() };
+            let row = Row::new(&key, &s.name).icon(Icon::Package).note(&count).does("Chooses this package");
             if d.pick(row, at == i + 1) {
-                *selected = Some((*id).to_owned());
+                picker.selected = Some(s.id.clone());
+                picker.creating = false;
             }
         }
     };
-    if at == 0 {
-        d.editable_list(list, rows.len() + 1, issue, draw);
+    if editing {
+        d.editable_list(list, rows.len() + 1, issue.as_deref(), draw);
     } else {
         d.list(list, rows.len() + 1, false, draw);
     }
-    typed || before != *selected
+    if before != picker.selected {
+        picker.error = None;
+        picker.checked_name = false;
+    }
+    if picker.selected.is_some() && let Some(why) = &picker.error {
+        d.error(why);
+    }
 }
 
 /// The package picker, while it is open: a package of yours, or a new one
@@ -167,21 +210,11 @@ pub(super) fn picker_dialog(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let mut answer = None;
     Dialog::new(PICKER).lead("Saves go to the package you pick.").show(ui, &mut want, |d| {
         d.body(|| {
-            let all = app.package_summaries();
-            let rows = all.iter().map(|s| (s.id.as_str(), s.name.as_str(), s.line())).collect::<Vec<_>>();
-            let issue = picker.error.clone().or_else(|| match new_package(&picker.new_name, &app.known_packages()) {
-                NewPackage::Taken { id, name, .. } => Some(format!("{name} has the package ID {id} already.")),
-                _ => None,
-            });
-            if packages(d, &rows, &mut picker.selected, &mut picker.new_name, &mut picker.focus, false, issue.as_deref()) {
-                picker.error = None;
-            }
-            if let Some(why) = &picker.error {
-                if picker.selected.is_some() { d.error(why); }
-            } else if picker.selected.is_none() {
+            packages(d, app, &mut picker, None);
+            if picker.error.is_none() && picker.creating {
                 match new_package(&picker.new_name, &app.known_packages()) {
                     NewPackage::Free(id) => d.note(format!("Package ID {id}")),
-                    NewPackage::Taken { id, name, local, free } => {
+                    NewPackage::Taken { id, name, local, free } if picker.checked_name => {
                         if local
                             && Row::new("edit-target-existing", &format!("Use {name}"))
                                 .icon(Icon::Package)
@@ -200,13 +233,12 @@ pub(super) fn picker_dialog(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                             answer = Some(EditChoice::NewAs(picker.new_name.clone(), free));
                         }
                     }
-                    NewPackage::Empty => {}
+                    NewPackage::Taken { .. } | NewPackage::Empty => {}
                 }
             }
         });
-        let creating = picker.selected.is_none();
-        let off = creating.then(|| new_package(&picker.new_name, &app.known_packages()).refusal()).flatten();
-        match d.action("edit-target", if creating { "Make the package" } else { "Use package" }, false, off.as_deref()) {
+        let off = picker.refusal(app);
+        match d.action("edit-target", if picker.creating { "Make package" } else { "Use package" }, false, off.as_deref()) {
             Some(true) => {
                 answer = Some(
                     picker
@@ -224,4 +256,27 @@ pub(super) fn picker_dialog(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         actions.push(Action::ChooseEditTarget(choice));
     }
     app.edits.picker = Some(picker);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn package_search_uses_both_the_name_and_id() {
+        assert!(matches_package("br night", "reach-br", "Night rifles"));
+        assert!(!matches_package("br day", "reach-br", "Night rifles"));
+        assert!(matches_package("", "scratch", "Unsorted"));
+    }
+
+    #[test]
+    fn suggested_package_name_skips_ids_already_taken() {
+        let known = [
+            ("new-package".into(), "Night".into(), true),
+            ("new-package-2".into(), "Day".into(), false),
+        ];
+        let name = suggested_name(&known);
+        assert_eq!(name, "New package 3");
+        assert!(new_package(&name, &known).refusal().is_none());
+    }
 }

@@ -17,9 +17,9 @@ use crate::app::extract::{Item, Kind, Options, Planned, Written};
 use crate::app::frame::plural;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::Row;
+use crate::ui::kit::row::{Row, Rows};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll, text};
+use crate::ui::kit::touch::{end_at, text};
 use crate::ui::screens::changes::parts::Sight;
 use crate::ui::shell::Cx;
 
@@ -288,7 +288,7 @@ fn draw(
     toggled: &mut HashSet<String>,
 ) -> Option<Hit> {
     let mut asked = None;
-    scroll(ui, "##extract-files", room, || {
+    Rows::default().actions().scroll(ui, "##extract-files", room, || {
         let sight = Sight::of(ui);
         for (n, l) in lines.iter().enumerate() {
             let parts = !l.files.is_empty() || !l.notes.is_empty() || l.error.is_some();
@@ -323,7 +323,7 @@ fn draw(
                 if previous != Some(folder) && folder != out && sight.has(ui, size::row()) {
                     let relative = under(out, folder);
                     let full = folder.to_string_lossy();
-                    let at = Row::new(&format!("extract-dir-{n}-{m}"), &relative).list().tree(1, None)
+                    let at = Row::new(&format!("extract-dir-{n}-{m}"), &relative).tree(1, None)
                         .icon(Icon::Folder).dim(!made).does(&full).show(ui);
                     if made && at.clicked {
                         asked = Some(Hit::File(folder.to_owned()));
@@ -342,7 +342,7 @@ fn draw(
                     Some("png" | "dds") => Icon::Picture,
                     _ => icon(l.kind),
                 };
-                let mut row = Row::new(&id, leaf).list().tree(1, None).icon(image).note(&role).selected(false, focused).does(&full);
+                let mut row = Row::new(&id, leaf).tree(1, None).icon(image).note(&role).selected(false, focused).does(&full);
                 if made {
                     row = row.trail(Icon::FolderOpen, host_shell::words::show_in_manager(), "Reveals this file");
                 }
@@ -357,7 +357,7 @@ fn draw(
                 if sight.has(ui, size::row()) {
                     let look = if level == Level::Error { Icon::Error } else { Icon::Info };
                     let summary = if level == Level::Error { failure(words) } else { words };
-                    Row::new(&format!("extract-note-{n}-{m}"), summary).list()
+                    Row::new(&format!("extract-note-{n}-{m}"), summary)
                         .tree(1, None)
                         .icon(look)
                         .selected(false, focused)

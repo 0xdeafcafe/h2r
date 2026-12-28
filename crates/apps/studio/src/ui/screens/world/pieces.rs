@@ -274,7 +274,7 @@ fn row(cx: &mut Cx<'_, '_>, entry: &Entry, from: &str, of: &str, did: &mut Vec<D
     let does = format!("{}. Right click to keep it as a favourite", does(entry));
     let (line, icon, off) = (format!("{of}-{id}"), icon_of(entry), off(entry));
     let selected = cx.app.world.piece.as_deref() == Some(id.as_str());
-    let hit = Card { id: &line, tip: Tip::new(entry.own_name(), &does), note: from, picture, icon, selected, off }.row(ui, w);
+    let hit = Card { id: &line, tip: Tip::new(entry.own_name(), &does), note: from, picture, icon, selected, off }.child(ui, w, 1);
     let tag = match &entry.source {
         Source::Tag { group, path } => Some((group, path)),
         Source::Level(_) => None,

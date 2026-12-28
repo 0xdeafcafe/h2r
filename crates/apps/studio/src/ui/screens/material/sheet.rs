@@ -231,7 +231,7 @@ impl Sheet {
                 if shown.len() == 1 { row::group(ui, "Pictures in use"); }
                 let id = format!("graph-picture-{}", n.id.0);
                 let row = Row::new(&id, words::leaf(path)).list().icon(Icon::Picture)
-                    .thumbnail(pictures.get(&n.id).copied()).note(n.title()).name_first()
+                    .thumbnail(pictures.get(&n.id).copied()).note(n.title())
                     .does(path).selected(self.view.picked.contains(&n.id.0), cx.focused);
                 if row.show(ui).clicked { self.go(n.id); }
             }
@@ -693,7 +693,7 @@ impl Sheet {
         let found = sg::find(&self.typed, loose);
         let mut picked = None;
         let row = |f: &sg::Found| MenuRow::new(&format!("add-{}", f.label), f.label).does(f.about).icon(words::icon(&f.kind)).off(words::full(&self.graph, &f.kind)).show(ui);
-        scroll(ui, "##material-kinds", [ADD_W, ADD_ROWS * size::MENU_ROW], || {
+        scroll(ui, "##material-kinds", [ADD_W, ADD_ROWS * size::dialog_row()], || {
             if found.is_empty() {
                 menu::group(ui, "No node by that name");
             } else if self.typed.trim().is_empty() {

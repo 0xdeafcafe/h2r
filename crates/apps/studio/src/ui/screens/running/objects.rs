@@ -17,7 +17,7 @@ use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::changes::parts::{Head, Ring, Sight, beside};
+use crate::ui::screens::changes::parts::{Ring, Sight, beside};
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::Cx;
 
@@ -121,7 +121,6 @@ fn order(rows: &mut [ObjectRow], by: Option<(usize, bool)>) {
 
 #[derive(Default)]
 pub(super) struct Objects {
-    head: Head,
     ring: Ring,
     sorted: Option<(usize, bool)>,
     /// The ids listed, in their order, for the arrow keys.
@@ -173,11 +172,10 @@ impl Objects {
         order(&mut rows, self.sorted);
         self.listed = rows.iter().map(|r| r.id.clone()).collect();
         let [x, y] = ui.cursor_screen_pos();
-        if let Some(by) = self.head.draw(ui, "running-objects", &COLUMNS, self.sorted) {
+        if let Some(by) = row::table_head(ui, "running-objects", &COLUMNS, self.sorted) {
             row::sort_by(&mut self.sorted, by);
         }
         scroll(ui, "##running-objects", [w, (h - size::BAND).max(1.0)], || {
-            self.head.measure(ui);
             let sight = Sight::of(ui);
             for r in &rows {
                 let on = cx.app.pairing.engine_live.query.selected.as_deref() == Some(r.id.as_str());

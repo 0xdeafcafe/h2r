@@ -302,7 +302,7 @@ impl Saves {
             columns.iter_mut().filter(|c| c.title == "Time").for_each(|c| c.width = DATE_W);
         }
         let sorted = self.sort.and_then(|(by, down)| cells.iter().position(|c| *c == by).map(|n| (n, down)));
-        let look = Look { id: "changes-history", size: room, columns: &columns, cells, sorted };
+        let look = Look { actions: false, id: "changes-history", size: room, columns: &columns, cells, sorted };
         let open = cx.app.changes_page.entry.clone();
         let mut undo = None;
         let mut focused = false;
@@ -400,7 +400,7 @@ impl Did {
         let wide = room[0] - text_w - if text.is_some() { size::PANE_GAP } else { 0.0 };
         let cells = fits(&DID_FITS, wide);
         let columns: Vec<Column<'_>> = cells.iter().map(|c| DID_COLUMNS[*c]).collect();
-        let look = Look { id: "changes-rows", size: [wide, room[1]], columns: &columns, cells, sorted: None };
+        let look = Look { actions: false, id: "changes-rows", size: [wide, room[1]], columns: &columns, cells, sorted: None };
         let row = self.row;
         let mut to = row;
         self.table.draw(

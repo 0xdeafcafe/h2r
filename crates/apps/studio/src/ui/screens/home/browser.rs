@@ -166,7 +166,7 @@ fn ways(ui: &Ui, app: &mut App) {
     let left = pen.x;
     let mut asked = None;
     pen.put(ui, |w| start::section_note(ui, "Open", "", w));
-    let mut list = pen.inside(INSET);
+    let mut list = pen;
     list.gap(space::ICON);
     if let Some(name) = &app.start.remembered
         && app.start.disc_storage.isos.is_empty()
@@ -190,7 +190,7 @@ fn ways(ui: &Ui, app: &mut App) {
     }
     pen.y = list.y + space::WORD;
     pen.put(ui, |w| start::section_note(ui, "Carry on", "", w));
-    let mut list = pen.inside(INSET);
+    let mut list = pen;
     list.gap(space::ICON);
     let tip = Tip::new("New level\u{2026}", "Builds a map of your own out of the disc: ground to shape, a sky and its spawns");
     let off = app.start.disc.is_none().then_some(NO_DISC);
@@ -203,7 +203,7 @@ fn ways(ui: &Ui, app: &mut App) {
     }
     pen.y = list.y + space::WORD;
     pen.put(ui, |w| start::section_note(ui, "Read", "", w));
-    let mut list = pen.inside(INSET);
+    let mut list = pen;
     list.gap(space::ICON);
     if list.put(ui, |w| {
         Link::new(

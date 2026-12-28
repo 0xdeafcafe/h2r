@@ -152,7 +152,7 @@ impl Rows {
         let cells = fits(&FITS, room[0]);
         let columns: Vec<Column<'_>> = cells.iter().map(|c| COLUMNS[*c]).collect();
         let sorted = self.sort.and_then(|(by, down)| cells.iter().position(|c| *c == by).map(|n| (n, down)));
-        let look = Look { id: "changes-table", size: room, columns: &columns, cells, sorted };
+        let look = Look { actions: true, id: "changes-table", size: room, columns: &columns, cells, sorted };
         let all = self.keys();
         let lead = cx.app.changes_page.reached().cloned();
         let shut = &mut self.unsaved_shut;
@@ -166,7 +166,7 @@ impl Rows {
             |cx, on, line, ring| {
                 let name = &line.cells[0];
                 if on.hovered {
-                    tips::last(cx.ui, &Tip::new(name, DRAG_TIP).note(&line.cells[cells[1]]));
+                    tips::last(cx.ui, &Tip::new(name, DRAG_TIP).note(&line.cells[1..].join(" · ")));
                 }
                 if carry_rows(cx, on, std::slice::from_ref(&line.key), name, line.icon, None) {
                     return None;
@@ -195,7 +195,7 @@ pub(super) fn unsaved_band(ui: &Ui, unsaved: &[(PendingEdit, String)], shut: &mu
     for (n, (edit, words)) in unsaved.iter().enumerate().filter(|_| open) {
         let id = format!("changes-unsaved-{n}");
         let row = Row::new(&id, words).icon(Icon::Save).changed(true).does("Goes to it");
-        let hit = row.trail(Icon::SaveAll, "Save it", edit.saves()).show(ui);
+        let hit = row.trail_on_hover(Icon::SaveAll, "Save it", edit.saves()).show(ui);
         if hit.trail {
             ask = Some(Ask::Save(edit.clone()));
         } else if hit.clicked || hit.opened {

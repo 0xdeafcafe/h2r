@@ -28,8 +28,8 @@ What each row does and when it shows is in [home.md](../home.md#home).
 | The two outer columns | A pane's (`size::LEFT`, `size::RIGHT`), each scrolling on its own |
 | Under 1000 wide | The right column goes under the middle one |
 | What to carry on with | A picture up to 248 by 140, its words beside it where they have room |
-| A row of the list | 20 high, with a 32 by 18 picture. Seven before **N more** |
 | Getting started cards | Five across where they fit, two in the narrower column. Each card has one name line, one caption line and the same picture size |
+| A row of the list | `start::WAS`, 22 high, seven before **N more**. The time stays on the right. Hover for the kind and details |
 | The search over the list | 180, down to 72 |
 | The foot of the left column | At the bottom, or under the rest where the column is too low |
 

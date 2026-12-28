@@ -13,11 +13,12 @@ use crate::ui::kit::feedback::{self, Level as Meant};
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::row::Rows;
 use crate::ui::kit::tabs;
 use crate::ui::kit::things::{self, Banner, Columns, Dot, Thing};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::end_at;
 use crate::ui::shell::Cx;
 use cmd_import::Game;
 
@@ -123,8 +124,7 @@ impl Games {
                 off: no_window.filter(|_| matches!(row.next(), Some(Next::Add | Next::Find))),
             })
             .collect();
-        // The scroll bar's room is kept, so the heads stand over the rows.
-        let wide = room[0] - ui.clone_style().scrollbar_size();
+        let wide = room[0];
         let columns = Columns::of(ui, &things, wide);
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
         self.size_in_list = columns.shows_size();
@@ -133,7 +133,7 @@ impl Games {
         }
         let used = ui.cursor_screen_pos()[1] - top;
         let focused = cx.focused && !self.in_levels;
-        scroll(ui, "##games-list", [room[0], (room[1] - used).max(1.0)], || {
+        Rows::default().scroll(ui, "##games-list", [wide, (room[1] - used).max(1.0)], || {
             let mut last = None;
             for (row, thing) in shown.iter().zip(&things) {
                 if last != Some(row.game) {

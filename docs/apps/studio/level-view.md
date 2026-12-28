@@ -90,7 +90,7 @@ on show:
 | Thread | Reads | Waited for by |
 |---|---|---|
 | facts | the placements, the sun and the fog, from the scenario and its sky (`sketch::Placed`) | the objects |
-| survey, after it | the structure once more, then the opening camera (`session::opening_camera`), then the collision with what is drawn over it | a client that gave no camera; the collision look |
+| survey, after it | the structure, [opening view](loading.md#opening-camera) and collision, sharing one triangle grid | a client that gave no camera; the collision look |
 
 - Textures, materials and models are read on every core but two, at most
   eight (`sketch::Readers`: the map open once a thread).
@@ -298,7 +298,7 @@ of that one.
 |---|---|
 | The World | while it shows the picture |
 | Studio's own turn (`LevelView::step`) | until the whole level is up, whatever is on screen; always under `h2studio --serve` |
-| `shell.capture` under `--serve` | it draws the World until the picture has settled at the pane's size, for at most 20 s to a first picture and 10 s more |
+| `shell.capture` under `--serve` | it accepts a sketch of the current edit at the pane’s size, with a 5 s preview limit. `settle: true` allows up to 20 s for a first picture and 10 s more to settle. Both draw what is available at the limit |
 | `render.capture` | until it is answered |
 
 ### Why a process

@@ -137,7 +137,7 @@ pub(super) fn objects(ui: &Ui, app: &App, typed: &mut String, now: Option<TagId>
     search(ui, "objects-find", Tip::new("Find an object", "Shows only the objects with these words"), "Find an object", typed, LIST_W);
     let found = picker::tags(app.shown_tags(), &OBJECTS, None, typed);
     let rows = found.len().clamp(1, LIST_ROWS);
-    scroll(ui, "##objects", [LIST_W, rows as f32 * size::MENU_ROW], || {
+    scroll(ui, "##objects", [LIST_W, rows as f32 * size::dialog_row()], || {
         if found.is_empty() {
             menu::group(ui, "No object by that name");
         }

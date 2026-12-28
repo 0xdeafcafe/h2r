@@ -74,7 +74,13 @@ impl Editor {
         self.tags.as_ref().map_or(0, |t| t.tags().len())
     }
 
-    pub fn open_level(&mut self, session: Session, background: bool) {
+    pub fn open_level(&mut self, mut session: Session, mut details: Box<scenario_edit::session::ReadDetails>, background: bool) {
+        // This document-only harness has no draw loop.
+        while details.stage().is_some() {
+            if let Some(part) = details.step(&|| false) {
+                session.install_detail(session.world_rev(), part);
+            }
+        }
         self.level = Some(session);
         self.level_front = !background;
     }

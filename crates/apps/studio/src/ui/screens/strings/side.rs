@@ -249,7 +249,7 @@ impl Strings {
                     let label = super::language_name(lang);
                     let detail = format!("Edit the {label} words. {}", glyph_set::to_tokens(said));
                     let hit = Row::new(&format!("string-lang-{}", lang.code()), label)
-                        .list().note(&note).name_first().does(&detail).selected(selected == lang, cx.focused).show(ui);
+                        .list().note(&note).does(&detail).selected(selected == lang, cx.focused).show(ui);
                     if hit.clicked || hit.opened {
                         language = Some(lang);
                     }

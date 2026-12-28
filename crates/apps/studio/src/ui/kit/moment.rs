@@ -7,6 +7,7 @@ use dear_imgui_rs::{Key, Ui};
 
 use super::card::{Shown, cover_uv};
 use super::icon::{self, Icon};
+use super::row::RowGrid;
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, label, line, mid, text, tight, touch};
@@ -18,7 +19,7 @@ pub(crate) const HEAD: f32 = size::BAND;
 pub(crate) const SITTING: f32 = 22.0;
 pub(crate) const POINT: f32 = MOMENT;
 
-const PICTURE: [f32; 2] = [28.0, 16.0];
+const PICTURE: [f32; 2] = [size::ICON; 2];
 const DOT: f32 = 3.0;
 /// How bright one is that no longer stands.
 const FAINT: f32 = 0.45;
@@ -50,28 +51,19 @@ impl Moment<'_> {
         let lit = self.selected && self.active;
         fill(&dl, on.min, on.max, face(&on, self.selected, lit));
         let bright = if self.faint && !self.selected { FAINT } else { 1.0 };
-        let a = [on.min[0] + space::EDGE, mid(on.min[1], MOMENT, PICTURE[1])];
-        self.picture(ui, &dl, a, bright);
-
+        let grid = RowGrid::new(ui, on.min[0], width, 1, 0.0);
         let y = on.min[1];
-        let x = a[0] + PICTURE[0] + space::ICON;
-        let right = on.max[0] - space::EDGE;
+        self.picture(ui, &dl, [grid.icon, mid(y, MOMENT, size::ICON)], bright);
         if let Some(ink) = self.dot {
-            let centre = [on.min[0] + space::EDGE * 0.5, y + MOMENT * 0.5];
+            let centre = [grid.arrow + size::ICON * 0.5, y + MOMENT * 0.5];
             dl.add_circle(centre, DOT, theme::ink(if lit { t::ON_SELECTED } else { ink })).filled(true).build();
         }
-        let note_left = {
-            let _small = super::words::push_caption(ui);
-            let room = (right - x).max(0.0) * 0.6;
-            let note = super::words::fit(ui, self.note, room);
-            let wide = ui.calc_text_size(&note)[0];
-            let left = right - wide;
-            let ink = theme::faded(if lit { t::ON_SELECTED_NOTE } else { t::DIM }, bright);
-            text(ui, &dl, left, y, MOMENT, wide + 1.0, ink, &note);
-            left
-        };
+        super::audit::row(ui, self.id, grid, y, MOMENT);
+        let fit = grid.fit(ui, self.tip.name, self.note);
         let ink = theme::faded(if lit { t::ON_SELECTED } else { t::TEXT }, bright);
-        text(ui, &dl, x, y, MOMENT, note_left - x - space::WORD, ink, self.tip.name);
+        text(ui, &dl, grid.name, y, MOMENT, fit.room, ink, self.tip.name);
+        let ink = theme::faded(if lit { t::ON_SELECTED_NOTE } else { t::DIM }, bright);
+        text(ui, &dl, fit.x, y, MOMENT, fit.width, ink, fit.value);
         on.ring(ui, &dl, lit);
         on
     }
@@ -107,7 +99,7 @@ pub(crate) fn head(ui: &Ui, words: &str, count: usize, mark: Option<[f32; 4]>, w
     if let Some(mark) = mark {
         fill(&dl, [x, y], [x + 3.0, y + HEAD], mark);
     }
-    head_words(ui, &dl, [x + space::EDGE, y], x + width, words, count);
+    head_words(ui, &dl, [x, y], width, words, count);
     end_at(ui, [x, y + HEAD]);
 }
 
@@ -121,28 +113,30 @@ pub(crate) fn day_head(ui: &Ui, id: &str, words: &str, count: usize, open: bool,
     let [x, y] = on.min;
     fill(&dl, on.min, on.max, on.ease(t::BAND, t::LINE, t::SELECTED_IDLE));
     let arrow = if open { Icon::Opened } else { Icon::Closed };
-    icon::draw(ui, arrow, [x + space::ICON, mid(y, HEAD, size::ICON)]);
-    head_words(ui, &dl, [x + size::ARROW, y], on.max[0], words, count);
+    icon::draw(ui, arrow, [x, mid(y, HEAD, size::ICON)]);
+    head_words(ui, &dl, [x, y], width, words, count);
     on.ring(ui, &dl, false);
     on.clicked || on.key(ui, Key::Enter)
 }
 
-fn head_words(ui: &Ui, dl: &Paint, [left, y]: [f32; 2], right: f32, words: &str, count: usize) {
+fn head_words(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], width: f32, words: &str, count: usize) {
     let count = count.to_string();
-    let end = right - space::EDGE;
-    let count_w = ui.calc_text_size(&count)[0].ceil();
+    let grid = RowGrid::new(ui, x, width, 0, 0.0);
+    super::audit::row(ui, words, grid, y, HEAD);
+    let fit = grid.fit(ui, words, &count);
     {
         let _bold = super::words::push_bold(ui);
-        text(ui, dl, left, y, HEAD, end - count_w - space::WORD - left, t::TEXT, words);
+        text(ui, dl, grid.name, y, HEAD, fit.room, t::TEXT, words);
     }
-    text(ui, dl, end - count_w, y, HEAD, count_w + 1.0, t::DIM, &count);
+    text(ui, dl, fit.x, y, HEAD, fit.width, t::DIM, fit.value);
 }
 
 /// The hours of a sitting, over its entries.
 pub(crate) fn sitting(ui: &Ui, words: &str, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     let _small = crate::ui::kit::words::push_caption(ui);
-    text(ui, &theme::paint(), x + space::EDGE, y + space::ICON, SITTING - space::ICON, width - 2.0 * space::EDGE, t::DIM, words);
+    let grid = RowGrid::new(ui, x, width, 1, 0.0);
+    text(ui, &theme::paint(), grid.name, y, SITTING, grid.value - grid.name, t::DIM, words);
     end_at(ui, [x, y + SITTING]);
 }
 
@@ -154,28 +148,28 @@ pub(super) fn diamond(dl: &Paint, [x, y]: [f32; 2], r: f32, ink: [f32; 4]) {
 /// A moment with a name, between the entries before and after it.
 pub(crate) fn point(ui: &Ui, id: &str, tip: &Tip<'_>, time: &str, selected: bool, active: bool, width: f32) -> Touch {
     let words = format!("Save point: {}", tip.name);
-    let on = tight(ui, || touch(ui, &label(&words, id), [width, POINT], &tip.key(Bound::Focused("Return"))));
+    let note = format!("{} · {time}", tip.note);
+    let on = tight(ui, || touch(ui, &label(&words, id), [width, POINT], &tip.note(&note).key(Bound::Focused("Return"))));
     let dl = theme::paint();
     let lit = selected && active;
     fill(&dl, on.min, on.max, face(&on, selected, lit));
     let y = on.min[1];
     let middle = (y + POINT * 0.5).floor();
-    diamond(&dl, [on.min[0] + space::EDGE + 6.0, middle], 4.0, theme::on_select(lit, t::GOLD));
-    let x = on.min[0] + space::EDGE + 12.0 + space::WORD;
-    let end = on.max[0] - space::EDGE;
-    let time_w = ui.calc_text_size(time)[0].ceil();
-    let rule_end = end - time_w - space::WORD;
-    let room = (rule_end - x - space::WORD).max(0.0);
-    let rule_w = space::EDGE.min(room * 0.25);
+    let grid = RowGrid::new(ui, on.min[0], width, 1, 0.0);
+    diamond(&dl, [grid.icon + size::ICON * 0.5, middle], 4.0, theme::on_select(lit, t::GOLD));
+    super::audit::row(ui, id, grid, y, POINT);
+    let fit = grid.fit(ui, &words, time);
+    let x = grid.name;
+    let rule_end = fit.x - space::WORD;
     let used = {
         let _bold = super::words::push_bold(ui);
-        text(ui, &dl, x, y, POINT, room - rule_w, if lit { t::ON_SELECTED } else { t::GOLD }, &words)
+        text(ui, &dl, x, y, POINT, fit.room, if lit { t::ON_SELECTED } else { t::GOLD }, &words)
     };
     let rule_start = x + used + space::WORD;
     if rule_end > rule_start {
         fill(&dl, [rule_start, middle], [rule_end, middle + 1.0], theme::faded(t::GOLD, 0.35));
     }
-    text(ui, &dl, end - time_w, y, POINT, time_w + 1.0, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, time);
+    text(ui, &dl, fit.x, y, POINT, fit.width, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, fit.value);
     on.ring(ui, &dl, lit);
     on
 }

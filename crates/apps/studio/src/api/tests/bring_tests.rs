@@ -77,6 +77,24 @@ fn count_in_the_dialog_offers_write_and_cancel_leaves_the_package_alone() {
 }
 
 #[test]
+fn bring_writes_to_the_chosen_package_without_changing_the_working_one() {
+    let t = GraphTemp::new("bring-picked-package");
+    let (mut app, _) = ready(&t, true);
+    package_doc::new(&app.data_root(), "night", "Night").unwrap();
+    app.packages_changed();
+    app.set_loaded_map("lockout");
+    app.patch_state.ask_bring(ONLY, false, Some("05a"));
+    app.patch_state.bring.as_mut().unwrap().package = Some("night".into());
+    app.bring_count();
+    let counted = app.patch_state.bring.as_ref().unwrap().preview.as_ref().unwrap();
+    assert_eq!(counted.as_ref().unwrap().destination(), "night");
+    app.bring_finish().unwrap();
+    assert_eq!(app.patches_read("night").unwrap().len(), 1);
+    assert!(app.patches_read("br").unwrap().is_empty());
+    assert_eq!(app.edit_target().as_deref(), Some("br"));
+}
+
+#[test]
 fn a_campaign_only_tag_is_counted_then_taken_into_a_multiplayer_map_and_the_package_checks() {
     let t = GraphTemp::new("bring-take");
     let (mut app, mut api) = ready(&t, true);

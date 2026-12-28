@@ -34,7 +34,7 @@ const PICTURE_H: f32 = 180.0;
 
 /// What was read of the open level, and what it was read of.
 struct Read {
-    of: (String, Option<String>, u64),
+    of: (String, Option<String>, u64, bool),
     facts: Option<MapFacts>,
     /// `Multiplayer level, on the disc`.
     kind: String,
@@ -65,7 +65,7 @@ impl LevelSide {
             land::say(ui, Level::Info, "This level has no map file yet");
             return;
         };
-        let of = (map, cx.app.session.package_dir().map(str::to_owned), cx.app.session.world_rev());
+        let of = (map, cx.app.session.package_dir().map(str::to_owned), cx.app.session.world_rev(), cx.app.session.collision().is_some());
         if self.read.as_ref().is_none_or(|r| r.of != of) {
             let facts = cx.app.map_facts();
             self.read = Some(Read { kind: cx.app.level_kind(facts.as_ref()), of, facts });
@@ -215,7 +215,9 @@ fn limits(cx: &mut Cx<'_, '_>, facts: &MapFacts) {
         Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| Limit { id: &format!("{id}-of"), tip, now, most, width: w }.show(ui));
     };
     let [now, most] = l.faces;
-    row("level-faces", Tip::new("Faces", "The solid faces of its ground and walls: what is stood on, driven on and shot at").note(several), now, most);
+    if cx.app.session.collision().is_some() {
+        row("level-faces", Tip::new("Faces", "The solid faces of its ground and walls: what is stood on, driven on and shot at").note(several), now, most);
+    }
     if let Some([now, most]) = l.rooms {
         row("level-rooms", Tip::new("Rooms", "What the level is cut into, so that only what can be seen is drawn").note(several), now, most);
     }

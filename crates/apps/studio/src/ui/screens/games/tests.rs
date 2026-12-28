@@ -81,6 +81,8 @@ fn the_page_has_its_list_its_levels_and_its_panes() {
         }
         for id in &ids {
             assert!(has(h, &format!("###games-row-{id}")), "{id}");
+            let label = format!("games-row-{id}");
+            assert_eq!(h.controls.iter().filter(|c| c.label == label).count(), 1, "one grid audit for {id}");
         }
         for n in 0..3 {
             assert!(has(h, &format!("###games-level-{n}")), "the levels of the first, {n}");

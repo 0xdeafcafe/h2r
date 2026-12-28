@@ -117,7 +117,7 @@ impl Results {
         }
         let keyboard = next != self.selected;
         self.select(next);
-        scroll(ui, "##matches", [0.0, 0.0], || {
+        crate::ui::kit::row::Rows::default().scroll(ui, "##matches", [0.0, 0.0], || {
             for (i, hit) in result.hits.iter().enumerate() {
                 let name = crate::app::tag_tree::leaf(&hit.key.path).replace('_', " ");
                 let state = match hit.availability {
@@ -186,7 +186,7 @@ impl Results {
                     .collect();
                 let enter = ui.is_item_active() && ui.is_key_pressed(Key::Enter);
                 let mut picked = None;
-                scroll(ui, "##source-levels", [width, levels.len().clamp(1, 12) as f32 * size::MENU_ROW], || {
+                scroll(ui, "##source-levels", [width, levels.len().clamp(1, 12) as f32 * size::dialog_row()], || {
                     if levels.is_empty() { words::muted(ui, "No matching level"); }
                     for (n, (map, name)) in levels.iter().enumerate() {
                         if MenuRow::new(&format!("converted-source-{n}"), name).radio(**map == self.donor).does(map).show(ui)

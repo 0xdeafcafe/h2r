@@ -230,7 +230,7 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>, naming:
             (Item::Volume, false) => ("Hide", "Takes them out of the pictures here until ick closes. The level keeps them"),
             _ => ("Hide", "Takes it out of the sky and keeps it here. With Option all the others are hidden, and again all are shown"),
         };
-        let hit = line.trail_on_hover(Icon::Show, eye, does).show(ui);
+        let hit = line.eye(!row.hidden, eye, does).show(ui);
         let mut rename = hit.rename;
         if hit.at.hovered {
             over = Some(row.item.clone());

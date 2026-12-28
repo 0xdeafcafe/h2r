@@ -92,12 +92,14 @@ pub struct BringOpen {
     pub track: bool,
     /// What was typed.
     pub text: String,
+    pub(crate) package: Option<String>,
+    pub(crate) destination: crate::app::new_asset::PackageDraft,
     pub preview: Option<Result<Preview, String>>,
 }
 
 impl BringOpen {
     pub fn new(tag: &str, copy: bool, text: String) -> Self {
-        Self { tag: tag.to_owned(), copy, track: false, text, preview: None }
+        Self { tag: tag.to_owned(), copy, track: false, text, package: None, destination: Default::default(), preview: None }
     }
 
     /// A camera track like `tag`.
@@ -145,7 +147,7 @@ impl App {
     }
 
     fn new_track_preview(&mut self, open: &BringOpen) -> Result<Preview, String> {
-        let package = self.patch_package(None);
+        let package = self.patch_package(open.package.as_deref());
         let key = self.new_tag_check(Some(&package), TRAK, &open.text).map_err(into_package::words)?;
         let (track, seed) = self.camera_track_seed(Some(&open.tag)).map_err(into_package::words)?;
         let turned = if seed["flipped"] == true { ", turned over so its pitch rises" } else { "" };
@@ -172,7 +174,7 @@ impl App {
         if tag_api::find_key(&self.tags, &key).is_some() {
             return Err(format!("The level has a {} already", key_text(&key)));
         }
-        let package = self.patch_package(None);
+        let package = self.patch_package(open.package.as_deref());
         let tag = key_text(&key);
         if self.patches_read(&package)?.iter().any(|p| p.tag.eq_ignore_ascii_case(&tag)) {
             return Err(format!("{} has a {tag} already", self.package_name(&package)));
@@ -201,7 +203,7 @@ impl App {
         let typed = open.text.trim();
         let from = levels.iter().find(|m| typed.is_empty() || m.eq_ignore_ascii_case(typed)).cloned();
         let from = from.ok_or_else(|| if levels.is_empty() { format!("No level of the disc has {tag}") } else { format!("{typed} does not have it. {}", held_by(&levels)) })?;
-        let package = self.patch_package(None);
+        let package = self.patch_package(open.package.as_deref());
         let name = self.package_name(&package);
         if self.patches_read(&package)?.iter().any(|p| p.tag.eq_ignore_ascii_case(&tag) && (p.take.is_some() || p.new.is_some())) {
             return Err(format!("{name} brings it in already"));

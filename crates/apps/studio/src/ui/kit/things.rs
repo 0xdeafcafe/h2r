@@ -1,10 +1,5 @@
-//! What a list of games is drawn with: a [`Dot`] that says how something
-//! stands, a [`Thing`]'s row, one line tall with its columns, the
-//! [`Banner`] over what a pane says of one, and the card of a [`Level`] with
-//! a dot under its name.
-//!
-//! The columns are as wide as the widest thing in them ([`Columns::of`]),
-//! with priority for the name, state and next action when space is tight.
+//! Games lists use the shared row grid. On wide panes the value is split
+//! into levels, state and size. The full details stay in the tooltip.
 
 use dear_imgui_rs::Ui;
 
@@ -12,7 +7,7 @@ use super::button::Button;
 use super::card::{Shown, picture};
 use super::feedback::Level as Meant;
 use super::icon::{self, Icon};
-
+use super::row::RowGrid;
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, label, line, mid, text, tight, touch};
@@ -69,15 +64,14 @@ impl Dot {
     }
 }
 
-/// One line on a level card, and what is kept clear at a row's ends.
+/// Text height in the cards and banners.
 const LINE: f32 = 16.0;
-const INSET: f32 = 12.0;
 /// Between two columns.
-const GAP: f32 = 24.0;
+const GAP: f32 = space::WORD;
 /// The bar at the left of the one that is picked.
 const BAR: f32 = 3.0;
 /// The least a name has beside the columns.
-const NAME: f32 = 160.0;
+const NAME: f32 = 2.0 * size::ICON;
 
 /// Something with a name, a place and a state, and the one thing it needs
 /// next.
@@ -107,7 +101,7 @@ pub(crate) struct ThingHit {
     pub act: bool,
 }
 
-/// How wide each column is. Omitted columns are still in the row's tip.
+/// Widths shared by every row. Zero leaves the detail in the tooltip.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Columns {
     has: f32,
@@ -120,25 +114,27 @@ impl Columns {
     /// For `rows` side by side in `width`. The size goes first where there
     /// is little room, then the level count. The dot stays beside the state.
     pub(crate) fn of(ui: &Ui, rows: &[Thing<'_>], width: f32) -> Self {
-        let name = widest(ui, rows.iter().map(|r| r.tip.name)) + size::ICON + space::WORD;
+        let name = widest(ui, rows.iter().map(|r| r.tip.name));
         let all = Self {
             has: widest(ui, rows.iter().map(|r| r.has).chain([HEADS[1]])),
             state: widest(ui, rows.iter().map(|r| r.state).chain([HEADS[2]])) + DOT_W,
             size: widest(ui, rows.iter().map(|r| r.size).chain([HEADS[3]])),
             act: widest(ui, rows.iter().filter_map(|r| r.act).map(|a| a.0)),
         };
-        all.fitted(name, width)
+        let [x, _] = ui.cursor_screen_pos();
+        let grid = RowGrid::new(ui, x, width, 0, 0.0);
+        all.fitted(name, grid.end - grid.name)
     }
 
     fn fitted(self, name: f32, width: f32) -> Self {
-        let room = width - 2.0 * INSET - name.max(NAME);
+        let room = width - name.max(NAME);
         let need = |c: &Self| [c.has, c.state, c.size, c.act].into_iter().filter(|w| *w > 0.0).map(|w| w + GAP).sum::<f32>();
         let no_size = Self { size: 0.0, ..self };
         let short = Self { has: 0.0, ..no_size };
         [self, no_size, short].into_iter().find(|c| need(c) <= room).unwrap_or_else(|| {
             // Share the remaining line between the name and state. A long
             // error must never squeeze out either the name or the action.
-            let left = width - 2.0 * INSET - GAP - if self.act > 0.0 { self.act + GAP } else { 0.0 };
+            let left = width - GAP - if self.act > 0.0 { self.act + GAP } else { 0.0 };
             Self { state: self.state.min((left * 0.5).max(DOT_W)), ..short }
         })
     }
@@ -151,10 +147,10 @@ impl Columns {
         self.has > 0.0
     }
 
-    /// Where each starts, from the row's left: in it, state, size, act.
-    fn places(&self, width: f32) -> [f32; 4] {
-        let mut x = width - INSET;
-        let mut out = [self.has, self.state, self.size, self.act];
+    /// Split the grid's value column into levels, state and size.
+    fn places(&self, grid: RowGrid) -> [f32; 3] {
+        let mut x = if self.act > 0.0 { grid.action - GAP } else { grid.end };
+        let mut out = [self.has, self.state, self.size];
         for w in out.iter_mut().rev() {
             if *w > 0.0 {
                 x -= *w;
@@ -179,12 +175,14 @@ pub(crate) fn heads(ui: &Ui, columns: &Columns, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
     fill(&dl, [x, y], [x + width, y + size::BAND], t::WINDOW);
-    let [has, state, size_at, _] = columns.places(width);
-    let left = INSET + size::ICON + space::WORD;
-    text(ui, &dl, x + left, y, size::BAND, width, t::LABEL, HEADS[0]);
+    let grid = RowGrid::new(ui, x, width, 0, columns.act);
+    let [has, state, size_at] = columns.places(grid);
+    let end = if columns.shows_levels() { has } else { state } - GAP;
+    text(ui, &dl, grid.name, y, size::BAND, end - grid.name, t::LABEL, HEADS[0]);
     for (words, at, w) in [(HEADS[1], has, columns.has), (HEADS[2], state, columns.state), (HEADS[3], size_at, columns.size)] {
         if w > 0.0 {
-            text(ui, &dl, x + at, y, size::BAND, w + 1.0, t::LABEL, words);
+            let at = if words == HEADS[2] { at } else { at + w - ui.calc_text_size(words)[0] };
+            text(ui, &dl, at, y, size::BAND, w + 1.0, t::LABEL, words);
         }
     }
     fill(&dl, [x, y + size::BAND - 1.0], [x + width, y + size::BAND], t::LINE);
@@ -196,14 +194,13 @@ pub(crate) fn group(ui: &Ui, words: &str, note: &str, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
     fill(&dl, [x, y], [x + width, y + size::BAND], t::BAND);
-    let mut at = x + INSET;
+    let grid = RowGrid::new(ui, x, width, 0, 0.0);
+    let fit = grid.fit(ui, words, note);
     {
         let _bold = crate::ui::kit::words::push_bold(ui);
-        at += text(ui, &dl, at, y, size::BAND, width - 2.0 * INSET, t::TEXT, words) + INSET;
+        text(ui, &dl, grid.name, y, size::BAND, fit.room, t::TEXT, words);
     }
-    if at + ui.calc_text_size(note)[0] <= x + width - INSET {
-        text(ui, &dl, at, y, size::BAND, x + width - at, t::DIM, note);
-    }
+    text(ui, &dl, fit.x, y, size::BAND, fit.width, t::DIM, fit.value);
     end_at(ui, [x, y + size::BAND]);
 }
 
@@ -212,9 +209,11 @@ impl Thing<'_> {
     /// keyboard.
     pub(crate) fn show(&self, ui: &Ui, columns: &Columns, width: f32, selected: bool, focused: bool) -> ThingHit {
         let [x, y] = ui.cursor_screen_pos();
-        let [has, state, size_at, act] = columns.places(width);
+        let grid = RowGrid::new(ui, x, width, 0, columns.act);
         let height = size::row();
-        let body = if self.act.is_some() { act - space::WORD } else { width };
+        super::audit::row(ui, self.id, grid, y, height);
+        let [has, state, size_at] = columns.places(grid);
+        let body = if self.act.is_some() { grid.action - x } else { width };
         let note = [self.place, self.has, self.state, self.size].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(". ");
         let tip = self.tip.note(&note).key(Bound::Focused("Return"));
         let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [body, height], &tip));
@@ -227,21 +226,23 @@ impl Thing<'_> {
         } else {
             fill(&dl, [x, y], [x + width, y + height], on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS));
         }
-        icon::draw(ui, self.icon, [x + INSET, mid(y, height, size::ICON)]);
-        let left = x + INSET + size::ICON + space::WORD;
-        let end = x + if columns.shows_levels() { has } else { state } - GAP;
-        let name = text(ui, &dl, left, y, height, end - left, ink, self.tip.name);
-        let place = left + name + space::WORD;
-        if end - place >= size::ICON {
+        icon::draw(ui, self.icon, [grid.icon, mid(y, height, size::ICON)]);
+        let end = if columns.shows_levels() { has } else { state } - GAP;
+        let name = text(ui, &dl, grid.name, y, height, end - grid.name, ink, self.tip.name);
+        let place = grid.name + name + space::WORD;
+        if end - place >= size::ICON && !self.place.is_empty() {
             let _small = crate::ui::kit::words::push_caption(ui);
             text(ui, &dl, place, y, height, end - place, dim, self.place);
         }
+        let right = |at: f32, w: f32, words: &str, colour: [f32; 4]| {
+            text(ui, &dl, at + w - ui.calc_text_size(words)[0], y, height, w + 1.0, colour, words);
+        };
         if columns.shows_levels() {
-            text(ui, &dl, x + has, y, height, columns.has + 1.0, soft, self.has);
+            right(has, columns.has, self.has, soft);
         }
-        self.dot.say(ui, &dl, [x + state, y], height, columns.state + 1.0, ink, self.state);
+        self.dot.say(ui, &dl, [state, y], height, columns.state + 1.0, ink, self.state);
         if columns.shows_size() {
-            text(ui, &dl, x + size_at, y, height, columns.size + 1.0, dim, self.size);
+            right(size_at, columns.size, self.size, dim);
         }
         fill(&dl, [x, y + height - 1.0], [x + width, y + height], t::ROW_LINE);
         on.ring(ui, &dl, false);
@@ -249,7 +250,7 @@ impl Thing<'_> {
         if let Some((words, does)) = self.act {
             let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
             let w = ui.calc_text_size(words)[0].ceil();
-            ui.set_cursor_screen_pos([x + width - INSET - w, y]);
+            ui.set_cursor_screen_pos([grid.end - w, y]);
             let go = tight(ui, || touch(ui, &label(words, &format!("{}-act", self.id)), [w, height], &Tip::new(words, does).note(self.tip.name)));
             let ink = go.ease(t::LINK, t::ACCENT_HOVER, t::ACCENT_PRESS);
             text(ui, &dl, go.min[0], y, height, w + 1.0, ink, words);
@@ -479,25 +480,29 @@ mod tests {
 
     /// Hide optional columns before shortening the state or the name.
     #[test]
-    fn the_columns_give_way_and_the_name_and_its_word_stay() {
-        assert_eq!(ALL.fitted(200.0, 760.0), ALL);
-        let no_size = ALL.fitted(200.0, 720.0);
+    fn the_size_then_the_details_move_to_the_tip_before_the_action() {
+        assert_eq!(ALL.fitted(NAME, 520.0), ALL);
+        let no_size = ALL.fitted(NAME, 470.0);
         assert!(no_size.size == 0.0 && no_size.state == ALL.state, "{no_size:?}");
         let thin = ALL.fitted(200.0, 420.0);
         assert!(!thin.shows_levels() && !thin.shows_size() && thin.act == ALL.act, "{thin:?}");
-        assert!(thin.state >= DOT_W && thin.places(420.0)[1] > NAME);
+        let grid = RowGrid::at(0.0, 420.0, 0, thin.act);
+        assert!(thin.state >= DOT_W && thin.places(grid)[1] > grid.name + NAME);
         let small = ALL.fitted(200.0, 320.0);
-        assert!(small.state >= DOT_W && small.places(320.0)[1] > NAME * 0.5);
+        let grid = RowGrid::at(0.0, 320.0, 0, small.act);
+        assert!(small.state >= DOT_W && small.places(grid)[1] > grid.name + NAME);
         assert_eq!(small.act, ALL.act);
     }
 
     #[test]
     fn the_columns_end_with_the_row_and_never_meet() {
-        for (columns, width) in [(ALL, 900.0), (ALL.fitted(200.0, 720.0), 720.0), (ALL.fitted(200.0, 420.0), 420.0)] {
-            let at = columns.places(width);
+        for (columns, width) in [(ALL, 900.0), (ALL.fitted(NAME, 470.0), 720.0), (ALL.fitted(200.0, 400.0), 420.0)] {
+            let grid = RowGrid::at(120.0, 120.0 + width, 0, columns.act);
+            let [has, state, size] = columns.places(grid);
+            let at = [has, state, size, grid.action];
             let ends: Vec<(f32, f32)> =
                 at.into_iter().zip([columns.has, columns.state, columns.size, columns.act]).filter(|(_, w)| *w > 0.0).map(|(x, w)| (x, x + w)).collect();
-            assert!((ends.last().unwrap().1 - (width - INSET)).abs() < 0.01, "{width}: {ends:?}");
+            assert!((ends.last().unwrap().1 - grid.end).abs() < 0.01, "{width}: {ends:?}");
             assert!(ends.windows(2).all(|two| two[1].0 - two[0].1 >= GAP - 0.01), "{width}: {ends:?}");
         }
     }

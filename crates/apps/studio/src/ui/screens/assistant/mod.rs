@@ -275,7 +275,7 @@ impl Assistant {
             (_, true) => "Working",
             _ => note.as_str(),
         };
-        let hit = Row::new(&key, name).list().icon(Icon::Chat).note(note).name_first().changed(news).does("Opens it, to read and go on with").show(ui);
+        let hit = Row::new(&key, name).list().icon(Icon::Chat).note(note).changed(news).does("Opens it, to read and go on with").show(ui);
         let more = format!("assistant-more-{id}");
         if let Some(_menu) = menu::context(ui, &more, &hit.at) {
             if MenuRow::new("assistant-rename", "Rename").does("Gives it another name in the list").show(ui) {

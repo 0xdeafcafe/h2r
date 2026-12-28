@@ -76,6 +76,7 @@ pub struct Live {
 /// the list is keyed by its own revision.
 pub struct RenderedBsp {
     list: Option<(u64, Arc<Vec<ScenarioBsp>>)>,
+    has_collision: bool,
     pub current: Option<u16>,
     pub why: Option<Why>,
     pub pinned: Option<u16>,
@@ -96,7 +97,7 @@ impl Default for RenderedBsp {
         Self {
             pictures: Default::default(),
             only: false, hover: None, open_menu: None, current: None, why: None, pinned: None,
-            tracking: Default::default(), list: None, live: Live::default(),
+            tracking: Default::default(), list: None, has_collision: false, live: Live::default(),
             switch: None, follow: true, awaiting_frame: None, failed: None,
         }
     }
@@ -158,26 +159,24 @@ impl App {
     /// of their areas, read once a World revision.
     pub fn scenario_bsps(&mut self) -> Arc<Vec<ScenarioBsp>> {
         let rev = self.session.world_rev();
-        if let Some((at, list)) = &self.areas.rendered.list
-            && *at == rev
-        {
-            return list.clone();
+        let ready = self.session.collision().is_some();
+        if let Some((at, list)) = &self.areas.rendered.list && *at == rev {
+            if self.areas.rendered.has_collision == ready {
+                return list.clone();
+            }
+            // The late bounds belong to this same level. Keep pins and follow.
+        } else {
+            self.areas.rendered = RenderedBsp::default();
         }
-        self.areas.rendered = RenderedBsp::default();
         let list = Arc::new(self.read_structures());
+        self.areas.rendered.has_collision = ready;
         self.areas.rendered.list = Some((rev, list.clone()));
         list
     }
 
     fn read_structures(&self) -> Vec<ScenarioBsp> {
         let Some(scenario) = self.session.scenario() else { return Vec::new() };
-        let bounds_of = |n: usize| {
-            let surfaces = self.session.collision()?.surfaces.iter().filter(|s| s.bsp == n);
-            surfaces.flat_map(|s| &s.ring).fold(None, |all: Option<([f32; 3], [f32; 3])>, p| {
-                let (min, max) = all.unwrap_or((*p, *p));
-                Some((std::array::from_fn(|k| min[k].min(p[k])), std::array::from_fn(|k| max[k].max(p[k]))))
-            })
-        };
+        let bounds_of = |n: usize| self.session.collision()?.structure_bounds(n);
         let tags = scenario.structure_bsps().unwrap_or_default();
         let multi = tags.len() > 1;
         let listed = tags.into_iter().enumerate().filter_map(|(n, tag)| {

@@ -508,7 +508,7 @@ impl<'a> Combo<'a> {
         let hits: Vec<usize> =
             (0..options.len()).filter(|n| typed.trim().is_empty() || super::find::fits(options[*n], typed.trim()).is_some()).collect();
         let mut picked = None;
-        let h = hits.len().clamp(1, 16) as f32 * size::MENU_ROW;
+        let h = hits.len().clamp(1, 16) as f32 * size::dialog_row();
         scroll(ui, &format!("##{}-found", self.id), [w, h], || {
             if hits.is_empty() {
                 note(ui, "None by that name");
@@ -595,6 +595,10 @@ impl<'a> TextField<'a> {
 
     pub(super) fn width(&self) -> f32 {
         self.width
+    }
+
+    pub(super) fn id(&self) -> &str {
+        self.id
     }
 
     pub(super) fn with_width(mut self, width: f32) -> Self {
@@ -1343,7 +1347,8 @@ impl<'a> Shown<'a> {
 
     pub(crate) fn show(&self, ui: &Ui) -> Touch {
         let _off = field_off(ui, self.off);
-        let on = touch(ui, &label(self.words, self.id), [self.width, size::field()], &self.tip);
+        let height = super::dialog::field_height(size::field());
+        let on = touch(ui, &label(self.words, self.id), [self.width, height], &self.tip);
         let dl = theme::paint();
         let well = Well { hover: on.hovered, disabled: crate::ui::kit::touch::disabled::off_now().is_some() };
         let mut x = on.min[0] + self.lead;
@@ -1353,7 +1358,7 @@ impl<'a> Shown<'a> {
         }
         PLAIN.set(!self.pressed);
         let ink = if well.disabled { t::DISABLED } else { self.ink };
-        text(ui, &dl, x, on.min[1], size::field(), on.max[0] - VALUE_PAD - x, ink, self.words);
+        text(ui, &dl, x, on.min[1], height, on.max[0] - VALUE_PAD - x, ink, self.words);
         if self.pressed {
             well.finish(ui, &dl, on.min, on.max, FieldBorder::Value(self.change), on.focused || on.held);
         } else {

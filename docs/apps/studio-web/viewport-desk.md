@@ -353,7 +353,13 @@ Plain data the game and the viewport share needs no trait and sits with the view
 
 ### The level's art
 
-`h2_web::scenario::open` reads a level without its art (`Session::build_scenes`). `app/browser/level_art.rs` reads it afterwards out of the open map and the disc ([bytes read on demand](web-editor.md#bytes-read-on-demand)), a part a frame while the World is on show, and hands `EditPicture` a picture three times:
+`h2_web::scenario::open_shape` reads the shape and [opening view](../studio/loading.md#opening-camera).
+After the first frame, `crates/apps/studio/src/web/editor.rs` advances `ReadDetails` once per
+frame, adding glass to the grid, decoding one structure or classifying
+up to 512 collision surfaces. Another level number discards the read.
+The page handles art separately (`Session::build_scenes` off).
+
+`app/browser/level_art.rs` reads it afterwards out of the open map and the disc ([bytes read on demand](web-editor.md#bytes-read-on-demand)), a part a frame while the World is on show, and hands `EditPicture` a picture three times:
 
 ```text
  structures ─> lightmap pages ─> 1  grey, in the baked light

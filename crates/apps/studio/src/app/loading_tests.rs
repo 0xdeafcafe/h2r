@@ -54,6 +54,32 @@ fn logged(app: &App) -> Vec<String> {
 }
 
 #[test]
+fn the_shape_lands_first_and_a_new_level_cancels_the_details() {
+    let t = Temp::new("details");
+    let mut app = folder_app(&t);
+    app.loads.background = false;
+    app.loads.stream_details = true;
+    app.dispatch(Action::SelectMap("alpha".into()));
+    assert_eq!(app.loaded_map(), Some("alpha"));
+    assert!(!app.loads.busy());
+    assert!(app.session.collision().is_none() && app.session.scene().is_none());
+    let cancelled = app.loads.details.as_ref().unwrap().cancel.clone();
+
+    app.dispatch(Action::SelectMap("beta".into()));
+    assert!(cancelled.load(Ordering::Relaxed));
+    assert_eq!(app.loaded_map(), Some("beta"));
+    assert!(app.session.collision().is_none());
+    let rev = app.session.world_rev();
+    app.session.camera_mut().target[1] += 3.;
+    let view = *app.session.camera();
+    app.wait_loads();
+    assert!(app.session.collision().is_some() && app.session.scene().is_some());
+    assert_eq!(app.session.world_rev(), rev);
+    assert_eq!(*app.session.camera(), view);
+    assert!(!app.is_dirty());
+}
+
+#[test]
 fn a_level_read_on_the_worker_lands_between_frames() {
     let t = Temp::new("lands");
     let mut app = folder_app(&t);
@@ -167,8 +193,11 @@ fn cancelling_a_source_read_keeps_the_open_source_and_level() {
     let next = Temp::new("source-cancelled");
     next.map("gamma");
     let mut app = folder_app(&first);
+    app.loads.background = false;
+    app.loads.stream_details = true;
     app.dispatch(Action::SelectMap("alpha".into()));
-    app.wait_loads();
+    assert!(app.loads.details.is_some());
+    app.loads.background = true;
 
     app.dispatch(Action::OpenSource(next.0.clone()));
     assert_eq!(app.source().map(|source| source.path()), Some(first.0.as_path()));
@@ -178,6 +207,7 @@ fn cancelling_a_source_read_keeps_the_open_source_and_level() {
     app.cancel_work(&task);
     app.wait_loads();
     assert!(app.opening_source().is_none());
+    assert!(app.session.collision().is_some() && app.session.scene().is_some());
     assert_eq!(app.source().map(|source| source.path()), Some(first.0.as_path()));
     assert_eq!(app.loaded_map(), Some("alpha"));
     assert!(matches!(app.take_source_outcome(), Some(Err(why)) if why.contains("cancelled")));
