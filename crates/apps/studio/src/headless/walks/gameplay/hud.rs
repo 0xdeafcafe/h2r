@@ -1,0 +1,225 @@
+//! All three source HUDs use the same local design controls and save format.
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::Path;
+
+use anyhow::{Context, Result, ensure};
+use dear_imgui_rs::Key;
+use hud_edit::{Mode, WidgetKey, WidgetKind};
+use serde_json::json;
+
+use super::{Walk, string_error};
+use crate::ui::sandbox::GAMES;
+
+const LEVEL: &str = "lockout";
+const CANVAS: &str = "##sandbox-hud-design";
+const DESIGN: &str = "studio-huds.json";
+
+/// The imported tag data is a read source. Only the test's own tag root
+/// contains the writable personal design, separately for each walk.
+fn tag_view(root: &Path) -> Result<()> {
+    let source = std::env::var_os("H2_TAGS").map(std::path::PathBuf::from)
+        .unwrap_or_else(|| "tags".into()).canonicalize()
+        .context("Set H2_TAGS to the extracted store with Lockout and the imported Halo and Halo 3 sandboxes")?;
+    ensure!(
+        source.join("repo.txt").is_file(),
+        "No tag repository at {}",
+        source.display()
+    );
+    fs::create_dir_all(root)?;
+    for item in fs::read_dir(source)? {
+        let item = item?;
+        if item.file_name() != DESIGN {
+            symlink(item.path(), root.join(item.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+fn open(w: &mut Walk<'_>, game: usize) -> Result<()> {
+    w.gameplay_command("HUD")?;
+    w.click(&format!("###hud-source-{game}"))?;
+    ensure!(
+        w.app.sandbox_design.game == game && w.app.sandbox_design.sessions[game].is_some(),
+        "Could not open {} HUD: {:?}",
+        GAMES[game],
+        w.app.status()
+    );
+    w.gameplay_rect(CANVAS)?;
+    Ok(())
+}
+
+fn offset(w: &Walk<'_>, game: usize, key: WidgetKey) -> Result<(i16, i16)> {
+    w.app.sandbox_design.sessions[game]
+        .as_ref()
+        .and_then(|s| s.hud())
+        .and_then(|hud| hud.widget(key))
+        .map(|widget| widget.offset(Mode::Full))
+        .context("Player HUD widget not available")
+}
+
+fn editable_piece(w: &Walk<'_>, game: usize) -> Result<(WidgetKey, String)> {
+    let session = w.app.sandbox_design.sessions[game]
+        .as_ref()
+        .context("No HUD session")?;
+    let hud = session.hud().context("No player HUD")?;
+    let [l, t, r, b] = w.gameplay_rect(CANVAS)?;
+    hud.widgets
+        .iter()
+        .filter(|widget| widget.key.kind == WidgetKind::Bitmap)
+        .filter_map(|widget| {
+            let key = widget.key;
+            let item = format!("###sandbox-hud-design-bitmap:{}", key.index);
+            let [x, y, right, bottom] = w.gameplay_rect(&item).ok()?;
+            let width = right - x;
+            let height = bottom - y;
+            (x > l + 15.
+                && y > t + 15.
+                && right < r - 54.
+                && bottom < b - 20.
+                && width >= 12.
+                && height >= 12.
+                && width * height < (r - l) * (b - t) / 10.)
+                .then_some((key, item, width * height))
+        })
+        .max_by(|a, b| a.2.total_cmp(&b.2))
+        .map(|(key, item, _)| (key, item))
+        .context("No movable bitmap with space on the right of it")
+}
+
+fn hud(name: &'static str, game: usize) -> Result<()> {
+    super::super::walk(name, |run| {
+        let mut w = run.open()?;
+        tag_view(&w.app.tags_root())?;
+        w.level(LEVEL);
+        let mut picked = None;
+        w.step("open-hud", |w| {
+            open(w, game)?;
+            let (key, item) = editable_piece(w, game)?;
+            w.click(&item)?;
+            ensure!(
+                w.app.sandbox_design.pick == Some(key),
+                "Click picked another HUD piece"
+            );
+            picked = Some((key, item, offset(w, game, key)?));
+            w.gameplay_park()
+        });
+        let before = w.last.clone();
+        let key = || {
+            picked
+                .as_ref()
+                .map(|(key, _, _)| *key)
+                .context("No edited HUD piece")
+        };
+        let mut old_rect = None;
+        let mut dragged = None;
+        let mut nudged = None;
+        w.step("drag", |w| {
+            let (key, item, was) = picked.as_ref().context("No edited HUD piece")?;
+            old_rect = Some(w.gameplay_rect(item)?);
+            let (_, [x, y]) = w.h.scene.find(item)?;
+            w.h.aim(item)?;
+            w.input(super::Step::Wait(2))?;
+            w.input(super::Step::Down)?;
+            w.input(super::Step::Move(format!("{},{}", x + 24., y)))?;
+            w.input(super::Step::Up)?;
+            let now = offset(w, game, *key)?;
+            ensure!(now.0 > was.0, "Drag did not move the HUD piece right");
+            dragged = Some(now);
+            w.gameplay_park()
+        });
+        w.step("picture", |w| {
+            let (key, item, _) = picked.as_ref().context("No edited HUD piece")?;
+            ensure!(
+                w.app.sandbox_design.pick == Some(*key),
+                "HUD selection changed during drag"
+            );
+            let [l, t, r, b] = old_rect.context("No reference rectangle")?;
+            let [a, u, z, v] = w.gameplay_rect(item)?;
+            let edit = [l.min(a) - 5., t.min(u) - 5., r.max(z) + 5., b.max(v) + 5.];
+            w.compare(&before, w.gameplay_rect(CANVAS)?, edit, true)
+        });
+        w.step("arrow", |w| {
+            w.h.hold(Key::ModShift, true);
+            let pressed = w.key(Key::RightArrow);
+            w.h.hold(Key::ModShift, false);
+            pressed?;
+            let now = offset(w, game, key()?)?;
+            let previous = dragged.context("No drag result")?;
+            ensure!(
+                now == (previous.0 + 10, previous.1),
+                "Shift+Right did not nudge the HUD"
+            );
+            nudged = Some(now);
+            Ok(())
+        });
+        w.step("undo-redo", |w| {
+            w.shortcut(Key::Z, false)?;
+            ensure!(
+                Some(offset(w, game, key()?)?) == dragged,
+                "Undo did not restore the dragged location"
+            );
+            w.shortcut(Key::Z, true)?;
+            ensure!(
+                Some(offset(w, game, key()?)?) == nudged,
+                "Redo did not restore the nudge"
+            );
+            Ok(())
+        });
+        w.step("save", |w| {
+            w.click("##hud-design-save")?;
+            let designs =
+                workspace::hud_design::Designs::read(&w.app.tags_root()).map_err(string_error)?;
+            ensure!(
+                designs
+                    .0
+                    .get(GAMES[game])
+                    .is_some_and(|design| !design.panels.is_empty()),
+                "Save did not keep the edited panel"
+            );
+            Ok(())
+        });
+        drop(w);
+
+        let mut w = run.open()?;
+        w.level(LEVEL);
+        w.step("reopen", |w| {
+            open(w, game)?;
+            ensure!(
+                Some(offset(w, game, key()?)?) == nudged,
+                "The saved location did not reopen"
+            );
+            Ok(())
+        });
+        w.step("game", |w| {
+            let out = w.run.dir.join("game");
+            fs::create_dir_all(&out)?;
+            fs::copy(w.app.tags_root().join(DESIGN), out.join(DESIGN))?;
+            fs::write(out.join("check.json"), serde_json::to_vec_pretty(&json!({
+                "editor": "HUD", "level": LEVEL, "hud": GAMES[game], "design": DESIGN,
+                "expect": "Use this local design in an isolated extracted tag store. Start Lockout with the named sandbox and compare its HUD against the walk's final image.",
+                "calls": [["render.capture", {}]]
+            }))?)?;
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs the Halo 2 disc, level-view and the extracted Halo sandbox in H2_TAGS"]
+fn halo_hud_piece() -> Result<()> {
+    hud("halo-hud-piece", 0)
+}
+
+#[test]
+#[ignore = "needs the Halo 2 disc, level-view and extracted Lockout in H2_TAGS"]
+fn halo_2_hud_piece() -> Result<()> {
+    hud("halo-2-hud-piece", 1)
+}
+
+#[test]
+#[ignore = "needs the Halo 2 disc, level-view and the extracted Halo 3 sandbox in H2_TAGS"]
+fn halo_3_hud_piece() -> Result<()> {
+    hud("halo-3-hud-piece", 2)
+}

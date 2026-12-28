@@ -1,0 +1,93 @@
+use anyhow::{Context, Result, ensure};
+use dear_imgui_rs::Key;
+use serde_json::json;
+
+use super::{Walk, drawing};
+use crate::app::Doc;
+use crate::script::Button;
+
+const TEXT: &str = "##rules-text";
+const NAME: &str = "Walk Slayer";
+const FIRST: &str = "rules \"Walk Slayer\" 1\ntype slayer\nuses slayer\n\nabout \"First edit\"\n";
+const LAST: &str = "rules \"Walk Slayer\" 1\ntype slayer\nuses slayer\n\nabout \"Second edit\"\n";
+
+fn verify(w: &mut Walk<'_>, description: &str) -> Result<()> {
+    ensure!(
+        w.app.rules.text.contains(description),
+        "Script did not contain {description}"
+    );
+    ensure!(
+        w.app.rules.analysis.check.as_ref().is_some_and(|c| c.ok),
+        "the edited rules did not check"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs the Halo 2 disc and a graphics adapter"]
+fn rules_script_edit() -> Result<()> {
+    super::super::walk("rules-script-edit", |run| {
+        let mut w = run.open()?;
+        w.step("open-rules", |w| {
+            w.gameplay_command("Rules script")?;
+            ensure!(w.app.front_doc() == Some(Doc::Rules), "Rules did not open");
+            w.click("##rules-source")?;
+            w.click("###menu-rules-new")?;
+            w.click("###rules-new-blank")?;
+            w.click("###rules-new")?;
+            w.click("##rules-text@100,12")?;
+            w.gameplay_replace(FIRST)?;
+            verify(w, "First edit")?;
+            w.gameplay_park()
+        });
+        let before = w.last.clone();
+        w.step("replace-with-keys", |w| {
+            w.gameplay_replace(LAST)?;
+            verify(w, "Second edit")?;
+            w.gameplay_park()
+        });
+        w.step("picture", |w| {
+            let [l, t, r, b] = w.gameplay_rect(TEXT)?;
+            let field = [l + 1., t + 1., r.min(l + 420.) - 1., b.min(t + 300.) - 1.];
+            let edit = [l + 1., t + 60., field[2], t + 155.];
+            w.compare(&before, field, edit, true)
+        });
+        w.step("undo", |w| {
+            w.shortcut(Key::Z, false)?;
+            verify(w, "First edit")
+        });
+        w.step("redo-save", |w| {
+            w.shortcut(Key::Z, true)?;
+            verify(w, "Second edit")?;
+            w.shortcut(Key::S, false)?;
+            ensure!(!w.app.rules.dirty(), "Rules stayed dirty after Save");
+            Ok(())
+        });
+        drop(w);
+
+        let mut w = run.open()?;
+        w.step("reopen", |w| {
+            w.gameplay_command("Game types")?;
+            w.click("##content-search")?;
+            w.gameplay_text(NAME)?;
+            let row = w
+                .app
+                .game_content_rows()
+                .into_iter()
+                .find(|row| row.title == NAME)
+                .context("Saved rules missing from Game types")?;
+            w.gameplay_press(&format!("###content-row-{}", row.id), Button::Double)?;
+            drawing(w, TEXT)?;
+            verify(w, "Second edit")
+        });
+        w.step("game", |w| {
+            let path = w.app.rules.path.as_ref().context("No saved script")?;
+            let dir = super::super::package_doc::local_dir(&w.app.data_root(), super::PACKAGE)
+                .map_err(|why| anyhow::anyhow!("{why}"))?;
+            let artifact = path.strip_prefix(dir)?.to_str().context("Non-UTF-8 script path")?;
+            w.gameplay_package("Rules", artifact, "Start a multiplayer game as Walk Slayer. Check the selected script and score one kill.",
+                json!([["packages.list", {}], ["rules.state", {}]]))
+        });
+        Ok(())
+    })
+}
