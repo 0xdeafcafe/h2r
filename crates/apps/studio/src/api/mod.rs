@@ -2221,11 +2221,21 @@ impl Api {
         match rx.recv_timeout(wait) {
             Ok(inc) => {
                 self.lend(play);
-                self.take(app, inc);
+                if self.held.is_empty() {
+                    self.take(app, inc);
+                } else {
+                    self.held.push_back((inc, false));
+                }
                 self.pump(app, rx);
                 self.give_back(play);
             }
-            Err(RecvTimeoutError::Timeout) => self.settle_waits(app),
+            Err(RecvTimeoutError::Timeout) if self.held.is_empty() => self.settle_waits(app),
+            // What a held call waits for may be in.
+            Err(RecvTimeoutError::Timeout) => {
+                self.lend(play);
+                self.pump(app, rx);
+                self.give_back(play);
+            }
             Err(RecvTimeoutError::Disconnected) => return false,
         }
         app.pairing.level_view.unwatched = true;

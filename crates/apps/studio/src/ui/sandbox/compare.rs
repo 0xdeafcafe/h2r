@@ -7,6 +7,7 @@ use hud_edit::layout::{SPECIAL_SHIELD, bitmap, text};
 use hud_edit::place::{Frame, Rect, widget_point};
 use super::canvas::{Shape, put_background};
 use super::names;
+use super::Stop;
 use hud_edit::{Hud, HudSession, HudState, Mode, Widget, WidgetKey, WidgetKind};
 use map::{FourCC, TagId, TagQuery};
 
@@ -478,7 +479,7 @@ fn preview_column(cx: &mut Cx<'_, '_>, game: usize, frame: [f32; 2], area: Area)
             .pitch(size::PROPERTY)
             .selected(active, true)
             .does("Selects this HUD as the copy source")
-            .off(hud(cx.app, game).is_none().then_some(HUD_MISSING))
+            .off(hud(cx.app, game).is_none().then(|| super::opening::column(cx.app, game).unwrap_or(HUD_MISSING)))
             .show_width(ui, head.width());
         if row.clicked || row.opened {
             select(cx.app, game, None);
@@ -496,6 +497,7 @@ fn preview_picture(cx: &mut Cx<'_, '_>, game: usize, frame: [f32; 2], area: Area
     let [image_w, height] = area.size();
     let title = TITLES[game];
     let selected = pick(cx.app).and_then(|source| corresponding(cx.app, source, game));
+    let building = super::opening::column(cx.app, game);
     let preview = cx.app.sandbox_design.compare.previews[game].as_ref();
     let texture = preview.and_then(|p| {
         cx.studio
@@ -513,12 +515,12 @@ fn preview_picture(cx: &mut Cx<'_, '_>, game: usize, frame: [f32; 2], area: Area
         tip: Tip::new(title, "Select a piece or drag it to another HUD").key(Bound::Focused("Return")),
         picture: texture,
         icon: Icon::Picture,
-        words: if texture.is_none() {
-            "HUD preview unavailable"
-        } else {
-            ""
+        words: match (texture, building) {
+            (Some(_), _) => "",
+            (None, Some(words)) => words,
+            (None, None) => "HUD preview unavailable",
         },
-        busy: false,
+        busy: building.is_some(),
     }
     .show_part(
         ui,
@@ -645,13 +647,22 @@ fn ring(rect: Rect, [w, h]: [f32; 2]) -> [Over; 4] {
 }
 
 fn select(app: &mut App, game: usize, key: Option<WidgetKey>) {
+    if hud(app, game).is_none() {
+        return;
+    }
     let key = key.or_else(|| pick(app).and_then(|source| corresponding(app, source, game)));
     match super::select_game(app, game) {
         Ok(()) => {
             app.sandbox_design.pick = key;
             app.sandbox_design.compare.message = None;
         }
-        Err(why) => app.sandbox_design.compare.message = Some(Err(why)),
+        Err(Stop::Refused(why)) => app.sandbox_design.compare.message = Some(Err(why)),
+        // Another level is open since: the three are made again.
+        Err(Stop::Waits) => {
+            if let Err(why) = super::open(app, super::Mode::Compare, game, None) {
+                app.sandbox_design.compare.message = Some(Err(why));
+            }
+        }
     }
 }
 

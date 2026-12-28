@@ -4,7 +4,7 @@ use crate::app::menus::{MenusAction, OWN, Size};
 use crate::{
     App,
     app::pieces::{Show, id_of, key_of},
-    ui::sandbox::{self as desk, GAMES, Mode, weapons},
+    ui::sandbox::{self as desk, GAMES, Mode, Opens, weapons},
 };
 use agent_proto::RpcError;
 use hud_edit::{HudSession, Mode as HudMode};
@@ -107,8 +107,8 @@ impl Provider for Design {
             ),
             def(
                 "hud.design.copy",
-                "Copy to the matching piece in a second HUD.",
-                r#"{"to":"halo1|halo2|halo3","whole?":"boolean"}"#,
+                "Copy a piece, the picked one when none is named, to the matching piece in a second HUD.",
+                r#"{"piece?":"string","to":"halo1|halo2|halo3","whole?":"boolean"}"#,
                 RESULT,
                 r#"{"to":"halo3","whole":false}"#,
             ),
@@ -140,7 +140,11 @@ impl Provider for Design {
             "sandbox.mixer" | "sandbox.try" | "hud.weapons" | "hud.design"
             | "hud.design.picture" | "hud.design.set" | "hud.design.copy"
             | "hud.design.history" | "hud.design.close" | "hud.design.save" => {
-                Some(call(app, method, &P(params)))
+                // Over the socket a call is held while the HUDs are built.
+                app.reads.hud_call = app.reads.socket && matches!(method, "hud.design" | "hud.design.copy" | "hud.weapons");
+                let reply = call(app, method, &P(params));
+                app.reads.hud_call = false;
+                Some(reply)
             }
             _ => None,
         }
@@ -152,6 +156,11 @@ fn game(id: &str) -> Result<usize, RpcError> {
         .iter()
         .position(|g| *g == id)
         .ok_or_else(|| err(code::INVALID_PARAMS, "Choose halo1, halo2 or halo3"))
+}
+/// What a call says that is held until what it asked for is built. It runs
+/// again then, so nobody reads this.
+fn waits() -> Value {
+    json!({"waits": true})
 }
 fn refused(why: String) -> RpcError {
     err(code::REFUSED, why)
@@ -269,7 +278,9 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         return Ok(json!({"applied":apply,"sandbox":desk::mixer::id(app)}));
     }
     if method == "hud.weapons" {
-        desk::catalogue(app).map_err(refused)?;
+        if !desk::weapons_read(app).map_err(refused)? {
+            return Ok(waits());
+        }
         return Ok(
             json!({"weapons":app.sandbox_design.weapons.rows.iter().map(|r|json!({
             "game":GAMES[r.game],"path":r.path,"name":r.label,"review":r.review
@@ -343,7 +354,11 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             view == Mode::Design && desk::editing(app) && app.sandbox_design.hold_in_game
         };
         let clip = playback(app, p)?;
-        desk::open(app, view, i, p.opt_str("weapon")?).map_err(refused)?;
+        // Before the HUD is built, which takes seconds.
+        hud::state_fits(app, p)?;
+        if desk::open(app, view, i, p.opt_str("weapon")?).map_err(refused)? == Opens::Later {
+            return Ok(waits());
+        }
         hud::state(app, p)?;
         if let Some(change) = size {
             app.run_menus(change);
@@ -387,7 +402,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let key = app
                 .sandbox_design
                 .pick
-                .ok_or_else(|| err(code::REFUSED, "Pick a HUD piece"))?;
+                .ok_or_else(|| err(code::REFUSED, "Pick a HUD piece: hud.design.set takes its name or ID as piece"))?;
             desk::pieces::edit(app, key, p.str("field")?, p.str("value")?).map_err(refused)?;
         }
         "hud.design.picture" => {
@@ -412,7 +427,15 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         "hud.design.copy" => {
             let to = game(p.str("to")?)?;
             let whole = p.bool("whole")?;
-            desk::open(app, Mode::Compare, i, None).map_err(refused)?;
+            if let Some(piece) = p.opt_str("piece")? {
+                pick(app, piece)?;
+            }
+            if app.sandbox_design.pick.is_none() {
+                return Err(refused("Pick a piece to copy: hud.design.copy takes its name or ID as piece".into()));
+            }
+            if desk::open(app, Mode::Compare, i, None).map_err(refused)? == Opens::Later {
+                return Ok(waits());
+            }
             desk::compare::copy(app, i, to, whole).map_err(refused)?;
         }
         "hud.design.history" => {

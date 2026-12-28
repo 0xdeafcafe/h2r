@@ -463,6 +463,18 @@ pub(super) fn state(app: &mut App, p: &P) -> Result<(), RpcError> {
     Ok(())
 }
 
+/// What `state` takes, as [`state_json`] answers it.
+const STATE_FIELDS: [&str; 22] = [
+    "mode", "shield", "extra_shield", "body", "heat", "battery", "charge", "grenade", "frags", "plasmas", "spikes",
+    "firebombs", "rounds_loaded", "magazine", "rounds_reserve", "zoomed", "sight_stage", "weapon_pass",
+    "clock_seconds", "gate", "words", "inputs",
+];
+
+/// Whether `state` is one [`state`] takes, without taking it.
+pub(super) fn state_fits(app: &App, p: &P) -> Result<(), RpcError> {
+    p.get("state").map_or(Ok(()), |value| parse_state(&app.hud.state, value).map(|_| ()))
+}
+
 fn parse_state(current: &HudState, value: &Value) -> Result<HudState, RpcError> {
     let Some(object) = value.as_object() else {
         return Err(err(code::INVALID_PARAMS, "state: an object"));
@@ -569,7 +581,7 @@ fn parse_state(current: &HudState, value: &Value) -> Result<HudState, RpcError> 
                 }
             }
             _ => {
-                return Err(err(code::INVALID_PARAMS, format!("state: unknown field {k:?}")));
+                return Err(err(code::INVALID_PARAMS, format!("state: no {k:?}. It takes {}", STATE_FIELDS.join(", "))));
             }
         }
     }

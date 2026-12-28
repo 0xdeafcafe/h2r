@@ -240,6 +240,8 @@ fn row_image(rgba: &[u8]) -> Arc<Picture> {
 
 fn weapons_pane(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
+    let reading = super::opening::held(cx.app).map(str::to_owned);
+    let opening = cx.app.sandbox_design.opening.is_some();
     let state = &mut cx.app.sandbox_design.weapons;
     let mut dock = Dock::new(ui, Area::here(ui, cx.room));
     dock.search(|bar| search(
@@ -286,19 +288,26 @@ fn weapons_pane(cx: &mut Cx<'_, '_>) {
             for (index, row) in rows {
                 let key = format!("{ROW_TEXTURES}{index}/");
                 let texture = state.glyphs.at(index, &row.icon).and_then(|image| cx.studio.map_list.picture(cx.gpu, &key, &image));
-                let hit = glyph_row(ui, index, row, texture, state.selected == Some(index), cx.focused);
+                let note = if reading.as_deref() == Some(row.path.as_str()) {
+                    "Reading"
+                } else if row.review {
+                    "Needs review"
+                } else {
+                    ""
+                };
+                let hit = glyph_row(ui, index, row, texture, state.selected == Some(index), cx.focused, note);
                 if hit && (state.selected != Some(index) || state.refused.is_some()) {
                     chosen = Some(index);
                 }
             }
         }
         if !any {
-            let words = if state.rows.is_empty() { "No weapons available" } else { "No matching weapons" };
+            let words = if state.rows.is_empty() && opening { "Reading the weapons" } else if state.rows.is_empty() { "No weapons available" } else { "No matching weapons" };
             feedback::empty(ui, "sandbox-weapons-empty", Icon::Weapon, words, "", None, [width, size::row() * 4.0]);
         }
     })));
     if let Some(index) = chosen {
-        let refused = super::hold(cx.app, index).err();
+        let refused = super::choose(cx.app, index).err();
         let state = &mut cx.app.sandbox_design.weapons;
         state.refused = refused;
         state.inset = None;
@@ -307,7 +316,7 @@ fn weapons_pane(cx: &mut Cx<'_, '_>) {
     }
 }
 
-fn glyph_row(ui: &Ui, index: usize, row: &Row, texture: Option<TextureId>, selected: bool, focused: bool) -> bool {
+fn glyph_row(ui: &Ui, index: usize, row: &Row, texture: Option<TextureId>, selected: bool, focused: bool, note: &str) -> bool {
     let id = format!("sandbox-weapon-{index}");
     let mut item = KitRow::new(&id, &row.label)
         .list()
@@ -316,8 +325,8 @@ fn glyph_row(ui: &Ui, index: usize, row: &Row, texture: Option<TextureId>, selec
         .icon(Icon::Weapon)
         .selected(selected, focused)
         .does("Holds this weapon in the HUD preview");
-    if row.review {
-        item = item.note("Needs review");
+    if !note.is_empty() {
+        item = item.note(note);
     }
     let hit = item.show(ui);
     hit.clicked || hit.opened

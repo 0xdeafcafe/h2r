@@ -282,6 +282,7 @@ the level, and everything on show, stays as it is (`app::side_reads`).
 | A bitmap | `BitmapAction::Select` | every image decoded |
 | A mesh | `ModelAction::Open`, `BspAction::Open`, a pick on another cluster | the section, its mesh |
 | A whole BSP | `WholeAction::Open` | every area's section and mesh |
+| A HUD page | Design, Weapons and Compare (`ui::sandbox::open`), a weapon held | the level each HUD is previewed in, the weapons' pictures, the weapon's model |
 
 1. The action asks (`App::read_waits`). While the read runs it returns
    and changes nothing.
@@ -296,6 +297,11 @@ the level, and everything on show, stays as it is (`app::side_reads`).
 
 After 750 ms the footer names it (`Reading shared's tags`). A read is
 not cancelled: it is short, and its result is dropped when nobody waits.
+
+A HUD page needs several reads, some only known once another is in. The
+page opens at once and says which HUD it builds, and each read that lands
+tries it again (`ui::sandbox::carry_on`) until nothing is missing. At most
+three run at a time, for each holds a level.
 
 What the packages give a browsed map (its Saved layer) is applied when
 the read lands, so it is always the packages as they are then.
@@ -360,7 +366,11 @@ call cannot wait on the worker without stopping the window. Instead:
   `session.status` and `log` included. Once the shape lands the queue runs
   while collision and art finish.
 - `tag.browse` of a map not read yet is held the same way while its tags
-  read (`App::reads_for_call`). Every other call reads and saves inline:
+  read (`App::reads_for_call`).
+- `hud.design`, `hud.design.copy` and `hud.weapons` are held while their
+  HUDs are built (`App::hud_waits`), with `--serve` too, and answer once
+  the page is complete. The first build of a level takes several seconds.
+- Every other call reads and saves inline:
   its answer needs what it read or wrote, and one that does several
   things is never run twice.
 
