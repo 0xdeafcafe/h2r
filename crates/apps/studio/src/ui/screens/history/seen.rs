@@ -19,7 +19,8 @@ use crate::ui::kit::compare::{self, Compare, Ghost, Sight};
 use crate::ui::kit::delta::{DELTA, Delta};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Area, Dock, Len};
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad};
+use crate::ui::kit::row::Rows;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -31,8 +32,6 @@ pub(super) const PICTURE: f32 = size::SCREEN_STRIP[0];
 const VALUES: usize = 4;
 /// From this width on values stand in two columns.
 const TWO: f32 = size::FORM_W + size::FORM_W;
-/// Between the two columns.
-const GAP: f32 = space::EDGE;
 /// How far a key moves the line, as a share of the picture.
 const NUDGE_STEPS: u8 = 50;
 
@@ -179,7 +178,7 @@ impl Seen {
             return 0.0;
         }
         if self.values_shut {
-            return size::BAND + space::GROUP;
+            return size::BAND;
         }
         let rows = thing.values.len().div_ceil(columns(wide));
         let rows = if self.all { rows } else { rows.min(VALUES) };
@@ -190,7 +189,7 @@ impl Seen {
     /// The values of `thing`, each with its own way back.
     pub(in crate::ui::screens) fn values(&mut self, ui: &Ui, thing: &Thing, room: [f32; 2], most: Option<usize>) -> Option<usize> {
         let most = most.unwrap_or(VALUES * columns(room[0]));
-        self.value_columns(ui, thing, room, most, DELTA, |n, cell| {
+        self.value_columns(ui, thing, room, most, [DELTA, space::EDGE], |n, cell| {
             let value = &thing.values[n];
             let delta = Delta {
                 id: &format!("history-value-{n}"),
@@ -207,12 +206,11 @@ impl Seen {
 
     /// The fold and a scrollable set of columns, filled down each column.
     fn value_columns(
-        &mut self, ui: &Ui, thing: &Thing, room: [f32; 2], most: usize, row_height: f32,
+        &mut self, ui: &Ui, thing: &Thing, room: [f32; 2], most: usize, [row_height, gap]: [f32; 2],
         mut draw: impl FnMut(usize, Area) -> bool,
     ) -> Option<usize> {
         let mut dock = Dock::new(ui, Area::here(ui, room));
-        let header = size::BAND + if self.values_shut { space::GROUP } else { 2.0 * space::GROUP };
-        let open = dock.top(header, |_| self.values_heading(ui, thing, most)).unwrap_or(false);
+        let open = dock.top(size::BAND, |_| Rows::default().within(ui, || self.values_heading(ui, thing, most))).unwrap_or(false);
         let shown = if self.all { thing.values.len() } else { thing.values.len().min(most) };
         if !open || shown == 0 {
             return None;
@@ -221,9 +219,9 @@ impl Seen {
         let down = shown.div_ceil(count);
         let widths = vec![Len::REST; count];
         let mut back = None;
-        dock.rest().scroll(ui, "history-values", |column| {
+        dock.rest().pad(Pad::sides(0.0, space::GROUP)).scroll(ui, "history-values", |column| {
             column.put(|width| {
-                layout::across(ui, [width, down as f32 * row_height], &widths, GAP, |group, cell| {
+                layout::across(ui, [width, down as f32 * row_height], &widths, gap, |group, cell| {
                     let first = group * down;
                     layout::column_wide(ui, cell.width(), |column| {
                         for n in first..(first + down).min(shown) {

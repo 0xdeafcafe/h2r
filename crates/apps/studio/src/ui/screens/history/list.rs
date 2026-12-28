@@ -15,7 +15,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Column, Dock, Len, Pad, Stick};
+use crate::ui::kit::layout::{Area, Column, Dock, Len, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::moment::{HEAD, MOMENT, Moment, POINT, SITTING, day_head, head, point, sitting};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -111,12 +111,10 @@ impl History {
         let ui = cx.ui;
         let filter = &mut cx.app.past.page.filter;
         bar::ground(ui, area.width(), area.height());
-        let choices = [
-            Len::Part { share: 0.31, least: 0.0, most: size::LABEL_W },
-            Len::Part { share: 0.27, least: 0.0, most: size::DIALOG_MIN_BUTTON },
-            Len::REST,
-        ];
-        for (n, cell) in area.pad(Pad::sides(space::icon(), 0.0)).columns(&choices, 0.0).into_iter().enumerate() {
+        let total: f32 = size::HISTORY_FILTERS.iter().sum();
+        let choices = size::HISTORY_FILTERS.map(|width| Len::Part { share: width / total, least: 0.0, most: width });
+        let filters = area.stick(Stick::Centre, [total, area.height()]);
+        for (n, cell) in filters.columns(&choices, 0.0).into_iter().enumerate() {
             cell.stick(Stick::Left, [cell.width(), size::field()]).draw(ui, |cell| match n {
                 0 => filter_kind(ui, filter, cell.width()),
                 1 => {
