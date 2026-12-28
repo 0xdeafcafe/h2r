@@ -15,9 +15,13 @@ use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::layout::{self, Pad, Stick};
-use crate::ui::screens::parts::inset;
+use crate::ui::kit::layout::{self, Area, Len, Pad, Stick};
 use crate::ui::shell::Cx;
+
+/// Keep the inspector's width and scroll boundaries with its pane.
+pub(super) fn inspector(ui: &Ui, id: &str, room: [f32; 2], body: impl FnOnce()) {
+    Area::here(ui, room).scroll(ui, id, |column| column.put(|_| body()));
+}
 
 /// A property's row. `was` is its usual value in words while it has another;
 /// answers whether the mark was pressed to put that back.
@@ -122,8 +126,12 @@ pub(super) fn add(ui: &Ui, id: &str, tip: Tip<'_>, words: &str, of: &[String], n
 
 /// Buttons under the fields, in their column. `draw` has the column's width.
 pub(in crate::ui::screens) fn acts(ui: &Ui, draw: impl FnOnce(f32)) {
-    let pad = Pad { left: size::LABEL_W + space::tab(), right: size::MARKER + 2.0 * space::FIELD, ..Pad::all(space::icon()) };
-    inset(ui, pad, |w| ui.group(|| draw(w)));
+    let pad = Pad {
+        left: size::LABEL_W + space::tab(),
+        right: size::MARKER + 2.0 * space::FIELD,
+        ..Pad::sides(0.0, space::GROUP)
+    };
+    layout::column(ui, |column| column.inset(pad, |buttons| buttons.put(draw)));
 }
 
 /// A kit action group aligned to the fields in this pane.
@@ -133,16 +141,16 @@ pub(super) fn action_row(ui: &Ui, draw: impl FnOnce(f32, &mut bar::ActionGroup<'
 
 /// One of two buttons side by side in `w`, `space::word()` between them.
 pub(in crate::ui::screens) fn half(w: f32) -> f32 {
-    ((w - space::word()) * 0.5).floor().max(1.0)
+    layout::solve(&[Len::REST; 2], w, space::word())[1].1.max(1.0)
 }
 
 /// Words across the pane, with its inset, on as many lines as they need.
 pub(in crate::ui::screens) fn say(ui: &Ui, level: Level, words: &str) {
-    layout::column(ui, |col| col.inset(Pad::sides(space::ICON, 0.0), |inner| {
-        if ui.calc_text_size(words)[0] + size::ICON + space::ICON <= inner.width() {
-            inner.put(|w| feedback::message(ui, level, words, w));
+    layout::column(ui, |column| column.inset(Pad::sides(space::ICON, 0.0), |body| {
+        if ui.calc_text_size(words)[0] + size::ICON + space::ICON <= body.width() {
+            body.put(|width| feedback::message(ui, level, words, width));
         } else {
-            inner.inset(Pad::sides(0.0, space::ICON), |text| text.put(|w| feedback::explain(ui, level, words, w)));
+            body.inset(Pad::sides(0.0, space::GROUP), |lines| lines.put(|w| feedback::explain(ui, level, words, w)));
         }
     }));
 }
@@ -177,7 +185,9 @@ pub(in crate::ui::screens) fn tick(ui: &Ui, id: &str, name: &str, words: &str, d
 
 /// A line of progress across the pane.
 pub(in crate::ui::screens) fn progress(ui: &Ui, done: Option<f32>) {
-    inset(ui, Pad::all(space::ICON), |w| feedback::progress(ui, w, done));
+    layout::column(ui, |column| column.inset(Pad::all(space::GROUP), |body| {
+        body.put(|width| feedback::progress(ui, width, done));
+    }));
 }
 
 /// A value on its way to the ground: it shows as it is dragged or typed, and
@@ -211,31 +221,36 @@ impl<T: Clone + PartialEq> Draft<T> {
 }
 
 /// The brush's three numbers in the bar over the picture. `strength` is what
-/// the second is called, and `usual` what the tool starts with.
+/// the second is called. Paint uses the compact brush fields.
 pub(super) fn bristles(cx: &mut Cx<'_, '_>, strength: Option<&str>, soft: bool) {
     let ui = cx.ui;
     let brush: &mut Bristles = cx.app.terrain.bristles_mut();
     bar::word(ui, "Size");
     let tip = Tip::new("Size", "How far the brush reaches from its middle").key(Bound::Own("[ ]"));
-    let reach = Number::new("land-size", tip, 104.0).ends([LEAST, 32.0]).step(0.05, 1).unit("units");
+    let [size_w, share_w] = if strength == Some("Flow") {
+        [size::DIALOG_MIN_BUTTON, size::VALUE_ROW_NUMBER]
+    } else {
+        [size::COMBO_MIN, size::DIALOG_BUTTON[0]]
+    };
+    let reach = Number::new("land-size", tip, size_w).ends([LEAST, 32.0]).step(0.05, 1).unit("units");
     bar::centred(ui, size::FIELD, || reach.show(ui, &mut brush.size));
     if let Some(name) = strength {
         bar::next(ui);
         bar::word(ui, name);
         let tip = Tip::new(name, "How much one stroke does").key(Bound::Own("Shift+[ ]"));
-        share(ui, "land-strength", tip, [5.0, 100.0], &mut brush.strength);
+        share(ui, "land-strength", share_w, tip, [5.0, 100.0], &mut brush.strength);
     }
     if soft {
         bar::next(ui);
         bar::word(ui, "Soft edge");
-        share(ui, "land-soft", Tip::new("Soft edge", "How much of the brush fades out"), [0.0, 100.0], &mut brush.soft);
+        share(ui, "land-soft", share_w, Tip::new("Soft edge", "How much of the brush fades out"), [0.0, 100.0], &mut brush.soft);
     }
 }
 
 /// A part of one in hundredths, on a bar.
-fn share(ui: &Ui, id: &str, tip: Tip<'_>, ends: [f32; 2], value: &mut f32) {
+fn share(ui: &Ui, id: &str, width: f32, tip: Tip<'_>, ends: [f32; 2], value: &mut f32) {
     let mut shown = (*value * 100.0).round();
-    let part = Number::new(id, tip, 72.0).ends(ends).step(0.5, 0).unit("%");
+    let part = Number::new(id, tip, width).ends(ends).step(0.5, 0).unit("%");
     if bar::centred(ui, size::FIELD, || part.show(ui, &mut shown)) {
         *value = shown / 100.0;
     }
@@ -279,14 +294,17 @@ pub(super) fn ready(cx: &mut Cx<'_, '_>) -> bool {
             cx.app.error(why);
         }
         let edit = Button::new("land-geometry", "Edit as geometry", "Changes the level's own ground, corner by corner");
-        let hit = layout::column(ui, |col| col.band(size::PANE_TOOLS, |row| {
-            row.stick(Stick::Centre, [edit.natural(ui), size::BUTTON]).draw(ui, |cell| edit.width(cell.width()).show(ui))
-        }));
-        if hit == Some(Some(true))
-            && let Err(why) = cx.app.take_world_tool(WorldTool::Geometry)
-        {
-            cx.app.info(why);
-        }
+        layout::column(ui, |column| {
+            column.band(size::PANE_TOOLS, |bar| {
+                bar.stick(Stick::Centre, [edit.natural(ui), size::button()]).draw(ui, |slot| {
+                    if edit.width(slot.width()).show(ui)
+                        && let Err(why) = cx.app.take_world_tool(WorldTool::Geometry)
+                    {
+                        cx.app.info(why);
+                    }
+                });
+            });
+        });
         return false;
     }
     if let Some(why) = &cx.app.terrain.game_refused {

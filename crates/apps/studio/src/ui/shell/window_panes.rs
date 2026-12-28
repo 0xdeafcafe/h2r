@@ -4,56 +4,69 @@
 //! the Console. `Frame::drawer` says which is open. The dock
 //! (`super::docks`) draws the title and the tabs, and gives each its room.
 
-use super::{Cx, Pane, Place};
+use super::{Cx, Pane, Place, changes, review};
 use crate::app::App;
 use crate::app::frame::Drawer;
 use crate::ui::kit::icon::Icon;
 use crate::ui::{Studio, problems};
 
-/// One of them, by the drawer it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct WindowPane(Drawer);
+pub(super) type WindowPane = Drawer;
 
-impl WindowPane {
-    /// In the order of their tabs.
-    pub(super) const ALL: [Self; 3] =
-        [Self(Drawer::Problems), Self(Drawer::Jobs), Self(Drawer::Console)];
-
+impl Drawer {
     pub(super) fn pane(self) -> Pane {
-        let Self(d) = self;
-        let icon = match d {
+        let icon = match self {
             Drawer::Problems => Icon::Warning,
             Drawer::Jobs => Icon::Clock,
+            Drawer::Changes => Icon::List,
+            Drawer::Review => Icon::Done,
             Drawer::Console => Icon::Script,
+            Drawer::Chat => Icon::Chat,
         };
-        Pane::new(d.id(), d.label(), icon, Place::Foot)
+        let height = match self {
+            Drawer::Problems => 184.0,
+            _ => 280.0,
+        };
+        Pane::new(self.id(), self.label(), icon, Place::Foot).size(height)
+    }
+}
+
+pub(super) fn status_hint(cx: &Cx<'_, '_>, pane: Option<WindowPane>, focused: bool) -> Option<&'static str> {
+    if cx.app.frame.assistant.keys {
+        return Some("Return sends. Shift+Return starts a new line.");
+    }
+    match (pane, focused) {
+        (Some(Drawer::Problems), true) => cx.studio.problems.status_hint(cx.app),
+        (Some(Drawer::Jobs), _) => cx.studio.console.output_status_hint(cx.app),
+        (Some(Drawer::Console), true) => cx.studio.console.game_status_hint(),
+        _ => None,
     }
 }
 
 impl Studio {
     /// The one docked open, if any.
     pub(super) fn window_pane(&self, app: &App) -> Option<WindowPane> {
-        app.frame.drawer.map(WindowPane)
+        app.frame.drawer
     }
 
     /// Dock `pane` open, or with `None` put them away.
     pub(super) fn show_window_pane(&mut self, app: &mut App, pane: Option<WindowPane>) {
-        app.frame.drawer = pane.map(|WindowPane(d)| d);
+        app.frame.drawer = pane;
     }
 
     /// The count after its name.
-    pub(super) fn window_pane_note(&self, app: &mut App, WindowPane(d): WindowPane) -> Option<String> {
-        let count = match d {
-            Drawer::Console => 0,
-            Drawer::Problems => app.problems.badge().0,
-            Drawer::Jobs => app.activity().len(),
+    pub(super) fn window_pane_note(&self, app: &mut App, pane: WindowPane) -> Option<String> {
+        let count = match pane {
+            Drawer::Problems => app.problems.of(None).count(),
+            Drawer::Changes => changes::count(app),
+            Drawer::Review => review::pending(app),
+            Drawer::Jobs | Drawer::Console | Drawer::Chat => 0,
         };
         (count > 0).then(|| count.to_string())
     }
 }
 
 /// `pane`'s body at the cursor, in `cx.room`: its dock draws the title.
-pub(super) fn draw_window_pane(cx: &mut Cx<'_, '_>, WindowPane(pane): WindowPane) {
+pub(super) fn draw_window_pane(cx: &mut Cx<'_, '_>, pane: WindowPane) {
     let _t = crate::perf::span("ui.drawer");
     let (ui, room, focused) = (cx.ui, cx.room, cx.focused);
     match pane {
@@ -63,9 +76,17 @@ pub(super) fn draw_window_pane(cx: &mut Cx<'_, '_>, WindowPane(pane): WindowPane
             cx.studio.problems = st;
         }
         Drawer::Jobs => cx.studio.console.output(ui, cx.app, room, focused, cx.gpu, &mut cx.studio.map_list),
+        Drawer::Changes => changes::draw(cx),
+        Drawer::Review => {
+            let mut review = std::mem::take(&mut cx.studio.chrome.review);
+            review.draw(cx);
+            cx.studio.chrome.review = review;
+        }
         Drawer::Console => {
             let studio = &mut *cx.studio;
             studio.console.console(ui, cx.app, &studio.fonts, room, focused);
         }
+        // The dock draws the same Assistant instance in either location.
+        Drawer::Chat => {}
     }
 }

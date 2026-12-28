@@ -13,8 +13,11 @@ use crate::ui::interact;
 use crate::ui::kit::field::Search;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
-use crate::ui::kit::touch::{scroll, tight};
-use crate::ui::kit::{focus, pane, start, words};
+use crate::ui::kit::card::Card;
+use crate::ui::kit::layout::{Area, Dock, Pad, Stick};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::{focus, start, words};
 use crate::ui::screens::game_type;
 use crate::ui::screens::parts::facts::band;
 use crate::ui::shell::Cx;
@@ -40,13 +43,13 @@ use Route::File;
 const ART: &str = "Art and sound";
 const GAME: &str = "Game";
 static KINDS: [Kind; 7] = [
-    Kind { id: "picture", name: "Picture", input: "Blank, file or words", icon: Icon::Picture, group: ART, routes: &[] },
-    Kind { id: "sound", name: "Sound", input: "Tracks, WAV or code", icon: Icon::Sound, group: ART, routes: &[File("new-sound"), File("new-sound-file"), File("new-code")] },
-    Kind { id: "voice", name: "Voice line", input: "Voice and text", icon: Icon::Mic, group: ART, routes: &[Route::Voice] },
-    Kind { id: "model", name: "Model", input: "model.yaml and PNG atlas", icon: Icon::Crate, group: ART, routes: &[File("new-model-file")] },
-    Kind { id: "level", name: "Level", input: "Starter or mesh", icon: Icon::Level, group: GAME, routes: &[File("new-map"), File("import-mesh")] },
-    Kind { id: "tag", name: "Tag", input: "Type, path and package", icon: Icon::Label, group: GAME, routes: &[File("new-tag"), File("new-effect")] },
-    Kind { id: "game-type", name: "Game type", input: "Script or starter", icon: Icon::Rules, group: GAME, routes: &[Route::GameType] },
+    Kind { id: "picture", name: "Picture", input: "Blank, PNG, words or references", icon: Icon::Picture, group: ART, routes: &[] },
+    Kind { id: "sound", name: "Sound", input: "Tracks, a 16-bit WAV or code", icon: Icon::Sound, group: ART, routes: &[File("new-sound"), File("new-sound-file"), File("new-code")] },
+    Kind { id: "voice", name: "Voice line", input: "A prepared voice and a line", icon: Icon::Mic, group: ART, routes: &[Route::Voice] },
+    Kind { id: "model", name: "Model", input: "model.yaml and its PNG atlas", icon: Icon::Crate, group: ART, routes: &[File("new-model-file")] },
+    Kind { id: "level", name: "Level", input: "A name and a starter or mesh", icon: Icon::Level, group: GAME, routes: &[File("new-map"), File("import-mesh")] },
+    Kind { id: "tag", name: "Tag", input: "A type, a path and a package", icon: Icon::Label, group: GAME, routes: &[File("new-tag"), File("new-effect")] },
+    Kind { id: "game-type", name: "Game type", input: "A name and a rules script or starter", icon: Icon::Rules, group: GAME, routes: &[Route::GameType] },
 ];
 
 /// The search matches the kind's name and what it takes as input.
@@ -54,9 +57,9 @@ fn matching(find: &str) -> Vec<&'static Kind> {
     let query = find.to_lowercase();
     KINDS.iter().filter(|kind| {
         let extra = match kind.id {
-            "picture" => "PNG JPG TGA PSD DDS references",
+            "picture" => "file JPG TGA PSD DDS",
             "sound" => "16-bit PCM",
-            "level" | "game-type" => "name",
+            "voice" => "text",
             _ => "",
         };
         let terms = format!("{} {} {extra}", kind.name, kind.input).to_lowercase();
@@ -79,8 +82,11 @@ impl Routes {
     pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) -> Option<Start> {
         let ui = cx.ui;
         let mut search = (false, false);
-        pane::inset(ui, cx.room[0], |width| {
-            search = Search::new("maker-kind-search", "Find a kind", width).show(ui, &mut self.find, &mut false);
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.top(size::PANE_TOOLS, |bar| {
+            bar.pad(Pad::sides(space::EDGE, 0.0)).stick(Stick::Centre, [bar.width(), size::SEARCH]).draw(ui, |slot| {
+                search = Search::new("maker-kind-search", "Find a kind", slot.width()).show(ui, &mut self.find, &mut false);
+            });
         });
         let (changed, typing) = search;
         let was_typing = std::mem::replace(&mut self.finding, typing);
@@ -107,8 +113,7 @@ impl Routes {
             MakerRoute::Other => self.kind.map_or("picture", |kind| kind.id),
             _ => "picture",
         };
-        let room = ui.content_region_avail().map(|side| side.max(1.0));
-        scroll(ui, "##maker-kinds", room, || tight(ui, || {
+        dock.rest().scroll(ui, "##maker-kinds", |column| column.put(|width| {
             if shown.is_empty() {
                 words::note(ui, "No kinds match this search.", None);
             }
@@ -127,12 +132,16 @@ impl Routes {
                 } else {
                     picked == kind.id
                 };
-                let hit = Row::new(&format!("maker-kind-{}", kind.id), kind.name)
-                    .list().icon(kind.icon).note(kind.input)
-                    .selected(selected, cx.focused)
-                    .does("Shows the starting points for this kind").show(ui);
-                focus::row(ui);
-                if hit.clicked || hit.opened {
+                let card = Card {
+                    id: &format!("maker-kind-{}", kind.id),
+                    tip: Tip::new(kind.name, "Shows the starting points for this kind").note(kind.input),
+                    note: kind.input,
+                    picture: None,
+                    icon: kind.icon,
+                    selected,
+                    off: None,
+                };
+                if card.choice(ui, width).clicked {
                     chose = Some(kind);
                 }
             }
@@ -149,10 +158,9 @@ impl Routes {
     pub(super) fn choices(&mut self, cx: &mut Cx<'_, '_>) {
         let Some(kind) = self.kind.filter(|kind| !kind.routes.is_empty()) else { return };
         let ui = cx.ui;
-        let [wide, high] = cx.room;
         let mut pressed = None;
-        scroll(ui, "##maker-choices", [wide, high], || tight(ui, || {
-            start::section_note(ui, kind.name, "", ui.content_region_avail()[0]);
+        Area::here(ui, cx.room).scroll(ui, "##maker-choices", |column| column.put(|width| {
+            start::section_note(ui, kind.name, "", width);
             for &route in kind.routes {
                 let (id, name, icon, does, off) = match route {
                     File(id) => {

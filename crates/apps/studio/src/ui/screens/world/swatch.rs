@@ -8,15 +8,16 @@ use dear_imgui_rs::{TextureId, Ui};
 
 use super::land;
 use crate::app::map_pack::Picture;
-use crate::ui::kit::card::{Card, SMALL};
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::card::{Card, SMALL, SMALL_PICTURE, picture::preview};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Len, Pad};
+use crate::ui::kit::{form, tile};
 use crate::ui::kit::colour::{ColourField, Kept, value::display};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
-use crate::ui::kit::layout::{self, Len, Pad};
-use crate::ui::screens::parts::inset;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
 
-const ACROSS: usize = 3;
 /// A made picture's size: a small card's, at one and a half times.
 const SIZE: [u32; 2] = [132, 78];
 
@@ -41,23 +42,53 @@ pub(in crate::ui::screens) fn cards(ui: &Ui, cards: &[Card<'_>]) -> Option<usize
 
 /// The same: the one that was pressed, and the one under the pointer.
 pub(super) fn cards_over(ui: &Ui, cards: &[Card<'_>]) -> [Option<usize>; 2] {
-    let gap = space::ICON;
-    let widest = cards.iter().map(|card| ui.calc_text_size(card.tip.name)[0].ceil()).fold(1.0, f32::max);
-    inset(ui, Pad::sides(space::EDGE, gap), |width| {
-        let third = layout::solve(&[Len::REST; ACROSS], width, gap).into_iter().map(|(_, w)| w).fold(width, f32::min);
-        let least = (widest + 2.0 * gap).max(third);
-        let [mut hit, mut over] = [None; 2];
-        layout::tiles(ui, width, [least, SMALL[1]], gap, cards.len(), |n, cell| {
-            let on = cards[n].small(ui, cell.width(), "");
-            if on.clicked {
-                hit = Some(n);
-            }
-            if on.hovered {
-                over = Some(n);
+    let [mut hit, mut over] = [None; 2];
+    layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |body| {
+        body.put(|width| layout::tiles(ui, width, SMALL, space::ICON, cards.len(), |n, slot| {
+            let on = cards[n].small(ui, slot.width(), "");
+            if on.clicked { hit = Some(n); }
+            if on.hovered { over = Some(n); }
+        }));
+    }));
+    [hit, over]
+}
+
+/// The preset list and the extra inspector settings share the heading.
+pub(super) fn preset_band(
+    ui: &Ui, id: &str, name: &str, note: &str, open: &mut bool,
+    more: (Option<Tool<'_>>, &mut bool), settings: (Tool<'_>, &mut bool),
+) {
+    let count = if more.0.is_some() { 2 } else { 1 };
+    let width = size::TOOL * count as f32;
+    let mut expand = false;
+    form::band_with(ui, id, name, note, open, width, || {
+        layout::across(ui, [width, size::TOOL], &[Len::REST; 2][..count], 0.0, |n, _| {
+            if n == 0 && let Some(tool) = more.0 {
+                expand = tool.switch(*more.1).show(ui);
+            } else if settings.0.switch(*settings.1).show(ui) {
+                *settings.1 = !*settings.1;
             }
         });
-        [hit, over]
-    })
+    });
+    if expand {
+        *more.1 = !*open || !*more.1;
+        *open = true;
+    }
+}
+
+/// One caption under each preset. Keep the whole picture's aspect ratio.
+pub(super) fn presets(
+    ui: &Ui, tiles: &[tile::Thumb], selected: Option<usize>, height: f32, icon: Icon,
+    picture: impl Fn(usize) -> Option<TextureId>,
+) -> Option<usize> {
+    layout::column(ui, |column| column.inset(Pad::all(space::EDGE), |body| {
+        body.put(|width| {
+            let size = [SMALL_PICTURE[0].min(width), height];
+            tile::thumbnail_grid(ui, tiles, selected, size, |dl, i, a, b| {
+                preview(ui, dl, a, b, picture(i).map(|id| (id, SIZE)), icon);
+            })
+        })
+    }))
 }
 
 /// The picture of `light`, which answers the linear light at a place, 0 to 1

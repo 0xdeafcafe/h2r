@@ -6,9 +6,9 @@ use water_edit::{Look, Op, Waters};
 use super::Target;
 use crate::app::map_pack::Picture;
 use crate::app::tag_api;
-use crate::ui::kit::button::Button;
-use crate::ui::kit::card::Card;
-use crate::ui::kit::form;
+use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::card::SMALL_PICTURE;
+use crate::ui::kit::tile;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::screens::world::{land, swatch};
@@ -76,58 +76,46 @@ impl Default for Looks {
 
 impl Looks {
     /// The main looks and the selected look's surface fields.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, on: &Target, waters: &Waters, open: &mut bool) -> Option<Look> {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, on: &Target, waters: &Waters, open: &mut bool, settings: &mut bool) -> Option<Look> {
         let ui = cx.ui;
         let has = on.look(cx.app);
         let looks = all(waters);
         let current = looks.iter().find(|look| look.name == has);
-        form::band(ui, "water-looks", "Look", "", open);
+        let (first, rest) = card_groups(&looks, &has);
+        let more = Tool::new("#water-more-looks", Icon::Down, "More looks", "Shows the other looks for this water");
+        let details = Tool::new("#water-settings", Icon::Settings, "More water settings", "Shows shape and look details below");
+        swatch::preset_band(ui, "water-looks", "Look", "", open, ((!rest.is_empty()).then_some(more), &mut self.more_open), (details, settings));
         if *open {
-            let (first, rest) = card_groups(&looks, &has);
-            if let Some(name) = self.cards(cx, on, &has, &first) {
+            let mut cards = first;
+            if self.more_open {
+                cards.extend(rest);
+            }
+            if let Some(name) = self.cards(cx, on, &has, &cards) {
                 on.take_look(cx, name);
                 return looks.iter().find(|look| look.name == name).cloned();
             }
             if let Some(look) = current {
                 numbers(cx, on, look, false);
             }
-            if !rest.is_empty() {
-                form::band(ui, "water-more-looks", "More looks", "", &mut self.more_open);
-                if self.more_open
-                    && let Some(name) = self.cards(cx, on, &has, &rest)
-                {
-                    on.take_look(cx, name);
-                    return looks.iter().find(|look| look.name == name).cloned();
-                }
-            }
         }
         current.cloned()
     }
 
     fn cards<'a>(&mut self, cx: &mut Cx<'_, '_>, on: &Target, has: &str, looks: &[&'a Look]) -> Option<&'a str> {
-        let mut shown = Vec::new();
-        for look in looks {
-            shown.push((card_words(&look.name), format!("water-look-{}", look.name), self.made.show(cx, &look.name, look, picture)));
-        }
         let does = format!("Gives {} this look", on.words());
-        let list: Vec<Card<'_>> = shown
-            .iter()
-            .zip(looks)
-            .map(|((name, id, picture), look)| Card {
-                id,
-                tip: Tip::new(name, &does),
-                note: "",
-                picture: *picture,
-                icon: Icon::Water,
-                selected: look.name == has,
-                off: None,
-            })
-            .collect();
-        swatch::cards(cx.ui, &list).map(|n| looks[n].name.as_str())
+        let mut tiles = Vec::new();
+        let mut pictures = Vec::new();
+        for look in looks {
+            tiles.push(tile::Thumb::new(format!("water-look-{}", look.name), card_words(&look.name), &does));
+            pictures.push(self.made.show(cx, &look.name, look, picture));
+        }
+        let selected = looks.iter().position(|look| look.name == has);
+        let hit = swatch::presets(cx.ui, &tiles, selected, SMALL_PICTURE[1], Icon::Water, |i| pictures[i]);
+        hit.map(|n| looks[n].name.as_str())
     }
 }
 
-fn card_words(name: &str) -> String {
+pub(in crate::ui::screens::world) fn card_words(name: &str) -> String {
     match name {
         "lake" => "Lake, calm".to_owned(),
         "sea" => "Sea, rough".to_owned(),
@@ -260,6 +248,7 @@ mod tests {
         assert_eq!(first.iter().map(|look| look.name.as_str()).collect::<Vec<_>>(), ["lake", "sea", "tar"]);
         assert_eq!(first.len() + rest.len(), looks.len());
         assert_eq!(card_groups(&looks, "lake").0[2].name, "plain");
+        assert_eq!(["lake", "sea", "tar"].map(card_words), ["Lake, calm", "Sea, rough", "Tar"]);
     }
 
     #[test]

@@ -237,6 +237,7 @@ fn an_open_is_fresh_and_a_follow_dedupes_and_the_layout_says_who_set_it() {
 
 #[test]
 fn the_layout_selects_the_same_level_tab_as_the_window() {
+    use crate::app::frame::Drawer;
     use crate::app::level_tab::LevelTab;
     let temp = GraphTemp::new("level-tabs");
     for name in ["alpha.map", "beta.map"] {
@@ -282,13 +283,13 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
         assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, request)), code::INVALID_PARAMS);
         assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({})), v);
     }
-    for drawer in ["console", "problems", "jobs"] {
+    for drawer in Drawer::ALL.map(Drawer::id) {
         app.show_home();
         assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": drawer}))["drawer"], drawer);
         assert!(app.home_front(), "the drawer stays under Home");
     }
     // The conversions are on the Games page (imports.view), not in a drawer tab.
-    for gone in ["library", "map-tags", "generate", "imports", "patches", "review"] {
+    for gone in ["library", "map-tags", "generate", "imports", "patches"] {
         assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"drawer": gone}))), code::INVALID_PARAMS, "{gone}");
     }
     call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": "", "level_tab": "cinematics"}));

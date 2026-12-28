@@ -217,7 +217,7 @@ fn the_two_fitting_views_share_the_desk_pose_without_a_headset() {
         key(h, app, Key::J);
         assert!(app.vr_desk.wear.head_m < -0.2);
         let hud = app.vr_desk.wear.hud;
-        press(h, app, "screen-vr>##vr-desk-hud");
+        press(h, app, "screen-vr>###vr-desk-hud");
         assert_ne!(app.vr_desk.wear.hud, hud);
         key(h, app, Key::I);
         assert_eq!(app.vr_desk.wear.hud, hud);
@@ -351,7 +351,7 @@ fn the_hands_fit_a_hold_only_with_a_game_and_say_what_they_do() {
         key(h, app, Key::Key2);
         key(h, app, Key::H);
         assert!(!app.vr_desk.fitting.on, "there is no game to do it in");
-        assert!(h.scene.find(&format!("{TOOLS}##vr-worn")).is_ok());
+        assert!(h.scene.find(&format!("{TOOLS}###vr-worn")).is_ok());
     });
 }
 

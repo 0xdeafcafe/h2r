@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use dear_imgui_rs::{StyleVar, Ui};
+use dear_imgui_rs::Ui;
 use hud_edit::layout::{self, Field, Kind};
 use hud_edit::place::Frame;
 use hud_edit::shapes::{Anchor, held_by};
@@ -13,14 +13,15 @@ use map::{FourCC, TagId};
 
 use crate::app::{Action, App};
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{self, Button};
+use crate::ui::kit::button::{self, Button, Tool};
+use crate::ui::kit::card::Card;
 use crate::ui::kit::field::{self, Change, Combo, Number, Shown, TextField};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::Row;
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
+use crate::ui::kit::row::{Row, Rows};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{keys, tabs, words, works::Works};
 use crate::ui::shell::Cx;
 
@@ -51,7 +52,9 @@ struct View {
     layers: bool,
     groups: [bool; GROUPS.len()],
     looks: bool,
-    gates: bool,
+    place: bool,
+    behaviour: bool,
+    gates: [bool; 2],
     error: Option<String>,
     target: Option<(usize, TagId, WidgetKey)>,
 }
@@ -63,7 +66,9 @@ impl Default for View {
             layers: false,
             groups: [true; GROUPS.len()],
             looks: true,
-            gates: false,
+            place: true,
+            behaviour: true,
+            gates: [false; 2],
             error: None,
             target: None,
         }
@@ -85,24 +90,10 @@ pub(crate) fn pane(id: &str, cx: &mut Cx<'_, '_>) {
         shortcuts(id);
     }
     if id == "state" {
-        return scroll(ui, "##state", cx.room, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([space::FIELD, 0.0]));
-            cx.app.sandbox_design.playback.controls(ui);
-            let frame = super::playback::state(cx.app);
-            let current = &cx.app.hud.state;
-            let mut next = current.clone();
-            if cx.app.sandbox_design.playback.name().is_some() {
-                let help = "Stop playback to set this value by hand";
-                shown(ui, "clip-shield", "Shield", &format!("{:.0}%", frame.input(16).0 * 100.0), help);
-                shown(ui, "clip-health", "Health", &format!("{:.0}%", frame.input(17).0 * 100.0), help);
-            } else {
-                vitals(ui,game,&mut next);
-            }
-            state_strip(ui, game, &mut next);
-            if next != *current {
-                cx.actions.push(Action::HudState(Box::new(next)));
-            }
-        });
+        return preview_state(cx, game);
+    }
+    if id == "behaviour" {
+        return samples(cx);
     }
 
     let frame = super::playback::state(cx.app);
@@ -118,24 +109,26 @@ pub(crate) fn pane(id: &str, cx: &mut Cx<'_, '_>) {
         };
         let pick = cx.app.sandbox_design.pick;
         if id == "pieces" {
-            let need = size::SEARCH + size::TOOL + 2.0 * space::ICON;
-            field::search(
+            let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+            dock.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), 0.0, |end| {
+                if end == bar::End::Left
+                    && let Some(mode) = tabs::switch(ui, "pieces-order", &BY, usize::from(view.layers))
+                {
+                    view.layers = mode == 1;
+                }
+            }));
+            dock.top(size::SEARCH, |bar| field::search(
                 ui,
                 "search-pieces",
                 Tip::new("Search the pieces", "Finds pieces by name or group"),
                 "Search the pieces",
                 &mut view.search,
-                ui.content_region_avail()[0],
-            );
-            if let Some(mode) = tabs::switch(ui, "pieces-order", &BY, usize::from(view.layers)) {
-                view.layers = mode == 1;
-            }
-            let room = [cx.room[0], (cx.room[1] - need).max(size::ROW)];
+                bar.width(),
+            ));
             let mut selected = None;
-            scroll(ui, "##piece-rows", room, || {
-                let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+            dock.rest().scroll(ui, "##piece-rows", |column| column.put(|_| Rows::default().within(ui, || {
                 selected = piece_rows(ui, session, hud, &frame, pick, cx.focused, view);
-            });
+            })));
             if let Some(key) = selected {
                 cx.app.sandbox_design.pick = Some(key);
             }
@@ -152,19 +145,11 @@ pub(crate) fn pane(id: &str, cx: &mut Cx<'_, '_>) {
             view.error = None;
         }
         let _widget = ui.push_id(&piece_id(widget.key));
-        scroll(ui, "##piece-detail", cx.room, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([space::FIELD, 0.0]));
-            if id == "properties" {
-                properties(ui, session, &widget, cx.app.hud.state.mode, view);
-            } else {
-                let current = &cx.app.hud.state;
-                if let Some(next) = behaviour(ui, session, &widget, &frame, current, view) {
-                    cx.app.sandbox_design.playback = Default::default();
-                    cx.actions.push(Action::HudState(Box::new(next)));
-                }
-            }
+        Area::here(ui, cx.room).scroll(ui, "##piece-detail", |column| {
+            column.put(|_| properties(ui, session, &widget, cx.app.hud.state.mode, view));
+            column.put(|_| behaviour(ui, session, &widget, &frame, view));
             if let Some(error) = &view.error {
-                words::warning(ui, error);
+                column.put(|_| words::warning(ui, error));
             }
         });
     });
@@ -413,52 +398,11 @@ fn shown(ui: &Ui, id: &str, label: &str, value: &str, detail: &str) {
 }
 
 fn properties(ui: &Ui, session: &mut HudSession, widget: &Widget, mode: Mode, view: &mut View) {
-    crate::ui::kit::row::group(ui, "Place");
-    hold_field(ui, session, widget, view);
-
-    Property {
-        id: "offset-heading",
-        tip: Tip::new("Offsets", "Distance from the anchor in screen pixels"),
-        fixed: true,
-        ..Property::default()
-    }
-    .show(ui, |width, _| {
-        columns(ui, width, |n, ui, _| words::muted(ui, ["Across", "Down"][n]));
-    });
+    form::band(ui, "piece-place", "Place", "", &mut view.place);
     let original = Widget { bytes: widget.original.clone(), ..widget.clone() };
-    for (n, mode) in Mode::ALL.into_iter().enumerate() {
-        let (x, y) = layout::offset_keys(mode);
-        let id = format!("offset-{}", SCALE[n]);
-        let tip = Tip::new(SCALE[n], "Offsets for this screen size");
-        let fits = fitted_offset(widget, mode);
-        let saved_fit = fitted_offset(&original, mode);
-        let (across, down) = widget.offset(mode);
-        let (saved_across, saved_down) = original.offset(mode);
-        let offsets = [across, down].map(i32::from);
-        let saved = [saved_across, saved_down].map(i32::from);
-        let mut next = [None, None];
-        Property { id: &id, tip, fixed: true, ..Property::default() }.show(ui, |width, _| {
-            columns(ui, width, |axis, ui, width| {
-                let key = [x, y][axis];
-                let label = ["Across", "Down"][axis];
-                let does = ["Horizontal offset in pixels", "Vertical offset in pixels"][axis];
-                let value = (offsets[axis] - fits[axis]).to_string();
-                let old = (saved[axis] - saved_fit[axis]).to_string();
-                let tip = Tip::new(label, does).note(SCALE[n]).key(Bound::Focused("Return"));
-                next[axis] = entered(ui, key, tip, &value, change(&value, &old), width);
-            });
-        });
-        for ((field, value), adjustment) in [x, y].into_iter().zip(next).zip(fits) {
-            if let Some(value) = value {
-                view.error = integer(value.trim())
-                    .and_then(|offset| offset.checked_add(i64::from(adjustment)))
-                    .ok_or_else(|| "Enter a whole number for the offset".to_owned())
-                    .and_then(|offset| edit_session(session, widget.key, field, &offset.to_string()))
-                    .err();
-            }
-        }
+    if view.place {
+        placement(ui, session, widget, &original, view);
     }
-
     form::band(ui, "piece-looks", "Looks", "", &mut view.looks);
     if !view.looks {
         return;
@@ -494,12 +438,56 @@ fn properties(ui: &Ui, session: &mut HudSession, widget: &Widget, mode: Mode, vi
     }
 }
 
-fn columns(ui: &Ui, width: f32, mut draw: impl FnMut(usize, &Ui, f32)) {
-    let width = ((width - space::FIELD) / 2.0).floor().max(1.0);
-    bar::action_group_spaced(ui, space::FIELD, |row| {
-        for n in 0..2 {
-            row.item(width, |ui| draw(n, ui, width));
+fn placement(ui: &Ui, session: &mut HudSession, widget: &Widget, original: &Widget, view: &mut View) {
+    hold_field(ui, session, widget, view);
+
+    Property {
+        id: "offset-heading",
+        tip: Tip::new("Offsets", "Distance from the anchor in screen pixels"),
+        fixed: true,
+        ..Property::default()
+    }
+    .show(ui, |width, _| {
+        columns(ui, width, |n, ui, _| words::muted(ui, ["Across", "Down"][n]));
+    });
+    for (n, mode) in Mode::ALL.into_iter().enumerate() {
+        let (x, y) = layout::offset_keys(mode);
+        let id = format!("offset-{}", SCALE[n]);
+        let tip = Tip::new(SCALE[n], "Offsets for this screen size");
+        let fits = fitted_offset(widget, mode);
+        let saved_fit = fitted_offset(original, mode);
+        let (across, down) = widget.offset(mode);
+        let (saved_across, saved_down) = original.offset(mode);
+        let offsets = [across, down].map(i32::from);
+        let saved = [saved_across, saved_down].map(i32::from);
+        let mut next = [None, None];
+        Property { id: &id, tip, fixed: true, ..Property::default() }.show(ui, |width, _| {
+            columns(ui, width, |axis, ui, width| {
+                let key = [x, y][axis];
+                let label = ["Across", "Down"][axis];
+                let does = ["Horizontal offset in pixels", "Vertical offset in pixels"][axis];
+                let value = (offsets[axis] - fits[axis]).to_string();
+                let old = (saved[axis] - saved_fit[axis]).to_string();
+                let tip = Tip::new(label, does).note(SCALE[n]).key(Bound::Focused("Return"));
+                next[axis] = entered(ui, key, tip, &value, change(&value, &old), width);
+            });
+        });
+        for ((field, value), adjustment) in [x, y].into_iter().zip(next).zip(fits) {
+            if let Some(value) = value {
+                view.error = integer(value.trim())
+                    .and_then(|offset| offset.checked_add(i64::from(adjustment)))
+                    .ok_or_else(|| "Enter a whole number for the offset".to_owned())
+                    .and_then(|offset| edit_session(session, widget.key, field, &offset.to_string()))
+                    .err();
+            }
         }
+    }
+
+}
+
+fn columns(ui: &Ui, width: f32, mut draw: impl FnMut(usize, &Ui, f32)) {
+    layout::across(ui, [width, size::field()], &[Len::REST; 2], space::FIELD, |axis, cell| {
+        draw(axis, ui, cell.width());
     });
 }
 
@@ -611,56 +599,50 @@ fn conditions(widget: &Widget, fields: &[&str]) -> u32 {
         .sum()
 }
 
-fn behaviour(ui: &Ui, session: &mut HudSession, widget: &Widget, st: &HudState, base: &HudState, view: &mut View) -> Option<HudState> {
+fn inputs(widget: &Widget) -> Vec<u8> {
     let mut reads: Vec<u8> = widget.inputs().into_iter().filter(|n| *n > 1).collect();
     if widget.key.kind == WidgetKind::Bitmap && widget.special() == layout::SPECIAL_SHIELD {
         reads.push(16);
     }
     reads.sort_unstable();
     reads.dedup();
-    for &read in &reads {
-        let (value, from) = st.input(read);
-        let explanation = match from {
-            Source::Known(_) => "Value from the current preview",
-            Source::Manual => "Value set in the preview inputs",
-            Source::Unknown => "The game's source for this input is unknown. The preview uses 1",
-        };
-        let value = if matches!(read, 16 | 17 | 0x2a | 0x31 | 0x36 | 0x38) {
-            format!("{:.0}%", value * 100.0)
-        } else {
-            value.to_string()
-        };
-        shown(ui, &format!("reads-{read}"), &input_label(read), &value, explanation);
-    }
-    let display = match (st.gate, passes_gate(widget, st)) {
-        (false, _) => "Show all pieces",
-        (true, true) => "Shown",
-        (true, false) => "Hidden",
-    };
-    shown(
-        ui,
-        "piece-visibility",
-        "Visibility",
-        display,
-        "Whether this piece passes the preview's show and hide conditions",
-    );
+    reads
+}
 
-    let count = format!("{} show · {} hide", conditions(widget, &SHOW), conditions(widget, &HIDE));
-    form::band(ui, "piece-conditions", "Conditions", &count, &mut view.gates);
-    if view.gates {
-        let original = Widget { bytes: widget.original.clone(), ..widget.clone() };
-        for (fields, labels, does) in [
-            (
-                SHOW,
-                ["Show when A", "Show when B", "Show when C", "Show when D"],
-                "Any matching show flag lets the piece appear",
-            ),
-            (
-                HIDE,
-                ["Hide when A", "Hide when B", "Hide when C", "Hide when D"],
-                "Any matching hide flag keeps the piece hidden",
-            ),
-        ] {
+fn behaviour(ui: &Ui, session: &mut HudSession, widget: &Widget, st: &HudState, view: &mut View) {
+    form::band(ui, "piece-behaviour", "Behaviour", "", &mut view.behaviour);
+    if view.behaviour {
+        for read in inputs(widget) {
+            let (value, source) = st.input(read);
+            let name = input_label(read);
+            let value = match source {
+                Source::Unknown => name.clone(),
+                _ if matches!(read, 16 | 17 | 0x2a | 0x31 | 0x36 | 0x38) => format!("{name} · {:.0}%", value * 100.0),
+                _ => format!("{name} · {value}"),
+            };
+            let explanation = match source {
+                Source::Known(_) => "Value from the current preview",
+                Source::Manual => "Value set in the preview inputs",
+                Source::Unknown => "The game's source for this input is unknown. The preview uses 1",
+            };
+            shown(ui, &format!("reads-{read}"), "Reads", &value, explanation);
+        }
+        let display = match (st.gate, passes_gate(widget, st)) {
+            (false, _) => "Show all pieces",
+            (true, true) => "Shown",
+            (true, false) => "Hidden",
+        };
+        shown(ui, "piece-visibility", "Visibility", display, "Whether this piece passes the preview's show and hide conditions");
+    }
+    for (index, (id, name, fields, labels, does)) in [
+        ("piece-conditions", "Shows when", SHOW, ["Show when A", "Show when B", "Show when C", "Show when D"],
+            "Any matching show flag lets the piece appear"),
+        ("piece-hide", "Hides when", HIDE, ["Hide when A", "Hide when B", "Hide when C", "Hide when D"],
+            "Any matching hide flag keeps the piece hidden"),
+    ].into_iter().enumerate() {
+        form::band(ui, id, name, &conditions(widget, &fields).to_string(), &mut view.gates[index]);
+        if view.gates[index] {
+            let original = Widget { bytes: widget.original.clone(), ..widget.clone() };
             for (field, label) in fields.into_iter().zip(labels) {
                 stored_row(
                     ui,
@@ -674,44 +656,224 @@ fn behaviour(ui: &Ui, session: &mut HudSession, widget: &Widget, st: &HudState, 
             }
         }
     }
-
-    let health = reads.contains(&17);
-    if !health && !reads.contains(&16) {
-        return None;
-    }
-    crate::ui::kit::row::group(ui, if health { "Health in the preview" } else { "Shield in the preview" });
-    bar::action_group(ui, |row| {
-        let mut next = None;
-        for (id, label, value) in [
-            ("full", "Full", 1.0),
-            ("three-quarters", "75%", 0.75),
-            ("half", "50%", 0.5),
-            ("quarter", "25%", 0.25),
-            ("empty", "Empty", 0.0),
-        ] {
-            if row.show(Button::new(id, label, "Sets this level in the preview")) {
-                let mut to = base.clone();
-                let (input, field) = if health { (17, &mut to.body) } else { (16, &mut to.shield) };
-                *field = value;
-                to.inputs.remove(&input);
-                next = Some(to);
-            }
-        }
-        next
-    })
 }
 
-fn preview_number(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut f32, max: f32, unit: &str) -> bool {
+pub(super) fn selected_vital(app: &App) -> Option<u8> {
+    let desk = &app.sandbox_design;
+    let widget = desk.sessions[desk.game].as_ref()?.hud()?.widget(desk.pick?)?;
+    let reads = inputs(widget);
+    [17, 16].into_iter().find(|read| reads.contains(read))
+}
+
+pub(super) fn sample_title(app: &App) -> &'static str {
+    match selected_vital(app) {
+        Some(17) => "Health after a hit",
+        Some(16) => "Shield after a hit",
+        _ => "Behaviour",
+    }
+}
+
+fn set_vital(base: &HudState, input: u8, value: f32) -> HudState {
+    let mut next = base.clone();
+    if input == 17 {
+        next.body = value;
+    } else {
+        next.shield = value;
+    }
+    next.inputs.remove(&input);
+    next
+}
+
+fn vital_presets(ui: &Ui, input: u8, base: &HudState) -> Option<HudState> {
+    let presets = [
+        ("full", "Full", 1.0),
+        ("three-quarters", "75%", 0.75),
+        ("half", "50%", 0.5),
+        ("quarter", "25%", 0.25),
+        ("empty", "Empty", 0.0),
+    ];
+    let button = |n: usize| Button::new(presets[n].0, presets[n].1, "Sets this level in the preview");
+    let sizes: [_; 5] = std::array::from_fn(|n| [button(n).natural(ui), size::button()]);
+    let mut next = None;
+    layout::flow(ui, ui.content_region_avail()[0], [space::tab(), space::FIELD], &sizes, |n, area| {
+        if button(n).width(area.width()).show(ui) {
+            next = Some(set_vital(base, input, presets[n].2));
+        }
+    });
+    next
+}
+
+pub(super) const SAMPLE_SIZE: [f32; 2] = [size::LEVEL_CARD, size::LEVEL_PICTURE];
+
+fn samples(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let Some(input) = selected_vital(cx.app) else {
+        words::muted(ui, "Pick a shield or health meter to see its states");
+        return;
+    };
+    let base = cx.app.hud.state.clone();
+    let health = input == 17;
+    let examples = if health {
+        [("Full", 1.0), ("75%", 0.75), ("50%", 0.5), ("25%", 0.25)]
+    } else {
+        [("Full", 1.0), ("Hit", 0.40), ("Empty", 0.0), ("Recharging", 0.40)]
+    };
+    let states = examples.map(|(_, value)| set_vital(&base, input, value));
+    let pictures = super::canvas::vital_samples(cx, states);
+    let frame = super::playback::state(cx.app);
+    let recharge = cx.app.sandbox_design.playback.name() == Some("recharge");
+    let current = frame.input(input).0;
+    let gap = space::edge();
+    Area::here(ui, cx.room).pad(Pad::all(gap)).scroll(ui, "sandbox-samples", |column| {
+        column.put(|width| layout::tiles(
+            ui, width, [SAMPLE_SIZE[0], SAMPLE_SIZE[1] + size::row()], gap, examples.len(),
+            |i, tile| {
+                let (label, value) = examples[i];
+                let id = format!("sandbox-vital-sample-{i}");
+                let is_recharge = !health && i == examples.len() - 1;
+                let card = Card {
+                    id: &id,
+                    tip: Tip::new(label, "Shows this state of the meter in the preview"),
+                    note: "",
+                    picture: pictures[i],
+                    icon: Icon::Picture,
+                    selected: if is_recharge { recharge } else { !recharge && (current - value).abs() < 0.005 },
+                    off: None,
+                };
+                let mut tile = Dock::new(ui, tile);
+                let hit = tile.top(SAMPLE_SIZE[1], |picture| card.plain(ui, picture.size()));
+                tile.fill(|caption| {
+                    let label = words::fit(ui, label, caption.width());
+                    let width = ui.calc_text_size(&label)[0].ceil();
+                    caption.stick(Stick::Top, [width, size::row()]).draw(ui, |_| words::muted(ui, label));
+                });
+                if hit.is_some_and(|hit| hit.clicked) {
+                    if is_recharge {
+                        if let Ok(playback) = cx.app.sandbox_design.playback.request(Some("recharge"), None) {
+                            cx.app.sandbox_design.playback = playback;
+                        }
+                    } else {
+                        cx.app.sandbox_design.playback = Default::default();
+                        cx.actions.push(Action::HudState(Box::new(set_vital(&base, input, value))));
+                    }
+                }
+            },
+        ));
+        column.put(|_| {
+            let open = Tool::new("sandbox-sample-menu", Icon::More, "Preview options", "Set an exact level or play an example").show(ui);
+            button::fly_out(ui, "sandbox-vital-options", open, || {
+                if let Some(next) = vital_presets(ui, input, &base) {
+                    cx.app.sandbox_design.playback = Default::default();
+                    cx.actions.push(Action::HudState(Box::new(next)));
+                }
+                cx.app.sandbox_design.playback.controls(ui);
+            });
+        });
+    });
+}
+
+fn preview_state(cx: &mut Cx<'_, '_>, game: usize) {
+    let ui = cx.ui;
+    let mode = cx.app.sandbox_design.mode;
+    let weapons = mode == super::Mode::Weapons;
+    let comparing = mode == super::Mode::Compare;
+    let current = cx.app.hud.state.clone();
+    let mut next = current.clone();
+    let frame = super::playback::state(cx.app);
+    let active = cx.app.sandbox_design.playback.name().is_some();
+    let desk = &cx.app.sandbox_design;
+    let held = desk.weapons.selected.and_then(|i| desk.weapons.rows.get(i)).map(|row| row.label.clone())
+        .or_else(|| {
+            let session = desk.sessions[game].as_ref()?;
+            let owner = session.with.iter().filter_map(|&id| session.entry(id)).flat_map(|hud| &hud.owners)
+                .find(|owner| owner.group.0 == *b"weap")?;
+            Some(leaf(&owner.name).replace('_', " "))
+        });
+    let mut use_game = false;
+    Area::here(ui, cx.room).scroll(ui, "##state", |column| column.put(|width| {
+        if !weapons && !comparing {
+            use_game = Button::new("sandbox-state-take", "From the game", "Copy the player's shield and health once")
+                .off(cx.app.hud_vitals().is_none().then_some("No player is available in the paired game"))
+                .show(ui);
+        }
+        let weapon = || {
+            if let Some(name) = held.as_deref() {
+                shown(ui, "state-held", "Weapon", name, "Select a different weapon in the Weapons pane");
+            }
+        };
+        if comparing {
+            weapon();
+        }
+        if weapons {
+            ammunition(ui, &mut next);
+        }
+        if active {
+            let help = "Stop playback to set this value by hand";
+            shown(ui, "clip-shield", "Shield", &format!("{:.0}%", frame.input(16).0 * 100.0), help);
+            shown(ui, "clip-health", "Health", &format!("{:.0}%", frame.input(17).0 * 100.0), help);
+        } else {
+            vitals(ui, &mut next);
+        }
+        if !weapons && !comparing {
+            weapon();
+        }
+        if !weapons {
+            ammunition(ui, &mut next);
+            grenades(ui, game, &mut next, !comparing);
+        }
+        let check_width = |label| (size::CHECK + space::tab() + ui.calc_text_size(label)[0]).ceil();
+        let sizes = [
+            [check_width("Sight"), size::button()],
+            [check_width("As the game"), size::button()],
+            [size::TOOL, size::TOOL],
+        ];
+        layout::flow(ui, width, [space::tab(), space::FIELD], &sizes, |control, _| match control {
+            0 => {
+                let mut zoomed = next.zoomed;
+                if button::check(ui, "sight-enabled", &Tip::new("Sight", "Look through the weapon's sight"), &mut zoomed, false, None) {
+                    next.set_sight_stage(u8::from(zoomed));
+                }
+            }
+            1 => {
+                button::check(
+                    ui, "gate", &Tip::new("As the game", "Uses the HUD's show and hide conditions in the preview"),
+                    &mut next.gate, false, None,
+                );
+            }
+            _ => {
+                let open = Tool::new("sandbox-state-menu", Icon::More, "State options", "Playback and additional preview inputs").show(ui);
+                button::fly_out(ui, "sandbox-state-options", open, || {
+                    additional_state(ui, game, &mut next);
+                    if weapons {
+                        grenades(ui, game, &mut next, true);
+                    } else if comparing {
+                        grenade_choice(ui, game, &mut next);
+                    }
+                    cx.app.sandbox_design.playback.controls(ui);
+                });
+            }
+        });
+    }));
+    if use_game && let Some([shield, body]) = cx.app.hud_vitals() {
+        next = set_vital(&set_vital(&next, 16, shield.clamp(0.0, 1.0)), 17, body.clamp(0.0, 1.0));
+    }
+    if next != current {
+        cx.actions.push(Action::HudState(Box::new(next)));
+    }
+}
+
+fn preview_number(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut f32, max: f32, unit: &str, fill: Option<f32>) -> bool {
     let mut changed = false;
     Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-        changed = Number::new(id, tip, w).ends([0.0, max]).step(1.0, 0).unit(unit).show(ui, value);
+        changed = Number::new(id, tip, w).ends([0.0, max]).step(1.0, 0).unit(unit)
+            .show_meter(ui, value, fill.map(|end| [0.0, end]));
     });
     changed
 }
 
 fn preview_percent(ui: &Ui, id: &str, label: &str, does: &str, value: &mut f32, max: f32) -> bool {
     let mut percent = *value * 100.0;
-    let changed = preview_number(ui, id, Tip::new(label, does), &mut percent, max, "%");
+    let changed = preview_number(ui, id, Tip::new(label, does), &mut percent, max, "%", Some(max));
     if changed {
         *value = percent / 100.0;
     }
@@ -720,50 +882,41 @@ fn preview_percent(ui: &Ui, id: &str, label: &str, does: &str, value: &mut f32, 
 
 fn preview_count(ui: &Ui, id: &str, label: &str, does: &str, value: u16, max: u16) -> Option<u16> {
     let mut count = f32::from(value);
-    preview_number(ui, id, Tip::new(label, does), &mut count, f32::from(max), "").then_some(count.round() as u16)
+    preview_number(ui, id, Tip::new(label, does), &mut count, f32::from(max), "", None).then_some(count.round() as u16)
 }
 
-fn vitals(ui: &Ui, game: usize, st: &mut HudState) {
+fn vitals(ui: &Ui, st: &mut HudState) {
     let mut shield = st.shield.min(1.0);
     if preview_percent(ui, "shield", "Shield", "How much of the base shield remains", &mut shield, 100.0) {
         st.shield = shield;
         st.inputs.remove(&16);
-    }
-    if game == 2 || st.extra_shield() > 0.0 {
-        let mut extra = st.extra_shield();
-        if preview_percent(
-            ui,
-            "extra-shield",
-            "Overshield",
-            "The additional shield above a full base shield",
-            &mut extra,
-            300.0,
-        ) {
-            st.set_extra_shield(extra);
-            st.inputs.remove(&16);
-        }
     }
     if preview_percent(ui, "health", "Health", "How much health remains in the preview", &mut st.body, 100.0) {
         st.inputs.remove(&17);
     }
 }
 
-fn state_strip(ui: &Ui, game: usize, st: &mut HudState) {
-    for (id, label, does, count) in [
-        ("rounds", "Rounds", "Rounds loaded in the weapon", &mut st.rounds_loaded),
-        ("capacity", "Magazine", "How many rounds fit in the magazine", &mut st.magazine),
-        ("spare", "Spare", "Rounds carried in reserve", &mut st.rounds_reserve),
-    ] {
-        if let Some(next) = preview_count(ui, id, label, does, *count, u16::MAX) {
-            *count = next;
-            if id != "spare" {
-                st.inputs.remove(&0x36);
-            }
-        }
+fn ammunition(ui: &Ui, st: &mut HudState) {
+    let mut rounds = f32::from(st.rounds_loaded);
+    let capacity = format!("of {}", st.magazine);
+    if preview_number(
+        ui, "rounds", Tip::new("Rounds", "Rounds loaded in the weapon"), &mut rounds,
+        f32::from(u16::MAX), &capacity, Some(f32::from(st.magazine.max(1))),
+    ) {
+        st.rounds_loaded = rounds.round() as u16;
+        st.inputs.remove(&0x36);
     }
+    if let Some(next) = preview_count(ui, "spare", "Spare", "Rounds carried in reserve", st.rounds_reserve, u16::MAX) {
+        st.rounds_reserve = next;
+    }
+}
 
-    let extra = game == 2 || matches!(st.grenade, Grenade::Spike | Grenade::Firebomb);
-    let grenades = if extra { &GRENADES[..] } else { &GRENADES[..2] };
+fn grenade_types(game: usize, st: &HudState) -> &'static [(&'static str, Grenade)] {
+    if game == 2 || matches!(st.grenade, Grenade::Spike | Grenade::Firebomb) { &GRENADES } else { &GRENADES[..2] }
+}
+
+fn grenade_choice(ui: &Ui, game: usize, st: &mut HudState) {
+    let grenades = grenade_types(game, st);
     let labels: Vec<_> = grenades.iter().map(|(name, _)| *name).collect();
     let selected = grenades.iter().position(|(_, grenade)| *grenade == st.grenade).unwrap_or(0);
     let tip = Tip::new("Selected", "Which grenade is selected in the preview");
@@ -772,7 +925,13 @@ fn state_strip(ui: &Ui, game: usize, st: &mut HudState) {
             st.grenade = grenades[n].1;
         }
     });
-    for (read, (label, grenade)) in [20, 21, 0x28, 0x29].into_iter().zip(grenades) {
+}
+
+fn grenades(ui: &Ui, game: usize, st: &mut HudState, selector: bool) {
+    if selector {
+        grenade_choice(ui, game, st);
+    }
+    for (read, (label, grenade)) in [20, 21, 0x28, 0x29].into_iter().zip(grenade_types(game, st)) {
         let current = st.input(read).0;
         if let Some(n) =
             preview_count(ui, label, label, "Grenades carried in the preview", current as u16, u8::MAX.into())
@@ -791,7 +950,20 @@ fn state_strip(ui: &Ui, game: usize, st: &mut HudState) {
             }
         }
     }
+}
 
+fn additional_state(ui: &Ui, game: usize, st: &mut HudState) {
+    let mut extra = st.extra_shield();
+    if (game == 2 || extra > 0.0)
+        && preview_percent(ui, "extra-shield", "Overshield", "The additional shield above a full base shield", &mut extra, 300.0)
+    {
+        st.set_extra_shield(extra);
+        st.inputs.remove(&16);
+    }
+    if let Some(next) = preview_count(ui, "capacity", "Magazine", "How many rounds fit in the magazine", st.magazine, u16::MAX) {
+        st.magazine = next;
+        st.inputs.remove(&0x36);
+    }
     let tip = Tip::new("Sight", "The sight stage used in the preview");
     let sights = ["No sight", "First stage", "Second stage"];
     let stage = st.sight_stage().map(usize::from).unwrap_or(sights.len());
@@ -801,14 +973,6 @@ fn state_strip(ui: &Ui, game: usize, st: &mut HudState) {
             st.set_sight_stage(to as u8);
         }
     });
-    button::check(
-        ui,
-        "gate",
-        &Tip::new("As the game", "Uses the HUD's show and hide conditions in the preview"),
-        &mut st.gate,
-        false,
-        None,
-    );
 }
 
 fn fitted_offset(widget: &Widget, mode: Mode) -> [i32; 2] {
@@ -825,13 +989,7 @@ fn fitted_offset(widget: &Widget, mode: Mode) -> [i32; 2] {
 fn hold_field(ui: &Ui, session: &mut HudSession, widget: &Widget, view: &mut View) {
     let labels = HOLDS.map(|(label, _, _)| label);
     let original = Widget { bytes: widget.original.clone(), ..widget.clone() };
-    let code = |w: &Widget| {
-        let fit = w.flags() & tags::hud_fit::MASK;
-        let known = matches!(fit, tags::hud_fit::TOP | tags::hud_fit::CENTRE | tags::hud_fit::BOTTOM);
-        let fit = if known { fit } else { 0 };
-        HOLDS.iter().position(|&(_, anchor, flags)| (anchor, flags) == (w.anchor(), fit)).unwrap_or(labels.len())
-    };
-    let (at, old) = (code(widget), code(&original));
+    let (at, old) = (hold_index(widget).unwrap_or(labels.len()), hold_index(&original).unwrap_or(labels.len()));
     let value = labels.get(at).copied().unwrap_or("Unknown");
     let was = labels.get(old).copied().unwrap_or("Unknown");
     let changed = change(at, old);
@@ -847,6 +1005,17 @@ fn hold_field(ui: &Ui, session: &mut HudSession, widget: &Widget, view: &mut Vie
     if let Some((_, anchor, fit)) = next.or_else(|| hit.reset.then_some(old)).and_then(|n| HOLDS.get(n)).copied() {
         view.error = set_hold(session, widget, anchor, fit).err();
     }
+}
+
+fn hold_index(widget: &Widget) -> Option<usize> {
+    let fit = widget.flags() & tags::hud_fit::MASK;
+    let known = matches!(fit, tags::hud_fit::TOP | tags::hud_fit::CENTRE | tags::hud_fit::BOTTOM);
+    let fit = if known { fit } else { 0 };
+    HOLDS.iter().position(|&(_, anchor, flags)| (anchor, flags) == (widget.anchor(), fit))
+}
+
+pub(super) fn hold_name(widget: &Widget) -> Option<&'static str> {
+    Some(HOLDS[hold_index(widget)?].0)
 }
 
 fn set_hold(session: &mut HudSession, widget: &Widget, anchor: u16, fit: u16) -> Result<(), String> {

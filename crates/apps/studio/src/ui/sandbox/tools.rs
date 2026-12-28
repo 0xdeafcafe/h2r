@@ -2,7 +2,7 @@
 use super::{Mode, open};
 use crate::app::{
     Action,
-    menus::{MenusAction, OWN, Size},
+    menus::{MenusAction, OWN, Size, View},
 };
 use crate::ui::kit::{
     bar,
@@ -23,6 +23,10 @@ const HELP: [&str; 3] = [
     "Design the Halo 3 HUD",
 ];
 const KEY: Bound = Bound::Focused("Return");
+const PICTURE: [(&str, &str); 2] = [
+    ("Now", "Shows the current HUD with your edits"),
+    ("Before", "Shows the HUD as saved. Hold B for a moment"),
+];
 
 fn switch(cx: &mut Cx<'_, '_>, mode: Mode, game: usize) {
     if let Err(why) = open(cx.app, mode, game, None) {
@@ -65,31 +69,38 @@ pub(super) fn bar(cx: &mut Cx<'_, '_>) {
         "Choose the window size, HUD position, players, language and panel",
     )
     .key(KEY);
+    let views = tabs::switch_width(ui, &PICTURE);
+    let right = view.natural(ui) + if mode == Mode::Weapons { 0.0 } else { bar::NEXT + views };
     bar::pane_bar(
         ui,
         "hud-sandbox-tools",
         cx.room[0],
-        view.natural(ui) + bar::NEXT + crate::ui::kit::tokens::size::TOOL,
+        right,
         |end, _| match end {
             bar::End::Left => {
+                if let Some(to) = tabs::named(
+                    ui,
+                    "hud-design-mode",
+                    &["sandbox-flow", "sandbox-screens", "hud-design-mode-0"],
+                    &[
+                        ("Flow", "See where each press leads in the menus"),
+                        ("Screens", "See the menu screens"),
+                        ("Design", "Edit one HUD"),
+                    ],
+                    2,
+                ) {
+                    match to {
+                        0 => cx.actions.push(Action::Menus(MenusAction::View(View::Flow))),
+                        1 => cx.actions.push(Action::Menus(MenusAction::View(View::Screens))),
+                        _ => switch(cx, Mode::Design, game),
+                    }
+                }
+                bar::gap(ui);
                 if let Some(selected) = tabs::segmented_tips(ui, &NAMES, &HELP, "hud-games", game) {
                     switch(cx, mode, selected);
                 }
-                bar::gap(ui);
-                if let Some(to) = tabs::segmented_tips(
-                    ui,
-                    &["Design", "Compare"],
-                    &[
-                        "Edit one HUD",
-                        "Compare this selection with both other HUDs",
-                    ],
-                    "hud-design-mode",
-                    usize::from(mode == Mode::Compare),
-                ) {
-                    switch(cx, if to == 1 { Mode::Compare } else { Mode::Design }, game);
-                }
-                if mode == Mode::Design {
-                    bar::next(ui);
+                if mode != Mode::Compare {
+                    bar::gap(ui);
                     if Tool::new(
                         "hud-snaps",
                         Icon::Snap,
@@ -103,38 +114,28 @@ pub(super) fn bar(cx: &mut Cx<'_, '_>) {
                         cx.app.sandbox_design.free_drag = !cx.app.sandbox_design.free_drag;
                     }
                 }
+                bar::gap(ui);
+                if Button::new("hud-design-mode-1", "Compare…", "Compare this selection with both other HUDs")
+                    .key(KEY).show(ui) && mode != Mode::Compare {
+                    switch(cx, Mode::Compare, game);
+                }
                 bar::next(ui);
-                if Tool::new(
-                    "hud-design-save",
-                    Icon::Save,
-                    "Save locally",
-                    "Uses these HUDs on the next sandbox build on this computer",
-                )
-                .key(KEY)
-                .show(ui)
-                {
-                    match super::save(cx.app) {
-                        Ok(()) => cx.app.info("Saved the HUDs on this computer"),
-                        Err(why) => cx.app.error(format!("Could not save the HUDs: {why}")),
-                    }
+                if Button::new("hud-weapons", "Weapons…", "Fit the held weapon's picture")
+                    .key(KEY).show(ui) && mode != Mode::Weapons {
+                    switch(cx, Mode::Weapons, game);
                 }
                 problem(cx);
             }
             bar::End::Right => {
+                if mode != Mode::Weapons {
+                    let before = usize::from(cx.app.sandbox_design.before);
+                    if let Some(to) = tabs::switch(ui, "sandbox-picture-view", &PICTURE, before) {
+                        cx.app.sandbox_design.before = to == 1;
+                    }
+                    bar::next(ui);
+                }
                 let pressed = view.show(ui);
                 button::fly_out(ui, "hud-view-list", pressed, || view_menu(cx));
-                bar::next(ui);
-                if Tool::new(
-                    "hud-leave",
-                    Icon::Close,
-                    "Close Design",
-                    "Return to the previous document",
-                )
-                .key(KEY)
-                .show(ui)
-                {
-                    super::exit(cx.app);
-                }
             }
         },
     );
@@ -273,6 +274,24 @@ fn view_menu(cx: &mut Cx<'_, '_>) {
                 }
             }
         }
+    }
+    menu::group(ui, "Design");
+    if MenuRow::from_label("Save locally##hud-design-save")
+        .icon(Icon::Save)
+        .does("Uses these HUDs on the next sandbox build on this computer")
+        .key(KEY).show(ui)
+    {
+        match super::save(cx.app) {
+            Ok(()) => cx.app.info("Saved the HUDs on this computer"),
+            Err(why) => cx.app.error(format!("Could not save the HUDs: {why}")),
+        }
+    }
+    if MenuRow::from_label("Close Design##hud-leave")
+        .icon(Icon::Close)
+        .does("Return to the previous document")
+        .key(KEY).show(ui)
+    {
+        super::exit(cx.app);
     }
 }
 

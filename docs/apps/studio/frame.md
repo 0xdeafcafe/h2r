@@ -1,8 +1,10 @@
 # The frame: Content, Chain, Bench
 
-[Home](home.md#home) stays pinned first in the strip. Studio opens there on
-an ordinary launch. From it you can open or create a level,
-continue a session or open Devices, Packages, Game content or Games.
+[Home](home.md#home) stays pinned first in the strip. It opens or creates a
+level, continues a session and opens Devices, Packages, Game content or
+Games. With content ready and no document or page explicitly opened,
+the desktop shows the empty document with the Library, Properties and
+the shortcuts for finding, opening, creating and opening the Start page.
 
 **Games** is its own tab: it shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter; **File > Games** opens it. **View > Home** (Cmd+1) brings it forward while the map and its edits remain open.
 
@@ -35,8 +37,8 @@ The words, one each across the window and the guide:
  |            |                                                 |            |
  | Level Lib  +-------------------------------------------------+ Prop. More |  panes' tabs
  +------------+-------------------------------------------------+------------+
- | Problems 3   Output   Console                                              |  put away
- | Ready                       Bake lightmaps 42%  2 errors   No game running|  status
+ | Problems 3   Output   Changes   Review   Console   Chat                    |  put away
+ | Ready                       Bake lightmaps 42%  2 errors  Game not running |  status
  +---------------------------------------------------------------------------+
 ```
 
@@ -495,7 +497,7 @@ Round the document of every page there are four places for panes
 |---|---|---|
 | The screen's | what its [`panes`](screens.md#the-trait) lists | to any place |
 | Several screens' | Level, Library, Package ([screens.md](screens.md#panes-several-screens-have)) | to any place |
-| The window's own | Problems, Output and Console ([The panes at the foot](frame-content.md#the-panes-at-the-foot)) | they stay at the foot of every page, and one closed is closed on all |
+| The window's own | Problems, Output, Changes, Review, Console and Chat ([The panes at the foot](frame-content.md#the-panes-at-the-foot)) | they stay at the foot of every page, and one closed is closed on all |
 
 Panes of one place share it as tabs at its foot. A place with no open pane
 takes no room, and the document takes it.

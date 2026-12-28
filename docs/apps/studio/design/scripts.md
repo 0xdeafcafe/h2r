@@ -36,8 +36,8 @@ the data is and how it is read, compiled and linked is in
 | Part | Does |
 |---|---|
 | Search | Names first, then lines of the text, each hit with the line that has it. **Up**, **Down** and **Return** move through them |
-| Purpose | Groups name prefixes by mission, encounter, cinematic, objective, dialogue and music. Other scripts fall back to kind. Left folds a group and Right expands it. |
-| Kind | Groups by when each script runs. Globals have their own group. A press shows the definition. |
+| Group by > Purpose | Groups name prefixes by mission, encounter, cinematic, objective, dialogue and music. Other scripts fall back to kind. Left folds a group and Right expands it. |
+| Group by > Kind | Groups by when each script runs. Globals have their own group. A press shows the definition. |
 | A mark on a row | It has changes that are not in the level |
 | Not in the level | Changes to something this version of the level does not have. A press copies the text, the bin lets it go |
 
@@ -79,7 +79,7 @@ over the text asks: **Keep mine** or **Take the level's**.
 | Functions | Every function of the game, by what it is for: what it takes and answers, and in its tooltip where its name comes from. A press puts it in at the cursor; **Up**, **Down** and **Return** do the same from the search. The last group, folded, is those with [no name](#the-names-of-the-functions) |
 | Problems | The compiler's words about the text as it was checked; else the language's as it is typed, with names that go nowhere. A press goes to the place. A check that finds nothing says what saving takes |
 | Calls | The selected definition between its callers and the scripts or globals it refers to. A name opens the definition. A line opens the expression in its caller. Use the arrows and Return, or drag the background to see more. Source links are disabled when a draft differs from the level. Back returns to the previous selection. |
-| In the game | Script threads and scalar globals from the paired game on this level. A press opens the matching local definition. Referenced values come first. The game picture and the disc's level picture have separate captions. |
+| In the game | Script threads and scalar globals from the paired game on this level. A press opens the matching local definition. Referenced values come first. The game picture or level picture carries the level's name. **Add expression** opens the Expression pane. |
 | Expression | An expression sent explicitly to the running game and its answer |
 | Recordings | The level's recorded movements: which scripts play it, its length and each event. **Play it** moves the first player in the running game. It is there when the level has any |
 | Working copy | What an outside editor changed, its problems, and **Save to the level**. It is there while a working copy of this level is open |

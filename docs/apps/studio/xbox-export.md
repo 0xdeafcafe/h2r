@@ -2,7 +2,7 @@
 
 Status: Partly built. The export, the check in Problems, the window and the preview are written and have tests on an invented map. No exported file has been played by a console.
 Code: `crates/tools/workspace/src/xbox.rs` (what the file is), `xbox/kinds.rs` (each kind of thing), `xbox/pictures.rs`, `crates/apps/studio/src/app/xbox.rs` (the work in Studio), `crates/apps/studio/src/ui/xbox_dialog.rs` (the shared window), `ui/export_host.rs` and `ui/browser/export_host.rs` (destinations), `crates/apps/studio/src/app/browser/xbox.rs` and `crates/apps/h2-web/src/xbox.rs` (the browser's), `crates/apps/studio/src/ui/play_as.rs` (the choice of game, in the World's bar and beside Play), `crates/apps/studio/src/play/as_xbox.rs` (playing the file), `crates/apps/studio/src/api/xbox.rs` (the agent API). Tests: `crates/tools/workspace/src/xbox_tests.rs`, `h2_web::xbox::tests`, `crates/apps/studio/src/app/xbox_tests.rs`, `crates/apps/studio/src/api/tests/xbox_tests.rs`, the tests in `as_xbox.rs`, and with the disc [those on the original's loader](#tried-on-the-originals-loader).
-Switch: the Original Xbox switch in Problems, and **Show > Preview as** in the World's bar.
+Switches are **Original Xbox** in the **Check again** menu in Problems and **Show > Preview as** in the World's bar.
 
 A level made in Studio is one project with two outputs: a map for this build
 of the game, and a map for Halo 2 on the original Xbox (2004). Save keeps
@@ -34,7 +34,7 @@ the level as it is open, unsaved edits too
 | The menu beside Play | the same two |
 | The box beside Play | the World's switch, over your [devices](design/devices.md#from-anywhere) |
 | The World's bar > **Show > Preview as** | **This game** or **Original Xbox** ([Play it as the original has it](#play-it-as-the-original-has-it)) |
-| Problems > **Original Xbox** | keeps the check on: it runs again when the level has been left alone for 2 seconds |
+| Problems > **Check again** menu > **Original Xbox** | keeps the check on. It runs again when the level has been left alone for 2 seconds |
 
 Both commands open **Export level** with the corresponding target selected.
 The heading shows the open level, its picture when available and the package
@@ -44,9 +44,10 @@ marked as built from your disc. **Original Xbox (2004)** checks a working
 copy. **Carry on behind** leaves the check running. Reopen Export to return.
 
 The two gauges show file size and tag memory against the console limits.
-Expand **Has to change**, **Left out**, **Done another way** or **Kept as it is**
-to see individual findings. Empty groups stay hidden. A size refusal shows
-how much to remove, calculated from the excess bytes. **Choose where to save…**
+The checklist groups individual findings under **Has to change**, **Left out**,
+**Done another way** and **Kept as it is**. Empty groups stay hidden. A **File size**
+or **Tag memory** refusal shows how much to remove, calculated from the excess
+bytes. **Choose where to save…**
 is disabled while anything has to change. Return then opens **Show in Problems**,
 which turns on the check and lists the same findings with links to their targets.
 These open the relevant tag, package item, placement list, script or sky.
@@ -55,7 +56,8 @@ group and Escape to leave the window.
 
 The destination receives nothing until a file is chosen. The Xbox checklist
 sits beside the map as `<name>.map.txt`. A level using geometry from your own
-disc stays on your own Xbox. A successful file check cannot confirm play on hardware.
+disc stays on your own Xbox. The checklist filename's tooltip explains that
+a successful file check cannot confirm play on hardware.
 
 In Problems the source is `xbox`. What stops an export is an error. What is
 left out and the room that is taken (file size, tag memory, how many of each

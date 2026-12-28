@@ -221,11 +221,13 @@ the trial. Drive, Damage and Fire share the vehicle tab. Switching stops
 the previous trial first. Fire asks for a weapon of this level and tries it
 on foot. The player's hands stay on the wheel while seated.
 
-Drive plots the last eight seconds of fresh vehicle speed, in km/h and
-world units per second. The chart follows the game's tick rate. Freeze
-holds the chart while sampling continues. Pick a point to inspect it,
-Resume to catch up or Clear to discard history. Changing subject or epoch
-clears it. The game supplies no per-wheel state, revs or steering yet.
+**While driving** plots the last eight seconds of fresh vehicle speed. The
+chart shows km/h, with the exact tick and world units per second in each
+sample’s tooltip. The timer follows the game’s tick rate from the first
+sample. **Freeze** holds the chart while sampling continues. Pick a point
+to inspect it, **Resume** to catch up or **Clear** to discard history.
+Changing subject or epoch clears it. The game supplies no per-wheel state,
+revs or steering.
 Return on the game picture captures input.
 
 ### Range
@@ -245,9 +247,11 @@ The floor tiles and sky use the grid colours, line spacing and glow from
 `app/pose_background.rs`. The game filters the tiles with distance.
 
 **Range options** beside the location picker contains **Ground and Chief
-effects**. It starts on and Studio remembers it. Reduced motion keeps the
-faint contact glow and omits the spreading rings. The range takes both
-settings at launch.
+effects**. It starts on and Studio remembers it. The same menu is available
+while driving, with a seat picker for vehicles that have multiple seats.
+Range effects apply to the next run. Reduced motion keeps the faint
+contact glow and omits the spreading rings. The range takes both settings
+at launch.
 
 `play/try_it/effects.rs` adds tags to the temporary map alone. The level,
 saved edits, packages and exports keep their own materials.

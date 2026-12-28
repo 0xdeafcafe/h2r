@@ -16,14 +16,15 @@ use crate::ui::kit::code::{
     Caret, byte_under, caret_menu, caret_point, code_width, current_line, doc_blocks, follow_caret, frame, gutter_width, line_numbers, paint, popup_width, underline,
 };
 use crate::ui::kit::field::{note, search};
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid, scroll};
-use crate::ui::kit::{bar, menu};
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::menu;
+use crate::ui::screens::game_type::conflict_controls;
 
 const INSERT: &str = "##script-insert-list";
-const INSERT_W: f32 = 460.0;
+const INSERT_W: f32 = size::FORM_W;
 const INSERT_ROWS: usize = 16;
 
 /// The language service for the level as it is, and the last text it read.
@@ -103,34 +104,19 @@ fn describe(app: &App, l: &Loaded, e: &Entry, to: Goes) -> Result<String, String
     })
 }
 
-/// The question when the level's text of it changed under changes made
-/// here. How tall it is.
-pub(super) fn conflict_band(ui: &Ui, w: f32, e: &Entry, d: &mut Draft) -> f32 {
-    if !d.conflict {
-        return 0.0;
-    }
-    let [x, y] = ui.cursor_screen_pos();
-    bar::ground(ui, w, size::PANE_TOOLS);
+/// The question when the level's text changed under an unsaved draft.
+pub(super) fn conflict_band(ui: &Ui, area: Area, e: &Entry, d: &mut Draft) {
     let buttons = [
         ("script-keep", "Keep mine", "Keeps the text here: Save puts it over the level's"),
         ("script-take", "Take the level's", "Puts the level's text here and lets the changes go"),
     ];
-    let mut hit = [false; 2];
-    ui.set_cursor_screen_pos([x, mid(y, size::PANE_TOOLS, size::field())]);
-    bar::action_group_spaced(ui, space::word(), |row| {
-        for (n, (id, words, does)) in buttons.into_iter().enumerate() {
-            hit[n] = row.show(Button::new(id, words, does).beside_field());
-        }
-    });
-    ui.set_cursor_screen_pos([ui.item_rect_max()[0] + space::word(), mid(y, size::PANE_TOOLS, size::TOOL)]);
-    bar::word(ui, "The level's version of it has changed too");
-    end_at(ui, [x, y + size::PANE_TOOLS]);
+    let buttons = buttons.map(|(id, words, does)| Button::new(id, words, does).beside_field());
+    let hit = conflict_controls(ui, area, buttons, "The level's version of it has changed too");
     if hit[0] {
         d.keep(&e.source.source);
     } else if hit[1] {
         d.take_map(&e.source.source);
     }
-    size::PANE_TOOLS
 }
 
 impl Text {
@@ -189,10 +175,9 @@ impl Text {
         let before = (d.text.clone(), d.caret.at);
         let mut accepted = false;
         let (mut typed, mut want) = (None, None);
-        let [x, y] = ui.cursor_pos();
         {
             let caret = Caret { want: &mut want, edit: &mut d.caret.edit, cursor: &mut d.caret.at, accept, accepted: &mut accepted, hold, swallow, typed: &mut typed };
-            ui.set_cursor_pos([x + gutter, y]);
+            ui.indent_by(gutter);
             let id = format!("##script-text-{}-{}-{}", key.global, key.name, d.widget);
             let draw = || crate::ui::kit::code::editor(ui, &id, &mut d.text, [width, height], caret);
             if pending && !was_typing {
@@ -200,6 +185,7 @@ impl Text {
             } else {
                 draw();
             }
+            ui.unindent_by(gutter);
         }
         d.caret.typing = ui.is_item_active();
         // Cmd+Return leaves the widget in the frame it is pressed.
@@ -272,13 +258,13 @@ impl Text {
             if !says.is_empty() || !blocks.is_empty() || link.is_some() {
                 ui.tooltip(|| {
                     let width = popup_width(ui);
-                    let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
                     for w in &says {
-                        crate::ui::kit::words::coloured(ui, theme::severity_colour(w.severity), &w.words);
+                        crate::ui::kit::words::paragraph(ui, &w.words, theme::severity_colour(w.severity), width);
                     }
                     doc_blocks(ui, fonts, &blocks, width);
                     if let Some(link) = &link {
-                        crate::ui::kit::words::muted(ui, format!("{} {link}", host_shell::words::keys("Cmd+click")));
+                        let words = format!("{} {link}", host_shell::words::keys("Cmd+click"));
+                        crate::ui::kit::words::paragraph(ui, &words, crate::ui::kit::tokens::DIM, width);
                     }
                 });
             }
@@ -320,25 +306,25 @@ impl Text {
             let enter = !opening && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
             let mut take = enter.then_some(insert.at);
             let rows = all.len().clamp(1, INSERT_ROWS) as f32;
-            scroll(ui, "##script-insert-rows", [INSERT_W, rows * size::ROW], || {
+            Area::here(ui, [INSERT_W, rows * size::ROW]).scroll(ui, "##script-insert-rows", |col| col.put(|_| {
                 if all.is_empty() {
                     note(ui, "Nothing has that in its name");
                 }
-                if moved {
-                    let (row, top, h) = (insert.at as f32 * size::ROW, ui.scroll_y(), rows * size::ROW);
-                    if row < top || row + size::ROW > top + h {
-                        ui.set_scroll_y((row - h * 0.5).max(0.0));
-                    }
+                let mut seen = ListClipper::new(all.len()).items_height(size::ROW).begin(ui);
+                if moved && insert.at < all.len() {
+                    seen.include_item_by_index(insert.at);
                 }
-                let seen = ListClipper::new(all.len()).items_height(size::ROW).begin(ui);
                 for n in seen.iter() {
                     let Some(item) = all.get(n) else { continue };
                     let hit = Row::new(&format!("script-insert-{n}"), &item.label).list().note(&item.detail).selected(n == insert.at, true).show(ui);
                     if hit.clicked || hit.opened {
                         take = Some(n);
                     }
+                    if moved && n == insert.at && !ui.is_item_visible() {
+                        ui.set_scroll_here_y(0.5);
+                    }
                 }
-            });
+            }));
             if let Some(item) = take.and_then(|n| all.get(n)) {
                 d.apply(code::insert(&d.text, d.caret.at, &item.snippet));
                 ui.close_current_popup();

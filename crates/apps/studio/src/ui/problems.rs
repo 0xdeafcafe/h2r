@@ -16,14 +16,14 @@ use crate::app::panel_state::Panel;
 use crate::app::problems::{Problem, SOURCES, source_label};
 use crate::app::{Action, App, bsp_problems, flag_rules, rebuild, xbox};
 use crate::ui::kit::bar::{self, End};
-use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::button::{Tool, ToolHit, fly_out};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Combo};
 use crate::ui::kit::findings::{self, Finding, FindingHit};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::{scroll, tight};
 use crate::ui::shell::Cx;
 use crate::ui::{interact, states};
@@ -38,8 +38,7 @@ const MENU: &str = "##problem-menu";
 pub struct ProblemsUi {
     /// The source the list is narrowed to.
     pub source: Option<&'static str>,
-    /// Which of [`LEVELS`] are listed. Notes start left out: most say that
-    /// packages lie over one another, which they are for.
+    /// Which of [`LEVELS`] are listed.
     levels: [bool; 3],
     find: String,
     sorted: Option<(usize, bool)>,
@@ -56,7 +55,7 @@ impl Default for ProblemsUi {
     fn default() -> Self {
         Self {
             source: None,
-            levels: [true, true, false],
+            levels: [true; 3],
             find: String::new(),
             sorted: None,
             selected: None,
@@ -73,6 +72,13 @@ impl ProblemsUi {
         (self.source, self.levels) = (Some(source), [true; 3]);
         words.clone_into(&mut self.find);
         self.selected = None;
+    }
+
+    pub(super) fn status_hint(&self, app: &App) -> Option<&'static str> {
+        let selected = self.selected.filter(|i| self.shown.contains(i))?;
+        let problem = app.problems.rows.get(selected)?;
+        matches!(Target::of(problem), Some(Target::Start(_)))
+            .then_some("Return goes to the selected player start.")
     }
 }
 
@@ -186,13 +192,45 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
     let ui = cx.ui;
     let problems = &cx.app.problems;
     let (mut check, mut watch) = (false, None);
-    let search_w = (w - 438.0).clamp(0.0, SEARCH_W);
-    bar::pane_tools(ui, w, search_w, |end| {
+    let search_w = (w - SOURCE_W - SEARCH_W).clamp(0.0, SEARCH_W);
+    let search = search_w >= size::SEARCH * 3.0;
+    let right = size::TOOL + if search { search_w } else { 0.0 };
+    bar::pane_tools(ui, w, right, |end| {
         if end == End::Right {
-            if search_w >= 72.0 {
+            if search {
                 let tip = Tip::new("Search problems", "Finds a problem by its words, where it is or its code");
-                field::search(ui, "problems-find", tip, "Search problems", &mut st.find, search_w);
+                bar::centred(ui, size::SEARCH, || field::search(ui, "problems-find", tip, "Search problems", &mut st.find, search_w));
+                bar::next(ui);
             }
+            let id = "problems-check";
+            let hit = Tool::new(id, Icon::Refresh, "Check again", "Runs every check of the source picked, or all of them")
+                .more().answer(ui);
+            check = hit == Some(ToolHit::Run);
+            fly_out(ui, id, hit == Some(ToolHit::More), || {
+                let on = cx.app.xbox_watched();
+                let does = "Checks the level for the original Xbox (2004) as you make it: what it has room for, and what of the level it does not get";
+                if MenuRow::from_label(&format!("{}##problems-xbox", xbox::NAME)).icon(Icon::Disc).does(does).check(on).show(ui) {
+                    watch = Some(!on);
+                }
+                if problems.of(st.source).any(|p| p.area == bsp_problems::AREA)
+                    && MenuRow::new("repair-structures", "Fix all").does("Correct all structure assignments in one undo step").show(ui)
+                {
+                    cx.actions.push(Action::FixBsps(None));
+                }
+                let skipped: Vec<String> = problems.skipped.iter().filter(|v| st.source.is_none_or(|s| v["source"] == s))
+                    .map(|v| format!("{}: {}", v["check"].as_str().or(v["source"].as_str()).unwrap_or("Check"), v["why"].as_str().unwrap_or_default()))
+                    .collect();
+                if !skipped.is_empty() {
+                    let words = format!("{} did not run", crate::app::frame::plural(skipped.len(), "check", "checks"));
+                    check |= MenuRow::new("problems-skipped", &words).does(&skipped.join("\n")).show(ui);
+                }
+                let of = |severity| problems.of(st.source).any(|p| p.severity == severity);
+                if problems.checked && !of(Severity::Error) && of(Severity::Warning) {
+                    menu::sub(ui, "problems-report-photo", "Error report", "Shows the Error Report photograph", None, || {
+                        super::about::ass_error(ui, 160.0);
+                    });
+                }
+            });
             return;
         }
         let count = |s: Severity| problems.of(st.source).filter(|p| p.severity == s).count();
@@ -211,34 +249,10 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
         let sources: Vec<&str> = sources.iter().map(String::as_str).collect();
         let on = SOURCES.iter().position(|s| Some(*s) == st.source).map_or(0, |i| i + 1);
         let tip = Tip::new("Found by", "Lists what one check found, or everything");
-        if let Some(i) = Combo::new("problems-source", tip, sources[on], SOURCE_W).bar().choose(ui, &sources, on) {
+        let current = st.source.map_or("Everything open", source_label);
+        if let Some(i) = Combo::new("problems-source", tip, current, SOURCE_W).bar().choose(ui, &sources, on) {
             st.selected = None;
             st.source = i.checked_sub(1).map(|i| SOURCES[i]);
-        }
-        bar::next(ui);
-        check |= Tool::new("problems-check", Icon::Refresh, "Check again", "Runs every check of the source picked, or all of them").show(ui);
-        bar::next(ui);
-        let on = cx.app.xbox_watched();
-        let does = "Checks the level for the original Xbox (2004) as you make it: what it has room for, and what of the level it does not get";
-        if Tool::new("problems-xbox", Icon::Disc, xbox::NAME, does).switch(on).show(ui) {
-            watch = Some(!on);
-        }
-        if problems.of(st.source).any(|p| p.area == bsp_problems::AREA) {
-            bar::next(ui);
-            if Button::new("repair-structures", "Fix all", "Correct all structure assignments in one undo step").show(ui) {
-                cx.actions.push(Action::FixBsps(None));
-            }
-        }
-        let skipped: Vec<String> = problems
-            .skipped
-            .iter()
-            .filter(|v| st.source.is_none_or(|s| v["source"] == s))
-            .map(|v| format!("{}: {}", v["check"].as_str().or(v["source"].as_str()).unwrap_or("Check"), v["why"].as_str().unwrap_or_default()))
-            .collect();
-        if !skipped.is_empty() {
-            bar::next(ui);
-            let words = format!("{} did not run", crate::app::frame::plural(skipped.len(), "check", "checks"));
-            check |= bar::centred(ui, size::BUTTON, || Button::new("problems-skipped", &words, &skipped.join("\n")).tone(Tone::Link).show(ui));
         }
     });
     if check {
@@ -291,13 +305,7 @@ fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2]) {
         }
         return;
     }
-    // With warnings and no errors the photo H2EK's Error Report showed
-    // stands beside the list (`ui::about`).
-    let of = |s: Severity| problems.of(st.source).any(|p| p.severity == s);
-    let photo = (problems.checked && !of(Severity::Error) && of(Severity::Warning) && w > 760.0).then(|| (h - 2.0 * space::WORD).clamp(60.0, 160.0));
-    let list_w = photo.map_or(w, |tall| w - super::about::card(tall).0 - 2.0 * space::WORD);
-    let [x, y] = ui.cursor_screen_pos();
-    scroll(ui, "##problems", [list_w, h], || {
+    scroll(ui, "##problems", [w, h], || {
         if let Some(by) = findings::head(ui, "problems-head", st.sorted) {
             // A third press gives the worst first again.
             st.sorted = match st.sorted {
@@ -309,10 +317,6 @@ fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2]) {
         let [head_w, head_h] = [ui.content_region_avail()[0], (h - size::BAND).max(1.0)];
         scroll(ui, "##problem-rows", [head_w, head_h], || rows(ui, cx.app, cx.actions, cx.focused, st, &groups));
     });
-    if let Some(tall) = photo {
-        ui.set_cursor_screen_pos([x + list_w + space::WORD, y + space::WORD]);
-        super::about::ass_error(ui, tall);
-    }
 }
 
 fn rows(ui: &Ui, app: &App, actions: &mut Vec<Action>, focused: bool, st: &mut ProblemsUi, groups: &[Vec<usize>]) {

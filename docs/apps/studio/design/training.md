@@ -64,8 +64,10 @@ On the first visit, **Choose maps** opens the picker in Setup. If no
 multiplayer levels are available, **Open Games** leads to the disc and
 folder list. **Start training** appears once the settings are ready.
 With saved runs, the centre offers **Open the last run** instead.
-**Test match** sits below the graph and steps. **Numbers** opens on the
-right for a finished step, with its settings and scores expanded.
+**Test match** sits below the graph and steps in a resizable pane that starts
+at the shared 200-point height. **Numbers** opens on the right for a finished step, with its
+settings and scores expanded. **Keep this bot** shows the run and which step
+the bot came from, then offers to name and keep that bot.
 Runs lists the original maps, rules and rewards below the kept bots, with
 a level picture when the library has one. A value that is not what a new run starts with has a mark that puts it
 back.

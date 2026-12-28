@@ -210,7 +210,7 @@ impl Studio {
                     app.open_review_history();
                 }
             }
-            Assistant => Self::toggle_assistant(app),
+            Assistant => self.toggle_assistant(app),
             CheatSheet => interact::toggle_sheet(app),
             // The chain's own hops (Cmd+[ and Cmd+]); nothing behind or
             // ahead leaves it where it is.
