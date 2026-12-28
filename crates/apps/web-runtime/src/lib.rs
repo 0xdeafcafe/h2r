@@ -64,6 +64,8 @@ pub mod map_pack;
 #[cfg(feature = "machine")]
 pub mod machine;
 #[cfg(feature = "services")]
+pub mod play;
+#[cfg(feature = "services")]
 pub mod page_accounts;
 #[cfg(feature = "services")]
 pub mod page_settings;

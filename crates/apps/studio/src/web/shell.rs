@@ -8,6 +8,10 @@
 //! A map opens in two steps: its tags, then its level, which is read as
 //! soon as they are there.
 
+/// The game that plays in the page: its bar, its keys and what it is asked.
+#[cfg(not(any(feature = "native", test)))]
+mod play;
+
 use std::sync::Arc;
 
 use dear_imgui_rs::{MouseButton, Ui};
@@ -185,8 +189,31 @@ pub enum Incoming {
     StartupFinished,
     /// A map or its scenario could not be read.
     OpenFailed(String),
+    /// What the page says of the game that plays in it.
+    Game(GameSays),
     /// Something could not be read or written.
     Failed(String),
+}
+
+/// What the page says of the game that plays in it (`HostEvent`'s `play*`,
+/// web/src/halo2/studio/model.ts).
+#[derive(Debug)]
+pub enum GameSays {
+    /// How the game made ready ahead of the first Play stands.
+    Ready { state: String, words: String, share: Option<f32> },
+    /// The step a start is at.
+    Step { words: String, share: Option<f32> },
+    Note(String),
+    /// Its first picture came.
+    Started,
+    /// It ended by itself, with why when it did not mean to.
+    Ended(Option<String>),
+    /// It has the keys and the mouse, or gave them back.
+    Focus(bool),
+    /// F5 or F6 was pressed while it has them.
+    Key { key: String, shift: bool },
+    /// The answer to a call, as JSON, or why there is none.
+    Answer { id: u32, got: Result<String, String> },
 }
 
 /// What the shell asks of the page.
@@ -289,6 +316,13 @@ pub enum Request {
     WorkspaceRestored,
     /// Whether reloading would lose edits the workspace cannot keep exactly.
     BeforeLeaving(bool),
+    /// Start the open map in the page's own game: `ask` is a `PlayAsk`
+    /// (web/src/halo2/studio/model.ts), and `patches` its changes as
+    /// [`Request::Save`] has them.
+    Play { ask: String, patches: Vec<u8> },
+    /// Anything else of that game: `playStop`, `playFocus`, `playSize` and
+    /// `playCall`, and what goes with it.
+    Game(&'static str, String),
     /// Go to another page of the site.
     Navigate(String),
 }
@@ -399,6 +433,9 @@ pub struct WebStudio {
     requests: Vec<Request>,
     map: Option<MapRecord>,
     map_requested: Option<MapRecord>,
+    /// What the page said of the game that plays in it, since the last frame.
+    #[cfg(not(any(feature = "native", test)))]
+    heard: Vec<GameSays>,
     restart: Restart,
 }
 
@@ -447,6 +484,8 @@ impl WebStudio {
         Self {
             editor: Editor::new(), switch_to: None, awaits: None, files, kept: Kept::default(),
             requests: Vec::new(), map: None, map_requested: None, restart: Restart::default(),
+            #[cfg(not(any(feature = "native", test)))]
+            heard: Vec::new(),
         }
     }
 
@@ -563,6 +602,10 @@ impl WebStudio {
                     self.say(Tone::Bad, why);
                 }
             }
+            #[cfg(not(any(feature = "native", test)))]
+            Incoming::Game(says) => self.game_says(says),
+            #[cfg(any(feature = "native", test))]
+            Incoming::Game(_) => {}
             Incoming::Failed(why) => {
                 self.read();
                 self.say(Tone::Bad, why);
@@ -729,6 +772,9 @@ impl WebStudio {
         match loaded {
             Ok((files, bytes, level, links)) => {
                 self.editor.start_mut().links = links;
+                // What plays is the map that was open.
+                #[cfg(not(any(feature = "native", test)))]
+                self.editor.game().stop();
                 files.install();
                 self.files = files;
                 self.map = self.map_requested.take();
@@ -957,6 +1003,8 @@ impl WebStudio {
         self.switch_to = None;
         self.map = None;
         self.map_requested = None;
+        #[cfg(not(any(feature = "native", test)))]
+        self.editor.game().stop();
         if let Some(file) = self.editor.start_mut().file.take() {
             self.editor.close();
             let start = self.editor.start_mut();
@@ -1004,6 +1052,8 @@ impl WebStudio {
     pub fn frame(&mut self, ui: &Ui, gpu: &mut Gpu<'_>) {
         kit::begin_frame(ui);
         self.shortcuts(ui);
+        #[cfg(not(any(feature = "native", test)))]
+        self.play_keys(ui);
         self.menu_bar(ui);
         let area = ui.main_viewport();
         let (pos, size) = (area.work_pos(), area.work_size());
@@ -1066,6 +1116,8 @@ impl WebStudio {
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
         }
+        #[cfg(not(any(feature = "native", test)))]
+        self.play_asks(ui);
         self.checkpoint_workspace(timeline::host_clock::Instant::now());
     }
 
@@ -1170,6 +1222,8 @@ impl WebStudio {
                 if Tool::new("web-redo", Icon::Redo, "Redo", "Repeats the last undone edit").key(Bound::Shell(Shortcut::Redo)).off(redo).show(ui) {
                     self.editor.redo();
                 }
+                bar::gap(ui);
+                self.play_tools(ui);
             });
         });
         (pages.corners().0, pages.size())
@@ -1371,7 +1425,8 @@ impl WebStudio {
             self.editor.show_screens();
         }
         menu::rule(ui);
-        gated_item(ui, "Play", "Play and pair");
+        #[cfg(not(any(feature = "native", test)))]
+        menu::sub_with_icon(ui, "game-play", "Play", "Play the open level in this page", None, Some(Icon::Play), || self.play_rows(ui));
     }
 
     fn tag_menu(&mut self, ui: &Ui) {

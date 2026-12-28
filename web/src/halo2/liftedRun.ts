@@ -7,6 +7,7 @@ import type { Opened } from "./disc";
 import type { ExtraFiles, MapFolder } from "./extraDiscs";
 import { BUILD_STAGES, type BuildStage, type ImportStep } from "./installState";
 import type { FrameInput } from "./pageInput";
+import type { PlaySetup } from "./studioPlay";
 import type { RtcToPage, RtcToWorker } from "./rtcProxy";
 import type { VisibleRequest } from "./workerFrames";
 
@@ -50,6 +51,10 @@ export type GameRequest =
       /** A qualified map requested by the local test runner, only with the dev relay. */
       level?: string;
       liftCache?: boolean;
+      /** Studio plays a level (studioPlay.ts): how it starts, and its whole map file when it is not the disc's own. The game answers the page's calls (`agent`), keeps nothing, and hands over each frame it draws as a `picture`. */
+      studio?: PlaySetup & { map?: Blob };
+      /** Only make the lifted module and keep it (liftCache.ts), then say `prepared`: Studio does it ahead of the first Play. */
+      prepare?: boolean;
       canvas?: OffscreenCanvas;
       render?: string;
       width: number;
@@ -59,6 +64,10 @@ export type GameRequest =
   /** The room's tube wants the picture (Home.tsx, the couch view): after each step a copy of the canvas comes back as a `picture`. The canvas keeps its size; `size` changes that. */
   | { op: "tube"; on: boolean }
   | VisibleRequest
+  /** A message of the page's own agent link (studioPlay.ts). */
+  | { op: "agent"; text: string }
+  /** Where the game's samples go (gameSound.ts). */
+  | { op: "sound"; port: MessagePort }
   /** Once a frame: the pads, keys, mouse buttons and look (./pageInput.ts). */
   | ({ op: "input" } & FrameInput)
   /** A WebRTC link's message from the page's connection (./rtcPage.ts) to its proxy socket (./rtcProxy.ts). */
@@ -97,6 +106,10 @@ export function roomLaunch(search: string) {
  * the download and the build have got, the first picture, the end, or the game quitting to the dashboard. */
 export type GameReply =
   | { kind: "log"; text: string }
+  /** The game's answer over the page's own agent link (studioPlay.ts). */
+  | { kind: "agent"; text: string }
+  /** The lifted module is made (`prepare`), and `kept` for the start after it. */
+  | { kind: "prepared"; kept: boolean }
   /** The runtime's module and the lifter read so far, in bytes, against their sizes together (0 when a size is unknown). */
   | { kind: "download"; done: number; total: number }
   /** The lift: each stage as it starts (the lifter's `h2lift_stage`), done, or taken from this browser's cache (liftCache.ts). */

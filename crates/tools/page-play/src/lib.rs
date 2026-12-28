@@ -1,0 +1,411 @@
+//! The game that plays in Studio's page, as Studio knows it
+//! (docs/apps/studio-web/web-play.md): what a press of Play, Pause, Stop and
+//! Walk here asks, and what the page's host answers. The host runs the game
+//! in a worker of its own; what goes to it is an [`Ask`], and what comes back
+//! is one of [`Game`]'s `heard_*`. Nothing here draws, reads a clock or waits.
+
+mod calls;
+mod ways;
+
+use serde_json::{Value, json};
+
+pub use calls::{Eye, Place};
+pub use ways::{GameType, Way};
+
+use calls::{Kind, Sent, Walk};
+
+/// What the page's host is to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ask {
+    /// End the game that runs, if one does, and start this.
+    Start(Start),
+    Stop,
+    /// The keys, the mouse and the pads go to the game, or come back.
+    Focus(bool),
+    /// The picture's size, in pixels.
+    Size([u32; 2]),
+    /// A call of the game's agent API, answered by [`Game::heard_answer`].
+    Call { id: u32, method: &'static str, params: Value },
+}
+
+/// The level that is open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Level {
+    /// Its map file's name with no folder or ending.
+    pub stem: String,
+    pub mission: bool,
+}
+
+/// A game to start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Start {
+    pub level: Level,
+    pub way: Way,
+    /// The game type of a round, and none on a mission.
+    pub variant: Option<&'static str>,
+    pub size: [u32; 2],
+}
+
+impl Start {
+    /// The setup the host's `playOptions` takes (web/src/halo2/studioPlay.ts).
+    pub fn setup(&self) -> Value {
+        match self.variant {
+            Some(variant) => json!({"stem": self.level.stem, "variant": variant}),
+            None => json!({"stem": self.level.stem}),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Phase {
+    #[default]
+    Off,
+    /// On its way: the step it is at, and how much of that is done where that
+    /// is known.
+    Starting { words: String, share: Option<f32> },
+    Running,
+}
+
+/// The game made ready from the disc, ahead of the first Play.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Ready {
+    /// No disc is open.
+    #[default]
+    None,
+    Making { words: String, share: Option<f32> },
+    Done(String),
+    Failed(String),
+    /// This browser, or what is open, cannot play, and why.
+    Off(String),
+}
+
+/// How the game is seen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum View {
+    /// Through the Spartan's eyes, who has the keys once the picture is
+    /// clicked.
+    #[default]
+    Spartan,
+    /// From Studio's own camera, with the tools over the picture.
+    Free,
+}
+
+/// Something to tell the person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Said {
+    Info(String),
+    Bad(String),
+}
+
+#[derive(Debug, Default)]
+pub struct Game {
+    phase: Phase,
+    ready: Ready,
+    /// What a press of Play does.
+    pub way: Way,
+    pub game_type: GameType,
+    view: View,
+    paused: bool,
+    focused: bool,
+    /// How it was started last, for Restart.
+    last: Option<Way>,
+    size: Option<[u32; 2]>,
+    walk: Option<Walk>,
+    calls: calls::Calls,
+    asks: Vec<Ask>,
+    said: Vec<Said>,
+}
+
+const NOT_RUNNING: &str = "No game is running";
+
+impl Game {
+    pub fn phase(&self) -> &Phase {
+        &self.phase
+    }
+
+    pub fn ready(&self) -> &Ready {
+        &self.ready
+    }
+
+    pub fn running(&self) -> bool {
+        self.phase == Phase::Running
+    }
+
+    pub fn starting(&self) -> bool {
+        matches!(self.phase, Phase::Starting { .. })
+    }
+
+    pub fn paused(&self) -> bool {
+        self.running() && self.paused
+    }
+
+    /// The keys and the mouse are the game's.
+    pub fn focused(&self) -> bool {
+        self.running() && self.focused
+    }
+
+    pub fn view(&self) -> View {
+        self.view
+    }
+
+    /// Whether the game's picture stands where the level's does.
+    pub fn shows(&self) -> bool {
+        self.running()
+    }
+
+    /// Why Play cannot be pressed.
+    pub fn play_off(&self, level: Option<&Level>) -> Option<String> {
+        if let Ready::Off(why) = &self.ready {
+            return Some(why.clone());
+        }
+        if self.ready == Ready::None {
+            return Some("Open a disc image first".to_owned());
+        }
+        level.is_none().then(|| "Open a level first".to_owned())
+    }
+
+    pub fn stop_off(&self) -> Option<&'static str> {
+        (self.phase == Phase::Off).then_some(NOT_RUNNING)
+    }
+
+    pub fn running_off(&self) -> Option<&'static str> {
+        (!self.running()).then_some(NOT_RUNNING)
+    }
+
+    /// The step the start is at, for the button and the status bar.
+    pub fn step(&self) -> Option<(&str, Option<f32>)> {
+        match (&self.phase, &self.ready) {
+            (Phase::Starting { words, share }, _) | (Phase::Off, Ready::Making { words, share }) => Some((words.as_str(), *share)),
+            _ => None,
+        }
+    }
+
+    /// Start `level` the way that is picked; `place` is where the camera is.
+    pub fn play(&mut self, level: Level, place: Place, now: f64) {
+        self.begin(self.way, level, place, now);
+    }
+
+    /// The way it was started last, over what the level is now.
+    pub fn restart(&mut self, level: Level, place: Place, now: f64) {
+        self.begin(self.last.unwrap_or(self.way), level, place, now);
+    }
+
+    fn begin(&mut self, way: Way, level: Level, place: Place, now: f64) {
+        let variant = (!level.mission && way != Way::Walk).then(|| self.game_type.name());
+        self.start(Start { level, way, variant, size: self.size.unwrap_or([1280, 720]) }, place, now);
+    }
+
+    /// What `start` is made of is still on its way from the disc: it is asked
+    /// for again.
+    pub fn not_yet(&mut self, start: Start) {
+        if self.starting() {
+            self.asks.push(Ask::Start(start));
+        }
+    }
+
+    fn start(&mut self, start: Start, place: Place, now: f64) {
+        self.over();
+        self.view = if start.way == Way::Free { View::Free } else { View::Spartan };
+        self.walk = (start.way == Way::Walk).then(|| Walk::to(place, now));
+        self.phase = Phase::Starting { words: "Starting the game".to_owned(), share: None };
+        self.last = Some(start.way);
+        self.asks.push(Ask::Start(start));
+    }
+
+    pub fn stop(&mut self) {
+        if self.phase != Phase::Off {
+            self.over();
+            self.asks.push(Ask::Stop);
+        }
+    }
+
+    /// Nothing of a game is left.
+    fn over(&mut self) {
+        self.phase = Phase::Off;
+        self.paused = false;
+        self.focused = false;
+        self.walk = None;
+        self.calls = calls::Calls::default();
+        // What was still to be asked of it goes with it.
+        self.asks.clear();
+    }
+
+    /// The simulation stands still, or goes on; its picture stays.
+    pub fn pause(&mut self, on: bool) {
+        if self.running() && on != self.paused {
+            self.call(Kind::Pause(on), "sim.mount", json!({"mounted": !on}));
+        }
+    }
+
+    /// Put the Spartan where the camera is, and look through his eyes.
+    pub fn walk_here(&mut self, place: Place, now: f64) {
+        if self.running() {
+            self.walk = Some(Walk::to(place, now));
+            self.see(View::Spartan);
+        }
+    }
+
+    pub fn see(&mut self, view: View) {
+        if !self.running() || view == self.view {
+            return;
+        }
+        self.view = view;
+        match view {
+            View::Free => self.focus(false),
+            View::Spartan => {
+                self.calls.eye = None;
+                self.call(Kind::Other("The view"), "render.view", json!({"reset": true}));
+            }
+        }
+    }
+
+    /// Give the game the keys and the mouse, or take them back. The host says
+    /// when it has ([`Self::heard_focus`]).
+    pub fn focus(&mut self, on: bool) {
+        if self.running() && on != self.focused {
+            self.asks.push(Ask::Focus(on));
+        }
+    }
+
+    /// The room the picture has, in pixels.
+    pub fn room(&mut self, size: [u32; 2]) {
+        let size = size.map(|v| v.max(1));
+        if self.size.replace(size) != Some(size) && self.phase != Phase::Off {
+            self.asks.push(Ask::Size(size));
+        }
+    }
+
+    /// Studio's camera, each frame: the game is seen from it in a free view.
+    pub fn look(&mut self, eye: Eye, now: f64) {
+        if !self.running() || self.view != View::Free || self.calls.looks_away(now) || self.calls.eye == Some(eye) {
+            return;
+        }
+        // The first places the view, and each after it moves it.
+        let method = if self.calls.eye.is_some() { "render.view.live" } else { "render.view" };
+        self.call(Kind::Look(eye), method, eye.params());
+    }
+
+    /// The hour the level's picture stands at: the game's sun goes with it.
+    pub fn hour(&mut self, hour: Option<f32>) {
+        if !self.running() || self.calls.hour == hour || self.calls.waits(|kind| matches!(kind, Kind::Hour(_))) {
+            return;
+        }
+        let params = hour.map_or_else(|| json!({"reset": true}), |time| json!({"time": time}));
+        self.call(Kind::Hour(hour), "render.sun", params);
+    }
+
+    /// Once a frame: a Spartan who was not there yet is asked for again.
+    pub fn tick(&mut self, now: f64) {
+        if !self.running() || self.calls.waits(|kind| *kind == Kind::Walk) {
+            return;
+        }
+        let Some(walk) = self.walk.as_ref().filter(|walk| now >= walk.next) else { return };
+        let params = walk.place.params();
+        self.call(Kind::Walk, "sim.state.set", params);
+    }
+
+    fn call(&mut self, kind: Kind, method: &'static str, params: Value) {
+        let id = self.calls.send(kind);
+        self.asks.push(Ask::Call { id, method, params });
+    }
+
+    /// What the page is to do, in order; taken once.
+    pub fn take_asks(&mut self) -> Vec<Ask> {
+        std::mem::take(&mut self.asks)
+    }
+
+    /// What to tell the person; taken once.
+    pub fn take_said(&mut self) -> Vec<Said> {
+        std::mem::take(&mut self.said)
+    }
+
+    pub fn heard_ready(&mut self, state: &str, words: String, share: Option<f32>) {
+        self.ready = match state {
+            "making" => Ready::Making { words, share },
+            "ready" => Ready::Done(words),
+            "failed" => {
+                self.said.push(Said::Bad(format!("The game was not made ready: {words}. Play tries again")));
+                Ready::Failed(words)
+            }
+            _ => Ready::Off(words),
+        };
+    }
+
+    pub fn heard_step(&mut self, words: String, share: Option<f32>) {
+        if self.starting() {
+            self.phase = Phase::Starting { words, share };
+        }
+    }
+
+    pub fn heard_note(&mut self, text: String) {
+        self.said.push(Said::Info(text));
+    }
+
+    /// The first picture came. `in_view`: the World is in front, so the
+    /// Spartan has the keys at once.
+    pub fn heard_started(&mut self, in_view: bool, now: f64) {
+        if !self.starting() {
+            return;
+        }
+        self.phase = Phase::Running;
+        if let Some(walk) = &mut self.walk {
+            walk.from(now);
+        }
+        if in_view && self.view == View::Spartan {
+            self.focus(true);
+        }
+    }
+
+    /// It ended by itself, with why when it did not mean to.
+    pub fn heard_ended(&mut self, why: Option<String>) {
+        if self.phase == Phase::Off {
+            return;
+        }
+        self.over();
+        if let Some(why) = why {
+            self.said.push(Said::Bad(why));
+        }
+    }
+
+    pub fn heard_focus(&mut self, on: bool) {
+        self.focused = on;
+    }
+
+    /// The answer to a call, or why there is none. One of a game before this
+    /// is nobody's.
+    pub fn heard_answer(&mut self, id: u32, got: Result<Value, String>, now: f64) {
+        let Some(Sent { kind, .. }) = self.calls.landed(id) else { return };
+        match (kind, got) {
+            (Kind::Pause(on), Ok(_)) => self.paused = on,
+            (Kind::Look(eye), Ok(_)) => self.calls.eye = Some(eye),
+            // A view refused is placed again a moment later.
+            (Kind::Look(_), Err(_)) => {
+                self.calls.eye = None;
+                self.calls.look_after = now + calls::RETRY;
+            }
+            (Kind::Hour(hour), got) => {
+                self.calls.hour = hour;
+                if let Err(why) = got {
+                    self.said.push(Said::Bad(format!("The game's sun stays where it was: {why}")));
+                }
+            }
+            (Kind::Walk, Ok(_)) => self.walk = None,
+            (Kind::Walk, Err(why)) => {
+                // The Spartan is made some ticks into the level.
+                if self.walk.as_mut().is_some_and(|walk| !walk.again(now)) {
+                    self.walk = None;
+                    self.said.push(Said::Bad(format!("The Spartan could not be put at the camera: {why}")));
+                }
+            }
+            (Kind::Pause(on), Err(why)) => {
+                let what = if on { "pause" } else { "go on" };
+                self.said.push(Said::Bad(format!("The game would not {what}: {why}")));
+            }
+            (Kind::Other(what), Err(why)) => self.said.push(Said::Bad(format!("{what} could not be changed: {why}"))),
+            (Kind::Other(_), Ok(_)) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

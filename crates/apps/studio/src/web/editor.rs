@@ -238,10 +238,32 @@ impl Editor {
     /// where the map is the disc's (docs/apps/studio-web/web-editor.md,
     /// "Saving"). [`Self::saved`] once it is written.
     pub fn save(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        let (changes, job) = self.copy(name)?;
+        self.saving = job.or(self.saving.take());
+        Ok(changes)
+    }
+
+    /// What the game in the page plays of the open map: its changes, as a copy
+    /// has them, and nothing where it is the disc's. Nothing counts as saved.
+    pub fn play_copy(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        self.copy(name).map(|(changes, _)| changes)
+    }
+
+    pub fn game(&mut self) -> &mut crate::play::game::Game {
+        &mut self.app.pairing.game
+    }
+
+    /// What the shell asks and shows the game by, which is all in the app.
+    pub fn app(&mut self) -> &mut App {
+        &mut self.app
+    }
+
+    /// A copy, and the level's part of it, which is saved once it is written.
+    fn copy(&mut self, name: &str) -> Result<(Option<Vec<u8>>, Option<SaveJob>), String> {
         if !self.app.level_changed() && !self.app.tags_changed() {
             // One made here is nowhere else.
             let made = self.app.opened_package().map(|_| h2_web::ranges::encode_patches(&[]));
-            return Ok(made);
+            return Ok((made, None));
         }
         let tags = &self.app.tags;
         if !tags.copies().is_empty() {
@@ -253,13 +275,12 @@ impl Editor {
         if self.app.session.is_open() {
             let job = self.app.level_copy(name)?;
             let changes = job.carried().map_err(|e| e.to_string())?;
-            self.saving = Some(job);
-            return Ok(Some(changes));
+            return Ok((Some(changes), Some(job)));
         }
         if !(tags.grown().is_empty() && tags.grown_trees().is_empty() && tags.new_strings().is_empty()) {
             return Err("a list is longer or a name is new, and those are written with the level: File > Open the level first".to_owned());
         }
-        Ok(Some(h2_web::ranges::encode_patches(&tags.patches())))
+        Ok((Some(h2_web::ranges::encode_patches(&tags.patches())), None))
     }
 
     /// The copy was written, `bytes` long.

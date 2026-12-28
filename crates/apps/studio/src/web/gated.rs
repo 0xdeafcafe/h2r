@@ -20,8 +20,8 @@ pub struct Gated {
 pub const GATED: &[Gated] = &[
     Gated {
         name: "Level checks",
-        why: "the headless game runs on the computer",
-        instead: "open Level checks in ick",
+        why: "the checks start games of their own and drive them over the desktop's link, which the game in the page does not have",
+        instead: "press Play and walk the level, or open Level checks in ick",
     },
     Gated {
         name: "Motion capture",
@@ -59,9 +59,9 @@ pub const GATED: &[Gated] = &[
         instead: "a map made here has the light of its sun and its sky when it is built, and Light moves and adds the level's own lights",
     },
     Gated {
-        name: "A plan drawn for a block-out, and a block-out walked in the game as it is drawn",
-        why: "a plan is made into shapes by a program that runs beside Studio, and no game runs here",
-        instead: "Tools > Block-out draws the shapes themselves, and Build puts them in the level",
+        name: "A plan drawn for a block-out, and a block-out that follows you as you draw while you walk it",
+        why: "a plan is made into shapes by a program that runs beside Studio, and the game in the page takes edits only as it starts",
+        instead: "Tools > Block-out draws the shapes themselves, Build puts them in the level, and Play walks it",
     },
     Gated {
         name: "A structure of the game stood in a level, and a building moved by hand",
@@ -96,7 +96,7 @@ pub const GATED: &[Gated] = &[
     Gated {
         name: "Whether a level is ready to play, and where its bots can walk",
         why: "both come from the bots' own code, which is not in the page",
-        instead: "none",
+        instead: "press Play and walk it",
     },
     Gated {
         name: "What agents leave for you to review, and looks made from a concept",
@@ -110,8 +110,8 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "A HUD beside the game's own picture of it",
-        why: "both the picture and the state are taken from a game that h2studio is paired with",
-        instead: "Menus and HUD draws it at any state you set, and Before shows it without the edits",
+        why: "the HUD's page does not read the game that plays in the page",
+        instead: "Play shows the HUD in the game with your edits, and Menus and HUD draws it at any state you set",
     },
     Gated {
         name: "Playlists read from Live and published",
@@ -119,9 +119,9 @@ pub const GATED: &[Gated] = &[
         instead: "Playlists makes them, saves them into the package and gives you the file, which h2studio opens and publishes",
     },
     Gated {
-        name: "A campaign's missions started, and levels of Halo and Halo 3 in it",
-        why: "a page cannot start the game, and h2studio converts the levels of the other games",
-        instead: "Campaigns puts the levels of your disc in order and sets what each is played on, and Skulls makes the sets",
+        name: "A campaign started as one run, and levels of Halo and Halo 3 in it",
+        why: "the page's game starts the one level that is open, and h2studio converts the levels of the other games",
+        instead: "open a mission and press Play. Campaigns puts the levels of your disc in order and sets what each is played on",
     },
     Gated {
         name: "The values of every level's tags searched",
@@ -129,9 +129,9 @@ pub const GATED: &[Gated] = &[
         instead: "All levels in the Library lists every level's tags, opens a level that has the one you want or brings it into yours, and the search looks through the open level's values",
     },
     Gated {
-        name: "A package shared or played",
-        why: "Live is reached from h2studio, a page cannot start the game, and package folders here are in browser storage",
-        instead: "the package's page builds its levels for you to download, and exports it as a file h2studio opens",
+        name: "A package shared",
+        why: "Live is reached from h2studio, and package folders here are in browser storage",
+        instead: "Play starts the open level with the package's changes. The package's page builds its levels for you to download, and exports it as a file h2studio opens",
     },
     Gated {
         name: "A new map in the place of another of its name",
@@ -149,18 +149,18 @@ pub const GATED: &[Gated] = &[
         instead: "File > Export map for the original Xbox does it when you ask, and lists the same things before you save the file",
     },
     Gated {
-        name: "Play and pair",
-        why: "a page cannot start the game or reach one that runs",
-        instead: "none",
+        name: "Bots, Forge, and a game that runs elsewhere",
+        why: "bots join over a network a page has no sockets for, and a page cannot reach a game on this computer or a device",
+        instead: "Play starts the open level in the page itself, with you in it",
     },
     Gated {
         name: "Profiler",
-        why: "the browser cannot collect frame times or memory readings from a running game",
-        instead: "open Game > Inspect > Profiler in the desktop app to record a game, inspect a slow frame and compare recordings",
+        why: "it records over the desktop's link to a game, which the game in the page does not have",
+        instead: "the status bar says how many pictures a second the game in the page makes. Game > Inspect > Profiler in the desktop app records a game",
     },
     Gated {
         name: "Running game",
-        why: "the browser cannot read live objects, drawing passes or memory use from a game",
+        why: "its pages read the desktop's link to a game, which the game in the page does not have",
         instead: "open Game > Inspect > Running game in the desktop app to inspect a session, find an object or check drawing passes and memory use",
     },
     Gated {
@@ -210,7 +210,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "Console",
-        why: "No local game is connected. The browser cannot run Game commands, Terminal or Director",
+        why: "Game commands, Terminal and Director go over the desktop's link to a game, which the game in the page does not have",
         instead: "the Log pane shows what was said and done",
     },
     Gated {

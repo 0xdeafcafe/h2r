@@ -169,6 +169,7 @@ The page (`src/exports.rs`):
 | `h2rt_imports()`, `h2rt_import_count()` | the helpers' table indices, `wasmgen_abi::IMPORTS` order |
 | `h2rt_abi_version()` | `wasmgen_abi::VERSION` |
 | `h2rt_disc_xbe(disc)` | the disc's `default.xbe` into the result buffer; 0 or 1 with the error |
+| `h2rt_play_map(handle)` | the map file Studio hands over, before `h2rt_init`; it stands in the place of the disc's file of the `play` level |
 | `h2rt_init(disc, version, registry, registry_len, strings, strings_len, base, count, options, options_len, saves, saves_len)` | boot; 0 or 1 with the error in the result buffer |
 | `h2rt_step()` | one step; returns `StepOutcome::code` (0 presented, 1 frame deadline, 2 budget, 3 exited, 4 stopped, 5 deadlock, 6 host stop, 7 failed, 8 launch) |
 | `h2rt_result_ptr()`, `h2rt_result_len()`, `h2rt_saves()` | the last call's result; the saved hard disk's length at its start |
@@ -399,6 +400,16 @@ The game's content packages are baked into the module and served through
 one rewrite of the disc (`content::mount`). The data root also supplies
 installed levels and their campaign cards. See
 [web-content.md](web-content.md#listing-and-loading-the-levels).
+
+### A level Studio hands over
+
+With option `play=<map file's name>` the game starts that level at once, with no
+menus (`src/play.rs`, `game_core::level_boot`). `variant`, `time_limit` and
+`score` choose a stock game type, `difficulty` a mission's, and `hold=1` leaves
+the simulation unmounted until `sim.mount`. A map given by `h2rt_play_map` is
+served byte for byte over the content packages' rewrite; without one the
+disc's own level goes through it. Saves and settings are neither read nor
+kept ([web-play.md](../studio-web/web-play.md)).
 
 ### The agent API
 

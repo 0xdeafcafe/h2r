@@ -4,7 +4,17 @@
 
 import { pick } from "../files";
 import type { DiscReport } from "../report";
+import type { PlaySetup } from "../studioPlay";
 import type { PackageAsk } from "./packageLevels";
+
+/** Studio's Play (crates/apps/studio/src/play/browser_game.rs): how the open
+ * level starts, whether it has changes no disc has, and the World view's size
+ * in pixels. */
+export interface PlayAsk {
+  setup: PlaySetup;
+  changed: boolean;
+  size: [number, number];
+}
 
 /** One event for Studio (crates/apps/studio/src/web/page.rs, `incoming`). */
 export type HostEvent =
@@ -17,6 +27,21 @@ export type HostEvent =
   | { kind: "bytes"; id: number; files: Uint8Array }
   | { kind: "bytes"; id: number; why: string }
   | { kind: "saved"; name: string; bytes: number }
+  /** How the game made ready ahead of the first Play stands (play.ts, `Ready`). */
+  | { kind: "playReady"; state: "making" | "ready" | "failed" | "off"; words: string; share?: number }
+  /** A step on the way from Play to the game's first picture. */
+  | { kind: "playStep"; words: string; share?: number }
+  | { kind: "playNote"; text: string }
+  /** The game's first picture is there. */
+  | { kind: "playStarted" }
+  /** It is over: by itself, or `why`. */
+  | { kind: "playEnded"; why?: string }
+  /** Whether the keys and the mouse are the game's. */
+  | { kind: "playFocus"; on: boolean }
+  /** A play key pressed while they are. */
+  | { kind: "playKey"; key: string; shift: boolean }
+  /** The answer to a `playCall`: its result as JSON, or why there is none. */
+  | { kind: "playAnswer"; id: number; method: string; result?: string; why?: string }
   | { kind: "patched"; file: string; sha256: string; patch: Uint8Array }
   | { kind: "patched"; file: string; why: string }
   | { kind: "summed"; file: string; sha256: string }

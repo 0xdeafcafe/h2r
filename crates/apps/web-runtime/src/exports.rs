@@ -128,6 +128,21 @@ pub extern "C" fn h2rt_extra_disc(kind: u32) -> u32 {
     }
 }
 
+/// The page's file `handle` is the whole map file of the level option `play`
+/// names (`crate::play`): a level with unsaved edits or one made on the page,
+/// for the next `h2rt_init`. Left out, that level is the disc's own. Returns
+/// 0, or 1 with the reason in the result buffer for an empty file.
+#[cfg(feature = "services")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_play_map(handle: u32) -> u32 {
+    let file = vfs::StreamFile::whole(Arc::new(crate::storage::SharedDisc::new(PageDisc::new(handle))));
+    if file.is_empty() {
+        return fail("play: the level's file is empty".into());
+    }
+    crate::play::give(file);
+    0
+}
+
 /// The page's file `handle` (16 on; `host::read_at`, `file_size`) is the file
 /// at `path` ('/'-separated, from the picked folder: `h1pc/dangercanyon.map`)
 /// of a loose folder of `kind`: 0 a Halo 1 PC or Custom Edition map folder,

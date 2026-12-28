@@ -1,0 +1,19 @@
+[package]
+name = "page-play"
+description = "What Studio in the browser knows of the game that plays in its page: the presses, the calls and the answers"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio-web/web-play.md"]
+status = "in progress"
+
+# Builds for wasm32: no file access, threads, sockets or clock here. The
+# caller hands in the time and carries the asks to the page.
+[dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

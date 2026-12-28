@@ -314,7 +314,7 @@ pub(crate) trait MapFiles {
 
 ## The running game
 
-`app.pairing` is `play::pair::Bridge`. In the browser there is no second game to pair with, so every use answers as an unpaired native Studio does.
+`app.pairing` is `play::pair::Bridge`. In the browser there is no second game to pair with, so every use answers as an unpaired native Studio does. The game that plays in the page is `app.pairing.game` ([web-play.md](web-play.md)), which none of these uses reads.
 
 | Use | File | On `Live` | With no game |
 |---|---|---|---|

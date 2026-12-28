@@ -22,7 +22,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
 use super::made::{Built, Own};
-use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, level_too_big, list_too_big, memory, too_big};
+use super::shell::{Cut, DiscMap, GameSays, Incoming, Request, cut_too_big, file_too_big, level_too_big, list_too_big, memory, too_big};
 
 /// The page's status line over the canvas (`web/couch/halo2/edit/index.html`).
 const THEME_KEY: &str = "h2r.studio.theme";
@@ -101,6 +101,10 @@ extern "C" {
     /// One request: its kind, a text argument and a buffer.
     #[wasm_bindgen(catch, js_namespace = h2rStudioHost, js_name = request)]
     fn host_request(kind: &str, text: &str, bytes: Option<Uint8Array>) -> Result<(), JsValue>;
+    /// The newest picture of the game that plays, to be closed once it is
+    /// copied; null when none came since the last.
+    #[wasm_bindgen(catch, js_namespace = h2rStudioHost, js_name = frame)]
+    fn host_frame() -> Result<JsValue, JsValue>;
 }
 
 fn text(e: JsValue) -> String {
@@ -117,6 +121,11 @@ fn string(o: &JsValue, name: &str) -> String {
 
 fn count(o: &JsValue, name: &str) -> usize {
     field(o, name).as_f64().unwrap_or(0.0) as usize
+}
+
+/// How much of a step is done, where that is known.
+fn share(o: &JsValue) -> Option<f32> {
+    field(o, "share").as_f64().map(|share| share as f32)
 }
 
 /// The map a build made (`Built`, `web/src/halo2/studio/model.ts`): the page
@@ -289,6 +298,14 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
         "discNote" => Incoming::DiscNote(string(e, "text")),
         "discStorage" => Incoming::DiscStorage(serde_json::from_str(&string(e, "data")).ok()?),
         "kept" => Incoming::Kept { path: string(e, "path"), bytes: field(e, "bytes").dyn_into::<Uint8Array>().ok()?.to_vec() },
+        "playReady" => Incoming::Game(GameSays::Ready { state: string(e, "state"), words: string(e, "words"), share: share(e) }),
+        "playStep" => Incoming::Game(GameSays::Step { words: string(e, "words"), share: share(e) }),
+        "playNote" => Incoming::Game(GameSays::Note(string(e, "text"))),
+        "playStarted" => Incoming::Game(GameSays::Started),
+        "playEnded" => Incoming::Game(GameSays::Ended(field(e, "why").as_string())),
+        "playFocus" => Incoming::Game(GameSays::Focus(field(e, "on").is_truthy())),
+        "playKey" => Incoming::Game(GameSays::Key { key: string(e, "key"), shift: field(e, "shift").is_truthy() }),
+        "playAnswer" => Incoming::Game(GameSays::Answer { id: count(e, "id") as u32, got: field(e, "result").as_string().ok_or_else(|| string(e, "why")) }),
         "startupFinished" => Incoming::StartupFinished,
         "openFailed" => Incoming::OpenFailed(string(e, "why")),
         "failed" => Incoming::Failed(string(e, "why")),
@@ -302,6 +319,12 @@ pub fn take() -> Vec<Incoming> {
         Ok(events) => events.iter().filter_map(|e| incoming(&e)).collect(),
         Err(e) => vec![Incoming::Failed(format!("the page's host: {}", text(e)))],
     }
+}
+
+/// The newest picture of the game that plays in the page, if one came since
+/// the last.
+pub fn game_frame() -> Option<web_sys::ImageBitmap> {
+    host_frame().ok()?.dyn_into().ok()
 }
 
 /// Hand `request` to the host, or go to another page. A failure comes
@@ -380,6 +403,8 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::Workspace(bytes) => host_request("workspace", "", Some(Uint8Array::from(&bytes[..]))),
         Request::WorkspaceRestored => host_request("workspaceRestored", "", None),
         Request::BeforeLeaving(ask) => host_request("beforeLeaving", if ask { "true" } else { "false" }, None),
+        Request::Play { ask, patches } => host_request("play", &ask, Some(Uint8Array::from(&patches[..]))),
+        Request::Game(kind, text) => host_request(kind, &text, None),
         Request::Navigate(href) => {
             navigate(&href);
             Ok(())

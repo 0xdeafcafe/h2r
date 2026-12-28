@@ -31,6 +31,8 @@ mod lay;
 mod light;
 pub(super) mod level;
 mod level_picture;
+#[cfg(not(feature = "native"))]
+mod page_game;
 mod links;
 mod marks;
 mod materials;
@@ -229,10 +231,10 @@ fn playing(app: &App) -> Option<&'static str> {
     app.pairing.input.captured().then_some(crate::ui::game_view::CAPTURED_REASON)
 }
 
-/// No game runs beside the browser's.
+/// Why they rest while the game in the page has them.
 #[cfg(not(feature = "native"))]
-fn playing(_app: &App) -> Option<&'static str> {
-    None
+fn playing(app: &App) -> Option<&'static str> {
+    app.pairing.game.focused().then_some(crate::play::game::CAPTURED)
 }
 
 fn strip_tool(ui: &dear_imgui_rs::Ui, app: &mut App, hand: &dyn Hand, now: WorldTool) -> Option<ToolHit> {
@@ -286,7 +288,14 @@ impl World {
         if self.game.is_some() {
             return _app.pairing.view.mode() == crate::play::camera::Mode::Player;
         }
-        false
+        #[cfg(feature = "native")]
+        {
+            false
+        }
+        #[cfg(not(feature = "native"))]
+        {
+            page_game::by_the_spartan(_app)
+        }
     }
 
     fn at(&self, tool: WorldTool) -> usize {
@@ -646,6 +655,9 @@ impl Screen for World {
         }
         #[cfg(not(feature = "native"))]
         {
+            if page_game::draw(cx) {
+                return;
+            }
             let shown = self.picture(cx);
             self.drawn(cx);
             if !shown {
@@ -841,7 +853,11 @@ impl Screen for World {
             let hint = Self::player_hint(app).to_owned();
             #[cfg(feature = "native")]
             let hint = said::hint(app).unwrap_or(hint);
-            return Status { hint, cells: Vec::new() };
+            #[cfg(feature = "native")]
+            let cells = Vec::new();
+            #[cfg(not(feature = "native"))]
+            let cells = page_game::cells(app);
+            return Status { hint, cells };
         }
         let hand = self.hand(app).status(app);
         let hint = if app.session.is_open() { hand.hint } else { "Open a level to work on it.".to_owned() };
@@ -875,7 +891,9 @@ impl Screen for World {
             cells.push(Cell { id: "world-fps", words: format!("{fps:.0} fps"), does: "How many pictures of the level come in a second. Opens the Profiler, which says what they wait for", acts: true });
         }
         #[cfg(not(feature = "native"))]
-        if self.gaps > 0 {
+        cells.extend(page_game::cells(app));
+        #[cfg(not(feature = "native"))]
+        if self.gaps > 0 && !app.pairing.game.shows() {
             cells.push(Cell { id: "world-gaps", words: format!("{} not drawn", self.gaps), does: "Parts of the level its picture in the browser lacks", acts: false });
         }
         Status { hint, cells }
@@ -953,8 +971,8 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
 
 #[cfg(not(feature = "native"))]
 impl World {
-    fn player_hint(_app: &App) -> &'static str {
-        "Use the selected tool in the picture"
+    fn player_hint(app: &App) -> &'static str {
+        page_game::hint(app)
     }
 
     fn placement_facts(app: &App) -> Option<(String, String)> {
@@ -973,9 +991,10 @@ impl World {
         // A framing keeps the lens.
         cx.app.apply_camera_lens();
         level_picture::lend(cx, self.framing.take());
-        let drawn = page_level(cx);
+        let game = page_game::picture(cx);
+        let drawn = level_by(cx, game);
         level_picture::take_back(cx, &mut self.framing);
-        cx.app.capture_level_picture(cx.gpu, &cx.studio.picture, drawn);
+        cx.app.capture_level_picture(cx.gpu, &cx.studio.picture, drawn && game.is_none());
         if !drawn {
             return false;
         }
@@ -990,10 +1009,18 @@ impl World {
 /// all the room there is. False when there is no picture, which it says.
 #[cfg(not(feature = "native"))]
 pub(in crate::ui) fn page_level(cx: &mut Cx<'_, '_>) -> bool {
+    level_by(cx, None)
+}
+
+/// The same, with the `game`'s picture from that camera in place of the page's.
+#[cfg(not(feature = "native"))]
+fn level_by(cx: &mut Cx<'_, '_>, game: Option<dear_imgui_rs::TextureId>) -> bool {
     let ui = cx.ui;
     let camera = *cx.app.session.camera();
     let room = cx.room;
-    if let Err(why) = page_picture(cx, room) {
+    if let Some(texture) = game {
+        ui.image(texture, room);
+    } else if let Err(why) = page_picture(cx, room) {
         feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", why, None, room);
         return false;
     }

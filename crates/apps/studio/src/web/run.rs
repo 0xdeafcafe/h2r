@@ -21,6 +21,7 @@ use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys};
 use winit::window::{Window, WindowId};
 
 mod events;
+mod game;
 
 use super::page;
 use super::shell::WebStudio;
@@ -39,6 +40,8 @@ struct Win {
     platform: WinitPlatform,
     renderer: WgpuRenderer,
     studio: WebStudio,
+    /// The newest picture of the game that plays in the page.
+    game: game::GamePicture,
     /// The visitor's notifications and the tab's title.
     reach: crate::app::notices::Reach,
     title: String,
@@ -106,7 +109,7 @@ impl Win {
             *studio.preview_light() = light;
         }
         let title = studio.title();
-        Ok(Self { window, surface, config, gpu, platform, renderer, studio, reach: Default::default(), title, ctx })
+        Ok(Self { window, surface, config, gpu, platform, renderer, studio, game: Default::default(), reach: Default::default(), title, ctx })
     }
 
     fn resize(&mut self, w: u32, h: u32) {
@@ -126,6 +129,8 @@ impl Win {
             events::give_field_ownership(ui, key);
         }
         let mut gpu = Gpu { device: &self.gpu.device, queue: &self.gpu.queue, renderer: &mut self.renderer, ctx: Some(&self.gpu) };
+        let picture = self.game.follow(&mut gpu, self.studio.game_shows());
+        self.studio.show_game(picture);
         let backdrop = self.studio.backdrop();
         let light = self.studio.preview_light().clone();
         self.studio.frame(ui, &mut gpu);

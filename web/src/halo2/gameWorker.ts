@@ -20,6 +20,7 @@ import { cachedLift, entryName, opfsStore } from "./liftCache";
 import { functionImports, functionTable, liftStage, outcomeName, quitOf, runnable, runtimeWasmUrl, sizeOf, trapReason, type GameReply, type GameRequest } from "./liftedRun";
 import { liveNet } from "./liveNet";
 import { frameClock } from "./workerFrames";
+import { PLAY_MAP, pageLink, playOptions } from "./studioPlay";
 import { measured, PHASES, StepStats, TRIPS } from "./stepStats";
 import { PRESENTED, runFrame, type FrameResult, type FrameRuntime } from "./workerPace";
 import { TUBE_PIXELS, tubeCrop } from "./viewSwap";
@@ -101,6 +102,10 @@ interface Runtime {
   h2rt_agent_line?(id: number, ptr: number, len: number): number;
   h2rt_agent_close?(id: number): number;
   h2rt_agent_serve?(): number;
+  /** Feature `services`: the level's whole map file is held under `handle` (Studio's Play), before `h2rt_init`; nonzero when refused. */
+  h2rt_play_map?(handle: number): number;
+  /** Feature `services`: the samples waiting, interleaved stereo at 48 kHz, into `max` floats at `out`; how many. */
+  h2rt_audio_take?(out: number, max: number): number;
 }
 
 /** The runtime's wasm-bindgen glue (`--target web`, scripts/game-web.sh). */
@@ -134,6 +139,12 @@ let disc: File | null = null;
 let extras: ExtraFiles | undefined;
 /** The loose map folders' files, by handle (FOLDER_HANDLES on). */
 let folderByHandle = new Map<number, File>();
+/** The level Studio hands over, when it is not the disc's own (./studioPlay.ts). */
+let playMap: Blob | null = null;
+/** The page's own agent link, for a game Studio plays. */
+let studio: ReturnType<typeof pageLink> | null = null;
+/** Where the samples go: an AudioWorklet's port (./gameSound.ts). */
+let sound: MessagePort | null = null;
 /** The import under way, for its progress. */
 let importing: (ImportStep & { code: number }) | null = null;
 let rt: Runtime | null = null;
@@ -226,6 +237,12 @@ async function openDataFiles(): Promise<string | null> {
   }
 }
 
+/** The file the runtime names `handle`. */
+function fileAt(handle: number): Blob | null {
+  if (handle === PLAY_MAP) return playMap;
+  return (handle >= FOLDER_HANDLES ? folderByHandle.get(handle) : fileOf(handle, disc, extras)) ?? null;
+}
+
 const h2rt = {
   pack_read(which: number, offset: number, ptr: number, len: number): number {
     return dataFiles![which]!.read(bytesAt(rt!.memory, ptr, len), { at: offset });
@@ -245,7 +262,7 @@ const h2rt = {
   // (crates/apps/web-runtime/src/disc.rs, `BlockCache`) asks in blocks
   // of 64 KiB and runs of 512 KiB.
   read_at(handle: number, offset: number, ptr: number, len: number): number {
-    const file = handle >= FOLDER_HANDLES ? folderByHandle.get(handle) : fileOf(handle, disc, extras);
+    const file = fileAt(handle);
     if (!file || offset >= file.size) return 0;
     const t0 = performance.now();
     const buf = reader.readAsArrayBuffer(file.slice(offset, Math.min(offset + len, file.size)));
@@ -256,7 +273,7 @@ const h2rt = {
     return buf.byteLength;
   },
   file_size(handle: number): number {
-    return (handle >= FOLDER_HANDLES ? folderByHandle.get(handle) : fileOf(handle, disc, extras))?.size ?? 0;
+    return fileAt(handle)?.size ?? 0;
   },
   // An import's map under way (`h2rt_import`): its step on the CD player.
   import_progress(step: number, done: number, total: number, ptr: number, len: number) {
@@ -384,14 +401,19 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   extras = q.extras;
   folderByHandle = new Map(folderFiles(q.folders).map((x) => [x.handle, x.file]));
   size = { width: q.width, height: q.height };
+  playMap = q.studio?.map ?? null;
+  if (q.studio) studio = pageLink((text) => post({ kind: "agent", text }));
   let t = performance.now();
   // The agent API, on localhost with the dev server's relay only (./agentLink.ts).
-  const agentLink = connectAgent(agentUrl(self.location));
+  // A game Studio plays answers the page alone.
+  const agentLink = studio || q.prepare ? Promise.resolve(studio?.link ?? null) : connectAgent(agentUrl(self.location));
   const [runtimeWasm, lifterModule] = await download([[runtimeWasmUrl(q.runtime, q.runtimeWasm), "web runtime"], [q.lifter, "lifter"]]);
   const [{ glue, m }, lifterBytes] = await Promise.all([loadRuntime(q, runtimeWasm!), lifterModule!.arrayBuffer()]);
   rt = m;
   log(`Loaded the runtime and the lifter (${seconds(t)})`);
-  const drawing = await gpu(glue, q);
+  const drawing = q.prepare ? false : await gpu(glue, q);
+  // Studio said it before the start; a device that is refused is the same to it.
+  if (q.studio && !drawing) throw new Error("The browser gave the game no WebGPU device to draw with");
 
   if (m.h2rt_disc_xbe(DISC) !== 0) throw new Error(decoder.decode(result(m)));
   const xbe = result(m);
@@ -433,6 +455,10 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   post({ kind: "build", state: cached.hit ? "cached" : "done" });
   if (cached.hit) log(`Took the lifted module from this browser's cache in ${seconds(t)} (${(bytes.length / 1e6).toFixed(1)} MB)`);
   else if (store) log("Kept the lifted module in this browser for the next visit");
+  if (q.prepare) {
+    post({ kind: "prepared", kept: store !== null });
+    return;
+  }
 
   t = performance.now();
   const module = await WebAssembly.compile(bytes);
@@ -465,7 +491,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   const link = await agentLink;
   const withAgent = link !== null && typeof m.h2rt_agent_serve === "function";
   if (link && !withAgent) link.socket.close();
-  const options = new TextEncoder().encode(bootOptions(q.options, !!withAgent, q.level));
+  const options = new TextEncoder().encode(q.studio ? playOptions(q.studio) : bootOptions(q.options, !!withAgent, q.level));
   const put = (b: Uint8Array) => ({ ptr: block(m, b), len: b.length });
   // What an earlier visit kept: the disc's hard disk and the settings.
   const [disk, settings] = await Promise.all([keep.saves.load(), keep.settings.load()]);
@@ -490,7 +516,8 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   }
   // The kept data root, before the boot: it converts the Halo 1 disc and lists the levels a
   // visit kept, both from this root (src/halo1.rs, `at_boot`). Halo 2's tags and the converted levels are large.
-  if (m.h2rt_data_open) {
+  // A game Studio plays needs none of it, and leaves it to a game in another tab.
+  if (m.h2rt_data_open && !q.studio) {
     const why = await openDataFiles();
     if (why === null) {
       m.h2rt_data_open();
@@ -521,6 +548,10 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
       importing = null;
     }
   }
+  if (playMap) {
+    if (!m.h2rt_play_map) throw new Error("This build of the game cannot take a level from the editor");
+    if (m.h2rt_play_map(PLAY_MAP) !== 0) throw new Error(decoder.decode(result(m)));
+  }
   t = performance.now();
   const ok = m.h2rt_init(DISC, version, reg.ptr, reg.len, str.ptr, str.len, base, handlers, opt.ptr, opt.len, sav.ptr, sav.len);
   for (const b of [reg, str, opt, sav]) if (b.len) m.h2rt_free(b.ptr, b.len);
@@ -532,7 +563,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
     if (code !== 2) post({ kind: "notice", text: decoder.decode(result(m)) });
   } else if (extras?.halo1 || loose.length) post({ kind: "notice", text: "The runtime cannot convert the Halo 1 disc" });
   const agent = withAgent ? bindAgent(link!, agentRuntime(m), log) : null;
-  if (agent) log("agent: the dev server relays h2 agent to this game (docs/extensions/agent/agent-api.md, \"The browser game\")");
+  if (agent && !studio) log("agent: the dev server relays h2 agent to this game (docs/extensions/agent/agent-api.md, \"The browser game\")");
 
   let step = 0;
   let pictured = false;
@@ -563,9 +594,10 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
       // kept (./gameKeep.ts), read after each step since the next one
       // reuses the result buffer.
       const saved = m.h2rt_saves();
-      if (saved) keep.saves.offer(out.slice(0, saved));
+      // What a level tried in the editor saves stays out of the person's own saves.
+      if (saved && !studio) keep.saves.offer(out.slice(0, saved));
       if (!runnable(code)) report = decoder.decode(out.subarray(saved));
-      if (m.h2rt_settings?.()) keep.settings.offer(result(m));
+      if (m.h2rt_settings?.() && !studio) keep.settings.offer(result(m));
       // An account made in the game's own sign-in: the page keeps it as
       // its signed-in account (./gameLive.ts). It holds a private key.
       if (m.h2rt_live_account?.()) post({ kind: "account", file: decoder.decode(result(m)) });
@@ -595,6 +627,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
     // The agent's answers due at this frame, after the steps' results are
     // read (they share the result buffer).
     agent?.serve();
+    samples(m);
     const code = frame.code ?? PRESENTED;
     if (quitOf(code, report)) {
       post({ kind: "quit" });
@@ -613,7 +646,8 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
     }
     // In the same task as the frame, while it is still the canvas's.
     if (drawing && q.canvas && (frame.presented || frame.drawn)) {
-      picture(q.canvas);
+      if (studio) hand(q.canvas);
+      else picture(q.canvas);
       // The first frame at the size the page sent: the canvas may show.
       if (sizing && sized === `${size.width}x${size.height}`) {
         sizing = false;
@@ -635,6 +669,31 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
     else clock.next(run);
   };
   clock.next(run);
+}
+
+/** The frame just drawn, handed to the page whole: the canvas takes a new
+ * buffer for the next one, so nothing is copied. */
+function hand(canvas: OffscreenCanvas) {
+  const frame = canvas.transferToImageBitmap();
+  self.postMessage({ kind: "picture", frame } satisfies GameReply, [frame]);
+}
+
+/** The most floats taken at once: a tenth of a second of stereo. */
+const SAMPLES = 9600;
+let sampled = 0;
+
+/** The samples the last steps made, to the page's player (./gameSound.ts). */
+function samples(m: Runtime) {
+  if (!sound || !m.h2rt_audio_take) return;
+  // Aligned for floats, whatever the block is at.
+  sampled ||= ((m.h2rt_alloc(SAMPLES * 4 + 4) >>> 0) + 3) & ~3;
+  for (;;) {
+    const got = m.h2rt_audio_take(sampled, SAMPLES);
+    if (!got) return;
+    const block = new Float32Array(m.memory.buffer, sampled >>> 0, got).slice();
+    sound.postMessage(block, [block.buffer]);
+    if (got < SAMPLES) return;
+  }
 }
 
 /** Each port's pad name as the runtime has it. */
@@ -716,6 +775,14 @@ self.onmessage = (ev: MessageEvent<GameRequest>) => {
     clock.visible(q.visible);
     // The page hid: what waits is written now, before the tab can go.
     if (!q.visible) void kept?.flush();
+    return;
+  }
+  if (q.op === "agent") {
+    studio?.take(q.text);
+    return;
+  }
+  if (q.op === "sound") {
+    sound = q.port;
     return;
   }
   // Between steps, as a WebSocket's events come.
