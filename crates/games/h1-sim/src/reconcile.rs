@@ -191,6 +191,10 @@ pub fn note(handle: u32, did: Reconciled, gap: Option<[f32; 3]>) {
     });
 }
 
+pub(crate) fn remove(handle: u32) {
+    with_notes(|t| t.remove(&handle));
+}
+
 /// `handle`'s notes this map, if it has run a tick.
 pub fn noted(handle: u32) -> Option<Noted> {
     with_notes(|t| t.get(&handle).copied())

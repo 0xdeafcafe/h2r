@@ -732,3 +732,23 @@ fn halo2_hover_is_the_plane_hold() {
     crate::seam::tick(&mut o, &read, &head, &free, &[], &[], &mut Plane::ground(0.0));
     assert!(!held(&o));
 }
+
+#[test]
+fn deletion_forgets_only_the_salted_object_including_its_exports() {
+    let old = 0xff01_0234;
+    let new = 0xff02_0234;
+    let mut store = H1Store::new();
+    for h in [old, new] {
+        store.put(a_vehicle(h));
+        crate::outputs::publish(h, crate::outputs::Outputs::default());
+        crate::reconcile::note_throttle(h, [1.0, 0.0]);
+    }
+    store.remove(old);
+    assert_eq!(store.get(old), None);
+    assert_eq!(crate::outputs::read(old), None);
+    assert_eq!(crate::reconcile::noted(old), None);
+    assert_eq!(store.get(new), Some(&a_vehicle(new)));
+    assert!(crate::outputs::read(new).is_some());
+    assert!(crate::reconcile::noted(new).is_some());
+    store.remove(new);
+}

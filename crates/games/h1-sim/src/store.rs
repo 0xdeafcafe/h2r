@@ -38,6 +38,27 @@ pub enum Missing {
     Object,
 }
 
+/// Finalise only the salted handles the object walk deleted. A kill can
+/// leave a live body, and a new object can already occupy the old slot.
+pub fn retire_deleted() {
+    use sim_objects::events::{self, SimEvent};
+    events::with(|events| {
+        let mut deleted = events.iter().filter_map(|event| match event {
+            SimEvent::ObjectDeleted { id, kind: 0 | 1, .. } => Some(id.raw()),
+            _ => None,
+        }).peekable();
+        if deleted.peek().is_some() {
+            sim_objects::steps::with_store(KIND, |store| {
+                if let Some(s) = store.as_any_mut().and_then(|s| s.downcast_mut::<H1Store>()) {
+                    for handle in deleted {
+                        s.remove(handle);
+                    }
+                }
+            });
+        }
+    });
+}
+
 /// The Halo 1 objects' state, and the entries they name.
 #[derive(Debug, Default)]
 pub struct H1Store {
@@ -141,6 +162,7 @@ impl H1Store {
     /// Only a matching entry may carry its motion across the rewind.
     fn bind(&mut self, handle: u32, datum: u32) {
         if self.objects.get(&handle).is_none_or(|o| o.entry != datum) {
+            self.remove(handle);
             self.objects.insert(handle, H1Object::at_rest(handle, datum, &self.entries[&datum]));
         }
     }
@@ -186,6 +208,8 @@ impl H1Store {
     /// The object `handle` is deleted.
     pub fn remove(&mut self, handle: u32) {
         self.objects.remove(&handle);
+        crate::outputs::remove(handle);
+        crate::reconcile::remove(handle);
     }
 
     /// `handle`'s state and entry, out of the store for a step that also
@@ -306,6 +330,11 @@ impl Store for H1Store {
     }
     fn install(&mut self, state: Box<dyn Any + Send>) {
         if let Ok(state) = state.downcast::<(BTreeMap<u32, H1Object>, u32)>() {
+            // Exports and reconciliation notes belong to the abandoned timeline.
+            for &handle in self.objects.keys().chain(state.0.keys()) {
+                crate::outputs::remove(handle);
+                crate::reconcile::remove(handle);
+            }
             (self.objects, self.seed) = *state;
         }
     }

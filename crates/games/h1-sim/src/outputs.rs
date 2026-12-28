@@ -40,6 +40,10 @@ pub fn publish(handle: u32, o: Outputs) {
     with(|t| t.insert(handle, o));
 }
 
+pub(crate) fn remove(handle: u32) {
+    with(|t| t.remove(&handle));
+}
+
 /// `handle`'s outputs from its last tick this map, if it has run one.
 pub fn read(handle: u32) -> Option<Outputs> {
     with(|t| t.get(&handle).copied())

@@ -6202,6 +6202,7 @@ dependencies = [
  "guest-layout",
  "h1-contract",
  "h1-game",
+ "h1-sim",
  "h1-tags",
  "hooks",
  "hs",
