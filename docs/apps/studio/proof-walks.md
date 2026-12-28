@@ -69,6 +69,10 @@ tools over a picture's layers, and a new picture with the format and the smaller
 copies it was asked for. `effects.rs` has the effect page, an effect with nothing in it, the
 colour picker and Change many.
 
+`film_and_text.rs` has a cinematic of two shots with one change put back from
+Changes, a string given words and an icon, and a font given an advance and a
+kerning pair. `sounds.rs` has a sound, an empty one, its loops and a voice.
+
 ## Interfaces
 
 ### Write a walk

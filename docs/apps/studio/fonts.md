@@ -64,7 +64,7 @@ line in `font_table.txt`, or the one of the same name when the source changes.
 | **Glyph** | Paint the picked character beside a sheet of the same font, up to 352 points wide. At 2× its cells are at least 44 points high. Search and selection carry between the sheets. Each keeps its own zoom. The narrow sheet folds away when space runs out and can also be closed from its title |
 | **On screen** | Your line in the middle of a 640 by 480 screen, fitted or at its own size |
 | **Your line**, under the page | A 156-point drawer for a line typed by hand. It draws the line as the game lays it out at 1×, 2× or 3×, measures it against the screen’s 640 pixels and marks the edge when the line is longer |
-| **Properties**, on the right | The picked character's numbers and its kerning, each a number to drag or type, marked when it is not as the font was read, with a press on the mark putting it back. The record index follows the character. **The font** has the name, line height, counts and **Saves to**. Its menu gives the individual metrics, source and game slots |
+| **Properties**, on the right | The picked character's numbers and its kerning, each a number to drag or type, marked when it is not as the font was read, with a press on the mark putting it back. The record index follows the character. **The font** has the name, line height, counts, what **Changed** by kind (`1 character, 2 pairs`) and **Saves to**, with a file picker beside it that writes nothing until you save. Its menu gives the individual metrics, source and game slots |
 | **Import**, on the right | A font file, which characters, their size and slant; **Import** draws them over the ones there, **Slant them** leans the ones the font has |
 
 ### Search
