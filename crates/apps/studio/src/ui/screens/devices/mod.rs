@@ -163,7 +163,13 @@ impl Devices {
             self.read.clear();
             self.look(cx.app);
         }
-        self.details.tick();
+        if self.adding {
+            if let Some(now) = &cx.app.devices.board.set_up {
+                self.setup.observe(now);
+            } else {
+                self.setup = setup::State::default();
+            }
+        }
         // What is on it is read once, when it is there to be read.
         let shown = cx.app.devices.shown().filter(|d| d.reach.here() && d.never.is_none()).map(|d| d.id.clone());
         if let Some(id) = shown
@@ -284,10 +290,17 @@ impl Screen for Devices {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = vec![
             Pane::new("devices", "Devices", Icon::Device, Place::Left).size(LIST_W),
-            Pane::new("running", "What is on it", Icon::Play, Place::Right).size(GAME_W),
-            Pane::new("crashes", "Crashes", Icon::Warning, Place::Right).size(GAME_W),
         ];
-        if !self.adding && app.devices.shown().is_some_and(|d| app.devices.board.live(&d.id).is_some()) {
+        if self.adding || app.devices.adds {
+            panes.push(Pane::new("checks", "Checks", Icon::Device, Place::Right).size(GAME_W));
+            if app.devices.board.set_up.is_some() {
+                panes.push(Pane::new("setup-log", "Setup history", Icon::Console, Place::Foot));
+            }
+        } else {
+            panes.push(Pane::new("running", "What is on it", Icon::Play, Place::Right).size(GAME_W));
+            panes.push(Pane::new("crashes", "Crashes", Icon::Warning, Place::Right).size(GAME_W));
+        }
+        if !self.adding && !app.devices.adds && app.devices.shown().is_some_and(|d| app.devices.board.live(&d.id).is_some()) {
             panes.push(Pane::new("game-log", "Game log", Icon::Console, Place::Foot));
         }
         if app.device_build.state != State::Idle {
@@ -299,6 +312,8 @@ impl Screen for Devices {
     fn starts_on(&self, place: Place) -> Option<&'static str> {
         match place {
             Place::Left => Some("devices"),
+            Place::Right if self.adding => Some("checks"),
+            Place::Foot if self.adding => Some("setup-log"),
             Place::Right => Some("running"),
             Place::Foot => Some("game-log"),
             Place::Below => None,
@@ -320,6 +335,8 @@ impl Screen for Devices {
         self.keys(cx);
         match id {
             "devices" => self.list_pane(cx),
+            "checks" => scroll(cx.ui, "##setup-checks", cx.room, || self.checks(cx)),
+            "setup-log" => self.setup_log(cx),
             "running" => scroll(cx.ui, "##device-contents", cx.room, || self.contents(cx)),
             "game-log" => self.log_of_game(cx),
             "crashes" => self.crashes_pane(cx),
@@ -368,7 +385,6 @@ impl Screen for Devices {
             Some(device) => scroll(cx.ui, "##device-front", room, || self.front(cx, &device)),
             None => self.nothing(cx),
         }
-        self.details.dialogs(cx.ui);
     }
 
     fn status(&self, app: &App) -> Status {

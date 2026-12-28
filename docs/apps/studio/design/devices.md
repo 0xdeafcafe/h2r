@@ -128,7 +128,12 @@ that only the device has is asked about before it is removed.
 
 **Add a device** asks what kind it is, then has its steps (`Need::of`). A step
 ticks itself off when it is seen to be done. One that can't be seen from here
-waits for **It is done**, and is never ticked by a guess.
+waits for **It is done**. Checks shows the disc defaults and the outcome of each
+check. Setup history records elapsed time, the check name and its outcome.
+Only **Allow** grants game access. Trust is given on the unlocked phone.
+A manual team ID stays a draft until **Use this team** or Return. It takes
+ten letters or digits. Undo restores the previous choice. Xcode determines
+whether the signing team can provision the app.
 
 | Kind | Steps |
 |---|---|
@@ -165,18 +170,12 @@ device was built (`device_build::data_refusal`).
 | For | Signed with |
 |---|---|
 | Apple | The team picked, the Xcode project's, or a team ID that is typed. Without one a build is unsigned. Xcode sees to the provisioning |
-| Quest | This computer's Android debug key, `~/.android/debug.keystore`. The start of its SHA-256 shows |
+| Quest | The Android build tools on this computer |
 | Xbox | A development certificate in a folder outside Git, made when there is none. Updates need the same folder |
 
-A headset takes an update, and keeps its saves, only from the key that installed
-the app (`device_build::android_key`). To build updates on another computer,
-**Export key** there and **Import key** here. **Import key** checks that the
-file opens as a debug key and asks before it takes the place of this one, which
-is kept beside it as `debug.keystore.backup`. Other debug apps signed here then
-need installing again.
-
-An install refused with `INSTALL_FAILED_UPDATE_INCOMPATIBLE` says that another
-key signed the app on the headset, and how to bring that key here.
+A headset needs the same signing key for updates. The page leaves signing
+to the platform tools. The Apple team picker reads project IDs and accepts a
+manual team ID. Refresh reads the project settings again.
 
 ## For agents
 

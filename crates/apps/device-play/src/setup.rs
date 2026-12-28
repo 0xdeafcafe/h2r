@@ -95,7 +95,12 @@ fn met(with: &With, kind: Kind, need: Need, id: Option<&str>) -> Met {
         },
         Need::Signing => {
             let team = with.sends.team.trim();
-            if !team.is_empty() || apple::has_team(&with.places.root, apple::folder(kind)) {
+            let picked = if team.is_empty() {
+                apple::has_team(&with.places.root, apple::folder(kind))
+            } else {
+                apple::valid_team(team)
+            };
+            if picked {
                 Met::Yes("A team is picked".to_owned())
             } else {
                 Met::No

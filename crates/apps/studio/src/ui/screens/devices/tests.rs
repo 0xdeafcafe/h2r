@@ -206,13 +206,14 @@ fn a_save_that_is_only_there_is_asked_about_before_it_goes() {
 
 #[test]
 fn details_has_what_is_sent_who_signs_and_the_commands() {
-    for (id, there) in [("tv", "device-team"), ("quest", "device-key-export"), ("xbox", "device-xbox-keys")] {
+    for (id, there) in [("tv", "device-team"), ("quest", "device-iso"), ("xbox", "device-xbox-keys")] {
         state(&format!("details-{id}"), stand_in::board, |h, app, asked| {
             h.step(app, &click(&format!("###device-{id}"))).unwrap();
             h.step(app, &Step::Key(Key::D, 1)).unwrap();
             h.capture(app, 3).unwrap();
             assert!(has(h, "device-iso"));
             assert!(has(h, there), "{id}: {there}");
+            assert!(!has(h, "###device-key-export") && !has(h, "###device-key-import"));
             for action in ["install", "run"] {
                 assert!(has(h, &format!("###device-by-hand-{action}")), "{action}");
             }
@@ -241,6 +242,28 @@ fn a_set_up_goes_a_step_at_a_time_and_ticks_itself_off() {
         h.capture(app, 1).unwrap();
         h.step(app, &click("###device-need-act")).unwrap();
         assert_eq!(asked.borrow().last(), Some(&Ask::Need { kind: Kind::AppleTv, need: Need::PairCode, typed: "123456".into() }));
+    });
+}
+
+#[test]
+fn game_access_waits_for_allow_after_signing() {
+    let board = || {
+        let mut setup = stand_in::set_up(Kind::Phone);
+        for (_, met) in &mut setup.needs[..5] {
+            *met = Met::Yes("Private information".into());
+        }
+        Board { set_up: Some(setup), ..stand_in::board() }
+    };
+    state("phone-link", board, |h, app, asked| {
+        h.step(app, &click("###devices-add")).unwrap();
+        h.frames(app, 3).unwrap();
+        assert!(has(h, "win:##setup-checks") && has(h, "##setup-event-0"));
+        assert!(!has(h, "##device-need-typed") && !has(h, "###device-need-said"));
+        assert!(!asked.borrow().iter().any(|op| matches!(op, Ask::Need { need: Need::Link, .. })));
+        h.step(app, &click("Allow###device-need-act")).unwrap();
+        h.frames(app, 3).unwrap();
+        assert_eq!(app.devices.board.set_up.as_ref().unwrap().next(), Some(Need::Disc));
+        assert!(has(h, "Choose…###device-need-act"));
     });
 }
 

@@ -868,6 +868,8 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("S"), X::Devices, "Stop the game or cancel the build on this device"),
     panel(key("K"), X::Devices, "Pause or resume the game on this device"),
     panel(key("."), X::Devices, "Advance the paused game on this device by one tick"),
+    typed(panel(key("Enter"), X::Devices, "Use a valid team ID or submit a pairing code")),
+    panel(cmd("C"), X::Devices, "Copy selected log lines or setup history"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
     over(panel(key("Delete"), X::Package, "Take the item out")),
@@ -1436,7 +1438,7 @@ mod tests {
             assert!(has(&devices, X::Devices, key), "{key} is missing from Devices");
         }
         let field = here(X::Devices, Typing::Field, |_, _| true);
-        assert!(!field.iter().any(|(place, _)| *place == X::Devices));
+        assert!(!has(&field, X::Devices, "A") && !has(&field, X::Devices, "P"));
         // The script's own Save hides the window's.
         let script = here(X::Script, Typing::No, |_, _| true);
         assert!(has(&script, X::Script, "Cmd+S") && !has(&script, X::Global, "Cmd+S"));
