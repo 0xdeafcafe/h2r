@@ -447,6 +447,10 @@ fn new_cinematic(_: &App) -> Action {
     Action::OpenCinematicDrafts { create: true }
 }
 
+fn new_mocap(_: &App) -> Action {
+    Action::NewMocap
+}
+
 fn cinematic_drafts(_: &App) -> Action {
     Action::OpenCinematicDrafts { create: false }
 }
@@ -687,6 +691,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("engine-vr", M::Game, "Inspect", Some(Icon::Headset), "VR", "Hands, grips and test scenes in a headset", R::Page("vr")),
     // Animate: poses, cinematics and films.
     def("pose", M::Animate, "", Some(Icon::Players), "Pose", "Pose a character and its face, drawn live", R::Page("pose")),
+    def("new-mocap", M::Animate, "", Some(Icon::Record), "New motion capture", "Act it out in front of a camera, and a character does it", R::Act(new_mocap)),
     def("new-cinematic", M::Animate, "Cinematics", Some(Icon::Film), "New cinematic", "Asks how it starts, and makes it in the open level", R::Act(new_cinematic)),
     def("cinematic-drafts", M::Animate, "Cinematics", Some(Icon::Film), "Cinematic drafts", "The open level's cinematic drafts", R::Act(cinematic_drafts)),
     def("films", M::Animate, "Films", Some(Icon::Film), "Captures", "Films, screenshots and Theater's clips", R::Page("films")),
@@ -1052,7 +1057,7 @@ mod tests {
         ]);
         assert_eq!(group(Menu::Level, "Match").unwrap(), ["squad-tool", "creature-tool", "event-tool"]);
         assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "only-here", "back-to-shared", "text", "fonts", "controls", "engine-ui", "engine-hud"]);
-        assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
+        assert_eq!(ids(Menu::Animate), ["pose", "new-mocap", "new-cinematic", "cinematic-drafts", "films"]);
         assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "history", "training", "blockout-materials", "concept-look", "allow-growth", "allow-unverified-geometry", "settings", "kit"]);
         assert_eq!(group(Menu::Game, "Running game").unwrap(), ["engine-session", "engine-rendering", "engine-objects"]);
         assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-physics", "profiler", "engine-vr"]);

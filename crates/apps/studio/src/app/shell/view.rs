@@ -50,6 +50,7 @@ impl LinkPage {
             | LinkPage::Devices
             | LinkPage::Games
             | LinkPage::Pose
+            | LinkPage::Mocap
             | LinkPage::Films
 
             | LinkPage::Extract => {
@@ -115,6 +116,7 @@ impl Body {
             Body::Page(LinkPage::NewPicture) => "page:new-asset",
             Body::Page(LinkPage::GenerateLightmaps) => "page:generate-lightmaps",
             Body::Page(LinkPage::Pose) => "page:pose",
+            Body::Page(LinkPage::Mocap) => "page:mocap",
             Body::Page(LinkPage::Extract) => "page:extract",
             Body::Page(_) => "page",
         }
@@ -680,6 +682,8 @@ impl App {
             // The open font.
             Page::Link(LinkPage::Fonts) => self.font_save_off().map_or(Ok(Action::SaveFont), Err),
             Page::Link(LinkPage::Pose) if self.pose_in_front() => Ok(Action::SavePose),
+            #[cfg(feature = "native")]
+            Page::Link(LinkPage::Mocap) => self.mocap_put_off().map_or(Ok(Action::SaveMocap), Err),
             Page::Cinematics if self.cinematics.shown_authored().is_some() => {
                 Ok(Action::Cinematic(crate::app::CinematicAction::Save(None)))
             }

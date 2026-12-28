@@ -1259,7 +1259,7 @@ fn a_closed_menu_page_gives_the_front_back() {
     // and close.
     let mut bare = App::new();
     bare.set_data_root(t.0.join("bare"));
-    for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Profiler, LinkPage::Devices, LinkPage::Games, LinkPage::Pose, LinkPage::Extract] {
+    for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Profiler, LinkPage::Devices, LinkPage::Games, LinkPage::Pose, LinkPage::Mocap, LinkPage::Extract] {
         bare.open_page(link.key()).unwrap();
         assert_eq!(bare.front_page(), Page::Link(link));
         assert_eq!(bare.page_body(Page::Link(link)), Body::Page(link));

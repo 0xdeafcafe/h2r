@@ -8,6 +8,7 @@
 //! What it shows is the app's (`app::pose`), which `pose.*` works on too.
 //! Every edit is one step of Undo, a drag of any length too.
 
+mod act_out;
 mod bench;
 mod bones;
 mod export;
@@ -441,6 +442,7 @@ impl Rig {
         }
         bar::gap(ui);
         export::button(cx);
+        act_out::button(cx);
     }
 
     fn preview_settings(&mut self, cx: &mut Cx<'_, '_>) {

@@ -1,0 +1,284 @@
+//! The person's movement on the character: live, a frame at a time, and a
+//! whole take, worked out beside the page.
+
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::Arc;
+
+use mocap::{Bone, Clean, Frame, Joint, Live, Map, Pose, Skeleton, Solved};
+use mocap_desk::Fit;
+use scenario_edit::geometry::Camera;
+use tags::anim_sample::{NodeTransform, Pose as Sample};
+
+use super::{SEEN, Step};
+use crate::app::App;
+use crate::app::anim::{FacePose, PoseModel};
+
+/// How much of a new fit is taken up in a frame, live.
+const EASE: f32 = 0.35;
+
+/// The character's bones, and which joint of a person each stands for.
+#[derive(Debug)]
+pub(crate) struct Rig {
+    /// The graph's document and the object: another character has others.
+    of: (u64, u32),
+    pub skeleton: Skeleton,
+    pub map: Map,
+}
+
+/// What a take was worked out from.
+#[derive(Clone, Debug, PartialEq)]
+struct Key {
+    of: (u64, u32),
+    take: u32,
+    clean: Clean,
+}
+
+#[derive(Default)]
+pub(crate) struct Motion {
+    rig: Option<Arc<Rig>>,
+    live: Option<((u64, u32), Live)>,
+    /// As he is now, while a camera is on.
+    pose: Option<Pose>,
+    /// Another number for every pose.
+    mark: u64,
+    solved: Option<(Key, Arc<Solved>)>,
+    /// What is being worked out.
+    waits: Option<(Key, Receiver<Solved>)>,
+    fit: Option<Fit>,
+}
+
+impl Motion {
+    /// The camera is off.
+    pub fn still(&mut self) {
+        (self.live, self.pose, self.fit) = (None, None, None);
+        self.mark += 1;
+    }
+
+    /// He does what the person does in `frame`.
+    pub fn follow(&mut self, rig: &Rig, frame: &Frame, height: Option<f32>) {
+        if self.live.as_ref().is_none_or(|(of, _)| *of != rig.of) {
+            self.live = Some((rig.of, Live::new(rig.skeleton.clone(), rig.map.clone())));
+        }
+        if let Some((_, live)) = &mut self.live {
+            if let Some(height) = height {
+                live.set_height(height);
+            }
+            self.pose = Some(live.step(frame));
+            self.mark += 1;
+        }
+    }
+
+    /// Take what was worked out.
+    pub fn collect(&mut self) {
+        let Some((_, waits)) = &self.waits else { return };
+        match waits.try_recv() {
+            Ok(solved) => {
+                if let Some((key, _)) = self.waits.take() {
+                    self.solved = Some((key, Arc::new(solved)));
+                    self.mark += 1;
+                }
+            }
+            Err(TryRecvError::Empty) => crate::perf::keep_drawing("motion capture takes"),
+            Err(TryRecvError::Disconnected) => self.waits = None,
+        }
+    }
+
+    /// The last fit, part of the way to `next`.
+    pub fn eased(&mut self, next: Option<Fit>, at_once: bool) -> Option<Fit> {
+        self.fit = match (self.fit, next) {
+            (Some(was), Some(next)) if !at_once => Some(was.eased(next, EASE)),
+            (_, Some(next)) => Some(next),
+            // A blink of the camera leaves him where he stands.
+            (was, None) => was,
+        };
+        self.fit
+    }
+
+    pub fn working(&self) -> bool {
+        self.waits.is_some()
+    }
+}
+
+/// `pose` as the character's own skeleton has it.
+fn sample(rig: &Rig, root: [f32; 3], rotations: &[[f32; 4]]) -> Sample {
+    let first = rig.skeleton.bones.iter().position(|b| b.parent.is_none());
+    let nodes = rig.skeleton.bones.iter().enumerate().map(|(n, bone)| {
+        let add = if Some(n) == first { root } else { [0.0; 3] };
+        NodeTransform {
+            rotation: rotations.get(n).copied().unwrap_or(bone.rotation),
+            translation: std::array::from_fn(|k| bone.translation[k] + add[k]),
+            scale: 1.0,
+            has_rotation: true,
+            has_translation: true,
+            has_scale: false,
+        }
+    });
+    Sample { nodes: nodes.collect() }
+}
+
+/// The two joints at the ends of each line that is drawn.
+pub(crate) const LINES: [(Joint, Joint); 15] = [
+    (Joint::Root, Joint::Spine),
+    (Joint::Spine, Joint::CenterShoulder),
+    (Joint::CenterShoulder, Joint::CenterHead),
+    (Joint::CenterShoulder, Joint::LeftShoulder),
+    (Joint::LeftShoulder, Joint::LeftElbow),
+    (Joint::LeftElbow, Joint::LeftWrist),
+    (Joint::CenterShoulder, Joint::RightShoulder),
+    (Joint::RightShoulder, Joint::RightElbow),
+    (Joint::RightElbow, Joint::RightWrist),
+    (Joint::Root, Joint::LeftHip),
+    (Joint::LeftHip, Joint::LeftKnee),
+    (Joint::LeftKnee, Joint::LeftAnkle),
+    (Joint::Root, Joint::RightHip),
+    (Joint::RightHip, Joint::RightKnee),
+    (Joint::RightKnee, Joint::RightAnkle),
+];
+
+/// Where each joint of his is in a picture of `camera`, 0 to 1.
+pub(crate) type Places = [Option<[f32; 2]>; mocap::JOINTS];
+
+impl App {
+    /// The bones of who is on the page, matched to a person's joints.
+    pub(crate) fn mocap_rig(&mut self) -> Result<Arc<Rig>, String> {
+        let c = self.pose_character().map_err(|_| "Choose who you become first".to_owned())?;
+        let of = (c.doc, c.object.0);
+        if let Some(rig) = self.mocap.motion.rig.as_ref().filter(|r| r.of == of) {
+            return Ok(rig.clone());
+        }
+        let nodes = self.anim_doc(c.doc).map_err(|e| e.to_string())?.nodes();
+        if nodes.len() != c.rest.len() {
+            return Err("His bones and his model do not agree".to_owned());
+        }
+        let bones = nodes.iter().zip(&c.rest).map(|(node, rest)| Bone {
+            name: node.name.clone().unwrap_or_default(),
+            parent: usize::try_from(node.parent).ok(),
+            rotation: rest.rotation,
+            translation: rest.translation,
+        });
+        let skeleton = Skeleton { bones: bones.collect() };
+        let map = Map::guess(&skeleton);
+        let rig = Arc::new(Rig { of, skeleton, map });
+        self.mocap.motion.rig = Some(rig.clone());
+        Ok(rig)
+    }
+
+    /// The take in front on the character's bones, worked out beside the
+    /// page: while a change is worked out, the last one that was.
+    pub(crate) fn mocap_solved(&mut self) -> Option<Arc<Solved>> {
+        let rig = self.mocap_rig().ok()?;
+        let taken = self.mocap.taken()?.clone();
+        let key = Key { of: rig.of, take: taken.id, clean: self.mocap.clean()?.clone() };
+        let motion = &mut self.mocap.motion;
+        if motion.solved.as_ref().is_none_or(|(k, _)| *k != key) && motion.waits.is_none() {
+            let (send, waits) = channel();
+            let (take, clean) = (taken.take, key.clean.clone());
+            let made = std::thread::Builder::new().name("motion capture".into()).spawn(move || {
+                // Nobody waits for it when the page was closed.
+                let _ = send.send(mocap::solve(&take, &clean, &rig.skeleton, &rig.map));
+            });
+            if made.is_ok() {
+                motion.waits = Some((key.clone(), waits));
+            }
+        }
+        let same = |k: &Key| k.of == key.of && k.take == key.take;
+        motion.solved.as_ref().filter(|(k, _)| same(k)).map(|(_, s)| s.clone())
+    }
+
+    /// The same now, however long it takes: what is written into a package
+    /// has every change in it.
+    pub(crate) fn mocap_solved_now(&mut self) -> Result<Arc<Solved>, String> {
+        let rig = self.mocap_rig()?;
+        let taken = self.mocap.taken().cloned().ok_or("Record a take first")?;
+        let clean = self.mocap.clean().cloned().ok_or("Record a take first")?;
+        let key = Key { of: rig.of, take: taken.id, clean };
+        if let Some((_, solved)) = self.mocap.motion.solved.as_ref().filter(|(k, _)| *k == key) {
+            return Ok(solved.clone());
+        }
+        let solved = Arc::new(mocap::solve(&taken.take, &key.clean, &rig.skeleton, &rig.map));
+        self.mocap.motion.waits = None;
+        self.mocap.motion.solved = Some((key, solved.clone()));
+        self.mocap.motion.mark += 1;
+        Ok(solved)
+    }
+
+    /// The frame of the clip at the playhead.
+    pub(crate) fn mocap_frame(&self, solved: &Solved) -> usize {
+        let start = self.mocap.clean().and_then(|c| c.trim_start).unwrap_or(0.0) as f32;
+        let at = ((self.mocap.head - start).max(0.0) * solved.fps as f32).round() as usize;
+        at.min(solved.rotations.len().saturating_sub(1))
+    }
+
+    /// The number of the pose he has now: another for every other.
+    pub(crate) fn mocap_mark(&mut self) -> u64 {
+        let still = matches!(self.mocap.step, Step::CleanUp | Step::PutIn);
+        let frame = if still { self.mocap_solved().map_or(0, |s| self.mocap_frame(&s) as u64 + 1) } else { 0 };
+        // The mark goes up by one at a time and a take is no longer than this.
+        self.mocap.motion.mark << 20 | frame.min((1 << 20) - 1)
+    }
+
+    /// He as the person has him now, or as the take has him at the playhead,
+    /// or at rest.
+    pub(crate) fn mocap_drawn(&mut self) -> Result<FacePose, String> {
+        let c = self.pose_character().map_err(|e| e.to_string())?;
+        let (doc, object) = (c.doc, c.object);
+        let rig = self.mocap_rig()?;
+        let pose = if matches!(self.mocap.step, Step::CleanUp | Step::PutIn) {
+            self.mocap_solved().and_then(|s| {
+                let at = self.mocap_frame(&s);
+                Some(sample(&rig, s.root.get(at).copied()?, s.rotations.get(at)?))
+            })
+        } else {
+            self.mocap.motion.pose.as_ref().map(|p| sample(&rig, p.root, &p.rotations))
+        };
+        match pose {
+            Some(pose) => self.anim_doc_drawn(doc, object, pose, 0.0),
+            None => self.anim_doc_at_rest(doc, object),
+        }
+        .map_err(|e| e.to_string())
+    }
+
+    /// Where the joints of `model` are in a picture `size` large.
+    pub(crate) fn mocap_places(&mut self, model: &PoseModel, camera: &Camera, size: [f32; 2]) -> Places {
+        let mut places: Places = [None; mocap::JOINTS];
+        let Ok(rig) = self.mocap_rig() else { return places };
+        for (joint, bone) in &rig.map.bones {
+            let Some(bone) = rig.skeleton.bones.get(*bone) else { continue };
+            let node = model.piece.node_names.iter().position(|n| n.as_deref() == Some(bone.name.as_str()));
+            let at = node.and_then(|n| model.nodes.get(n)).map(|m| m.position);
+            places[*joint as usize] = at.and_then(|p| camera.project(p, size[0] / size[1].max(1.0)));
+        }
+        places
+    }
+
+    /// The person at the playhead, or in front of the camera.
+    pub(crate) fn mocap_person(&self) -> Option<&Frame> {
+        match self.mocap.step {
+            Step::SetUp | Step::Record => self.mocap.live.as_ref(),
+            Step::CleanUp | Step::PutIn => {
+                let taken = self.mocap.taken()?;
+                taken.take.frames.get(taken.at(self.mocap.head))
+            }
+        }
+    }
+
+    /// Where his picture goes over the person's, both `size` large: its top
+    /// left and its size, as shares of the person's picture.
+    pub(crate) fn mocap_laid(&mut self, places: &Places, his: [f32; 2], person: [f32; 2]) -> Option<[[f32; 2]; 2]> {
+        let frame = self.mocap_person()?.clone();
+        let pairs: Vec<_> = places
+            .iter()
+            .enumerate()
+            .filter_map(|(n, place)| {
+                let at = (*place)?;
+                let weight = if frame.seen[n] >= SEEN { frame.seen[n] } else { 0.0 };
+                let scaled = |p: [f32; 2], by: [f32; 2]| [p[0] * by[0], p[1] * by[1]];
+                Some((scaled(at, his), scaled(frame.flat[n], person), weight))
+            })
+            .collect();
+        let live = self.mocap.looking();
+        let fit = self.mocap.motion.eased(Fit::of(&pairs), !live)?;
+        let share = |v: f32, k: usize| v / person[k].max(1.0);
+        Some([[share(fit.shift[0], 0), share(fit.shift[1], 1)], [share(his[0] * fit.scale, 0), share(his[1] * fit.scale, 1)]])
+    }
+}
