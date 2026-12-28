@@ -243,8 +243,9 @@ Level photographs need a separate render at each hour and stay disabled.
 
 Press a chip or use Return to go there. Right-click it or use Shift+F10 to
 pin the current time or restore the original hour. A ruler menu can replace
-any chip. Expand Ground light or Wind to change individual curves. In a wide
-pane the sun arc scrubs time. With playback held, drag the sun to set its
+any chip. Expand Ground light or Wind to change individual curves. In the
+settings for **Light on the ground**, the sun arc scrubs time. With playback
+held, drag the sun to set its
 angles or the wind arrow to set direction and speed. Arrows adjust the
 focused control. The controls use the same sky document as World.
 

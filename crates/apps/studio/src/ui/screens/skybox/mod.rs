@@ -314,7 +314,7 @@ impl Screen for Skybox {
             Pane::new(LAYERS, "In this sky", Icon::Layers, Place::Left),
             Pane::new(PICKED, picked, Icon::Settings, Place::Right).size(size::RIGHT.0),
             Pane::new(SKY, "Sky", Icon::Sky, Place::Right).size(size::RIGHT.0),
-            Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(size::SCREEN_STRIP[1] + size::LEVEL_PICTURE + size::PANE_TITLE + size::FOOT_TAB),
+            Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(size::SCREEN_STRIP[0] + size::SCREEN_STRIP[1] + size::FOOT_TAB),
             Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size(size::SCREEN_STRIP[0] + size::DIALOG_LABEL + size::FOOT_TAB),
         ]
     }
