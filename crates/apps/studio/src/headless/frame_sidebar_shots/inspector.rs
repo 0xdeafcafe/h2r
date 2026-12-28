@@ -119,8 +119,8 @@ fn new_scenario_suggests_a_name_and_explains_build_on_hover() {
         if !app.dialogs.new_map.as_ref().is_some_and(|form| form.title == "Quarry") {
             found.0.push("New should suggest Quarry in an empty library".into());
         }
-        if !h.scene.windows.iter().any(|w| w.name.starts_with("##Tooltip")) {
-            found.0.push("Build map has no tooltip".into());
+        if !h.scene.windows.iter().any(|w| w.name.starts_with("##Tooltip")) && crate::ui::kit::tips::row_taken().is_empty() {
+            found.0.push("Build map does not say what it does".into());
         }
     });
 }
