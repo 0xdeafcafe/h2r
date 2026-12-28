@@ -164,6 +164,12 @@ sheet has no rule of its own:
 | The middle (4), a mark over the world | Stays in the middle of the window |
 | The top's middle, the bottom's middle, the centre | Only a converted widget, by the high byte of its flags (`tags::hud_fit`) |
 
+`HudSession::draw_window` draws a single player's view directly at the
+chosen width. It returns the canvas and the placed widgets in the same
+coordinates, including when showing the original HUD. Studio uses these
+rectangles for selection, dragging, the weapon inset and comparison.
+Saved offsets stay relative to the authored anchors.
+
 `Sheet::put` takes the 640 by 480 picture of one shape of the split screen and
 puts each pixel where the piece that drew it goes: the top one that covers it,
 else the top one it is in the box of. The windows are 480 lines high, so a HUD

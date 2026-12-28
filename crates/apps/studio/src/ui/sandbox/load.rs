@@ -13,7 +13,7 @@ use workspace::level_sandbox as level;
 pub(super) struct Request {
     data: PathBuf,
     store: PathBuf,
-    scenario: String,
+    level_path: String,
     name: String,
     mix: String,
     held: Option<String>,
@@ -29,12 +29,12 @@ struct Built {
 
 impl Request {
     pub(super) fn new(app: &App, mix: String, held: Option<String>) -> Result<Self, String> {
-        let (name, scenario) = app.session.source_identity().ok_or("Open a level first")?;
+        let (name, level_path) = app.session.source_identity().ok_or("Open a level first")?;
         Ok(Self {
             data: app.data_root().to_owned(),
             store: app.tags_root(),
             name: name.into(),
-            scenario: scenario.into(),
+            level_path: level_path.into(),
             mix,
             held,
             editor: true,
@@ -60,7 +60,7 @@ impl Request {
     fn build(&self) -> Result<Built, String> {
         let set = crate::app::assets::read_set(&self.data).loaded();
         let resolved = workspace::card::resolved_sandboxes(&self.store, &set)?;
-        let map = level::level_ref_of(&self.store, &self.scenario)
+        let map = level::level_ref_of(&self.store, &self.level_path)
             .or_else(|_| level::level_ref(&self.store, &self.name))?;
         let target = level::target_of(&self.mix, &map, &resolved)?;
         let set = resolved.for_cache(map.cache_type);
