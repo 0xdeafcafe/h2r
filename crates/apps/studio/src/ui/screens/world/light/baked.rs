@@ -8,7 +8,7 @@ use crate::app::light_recipe::{RecipeEdit, SHADE_DENSITIES};
 use crate::app::lightmaps_view::age;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::card::Card;
-use crate::ui::kit::dialog::{Dialog, Foot};
+use crate::ui::kit::dialog::{self, Dialog, Foot};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
@@ -16,6 +16,7 @@ use crate::ui::screens::world::{land, swatch};
 use crate::ui::shell::Cx;
 
 const HOW_WELL: [&str; 3] = ["Fast, to look at", "As the level is played", "The best there is"];
+const CONFIRM: &str = "Bake lightmaps?###light-bake-confirm";
 
 #[derive(Default)]
 pub(super) struct Baked {
@@ -43,6 +44,10 @@ fn result(status: &BakeStatus, landing: &Landing) -> (Level, String) {
 impl Baked {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, area: Option<u16>) {
         let ui = cx.ui;
+        // The socket can answer the request while this dialog is open.
+        if cx.app.light_bake.confirm.is_none() {
+            dialog::close_popup_unshown(CONFIRM);
+        }
         let Some(map) = cx.app.light_bake_map(None) else {
             land::say(ui, Level::Info, "The light of a level is baked once it has a name");
             return;
@@ -148,7 +153,7 @@ fn asked(cx: &mut Cx<'_, '_>) -> bool {
     let leave = Button::new("light-bake-no", "Not now", "Leaves the lighting as it is");
     let mut shown = true;
     let mut picked = None;
-    Dialog::new("Bake lightmaps?###light-bake-confirm").show(ui, &mut shown, |d| {
+    Dialog::new(CONFIRM).show(ui, &mut shown, |d| {
         d.body(|| d.ask(&question, "The bake continues in Output."));
         picked = d.buttons(&[(Foot::Does, bake), (Foot::Leaves, leave)]);
         picked.is_some()
