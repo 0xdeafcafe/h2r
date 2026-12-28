@@ -8,7 +8,7 @@ use scenario_edit::scene::Image;
 use crate::app::map_pack::Picture;
 use crate::app::model_view::{framing, project};
 use crate::app::model_view::raster::Canvas;
-use crate::app::object_light::{diffuse_at, studio_light};
+use crate::app::object_light::{brighten, diffuse_at, studio_light};
 use crate::app::pose::Angle;
 
 /// A picture's size: a pane's card at a scale of 2.
@@ -92,7 +92,7 @@ pub(super) struct Tri {
 }
 
 /// The things' picture of `tris`, `out` large.
-pub(super) fn thing(tris: &[Tri], skins: &[Option<Skin>], out: [u32; 2]) -> Result<Picture, String> {
+pub(super) fn thing(tris: &[Tri], skins: &[Option<Skin>], out: [u32; 2], gain: f32) -> Result<Picture, String> {
     let points: Vec<_> = tris.iter().flat_map(|t| t.at).filter(|p| p.iter().all(|v| v.is_finite())).collect();
     let bounds = framing::bounds(&points).ok_or("it has no triangles")?;
     let size = out.map(|s| s * FINER);
@@ -110,7 +110,10 @@ pub(super) fn thing(tris: &[Tri], skins: &[Option<Skin>], out: [u32; 2]) -> Resu
             n = n.map(|v| -v);
         }
         let light = diffuse_at(&light, n);
-        let paint = |colour: [f32; 3]| std::array::from_fn(|c| (colour[c] * light[c] * 255.0).round().clamp(0.0, 255.0) as u8);
+        let paint = |colour: [f32; 3]| {
+            let shaded = std::array::from_fn(|c| colour[c] * light[c]);
+            brighten(shaded, gain).map(|c| (c * 255.0).round().clamp(0.0, 255.0) as u8)
+        };
         let Some(skin) = skins.get(tri.skin).and_then(Option::as_ref) else {
             canvas.triangle([a, b, c], paint(PLAIN));
             continue;
@@ -230,14 +233,14 @@ mod tests {
 
     #[test]
     fn a_thing_stands_in_the_middle_of_nothing() {
-        let p = thing(&wall(0.0, 0), &[], LARGE).unwrap();
+        let p = thing(&wall(0.0, 0), &[], LARGE, 1.0).unwrap();
         assert_eq!(([p.width, p.height], pixel(&p, LARGE[0] / 2, LARGE[1] / 2)[3]), (LARGE, 255));
-        let p = thing(&wall(0.0, 0), &[], SIZE).unwrap();
+        let p = thing(&wall(0.0, 0), &[], SIZE, 1.0).unwrap();
         assert_eq!([p.width, p.height], SIZE);
         assert_eq!(pixel(&p, 0, 0), [0; 4], "the ground of the picture is clear");
         let [r, g, b, a] = pixel(&p, SIZE[0] / 2, SIZE[1] / 2);
         assert_eq!((r == g && g == b, a), (true, 255), "and it is plain with no picture of its own");
-        assert!(thing(&[], &[], SIZE).is_err());
+        assert!(thing(&[], &[], SIZE, 1.0).is_err());
     }
 
     #[test]
@@ -248,7 +251,7 @@ mod tests {
         let crate_ = Skin::new(32, 32, picture(), false).unwrap();
         assert_eq!((leaves.holes, crate_.holes), (true, false));
         let drawn = |skin| {
-            let p = thing(&wall(0.0, 0), &[Some(skin)], SIZE).unwrap();
+            let p = thing(&wall(0.0, 0), &[Some(skin)], SIZE, 1.0).unwrap();
             p.rgba.as_chunks::<4>().0.iter().filter(|p| p[3] > 0).count() as f32
         };
         let (some, all) = (drawn(leaves), drawn(crate_));

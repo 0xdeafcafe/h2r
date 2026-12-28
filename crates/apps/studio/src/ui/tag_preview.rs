@@ -416,9 +416,11 @@ fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32
 fn model(id: TagId, key: &TagKey, pieces: &[(Piece, Matrix)], gpu: &mut Gpu<'_>, size: [u32; 2], lit: bool) -> Result<Media, String> {
     let places: Vec<_> = pieces.iter().map(|(piece, place)| (piece, *place)).collect();
     let mut points = Vec::new();
+    let hilt = places.first().is_some_and(|(piece, _)| framing::sword_at_rest(&key.path, piece));
+    let collect = if hilt { framing::visible_opaque } else { framing::visible };
     for (piece, place) in &places {
         let nodes = scenario_edit::native_view::rest_nodes(&piece.model.model, place);
-        framing::visible(piece, &nodes, &mut points);
+        collect(piece, &nodes, &mut points);
     }
     let bounds = framing::bounds(&points).ok_or("This model has no visible bounds")?;
     let camera = framing::fit(bounds, &points, framing::angles(key.group.0, bounds), size, 0.0);

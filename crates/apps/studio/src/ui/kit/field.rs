@@ -801,6 +801,17 @@ impl<'a> Search<'a> {
 /// What a field says that stands for several things with values of their own.
 pub(crate) const DIFFER: &str = "differ";
 
+/// A field and its associated button, together filling the form column.
+pub(crate) fn with_button<T>(ui: &Ui, width: f32, button: Button<'_>, field: impl FnOnce(f32) -> T) -> (T, bool) {
+    let button_width = button.measured_width(ui);
+    let field_width = (width - button_width - super::bar::NEXT).max(1.0);
+    ui.group(|| {
+        let value = field(field_width);
+        ui.same_line_with_spacing(0.0, super::bar::NEXT);
+        (value, button.show(ui))
+    })
+}
+
 /// A number. A press dragged sideways scrubs it (Shift a tenth, Option
 /// ten times), a click types it or a sum, Up and Down step it. Its unit
 /// stands inside the box, and one with ends is filled as far as it goes.

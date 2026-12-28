@@ -45,6 +45,7 @@ use crate::app::in_hands::{
 };
 use crate::app::tag_raw::{elements, string_at, tag_data, tag_ref, word};
 use crate::app::edited_map::AnyMap;
+use crate::app::object_light::Brightness;
 use crate::app::object_lights::Light;
 use crate::app::object_picture::{ASKED_PLAIN, Asked, Floor, Of, Shot, Still, Stood, told};
 use crate::app::tag_browse::ShownMap;
@@ -170,8 +171,8 @@ fn methods() -> Vec<MethodDef> {
                 def(
                     m::MODEL_RENDER,
                     "Draw an object or standalone render model offscreen by the game's renderer, with a choice of light and brightness, to a PNG (default: the cache directory's studio/model/; never into a Git checkout). The open map is drawn with its unsaved edits, plain or not, and notes says which of them can't be saved and so is left out. `view`: ground (the world model and its variant's attachments, orbited), third_person (on a player biped, at its right-hand marker; pose: hold poses the biped with its idle for the weapon's class and type) or first_person (the weap's first-person model and the player's hands, from the first-person camera; animation and frame sample its weapon graph, camera.yaw or pitch orbits the posed model). A view that cannot be drawn is REFUSED with data.reason (no_first_person, first_person_no_model, no_player_biped, hand_marker_missing, ...)",
-                    with_map(r#""tag":"string","backdrop?":"grid|plain|level (default: Studio's choice, first_person defaults to plain)","light?":"string (a name from view.object_light, any case)","brightness?":"number (25 to 400 percent, default: Studio's setting)","view?":"ground|third_person|first_person","variant?":"string","parts?":"{group: option} (ground view: overrides for the variant's groups in model.attachments, e.g. {\"turret\":\"gauss\",\"wheels\":\"off\"}; {} draws the variant's own)","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","pose?":"rest|hold (third_person: rest, the default, or the biped at frame 0 of its graph's combat idle for the weapon's class and type, the weapon at the posed hand)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","lit?":"boolean (default true; false draws the base colours, with what shines by itself or reflects, as the owner sees it with the light off)","plain?":"boolean (default false: the game's renderer; true: the quick base-map renderer, with the same unsaved edits)","seconds?":"number (default 0: the time on the clock of what moves in its materials; swing in the answer says how long that takes to come round)","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
-                    r#"{"path":"string","width":"integer","height":"integer","view":"string","backdrop":"grid|plain|level","covered":"integer (model pixels)","pieces":"[{tag,name,mode,nodes,triangles,untextured,picked,deformation?}]","groups?":"[object] (with parts: as model.attachments, as drawn)","camera":"object","notes":"[string]","light":"string|null (the light it stands in)","brightness":"number|null (percent)","plain":"string|null (why it is the quick preview)","left_out":"[string] (what the game's renderer left out)","seconds":"number|null (the time in it)","swing":"number|null (seconds what moves in it takes to come round, null when nothing does)"}"#,
+                    with_map(r#""tag":"string","backdrop?":"grid|plain|level (default: Studio's choice, first_person defaults to plain)","light?":"string (a name from view.object_light, any case)","brightness?":"auto (default)|number (25 to 400 percent)","view?":"ground|third_person|first_person","variant?":"string","parts?":"{group: option} (ground view: overrides for the variant's groups in model.attachments, e.g. {\"turret\":\"gauss\",\"wheels\":\"off\"}; {} draws the variant's own)","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","pose?":"rest|hold (third_person: rest, the default, or the biped at frame 0 of its graph's combat idle for the weapon's class and type, the weapon at the posed hand)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","lit?":"boolean (default true; false draws the base colours, with what shines by itself or reflects, as the owner sees it with the light off)","plain?":"boolean (default false: the game's renderer; true: the quick base-map renderer, with the same unsaved edits)","seconds?":"number (default 0: the time on the clock of what moves in its materials; swing in the answer says how long that takes to come round)","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
+                    r#"{"path":"string","width":"integer","height":"integer","view":"string","backdrop":"grid|plain|level","covered":"integer (model pixels)","pieces":"[{tag,name,mode,nodes,triangles,untextured,picked,deformation?}]","groups?":"[object] (with parts: as model.attachments, as drawn)","camera":"object","notes":"[string]","light":"string|null (the light it stands in)","brightness":"auto|number|null","brightness_used":"number|null (percent)","plain":"string|null (why it is the quick preview)","left_out":"[string] (what the game's renderer left out)","seconds":"number|null (the time in it)","swing":"number|null (seconds what moves in it takes to come round, null when nothing does)"}"#,
                     r#"{"tag":"pogo_unsc","map":"court","view":"ground","size":[64,48],"out":"$OUT/model.png"}"#,
                 ),
                 def(
@@ -723,11 +724,11 @@ impl Models {
 }
 
 /// Resolve a call's light without changing the saved preview settings.
-fn render_light(app: &mut App, p: &P<'_>, view: &str) -> Result<(Backdrop, (Light, f32)), RpcError> {
+fn render_light(app: &mut App, p: &P<'_>, view: &str) -> Result<(Backdrop, (Light, Brightness)), RpcError> {
     let own_backdrop = p.opt_str("backdrop")?.map(parse_backdrop).transpose()?;
     let backdrop = own_backdrop.unwrap_or(if view == "first_person" { Backdrop::Plain } else { app.model_view.backdrop });
     let named = p.opt_str("light")?;
-    let brightness = preview_brightness(p)?.unwrap_or(app.preview_light.brightness);
+    let brightness = preview_brightness(p)?.unwrap_or_default();
     let picked = if own_backdrop.is_some() { None } else { app.preview_light.picked.clone() };
     if app.preview_light_needs_level(backdrop, named.or(picked.as_deref())) {
         let _step = doing("reading the level's light for the picture");
@@ -777,7 +778,7 @@ struct Drawn {
 impl Open {
     /// `scene` as the game's renderer draws it. The map the scenario tool
     /// has open is drawn with its unsaved edits, any other as it is.
-    fn still(&self, app: &mut App, scene: &Scene, view: &str, asked: Asked, flat: bool, (backdrop, light): (Backdrop, (Light, f32))) -> Result<Still, String> {
+    fn still(&self, app: &mut App, scene: &Scene, view: &str, asked: Asked, flat: bool, (backdrop, light): (Backdrop, (Light, Brightness))) -> Result<Still, String> {
         let stood = |(n, (piece, place)): (usize, &(Piece, Matrix))| {
             let nodes = scene.pose.as_ref().and_then(|poses| poses.get(n)).cloned();
             // A posed piece's nodes are where it is.

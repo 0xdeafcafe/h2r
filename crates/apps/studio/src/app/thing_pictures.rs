@@ -40,7 +40,7 @@ use super::tags_side::{Job, Located, Thumb, ThumbCache, ThumbKey};
 use draw::{Skin, Tri};
 
 /// Goes up when a thing is drawn another way, so the kept ones are not used.
-const RULES: u32 = 3;
+const RULES: u32 = 4;
 /// Pictures the worker has waiting at once.
 const WAITING: usize = 6;
 /// Pictures held before the store starts again (they are on disk).
@@ -362,7 +362,7 @@ impl Desk {
             sight.faces.iter().map(|f| Tri { at: f.corners.map(|c| c.position), uv: f.corners.map(|c| c.uv), skin: f.skin }).collect();
         let skins: Vec<Option<Skin>> =
             sight.skins.into_iter().map(|s| s.picture.and_then(|p| Skin::new(p.width, p.height, p.rgba, s.cut_out))).collect();
-        draw::thing(&tris, &skins, size)
+        draw::thing(&tris, &skins, size, 1.0)
     }
 
     fn ground(&mut self, source: &'static ground_edit::materials::Source) -> Result<Picture, String> {
@@ -472,6 +472,9 @@ fn draw_thumbnail<'a, R: Read + Seek>(
     leafy: bool,
     size: [u32; 2],
 ) -> Result<Picture, String> {
+    let mut pieces = pieces.into_iter().peekable();
+    let value = pieces.peek().and_then(|(root, _)| root.base_value());
+    let gain = super::object_light::auto_brightness(value) / super::object_light::DEFAULT_BRIGHTNESS;
     let (mut tris, mut skins) = (Vec::new(), Vec::new());
     for (piece, at) in pieces {
         let through = preview::see_through_maps(map, files, piece).unwrap_or_default();
@@ -495,7 +498,7 @@ fn draw_thumbnail<'a, R: Read + Seek>(
             }
         }
     }
-    draw::thing(&tris, &skins, size)
+    draw::thing(&tris, &skins, size, gain)
 }
 
 #[cfg(test)]

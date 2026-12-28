@@ -3686,10 +3686,12 @@ fn view_object_light_lists_the_lights_and_picks_one() {
     assert_eq!((&first["name"], &first["kind"]), (&json!("Studio"), &json!("studio")));
     assert!(first["way"].is_null());
     assert_eq!(read["lights"][1]["way"].as_array().map(Vec::len), Some(3));
-    assert_eq!(read["brightness"], 100.0);
+    assert_eq!(read["brightness"], "auto");
+    assert_eq!(read["brightness_used"], 100.0);
     let set = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": "daylight", "brightness": 175}));
     assert_eq!(set["light"], "Daylight");
     assert_eq!(set["brightness"], 175.0);
+    assert_eq!(set["brightness_used"], 175.0);
     for invalid in [
         json!({"name": "The moon", "brightness": 150}),
         json!({"name": 3}),
@@ -3701,10 +3703,13 @@ fn view_object_light_lists_the_lights_and_picks_one() {
         assert_eq!(code_of(reply), code::INVALID_PARAMS);
     }
     assert_eq!(app.object_light().name, "Daylight");
-    assert_eq!(app.preview_light.brightness, 175.0);
+    assert_eq!(app.preview_light.brightness, crate::app::object_light::Brightness::Manual(175.0));
     let back = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": null, "brightness": null}));
     assert_eq!(back["light"], read["light"]);
-    assert_eq!(back["brightness"], 100.0);
+    assert_eq!(back["brightness"], "auto");
+    app.preview_auto_brightness = 245.0;
+    let auto = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"brightness": "auto"}));
+    assert_eq!(auto["brightness_used"], 245.0);
 }
 
 #[test]
