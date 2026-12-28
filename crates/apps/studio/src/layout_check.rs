@@ -22,7 +22,7 @@
 //! [`check_items`] and [`check_text`] find the other three for the gate and
 //! the frame's screens (`headless::gate`, `headless::frame_shots`).
 
-use crate::probe::{Item, Window};
+use crate::probe::{GraphHit, Item, Window};
 
 /// What a finding is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,6 +210,14 @@ pub fn check(items: &[Item], windows: &[Window], display: [f32; 2]) -> Vec<Findi
             if j.window != i.window || holds(i.rect, j.rect) || holds(j.rect, i.rect) {
                 continue;
             }
+            // A drawn port straddles the edge of its own card or preview.
+            if matches!(
+                (i.graph_hit, j.graph_hit),
+                (Some(GraphHit::Port(a)), Some(GraphHit::Card(b)))
+                    | (Some(GraphHit::Card(a)), Some(GraphHit::Port(b))) if a == b
+            ) {
+                continue;
+            }
             let d = depth(i.rect, j.rect);
             if d[0] > SPACING[0] && d[1] > SPACING[1] {
                 out.push(finding(Kind::Overlap, i, Some(j)));
@@ -344,7 +352,7 @@ mod tests {
             label: label.into(),
             window: window.into(),
             rect,
-            exact: false,
+            ..Item::default()
         }
     }
 
@@ -532,6 +540,30 @@ mod tests {
         assert_eq!(check(&over, windows, [300.0, 200.0])[0].kind, Kind::Overlap);
         let cut = [exact("##key-3", [294.0, 10.0, 306.0, 22.0])];
         assert_eq!(check(&cut, windows, [400.0, 200.0])[0].kind, Kind::Clipped);
+    }
+
+    #[test]
+    fn a_graph_port_can_overlap_its_own_card_only() {
+        let w = window("w", [0.0, 0.0, 300.0, 200.0], [0.0, 0.0]);
+        let items = [
+            Item {
+                graph_hit: Some(GraphHit::Card(1)),
+                ..item("##card", "w", [90.0, 0.0, 180.0, 60.0])
+            },
+            Item {
+                graph_hit: Some(GraphHit::Port(1)),
+                ..item("##port", "w", [80.0, 20.0, 100.0, 40.0])
+            },
+            Item {
+                graph_hit: Some(GraphHit::Card(2)),
+                ..item("##neighbour", "w", [0.0, 0.0, 90.0, 60.0])
+            },
+        ];
+        let got = check(&items, &[w], [300.0, 200.0]);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].kind, Kind::Overlap);
+        assert_eq!(got[0].item, "##port");
+        assert_eq!(got[0].other.as_deref(), Some("##neighbour"));
     }
 
     #[test]

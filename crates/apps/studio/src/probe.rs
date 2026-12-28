@@ -40,6 +40,16 @@ pub struct Item {
     /// Its place and its width are as they should be, however near another
     /// and however narrow ([`exact_last_item`]).
     pub exact: bool,
+    pub(crate) graph_hit: Option<GraphHit>,
+}
+
+/// A menu graph card's edge port takes the press before the card underneath.
+/// Both carry the node's ID within the canvas window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GraphHit {
+    /// The card body or preview.
+    Card(u32),
+    Port(u32),
 }
 
 impl Window {
@@ -166,6 +176,7 @@ unsafe extern "C" fn item_add(
                 window: window.clone(),
                 rect,
                 exact: false,
+                graph_hit: None,
             });
         }
         f.added.insert(id, (rect, window));
@@ -194,6 +205,7 @@ unsafe extern "C" fn item_info(
                 window,
                 rect,
                 exact: false,
+                graph_hit: None,
             });
         }
     });
@@ -232,6 +244,11 @@ pub fn shown_last_item(shown: &str) {
 /// alone. Idle while nothing records.
 pub fn exact_last_item() {
     last_item(|item| item.exact = true);
+}
+
+/// Records which menu graph card owns this target.
+pub(crate) fn graph_last_item(hit: GraphHit) {
+    last_item(|item| item.graph_hit = Some(hit));
 }
 
 /// `does` to what was recorded of the last item, if anything was.

@@ -96,6 +96,10 @@ kit says so of its keys, its clips and the edge of its names
 parts, narrow and text-cut leave them alone. Every other check still holds
 for them.
 
+A Menu Flow port straddles the edge of its own card. The overlap check
+allows the port over its card or preview and still checks it against other
+cards and controls.
+
 ## Narrow pages
 
 Pages the workspaces do not reach in the state a review found them cut
