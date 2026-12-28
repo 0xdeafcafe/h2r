@@ -8,7 +8,7 @@ use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::prose;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{fill, line, text, wash};
+use crate::ui::kit::touch::{line, text, wash};
 use crate::ui::kit::words;
 
 /// The illustrated timeline uses 558 pt for the clips at its full width.
@@ -104,9 +104,7 @@ fn toolbar(ui: &Ui, bar: Area) -> Area {
             Clock => label(ui, cell.pad(Pad::sides(space::ICON, 0.0)), "0:01.284   of 0:02.910", t::LABEL),
             Button(name) => {
                 let button = cell.stick(Stick::Centre, [cell.width(), size::BUTTON]);
-                let (a, b) = button.corners();
-                let [top, bottom] = t::BUTTON_GRADIENT;
-                theme::paint().add_rect_down(a, b, theme::ink(top), theme::ink(bottom));
+                button.gradient(t::BUTTON_GRADIENT);
                 frame(button, t::BUTTON_LINE);
                 label(ui, button.pad(Pad::sides(space::WORD, 0.0)), name, t::TEXT);
                 if name.starts_with("Change") { change = cell; }
@@ -190,22 +188,8 @@ fn clip(ui: &Ui, track: Area, title: &str, peaks: &[[i16; 2]], selected: bool) {
     let rows = area.paint(theme::faded(colour, 0.34)).rows(&[Len::Is(size::BODY_LINE), Len::REST], 0.0);
     label(ui, rows[0].paint(colour).pad(Pad::sides(space::ICON, 0.0)), title, t::ON_SELECTED);
     let wave = rows[1];
-    let (a, b) = wave.corners();
-    let dl = theme::paint();
-    let middle = (a[1] + b[1]) * 0.5;
-    let height = wave.height() * 0.5 / f32::from(i16::MAX);
-    let pitch = wave.width() / peaks.len() as f32;
-    let ink = theme::faded(t::ON_SELECTED, 0.76);
-    for (i, &[low, high]) in peaks.iter().enumerate() {
-        let x = a[0] + i as f32 * pitch;
-        fill(&dl, [x, middle - f32::from(high) * height], [x + pitch, middle - f32::from(low) * height], ink);
-    }
-    let edge = if selected { t::ON_SELECTED } else { colour };
-    frame(area, edge);
-    if selected {
-        let fade_end = span(wave, 0.0, 72.0).corners().1[0];
-        dl.add_line([a[0], b[1]], [fade_end, a[1]], theme::ink(t::ON_SELECTED)).build();
-    }
+    crate::ui::kit::waveform::clip(wave, peaks, selected.then(|| span(wave, 0.0, 72.0)));
+    frame(area, if selected { t::ON_SELECTED } else { colour });
 }
 
 fn inspector(ui: &Ui, area: Area) -> [Area; 3] {
@@ -249,9 +233,7 @@ fn group(ui: &Ui, dock: &mut Dock<'_>, title: &str, fields: &[(&str, &str)]) -> 
 }
 
 fn status(ui: &Ui, area: Area) {
-    let (a, b) = area.corners();
-    let [top, bottom] = t::STATUS_READY;
-    theme::paint().add_rect_down(a, b, theme::ink(top), theme::ink(bottom));
+    area.gradient(t::STATUS_READY);
     let rate = "44,100 Hz";
     let level = "Loudest -1.0 dB";
     let cells = area.pad(Pad::sides(space::WORD, 0.0)).columns(
