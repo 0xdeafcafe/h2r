@@ -39,7 +39,7 @@ const NOT_SHOWN: &str = "Open its level first: a tag opens beside another of the
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 struct Pressed {
     escape: bool,
-    /// Cmd+K or Cmd+P (Ctrl elsewhere) again.
+    /// The command pane shortcut again.
     toggle: bool,
     /// A click on nothing of the pane.
     outside: bool,
@@ -218,12 +218,14 @@ impl PaletteUi {
     }
 
     fn pressed(&self, ui: &Ui, opening: bool) -> Pressed {
-        let io = ui.io();
         let key = |k| ui.is_key_pressed_with_repeat(k, false);
         Pressed {
             escape: false,
             // The press that opens the pane is not also the one that closes it.
-            toggle: !opening && (io.key_super() || io.key_ctrl()) && (key(Key::K) || key(Key::P)),
+            toggle: !opening && super::interact::pressed(ui).into_iter().any(|chord| {
+                use crate::app::shortcuts::{self, Command, Context};
+                shortcuts::resolve(Context::Global, chord) == Some(Command::CommandBar)
+            }),
             outside: !opening && ui.is_mouse_clicked(MouseButton::Left) && !ui.is_window_hovered_with_flags(WindowHoveredFlags::ROOT_AND_CHILD_WINDOWS),
             empty: self.pane.typed.is_empty() && key(Key::Backspace),
         }

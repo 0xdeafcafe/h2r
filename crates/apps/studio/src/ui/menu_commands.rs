@@ -66,7 +66,7 @@ impl Studio {
             return off;
         }
         match item {
-            ExportMap | ExportXbox | ExportHud | ImportPng | ExportPng | ExportPlaylist
+            ExportHud | ImportPng | ExportPng | ExportPlaylist
             | ImportMesh | ImportWav | ImportModel | ReplaceStructure | ExportStructure
                 if !self.dialogs => Some("Open an ick window to choose files"),
             OpenSource | OpenFolder | ImportWav | ImportModel => None,

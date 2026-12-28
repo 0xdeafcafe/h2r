@@ -1961,6 +1961,7 @@ impl App {
         self.palettes = palettes::Palettes::at(&root);
         self.work = work::Work::at(&root);
         self.games = games::Games::at(&root);
+        self.notices = notices::Notices::at(&root);
         self.content.names = level_names::LevelNames::at(&root);
         self.world_show = world_show::WorldShow::at(root.clone());
         self.world_show.apply(&mut self.layers);

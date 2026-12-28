@@ -158,6 +158,10 @@ impl Default for Notices {
 }
 
 impl Notices {
+    pub(super) fn at(root: &std::path::Path) -> Self {
+        Self::with(Kept::at(root, FILE))
+    }
+
     fn with(off: Kept<BTreeSet<String>>) -> Self {
         Self { off, front: true, looked: None, seen: Vec::new(), away: Vec::new(), ended: VecDeque::new() }
     }
