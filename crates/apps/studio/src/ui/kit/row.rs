@@ -902,6 +902,15 @@ impl TableRow {
         self, ui: &Ui, id: &str, icon: Option<Icon>, columns: &[Column<'_>], cells: &[&str],
         selected: bool, focused: bool, off: Option<&str>,
     ) -> Touch {
+        self.show_with_icons(ui, id, [icon, None], columns, cells, selected, focused, off)
+    }
+
+    /// The first icon sits in the list gutter. The last sits beside the status.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn show_with_icons(
+        self, ui: &Ui, id: &str, [icon, status]: [Option<Icon>; 2], columns: &[Column<'_>], cells: &[&str],
+        selected: bool, focused: bool, off: Option<&str>,
+    ) -> Touch {
         let _alpha = off.map(|_| ui.push_style_var(StyleVar::DisabledAlpha(1.0)));
         let _off = crate::ui::kit::touch::disabled::off(ui, off);
         let words = cells.first().copied().unwrap_or("");
@@ -917,6 +926,13 @@ impl TableRow {
                     icon::on_face(ui, icon, [grid.icon, mid(y, height, size::ICON)], size::ICON, alpha, ink == t::ON_SELECTED);
                 }
                 text(ui, &theme::paint(), grid.name, y, height, x + w - space::icon() - grid.name, ink, words);
+            } else if let Some(status) = status.filter(|_| n + 1 == columns.len() && w >= 2.0 * size::ICON + 2.0 * space::edge() + space::icon()) {
+                let dl = theme::paint();
+                let left = x + space::edge();
+                let after = size::ICON + space::icon();
+                let alpha = if ink == t::DISABLED { DISABLED_ICON } else { 1.0 };
+                icon::draw_on(ui, &dl, status, [left, mid(y, height, size::ICON)], size::ICON, alpha);
+                cell(ui, &columns[n], [x + after, y], w - after, height, ink, words);
             } else if self == Self::Binding && n == 1 && !words.is_empty() {
                 use super::keys::cap;
                 let left = x + space::edge();
