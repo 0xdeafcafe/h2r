@@ -39,6 +39,9 @@ Separate walks drag a trigger volume, place a squad and a firing position on
 Delta Approach, and save and reopen a Forge variant. Each walk checks the
 edited entries, picture, Undo and Redo, and the saved package after a fresh
 launch. Its `game/check.json` describes the in-game check.
+`resize_and_link_trigger` moves the near face by 0.75 units with the opposite
+face fixed and ticks **Kills on entry**. It checks each edit through Undo
+and Redo, then checks the saved box and the kill trigger on reopening.
 
 The motion walks each have their own test and data root:
 

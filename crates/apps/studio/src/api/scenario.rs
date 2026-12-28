@@ -533,6 +533,16 @@ pub fn volume(app: &mut App, method: &str, p: &P) -> Reply {
                 "volume": volume_row(&open(app)?.volumes, index),
             }))
         }
+        m::VOLUME_LINK_KILL => {
+            let index = p.usize("volume")?;
+            let volumes = &open(app)?.volumes;
+            if index >= volumes.triggers.len() {
+                return Err(err(code::INVALID_PARAMS, format!("no trigger volume {index}")));
+            }
+            let kill = volumes.kills.len();
+            perform(app, Action::LinkKill(index))?;
+            Ok(json!({ "index": kill }))
+        }
         m::VOLUME_LINK_BSP => {
             let switch = open(app)?.volumes.switches.len();
             let index = |name| {

@@ -248,9 +248,12 @@ impl Volume {
         }
         let list = structures(cx.app);
         if !holders.iter().any(|holder| matches!(holder, Holder::Kill(_))) {
-            let tip = Tip::new("Kills on entry", "A kill volume can be made from the Level tree");
+            let tip = Tip::new("Kills on entry", "Kill players and objects that enter this box");
+            let off = cx.app.session.volume_add_refusal(VolumeKind::Kill);
             land::property(ui, "volume-kills", tip, None, |_| {
-                button::tick(ui, "volume-kills", &tip, &mut false, Some(tip.does));
+                if button::tick(ui, "volume-kills", &tip, &mut false, off.as_deref()) {
+                    cx.actions.push(Action::LinkKill(index));
+                }
             });
         }
         if !holders.iter().any(|holder| matches!(holder, Holder::BspSwitch { .. })) && (!in_world || list.len() < 2) {

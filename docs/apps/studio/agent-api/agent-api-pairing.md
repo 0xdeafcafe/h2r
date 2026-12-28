@@ -646,6 +646,10 @@ One game session per Studio instance, launched or connected locally or through a
   undo step, and returns `{index, kill_trigger, volume}`. Adding past a
   block's source size is refused (`REFUSED`, with `{kind, count,
   capacity}`) while growth is off, as `scenario.add` is.
+  **Kills on entry** in Volume properties or `volume.link_kill {volume}`
+  adds a kill trigger to an existing box in one undo step. It returns the
+  kill trigger's `index`, keeps the box and its other uses and refuses a
+  second kill trigger on the same box. Untick to remove the link.
   `volume.remove {index}` removes a trigger volume (the last one takes its
   slot, and the kill triggers and BSP switches that named it follow);
   `{"kind": "kill", "index": 0}` removes a kill trigger. A volume a kill

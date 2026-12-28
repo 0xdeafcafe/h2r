@@ -511,6 +511,7 @@ pub enum Action {
     NameObject { block: BlockKind, index: usize, name: Option<String> },
     NameVolume { index: usize, name: Option<String> },
     RemoveVolume(VolumeKind, usize),
+    LinkKill(usize),
     LinkBsp(BspSwitch),
     /// Let a full list of the level grow.
     SetAllowGrowth(bool),
@@ -1476,6 +1477,10 @@ impl App {
                 self.ok_or_log(result);
             }
             Action::RemoveVolume(kind, i) => self.remove_volume(kind, i),
+            Action::LinkKill(index) => {
+                let result = self.session.link_kill(index);
+                self.ok_or_log(result);
+            }
             Action::LinkBsp(link) => {
                 let r = self.session.link_bsp(link);
                 if self.ok_or_log(r).is_some() {
