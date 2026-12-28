@@ -1,4 +1,4 @@
-The game's own levels, read off the owner's disc for the tools that
+//! The game's own levels, read off the owner's disc for the tools that
 //! build with them.
 //!
 //! - [`building`]: a level's structures as `building_kit` is handed them,
