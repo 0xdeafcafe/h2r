@@ -13,7 +13,7 @@ use crate::app::tag_doc::TagEntry;
 use crate::app::{Action, App, tag_tree};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::{tokens::size, words as kit_words};
 use crate::ui::tags::class;
 
 /// The rows there are: every field whose own list and entry are open.
@@ -30,22 +30,33 @@ pub(super) fn visible(map: &ByteMap, open: &HashSet<usize>) -> Vec<usize> {
 pub(super) fn draw(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<Action>) {
     let doc = app.shown_tags();
     let focused = ui.is_window_focused();
-    let rows = visible(&b.map, &b.open);
+    let rows = if b.tree_shut { Vec::new() } else { visible(&b.map, &b.open) };
+    let pitch = size::row();
     if std::mem::take(&mut b.to_node)
         && let Some(nth) = b.node.and_then(|n| rows.iter().position(|r| *r == n))
     {
-        let (y, h) = ((nth + 1) as f32 * size::ROW, ui.window_size()[1]);
-        if y < ui.scroll_y() || y + size::ROW > ui.scroll_y() + h {
+        let (y, h) = ((nth + 1) as f32 * pitch, ui.window_size()[1]);
+        if y < ui.scroll_y() || y + pitch > ui.scroll_y() + h {
             ui.set_scroll_y((y - (h / 3.0).floor()).max(0.0));
         }
     }
     let (mut picked, mut fold, mut opened) = (None, None, false);
-    for k in ListClipper::new(rows.len() + 1).items_height(size::ROW).begin(ui).iter() {
+    for k in ListClipper::new(rows.len() + 1).items_height(pitch).begin(ui).iter() {
         let Some(&i) = k.checked_sub(1).and_then(|k| rows.get(k)) else {
             let long = at(b.map.size);
-            let head = Row::new("tag-bytes-tag", tag_tree::leaf(&tag.name)).icon(class::icon(tag.group)).note(&long).does("Goes to its first byte");
-            if head.show(ui).clicked {
+            let head = Row::new("tag-bytes-tag", tag_tree::leaf(&tag.name))
+                .tree(1, (!b.map.nodes.is_empty()).then_some(!b.tree_shut))
+                .icon(class::icon(tag.group))
+                .note(&long)
+                .does("Goes to its first byte");
+            let _bold = kit_words::push_bold(ui);
+            let hit = head.show(ui);
+            if let Some(open) = hit.fold {
+                b.tree_shut = !open;
+            } else if hit.clicked {
+                let shut = b.tree_shut;
                 b.go(0);
+                b.tree_shut = shut;
             }
             continue;
         };
@@ -67,7 +78,7 @@ pub(super) fn draw(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &
             .note(&place)
             .dim(n.tone() == Tone::Pad)
             .does(if here { "Picks its bytes" } else { "Its bytes are outside the tag's own" })
-            .selected(b.node == Some(i), focused)
+            .selected(b.current() == Some(i), focused)
             .show(ui);
         if hit.fold.is_some() {
             fold = Some(i);
@@ -79,7 +90,7 @@ pub(super) fn draw(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &
     let w = ui.content_region_avail()[0];
     if b.map.nodes.is_empty() {
         feedback::message(ui, Level::Info, "ick has no field names for this tag", w);
-    } else if b.map.truncated {
+    } else if b.map.truncated && !b.tree_shut {
         feedback::message(ui, Level::Info, "The rest of its fields are not listed", w);
     }
     if let Some(i) = fold

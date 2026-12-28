@@ -32,10 +32,10 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::hex::{self, Caret, HexGrid, HexHit, Look};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::pane::Splitter;
+use crate::ui::kit::pane::{self, Splitter};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::touch::{end_at, tight};
 use crate::ui::shell::{self, Cx};
 use crate::ui::tags::{self, go_to_tag, keys, receipt};
 
@@ -62,6 +62,7 @@ pub(super) struct Bytes {
     /// The field picked, and the open ones.
     node: Option<usize>,
     open: HashSet<usize>,
+    tree_shut: bool,
     /// Bring the field picked into sight.
     to_node: bool,
     /// The form's selected row last followed, or set from here.
@@ -109,7 +110,8 @@ fn colour(tone: Tone) -> ([f32; 4], &'static str) {
 fn tones_of(map: &ByteMap) -> Vec<Tone> {
     let leaf = |(i, n): (usize, &byte_map::Node)| (n.kind != NodeKind::Element && !n.has_children(i)).then(|| n.tone());
     let has: HashSet<&'static str> = map.nodes.iter().enumerate().filter_map(leaf).map(Tone::id).collect();
-    Tone::ALL.into_iter().filter(|tone| has.contains(tone.id())).collect()
+    [Tone::Number, Tone::Choice, Tone::Text, Tone::Reference, Tone::Pointer, Tone::Pad, Tone::Payload, Tone::Unknown]
+        .into_iter().filter(|tone| has.contains(tone.id())).collect()
 }
 
 /// The run of `runs`, `(offset, length)` by offset, that has `at`.
@@ -210,6 +212,7 @@ impl Bytes {
 
     /// Open the fields down to `i` and make it the one picked.
     fn reveal(&mut self, i: usize) {
+        self.tree_shut = false;
         self.open.extend(self.map.ancestors(i).into_iter().filter(|a| *a != i));
         self.node = Some(i);
         self.to_node = true;
@@ -407,34 +410,34 @@ impl Bytes {
             return;
         }
         let (app, st, actions) = (&mut *cx.app, &mut cx.studio.tags, &mut *cx.actions);
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        let mut over = 0.0;
-        ui.group(|| {
-            let from = ui.cursor_screen_pos()[1];
+        tight(ui, || {
             tags::access_band(ui, app, t);
             receipt::bands(ui, app, st, t, actions);
-            over = ui.cursor_screen_pos()[1] - from;
         });
-        let top = y + space::ICON + over;
-        let tall = (y + h - top).max(size::ROW);
+        let body = ui.cursor_screen_pos()[1];
+        let top = body + space::GROUP;
+        let tall = (y + h - top).max(size::row());
 
-        let needs = [16, 8].map(|cols| hex::width(ui, self.map.size, cols) + space::EDGE);
+        let inset = 2.0 * space::edge();
+        let needs = [16, 8].map(|cols| hex::width(ui, self.map.size, cols) + 2.0 * inset);
         let (fields, cols) = share(w, needs, self.tree_w.unwrap_or(TREE_W));
+        pane::ground(ui, [w, (y + h - body).max(0.0)], true);
         let mut left = x;
         if let Some(mut across) = fields {
-            crate::ui::kit::pane::window::placed(ui, "##tag-bytes-tree", [x, top], [across, tall], WindowFlags::empty(), ChildFlags::NONE, || {
-                tree::draw(ui, app, self, t, actions);
+            pane::ground(ui, [across, (y + h - body).max(0.0)], false);
+            pane::window::placed(ui, "##tag-bytes-tree", [x, top], [across, tall], WindowFlags::empty(), ChildFlags::NONE, || {
+                crate::ui::kit::row::Rows::default().rooted().within(ui, || tree::draw(ui, app, self, t, actions));
             });
-            ui.set_cursor_screen_pos([x + across, top]);
+            ui.set_cursor_screen_pos([x + across, body]);
             let most = w - needs[usize::from(cols == 8)] - size::PANE_GAP;
-            let splitter = Splitter { id: "tag-bytes-width", upright: true, length: tall, after: false, usual: &[TREE_W], ends: [TREE_LEAST, most] };
+            let splitter = Splitter { id: "tag-bytes-width", upright: true, length: (y + h - body).max(0.0), after: false, usual: &[TREE_W], ends: [TREE_LEAST, most] };
             if splitter.show(ui, &mut across) {
                 self.tree_w = Some(across);
             }
             left += across + size::PANE_GAP;
         }
-        ui.set_cursor_screen_pos([left + space::EDGE, top]);
-        self.grid(ui, app, t.id, cols, [(x + w - left - space::EDGE).max(1.0), tall], actions);
+        ui.set_cursor_screen_pos([left + inset, top]);
+        self.grid(ui, app, t.id, cols, [(x + w - left - 2.0 * inset).max(1.0), tall], actions);
         app.tag_views.live.selected = st.selected(app);
         end_at(ui, [x, y + h]);
     }

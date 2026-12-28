@@ -16,13 +16,15 @@ use crate::app::tag_doc::{TagDoc, TagEntry};
 use crate::app::{Action, App, TagAction, tag_api, tag_tree};
 use crate::fields::row::is_angle;
 use crate::theme;
-use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::bar::{self, End};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Change, Combo, TextField};
+use crate::ui::kit::field::{Boxed, Change, Combo, TextField};
 use crate::ui::kit::form::{self, Property, RowHit};
 use crate::ui::kit::hex;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::Row;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll, text};
@@ -222,8 +224,8 @@ pub(in crate::ui::screens::tag) fn draw(cx: &mut Cx<'_, '_>, b: &mut Bytes, tag:
         if band(ui, &mut b.side.shut, 2, "tag-bytes-colours", "Colours", "") {
             hex::colours(ui, &b.tones.iter().map(|tone| colour(*tone)).collect::<Vec<_>>());
         }
-        form::band(ui, "tag-bytes-listed", "Data and resources", "", &mut b.side.listed);
         if b.side.listed {
+            row::group(ui, "Data and resources");
             resources(ui, app.shown_tags(), b, tag.id);
         }
     });
@@ -250,31 +252,52 @@ fn head(ui: &Ui, app: &App, b: &mut Bytes, id: TagId, done: &mut Vec<Typing>, ac
         off: b.refusal(doc, id, lo, len).filter(|_| changed),
         ..Property::default()
     };
-    let hit = property.show(ui, |w, _| words(ui, w, &name));
-    let place = at(lo);
-    let does = "Goes to a place in the tag: 0x40, or +10 from here, in hex";
-    let line = Line { what: What::At, name: "At", does, shown: &place, code: false, change: Change::None, off: None };
-    row(ui, &mut b.side.typing, done, (lo, len), &line);
-    let long = plural(len as usize, "byte", "bytes");
-    Property { id: "tag-bytes-length", tip: Tip::new("Length", "How many bytes are picked"), value: &long, fixed: true, ..Property::default() }.show(ui, |w, _| words(ui, w, &long));
-
     let count = node.map_or(0, |n| n.count);
     let to = match (&kind, b.holds()) {
         (Some(Kind::Data), Some(_)) => Some((format!("Go to its {count} bytes"), "Goes to where the data starts")),
         (_, Some(_)) => Some((format!("Go to its {}", plural(count as usize, "entry", "entries")), "Goes to where the list's entries start")),
         _ => b.names(doc, id).and_then(|t| doc.tag(t)).map(|t| (format!("Open {}", tag_tree::leaf(&t.name)), "Opens the tag it names")),
     };
-    if let Some((words, does)) = to {
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + size::LABEL_W + space::TAB, y + space::ICON]);
-        let pressed = Button::new("tag-bytes-go", &words, does).tone(Tone::Link).show(ui);
-        end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
-        if pressed {
-            b.follow(app, id, actions);
+    let (mut follow, mut listed) = (false, b.side.listed);
+    let hit = property.show(ui, |w, field| {
+        words(ui, w, &name);
+        if let Some(_menu) = menu::context(ui, "tag-bytes-field", field) {
+            if let Some((words, does)) = &to {
+                follow = MenuRow::new("tag-bytes-go", words).does(does).icon(Icon::Forward).show(ui);
+            }
+            if MenuRow::new("tag-bytes-listed", "Data and resources").does("Shows the data and resources this tag uses").check(listed).show(ui) {
+                listed = !listed;
+            }
         }
-    }
+    });
+    let place = at(lo);
+    let does = "Goes to a place in the tag: 0x40, or +10 from here, in hex";
+    let line = Line { what: What::At, name: "At", does, shown: &place, code: false, change: Change::None, off: None };
+    row(ui, &mut b.side.typing, done, (lo, len), &line);
+    let count = len.to_string();
+    let unit = if len == 1 { "byte" } else { "bytes" };
+    let tip = Tip::new("Length", "How many bytes are picked");
+    let long = format!("{count} {unit}");
+    Property { id: "tag-bytes-length", tip, value: &long, fixed: true, ..Property::default() }.show(ui, |width, _| {
+        Boxed { tip, width, ..Boxed::default() }.show(ui, |w| {
+            let [x, y] = ui.cursor_screen_pos();
+            let dl = theme::paint();
+            let at = x + space::FIELD;
+            let unit_w = ui.calc_text_size(unit)[0].ceil();
+            let end = x + w - space::FIELD - unit_w;
+            let used = text(ui, &dl, at, y, size::field(), w - 2.0 * space::FIELD, t::TEXT, &count);
+            if end >= at + used + space::FIELD {
+                text(ui, &dl, end, y, size::field(), unit_w + 1.0, t::DIM, unit);
+            }
+            end_at(ui, [x + w, y + size::field()]);
+        });
+    });
+    b.side.listed = listed;
     if hit.reset {
         b.put_back(doc, id, actions);
+    }
+    if follow {
+        b.follow(app, id, actions);
     }
 }
 
@@ -312,10 +335,7 @@ fn reads(ui: &Ui, doc: &TagDoc, b: &mut Bytes, id: TagId, done: &mut Vec<Typing>
     let line = Line { what: What::As(Reading::Text), name: "Text", does: "Letters, up to the first nought", shown: &shown, code: true, change: Change::None, off: why.or(not).or(long) };
     row(ui, &mut b.side.typing, done, (lo, len), &line);
     if let Some(note) = &b.note {
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        feedback::message(ui, Level::Warning, note, ui.content_region_avail()[0] - space::EDGE);
-        end_at(ui, [x, y + size::ROW]);
+        feedback::message(ui, Level::Warning, note, ui.content_region_avail()[0]);
     }
     if back {
         b.put_back(doc, id, actions);
@@ -350,8 +370,7 @@ fn compare(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<
         b.side.beside = Some((now, app.bytes_beside(&b.map, &b.side.against)));
     }
     let runs = b.side.beside.as_ref().map_or(0, |(_, beside)| beside.differs.len());
-    let note = if runs == 0 { "the same".to_owned() } else { plural(runs, "difference", "differences") };
-    if !band(ui, &mut b.side.shut, 1, "tag-bytes-compare", "Compare with", &note) {
+    if !band(ui, &mut b.side.shut, 1, "tag-bytes-compare", "Compare with", "") {
         return;
     }
     let list = b.side.others.as_ref().map_or(&[][..], |(.., list)| list.as_slice());
@@ -386,15 +405,17 @@ fn compare(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<
     let same = then.is_some() && then == doc.read(id, b.map.base + lo, len);
     let why = b.refusal(doc, id, lo, len).or(then.is_none().then_some("There are no such bytes there")).or(same.then_some("They are the same there"));
     let take = Button::new("tag-bytes-take", "Put this back", "Writes the bytes from there over these").off(why);
-    let next = Button::new("tag-bytes-next", "Next difference", "Goes to the next bytes that differ").off((runs == 0).then_some("Nothing differs"));
-    let [x, y] = ui.cursor_screen_pos();
-    let right = x + ui.content_region_avail()[0] - space::EDGE;
-    let top = y + space::ICON;
-    ui.set_cursor_screen_pos([(right - next.natural(ui) - space::word() - take.natural(ui)).max(x), top]);
-    let (take, next) = crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
-        (row.show(take), row.show(next))
+    let does = format!("Goes to the next bytes that differ. {} in this tag.", plural(runs, "difference", "differences"));
+    let next = Button::new("tag-bytes-next", "Next difference", &does).off((runs == 0).then_some("Nothing differs"));
+    let mut pressed = (false, false);
+    let width = ui.content_region_avail()[0];
+    let commands = take.natural(ui) + space::word() + next.natural(ui);
+    bar::ends(ui, width, commands, |end| {
+        if end == End::Right {
+            pressed = bar::action_group_spaced(ui, space::word(), |row| (row.show(take), row.show(next)));
+        }
     });
-    end_at(ui, [x, top + size::BUTTON + space::EDGE]);
+    let (take, next) = pressed;
 
     if let Some(bytes) = then.filter(|_| take) {
         b.write(doc, id, lo, bytes, actions);
