@@ -1,22 +1,22 @@
 //! The right end of the bar over the picture, the same with every tool:
 //! where it is seen from, what it shows, and its light.
 
+use dear_imgui_rs::{NumericFormat, SliderFlags};
 use scenario_edit::BlockKind;
 use scenario_edit::layers::{LayerId, Layers, Preset};
 use scenario_edit::marker_view::game_markers::Style;
 #[cfg(feature = "native")]
 use scenario_edit::native_view::Lighting;
 
-use crate::app::Action;
+use crate::app::{Action, App};
 use crate::app::shortcuts::Command;
+use crate::app::world_tool::WorldViewMenu;
 use crate::camera;
 #[cfg(feature = "native")]
-use crate::play::camera::Mode;
-#[cfg(feature = "native")]
-use crate::play::engine;
+use crate::play::{Play, engine, presence::CameraMode};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::field::Combo;
+use crate::ui::kit::field::{Combo, Slider};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -26,6 +26,7 @@ use crate::ui::shell::Cx;
 const VIEW_W: f32 = 100.0;
 pub(in crate::ui::screens) const NAV_W: f32 = VIEW_W + bar::NEXT + SHOW_W;
 pub(in crate::ui::screens) const SHOW_W: f32 = 68.0;
+#[cfg(feature = "native")]
 const MODE_W: f32 = 72.0;
 /// The switch between this game and the original.
 #[cfg(feature = "native")]
@@ -57,11 +58,57 @@ const SIDES: [(&str, &str, &str); 5] = [
 const SPEEDS: [f32; 6] = [2.0, 5.0, 10.0, 25.0, 60.0, 150.0];
 const FOVS: [f32; 5] = [50.0, 60.0, 70.0, 85.0, 100.0];
 
+/// Open Perspective at its button on the next World bar draw.
+pub(crate) fn request_camera(app: &mut App) {
+    app.world.view_menu = Some(WorldViewMenu::Perspective);
+}
+
+/// Open Show at its button on the next World bar draw.
+pub(crate) fn request_show(app: &mut App) {
+    app.world.view_menu = Some(WorldViewMenu::Show);
+}
+
 pub(super) fn draw(cx: &mut Cx<'_, '_>, #[cfg(feature = "native")] separate_preview: bool) {
     let ui = cx.ui;
     crate::ui::areas::bsp_menu(ui, cx.app, cx.actions);
-    let tip = Tip::new("View", "Where the level is seen from, and how the camera moves");
-    Combo::new("world-view", tip, "Perspective", VIEW_W).bar().list(ui, || {
+    // The browser has no legacy toolbar dispatcher. Resolve the same
+    // scene commands here if the window did not already consume them.
+    use crate::ui::interact;
+    use crate::app::shortcuts;
+    let io = ui.io();
+    let off = super::playing(cx.app);
+    if off.is_none() && (io.key_alt() || io.key_shift()) && !interact::text_active(ui)
+        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
+        && !cx.studio.viewport.modal_active() && !cx.studio.viewport.looking()
+        && cx.app.world.view_menu.is_none()
+    {
+        for chord in interact::pressed(ui) {
+            match shortcuts::resolve(interact::context(), chord) {
+                Some(Command::Tool("camera")) => request_camera(cx.app),
+                Some(Command::Tool("view")) => request_show(cx.app),
+                Some(Command::Tool("place")) if !cx.app.world.pieces_asked => {
+                    if let Err(why) = cx.app.take_world_tool(crate::app::world_tool::WorldTool::Place) {
+                        cx.app.info(why);
+                    } else {
+                        cx.app.world.pieces_asked = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let requested = if off.is_none() { cx.app.world.view_menu.take() } else { None };
+    let tip = Tip::new("Perspective", "Where the level is seen from, and how the camera moves")
+        .key(Bound::Shell(Command::Tool("camera")));
+    let perspective = Combo::new("world-view", tip, "Perspective", VIEW_W)
+        .bar()
+        .off(off)
+        .open(requested == Some(WorldViewMenu::Perspective));
+    perspective.list(ui, || {
+        if off.is_some() {
+            ui.close_current_popup();
+            return;
+        }
         view_rows(cx, true);
         #[cfg(feature = "native")]
         if !separate_preview {
@@ -72,7 +119,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, #[cfg(feature = "native")] separate_prev
         }
     });
     bar::next(ui);
-    show(cx);
+    show_control(cx, Bound::Shell(Command::Tool("view")), requested == Some(WorldViewMenu::Show));
     #[cfg(feature = "native")]
     if separate_preview {
         bar::next(ui);
@@ -91,19 +138,32 @@ pub(in crate::ui::screens) fn navigation(cx: &mut Cx<'_, '_>, requested: Option<
     let tip = Tip::new("View", "Where the level is seen from, and how the camera moves");
     Combo::new("world-view", tip, "Perspective", VIEW_W).bar().open(requested == Some("camera")).list(ui, || view_rows(cx, false));
     bar::next(ui);
-    show_menu(cx, requested == Some("view"));
+    show_control(cx, Bound::None, requested == Some("view"));
 }
 
 /// What the picture of the level shows and marks: every page with that
 /// picture has this.
 pub(in crate::ui::screens) fn show(cx: &mut Cx<'_, '_>) {
-    show_menu(cx, false);
+    show_control(cx, Bound::None, false);
 }
 
-fn show_menu(cx: &mut Cx<'_, '_>, requested: bool) {
+fn show_control(cx: &mut Cx<'_, '_>, key: Bound, requested: bool) {
     let ui = cx.ui;
-    let tip = Tip::new("Show", "What the picture shows of the level, and what it marks");
-    Combo::new("world-show", tip, "Show", SHOW_W).bar().open(requested).list(ui, || show_rows(cx));
+    let off = super::playing(cx.app);
+    let tip = Tip::new("Show", "What the picture shows of the level, and what it marks").key(key);
+    let show = Combo::new("world-show", tip, "Show", SHOW_W).bar().off(off).open(requested);
+    show.list(ui, || {
+        if off.is_some() {
+            ui.close_current_popup();
+        } else {
+            show_rows(cx);
+        }
+    });
+    // The combo is still the last item when its list is closed. Open it
+    // against that item so the drag can continue into the grouped rows.
+    if off.is_none() && !ui.is_popup_open("##world-show-list") && layer_actions::placement_drag_over(ui) {
+        menu::open_below(ui, "##world-show-list", false);
+    }
 }
 
 /// The lamp, and which light.
@@ -162,59 +222,92 @@ fn view_rows(cx: &mut Cx<'_, '_>, editable: bool) {
         if MenuRow::new("view-picture", "Use it as the level's picture\u{2026}").does("Frames the picture the game lists the level by").off(off).show(ui) {
             cx.actions.push(Action::LevelPicture);
         }
-        #[cfg(feature = "native")]
-        played_rows(cx);
     }
+    #[cfg(feature = "native")]
+    follow_rows(cx);
     menu::rule(ui);
-    menu::sub(ui, "view-speed", "Flying speed", "How fast the camera flies", None, || {
+    let speed_tip = Tip::new("Flying speed", "How fast the free camera flies, in world units a second");
+    menu::sub(ui, "view-speed", speed_tip.name, speed_tip.does, None, || {
         let now = cx.app.fly_speed();
         for speed in SPEEDS.into_iter().filter(|s| (camera::MIN_SPEED..=camera::MAX_SPEED).contains(s)) {
-            if MenuRow::new(&format!("speed-{speed}"), &format!("{speed} units a second")).radio(speed == now).show(ui) {
+            if MenuRow::new(&format!("speed-{speed}"), &format!("{speed} units a second"))
+                .does("Sets the camera's flying speed")
+                .radio(speed == now)
+                .show(ui)
+            {
                 cx.actions.push(Action::SetFlySpeed(speed));
             }
         }
+        let mut speed = now;
+        menu::rule(ui);
+        if Slider::typed(
+            ui, "##fly-speed", speed_tip, &mut speed, ui.content_region_avail()[0],
+            [camera::MIN_SPEED, camera::MAX_SPEED],
+            NumericFormat::new("%.1f u/s").expect("a valid float format"),
+            SliderFlags::LOGARITHMIC | SliderFlags::ALWAYS_CLAMP,
+        ) {
+            cx.actions.push(Action::SetFlySpeed(speed));
+        }
     });
-    menu::sub(ui, "view-fov", "Field of view", "How wide the camera sees", None, || {
+    let fov_tip = Tip::new("Field of view", "Camera lens across a 4:3 view. 70 degrees is the game's own");
+    menu::sub(ui, "view-fov", fov_tip.name, fov_tip.does, None, || {
         let now = cx.app.camera_fov();
         for fov in FOVS.into_iter().filter(|f| (camera::MIN_FOV..=camera::MAX_FOV).contains(f)) {
-            if MenuRow::new(&format!("fov-{fov}"), &format!("{fov}\u{b0}")).radio(fov == now).show(ui) {
+            if MenuRow::new(&format!("fov-{fov}"), &format!("{fov}\u{b0}"))
+                .does("Sets the camera's field of view")
+                .radio(fov == now)
+                .show(ui)
+            {
                 cx.actions.push(Action::SetCameraFov(fov));
             }
+        }
+        let mut fov = now;
+        menu::rule(ui);
+        if Slider::typed(
+            ui, "##camera-fov", fov_tip, &mut fov, ui.content_region_avail()[0],
+            [camera::MIN_FOV, camera::MAX_FOV],
+            NumericFormat::new("%.0f°").expect("a valid float format"),
+            SliderFlags::ALWAYS_CLAMP,
+        ) {
+            cx.actions.push(Action::SetCameraFov(fov));
         }
     });
 }
 
-/// Whose eyes the picture is seen with while the level is played, and who
-/// has the controller over it.
+/// Whether Studio's own game is running a round.
 #[cfg(feature = "native")]
-fn played_rows(cx: &mut Cx<'_, '_>) {
-    let ui = cx.ui;
-    if !crate::ui::toolbar::in_play(cx.app) {
+pub(crate) fn in_play(app: &App) -> bool {
+    !app.pairing.held
+        && app.pairing.link.as_deref().and_then(|l| l.own.as_ref()).is_some_and(|own| own.running)
+}
+
+/// A connected game's stream can carry a player or game camera to follow.
+#[cfg(feature = "native")]
+fn follow_rows(cx: &mut Cx<'_, '_>) {
+    let app = &mut *cx.app;
+    if app.pairing.held || app.pairing.shown.is_none()
+        || app.pairing.link.as_deref().is_some_and(|link| link.own.is_some())
+    {
         return;
     }
+    const DOES: [&str; 4] = [
+        "Moves only with your mouse and keys",
+        "Keeps the player in the middle, and turns with your mouse",
+        "Looks out of the player's head",
+        "Moves exactly as the running game's own camera does",
+    ];
+    let ui = cx.ui;
     menu::rule(ui);
-    menu::group(ui, "While you play");
-    let now = cx.app.pairing.view.mode();
-    let off = cx.app.pairing.input.captured().then_some("The game has the mouse and the keys: press Escape first");
-    for mode in Mode::PLAY {
-        let does = match mode {
-            Mode::Player => "What the player sees. Click the picture to play",
-            _ => "Flies round the level while the game runs",
-        };
-        if MenuRow::new(&format!("view-play-{}", mode.name()), mode.label()).does(does).radio(mode == now).off(off).show(ui) && mode != now {
-            cx.app.pairing.view.choose(mode, None);
+    menu::sub(ui, "view-follow", "Follow", "Chooses whose view to see in the connected game", None, || {
+        let modes = CameraMode::ALL;
+        let words = modes.map(CameraMode::label);
+        let at = modes.iter().position(|m| *m == app.pairing.camera.mode).unwrap_or(0);
+        if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &words, &DOES, "camera-mode", at)
+            && let Err(why) = Play::set_camera_mode(app, modes[i])
+        {
+            app.error(why);
         }
-    }
-    let Some(game) = crate::pads::shared(cx.app) else { return };
-    menu::rule(ui);
-    for (id, words, does, on) in [
-        ("view-pad-camera", "Controller flies the camera", "Menu or Options on it gives it to the game", !game),
-        ("view-pad-game", "Controller plays the game", "Menu or Options on it takes it back", game),
-    ] {
-        if MenuRow::new(id, words).does(does).radio(on).show(ui) && !on {
-            cx.actions.push(Action::HandOverController);
-        }
-    }
+    });
 }
 
 /// What the picture is asked to mark most.
@@ -247,14 +340,22 @@ fn show_rows(cx: &mut Cx<'_, '_>) {
     }
     for (n, (words, does, ids)) in often().into_iter().enumerate() {
         let on = ids.iter().any(|id| layers.marked(*id));
-        if MenuRow::new(&format!("show-often-{n}"), words).does(does).check(on).show(ui) {
+        let tip = if let [id] = ids.as_slice() {
+            format!("{does}. {}", layer_actions::row_tip(cx, &layers, *id))
+        } else {
+            does.to_owned()
+        };
+        if MenuRow::new(&format!("show-often-{n}"), words).does(&tip).check(on).show(ui) {
             flip(&mut layers, &ids);
+        }
+        if let [id] = ids.as_slice() {
+            layer_actions::row_actions(cx, &mut layers, *id);
         }
     }
     menu::rule(ui);
     menu::sub(ui, "show-preset", "Show for", "Shows and marks what one kind of work needs", None, || {
         for preset in Preset::ALL {
-            if MenuRow::new(&format!("preset-{}", preset.id()), preset.label()).show(ui) {
+            if MenuRow::new(&format!("preset-{}", preset.id()), preset.label()).does(layer_actions::preset_does(preset)).show(ui) {
                 layers.apply(preset);
             }
         }
@@ -268,13 +369,17 @@ fn show_rows(cx: &mut Cx<'_, '_>) {
     for group in groups {
         menu::sub(ui, &format!("show-{group}"), group, "Each of its kinds on its own", None, || {
             for id in LayerId::all().filter(|id| id.group() == group) {
-                if MenuRow::new(&format!("show-{}", id.id()), id.label()).check(layers.marked(id)).show(ui) {
+                let tip = layer_actions::row_tip(cx, &layers, id);
+                if MenuRow::new(&format!("show-{}", id.id()), id.label()).does(&tip).check(layers.marked(id)).show(ui) {
                     flip(&mut layers, &[id]);
                 }
+                layer_actions::row_actions(cx, &mut layers, id);
             }
         });
     }
-    menu::sub(ui, "show-drawing", "Drawing", "How the picture draws what it marks", None, || {
+    menu::sub(ui, "show-drawing", "Drawing", "How the picture draws the level and its marks", None, || {
+        #[cfg(feature = "native")]
+        crate::ui::layers::shading(cx);
         for (id, words, does, on) in [
             ("show-xray", "Marks through walls", "Draws the marks over what hides them", &mut layers.xray),
             ("show-glass", "Glass and other see-through faces", "Draws them, or leaves them out", &mut layers.transparent_geometry),
@@ -311,9 +416,215 @@ fn show_rows(cx: &mut Cx<'_, '_>) {
     }
 }
 
+mod layer_actions {
+    //! Layer actions shared by Show's grouped rows and their context menus.
+
+    use dear_imgui_rs::Ui;
+    use scenario_edit::layers::{LayerId, Layers, Preset};
+
+    use crate::app::interact::{Payload, Target};
+    use crate::theme::{self, icon};
+    use crate::ui::kit::menu::rich::{self, MenuItem};
+    use crate::ui::kit::popup_anchor;
+    use crate::ui::{interact, shell::Cx};
+
+    pub(super) fn placement_drag_over(ui: &Ui) -> bool {
+        interact::dragging_over(ui, |p| matches!(p, Payload::Placements(_)))
+    }
+
+    pub(super) fn preset_does(preset: Preset) -> &'static str {
+        match preset {
+            Preset::Art => "Shows the level, sky, fog and objects, with no markers",
+            Preset::Gameplay => "Shows the level with every marker, spawn, flag and volume over it",
+            Preset::Function => "Shows the gameplay markers, and what each near object is set to do",
+            Preset::Collision => "Shows what players and shots hit, and where a player dies",
+            Preset::Navigation => "Shows where the AI and the bots can walk",
+            Preset::Playtest => "Shows what the playtests found, over the ground the bots walk on",
+            Preset::Everything => "Shows every layer at once",
+        }
+    }
+
+    fn is_solo(layers: &Layers, id: LayerId) -> bool {
+        let Some(kind) = id.solo_kind() else { return false };
+        layers.solo().and_then(LayerId::solo_kind) == Some(kind)
+    }
+
+    pub(super) fn row_tip(cx: &Cx<'_, '_>, layers: &Layers, id: LayerId) -> String {
+        let count = match id {
+            LayerId::Placement(kind) => cx.app.session.scenario().map(|s| s.block(kind).len()),
+            LayerId::Volume(kind) => cx.app.session.volumes().map(|v| v.count(kind)),
+            LayerId::Markers => Some(cx.app.session.markers().len()),
+            LayerId::SpawnPoints => cx.app.session.scenario().map(|s| s.block(scenario_edit::BlockKind::StartingLocations).len()),
+            LayerId::Flags => cx.app.session.scenario().map(|s| s.block(scenario_edit::BlockKind::NetgameFlags).len()),
+            _ => None,
+        };
+        let count = count.map_or_else(|| id.label().to_string(), |n| format!("{n} in the level"));
+        if is_solo(layers, id) {
+            format!("{count}. Right-click or use the menu key to exit Solo")
+        } else if id.solo_kind().is_some() {
+            format!("{count}. Right-click or use the menu key for Solo")
+        } else {
+            count
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum LayerAction {
+        Solo,
+        TogglePlacements,
+    }
+
+    /// Attach the placement drop and row menu to the kit row just drawn.
+    pub(super) fn row_actions(cx: &mut Cx<'_, '_>, layers: &mut Layers, id: LayerId) {
+        let ui = cx.ui;
+        cx.actions.extend(interact::drop_target(
+            ui,
+            |payload| matches!(payload, Payload::Placements(_)).then_some(Target::Layer(id)),
+            |payload, target| cx.app.drop_check(payload, target),
+        ));
+
+        if id.solo_kind().is_none() {
+            return;
+        }
+        let solo_id = format!("solo-{}", id.id());
+        let Some(_menu) = popup_anchor::context_menu(ui, &solo_id) else { return };
+        let active = is_solo(layers, id);
+        let (words, does) = if active {
+            ("Exit Solo", "Restore the layer switches you were using")
+        } else {
+            ("Solo", "Show only this kind's marks and pick targets")
+        };
+        let mut rows = vec![MenuItem::new(LayerAction::Solo, solo_id, icon::FOCUS, words, does).row()];
+        // A placement row in Show ticks its marks. The old View switch also
+        // controls whether the placements themselves are drawn.
+        if let LayerId::Placement(kind) = id {
+            let (glyph, colour) = theme::type_glyph::placement(kind);
+            rows.push(
+                MenuItem::new(LayerAction::TogglePlacements, id.id(), glyph, "Show placements", "Draws these placements in the picture")
+                    .colour(colour)
+                    .switch(layers.visible(id))
+                    .row(),
+            );
+        }
+        match rich::rich_rows(ui, &rows, false) {
+            Some(LayerAction::Solo) => layers.set_solo((!active).then_some(id)),
+            Some(LayerAction::TogglePlacements) => {
+                layers.set_solo(None);
+                layers.set(id, !layers.visible(id));
+            }
+            None => {}
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use scenario_edit::BlockKind;
+
+        #[test]
+        fn solo_is_active_on_both_rows_for_the_same_kind() {
+            let mut layers = Layers::default();
+            layers.set_solo(Some(LayerId::Placement(BlockKind::StartingLocations)));
+            assert!(is_solo(&layers, LayerId::SpawnPoints));
+            assert!(!is_solo(&layers, LayerId::Flags));
+            assert!(!is_solo(&layers, LayerId::Structure));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dear_imgui_rs::Key;
+    use crate::app::world_tool::WorldTool;
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::play::testing::Temp;
+    use crate::script::{Button, Step};
+    use crate::ui::screens::world::tests::window;
+
+    fn world(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = Temp::new(name);
+        let mut app = App::new();
+        app.set_data_root(dir.0.join("data"));
+        app.dispatch(Action::OpenSource(dir.map("example")));
+        let mut h = window(&mut app, WorldTool::Move);
+        test(&mut h, &mut app);
+    }
+
+    fn click(h: &mut Headless, app: &mut App, part: &str, button: Button) {
+        h.step(app, &Step::Click(part.into(), button)).unwrap();
+    }
+
+    fn option_key(h: &mut Headless, app: &mut App, key: Key) {
+        h.step(app, &Step::Move("win:screen-world".into())).unwrap();
+        h.hold(Key::ModAlt, true);
+        h.step(app, &Step::Key(key, 1)).unwrap();
+        h.hold(Key::ModAlt, false);
+        h.step(app, &Step::Wait(3)).unwrap();
+    }
+
+    #[test]
+    fn option_c_opens_perspective_and_its_top_row_turns_the_view() {
+        world("world-perspective-request", |h, app| {
+            assert!(h.scene.find("###menu-view-top").is_err());
+            option_key(h, app, Key::C);
+            assert!(app.world.view_menu.is_none());
+            click(h, app, "###menu-view-top", Button::Left);
+            let cam = app.session.camera();
+            assert_eq!(Some((cam.yaw, cam.pitch)), camera::axis_pose("top"));
+            assert_eq!(app.world_tool(), WorldTool::Move);
+            assert!(h.scene.find("###menu-view-top").is_err());
+        });
+    }
+
+    #[test]
+    fn option_v_opens_show_where_solo_and_exit_restore_the_marks() {
+        world("world-show-solo", |h, app| {
+            let starts = "###menu-show-often-0";
+            let flags = "###menu-show-often-1";
+            let solo = "###solo-spawn_points";
+            option_key(h, app, Key::V);
+            assert!(app.world.view_menu.is_none());
+            click(h, app, flags, Button::Left);
+            assert!(app.layers.marked(LayerId::Flags));
+            assert!(!app.layers.marked(LayerId::SpawnPoints));
+
+            click(h, app, starts, Button::Right);
+            click(h, app, solo, Button::Left);
+            assert_eq!(app.layers.solo(), Some(LayerId::SpawnPoints));
+            assert!(app.layers.marked(LayerId::SpawnPoints));
+            assert!(!app.layers.marked(LayerId::Flags));
+
+            click(h, app, starts, Button::Right);
+            assert!(h.scene.find("Exit Solo###solo-spawn_points").is_ok());
+            click(h, app, solo, Button::Left);
+            assert_eq!(app.layers.solo(), None);
+            assert!(app.layers.marked(LayerId::Flags));
+            assert!(!app.layers.marked(LayerId::SpawnPoints));
+        });
+    }
+
+    #[test]
+    fn show_can_hide_placements_and_keep_their_mark_setting() {
+        world("world-show-placements", |h, app| {
+            let lights = "###menu-show-often-3";
+            let placements = "Show placements###light_fixtures";
+            let layer = LayerId::Placement(BlockKind::LightFixtures);
+            click(h, app, "tools-world>###world-show", Button::Left);
+            click(h, app, lights, Button::Left);
+            assert!(app.layers.visible(layer));
+            assert!(app.layers.marked(layer));
+
+            click(h, app, lights, Button::Right);
+            click(h, app, placements, Button::Left);
+            assert!(!app.layers.visible(layer));
+            assert!(app.layers.marks().any(|id| id == layer));
+            click(h, app, placements, Button::Left);
+            assert!(app.layers.visible(layer));
+            assert!(app.layers.marked(layer));
+        });
+    }
 
     #[test]
     fn a_row_of_show_marks_all_it_names_and_a_second_press_takes_them_off() {

@@ -1,8 +1,12 @@
 //! The posed character by the game's renderer, in h2studio.
 
+use std::path::Path;
+
 use native_render::frame_graph::targets::COLOUR_FORMAT;
 
 use super::*;
+use crate::app::pose_background::{self, Background, Kind};
+use crate::ui::file_dialog::FileDialog;
 
 /// The finished frames (none of their pipelines compiling) the game's
 /// picture is drawn for in a row before the page keeps it: a frame that
@@ -21,6 +25,7 @@ pub(super) fn game_picture(
     app: &App, gpu: &mut Gpu<'_>, st: &mut PoseUi, c: &pose::Character, model: &crate::app::anim::PoseModel, camera: &Camera, drawn: Drawn,
 ) -> Option<TextureId> {
     use crate::app::pose_stage::{Route, SkyRoute};
+    st.save_picture = Some(save_picture);
     let Some(ctx) = gpu.ctx else {
         st.notice = Notice::Preview("this window has no GPU context for the game's renderer".to_owned());
         return None;
@@ -152,4 +157,82 @@ pub(super) fn game_picture(
     st.notice = Notice::Game(drew.gaps);
     st.drawn = Some(drawn);
     Some(target.id.texture_id())
+}
+
+fn save_picture(st: &mut PoseUi, app: &mut App, gpu: &mut Gpu<'_>, drawn: Drawn) -> Result<bool, String> {
+    let Some(path) = FileDialog::new()
+        .set_title("Save picture")
+        .set_file_name("pose.png")
+        .add_filter("PNG", &["png"])
+        .save_file()
+    else {
+        return Ok(false);
+    };
+    let rgba = if drawn.background.kind == Kind::Transparent {
+        transparent_picture(st, app, gpu, drawn)?
+    } else {
+        let texture = if drawn.game {
+            st.game_target.as_ref().map(|target| &target.texture)
+        } else {
+            st.stage.as_ref().map(|stage| stage.grid.as_ref().unwrap_or_else(|| stage.portrait.texture()))
+        }.ok_or("the stage has no picture")?;
+        crate::headless::read_texture(gpu.device, gpu.queue, texture).map_err(|why| format!("{why:#}"))?
+    };
+    write_png(&path, &rgba, drawn.size).map_err(|why| format!("{}: {why}", path.display()))?;
+    Ok(true)
+}
+
+fn transparent_picture(st: &mut PoseUi, app: &App, gpu: &Gpu<'_>, drawn: Drawn) -> Result<Vec<u8>, String> {
+    use crate::app::pose_stage::Route;
+
+    let model = st.picture.as_ref()
+        .and_then(|(_, face)| face.as_ref().ok())
+        .and_then(|face| face.pose.model.as_ref())
+        .ok_or("the stage has no posed model")?;
+    let camera = drawn.view.camera(model, drawn.size);
+    if !drawn.game {
+        let (rgba, _, _) = pose::draw(gpu.device, gpu.queue, model, &camera, &drawn.background, drawn.light, drawn.lit, drawn.size)?;
+        return Ok(rgba);
+    }
+
+    let ctx = gpu.ctx.ok_or("the stage has no game renderer")?;
+    let character = app.pose.character.as_ref().ok_or("the stage has no character")?;
+    let Route::Game(layer) = st.game.route(app, character, ctx) else {
+        return Err("the game renderer is still preparing the picture".to_owned());
+    };
+    // The matte uses two clears in the same renderer, as pose.render does.
+    // Its display texture is separate. Refresh the render cache on the next shot.
+    st.drawn = None;
+    let mut over = |colour| {
+        let drew = st.game.draw(ctx, &layer, model, &camera, Background::colour(colour), drawn.light, drawn.size)?;
+        if !drew.any || drew.warming {
+            return Err("the game renderer is still preparing the picture".to_owned());
+        }
+        st.game.read(ctx).map(|(rgba, _, _)| rgba)
+    };
+    let black = over([0.0; 3])?;
+    let white = over([1.0; 3])?;
+    Ok(pose_background::matte(&black, &white))
+}
+
+fn write_png(path: &Path, rgba: &[u8], size: [u32; 2]) -> Result<(), String> {
+    let png = crate::app::plan_draft::encode_png(rgba, size)?;
+    content::store::write_atomic(path, &png).map_err(|why| why.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn save_keeps_alpha_and_replaces_the_file_only_after_encoding() {
+        let dir = crate::app::shell_tests::Temp::new("pose-export");
+        let path = dir.0.join("pose.png");
+        let pixels = [0, 0, 0, 0, 50, 100, 150, 128, 180, 90, 45, 255];
+        write_png(&path, &pixels, [3, 1]).unwrap();
+        assert!(write_png(&path, &pixels[..4], [3, 1]).is_err());
+        let picture = image::open(&path).unwrap().to_rgba8();
+        assert_eq!(picture.dimensions(), (3, 1));
+        assert_eq!(picture.as_raw().as_slice(), pixels);
+    }
 }

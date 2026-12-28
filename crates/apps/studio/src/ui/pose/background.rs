@@ -17,11 +17,13 @@ use crate::ui::kit::tokens::space;
 /// The card, first in its pane.
 pub(super) fn background_card(ui: &Ui, app: &mut App, st: &PoseUi) {
     let changed = app.pose.background != app.model_view.backdrop.background() || app.pose.placed();
-    let acts = [crate::ui::kit::drawer::Act::button("Reset", "pose-background-reset", ButtonKind::Ghost)
-        .off((!changed).then_some("The background is the stage's own"))
-        .tip("Back to the preview's backdrop")];
-    let head = crate::ui::kit::pane::section_card::CardHead::new("Background").acts(&acts);
-    if crate::ui::kit::pane::section_card::card(ui, "##pose-background-card", head, || body(ui, app, st)).is_some() {
+    let reset = action_group_spaced(ui, space::icon(), |row| {
+        let hit = row.action_off("Reset background", "pose-background-reset", (!changed).then_some("The background matches the preview"));
+        tips::says(ui, "Returns to the preview backdrop");
+        hit
+    });
+    body(ui, app, st);
+    if reset {
         app.pose.background = app.model_view.backdrop.background();
         app.pose.unplace();
     }
@@ -40,6 +42,21 @@ fn does(kind: Kind) -> &'static str {
         Kind::Sky => "A level's sky, all round the character",
         Kind::Level => "A place in a level, with that level's light",
         Kind::Transparent => "Nothing behind the character, for a picture to lay over another",
+    }
+}
+
+impl PoseUi {
+    pub(in crate::ui) fn backdrop_row(ui: &Ui, app: &mut App, width: f32) {
+        use crate::ui::kit::{field::Combo, menu::MenuRow, tips::Tip};
+        let now = app.pose.background.kind;
+        Combo::new("rig-backdrop", Tip::new("Background", "Choose what appears behind the character"), now.label(), width)
+            .list(ui, || {
+                for (i, &kind) in KINDS.iter().enumerate() {
+                    if MenuRow::new(&format!("rig-backdrop-{i}"), kind.label()).does(does(kind)).radio(now == kind).show(ui) {
+                        app.pose.background.kind = kind;
+                    }
+                }
+            });
     }
 }
 

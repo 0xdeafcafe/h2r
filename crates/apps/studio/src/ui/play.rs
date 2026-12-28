@@ -1,5 +1,7 @@
 //! The Game panel and the controls shared with the bar and Game menu.
 
+mod changes;
+mod roster;
 mod lab;
 mod launch_options;
 mod level;
@@ -33,7 +35,7 @@ const PLAYER_HERE: &str = "Put the player under the cursor (a game running)";
 const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
 /// The footer's hint over the World with no tool armed.
-const WORLD_HINT: &str = "RMB look and fly · Alt+LMB orbit · MMB drag pan, click pie · Shift+A add · G R S transform";
+const WORLD_HINT: &str = "RMB look and fly · Alt+LMB orbit · MMB drag pan, click for actions · Shift+A add · G R S transform";
 
 /// The ways into the level the Play tool's list has: a plain walk, a walk
 /// with the Superbounce assist, readout and guide on
@@ -258,6 +260,39 @@ fn play_key(held: Held, f6: bool, f5: bool) -> Option<PlayKey> {
     None
 }
 
+/// Installed by the World while its game is running. The pictures and
+/// edits belong to the same level whichever tool is in hand.
+pub(super) fn game_pane(cx: &mut crate::ui::shell::Cx<'_, '_>) {
+    use crate::ui::kit::{button, tips::Tip};
+    use crate::play::camera::Mode;
+    let ui = cx.ui;
+    crate::ui::kit::touch::scroll(ui, "##round-game", cx.room, || {
+        let captured = cx.app.pairing.input.captured();
+        let now = cx.app.pairing.view.mode();
+        let off = captured.then_some("Press Escape to give Studio the keys");
+        words::body(ui, if captured { "Game has the keys" } else { "Studio has the keys" });
+        for mode in Mode::PLAY {
+            let id = format!("view-play-{}", mode.name());
+            if button::radio(ui, &id, &Tip::new(mode.label(), mode.does()), mode == now, false, off) {
+                super::game_view::choose_play_camera(cx.app, mode);
+            }
+        }
+        if let Some(game) = crate::pads::shared(cx.app) {
+            for (id, name, on) in [
+                ("view-pad-camera", "Controller flies the camera", !game),
+                ("view-pad-game", "Controller plays the game", game),
+            ] {
+                if button::radio(ui, id, &Tip::new(name, "Menu or Options switches the controller between Studio and the game"), on, false, None) {
+                    cx.actions.push(crate::app::Action::HandOverController);
+                }
+            }
+        }
+        let play = &mut cx.studio.play;
+        let view = play.play.displayed_link(cx.app);
+        play.game_details(ui, cx.app, &view);
+    });
+}
+
 impl PlayUi {
     pub fn update(&mut self, app: &mut App) {
         self.play.update(app);
@@ -272,6 +307,9 @@ impl PlayUi {
     /// or a dialog is open: the dialog owns the keyboard, as it does for
     /// the shell's level rows.
     pub fn shortcuts(&mut self, ui: &Ui, app: &App) {
+        if app.pairing.input.captured() {
+            return;
+        }
         let io = ui.io();
         let held = Held {
             typing: io.want_text_input(),
@@ -658,7 +696,7 @@ impl PlayUi {
     ) {
         // One home per control (docs/apps/studio/frame.md, "One World"):
         // Shading and Lighting are in View, the camera in Camera, and the
-        // game's details in the Changes pane (`PlayUi::game_details`).
+        // game’s controls in the Game pane (`PlayUi::game_details`).
         // Every way to play is on the toolbar; a click on the Spartan's
         // picture takes control and Escape gives it back.
         self.game_view.draw(ui, app, gpu, viewport, &self.play, cancel, actions);
@@ -672,15 +710,44 @@ impl PlayUi {
         }
     }
 
-    /// The game's details, in the Changes pane over the edits waiting for
-    /// it: what Play starts in, the game's own overlays, the session, bots,
-    /// player and VR bench.
+    /// The round is separate from the choices for the next start.
     fn game_details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
-        self.mode_picker(ui, app);
-        if view.own.as_ref().is_some_and(|own| own.editor) {
-            overlay_menu(ui, app);
+        use crate::ui::kit::{button, disclosure::fold, tips::Tip};
+        changes::draw(ui, app, view, &mut self.play);
+        roster::show(ui, &mut self.play);
+        if fold(ui, "Next start", false) {
+            self.mode_picker(ui, app);
+            launch_options::bots_picker(ui, &mut self.play);
+            if Button::new("game-loadout", "Sandbox and loadout", "Opens the level setup. Applying a change ends this game").show(ui) {
+                let _ = app.dialog_set("play-setup", true, &serde_json::Value::Null, true);
+            }
+            words::wrapped(ui, "Applying a different setup ends this game.");
         }
-        self.details(ui, app, view);
+        if view.own.is_some() && fold(ui, "When you stop", true) {
+            let tip = Tip::new("Keep level open", "Keeps a ready game loaded for the next Play when the game supports it");
+            button::check(ui, "game-keep", &tip, &mut app.pairing.keep_game_loaded, false, None);
+            let close = view.stop_ends || !app.pairing.keep_game_loaded || !view.paired
+                || app.pairing.play_state == play::warm::PlayState::Booting;
+            let line = if close {
+                "Studio closes this game. The level document stays open."
+            } else if app.pairing.sim_speed != 1 {
+                "This game closes. Studio prepares the level again at normal speed."
+            } else if self.play.rests() {
+                "The level stays open. If the game can read the player, the Spartan and held weapon stay as a figure until Play."
+            } else if view.controls.pause.is_none() {
+                "The game stays loaded and paused for the next Play."
+            } else {
+                "This game cannot stay paused. Studio closes it."
+            };
+            words::wrapped(ui, line);
+            words::wrapped(ui, "The round is temporary. Save to keep your edits.");
+        }
+        if fold(ui, "Player and session", false) {
+            if view.own.as_ref().is_some_and(|own| own.editor) {
+                overlay_menu(ui, app);
+            }
+            self.details(ui, app, view);
+        }
     }
 
     fn details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
@@ -700,8 +767,6 @@ impl PlayUi {
         }
         crate::ui::kit::words::section(ui, "Session");
         self.session(ui, app, view);
-        crate::ui::kit::words::section(ui, "Bots");
-        launch_options::bots_picker(ui, &mut self.play);
         crate::ui::kit::words::section(ui, "Player");
         self.player(ui, app, view);
 
@@ -769,9 +834,6 @@ impl PlayUi {
         if tips::told(ui, crate::ui::kit::button::ghost(ui, "Director", "session-director-panel"), "Opens the controls that send in enemies and change the fight by hand") {
             self.director_requested = true;
         }
-        if view.paired {
-            self.edit_switch(ui, view);
-        }
         let p = &self.play;
         if view.paired {
             if let Some(at) = p.status.as_ref().map(|s| &s.at) {
@@ -798,17 +860,6 @@ impl PlayUi {
                 } else if !view.paused && app.pairing.shown.as_ref().is_some_and(|s| s.stale) {
                     words::muted(ui, "Waiting for live frames");
                 }
-            }
-            let mut live = app.layers.marked(scenario_edit::layers::LayerId::Live);
-            if tips::told(ui, crate::ui::kit::button::inline::checkbox(ui, "Show live objects in the viewport", &mut live), "Draws the running game's objects over the World view, where they are now") {
-                let mut layers = app.layers.clone();
-                layers.set_mark(scenario_edit::layers::LayerId::Live, live);
-                app.dispatch(crate::app::Action::SetLayers(layers));
-            }
-            tips::told(ui, crate::ui::kit::button::inline::checkbox(ui, "Latest (no interpolation)", &mut app.pairing.latest), "Shows the game's last state at once, which is quicker but moves in steps");
-            if !p.reload.is_empty() {
-                let blocks: Vec<_> = p.reload.iter().map(|kind| scenario_edit::layout::block(*kind).label.to_lowercase()).collect();
-                words::warning(ui, format!("Needs Play again: {}", blocks.join(", ")));
             }
             self.grip(ui, app);
         }

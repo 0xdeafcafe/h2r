@@ -6,21 +6,23 @@
 //! `app::path_tool`, the pane is `ui::screens::world::path`.
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
-use path_array::{ControlPoint, PathRecipe};
+use path_array::{ControlPoint, Curve, PathRecipe};
 use scenario_edit::geometry::{Camera, Vec3};
 
 use super::desk::{Desk, DeskMut};
-use super::world_marks::{BOX_EDGES, Marks};
+use super::world_marks::Marks;
 use super::{Pointer, Press};
 use crate::app::path_tool::{Drag, Grip, PathDoc, is_smooth};
 use crate::app::rays::{axis_param, ground_hit};
-use crate::theme::{ACCENT, DIM, WARN, faded};
+use crate::theme::{self, ACCENT, DIM, WARN, faded};
+use crate::ui::kit::{feedback::badge, marks, overlay as overlay_kit, tips::Tip, tokens, touch};
 
 const POINT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 /// How near a point, a handle or a curve the pointer is to take it, pixels.
 const REACH: f32 = 9.0;
 /// How far the pointer goes before a press on a point is a drag, pixels.
 const SLACK: f32 = 3.0;
+const LABEL_HEIGHT: f32 = tokens::size::BUTTON;
 
 /// The picture the overlay is over.
 struct Screen<'a> {
@@ -31,9 +33,17 @@ struct Screen<'a> {
 }
 
 impl Screen<'_> {
+    fn uv(&self, p: Vec3) -> Option<[f32; 2]> {
+        self.camera.project(p, self.aspect).filter(|s| s.iter().all(|v| v.is_finite()))
+    }
+
     fn at(&self, p: Vec3) -> Option<[f32; 2]> {
-        let s = self.camera.project(p, self.aspect)?;
+        let s = self.uv(p)?;
         Some([self.origin[0] + s[0] * self.size[0], self.origin[1] + s[1] * self.size[1]])
+    }
+
+    fn contains(&self, at: [f32; 2], size: [f32; 2]) -> bool {
+        (0..2).all(|i| at[i] >= self.origin[i] && at[i] + size[i] <= self.origin[i] + self.size[i])
     }
 }
 
@@ -43,10 +53,15 @@ fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
 
 /// How far `p` is from the segment `a` to `b`.
 fn dist_to_segment(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
+    let (near, _) = along_segment(p, a, b);
+    dist(p, near)
+}
+
+fn along_segment(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> ([f32; 2], f32) {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let whole = dx * dx + dy * dy;
     let t = if whole > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / whole).clamp(0.0, 1.0) } else { 0.0 };
-    dist(p, [a[0] + dx * t, a[1] + dy * t])
+    ([a[0] + dx * t, a[1] + dy * t], t)
 }
 
 fn small(p: [f64; 3]) -> Vec3 {
@@ -114,27 +129,226 @@ fn follow(desk: &Desk<'_>, pointer: &Pointer, grip: Grip, lift: bool) -> Option<
     }
 }
 
+#[derive(Clone, Copy)]
+enum Trim {
+    Start,
+    End,
+}
+
+impl Trim {
+    const BOTH: [Self; 2] = [Self::Start, Self::End];
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::Start => "##path-trim-start",
+            Self::End => "##path-trim-end",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Start => "Start trim",
+            Self::End => "End trim",
+        }
+    }
+
+    fn offset(self, recipe: &PathRecipe) -> f64 {
+        match self {
+            Self::Start => recipe.start_offset,
+            Self::End => recipe.end_offset,
+        }
+    }
+
+    /// Convert between the offset from this end and distance from the start.
+    fn distance(self, offset: f64, length: f64) -> f64 {
+        match self {
+            Self::Start => offset,
+            Self::End => length - offset,
+        }
+        .clamp(0.0, length)
+    }
+
+    fn set(self, recipe: &mut PathRecipe, length: f64, offset: f64) {
+        let value = (offset.clamp(0.0, length) * 1e4).round() / 1e4;
+        match self {
+            Self::Start => recipe.start_offset = value.min(length),
+            Self::End => recipe.end_offset = value.min(length),
+        }
+    }
+}
+
+struct TrimLabel {
+    end: Trim,
+    at: [f32; 2],
+    min: [f32; 2],
+    size: [f32; 2],
+    text: String,
+}
+
+impl TrimLabel {
+    fn new(ui: &Ui, screen: &Screen<'_>, curve: &Curve, recipe: &PathRecipe, end: Trim) -> Option<Self> {
+        let at = screen.at(small(curve.frame_at(end.distance(end.offset(recipe), curve.length())).position))?;
+        if !screen.contains(at, [0.0; 2]) {
+            return None;
+        }
+        let name = match end {
+            Trim::Start => "Start",
+            Trim::End => "End",
+        };
+        let text = format!("{name} {:.2}", end.offset(recipe));
+        let size = [(ui.calc_text_size(&text)[0].ceil() + 2.0 * tokens::space::WORD).max(LABEL_HEIGHT), LABEL_HEIGHT];
+        let margin = 4.0;
+        let high = [0, 1].map(|i| screen.origin[i] + screen.size[i] - size[i] - margin);
+        let low = screen.origin.map(|v| v + margin);
+        if (0..2).any(|i| high[i] < low[i]) {
+            return None;
+        }
+        // The labels straddle the curve even when the two marks share a point.
+        let y = match end {
+            Trim::Start => at[1] - LABEL_HEIGHT - 8.0,
+            Trim::End => at[1] + 8.0,
+        };
+        let min = [(at[0] - size[0] * 0.5).clamp(low[0], high[0]), y.clamp(low[1], high[1])];
+        Some(Self { end, at, min, size, text })
+    }
+
+    fn max(&self) -> [f32; 2] {
+        [0, 1].map(|i| self.min[i] + self.size[i])
+    }
+
+    fn hit(&self, at: [f32; 2]) -> bool {
+        let max = self.max();
+        (0..2).all(|i| (self.min[i]..=max[i]).contains(&at[i]))
+    }
+}
+
+fn samples(curve: &Curve, begin: f64, end: f64) -> impl Iterator<Item = (f64, Vec3)> + '_ {
+    let resolution = (curve.segment_count() * 32).clamp(32, 1200);
+    let count = (((end - begin) / curve.length()) * resolution as f64).ceil().max(1.0) as usize;
+    (0..=count).map(move |i| {
+        let distance = begin + (end - begin) * i as f64 / count as f64;
+        (distance, small(curve.frame_at(distance).position))
+    })
+}
+
+fn trim_labels(ui: &Ui, screen: &Screen<'_>, curve: &Curve, recipe: &PathRecipe) -> [Option<TrimLabel>; 2] {
+    let [start, mut end] = Trim::BOTH.map(|side| TrimLabel::new(ui, screen, curve, recipe, side));
+    if let (Some(a), Some(b)) = (&start, &mut end)
+        && (0..2).all(|i| a.min[i] < b.max()[i] && b.min[i] < a.max()[i])
+    {
+        let [right, bottom] = a.max();
+        let candidates = [
+            [b.min[0], bottom + 2.0],
+            [b.min[0], a.min[1] - b.size[1] - 2.0],
+            [right + 2.0, b.min[1]],
+            [a.min[0] - b.size[0] - 2.0, b.min[1]],
+        ];
+        if let Some(at) = candidates.into_iter().find(|&at| screen.contains(at, b.size)) {
+            b.min = at;
+        }
+    }
+    [start, end]
+}
+
+type Projected = (f64, Option<[f32; 2]>);
+
+fn nearest_distance(line: &[Projected], cursor: [f32; 2], previous: f64) -> Option<f64> {
+    line.windows(2)
+        .filter_map(|pair| {
+            let [(a, Some(from)), (b, Some(to))] = [pair[0], pair[1]] else { return None };
+            if from == to {
+                return None;
+            }
+            let (near, fraction) = along_segment(cursor, from, to);
+            let distance = a + (b - a) * f64::from(fraction);
+            // At a crossing, favour the branch already under the handle.
+            Some((dist(cursor, near), (distance - previous).abs(), distance))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)))
+        .map(|(_, _, distance)| distance)
+}
+
+/// The viewport's projection for a drag. The app's ordinary path drag
+/// owns the document snapshot, so Escape and path changes cancel either.
+pub(crate) struct TrimDrag {
+    end: Trim,
+    mark: [f32; 2],
+    pressed_at: [f32; 2],
+    length: f64,
+    previous: f64,
+    line: Vec<Projected>,
+}
+
+impl TrimDrag {
+    fn new(label: &TrimLabel, curve: &Curve, screen: &Screen<'_>, recipe: &PathRecipe, pressed_at: [f32; 2]) -> Self {
+        let length = curve.length();
+        Self {
+            end: label.end,
+            mark: label.at,
+            pressed_at,
+            previous: label.end.distance(label.end.offset(recipe), length),
+            length,
+            line: samples(curve, 0.0, length).map(|(s, at)| (s, screen.at(at))).collect(),
+        }
+    }
+
+    fn update(&mut self, recipe: &mut PathRecipe, mouse: [f32; 2]) {
+        // Keep the grab offset so a press on a label does not shift its mark.
+        let at = [0, 1].map(|i| self.mark[i] + mouse[i] - self.pressed_at[i]);
+        if let Some(distance) = nearest_distance(&self.line, at, self.previous) {
+            self.previous = distance;
+            self.end.set(recipe, self.length, self.end.distance(distance, self.length));
+        }
+    }
+}
+
+fn finish_drag(desk: &mut DeskMut<'_>) {
+    if desk.path_tool.drag.take().is_some_and(|d| d.before != desk.path_tool.doc) {
+        desk.path_tool.touch();
+        desk.path_settle();
+    }
+}
+
 /// The pointer while the Path tool is in hand. Answers whether the tool
 /// took it (the ordinary tools then skip this frame).
-pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: Press, hovered: bool, size: [f32; 2]) -> bool {
+pub(crate) fn input(
+    ui: &Ui,
+    desk: &mut DeskMut<'_>,
+    pointer: &Pointer,
+    press: Press,
+    hovered: bool,
+    size: [f32; 2],
+    trim: &mut Option<TrimDrag>,
+) -> bool {
+    if !desk.path_tool.on || desk.path_tool.drag.is_none() {
+        *trim = None;
+    }
     if !desk.path_tool.on {
         return false;
     }
     let here = [pointer.uv[0] * size[0], pointer.uv[1] * size[1]];
     if let Some(drag) = &desk.path_tool.drag {
-        let (grip, moving) = (drag.grip, drag.moving || dist(drag.from, here) > SLACK);
-        if moving && let Some(to) = follow(&desk.read(), pointer, grip, ui.io().key_shift()) {
-            move_grip(&mut desk.path_tool.doc.recipe, grip, to);
+        if press.cancel {
+            desk.path_tool.cancel_drag();
+            *trim = None;
+            return true;
+        }
+        let mouse = ui.io().mouse_pos();
+        let travel = trim.as_ref().map_or_else(|| dist(drag.from, here), |trim| dist(trim.pressed_at, mouse));
+        let (grip, moving) = (drag.grip, drag.moving || travel > SLACK);
+        if moving {
+            if let Some(trim) = trim {
+                trim.update(&mut desk.path_tool.doc.recipe, mouse);
+            } else if let Some(to) = follow(&desk.read(), pointer, grip, ui.io().key_shift()) {
+                move_grip(&mut desk.path_tool.doc.recipe, grip, to);
+            }
         }
         if let Some(drag) = &mut desk.path_tool.drag {
             drag.moving = moving;
         }
         if press.released || !ui.is_mouse_down(MouseButton::Left) {
-            let moved = desk.path_tool.drag.take().is_some_and(|d| d.before != desk.path_tool.doc);
-            if moved {
-                desk.path_tool.touch();
-                desk.path_settle();
-            }
+            finish_drag(desk);
+            *trim = None;
         }
         crate::perf::keep_drawing("path gesture");
         return true;
@@ -163,7 +377,21 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
         return false;
     }
 
-    let spot = |p: Vec3| pointer.camera.project(p, pointer.aspect).map(|s| [s[0] * size[0], s[1] * size[1]]);
+    let screen = Screen { camera: &pointer.camera, aspect: pointer.aspect, origin: [0.0; 2], size };
+    let spot = |p: Vec3| screen.at(p);
+    let doc = &desk.path_tool.doc;
+    if let Ok(curve) = doc.recipe.curve()
+        && let Some(label) = trim_labels(ui, &screen, &curve, &doc.recipe).into_iter().rev().flatten()
+            .find(|label| label.hit(here))
+    {
+        if !press.released {
+            let last = doc.recipe.points.len() - 1;
+            let grip = Grip::Point(match label.end { Trim::Start => 0, Trim::End => last });
+            *trim = Some(TrimDrag::new(&label, &curve, &screen, &doc.recipe, ui.io().mouse_pos()));
+            desk.path_tool.drag = Some(Drag { grip, before: doc.clone(), from: here, moving: false });
+        }
+        return true;
+    }
     // A handle of the picked point first, as it may lie on another point.
     let doc = &desk.path_tool.doc;
     let points = doc.recipe.points.iter().enumerate().map(|(i, p)| (Grip::Point(i), small(p.position)));
@@ -210,8 +438,7 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
     true
 }
 
-/// Every line the tool draws in the level: the other paths' curves, the
-/// curve in hand, its handles and, until they are placed, its pieces' boxes.
+/// The other paths' curves, the curve in hand and its tangent arms.
 fn lines(desk: &Desk<'_>, mut line: impl FnMut(Vec3, Vec3, [f32; 4], f32)) {
     let t = &desk.path_tool;
     let mut run = |points: &[Vec3], colour, width| {
@@ -229,12 +456,21 @@ fn lines(desk: &Desk<'_>, mut line: impl FnMut(Vec3, Vec3, [f32; 4], f32)) {
             run(&[small(p.position), at], faded(ACCENT, 0.7), 1.0);
         }
     }
-    // A placed path's pieces are in the picture themselves.
-    if t.id.is_none() || t.drag.is_some() || t.dirty {
-        let colour = if preview.off().is_some() { WARN } else { faded(ACCENT, 0.6) };
-        for corners in &preview.boxes {
-            for (a, b) in BOX_EDGES {
-                run(&[corners[a], corners[b]], colour, 1.0);
+}
+
+fn trim_lines(curve: &Curve, recipe: &PathRecipe, mut line: impl FnMut(Vec3, Vec3)) {
+    let length = curve.length();
+    for (begin, end) in [
+        (0.0, Trim::Start.distance(recipe.start_offset, length)),
+        (Trim::End.distance(recipe.end_offset, length), length),
+    ] {
+        if end > begin {
+            let mut points = samples(curve, begin, end).map(|(_, p)| p);
+            let Some(first) = points.next() else { continue };
+            let mut last = first;
+            for next in points {
+                line(last, next);
+                last = next;
             }
         }
     }
@@ -244,11 +480,18 @@ fn lines(desk: &Desk<'_>, mut line: impl FnMut(Vec3, Vec3, [f32; 4], f32)) {
 /// (`super::world_marks`).
 pub(crate) fn world(desk: &Desk<'_>, marks: &mut Marks) {
     if desk.path_tool.on {
+        super::path_mesh::world(desk, marks);
         lines(desk, |a, b, colour, width| marks.line(a, b, colour, width));
+        let recipe = &desk.path_tool.doc.recipe;
+        if (recipe.start_offset > 0.0 || recipe.end_offset > 0.0)
+            && let Ok(curve) = recipe.curve()
+        {
+            trim_lines(&curve, recipe, |a, b| marks.line(a, b, WARN, 3.0));
+        }
     }
 }
 
-/// The curves, the points and handles of the path in hand and the hint,
+/// The curves, points, handles and trim labels of the path in hand,
 /// over the picture `camera` drew. With the tool away it only follows the
 /// open level, so its saved recipes are read as it opens.
 pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: [f32; 2], size: [f32; 2], by_game: bool) {
@@ -257,33 +500,163 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
         return;
     }
     desk.path_preview();
+    super::path_mesh::overlay(ui, &desk.read(), camera, origin, size, by_game);
     let s = Screen { camera, aspect: size[0] / size[1].max(1.0), origin, size };
-    let list = ui.get_window_draw_list();
-    let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
-    if !by_game {
-        lines(&desk.read(), |a, b, colour, width| {
-            if let (Some(a), Some(b)) = (s.at(a), s.at(b)) {
-                list.add_line(a, b, colour).thickness(width).build();
-            }
-        });
-    }
+    let paint = theme::paint();
+    let _clip = paint.clip(origin, [origin[0] + size[0], origin[1] + size[1]]);
+    let over = marks::Over::new(origin, size);
     let t = &desk.path_tool;
+    let recipe = &t.doc.recipe;
+    let curve = recipe.curve().ok();
+    if !by_game {
+        let stroke = |a, b, colour, picked| {
+            if let (Some(a), Some(b)) = (s.uv(a), s.uv(b)) {
+                over.lines(&[[a, b]], colour, picked);
+            }
+        };
+        lines(&desk.read(), |a, b, colour, width| stroke(a, b, colour, width > 1.5));
+        if let Some(curve) = &curve {
+            trim_lines(curve, recipe, |a, b| stroke(a, b, WARN, true));
+        }
+    }
+    let mut dots = Vec::new();
     for (_, at) in handles(&t.doc, t.point) {
         if let Some(p) = s.at(at) {
-            list.add_circle(p, 4.0, ACCENT).filled(true).build();
-            crate::ui::kit::overlay::record_overlay_block("path handle", [p[0] - 4.0, p[1] - 4.0], [8.0, 8.0]);
+            badge::dot(&paint, p, 4.0, theme::ink(ACCENT), true);
+            let min = p.map(|x| x - 4.0);
+            overlay_kit::record_overlay_block("path handle", min, [8.0; 2]);
+            dots.push((min, [8.0; 2]));
         }
     }
-    for (i, point) in t.doc.recipe.points.iter().enumerate() {
+    let mut picked = None;
+    let mut ask_point = None;
+    for (i, point) in recipe.points.iter().enumerate() {
         let Some(p) = s.at(small(point.position)) else { continue };
-        let (r, colour) = if t.point == Some(i) { (6.0, ACCENT) } else { (4.5, POINT) };
+        let (r, colour) = if t.point == Some(i) {
+            picked = Some((i + 1, p));
+            (6.0, ACCENT)
+        } else {
+            (4.5, POINT)
+        };
+        let min = p.map(|x| x - r);
+        if ui.is_window_hovered() && ui.is_mouse_clicked(MouseButton::Right)
+            && dist(p, ui.io().mouse_pos()) <= REACH && t.drag.is_none()
+        {
+            ask_point = Some(i);
+        }
         // Round where the curve runs through, square at a corner.
         if is_smooth(point) {
-            list.add_circle(p, r, colour).filled(true).build();
+            badge::dot(&paint, p, r, theme::ink(colour), true);
         } else {
-            list.add_rect([p[0] - r, p[1] - r], [p[0] + r, p[1] + r], colour).filled(true).build();
+            touch::fill(&paint, min, p.map(|x| x + r), colour);
         }
-        crate::ui::kit::overlay::record_overlay_block("path point", [p[0] - r, p[1] - r], [2.0 * r, 2.0 * r]);
+        overlay_kit::record_overlay_block("path point", min, [2.0 * r; 2]);
+        dots.push((min, [2.0 * r; 2]));
+    }
+
+    let mut nudge = None;
+    if let Some(curve) = &curve {
+        let cursor = ui.cursor_screen_pos();
+        for label in trim_labels(ui, &s, curve, recipe).into_iter().flatten() {
+            let end = label.end;
+            over.held([0, 1].map(|i| (label.at[i] - origin[i]) / size[i]));
+            let tip = Tip::new(end.name(), "Drag along the path or use the arrow keys to change the trim. Hold Shift for finer steps.");
+            ui.set_cursor_screen_pos(label.min);
+            let hit = touch::touch(ui, end.id(), label.size, &tip);
+            touch::glass(&paint, label.min, label.max());
+            if hit.hovered || hit.held {
+                touch::line(&paint, label.min, label.max(), WARN);
+            }
+            touch::text(ui, &paint, label.min[0] + tokens::space::WORD, label.min[1], LABEL_HEIGHT,
+                label.size[0] - 2.0 * tokens::space::WORD + 1.0, WARN, &label.text);
+            hit.ring(ui, &paint, false);
+            let text_size = ui.calc_text_size(&label.text);
+            let text_at = [label.min[0] + tokens::space::WORD, touch::mid(label.min[1], LABEL_HEIGHT, text_size[1])];
+            overlay_kit::record_overlay(&label.text, text_at, text_size);
+            dots.push((label.min, label.size));
+            if t.drag.is_none() && !ui.io().want_text_input() && !ui.io().key_alt() && !ui.io().key_super() && !ui.io().key_ctrl() {
+                let more = hit.key(ui, Key::RightArrow) || hit.key(ui, Key::UpArrow);
+                let less = hit.key(ui, Key::LeftArrow) || hit.key(ui, Key::DownArrow);
+                if more != less {
+                    let step = if ui.io().key_shift() { 0.01 } else { 0.1 };
+                    let offset = end.offset(recipe) + if more { step } else { -step };
+                    nudge = Some((end, curve.length(), offset));
+                }
+            }
+        }
+        ui.set_cursor_screen_pos(cursor);
+    }
+
+    if let Some((number, p)) = picked.filter(|(_, p)| s.contains(*p, [0.0; 2])) {
+        let text = number.to_string();
+        let size = [badge::width(ui, &text), tokens::size::BADGE];
+        let candidates = [
+            [p[0] + 9.0, p[1] - size[1] * 0.5],
+            [p[0] - size[0] - 9.0, p[1] - size[1] * 0.5],
+            [p[0] - size[0] * 0.5, p[1] - size[1] - 8.0],
+            [p[0] - size[0] * 0.5, p[1] + 8.0],
+        ];
+        if let Some(at) = candidates.into_iter().find(|&at| {
+            s.contains(at, size) && dots.iter().all(|&(other, span)| {
+                (0..2).any(|i| at[i] + size[i] <= other[i] || other[i] + span[i] <= at[i])
+            })
+        }) {
+            touch::glass(&paint, at, [0, 1].map(|i| at[i] + size[i]));
+            badge::at(ui, at, POINT, &text);
+            overlay_kit::record_overlay(&text, at, size);
+        }
+    }
+    drop(_clip);
+    point_menu(ui, desk, &s, ask_point);
+    if let Some((end, length, offset)) = nudge {
+        let before = end.offset(&desk.path_tool.doc.recipe);
+        end.set(&mut desk.path_tool.doc.recipe, length, offset);
+        if before != end.offset(&desk.path_tool.doc.recipe) {
+            desk.path_tool.touch();
+            desk.path_settle();
+        }
+    }
+}
+
+fn point_menu(ui: &Ui, desk: &mut DeskMut<'_>, screen: &Screen<'_>, asked: Option<usize>) {
+    use crate::app::path_tool::{auto_handles, split};
+    use crate::ui::kit::{menu::{self, MenuRow}, popup_anchor::Rect};
+    let t = &mut *desk.path_tool;
+    if asked.is_some() {
+        t.point = asked;
+    }
+    let Some(i) = t.point else { return };
+    let recipe = &mut t.doc.recipe;
+    let Some(point) = recipe.points.get(i) else { return };
+    let Some(p) = screen.at(small(point.position)) else { return };
+    let rect = Rect { min: p.map(|x| x - REACH), max: p.map(|x| x + REACH) };
+    let Some(_menu) = menu::context_at(ui, "path-dot", rect, asked.is_some()) else { return };
+    let n = recipe.points.len();
+    let closed = recipe.closed;
+    let smooth = is_smooth(point);
+    if closed || (i > 0 && i + 1 < n) {
+        for (id, name, curve) in [("path-corner", "Corner", false), ("path-curve", "Curve", true)] {
+            if MenuRow::new(id, name).radio(smooth == curve).does("Changes how the path bends at this point").show(ui) && smooth != curve {
+                auto_handles(&mut recipe.points, i, closed, curve);
+                t.touch();
+                desk.path_settle();
+                return;
+            }
+        }
+    }
+    let last = (n < 2 || !closed && i + 1 == n).then_some("There is no point after this one");
+    if MenuRow::new("path-after", "Add one after").does("Splits the next section in half").off(last).show(ui) {
+        t.point = split(&mut recipe.points, closed, i);
+        t.touch();
+        desk.path_settle();
+        return;
+    }
+    let short = (t.id.is_some() && n <= 2).then_some("A placed path needs two points");
+    if MenuRow::new("path-delete-dot", "Remove point").does("Takes this point out of the curve").off(short).show(ui) {
+        match t.remove_point() {
+            Ok(()) => desk.path_settle(),
+            Err(why) => desk.info(why),
+        }
     }
 }
 
@@ -292,7 +665,7 @@ pub(crate) fn hint(desk: &Desk<'_>) -> String {
     let t = &desk.path_tool;
     let n = t.doc.recipe.points.len();
     if t.drag.is_some() {
-        return "Hold Shift to move it up or down, Esc puts it back".into();
+        return "Esc cancels the drag. Hold Shift to lift a point or its tangent handle".into();
     }
     if let Some(id) = &t.id {
         return format!("{id}: drag a point. {} and a click adds one, Delete takes the picked one away", host_shell::words::command());
@@ -332,5 +705,116 @@ mod tests {
         assert_eq!(dist_to_segment([5.0, 3.0], a, b), 3.0);
         assert_eq!(dist_to_segment([14.0, 3.0], a, b), 5.0);
         assert_eq!(dist_to_segment([3.0, 4.0], a, a), 5.0);
+    }
+
+    #[test]
+    fn a_trim_distance_follows_the_bend_and_skips_hidden_segments() {
+        let line = [(0.0, Some([0.0, 0.0])), (10.0, Some([10.0, 0.0])), (20.0, Some([10.0, 10.0]))];
+        assert_eq!(nearest_distance(&line, [9.0, 5.0], 10.0), Some(15.0));
+        assert_eq!(nearest_distance(&[(0.0, line[0].1), (10.0, None), (20.0, line[2].1)], [9.0, 5.0], 10.0), None);
+        let crossing = [
+            (0.0, Some([0.0, 0.0])),
+            (10.0, Some([10.0, 10.0])),
+            (20.0, Some([0.0, 10.0])),
+            (30.0, Some([10.0, 0.0])),
+        ];
+        assert_eq!(nearest_distance(&crossing, [5.0, 5.0], 24.0), Some(25.0));
+    }
+
+    #[test]
+    fn the_end_trim_counts_back_from_the_end() {
+        let mut recipe = PathRecipe::polyline(&[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]], false);
+        let mut drag = TrimDrag {
+            end: Trim::End,
+            mark: [100.0, 0.0],
+            pressed_at: [100.0, 12.0],
+            length: 10.0,
+            previous: 10.0,
+            line: vec![(0.0, Some([0.0, 0.0])), (10.0, Some([100.0, 0.0]))],
+        };
+        drag.update(&mut recipe, [75.0, 12.0]);
+        assert_eq!((recipe.start_offset, recipe.end_offset), (0.0, 2.5));
+        drag.update(&mut recipe, [105.0, 12.0]);
+        assert_eq!(recipe.end_offset, 0.0);
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn dragging_a_trim_label_previews_then_commits_one_undo_step() {
+        use crate::app::shell_tests::Temp;
+        use crate::app::{Action, App};
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use scenario_edit::{BlockKind, fixture};
+
+        const SIZE: [f32; 2] = [640.0, 480.0];
+        const ORIGIN: [f32; 2] = [20.0; 2];
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([720.0, 560.0], 1.0) else { return };
+        let temp = Temp::new("path-trim-label");
+        let map = temp.0.join("arena.map");
+        std::fs::write(&map, fixture::fixture()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(temp.0.join("data"));
+        app.session.build_scenes = false;
+        app.dispatch(Action::OpenSource(map));
+        app.dispatch(Action::SetAllowGrowth(true));
+        let (piece, spec) = app.desk().path_piece(BlockKind::Weapons, 0).unwrap();
+        let mut recipe = PathRecipe::polyline(&[[0.0, 0.0, 0.0], [8.0, 0.0, 0.0]], false);
+        recipe.pieces = vec![spec];
+        let id = app.desk_mut().path_add(None, PathDoc { recipe: recipe.clone(), pieces: vec![piece] }).unwrap();
+        app.desk_mut().path_set_tool(true).unwrap();
+        app.desk_mut().path_select(Some(&id)).unwrap();
+        app.path_tool.point = Some(0);
+
+        let camera = Camera { target: [4.0, 0.0, 0.0], ..Camera::default() };
+        let aspect = SIZE[0] / SIZE[1];
+        let screen = Screen { camera: &camera, aspect, origin: ORIGIN, size: SIZE };
+        let curve = recipe.curve().unwrap();
+        let mut grab = [0.0; 2];
+        h.draw(|ui| {
+            let label = TrimLabel::new(ui, &screen, &curve, &recipe, Trim::Start).unwrap();
+            grab = [0, 1].map(|i| label.min[i] + label.size[i] * 0.5);
+        }).unwrap();
+        let at = screen.at([2.0, 0.0, 0.0]).unwrap();
+        let start = screen.at([0.0; 3]).unwrap();
+        let pull = [0, 1].map(|i| grab[i] + at[i] - start[i]);
+        let mut trim = None;
+        let mut frame = |app: &mut App, mouse: [f32; 2], down, press| {
+            h.mouse(mouse, down);
+            h.draw(|ui| {
+                ui.window("Path trim picture").position([0.0; 2], dear_imgui_rs::Condition::Always)
+                    .size([720.0, 560.0], dear_imgui_rs::Condition::Always).build(|| {
+                        let pointer = Pointer::at(camera, [0, 1].map(|i| (mouse[i] - ORIGIN[i]) / SIZE[i]), aspect);
+                        let mut desk = app.desk_mut();
+                        input(ui, &mut desk, &pointer, press, true, SIZE, &mut trim);
+                        overlay(ui, &mut desk, &camera, ORIGIN, SIZE, true);
+                    });
+            }).unwrap();
+        };
+
+        frame(&mut app, grab, true, Press { pressed: true, ..Press::default() });
+        frame(&mut app, pull, true, Press::default());
+        assert_eq!(app.path_tool.doc.recipe.start_offset, 2.0);
+        assert_eq!(app.path_tool.doc_of(app.path_tool.find(&id).unwrap()).recipe.start_offset, 0.0);
+        frame(&mut app, pull, true, Press { cancel: true, ..Press::default() });
+        assert_eq!(app.path_tool.doc.recipe.start_offset, 0.0);
+        frame(&mut app, pull, false, Press { released: true, ..Press::default() });
+
+        frame(&mut app, grab, true, Press { pressed: true, ..Press::default() });
+        frame(&mut app, pull, true, Press::default());
+        frame(&mut app, pull, false, Press { released: true, ..Press::default() });
+        assert_eq!(app.path_tool.doc_of(app.path_tool.find(&id).unwrap()).recipe.start_offset, 2.0);
+        let shown = overlay_kit::overlay_texts();
+        let label = shown.iter().find(|label| label.text == "Start 2.00").unwrap();
+        assert!(shown.iter().any(|label| label.text == "1"));
+        let grab = [0, 1].map(|i| (label.rect[i] + label.rect[i + 2]) * 0.5);
+        let end = screen.at([8.0, 0.0, 0.0]).unwrap();
+        let pull = [0, 1].map(|i| grab[i] + (end[i] - at[i]) * 1.1);
+        frame(&mut app, grab, true, Press { pressed: true, ..Press::default() });
+        frame(&mut app, pull, true, Press::default());
+        frame(&mut app, pull, false, Press { released: true, ..Press::default() });
+        assert_eq!(app.path_tool.doc.recipe.start_offset, 2.0, "a trim that leaves no room for a piece is refused");
+        app.dispatch(Action::Undo);
+        assert_eq!(app.path_tool.doc_of(app.path_tool.find(&id).unwrap()).recipe, recipe);
     }
 }

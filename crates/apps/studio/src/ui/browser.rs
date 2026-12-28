@@ -34,6 +34,20 @@ mod cinematic_drafts;
 /// What can be made and the first steps, for Home.
 mod guide;
 pub(crate) mod interact;
+mod inspect {
+    use crate::app::world_tool::WorldTool;
+    use crate::ui::kit::icon::Icon;
+    use crate::ui::shell::Status;
+
+    pub(crate) struct Tool;
+    impl super::screens::world::Hand for Tool {
+        fn tool(&self) -> WorldTool { WorldTool::Inspect }
+        fn name(&self) -> &'static str { "Inspect" }
+        fn icon(&self) -> Icon { Icon::Search }
+        fn does(&self) -> &'static str { "Pick a face or object in a paired game" }
+        fn status(&self, _: &crate::app::App) -> Status { Status::default() }
+    }
+}
 pub mod library;
 pub mod map_list;
 /// The tools of one part of a level, or of a mesh.

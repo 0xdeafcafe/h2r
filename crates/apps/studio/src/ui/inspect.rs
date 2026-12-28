@@ -28,6 +28,80 @@ pub(super) fn show_objects(app: &mut App, address: Option<&str>, filter: Option<
     app.hop_to(Address::Other { kind: "game".into(), rest: "objects".into() }, "primary");
 }
 
+mod table;
+mod views;
+
+use crate::app::world_tool::WorldTool;
+use crate::ui::shell::{Cx, Pane, Place as Dock, Status};
+use crate::ui::kit::button::Button;
+
+pub(crate) struct Tool;
+
+impl crate::ui::screens::world::Hand for Tool {
+    fn tool(&self) -> WorldTool { WorldTool::Inspect }
+    fn name(&self) -> &'static str { "Inspect" }
+    fn icon(&self) -> Icon { Icon::Search }
+    fn does(&self) -> &'static str { "Pick a face or object in the game. Shift-click samples lights at a pixel" }
+
+    fn taken(&mut self, cx: &mut Cx<'_, '_>) {
+        cx.studio.viewport.disarm();
+        cx.show_pane("inspect-details");
+    }
+
+    fn options(&mut self, cx: &mut Cx<'_, '_>) {
+        strip(cx.ui, cx.app);
+    }
+
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        let mut panes = vec![Pane::new("inspect-details", "Inspect", Icon::Search, Dock::Right).size(336.0)];
+        if app.pairing.inspect.lens == 0 && current(app).is_some() {
+            panes.push(Pane::new("inspect-face", "Face", Icon::Graph, Dock::Foot).size(172.0));
+        }
+        panes
+    }
+
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        let (ui, app) = (cx.ui, &mut *cx.app);
+        let rest = current(app);
+        if id == "inspect-face" {
+            if let Some(e) = rest.and_then(|s| app.explain_face(&s).ok()) {
+                comparison(ui, app, &e);
+            }
+            return;
+        }
+        views::choose(ui, app);
+        match app.pairing.inspect.lens {
+            1 => views::why(ui, app),
+            2 => views::layers(ui, app),
+            3 => views::values(ui, app),
+            _ => {
+                match rest {
+                    Some(rest) => { details(ui, app, &rest); }
+                    None => words::wrapped(ui, "Pick a surface in the game or open a face from Problems."),
+                }
+                if check(ui, app) {
+                    cx.studio.problems.only("check", "geometry.seams");
+                }
+            }
+        }
+        rail(ui, app);
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let hint = if app.pairing.published.is_some() {
+            "Click in the game to inspect. Shift-click for lights and transparent surfaces."
+        } else {
+            "Play the level to pick a surface, or check the open level for seams."
+        };
+        Status { hint: hint.into(), ..Default::default() }
+    }
+}
+
+fn current(app: &App) -> Option<String> {
+    let Address::Other { rest, .. } = app.pairing.inspect.landed.as_ref()? else { return None };
+    face_of(app, rest).ok()
+}
+
 fn v3(v: [f32; 3]) -> String {
     format!("{:.2} {:.2} {:.2}", v[0], v[1], v[2])
 }
@@ -112,15 +186,21 @@ pub(super) fn face_window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
                 frame::hop(app, a.clone());
             }
         }
-        match source {
-            Err(_) => words::note(ui, "No surface was recorded at this pixel.", None),
-            Ok(face_id) => match app.explain_face(&face_id) {
-                Ok(e) => face(ui, app, e),
-                Err(why) => {
-                    words::note(ui, "Open the level this face belongs to for its geometry.", Some(theme::WARN));
-                    tips::last(ui, &Tip::new("Geometry unavailable", &why));
+        views::choose(ui, app);
+        match app.pairing.inspect.lens {
+            1 => views::why(ui, app),
+            2 => views::layers(ui, app),
+            3 => views::values(ui, app),
+            _ => {
+                if let Ok(rest) = source {
+                    if let Some(e) = details(ui, app, &rest) {
+                        comparison(ui, app, &e);
+                    }
+                } else {
+                    words::muted(ui, "No surface was recorded at this pixel");
                 }
-            },
+                check(ui, app);
+            }
         }
         if disclosure::fold(ui, "Time###pick-time", app.pairing.published.is_some()) {
             strip(ui, app);
@@ -128,52 +208,98 @@ pub(super) fn face_window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
     });
 }
 
-fn face(ui: &Ui, app: &mut App, e: Explained) {
+fn details(ui: &Ui, app: &mut App, rest: &str) -> Option<Explained> {
+    let e = match app.explain_face(rest) {
+        Ok(e) => e,
+        Err(why) => {
+            words::wrapped(ui, "This face was not found in the open level. Check the level and its structure.");
+            tips::says(ui, why);
+            return None;
+        }
+    };
     let f = &e.face;
-    words::group_header(ui, "Draft geometry");
-    if let Some(Place::Face(at)) = e.address.strip_prefix("game:").map(inspect::place_of) {
-        let part = match at.area {
-            inspect::Area::Cluster(n) => format!("Cluster {n}"),
-            inspect::Area::Instance(n) => format!("Placement {n}"),
-        };
-        fact(ui, "face-source", "Structure", &format!("{} · {part}", at.bsp));
+    let state = &mut app.pairing.inspect;
+    if state.focus_face.as_deref() != Some(e.address.as_str()) {
+        state.focus_face = Some(e.address.clone());
+        state.edge = e.neighbours.iter().filter(|(_, other)| other.is_some())
+            .max_by(|a, b| a.0.lightmap_gap.total_cmp(&b.0.lightmap_gap))
+            .map_or(0, |(n, _)| n.edge as usize);
     }
-    fact(ui, "face-area", "Area", &format!("{:.3}", f.area));
-    fact(ui, "face-normal", "Normal", &v3(f.face_normal));
-    fact(ui, "face-material", "Material", &e.material.map_or_else(|| "None".into(), |m| m.to_string()));
-    fact(ui, "face-rectangle", "Lightmap", &format!("{} to {}", v2(e.lightmap_rect[0]), v2(e.lightmap_rect[1])));
-    fact(ui, "face-density", "Page per unit", &format!("{:.3}", f.lightmap_uv_per_unit));
-    if disclosure::fold_count(ui, "Vertices###face-vertices", 3, false) {
-        for k in 0..3 {
-            for (name, value) in [
-                ("Position", v3(f.positions[k])), ("Normal", v3(f.normals[k])),
-                ("Texture", v2(f.uvs[k])), ("Lightmap", v2(f.lightmap_uvs[k])),
-            ] {
-                fact(ui, &format!("face-{k}-{name}"), &format!("{} · {name}", k + 1), &value);
-            }
+    let (near, gap) = e.neighbours.iter().find(|(n, _)| n.edge as usize == state.edge)
+        .map_or((None, None), |(n, a)| (a.as_deref(), a.as_ref().map(|_| n.lightmap_gap)));
+    let neighbour = near.and_then(|a| a.strip_prefix("game:")).and_then(|a| app.explain_face(a).ok());
+    if let Ok(at) = inspect::FaceAddr::parse(rest) {
+        words::group_header(ui, &format!("Face {} · Part {}", at.triangle, at.part));
+        tips::says(ui, &e.address);
+    }
+    let width = ui.content_region_avail()[0].max(1.0);
+    crate::ui::kit::face_pair::show(ui, [width, (width * 0.45).clamp(100.0, 248.0)],
+        f.positions, neighbour.as_ref().map(|n| n.face.positions), f.lightmap_uvs,
+        neighbour.as_ref().map(|n| n.face.lightmap_uvs), app.pairing.inspect.edge);
+    if let Some(gap) = gap {
+        words::readout(ui, &format!("Lightmap gap  {gap:.5}"), None);
+        if gap > 0.0 {
+            words::wrapped(ui, "Possible seam. Check the brightness on each side in the game.");
         }
+    } else {
+        words::muted(ui, "No neighbour on this edge");
     }
-    if disclosure::fold(ui, "Neighbours###face-neighbours", true) {
-        for (n, address) in &e.neighbours {
-            let name = format!("Edge {} · {}", n.edge, n.shared.name());
-            let measurements = format!("Angle {:.1}° · UV gap {:.3} · Lightmap gap {:.3}", n.normal_angle.to_degrees(), n.uv_gap, n.lightmap_gap);
-            let target = address.as_deref().and_then(|a| Address::parse(a).ok());
-            let does = if target.is_some() { "Open the neighbouring face" } else { "No neighbouring face" };
-            let id = format!("face-neighbour-{}", n.edge);
-            let hit = Row::new(&id, &name).list().icon(Icon::Mesh).note(&format!("{:.1}°", n.normal_angle.to_degrees()))
-                .does(does).off(target.is_none().then_some("No neighbouring face")).show(ui);
-            tips::last(ui, &Tip::new(&name, does).note(&measurements));
-            if hit.clicked && let Some(a) = target {
-                frame::hop(app, a);
-            }
-        }
-    }
-    if e.findings.is_empty() {
-        words::readout(ui, "No seam on this face", None);
-    } else if disclosure::fold_count(ui, "Findings###face-findings", e.findings.len(), true) {
+    let material = e.material.map_or_else(|| "Unknown".to_owned(), |m| m.to_string());
+    words::group_header(ui, "Open level");
+    words::body(ui, format!("Area  {:.3}     Material  {material}", f.area));
+    words::body(ui, format!("Normal  {}", v3(f.face_normal)));
+    words::body(ui, format!("Lightmap  {:.4} per unit", f.lightmap_uv_per_unit));
+    tips::says(ui, format!("{} to {} on the page", v2(e.lightmap_rect[0]), v2(e.lightmap_rect[1])));
+    if !e.findings.is_empty() {
+        words::group_header(ui, &format!("Findings ({})", e.findings.len()));
         for finding in &e.findings {
             let tone = (inspect::severity(finding.kind) == "warning").then_some(theme::WARN);
-            words::note(ui, &format!("{}  {}", finding.kind.name(), finding.why), tone);
+            words::note(ui, &crate::plain::told(&finding.why), tone);
+        }
+    }
+    if Button::new("inspect-copy-face", "Copy face", "Copies the address and measured face properties").icon(Icon::Copy).show(ui) {
+        crate::ui::interact::copy_table([vec![e.address.clone(), f.area.to_string(), material, v3(f.face_normal),
+            gap.map(|g| g.to_string()).unwrap_or_default()]]);
+    }
+    Some(e)
+}
+
+fn comparison(ui: &Ui, app: &mut App, e: &Explained) {
+    let (mut edge, mut vertices) = (app.pairing.inspect.edge, app.pairing.inspect.vertices);
+    table::show(ui, app, e, &mut edge, &mut vertices);
+    app.pairing.inspect.edge = edge;
+    app.pairing.inspect.vertices = vertices;
+}
+
+fn check(ui: &Ui, app: &mut App) -> bool {
+    let mut ran = false;
+    if Button::new("inspect-seams", "Check all faces", "Checks the level structure for possible seams and opens Problems")
+        .off(app.session.source().is_none().then_some("Open a level first")).show(ui)
+    {
+        app.pairing.inspect.check_note = Some(match app.check_face_seams() {
+            Ok(count) => {
+                ran = true;
+                format!("{count} seam findings in the level structure")
+            }
+            Err(why) => {
+                app.log_only(why);
+                "Could not read the level structure. See the Console for details.".into()
+            }
+        });
+    }
+    if let Some(note) = &app.pairing.inspect.check_note {
+        words::wrapped(ui, note);
+    }
+    ran
+}
+
+fn rail(ui: &Ui, app: &mut App) {
+    for (i, a) in app.pairing.inspect.rail.clone().into_iter().enumerate() {
+        if let Address::Other { rest, .. } = &a
+            && Row::new(&format!("pick-rail-{i}"), &title(rest)).list().icon(Icon::Target)
+                .does("Open another hit from the same pick").show(ui).clicked
+        {
+            frame::hop(app, a);
         }
     }
 }
@@ -181,7 +307,8 @@ fn face(ui: &Ui, app: &mut App, e: Explained) {
 /// The strip: the speed and the step size. The speed is the game's, so it
 /// is off with no game; the game refuses it unless it is Studio's own.
 fn strip(ui: &Ui, app: &mut App) {
-    let paired = app.pairing.published.is_some();
+
+    let paired = app.pairing.published.as_ref().is_some_and(|s| s["paused"].is_boolean());
     let speeds: Vec<String> = SPEEDS.iter().map(|s| s.0.to_owned()).collect();
     let labels: Vec<&str> = speeds.iter().map(String::as_str).collect();
     let off: Vec<Option<&str>> = labels.iter().map(|_| (!paired).then_some("No game is paired")).collect();
@@ -196,7 +323,7 @@ fn strip(ui: &Ui, app: &mut App) {
             app.pairing.inspect.asks.push(Ask::Speed(i));
         }
         let picked = row.item(tabs::segmented_width(ui, &steps), |ui| {
-            tabs::segmented_tips(ui, &step_labels, &["Ticks a step moves the game on by. The game runs 60 a second"], "inspect-step", app.pairing.inspect.step)
+            tabs::segmented_tips(ui, &step_labels, &["Ticks the game advances when Step is pressed"], "inspect-step", app.pairing.inspect.step)
         });
         if let Some(i) = picked {
             app.pairing.inspect.step = i;
@@ -207,6 +334,23 @@ fn strip(ui: &Ui, app: &mut App) {
     if let Some(note) = &app.pairing.inspect.note {
         crate::ui::kit::words::readout(ui, &crate::plain::told(note), Some(theme::WARN));
     }
+}
+
+/// Arrow keys move by one texel of the reported game window. Convert
+/// back to the pane's fractions before the transport applies overscan.
+pub(super) fn keys(ui: &Ui, app: &mut App) {
+    use dear_imgui_rs::Key;
+    let state = &app.pairing.inspect;
+    let Some(answer) = &state.sample else { return };
+    let Some(mut point) = state.point else { return };
+    let Some((axis, dir)) = [(Key::LeftArrow, 0usize, -1.0), (Key::RightArrow, 0, 1.0),
+        (Key::UpArrow, 1, -1.0), (Key::DownArrow, 1, 1.0)].into_iter()
+        .find_map(|(key, axis, dir)| ui.is_key_pressed(key).then_some((axis, dir))) else { return };
+    let Some(span) = answer["window"][axis].as_u64().filter(|s| *s > 0) else { return };
+    point[axis] += dir / span as f32;
+    let rect = crate::play::pane_size::pick_rect(app);
+    let uv = [0, 1].map(|i| (point[i] - rect[i]) / (rect[i + 2] - rect[i]).max(f32::EPSILON));
+    click(app, uv, true);
 }
 
 /// The Inspect tool's click on the picture at `uv` (fractions): a pick, sent

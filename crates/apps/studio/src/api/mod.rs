@@ -1176,8 +1176,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VOLUME_SELECT,
-        "Select a trigger volume by index (clearing the placements) and frame it with focus, or clear the selection",
-        r#"{"index?":"integer","focus?":"boolean"}"#,
+        "Select a trigger volume by index, frame it with focus, and optionally pick a face (0 back, 1 front, 2 right, 3 left, 4 bottom, 5 top). Omit index to clear",
+        r#"{"index?":"integer","focus?":"boolean","face?":"integer"}"#,
         r#"{"selected":"integer|null"}"#,
         r#"{"index":0,"focus":true}"#,
     ),

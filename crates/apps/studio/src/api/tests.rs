@@ -3888,9 +3888,12 @@ fn volume_list_and_select_read_the_invented_volumes() {
         &mut api,
         &mut app,
         m::VOLUME_SELECT,
-        json!({"index": 1, "focus": true}),
+        json!({"index": 1, "focus": true, "face": 3}),
     );
     assert_eq!(selected, json!({"selected": 1}));
+    assert_eq!(app.world.picked_face, Some((app.session.world_rev(), 1, 3)));
+    assert_eq!(code_of(api.call(&mut app, m::VOLUME_SELECT, json!({"index": 0, "face": 6}))), code::INVALID_PARAMS);
+    assert_eq!(app.session.selected_volume(), Some(1));
     assert_eq!(app.session.selected(), None);
     let nav = call(&mut api, &mut app, m::NAV_STATUS, Value::Null);
     assert_eq!(

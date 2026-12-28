@@ -21,6 +21,16 @@ The Tags tool (`tag.*`), the HUD tool (`hud.*`) and the models provider
 `custom.*` are planned: listed by `session.methods` as `planned` and
 answering `NOT_YET` until their tools register.
 
+## World inspection
+
+`world.tool {"tool":"inspect"}` keeps picks beside the World picture.
+`inspect.pick {"x":0.5,"y":0.5,"shift":true}` requests a pixel with lights
+and transparent surfaces. Coordinates are fractions of the picture.
+`inspect.face {"address":"game:face/0/c0/0/0","show":true}` opens an existing
+face from the level without needing a running game. Omit `show` to read
+without navigating. `inspect.time {"step":5}` sets the step size. See
+[Inspect](../inspect.md) for what the game and level can report.
+
 ## UV layouts
 
 Open a render section with `geometry.open` and select elements with

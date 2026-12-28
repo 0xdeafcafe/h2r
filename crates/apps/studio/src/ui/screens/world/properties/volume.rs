@@ -43,11 +43,14 @@ pub(super) struct Volume {
     /// The two structures the next switch is between.
     between: [usize; 2],
     steps: Steps,
+    // A distance is an offset, never the new total length of a side.
+    offset: f32,
+    origin: Option<(usize, usize, u64)>,
 }
 
 impl Default for Volume {
     fn default() -> Self {
-        Self { open: [true; 2], between: [0, 1], steps: Steps::default() }
+        Self { open: [true; 2], between: [0, 1], steps: Steps::default(), offset: 0.0, origin: None }
     }
 }
 
@@ -66,7 +69,11 @@ impl Volume {
             if let Some(why) = unplaced {
                 land::say(ui, Level::Info, why);
             }
-            next = area(ui, &v.frame, locked.as_deref().or(unplaced));
+            let off = locked.as_deref().or(unplaced);
+            next = area(ui, &v.frame, off);
+            if let Some(frame) = self.faces(cx, index, &v.frame, off) {
+                next = Some(frame);
+            }
             land::action_row(ui, |w, buttons| {
                 let half = halves(w, 2);
                 let go = Button::new("volume-go", "Go to it", "Brings it to the middle of the picture").key(Bound::Shell(Command::Frame));
@@ -84,18 +91,98 @@ impl Volume {
             cx.actions.push(Action::SetVolumeFrame { index, frame, merge: Some(0x701e_0000_0000 | index as u64) });
         }
         self.steps.settle(cx, edited);
-        self.uses(cx, index, &holders, v.in_world());
+        self.uses(cx, index, &holders, v.in_world(), v.name.as_deref());
     }
 
-    fn uses(&mut self, cx: &mut Cx<'_, '_>, index: usize, holders: &[Holder], in_world: bool) {
+    fn faces(&mut self, cx: &mut Cx<'_, '_>, index: usize, frame: &Frame, off: Option<&str>) -> Option<Frame> {
+        use crate::ui::kit::button::check;
         let ui = cx.ui;
-        form::band(ui, "volume-uses", "Used by", &holders.len().to_string(), &mut self.open[1]);
+        let view = &mut cx.studio.viewport;
+        let off = off.or_else(|| frame.axes().is_none().then_some("The box has no usable axes"));
+        land::acts(ui, |_| {
+            let tip = Tip::new("Faces", "Drag one face of this box or move it a signed distance");
+            if check(ui, "volume-edit-faces", &tip, &mut view.volume_faces, false, off) {
+                self.offset = 0.0;
+                if view.volume_faces {
+                    view.disarm();
+                }
+            }
+            ui.same_line();
+            let tip = Tip::new("Isolate", "Hide outlines of other trigger volumes");
+            check(ui, "volume-isolate", &tip, &mut view.volume_isolate, false, None);
+        });
+        if !view.volume_faces || off.is_some() {
+            return None;
+        }
+        let sides = ["Back", "Front", "Right", "Left", "Bottom", "Top"];
+        let tip = Tip::new("Face", "Choose a side in the box's own axes");
+        land::property(ui, "volume-side", tip, None, |width| {
+            let face = view.volume_face.min(5);
+            if let Some(i) = Combo::new("volume-side", tip, sides[face], width).choose(ui, &sides, face) {
+                view.volume_face = i;
+            }
+        });
+        let origin = (index, view.volume_face, cx.app.session.world_rev());
+        if self.origin != Some(origin) {
+            self.origin = Some(origin);
+            self.offset = 0.0;
+        }
+        land::tick(ui, "volume-keep-opposite", "Resize", "Keep opposite", "Untick to move the opposite face by the same distance", &mut view.volume_keep_opposite);
+        let tip = Tip::new("Distance", "Positive moves outwards. Negative moves inwards. Each side stays at least 0.01 units long");
+        land::property(ui, "volume-distance", tip, None, |width| {
+            Number::new("volume-distance", tip, width).step(0.01, 2).show(ui, &mut self.offset);
+        });
+        let mut next = None;
+        land::acts(ui, |width| {
+            let button = Button::new("volume-move-face", "Move face", "Move by this distance in world units")
+                .key(Bound::Focused("Return")).width(width);
+            if button.off((self.offset == 0.0).then_some("Enter a distance first")).show(ui) {
+                next = crate::viewport::resize_face(frame, view.volume_face, self.offset, view.volume_keep_opposite);
+                self.offset = 0.0;
+            }
+        });
+        next
+    }
+
+    fn uses(&mut self, cx: &mut Cx<'_, '_>, index: usize, holders: &[Holder], in_world: bool, name: Option<&str>) {
+        let ui = cx.ui;
+        use ::rules::events::{Action as Does, Condition, Kind, Resolver, Trigger};
+        let now = cx.app.events_now();
+        let mut events = Vec::new();
+        if let Some(name) = name.filter(|n| !now.level.names.is_flag(n) && now.level.names.find(n).is_some_and(|t| t.kind == Kind::Area)) {
+            for (i, event) in now.list.events.iter().enumerate() {
+                let trigger = matches!(&event.when, Trigger::Enters { area, .. } | Trigger::Leaves { area, .. } if area == name);
+                let check = event.conditions.iter().any(|c| matches!(c, Condition::PlayersIn { area, .. } if area == name));
+                if trigger || check {
+                    events.push((i, None, if trigger { "Area trigger" } else { "Players in this area" }.to_owned()));
+                }
+                for (j, action) in event.actions.iter().enumerate() {
+                    let uses = match action {
+                        Does::Move { to, .. } | Does::PlaySound { at: Some(to), .. } => to == name,
+                        Does::Spawn { squads } => squads.iter().any(|s| s.at == name),
+                        Does::DropShip { squad } => squad.at == name,
+                        _ => false,
+                    };
+                    if uses {
+                        events.push((i, Some(j), crate::app::events::words::action(action)));
+                    }
+                }
+            }
+        }
+        let count = holders.len() + events.len();
+        form::band(ui, "volume-uses", "Used by", &count.to_string(), &mut self.open[1]);
         if !self.open[1] {
             return;
         }
         let list = structures(cx.app);
-        if holders.is_empty() {
-            land::say(ui, Level::Info, "Nothing uses it. A script can still ask who is in it");
+        if count == 0 {
+            land::say(ui, Level::Info, "No known uses. Other scripts can still test this volume.");
+        }
+        for (i, action, detail) in events {
+            let id = action.map_or_else(|| format!("volume-event-{i}"), |j| format!("volume-event-{i}-{j}"));
+            if super::super::events::link(ui, &id, &now.list.events[i], &detail) {
+                super::super::events::follow(cx, i, action);
+            }
         }
         for h in holders {
             match *h {
@@ -115,6 +202,22 @@ impl Volume {
                 }
             }
         }
+        // A placed emitter and a mist region have their own shapes. A
+        // trigger has no fields for either of them.
+        use crate::app::world_tool::WorldTool;
+        land::say(ui, Level::Info, "Sound and mist have their own shapes. Edit them separately.");
+        land::action_row(ui, |w, buttons| {
+            for (tool, id, label, tip) in [
+                (WorldTool::Sound, "volume-sound", "Sound", "Place a sound with spherical or cylindrical reach"),
+                (WorldTool::Fog, "volume-fog", "Fog", "Draw local mist in the fog document"),
+            ] {
+                let off = cx.app.world_tool_off(tool);
+                let button = Button::new(id, label, tip).key(Bound::Focused("Return")).width(halves(w, 2));
+                if buttons.show(button.off(off.as_deref())) && let Err(why) = cx.app.take_world_tool(tool) {
+                    cx.app.error(why);
+                }
+            }
+        });
         if in_world && list.len() > 1 {
             self.link(cx, index, &list);
         }
@@ -176,7 +279,7 @@ fn area(ui: &dear_imgui_rs::Ui, frame: &Frame, off: Option<&str>) -> Option<Fram
     let mut ahead = forward;
     // One that leans is turned by its handles alone.
     if upright(up) {
-        let tip = Tip::new("Faces", "Its turn about the vertical, in degrees");
+        let tip = Tip::new("Turn", "Its turn about the vertical, in degrees");
         let mut yaw = forward[1].atan2(forward[0]).to_degrees();
         let mut turned = false;
         land::property(ui, "volume-faces", tip, None, |w| turned = Number::new("volume-faces", tip, w).step(0.5, 1).unit("\u{b0}").off(off).show(ui, &mut yaw));

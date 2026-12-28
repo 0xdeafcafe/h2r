@@ -19,7 +19,7 @@ struct Line {
     keys: String,
     default: String,
     place: Context,
-    original: Chord,
+    original: Option<Chord>,
 }
 
 struct Clash {
@@ -47,6 +47,51 @@ fn printed(chord: Chord) -> String {
     host_shell::words::keys(&chord.label())
 }
 
+// Keys handled by the focused kit control, outside the global bindings.
+const WORLD_KEYS: &[(&str, &str)] = &[
+    ("Return", "Paint · Choose a layer or material, toggle visibility or open the plant brush"),
+    ("Control + drag", "Paint · Remove hand paint"),
+    ("Option + click", "Paint · Pick the layer under the pointer"),
+    ("Shift + click", "Inspect · Sample lights and transparent surfaces"),
+    ("Arrows", "Inspect · Move the sample by one pixel"),
+    ("Space / Return", "Inspect · Select an edge or open its neighbour"),
+    ("Return", "Inspect · Choose the view, speed, step, pass or table, copy a value or check faces"),
+    ("G / R", "Pose · Move or turn the selected bone"),
+    ("X / Y / Z", "Pose · Constrain the handle to an axis"),
+    ("P / M", "Pose · Pin a limb or mirror the selected bone"),
+    ("H / F", "Pose · Hide the bones or frame the character"),
+    ("L / Shift + L", "Pose · Next or previous light"),
+    ("Command + S", "Pose · Name the working pose"),
+    ("Return", "Pose · Apply the focused pose, edit the stage or save a picture"),
+    ("Menu", "Pose · Copy or delete a saved pose"),
+    ("Escape", "Pose · Dismiss the shelf preview"),
+    ("Return", "Pose · Select, mirror or reset a hand, or edit a finger joint"),
+    ("Enter", "Creature · Pause or restart the preview, or show the flight path"),
+    ("F2", "Creature · Name the focused flock"),
+    ("Command + D", "Creature · Duplicate the flock"),
+    ("Delete", "Creature · Remove the focused rule, place or flock"),
+    ("Space", "Forge · Toggle the focused game type"),
+    ("Command + click", "Forge · Place another copy or extend a selection"),
+    ("Menu", "Forge · Delete a placement or restore the original"),
+    ("Enter", "Forge · Choose a piece, turn a placement or use the focused tool"),
+    ("Return on a level camera", "Pick it in Cameras"),
+    ("Space on Look through it", "Fly the camera or return to the outside view"),
+    ("Arrows in the picture frame", "Nudge the crop, with Shift for a larger step"),
+    ("Enter in the picture frame", "Set the level picture without the guides"),
+    ("Return on Add bot or Remove", "Change seats in the current round"),
+    ("Return on Reload level", "Apply outstanding edits by restarting a supported game"),
+    ("Space on Spartan or Free cam", "Choose whose eyes show the running level"),
+    ("Space on Keep level open", "Keep a ready game loaded after Stop"),
+    ("Return on Sandbox and loadout", "Choose the setup for the next start"),
+    ("Arrows on a gold end label", "Trim the start or end of the path"),
+    ("Return on a path row", "Pick its recipe and take the Path tool"),
+    ("Tab / Shift+Tab", "Volume: next or previous face over the picture"),
+    ("Return", "Volume: open Sound or Fog from Used by"),
+    ("Space", "Volume: toggle Faces, Isolate or Keep opposite"),
+    ("Return", "Volume: choose a face, move it or open a linked event"),
+    ("Return", "Squad: open the focused order, area or event"),
+];
+
 impl Default for Shortcuts {
     fn default() -> Self {
         let layout = bindings::current();
@@ -55,8 +100,11 @@ impl Default for Shortcuts {
             keys: String::new(),
             default: String::new(),
             place: r.context,
-            original: r.chord,
-        }).collect();
+            original: Some(r.chord),
+        }).chain(WORLD_KEYS.iter().map(|&(keys, does)| Line {
+            keys: host_shell::words::keys(keys), does: does.into(), place: Context::Viewport,
+            default: String::new(), original: None,
+        })).collect();
         let mut page = Self {
             layout, lines, undo: Vec::new(), redo: Vec::new(), find: String::new(), place: None,
             picked: None, editing: None, clash: None, reveal: None, sorted: None, modifiers: [false; 3],
@@ -70,14 +118,15 @@ impl Default for Shortcuts {
 impl Shortcuts {
     fn refresh(&mut self) {
         for (i, line) in self.lines.iter_mut().enumerate() {
-            let key = self.layout.get(i).copied().unwrap_or(Some(line.original));
+            let Some(original) = line.original else { continue };
+            let key = self.layout.get(i).copied().unwrap_or(Some(original));
             line.keys = key.map(printed).unwrap_or_else(|| "Unassigned".into());
-            line.default = if key == Some(line.original) { String::new() } else { printed(line.original) };
+            line.default = if key == Some(original) { String::new() } else { printed(original) };
         }
     }
 
     fn key(&self, n: usize) -> Option<Chord> {
-        self.layout.get(n).copied().unwrap_or(Some(self.lines[n].original))
+        self.layout.get(n).copied().unwrap_or(self.lines[n].original)
     }
 
     fn found(&self) -> Vec<usize> {
@@ -170,7 +219,7 @@ impl Shortcuts {
             return;
         }
         if chord.key == "Tab" { return }
-        if !bindings::editable(n) && self.lines[n].original != chord { return }
+        if !bindings::editable(n) && self.lines[n].original != Some(chord) { return }
         let others = bindings::conflicts(&self.layout, n, chord);
         if !others.is_empty() {
             self.editing = Some(n);
@@ -429,7 +478,7 @@ impl Screen for Shortcuts {
                     if MenuRow::new("change-key", "Change").does("Records a new key").off(fixed).show(ui) { self.start(n) }
                     let unchanged = self.lines[n].default.is_empty().then_some("Already at its default");
                     if MenuRow::new("restore-key", "Reset").does("Restores this command’s original key").off(unchanged).show(ui) {
-                        self.offer(n, self.lines[n].original);
+                        if let Some(original) = self.lines[n].original { self.offer(n, original) }
                     }
                     if MenuRow::new("copy-keys", "Copy list").does("Copies the visible commands and keys").show(ui) { self.copy(ui) }
                 }

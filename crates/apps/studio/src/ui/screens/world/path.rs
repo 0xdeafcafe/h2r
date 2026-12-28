@@ -1,24 +1,32 @@
 //! The Path tool's pane (docs/tools/path-array/studio-path-tool.md): what
 //! the path in hand comes to, the pieces it repeats, how they are spaced and
-//! turned, the picked point, and the level's other paths. The state and the
-//! writes are `app::path_tool`. A number that is dragged is written when it
-//! is let go (`DeskMut::path_settle`), so it is one step of Undo.
+//! turned, and the picked point. The state and writes are `app::path_tool`.
+//! A number that is dragged is written when it is let go
+//! (`DeskMut::path_settle`), so it is one step of Undo.
 
-use dear_imgui_rs::Ui;
+use std::collections::{HashMap, HashSet};
+
+use dear_imgui_rs::{TextureId, Ui};
+use dear_imgui_wgpu::ExternalTextureId;
 use path_array::{Align, Spacing};
+use scenario_edit::native_view::preview::{self, Matrix};
 use scenario_edit::{BlockKind, Role};
 
 use super::land;
 use super::place::piece_words;
 use crate::app::App;
+use crate::app::model_view::framing::{angles, fit};
 use crate::app::path_tool::{Budget, auto_handles, is_smooth, split};
-use crate::ui::kit::button::{Button, Tone};
+use crate::app::piece_models::Model;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::Number;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 
@@ -29,16 +37,76 @@ const FAR: f32 = 10.0;
 const OFF: f32 = 5.0;
 
 pub(super) struct Pane {
-    /// The path, its pieces, their spacing, their turn, the point, the
-    /// others.
-    open: [bool; 6],
+    /// The path, its pieces, their spacing, their turn and the point.
+    open: [bool; 5],
     /// The piece whose fields are shown.
     piece: usize,
+    pictures: Pictures,
 }
 
 impl Default for Pane {
     fn default() -> Self {
-        Self { open: [true; 6], piece: 0 }
+        Self { open: [true; 5], piece: 0, pictures: Pictures::default() }
+    }
+}
+
+struct Thumbnail {
+    id: ExternalTextureId,
+    _texture: wgpu::Texture,
+}
+
+/// Thumbnails of the current repeat list, keyed by their piece library IDs.
+#[derive(Default)]
+struct Pictures {
+    world: u64,
+    held: HashMap<String, Option<Thumbnail>>,
+    asked: bool,
+}
+
+impl Pictures {
+    fn begin(&mut self, cx: &mut Cx<'_, '_>, wanted: &HashSet<&str>) {
+        let world = cx.app.session.world_rev();
+        let same_world = self.world == world;
+        self.held.retain(|tag, picture| {
+            let keep = same_world && wanted.contains(tag.as_str());
+            if !keep && let Some(picture) = picture {
+                let _ = cx.gpu.renderer.unregister_external_texture(picture.id);
+            }
+            keep
+        });
+        self.world = world;
+        self.asked = false;
+    }
+
+    fn show(&mut self, cx: &mut Cx<'_, '_>, tag: &str, group: [u8; 4]) -> Option<TextureId> {
+        if let Some(picture) = self.held.get(tag) {
+            return picture.as_ref().map(|p| p.id.texture_id());
+        }
+        if self.asked || !cx.ui.is_rect_visible([cx.ui.content_region_avail()[0], size::row()]) {
+            return None;
+        }
+        self.asked = true;
+        let picture = match cx.app.piece_model(tag) {
+            Model::Reading => {
+                crate::perf::keep_drawing("path piece pictures");
+                return None;
+            }
+            Model::Ready(piece) => piece.bounds().and_then(|bounds| {
+                let size = [52, 32]; // The kit row's 26 by 16 point picture at 2×.
+                let camera = fit(bounds, &[], angles(group, bounds), size, 0.0);
+                let gpu = &mut cx.gpu;
+                let texture = preview::render(
+                    gpu.device, gpu.queue, &[(piece.as_ref(), Matrix::IDENTITY)], &camera, size, preview::WELL_BACKGROUND, true,
+                );
+                let id = gpu.renderer.register_external_texture(&texture.create_view(&Default::default())).ok()?;
+                Some(Thumbnail { id, _texture: texture })
+            }),
+            Model::None(_) => None,
+        };
+        let id = picture.as_ref().map(|p| p.id.texture_id());
+        self.held.insert(tag.to_owned(), picture);
+        crate::perf::keep_drawing("path piece pictures");
+        id
     }
 }
 
@@ -66,6 +134,13 @@ fn called(app: &App, block: BlockKind, palette: usize) -> String {
     name.map_or_else(|| format!("Number {palette}"), piece_words)
 }
 
+/// Resolve the exact tag in the level, including its group and full path.
+fn library_piece(app: &App, block: BlockKind, palette: usize) -> Option<(String, [u8; 4])> {
+    let scenario = app.session.scenario()?;
+    let tag = scenario.tags.get(&scenario.block(block).palette.get(palette)?.id)?;
+    Some((format!("tag:{}:{}", tag.group, tag.name.as_deref()?), tag.group.0))
+}
+
 /// Every piece of the level's lists, by kind.
 fn items(app: &App) -> Vec<Item> {
     let Some(s) = app.session.scenario() else { return Vec::new() };
@@ -81,10 +156,10 @@ fn items(app: &App) -> Vec<Item> {
 
 /// What a kind of thing has now and after, and whether that is too many.
 fn budget(b: &Budget) -> (Level, String) {
-    let most = b.max.map_or(String::new(), |m| format!(", of {m} at most"));
+    let most = b.max.map_or(String::new(), |m| format!(" · limit {m}"));
     let label = scenario_edit::layout::block(b.block).label;
     let level = if b.off.is_some() { Level::Warning } else { Level::Info };
-    (level, format!("{label}: {} now, {} with it{most}", b.now, b.after))
+    (level, format!("{label} · {} before, {} after{most}", b.now, b.after))
 }
 
 fn pieces_of(n: usize) -> String {
@@ -100,7 +175,6 @@ impl Pane {
             self.spacing(cx);
             self.turn(cx);
             self.point(cx);
-            self.others(cx);
         });
         // A bar let go, or a number typed and left.
         if !ui.is_any_item_active() {
@@ -121,7 +195,7 @@ impl Pane {
             Some(made) => {
                 off = made.off().map(str::to_owned);
                 if let Ok(l) = &made.layout {
-                    note = format!("{} over {:.1}", pieces_of(l.placements.len()), l.length);
+                    note = format!("{} · {:.2} units", pieces_of(l.placements.len()), l.length);
                 }
                 lines.extend(made.budget.iter().map(budget));
                 let sized = cx.app.path_tool.doc.recipe.points.iter().any(|p| p.scale != 1.0);
@@ -134,9 +208,12 @@ impl Pane {
                 }
             }
         }
-        form::band(ui, "path-this", id.as_deref().unwrap_or("A new path"), &note, &mut self.open[0]);
+        form::band(ui, "path-this", id.as_deref().unwrap_or("A new path"), "", &mut self.open[0]);
         if !self.open[0] {
             return;
+        }
+        if !note.is_empty() {
+            land::say(ui, Level::Info, &note);
         }
         for (level, words) in &lines {
             land::say(ui, *level, words);
@@ -145,20 +222,20 @@ impl Pane {
             let off = off.as_deref().or_else(|| cx.app.path_tool.preview_made().is_none().then_some("Draw it first"));
             let mut place = false;
             land::acts(ui, |w| {
-                place =
-                    Button::new("path-place", "Place it", "Puts the pieces in the level, as one step of Undo").tone(Tone::Primary).width(land::half(w)).off(off).show(ui);
+                place = Button::new("path-place", "Place it", "Puts the pieces in the level, as one step of Undo")
+                    .key(Bound::Own("Return")).tone(Tone::Primary).width(w).off(off).show(ui);
             });
             if place && let Err(why) = cx.app.desk_mut().path_place() {
                 cx.app.error(why);
             }
             return;
         };
+        let keep_warning = "The pieces stay in the level. The path recipe is removed with no Undo.";
+        land::say(ui, Level::Warning, keep_warning);
         let (mut remove, mut keep) = (false, false);
-        land::action_row(ui, |w, buttons| {
-            let half = land::half(w);
-            remove = buttons.show(Button::new("path-remove", "Remove it", "Takes the path and its pieces out of the level").width(half));
-            let does = "Forgets the line and leaves the pieces as things of their own. Undo does not bring the line back";
-            keep = buttons.show(Button::new("path-bake", "Keep the pieces", does).width(half));
+        bar::action_group(ui, |buttons| {
+            remove = buttons.show(Button::new("path-remove", "Remove it", "Takes the path and its pieces out of the level"));
+            keep = buttons.show(Button::new("path-bake", "Keep the pieces", keep_warning));
         });
         let done = if remove {
             cx.app.desk_mut().path_remove(&id).map(drop)
@@ -183,13 +260,17 @@ impl Pane {
         }
         let items = items(cx.app);
         let names: Vec<&str> = items.iter().map(|i| i.words.as_str()).collect();
+        let library_pieces: Vec<_> = cx.app.path_tool.doc.pieces.iter().map(|p| library_piece(cx.app, p.block, p.palette)).collect();
+        let wanted = library_pieces.iter().flatten().map(|(tag, _)| tag.as_str()).collect();
+        self.pictures.begin(cx, &wanted);
         let last = cx.app.path_tool.id.is_some() && count == 1;
         let (mut gone, mut put) = (None, None);
-        for i in 0..count {
+        for (i, library_piece) in library_pieces.iter().enumerate() {
             let piece = cx.app.path_tool.doc.pieces[i];
             let (id, name) = (format!("path-piece-{i}"), called(cx.app, piece.block, piece.palette));
             let on = self.piece == i;
-            let row = Row::new(&id, &name).list().icon(Icon::Crate).selected(on, cx.focused).does("One of what the path lays, in turn");
+            let picture = library_piece.as_ref().and_then(|(tag, group)| self.pictures.show(cx, tag, *group));
+            let row = Row::new(&id, &name).list().icon(Icon::Crate).picture(picture).selected(on, cx.focused).does("One of what the path lays, in turn");
             let hit = if last { row.show(ui) } else { row.trail_on_hover(Icon::Delete, "Take it out", "The path lays the others").show(ui) };
             if hit.trail {
                 gone = Some(i);
@@ -267,15 +348,23 @@ impl Pane {
                 }
             }
         }
-        let ends = [0.0, long.max(1.0)];
-        let tip = Tip::new("Starts after", "How far along the path the first of them starts");
-        changed |= number(ui, "path-start", tip, 0.0, &mut recipe.start_offset, |n| n.ends(ends).step(0.02, 2));
-        let tip = Tip::new("Stops before", "How far from the end of the path the last of them stops");
-        changed |= number(ui, "path-end", tip, 0.0, &mut recipe.end_offset, |n| n.ends(ends).step(0.02, 2));
-        if !matches!(recipe.spacing, Spacing::Count { .. }) {
-            let does = "Spreads them by a twentieth at most, for the last to end where the path does";
-            changed |= land::tick(ui, "path-fit", "And", "Reach the end", does, &mut recipe.scale_to_fit);
+        let trim = [
+            ("path-start", Tip::new("Start trim", "Leaves this much of the path clear before the first piece"), &mut recipe.start_offset),
+            ("path-end", Tip::new("End trim", "Leaves this much of the path clear after the last piece"), &mut recipe.end_offset),
+        ];
+        for (id, tip, value) in trim {
+            let ends = [0.0, long.max(1.0).max(*value as f32)];
+            changed |= number(ui, id, tip, 0.0, value, |n| n.ends(ends).step(0.02, 2).unit("units"));
         }
+        let tip = Tip::new("Reach the end", "Spreads the pattern by up to 5% to fill the space between the trims");
+        let off = matches!(recipe.spacing, Spacing::Count { .. }).then_some("Choose end-to-end or gap spacing to use Reach the end");
+        let mut fit = recipe.scale_to_fit && off.is_none();
+        land::property(ui, "path-fit", Tip::new("Fit", tip.does), None, |_| {
+            if button::check(ui, "path-fit", &tip, &mut fit, false, off) {
+                recipe.scale_to_fit = fit;
+                changed = true;
+            }
+        });
         if changed {
             cx.app.path_tool.touch();
         }
@@ -350,41 +439,41 @@ impl Pane {
             cx.app.error(why);
         }
     }
-
-    /// The paths the level has.
-    fn others(&mut self, cx: &mut Cx<'_, '_>) {
-        let ui = cx.ui;
-        let rows: Vec<(String, usize, usize)> = cx.app.path_tool.placed().iter().map(|p| (p.id.clone(), p.entries.len(), p.missing)).collect();
-        if rows.is_empty() {
-            return;
-        }
-        form::band(ui, "path-placed", "Paths of the level", &rows.len().to_string(), &mut self.open[5]);
-        for (id, pieces, missing) in rows.iter().filter(|_| self.open[5]) {
-            let on = cx.app.path_tool.id.as_ref() == Some(id);
-            let (key, note) = (format!("path-row-{id}"), if *missing > 0 { format!("{missing} deleted") } else { pieces_of(*pieces) });
-            let does = if *missing > 0 { "Some of its pieces were deleted by hand. The next change to it puts them back" } else { "Picks it, to change it" };
-            let icon = if *missing > 0 { Icon::Warning } else { Icon::Path };
-            let hit = Row::new(&key, id).list().icon(icon).note(&note).selected(on, cx.focused).does(does).show(ui);
-            if hit.clicked
-                && !on
-                && let Err(why) = cx.app.desk_mut().path_select(Some(id))
-            {
-                cx.app.error(why);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::world_tool::WorldTool;
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button as Mouse, Step};
+
+    fn draft(dir: &std::path::Path) -> App {
+        let (mut app, ..) = crate::app::tag_tests::opened_with_registry(
+            dir, scenario_edit::fixture::fixture(), tags::registry::Registry::builtin(),
+        );
+        app.open_page("world").unwrap();
+        app.take_world_tool(WorldTool::Path).unwrap();
+        app.desk_mut().path_pick_piece(0, BlockKind::Weapons, 0).unwrap();
+        app.path_tool.push_point([0.0, 0.0, 0.0]);
+        app.path_tool.push_point([6.2, 0.0, 0.0]);
+        app
+    }
+
+    fn click(h: &mut Headless, app: &mut App, id: &str) {
+        h.step(app, &Step::Click(format!("path-pane>{id}"), Mouse::Left)).unwrap();
+    }
+
+    fn weapons(app: &App) -> usize {
+        app.session.scenario().unwrap().block(BlockKind::Weapons).len()
+    }
 
     #[test]
     fn a_kind_that_is_full_is_a_warning_with_its_numbers() {
         let of = |max, off| Budget { block: BlockKind::Weapons, now: 2, after: 9, max, off };
         let (level, words) = budget(&of(Some(8), Some("too many".into())));
         assert_eq!(level, Level::Warning);
-        assert!(words.ends_with("2 now, 9 with it, of 8 at most"), "{words}");
+        assert!(words.ends_with("2 before, 9 after · limit 8"), "{words}");
         assert_eq!(budget(&of(None, None)).0, Level::Info);
     }
 
@@ -393,5 +482,72 @@ mod tests {
         assert!(items(&App::new()).is_empty());
         assert_eq!(called(&App::new(), BlockKind::Scenery, 3), "Number 3");
         assert_eq!([pieces_of(1), pieces_of(2)], ["1 piece", "2 pieces"]);
+    }
+
+    #[test]
+    fn place_checks_the_budget_and_keep_forgets_only_the_recipe() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = draft(dir.path());
+        let mut h = Headless::new([1440.0, 960.0], 1.0).unwrap();
+        h.frames(&mut app, 4).unwrap();
+
+        let before = weapons(&app);
+        let made = app.path_tool.preview_made().unwrap();
+        assert_eq!((made.budget[0].now, made.budget[0].after), (before, before + 6));
+        assert!(made.off().is_some(), "the fixture's full block cannot grow yet");
+        click(&mut h, &mut app, "###path-place");
+        assert_eq!(weapons(&app), before);
+        assert!(app.path_tool.id.is_none());
+
+        app.session.set_allow_growth(true);
+        // A fresh recipe value also refreshes the preview after the budget switch.
+        app.path_tool.doc.recipe.end_offset = 0.1;
+        h.frames(&mut app, 2).unwrap();
+        click(&mut h, &mut app, "###path-place");
+        let id = app.path_tool.id.as_deref().unwrap();
+        assert_eq!(app.path_tool.find(id).unwrap().entries.len(), 6);
+        assert_eq!(weapons(&app), before + 6);
+        assert!(h.scene.find("path-pane>###path-bake").is_ok());
+        assert!(h.scene.find("path-pane>###path-place").is_err());
+        assert!(h.scene.find("path-pane>###path-placed").is_err());
+
+        let rev = app.session.placement_rev();
+        click(&mut h, &mut app, "###path-bake");
+        assert!(app.path_tool.placed().is_empty());
+        assert_eq!(app.session.placement_rev(), rev, "keeping the pieces makes no placement edit");
+        assert_eq!(weapons(&app), before + 6);
+        assert!(h.scene.find("path-pane>###path-place").is_ok());
+    }
+
+    #[test]
+    fn repeat_rows_trim_resets_and_reach_end_act_on_the_preview() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = draft(dir.path());
+        app.session.set_allow_growth(true);
+        app.desk_mut().path_pick_piece(1, BlockKind::Weapons, 0).unwrap();
+        app.path_tool.doc.recipe.start_offset = 0.2;
+        app.path_tool.doc.recipe.end_offset = 0.1;
+        let mut h = Headless::new([1440.0, 960.0], 1.0).unwrap();
+        h.frames(&mut app, 4).unwrap();
+
+        click(&mut h, &mut app, "##path-piece-1-trail");
+        assert_eq!(app.path_tool.doc.pieces.len(), 1);
+        assert_eq!(app.path_tool.doc.recipe.pieces.len(), 1);
+        assert!(h.scene.find("path-pane>###path-piece-1").is_err());
+        assert!(h.scene.find("path-pane>###path-piece-0").is_ok());
+
+        click(&mut h, &mut app, "##path-start-mark");
+        assert_eq!(app.path_tool.doc.recipe.start_offset, 0.0);
+        assert_eq!(app.path_tool.doc.recipe.end_offset, 0.1);
+        click(&mut h, &mut app, "##path-end-mark");
+        assert_eq!(app.path_tool.doc.recipe.end_offset, 0.0);
+        click(&mut h, &mut app, "###path-fit");
+        assert!(app.path_tool.doc.recipe.scale_to_fit);
+        let layout = app.path_tool.preview_made().unwrap().layout.as_ref().unwrap();
+        assert_eq!(layout.placements.len(), 6);
+        assert!((layout.placements[0].stretch - layout.length / 6.0).abs() < 1e-6);
+        assert!(h.scene.find("path-pane>Reach the end###path-fit").is_ok());
     }
 }

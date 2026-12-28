@@ -35,6 +35,16 @@ pub enum Ask {
 pub struct Inspect {
     /// The Inspect tool of the World's strip is on: a click picks.
     pub on: bool,
+    /// The last sealed-frame answer. No continuous sampling while playing.
+    pub sample: Option<Value>,
+    pub point: Option<[f32; 2]>,
+    paused: bool,
+    session: Option<(String, String)>,
+    pub edge: usize,
+    pub vertices: bool,
+    pub lens: usize,
+    pub focus_face: Option<String>,
+    pub check_note: Option<String>,
     pub asks: Vec<Ask>,
     /// The speed shown, an index of [`SPEEDS`].
     pub speed: usize,
@@ -60,6 +70,8 @@ impl Inspect {
     pub fn json(&self) -> Value {
         json!({
             "on": self.on,
+            "frame": self.sample.as_ref().and_then(|v| v["frame"].as_u64()),
+            "lens": ["Face", "Why", "Layers", "Values"].get(self.lens),
             "speed": SPEEDS[self.speed.min(SPEEDS.len() - 1)].1,
             "step": self.step_ticks(),
             "landed": self.landed.as_ref().map(ToString::to_string),
@@ -72,7 +84,25 @@ impl Inspect {
 impl Play {
     /// Once a frame: the asks go to the game.
     pub fn inspect_pump(&mut self, app: &mut App) {
-        let asks = std::mem::take(&mut app.pairing.inspect.asks);
+        let published = app.pairing.published.as_ref();
+        let paused = published.is_some_and(|s| s["paused"] == true);
+        let session = published.map(|s| (s["session"]["instance"].to_string(), s["map"].to_string()));
+        let state = &mut app.pairing.inspect;
+        if state.session != session || (state.paused && !paused) {
+            for key in state.hits.keys() {
+                app.inspect_cache.faces.remove(key);
+            }
+            if state.sample.take().is_some() {
+                state.landed = None;
+                state.rail.clear();
+                state.hits.clear();
+                state.point = None;
+            }
+            state.pending.clear();
+            state.session = session;
+        }
+        state.paused = paused;
+        let asks = std::mem::take(&mut state.asks);
         if asks.is_empty() {
             return;
         }
@@ -89,9 +119,11 @@ impl Play {
                         state.note = Some(format!("the game does not offer {PICK}"));
                         continue;
                     }
-                    state.pending.push((at, shift));
                     let [x, y] = super::pane_size::in_frame(rect, at);
-                    let params = json!({"x": x, "y": y, "unit": "fraction"});
+                    state.pending.push(([x, y], shift));
+                    // The light probe replays the lights. Only ask for it on
+                    // a deliberate pixel pick, never on a normal click.
+                    let params = json!({"x": x, "y": y, "unit": "fraction", "lights": shift, "transparents": shift});
                     self.call(PICK, params, Purpose::Inspect);
                 }
                 Ask::Speed(i) => {
@@ -112,11 +144,8 @@ impl Play {
     pub(super) fn inspect_answer(&mut self, app: &mut App, method: &str, result: Result<Value, agent_proto::RpcError>) {
         match (method, result) {
             (PICK, Ok(answer)) => {
-                let (at, shift) = if app.pairing.inspect.pending.is_empty() {
-                    ([0.5, 0.5], false)
-                } else {
-                    app.pairing.inspect.pending.remove(0)
-                };
+                if app.pairing.inspect.pending.is_empty() { return; }
+                let (at, shift) = app.pairing.inspect.pending.remove(0);
                 app.land_pick(&answer, at, shift);
             }
             (PICK, Err(why)) => {

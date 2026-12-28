@@ -12,13 +12,12 @@ use crate::ui::kit::bar::{action_group, action_group_spaced, action_width};
 use crate::ui::kit::card::picture;
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::tips;
-use crate::ui::kit::drawer::Act;
 use crate::ui::kit::tile::Thumb;
 
 /// A preset tile's picture, square, in points.
-const TILE: f32 = 72.0;
+const TILE: f32 = 48.0;
 /// The key's direction ball, and the fill's and rim's.
-const BALL: f32 = 96.0;
+const BALL: f32 = 72.0;
 const SMALL_BALL: f32 = 64.0;
 /// The sphere's radius in a tile, a share of its side.
 const SPHERE: f32 = 0.42;
@@ -26,16 +25,18 @@ const SPHERE: f32 = 0.42;
 /// The card, after the Background card.
 pub(super) fn lighting_card(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
     let changed = app.pose.light.changed();
-    let acts = [
-        Act::button("Save as\u{2026}", "pose-light-save", ButtonKind::Ghost).tip("Keep this light under a name of your own"),
-        Act::button("Reset", "pose-light-reset", ButtonKind::Ghost).off((!changed).then_some("The light is as its preset has it")).tip("Back to the preset as it was"),
-    ];
-    let head = crate::ui::kit::pane::section_card::CardHead::new("Lighting").acts(&acts);
-    match crate::ui::kit::pane::section_card::card(ui, "##pose-lighting-card", head, || body(ui, app, st, gpu)) {
-        Some(0) => st.light_name = Some(String::new()),
-        Some(_) => app.pose.light.reset(),
-        None => {}
-    }
+    crate::ui::kit::words::section(ui, "Lighting");
+    action_group(ui, |row| {
+        if row.ghost("Save as…", "pose-light-save") {
+            st.light_name = Some(String::new());
+        }
+        tips::says(ui, "Keeps this light under a name of your own");
+        if row.action_off("Reset", "pose-light-reset", (!changed).then_some("The light matches its preset")) {
+            app.pose.light.reset();
+        }
+        tips::says(ui, "Returns to the original preset");
+    });
+    body(ui, app, st, gpu);
 }
 
 fn body(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {

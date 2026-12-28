@@ -1,14 +1,14 @@
 //! The Squad tool on the picture (docs/apps/studio/encounters.md,
-//! "On the picture"): each starting location as the character glyph
-//! with a line the way it faces, each firing position as a small disc in
-//! its area's colour, each area's hull round its positions, and the
-//! selected squad's order as lines to the areas it sends the squad to.
+//! "On the picture"): numbered starts for the selected squad, a line
+//! the way each start faces, and the selected order's primary and
+//! secondary area links. Each firing position has a dot in its area's
+//! colour and each area has a hull round its positions.
 //! A press picks a spawn or a position and a drag moves it over the level;
 //! a press on neither puts there what the Squad tool has armed. The gizmo
 //! moves and turns the selected one (`ViewportView::encounter_gizmo`).
 use dear_imgui_rs::Ui;
 use dear_imguizmo::{GuizmoExt, Mode, Operation};
-use scenario_edit::encounters::{self as enc, EncounterState, Target};
+use scenario_edit::encounters::{self as enc, AreaSet, EncounterState, Target};
 use scenario_edit::geometry::{self, Camera, Vec3};
 use scenario_edit::marker_view::game_markers::look;
 
@@ -17,6 +17,8 @@ use super::stage::Stage;
 use super::{GizmoAt, GizmoOp, GizmoSurface, Pointer, Press, StageAction, ViewportView, gizmo_look, gizmo_snap};
 use crate::app::encounters::{EncounterAction, Placing, yaw_from};
 use crate::theme::{self, icon};
+use crate::ui::kit::marks::Over;
+use crate::ui::kit::tokens::{self as t, size, space};
 
 /// How far a spawn's facing line reaches, world units.
 pub const FACING: f32 = 0.8;
@@ -105,22 +107,83 @@ pub fn area_of(state: &EncounterState, target: Option<Target>) -> Option<(usize,
     }
 }
 
-/// The lines of squad `squad`'s order: from the squad's spawns' centre to
-/// each area's mean, primary ones first (`true`), then secondary.
-pub fn order_lines(state: &EncounterState, squad: usize) -> Vec<(Vec3, Vec3, bool)> {
+struct OrderLine {
+    from: Vec3,
+    to: Vec3,
+    area: String,
+    set: AreaSet,
+}
+
+impl OrderLine {
+    fn ink(&self) -> [f32; 4] {
+        match self.set {
+            AreaSet::Primary => t::LINK,
+            AreaSet::Secondary => t::GOLD,
+        }
+    }
+
+    fn label(&self) -> String {
+        let role = match self.set {
+            AreaSet::Primary => "Primary",
+            AreaSet::Secondary => "Secondary",
+        };
+        format!("{role} · {}", self.area)
+    }
+}
+
+/// From the selected start, or the squad's centre, to each area's mean.
+fn order_lines(state: &EncounterState, selected: Option<Target>) -> Vec<OrderLine> {
     let e = &state.now;
-    let Some(s) = e.squads.get(squad) else { return Vec::new() };
-    let (Some(from), Ok(order)) = (s.centre(), usize::try_from(s.order())) else {
+    let Some(s) = squad_of(selected).and_then(|s| e.squads.get(s)) else { return Vec::new() };
+    let from = match selected {
+        Some(Target::Start(_, i)) => s.starts.get(i).map(|raw| enc::start_position(raw)),
+        _ => s.centre(),
+    };
+    let (Some(from), Ok(order)) = (from, usize::try_from(s.order())) else {
         return Vec::new();
     };
     let Some(order) = e.orders.get(order) else { return Vec::new() };
-    let mean = |r: &enc::AreaRef| {
-        let z = e.zones.get(usize::try_from(r.zone).ok()?)?;
-        z.area_mean(usize::try_from(r.area).ok()?)
-    };
-    let primary = order.primary.iter().filter_map(|r| Some((from, mean(r)?, true)));
-    let secondary = order.secondary.iter().filter_map(|r| Some((from, mean(r)?, false)));
-    primary.chain(secondary).collect()
+    [AreaSet::Primary, AreaSet::Secondary]
+        .into_iter()
+        .flat_map(|set| order.set(set).iter().map(move |r| (set, r)))
+        .filter_map(|(set, r)| {
+            let zone = e.zones.get(usize::try_from(r.zone).ok()?)?;
+            let area = usize::try_from(r.area).ok()?;
+            let to = zone.area_mean(area)?;
+            let mut area = zone.area_name(area)?;
+            if area.is_empty() {
+                area = "Unnamed area".into();
+            }
+            Some(OrderLine { from, to, area, set })
+        })
+        .collect()
+}
+
+/// Keep the dash pattern in world space while limiting the geometry sent
+/// to the game for long lines.
+fn order_dashes(from: Vec3, to: Vec3) -> impl Iterator<Item = (Vec3, Vec3)> {
+    let step = geometry::sub(to, from);
+    let length = geometry::dot(step, step).sqrt();
+    let count = if length.is_finite() { ((length / 0.7).ceil() as usize).min(64) } else { 0 };
+    let along = move |n: f32| geometry::add(from, geometry::scale(step, n / count as f32));
+    (0..count).map(move |n| (along(n as f32), along(n as f32 + 0.55)))
+}
+
+/// The selected start's facing stroke is displaced sideways in the
+/// picture so a move arrow aligned with its yaw stays legible.
+fn facing_tick(from: [f32; 2], to: [f32; 2], size: [f32; 2]) -> Option<[[f32; 2]; 2]> {
+    let size = size.map(|n| n.max(1.0));
+    let delta = [0, 1].map(|i| (to[i] - from[i]) * size[i]);
+    let length = delta[0].hypot(delta[1]);
+    if !length.is_finite() || length < 1.0 {
+        return None;
+    }
+    let along = delta.map(|d| d / length);
+    let [x, y] = along;
+    let side = [-y, x];
+    Some([12.0, 36.0].map(|d| {
+        [0, 1].map(|i| from[i] + (side[i] * 10.0 + along[i] * d) / size[i])
+    }))
 }
 
 fn visible(desk: &Desk<'_>, zone: &enc::Zone, at: Vec3) -> bool {
@@ -368,9 +431,9 @@ impl ViewportView {
 
 /// The encounters in world space, for the game to draw
 /// (`super::world_marks`): each area's hull, each firing position's dot, the
-/// selected squad's order, each spawn as a dot and the line it faces
-/// along, the checks' rings and the paired game's actors. The captions
-/// (the squad's name, each actor's behaviour) stay Studio's.
+/// selected squad's order, each spawn as a dot, the checks' rings and
+/// the paired game's actors. The captions and the selected start's
+/// facing stroke stay Studio's.
 pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
     if !desk.encounters_open() {
         return;
@@ -408,22 +471,29 @@ pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
             }
         }
     }
-    if let Some(s) = squad {
-        for (from, to, primary) in order_lines(state, s) {
-            let colour = if primary { theme::ACCENT } else { theme::DIM };
-            marks.line(from, to, colour, if primary { 2.0 } else { 1.0 });
-            marks.ring(to, POSITION_DOT * 2.0, colour, 1.5);
+    for line in order_lines(state, selected) {
+        let colour = line.ink();
+        match line.set {
+            AreaSet::Primary => marks.line(line.from, line.to, colour, 2.5),
+            AreaSet::Secondary => {
+                for (from, to) in order_dashes(line.from, line.to) {
+                    marks.line(from, to, colour, 2.0);
+                }
+            }
         }
+        marks.ring(line.to, POSITION_DOT * 2.0, colour, 1.5);
     }
     for (s, q) in e.squads.iter().enumerate() {
         let mine = squad == Some(s);
         for (i, raw) in q.starts.iter().enumerate() {
             let p = enc::start_position(raw);
-            let yaw = enc::start_facing(raw)[0];
-            let tip = geometry::add(p, [yaw.cos() * FACING, yaw.sin() * FACING, 0.0]);
             let picked = selected == Some(Target::Start(s, i));
-            let colour = if picked || mine { theme::TEXT } else { spawn_colour() };
-            marks.line(p, tip, colour, if picked { 2.0 } else { 1.5 });
+            if !picked {
+                let yaw = enc::start_facing(raw)[0];
+                let tip = geometry::add(p, [yaw.cos() * FACING, yaw.sin() * FACING, 0.0]);
+                let colour = if mine { theme::TEXT } else { spawn_colour() };
+                marks.line(p, tip, colour, 1.5);
+            }
             marks.dot(p, SPAWN_DOT, spawn_colour());
             if picked {
                 marks.ring(p, SPAWN_DOT * 2.0, theme::TEXT, 1.5);
@@ -470,8 +540,14 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
     if state.error.is_some() {
         return;
     }
-    let aspect = rect[2] / rect[3].max(1.0);
-    let screen = |p: Vec3| cam.project(p, aspect).map(|[x, y]| [rect[0] + x * rect[2], rect[1] + y * rect[3]]);
+    let origin = [rect[0], rect[1]];
+    let viewport_size = [rect[2], rect[3]];
+    let aspect = viewport_size[0] / viewport_size[1].max(1.0);
+    let project = |p: Vec3| cam.project(p, aspect).filter(|uv| uv.iter().all(|n| n.is_finite()));
+    let pixels = |uv: [f32; 2]| [0, 1].map(|i| origin[i] + uv[i] * viewport_size[i]);
+    let screen = |p: Vec3| project(p).map(pixels);
+    let visible = |p: [f32; 2]| p.iter().all(|n| (0.0..=1.0).contains(n));
+    let picture = Over::new(origin, viewport_size);
     let selected = desk.encounter_selected();
     let squad = squad_of(selected);
     let area = area_of(state, selected);
@@ -506,14 +582,14 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
             }
         }
     }
-    // The selected squad's order.
-    if let Some(s) = squad {
-        for (from, to, primary) in order_lines(state, s).into_iter().filter(|_| !by_game) {
-            if let (Some(a), Some(b)) = (screen(from), screen(to)) {
-                let colour = if primary { theme::ACCENT } else { theme::DIM };
-                dl.add_line(a, b, colour).thickness(if primary { 2.0 } else { 1.0 }).build();
-                dl.add_circle(b, 5.0, colour).thickness(1.5).build();
+    let routes = order_lines(state, selected);
+    for line in routes.iter().filter(|_| !by_game) {
+        if let (Some(from), Some(to)) = (project(line.from), project(line.to)) {
+            match line.set {
+                AreaSet::Primary => picture.lines(&[[from, to]], line.ink(), true),
+                AreaSet::Secondary => picture.dashed(&[[from, to]], line.ink()),
             }
+            picture.dots(&[to], line.ink());
         }
     }
     // The spawns: the character glyph, and the way each faces.
@@ -521,17 +597,26 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
     for (s, q) in e.squads.iter().enumerate() {
         let mine = squad == Some(s);
         for (i, raw) in q.starts.iter().enumerate() {
+            let picked = selected == Some(Target::Start(s, i));
+            if by_game && !picked {
+                continue;
+            }
             let p = enc::start_position(raw);
-            let Some(at) = screen(p) else { continue };
+            let Some(uv) = project(p) else { continue };
+            let at = pixels(uv);
             let yaw = enc::start_facing(raw)[0];
             let tip = geometry::add(p, [yaw.cos() * FACING, yaw.sin() * FACING, 0.0]);
-            let picked = selected == Some(Target::Start(s, i));
-            let colour = if picked || mine { theme::TEXT } else { spawn_colour() };
-            if let Some(b) = screen(tip).filter(|_| !by_game) {
-                dl.add_line(at, b, colour).thickness(if picked { 2.0 } else { 1.5 }).build();
+            if let Some(end) = project(tip) {
+                if picked {
+                    if let Some(tick) = facing_tick(uv, end, viewport_size) {
+                        picture.lines(&[tick], t::TEXT, true);
+                    }
+                } else {
+                    let colour = if mine { theme::TEXT } else { spawn_colour() };
+                    picture.trace(&[Some(uv), Some(end)], colour, false);
+                }
             }
             if by_game {
-                // The game draws the glyph and the facing line.
                 continue;
             }
             dl.add_text([at[0] - glyph_w[0] * 0.5, at[1] - glyph_w[1] * 0.5], spawn_colour(), icon::USERS);
@@ -576,6 +661,28 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
             }
         }
     }
+    let cursor = ui.cursor_screen_pos();
+    for line in routes {
+        if let Some(uv) = project(line.to).filter(|&uv| visible(uv)) {
+            let [x, y] = pixels(uv);
+            // Keep the roles apart when both sets name the same area.
+            let dy = match line.set {
+                AreaSet::Primary => -size::TOOL - space::ICON,
+                AreaSet::Secondary => space::ICON,
+            };
+            picture.chip(ui, [x + space::WORD, y + dy], &line.label(), line.ink());
+        }
+    }
+    if let Some((s, squad)) = squad.and_then(|s| e.squads.get(s).map(|q| (s, q))) {
+        for (i, start) in squad.starts.iter().enumerate() {
+            if let Some(uv) = project(enc::start_position(start)).filter(|&uv| visible(uv)) {
+                let [x, y] = pixels(uv);
+                let ink = if selected == Some(Target::Start(s, i)) { t::LINK } else { t::TEXT };
+                picture.chip(ui, [x + space::WORD, y + space::ICON], &(i + 1).to_string(), ink);
+            }
+        }
+    }
+    ui.set_cursor_screen_pos(cursor);
 }
 
 #[cfg(test)]
@@ -627,6 +734,46 @@ mod tests {
 
     fn at_of(app: &App, target: Target) -> Vec3 {
         app.session.encounters().unwrap().now.raw(target).map(enc::start_position).unwrap()
+    }
+
+    #[test]
+    fn picking_a_start_anchors_both_order_sets_to_it() {
+        let t = Temp::new("squad-tool-order-lines");
+        let mut app = level(&t);
+        app.encounter_apply(EncounterAction::AddOrderArea {
+            order: 0,
+            set: AreaSet::Secondary,
+            zone: 0,
+            area: 0,
+            kind: 0,
+        }).unwrap();
+        let mut tool = SquadInput::default();
+        let start = [12.0, 0.0, 0.0];
+        assert!(input(&mut tool, &mut app, &over(start), Press::click(false), true, SIZE));
+        assert_eq!(app.encounters.selected, Some(Target::Start(0, 1)));
+        let state = app.session.encounters().unwrap();
+        let lines = order_lines(state, app.encounters.selected);
+        assert_eq!(lines.len(), 2);
+        assert!(lines.iter().all(|line| line.from == start));
+        assert_eq!(lines[0].to, [20.0, 8.0, 0.0]);
+        assert_eq!(lines[0].label(), "Primary · back");
+        assert_eq!(lines[1].to, [10.5, 5.0, 0.0]);
+        assert_eq!(lines[1].label(), "Secondary · front");
+        assert_eq!(order_lines(state, Some(Target::Squad(0)))[0].from, [11.0, 0.0, 0.0]);
+        assert!(order_lines(state, Some(Target::Squad(1))).is_empty());
+    }
+
+    #[test]
+    fn secondary_world_lines_have_gaps_and_bounded_geometry() {
+        let from = [0.0; 3];
+        let to = [2.0, 0.0, 0.0];
+        let dashes: Vec<_> = order_dashes(from, to).collect();
+        assert_eq!(dashes.len(), 3);
+        assert_eq!(dashes[0].0, from);
+        assert!(dashes.windows(2).all(|pair| pair[0].1[0] < pair[1].0[0]));
+        assert!(dashes.last().unwrap().1[0] < to[0]);
+        assert_eq!(order_dashes(from, from).count(), 0);
+        assert_eq!(order_dashes(from, [1000.0, 0.0, 0.0]).count(), 64);
     }
 
     #[test]

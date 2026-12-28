@@ -2,7 +2,7 @@
 //! has it. Out of the hand they stand as they are after a while, so that a
 //! picture taken twice is the same; with the tool in hand they move.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 #[cfg(feature = "native")]
 use std::time::Instant;
@@ -23,6 +23,9 @@ use super::flock_frame;
 const SETTLED: f32 = 10.0;
 /// The most time one frame catches up on.
 const BEHIND: f32 = 0.2;
+/// Five samples a second at 30 simulation steps a second.
+const FLIGHT_STRIDE: u8 = 6;
+const FLIGHT_SAMPLES: usize = 8 * 5;
 /// The side of a square of the ground whose corners' heights are kept, and
 /// the most new corners a frame looks for: each is a look over the whole
 /// level.
@@ -48,6 +51,51 @@ struct Way {
     body: Body,
     tag: Option<TagId>,
     going: Going,
+    flight: Flight,
+}
+
+/// The last eight seconds of one bird's flight, sampled in simulation time.
+#[derive(Default)]
+struct Flight {
+    birth: Option<u64>,
+    until_sample: u8,
+    points: VecDeque<Vec3>,
+}
+
+impl Flight {
+    fn clear(&mut self) {
+        self.birth = None;
+        self.until_sample = 0;
+        self.points.clear();
+    }
+
+    fn step(&mut self, bird: Option<&Animal>) {
+        let birth = bird.map(|bird| bird.birth);
+        if birth != self.birth {
+            self.clear();
+            self.birth = birth;
+        }
+        let Some(bird) = bird else { return };
+        if self.until_sample == 0 {
+            if self.points.len() == FLIGHT_SAMPLES {
+                let _ = self.points.pop_front();
+            }
+            self.points.push_back(bird.at);
+            self.until_sample = FLIGHT_STRIDE;
+        }
+        self.until_sample -= 1;
+    }
+}
+
+impl Way {
+    fn step(&mut self) {
+        self.going.step(&self.flock, self.area.as_ref(), &self.body, &[]);
+        if self.body.flies {
+            // New animals join at the back, so the first stays the example
+            // until it leaves. Its birth distinguishes it from the next one.
+            self.flight.step(self.going.animals.first());
+        }
+    }
 }
 
 /// The heights of the ground, by its corners.
@@ -68,6 +116,7 @@ pub struct Life {
     ways: Vec<Way>,
     clock: Option<Instant>,
     due: f32,
+    restarting: bool,
     floor: Floor,
     shown: Arc<Vec<Shown>>,
     /// Rises when what is shown does.
@@ -83,6 +132,30 @@ impl Life {
         self.serial
     }
 
+    /// Positions from oldest to newest for the current example bird.
+    pub fn flight(&self, index: usize) -> impl Iterator<Item = Vec3> + '_ {
+        self.ways.get(index).into_iter().flat_map(|way| way.flight.points.iter().copied())
+    }
+
+    pub(super) fn clear_flight(&mut self, index: usize) {
+        if let Some(way) = self.ways.get_mut(index) {
+            way.flight.clear();
+        }
+    }
+
+    pub(super) fn reset_clock(&mut self) {
+        self.clock = None;
+    }
+
+    pub(super) fn restart(&mut self) {
+        self.restarting = true;
+        self.reset_clock();
+        self.due = 0.0;
+        for way in &mut self.ways {
+            way.flight.clear();
+        }
+    }
+
     /// Whether flock `index` flies, as most do.
     pub fn flies(&self, index: usize) -> bool {
         self.ways.get(index).is_none_or(|w| w.body.flies)
@@ -92,6 +165,7 @@ impl Life {
     /// were stopped.
     pub(super) fn rest(&mut self) {
         self.of = None;
+        self.reset_clock();
     }
 
     /// How many of flock `index` there are.
@@ -150,14 +224,15 @@ impl App {
     /// The preview as it is now: once a frame, before the World is drawn.
     /// Answers whether it moves, and so wants another frame.
     pub fn creatures_go(&mut self, now: Instant) -> bool {
-        let since = self.creatures.life.clock.replace(now).map_or(0.0, |was| now.duration_since(was).as_secs_f32());
-        if self.session.flocks().is_empty() && self.creatures.life.ways.is_empty() {
+        let moves = self.creatures.moves();
+        let life = &mut self.creatures.life;
+        let clock = std::mem::replace(&mut life.clock, moves.then_some(now));
+        if self.session.flocks().is_empty() && life.ways.is_empty() && !life.restarting {
             return false;
         }
-        let moves = self.creatures.moves();
         let mut changed = self.creatures_set_going(moves);
-        if moves {
-            changed |= self.creatures_step(since.min(BEHIND));
+        if let Some(was) = clock.filter(|_| moves) {
+            changed |= self.creatures_step(now.duration_since(was).as_secs_f32().min(BEHIND));
         }
         if changed {
             self.creatures_show();
@@ -165,15 +240,17 @@ impl App {
         moves && self.creatures.life.ways.iter().any(|w| !w.going.animals.is_empty() || w.flock.count[1] > 0)
     }
 
-    /// Set each flock that changed going as it is now. One that moves goes
-    /// on from where it was: its numbers are seen to work at once.
+    /// Set each flock that changed going as it is now. Keep the moving
+    /// flock for steering edits, and start again for new entries or exits.
     fn creatures_set_going(&mut self, moves: bool) -> bool {
         let of = [self.session.world_rev(), self.session.placement_rev(), self.tags.rev()];
+        let restart = self.creatures.life.restarting;
         // A drag of one that stands is shown when it ends.
-        if self.creatures.life.of == Some(of) || (!moves && self.creatures.in_gesture()) {
+        if !restart && (self.creatures.life.of == Some(of) || (!moves && self.creatures.in_gesture())) {
             return false;
         }
-        let other = self.creatures.life.of.is_none_or(|was| was[0] != of[0]);
+        self.creatures.life.restarting = false;
+        let other = restart || self.creatures.life.of.is_none_or(|was| was[0] != of[0]);
         self.creatures.life.of = Some(of);
         let mut old: Vec<Option<Way>> =
             if other { Vec::new() } else { std::mem::take(&mut self.creatures.life.ways).into_iter().map(Some).collect() };
@@ -189,11 +266,20 @@ impl App {
             let was = was.and_then(Option::take);
             let same = was.as_ref().is_some_and(|w| w.flock == flock && w.area == area && w.body == body && w.tag == tag);
             changed |= !same;
-            let going = match was {
-                Some(w) if same || moves => w.going,
-                _ => Going::after(SETTLED, i as u64 + 1, &flock, area.as_ref(), &body),
+            let ends_changed = was.as_ref().is_some_and(|w| w.flock.sources != flock.sources || w.flock.sinks != flock.sinks);
+            let fresh = || {
+                let seconds = if restart || (moves && ends_changed) { STEP } else { SETTLED };
+                Going::after(seconds, i as u64 + 1, &flock, area.as_ref(), &body)
             };
-            ways.push(Way { flock, area, body, tag, going });
+            let (going, flight) = match was {
+                Some(w) if same => (w.going, w.flight),
+                Some(mut w) if moves && !ends_changed => {
+                    w.flight.clear();
+                    (w.going, w.flight)
+                }
+                _ => (fresh(), Flight::default()),
+            };
+            ways.push(Way { flock, area, body, tag, going, flight });
         }
         self.creatures.life.ways = ways;
         changed
@@ -206,7 +292,7 @@ impl App {
         life.due -= steps as f32 * STEP;
         for way in &mut life.ways {
             for _ in 0..steps {
-                way.going.step(&way.flock, way.area.as_ref(), &way.body, &[]);
+                way.step();
             }
         }
         steps > 0
@@ -267,6 +353,45 @@ mod tests {
         floor.left = 0;
         assert!(at(2.5, &mut floor).is_some());
         assert_eq!(at(5.5, &mut floor), None);
+    }
+
+    #[test]
+    fn flight_keeps_eight_seconds_of_one_bird_and_starts_fresh_when_it_leaves() {
+        use ::content::creatures_doc::{Manner, Source};
+
+        let mut flock = Flock {
+            count: [1, 2],
+            sources: vec![Source { at: [0.0, 0.0, 4.0], ..Source::default() }],
+            ..Flock::default()
+        };
+        flock.go_about(Manner::from_id("birds").unwrap());
+        let mut way = Way {
+            flock,
+            area: None,
+            body: Body { flies: true, speed: 3.0, turn: 2.0, quickens: 6.0 },
+            tag: None,
+            going: Going::new(1),
+            flight: Flight::default(),
+        };
+
+        way.step();
+        let birth = way.going.animals[0].birth;
+        let mut samples = vec![way.going.animals[0].at];
+        for _ in 0..40 {
+            for _ in 0..6 {
+                way.step();
+            }
+            assert_eq!(way.going.animals[0].birth, birth);
+            samples.push(way.going.animals[0].at);
+        }
+        assert_ne!(samples[0], samples[40]);
+        assert_eq!(way.flight.points.iter().copied().collect::<Vec<_>>(), samples[1..]);
+
+        way.going.animals.remove(0);
+        way.step();
+        let next = &way.going.animals[0];
+        assert_ne!(next.birth, birth);
+        assert_eq!(way.flight.points.iter().copied().collect::<Vec<_>>(), [next.at]);
     }
 
     #[test]

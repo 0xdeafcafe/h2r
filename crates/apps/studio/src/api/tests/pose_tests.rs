@@ -48,6 +48,29 @@ fn pose_open_lists_the_characters_and_brings_the_page_forward() {
 }
 
 #[test]
+fn the_stage_rows_change_the_backdrop_without_touching_the_pose() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let (_t, mut app, mut api) = open("pose-stage-rows");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    call(&mut api, &mut app, m::POSE_SELECT, json!({"node":"arm"}));
+    let before = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    let mut h = Headless::new([1600.0, 1000.0], 1.0).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    for id in ["###rig-backdrop", "###menu-rig-backdrop-5", "###rig-stage-edit"] {
+        h.step(&mut app, &Step::Click(id.into(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+    }
+    assert_eq!(app.pose.background.kind, crate::app::pose_background::Kind::Transparent);
+    assert!(h.scene.items.iter().any(|item| item.label.contains("pose-background-kind")));
+    let after = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert_eq!(after["bones"], before["bones"]);
+    assert_eq!(after["can_undo"], before["can_undo"]);
+}
+
+#[test]
 fn pose_get_answers_the_stickman_at_rest_and_refuses_with_no_character() {
     let (_t, mut app, mut api) = open("pose-get");
     let e = api.call(&mut app, m::POSE_GET, json!({})).unwrap_err();

@@ -20,9 +20,11 @@ use crate::app::CinematicAction;
 use crate::ui::kit::marks;
 use crate::ui::kit::tokens as t;
 
-/// The lens a camera is drawn with, in the game's degrees: the map holds
-/// none, and this is the one Studio looks through it with.
-const LENS: f32 = crate::camera::DEFAULT_FOV;
+/// Both pictures outline the field of view Studio will use on entering.
+fn shape(desk: &Desk<'_>, point: &CameraPoint) -> Frustum {
+    let lens = crate::camera::lens_of(desk.session.camera().fov_y);
+    Frustum::new(point.position, point.orientation, lens, SHOT_ASPECT, LOOK * 0.25, LOOK)
+}
 
 /// What its hand says of it, each frame it is in hand.
 #[derive(Debug, Default)]
@@ -57,7 +59,9 @@ impl CameraInput {
         for (i, p) in cameras(desk, &self.own) {
             let picked = desk.cinematics.point == Some(i);
             let (ink, wide) = if picked { (t::ACCENT, SELECTED_WIDTH) } else { (t::POINT, MARK_WIDTH) };
-            marks.camera(p.position, p.orientation, LOOK, ink, wide);
+            for [a, b] in shape(desk, p).edges() {
+                marks.line(a, b, ink, wide);
+            }
         }
     }
 
@@ -85,7 +89,7 @@ impl ViewportView {
         let mut named: Vec<(String, [f32; 2])> = Vec::new();
         for (i, p) in cameras(&desk, &input.own) {
             if !over.by_game {
-                let shape = Frustum::new(p.position, p.orientation, LENS, SHOT_ASPECT, LOOK * 0.25, LOOK);
+                let shape = shape(&desk, p);
                 let lines: Vec<_> = shape.edges().into_iter().filter_map(|edge: [Vec3; 2]| ends(over.camera, aspect, edge)).collect();
                 let on = picked == Some(i);
                 picture.lines(&lines, if on { t::ACCENT } else { t::POINT }, on);

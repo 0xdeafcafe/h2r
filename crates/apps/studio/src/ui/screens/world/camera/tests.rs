@@ -11,6 +11,47 @@ use crate::play::testing::Temp;
 use crate::script::{Button as Press, Step};
 use crate::ui::screens::world::tests::window;
 
+#[test]
+fn framing_keeps_the_camera_pane_and_the_lens_only_changes_the_view() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("camera-hand-preview");
+    let mut app = App::new();
+    app.set_data_root(dir.0.join("data"));
+    app.dispatch(Action::OpenSource(own_camera_source(&dir.0)));
+    let form = app.session.form_defaults();
+    app.save_map_package(&form);
+    let mut h = window(&mut app, WorldTool::Camera);
+    let row = "pane-world-cameras>###camera-0";
+    let lens = "pane-world-cameras>##camera-lens-press";
+
+    h.step(&mut app, &Step::Click(row.into(), Press::Right)).unwrap();
+    assert_eq!(app.cinematics.point, Some(0));
+    assert!(h.scene.find("###menu-camera-look").is_ok());
+    h.step(&mut app, &Step::Click("###menu-camera-picture".into(), Press::Left)).unwrap();
+    assert!(app.map_picture.framing() && app.world.through);
+    assert!(h.scene.find("pane-world-cameras>###camera-look").is_ok());
+    assert!(h.scene.find("pane-world-cameras>###camera-picture").is_ok());
+
+    let picked = |app: &App| {
+        let (_, point) = app.level_camera().unwrap();
+        (point.position, point.orientation)
+    };
+    let pose = picked(&app);
+    h.step(&mut app, &Step::Click(lens.into(), Press::Left)).unwrap();
+    h.step(&mut app, &Step::Type("85".into())).unwrap();
+    h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+    assert_eq!(app.camera_fov(), 85.0);
+    assert!(app.map_picture.framing());
+    assert_eq!(picked(&app), pose);
+
+    app.dispatch(Action::StepOut);
+    assert!(!app.map_picture.framing() && app.world.through);
+    app.dispatch(Action::StepOut);
+    assert!(!app.world.through);
+    assert_eq!(app.camera_fov(), 85.0);
+    assert_eq!(picked(&app), pose);
+}
+
 /// `test` with the tool in hand on the level `source` writes.
 fn with(name: &str, source: impl FnOnce(&std::path::Path) -> std::path::PathBuf, test: impl FnOnce(&mut Headless, &mut App)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -25,6 +66,19 @@ fn with(name: &str, source: impl FnOnce(&std::path::Path) -> std::path::PathBuf,
 fn click(h: &mut Headless, app: &mut App, target: &str, button: Press) {
     h.step(app, &Step::Click(target.into(), button)).unwrap_or_else(|e| panic!("{target}: {e}"));
     h.step(app, &Step::Wait(3)).unwrap();
+}
+
+#[test]
+fn the_level_tree_and_camera_pane_share_the_point_and_view() {
+    with("camera-tree", own_camera_source, |h, app| {
+        let row = "pane-world-level>###level-camera-0";
+        assert!(h.scene.find("pane-world-level>###level-camera-1").is_err());
+        click(h, app, row, Press::Double);
+        assert_eq!((app.cinematics.point, app.world.through), (Some(0), true));
+        click(h, app, "pane-world-cameras>###camera-look", Press::Left);
+        assert_eq!((app.cinematics.point, app.world.through), (Some(0), false));
+        assert!(h.scene.find(row).is_ok());
+    });
 }
 
 #[test]

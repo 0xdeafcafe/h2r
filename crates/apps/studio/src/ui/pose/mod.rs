@@ -72,6 +72,9 @@ struct PictureKey {
     weight: u32,
 }
 
+type FinishPicture = Box<dyn FnMut(&mut App) -> bool>;
+type SavePicture = fn(&mut PoseUi, &mut App, &mut Gpu<'_>, Drawn) -> Result<bool, String>;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Drawn {
     key: PictureKey,
@@ -95,6 +98,9 @@ pub struct PoseUi {
     stage: Option<Stage>,
     picture: Option<(PictureKey, Result<FacePose, AnimError>)>,
     drawn: Option<Drawn>,
+    /// The window's renderer supplies export when it supports readback and a save picker.
+    save_picture: Option<SavePicture>,
+    finish_picture: Option<FinishPicture>,
     /// Where the camera is: easing toward `app.pose.view`.
     shown: Option<View>,
     /// The Lighting card's Save as field, while it is open.
@@ -135,8 +141,6 @@ pub struct PoseUi {
 /// (`app::pose_backdrop_gpu`), opaque, registered with the UI renderer.
 #[cfg(feature = "native")]
 struct GameTarget {
-    /// Read back by the tests (`PoseUi::game_picture`).
-    #[cfg_attr(not(test), allow(dead_code))]
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     id: ExternalTextureId,
@@ -177,6 +181,13 @@ impl PoseUi {
 
     /// Who is in front this frame: the first time, one is picked.
     pub(super) fn who(&mut self, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) -> Who {
+        if let Some(finish) = &mut self.finish_picture {
+            if finish(app) {
+                self.finish_picture = None;
+            } else {
+                crate::perf::keep_drawing("pose-picture-save");
+            }
+        }
         self.row_pictures.trim(gpu, pictures);
         app.pose_goes_on();
         if app.pose.character.is_none() && !self.chose && !app.pose_comes() {

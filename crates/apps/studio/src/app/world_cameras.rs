@@ -60,6 +60,16 @@ impl App {
     /// hand. A pick that is a cinematic's is let go of, and nothing is looked
     /// through with none picked.
     pub(crate) fn follow_level_cameras(&mut self) -> LevelCameras {
+        let found = self.level_cameras();
+        if self.cinematics.point.is_some_and(|i| !found.has(i)) {
+            self.cinematics.point = None;
+        }
+        self.world.through &= self.cinematics.point.is_some();
+        found
+    }
+
+    /// Reading Level must leave the Cinematics page's own selection alone.
+    pub(crate) fn level_cameras(&mut self) -> LevelCameras {
         self.sync_cinematics();
         let opens = self.opens_on_a_camera();
         let tool = &self.cinematics;
@@ -82,11 +92,18 @@ impl App {
                 };
             }
         }
-        if self.cinematics.point.is_some_and(|i| !found.has(i)) {
-            self.cinematics.point = None;
-        }
-        self.world.through &= self.cinematics.point.is_some();
         found
+    }
+
+    /// Take the same point from the tree or the socket as from Cameras.
+    pub(crate) fn pick_level_camera(&mut self, index: usize, through: bool) -> Result<(), String> {
+        if !self.level_cameras().has(index) {
+            return Err("Choose a camera of this level. Shot cameras belong to Cinematics.".into());
+        }
+        self.take_world_tool(WorldTool::Camera)?;
+        self.run_cinematic(super::CinematicAction::SelectPoint(Some(index)));
+        self.look_through_camera(through);
+        Ok(())
     }
 
     /// Whether Studio opens the level on its first camera.

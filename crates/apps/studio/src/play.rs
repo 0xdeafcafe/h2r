@@ -69,6 +69,7 @@ pub(crate) use warm_copy::Pending as PlayCopy;
 pub mod world_cut;
 mod capabilities;
 mod clankers;
+pub(crate) mod roster;
 pub mod notes;
 mod edits;
 mod feedback;
@@ -306,6 +307,8 @@ pub struct LinkView {
     /// Stop ends the game, its start or its lost link for good, rather than
     /// keep a game that works for the next Play (`Play::stop_ends`).
     pub stop_ends: bool,
+    /// Whether a play copy can be loaded by this game or by relaunching it.
+    pub(crate) reload_off: Option<String>,
     /// No game runs and one is about to: the level's game is being prepared,
     /// or its restart is due. `game.stop` calls that off.
     pub start_due: bool,
@@ -544,6 +547,7 @@ pub struct Play {
     /// The Game panel's Bots: Clankers the own game starts with (`h2 play
     /// --editor --bots N`, docs/apps/studio/game-view.md, "Bots"). None: no bots.
     pub bots: Option<boot::editor_bots::Request>,
+    pub(crate) roster: roster::Roster,
     /// The World picture's size in pixels, as the UI last drew it: an editor
     /// launch opens its hidden window at this size (`--editor-size`).
     pub world_size: Option<[u32; 2]>,
@@ -678,6 +682,7 @@ impl Play {
             renderer_restart: None,
             h2_path: String::new(),
             bots: None,
+            roster: Default::default(),
             world_size: None,
             socket_text: String::new(),
             last_command: None,
@@ -915,6 +920,7 @@ impl Play {
             playtest_busy: self.waiting != Waiting::Idle || self.builds_for_play(),
             can_stop: self.child.is_some() || self.own_game() || self.builds_for_play(),
             stop_ends: Self::stop_ends(app),
+            reload_off: paired.then(|| self.play_copy_refusal(app)).flatten(),
             start_due: self.rest_due.is_some() || self.rest_copy.is_some() || self.builds_package()
                 || app.pairing.requests.contains(&Request::StartAtRest),
             own: self.own_view(),
@@ -1052,6 +1058,7 @@ impl Play {
 
     fn start(&mut self, app: &mut App, endpoint: Endpoint, options: Options) {
         self.close_presence();
+        self.roster.clear();
         self.presence = Default::default();
         self.feedback.clear_moves();
         self.pair_source = pair::Source::Finder;
@@ -2722,6 +2729,7 @@ impl Play {
     fn disconnect(&mut self, app: &mut App) {
         app.pairing.resolver.end();
         self.close_presence();
+        self.roster.clear();
         self.presence = Default::default();
         self.feedback.clear_moves();
         self.retry = None;
@@ -2977,6 +2985,7 @@ impl Play {
                 // the game before it is not shown after it: the cut
                 // starts over with the first level status of the new link.
                 self.world_cut.reset();
+                self.roster.clear();
                 app.pairing.possession.clear();
                 self.objects.transport_lost();
                 if matches!(self.waiting, Waiting::Spawn(_)) {
@@ -3057,6 +3066,14 @@ impl Play {
             Event::Poll(status) => {
                 let activation = status["at"]["activation"].as_u64();
                 if let Ok(s) = serde_json::from_value::<Status>(status) {
+                    if self.status_activation != activation
+                        || self.map() != s.at.map.as_deref()
+                        || (self.game_load().is_none() && s.load.is_some())
+                        || (s.at.phase == Phase::Loading
+                            && self.status.as_ref().is_some_and(|last| last.at.phase != Phase::Loading))
+                    {
+                        self.roster.clear();
+                    }
                     if self.status_activation != activation || self.map() != s.at.map.as_deref() || s.load.is_some() {
                         app.pairing.possession.clear();
                     }
@@ -3207,6 +3224,7 @@ impl Play {
             (Purpose::Grip(id), result) => self.grip_answer(app, id, result),
             (Purpose::Possession(id), result) => self.possession_answer(app, id, result),
             (Purpose::Seat, result) => self.seat_answer(app, result),
+            (Purpose::Roster(ticket), result) => self.roster_answer(ticket, result),
             (Purpose::Try(ticket), result) => self.try_answer(app, ticket, result),
             (Purpose::Vr(what), result) => self.vr_answer(app, what, result),
             (Purpose::Bench(what), result) => self.bench_answer(app, what, result),

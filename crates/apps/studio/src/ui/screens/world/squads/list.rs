@@ -50,6 +50,7 @@ pub(super) struct List {
 
 /// What the pane is drawn from.
 pub(super) struct Shown<'a> {
+    pub app: &'a crate::app::App,
     pub ui: &'a dear_imgui_rs::Ui,
     pub state: &'a EncounterState,
     pub names: &'a Names,
@@ -57,6 +58,8 @@ pub(super) struct Shown<'a> {
     pub selected: Option<Target>,
     /// The running game's, while it is read.
     pub game: Option<&'a Snapshot>,
+    pub events: &'a crate::app::events::EventsNow,
+    pub callers: &'a std::collections::BTreeMap<String, Vec<(usize, usize)>>,
     /// Why the running game can't be read.
     pub no_game: Option<&'a str>,
     /// Why nothing can be added.
@@ -84,8 +87,8 @@ const fn col(title: &'static str, width: f32) -> Column<'static> {
 }
 
 fn columns(view: usize) -> &'static [Column<'static>] {
-    const SQUAD: [Column<'static>; 7] =
-        [col("Name", 0.0), col("Who", 0.0), col("Weapon", 0.0), col("Team", 80.0), col("Members", 72.0), col("Zone", 0.0), col("Order", 0.0)];
+    const SQUAD: [Column<'static>; 8] =
+        [col("Name", 0.0), col("Who", 0.0), col("Weapon", 0.0), col("Team", 80.0), col("Members", 72.0), col("Zone", 0.0), col("Order", 0.0), col("Called by", 0.0)];
     const AREA: [Column<'static>; 3] = [col("Name", 0.0), col("Zone", 0.0), col("Firing points", 100.0)];
     const ORDER: [Column<'static>; 4] = [col("Name", 0.0), col("Primary areas", 0.0), col("Secondary areas", 0.0), col("Squads", 72.0)];
     const GROUP: [Column<'static>; 4] = [col("Name", 0.0), col("In", 0.0), col("Order", 0.0), col("Squads", 72.0)];
@@ -117,6 +120,16 @@ impl List {
         self.tools(s, w);
         let room = [w, (h - size::PANE_TOOLS).max(1.0)];
         let mut all = entries(self.view, s);
+        if matches!(self.view, SQUADS | AREAS | GAME) {
+            all.retain(|entry| entry.target.is_none_or(|t| super::visible(s.app, t)));
+            if self.view == SQUADS {
+                for entry in &mut all {
+                    if let Some(name) = entry.target.and_then(|t| super::structure(s.app, t)) {
+                        entry.cells.push(name);
+                    }
+                }
+            }
+        }
         let searched = !s.search.trim().is_empty();
         if searched {
             let typed = s.search.trim();
@@ -236,7 +249,12 @@ impl List {
 
     fn rows(&mut self, s: &mut Shown<'_>, mut all: Vec<Entry>, [w, h]: [f32; 2]) {
         let ui = s.ui;
-        let columns = columns(self.view);
+        let mut columns = columns(self.view).to_vec();
+        if self.view == SQUADS && s.app.areas.rendered.cached().is_some_and(|l| l.len() > 1) {
+            columns.push(col("BSP", 116.0));
+        }
+        let columns = columns.as_slice();
+        self.sorted = self.sorted.filter(|(by, _)| *by < columns.len());
         if let Some(by) = row::table_head(ui, "squads-by", columns, self.sorted) {
             // A third press gives the map's order back.
             self.sorted = match self.sorted {
@@ -268,10 +286,10 @@ impl List {
                     }
                     continue;
                 };
-                if on.clicked {
+                let twice = on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
+                if on.clicked || twice {
                     s.acts.push(Do::Select(Some(target)));
                 }
-                let twice = on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
                 let placed = self.view == PROBLEMS && s.findings.get(entry.n).is_some_and(|f| f.at.is_some());
                 if twice || (on.clicked && placed) {
                     s.acts.push(Do::Frame(target));
@@ -389,6 +407,17 @@ fn entries(view: usize, s: &Shown<'_>) -> Vec<Entry> {
                     q.starts.len().to_string(),
                     names.zone(q.zone()),
                     names.order(q.order()),
+                    s.callers.get(&q.name().to_ascii_lowercase()).map_or_else(|| {
+                        use crate::app::events::Reading;
+                        match &s.events.reading {
+                            Reading::Unread => "Script unread".into(),
+                            Reading::NoScript => "No script open".into(),
+                            Reading::BuiltIn(_) => "Built-in game".into(),
+                            Reading::Ready => "No event".into(),
+                        }
+                    }, |uses| {
+                        uses.iter().map(|(i, _)| s.events.list.events[*i].name.as_str()).collect::<Vec<_>>().join(", ")
+                    }),
                 ];
                 entry(i, Target::Squad(i), cells)
             })

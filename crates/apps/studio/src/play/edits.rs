@@ -991,6 +991,22 @@ impl Play {
         })
     }
 
+    /// The drawer follows the same host and session rules as Apply.
+    pub(super) fn play_copy_refusal(&self, app: &App) -> Option<String> {
+        if let Some(why) = self.map_refusal(app).or_else(|| self.session_refusal(app)) {
+            return Some(why);
+        }
+        if self.edits.sent.is_some() || self.edits.raw.busy() || self.edits.collision.busy() {
+            return Some("Wait for the game to finish applying edits".into());
+        }
+        match playtest::Reload::route(self.has_method(agent_proto::sim::method::MAP_RELOAD), self.own_game()) {
+            playtest::Reload::Manual => Some("Save and load this level in the game".into()),
+            playtest::Reload::Method if self.edits.epoch.is_none() => Some("Wait for the game to identify the loaded level".into()),
+            playtest::Reload::Method if self.paused => self.controls().resume.map(str::to_owned),
+            _ => None,
+        }
+    }
+
     pub fn apply_edits(&mut self, app: &mut App, action: Apply) -> Result<(), String> {
         if let Apply::Confirm(scope) = action {
             if self.peer_confirmation() != Some(scope) {

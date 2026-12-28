@@ -47,6 +47,8 @@ pub(super) fn of_the_sky(group: [u8; 4]) -> bool {
 enum Stack {
     /// The scenario session's: placements, volumes, encounters.
     Placements,
+    /// Edits before the path is placed.
+    Path,
     /// The tag document's.
     Tags,
     /// The level's events, in the open script.
@@ -80,6 +82,7 @@ impl App {
             (Stack::Placements, self.session.step_serial()),
             (Stack::Tags, self.tags.newest_step()),
             (Stack::Events, self.events_newest()),
+            (Stack::Path, self.path_steps(true).next().map(number)),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_newest()),
             (Stack::Environment, self.environment_next(true)),
@@ -111,6 +114,7 @@ impl App {
             (Stack::Ground, self.ground_steps(false).next().map(number).filter(over)),
             (Stack::Tags, self.tags_undone(made).map(number).filter(over).min()),
             (Stack::Events, self.events_undone(floor)),
+            (Stack::Path, self.path_steps(false).next().map(number).filter(over)),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_undone(floor)),
             #[cfg(feature = "native")]
@@ -367,6 +371,7 @@ impl App {
                 }
                 done
             }
+            Stack::Path => self.step_path(undo),
             Stack::Events => {
                 let label = self.events_step(undo);
                 if let Some(label) = label {

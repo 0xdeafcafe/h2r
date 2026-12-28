@@ -275,6 +275,7 @@ fn tool(app: &mut App, p: &P) -> Reply {
         } else {
             app.path_tool.doc = doc;
             app.path_tool.touch();
+            app.desk_mut().path_settle();
         }
         let n = app.path_tool.doc.recipe.points.len();
         app.path_tool.point = app.path_tool.point.filter(|i| *i < n);

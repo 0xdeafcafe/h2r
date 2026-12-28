@@ -280,6 +280,7 @@ pub(crate) enum Stands<'a> {
 }
 
 struct Target {
+    texture: wgpu::Texture,
     view: wgpu::TextureView,
     size: [u32; 2],
 }
@@ -616,6 +617,12 @@ impl ObjectPicture {
             .map(|id| id.texture_id())
     }
 
+    /// Clean RGBA8 output. A loading level may still show the last picture.
+    pub(crate) fn stage_texture(&self) -> Option<&wgpu::Texture> {
+        self.shows.as_ref()?;
+        self.level_issue.is_none().then_some(&self.target.as_ref()?.texture)
+    }
+
     /// The picture as it last was.
     pub(crate) fn last(&self) -> Option<TextureId> {
         self.id.filter(|_| self.shows.is_some()).map(|id| id.texture_id())
@@ -702,6 +709,7 @@ impl ObjectPicture {
                 dimension: wgpu::TextureDimension::D2,
                 format: COLOUR_FORMAT,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC
                     | wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
             });
@@ -710,7 +718,7 @@ impl ObjectPicture {
                 .id
                 .filter(|id| gpu.renderer.update_external_texture(*id, &view).is_ok());
             self.id = kept.or_else(|| gpu.renderer.register_external_texture(&view).ok());
-            self.target = Some(Target { view, size });
+            self.target = Some(Target { texture, view, size });
         }
         let Some(target) = &self.target else { return };
         let mut encoder = gpu.device.create_command_encoder(&Default::default());

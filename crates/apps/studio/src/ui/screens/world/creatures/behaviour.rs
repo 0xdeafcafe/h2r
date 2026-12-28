@@ -30,6 +30,8 @@ const RULE: u32 = 10;
 const MENU: &str = "##creature-graph-menu";
 /// Between two columns of nodes, and between two nodes of one.
 const GAP: [f32; 2] = [56.0, 24.0];
+const COMPACT_GAP: [f32; 2] = [32.0, 12.0];
+const FIT_EDGE: f32 = 32.0;
 /// The least a drag leaves of a strength.
 const LEAST: f32 = 0.01;
 
@@ -56,15 +58,18 @@ fn rows(node: u32) -> Vec<Option<N>> {
 }
 
 /// The number at `end` of the graph.
-fn number_at(end: End) -> Option<N> {
+fn number_at(end: End, compact: bool) -> Option<N> {
     if end.gives {
         return None;
+    }
+    if compact && end.node == ITSELF && end.row == 1 {
+        return Some(N::Throttle);
     }
     *rows(end.node).get(end.row)?
 }
 
 /// The numbers of node `node`, for the pane that types them.
-pub(super) fn numbers_of(node: u32) -> Vec<N> {
+fn numbers_of(node: u32) -> Vec<N> {
     rows(node).into_iter().flatten().collect()
 }
 
@@ -98,7 +103,7 @@ fn short(n: N) -> &'static str {
 }
 
 /// What the graph's screen names node `node`.
-pub(super) fn title(node: u32) -> Option<&'static str> {
+fn title(node: u32) -> Option<&'static str> {
     match node {
         OTHERS => Some("Neighbours"),
         TURN => Some("Turn"),
@@ -141,6 +146,10 @@ pub(super) struct Itself<'a> {
 #[derive(Default)]
 pub(super) struct Sheet {
     pub view: View,
+    compact: bool,
+    pub(super) speed_open: bool,
+    /// A graph pick reveals the fields even when their inspector band was folded.
+    pub(super) reveal_controls: bool,
     /// Where nodes were dragged to. The rest lie where [`laid`] has them.
     places: BTreeMap<u32, [f32; 2]>,
     /// The rules whose line was taken off, with the strength they had.
@@ -158,13 +167,15 @@ impl Sheet {
         if self.of.replace((world, index)) != Some((world, index)) {
             self.aside.clear();
             self.wanted = None;
+            self.speed_open = false;
+            self.reveal_controls = false;
             self.view.pick([]);
             self.view.fit(false);
         }
     }
 
     /// The node that is picked alone.
-    pub(super) fn picked(&self) -> Option<u32> {
+    fn picked(&self) -> Option<u32> {
         let mut all = self.view.picked.iter();
         let one = all.next().copied().filter(|_| all.next().is_none());
         self.wanted.map(node_of).or(one)
@@ -172,6 +183,41 @@ impl Sheet {
 
     pub(super) fn pick(&mut self, rule: Rule) {
         self.wanted = Some(rule);
+    }
+
+    pub(super) fn inspected(&self, flock: &Flock) -> Option<(&'static str, Vec<N>)> {
+        let node = self.picked()?;
+        if node == SPEED || node == ITSELF {
+            return None;
+        }
+        if let Some(rule) = rule_of(node)
+            && !flock.has(rule) && !self.aside.contains_key(&rule)
+        {
+            return None;
+        }
+        Some((title(node)?, numbers_of(node)))
+    }
+
+    fn reveal_picked(&mut self) {
+        let Some(node) = self.picked() else { return };
+        self.reveal_controls = true;
+        if node == SPEED || (self.compact && node == ITSELF) {
+            self.speed_open = true;
+        }
+    }
+
+    fn fit_layout(&mut self, [width, height]: [f32; 2]) {
+        let wide = 4.0 * canvas::WIDTH + 3.0 * GAP[0] + 2.0 * FIT_EDGE;
+        let stack = canvas::node([0.0; 2], rows(TURN).len(), false).size[1]
+            + GAP[1] + canvas::node([0.0; 2], rows(SPEED).len(), false).size[1];
+        let compact = width < wide || height < stack + 2.0 * FIT_EDGE;
+        if self.compact != compact {
+            self.compact = compact;
+            if compact && self.view.picked.remove(&SPEED) {
+                self.view.picked.insert(ITSELF);
+            }
+            self.view.fit(false);
+        }
     }
 
     /// The rules that have a node.
@@ -182,20 +228,24 @@ impl Sheet {
     /// Where every node lies: in columns, but for those dragged elsewhere.
     fn laid(&self, rules: &[Rule]) -> BTreeMap<u32, [f32; 2]> {
         let tall = |node: u32, picture: bool| canvas::node([0.0; 2], rows(node).len(), picture).size[1];
-        let across = canvas::WIDTH + GAP[0];
+        let gap = if self.compact { COMPACT_GAP } else { GAP };
+        let across = canvas::WIDTH + gap[0];
         let mut out = BTreeMap::new();
         let mut y = 0.0;
         for rule in rules {
             out.insert(node_of(*rule), [across, y]);
-            y += tall(node_of(*rule), false) + GAP[1];
+            y += tall(node_of(*rule), false) + gap[1];
         }
-        let middle = (y - GAP[1]).max(0.0) * 0.5;
+        let middle = (y - gap[1]).max(0.0) * 0.5;
         out.insert(OTHERS, [0.0, 0.0]);
-        let both = tall(TURN, false) + GAP[1] + tall(SPEED, false);
+        let both = tall(TURN, false) + if self.compact { 0.0 } else { gap[1] + tall(SPEED, false) };
         let top = (middle - both * 0.5).max(0.0);
         out.insert(TURN, [across * 2.0, top]);
-        out.insert(SPEED, [across * 2.0, top + tall(TURN, false) + GAP[1]]);
-        out.insert(ITSELF, [across * 3.0, (middle - tall(ITSELF, true) * 0.5).max(0.0)]);
+        if !self.compact {
+            out.insert(SPEED, [across * 2.0, top + tall(TURN, false) + gap[1]]);
+        }
+        let end_y = if self.compact { top } else { (middle - tall(ITSELF, true) * 0.5).max(0.0) };
+        out.insert(ITSELF, [across * 3.0, end_y]);
         out.into_iter().map(|(node, at)| (node, self.places.get(&node).copied().unwrap_or(at))).collect()
     }
 
@@ -266,33 +316,40 @@ impl Sheet {
             off: false,
         });
         let still = flock.numbers[N::Throttle] <= 0.0 && flock.numbers[N::MaxThrottle] <= 0.0;
-        out.push(Node {
-            id: SPEED,
-            at: at(SPEED),
-            icon: Icon::Profile,
-            name: "Speed",
-            does: "How fast one goes, as a part of the creature's own speed",
-            picture: None,
-            screen: false,
-            takes: vec![value(N::Throttle, t::OK), value(N::MaxThrottle, t::OK)],
-            gives: gives("Pace", "How fast it goes", t::OK, true),
-            wrong: still.then_some("They stay where they are at 0"),
-            off: false,
-        });
+        if !self.compact {
+            out.push(Node {
+                id: SPEED,
+                at: at(SPEED),
+                icon: Icon::Profile,
+                name: "Speed",
+                does: "How fast one goes, as a part of the creature's own speed",
+                picture: None,
+                screen: false,
+                takes: vec![value(N::Throttle, t::OK), value(N::MaxThrottle, t::OK)],
+                gives: gives("Pace", "How fast it goes", t::OK, true),
+                wrong: still.then_some("They stay where they are at 0"),
+                off: false,
+            });
+        }
+        let speed = if self.compact {
+            Dot { name: "Speed", ..value(N::Throttle, t::OK) }
+        } else {
+            Dot { name: "Speed", does: "How fast it goes", colour: t::OK, joined: true, now: Now::Nothing }
+        };
         out.push(Node {
             id: ITSELF,
             at: at(ITSELF),
             icon: Icon::Creature,
             name: itself.name,
-            does: "Each of the flock",
-            picture: Some(itself.picture),
+            does: if self.compact { "Pick it to show both speed controls" } else { "Each of the flock" },
+            picture: (!self.compact).then_some(itself.picture),
             screen: false,
             takes: vec![
                 Dot { name: "Turn", does: "The way it goes", colour: t::GOLD, joined: true, now: Now::Nothing },
-                Dot { name: "Speed", does: "How fast it goes", colour: t::OK, joined: true, now: Now::Nothing },
+                speed,
             ],
             gives: Vec::new(),
-            wrong: None,
+            wrong: (self.compact && still).then_some("They stay where they are at 0"),
             off: false,
         });
         out
@@ -301,12 +358,13 @@ impl Sheet {
     /// Draws the flock as a graph, `size` large. What was asked of the
     /// flock, and why a line cannot go where it was let go.
     pub(super) fn show(&mut self, ui: &Ui, flock: &Flock, index: usize, itself: Itself<'_>, size: [f32; 2], off: Option<&str>) -> (Vec<CreatureAction>, Vec<Ask>) {
+        self.fit_layout(size);
         self.aside.retain(|r, _| !flock.has(*r));
         if let Some(rule) = self.wanted.take_if(|r| flock.has(*r)) {
             self.view.pick([node_of(rule)]);
         }
         let nodes = self.nodes(flock, itself);
-        let wires = wires(&self.there(flock), flock);
+        let wires = wires(&self.there(flock), flock, self.compact);
         let hits = Canvas { id: "creature", nodes: &nodes, wires: &wires, groups: &[], joins: &joins, off }.show(ui, size, &mut self.view);
         let (mut acts, mut asks) = (Vec::new(), Vec::new());
         for hit in hits {
@@ -315,7 +373,7 @@ impl Sheet {
         if let Some(_menu) = menu::popup(ui, MENU)
             && let Some((on, at)) = self.menu
         {
-            self.rows(ui, flock, index, on, at, &mut acts);
+            self.rows(ui, flock, index, on, at, &mut acts, &mut asks);
         }
         (acts, asks)
     }
@@ -331,8 +389,14 @@ impl Sheet {
                 menu::open_here(ui, MENU);
             }
             Hit::Value(end) => {
+                self.wanted = None;
                 self.view.pick([end.node]);
+                self.reveal_picked();
                 asks.push(Ask::Type);
+            }
+            Hit::Picked => {
+                self.wanted = None;
+                self.reveal_picked();
             }
             Hit::Picture(_) => asks.push(Ask::Look),
             hit => acts.extend(self.edit(flock, index, hit)),
@@ -348,7 +412,7 @@ impl Sheet {
                 Vec::new()
             }
             Hit::Number { end, value, done } => {
-                let Some(n) = number_at(end) else { return Vec::new() };
+                let Some(n) = number_at(end, self.compact) else { return Vec::new() };
                 let set = change(Change::Number(n, kept(n, value.clamp(floor(n), n.is().ends[1]))), true);
                 [set].into_iter().chain(done.then_some(CreatureAction::EndGesture)).collect()
             }
@@ -398,7 +462,15 @@ impl Sheet {
         })
     }
 
-    fn rows(&mut self, ui: &Ui, flock: &Flock, index: usize, on: On, at: [f32; 2], acts: &mut Vec<CreatureAction>) {
+    fn rows(&mut self, ui: &Ui, flock: &Flock, index: usize, on: On, at: [f32; 2], acts: &mut Vec<CreatureAction>, asks: &mut Vec<Ask>) {
+        if on == On::Node(ITSELF) {
+            if MenuRow::new("behaviour-open-model", "Open model").does("Opens the creature's own tag")
+                .icon(Icon::Creature).off(flock.creature.is_empty().then_some("Pick a creature first")).show(ui)
+            {
+                asks.push(Ask::Look);
+            }
+            menu::rule(ui);
+        }
         let rule = match on {
             On::Node(node) => rule_of(node),
             On::Wire(end) if end.node == TURN => Rule::ALL.get(end.row).copied(),
@@ -478,11 +550,12 @@ fn missing(ui: &Ui, flock: &Flock) -> Option<Rule> {
 
 /// The lines there are: from the neighbours to the rules about them, from
 /// each rule the flock has to Turn, and on to the creature.
-fn wires(rules: &[Rule], flock: &Flock) -> Vec<Wire<'static>> {
+fn wires(rules: &[Rule], flock: &Flock, compact: bool) -> Vec<Wire<'static>> {
     let wire = |from: u32, to: u32, row: usize| Wire { from: End { node: from, row: 0, gives: true }, to: End { node: to, row, gives: false }, bends: &[], broken: false };
     let sees = rules.iter().filter(|r| r.of_others()).map(|r| wire(OTHERS, node_of(*r), 0));
     let pulls = Rule::ALL.iter().enumerate().filter(|(_, r)| flock.has(**r)).map(|(row, r)| wire(node_of(*r), TURN, row));
-    sees.chain(pulls).chain([wire(TURN, ITSELF, 0), wire(SPEED, ITSELF, 1)]).collect()
+    sees.chain(pulls).chain([wire(TURN, ITSELF, 0)])
+        .chain((!compact).then(|| wire(SPEED, ITSELF, 1))).collect()
 }
 
 /// Every pull has one place on Turn, and the other lines are always there.
@@ -515,7 +588,7 @@ mod tests {
         let (flock, sheet) = (birds(), Sheet::default());
         let there = sheet.there(&flock);
         assert_eq!(there, Rule::ALL.into_iter().filter(|r| flock.has(*r)).collect::<Vec<_>>());
-        let wires = wires(&there, &flock);
+        let wires = wires(&there, &flock, false);
         for rule in Rule::ALL {
             let row = Rule::ALL.iter().position(|r| *r == rule).unwrap();
             let joined = wires.iter().any(|w| w.from.node == node_of(rule) && w.to == End { node: TURN, row, gives: false });
@@ -536,10 +609,10 @@ mod tests {
             for (row, dot) in n.takes.iter().enumerate() {
                 let end = End { node: n.id, row, gives: false };
                 let Now::Number { value, .. } = dot.now else {
-                    assert_eq!(number_at(end), None, "{} {}", n.name, dot.name);
+                    assert_eq!(number_at(end, false), None, "{} {}", n.name, dot.name);
                     continue;
                 };
-                let of = number_at(end).unwrap();
+                let of = number_at(end, false).unwrap();
                 assert!((kept(of, value) - flock.numbers[of]).abs() < 1e-4, "{}", dot.name);
                 assert_eq!(short(of), dot.name);
             }
@@ -615,6 +688,48 @@ mod tests {
                 assert!(!a.meets(b), "{} and {}", nodes[i].name, nodes[j].name);
             }
         }
+    }
+
+    #[test]
+    fn a_short_dock_folds_speed_into_the_creature_and_keeps_rule_ports() {
+        let flock = birds();
+        let mut sheet = Sheet::default();
+        sheet.fit_layout([1100.0, 480.0]);
+        assert!(node(&sheet, &flock, SPEED).is_some());
+        let wide = wires(&sheet.there(&flock), &flock, false);
+        sheet.view.pick([SPEED]);
+        sheet.fit_layout([1100.0, 240.0]);
+        assert_eq!(sheet.picked(), Some(ITSELF));
+        assert!(node(&sheet, &flock, SPEED).is_none());
+        let compact = wires(&sheet.there(&flock), &flock, true);
+        let ports = |list: &[Wire<'_>]| list.iter().filter(|w| w.from.node != SPEED).map(|w| (w.from, w.to)).collect::<Vec<_>>();
+        assert_eq!(ports(&wide), ports(&compact));
+        assert!(compact.iter().all(|w| w.from.node != SPEED));
+        let creature = node(&sheet, &flock, ITSELF).unwrap();
+        assert!(matches!(creature.takes[1].now, Now::Number { value, .. } if value == flock.numbers[N::Throttle]));
+        let end = End { node: ITSELF, row: 1, gives: false };
+        assert_eq!(
+            sheet.edit(&flock, 3, Hit::Number { end, value: 0.5, done: true }),
+            [CreatureAction::Change { flock: 3, change: Change::Number(N::Throttle, 0.5), drag: true }, CreatureAction::EndGesture],
+        );
+        sheet.reveal_picked();
+        assert!(sheet.speed_open && sheet.reveal_controls);
+        sheet.fit_layout([1100.0, 480.0]);
+        assert!(node(&sheet, &flock, SPEED).is_some());
+    }
+
+    #[test]
+    fn the_inspector_follows_one_rule_and_clears_an_absent_or_multiple_pick() {
+        let mut flock = birds();
+        let mut sheet = Sheet::default();
+        sheet.view.pick([node_of(Rule::Middle)]);
+        assert_eq!(sheet.inspected(&flock), Some((Rule::Middle.name(), Rule::Middle.numbers().to_vec())));
+        flock.rule(Rule::Middle, false);
+        assert_eq!(sheet.inspected(&flock), None);
+        sheet.view.pick([TURN, node_of(Rule::Apart)]);
+        assert_eq!(sheet.inspected(&flock), None);
+        sheet.view.pick([TURN]);
+        assert_eq!(sheet.inspected(&flock), Some(("Turn", vec![N::TurnsOver])));
     }
 
     #[test]
