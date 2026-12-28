@@ -1217,7 +1217,7 @@ fn source_and_history_buttons_change_the_choices_and_the_properties() {
                     if let Some(change) = rows(
                         ui,
                         840.0,
-                        size::PROPERTY,
+                        None,
                         mixer,
                         Vec::new,
                     ) {
