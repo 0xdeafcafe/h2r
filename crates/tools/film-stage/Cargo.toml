@@ -1,0 +1,18 @@
+[package]
+name = "film-stage"
+description = "One moment of a short film as plain data, and the sums on it that need no screen: camera and shake, reaching and looking, lights on a body, picking and where a dragged thing stands (docs/tools/film-stage/film-stage.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+# No reader and no renderer: the film document, its pages and the browser
+# take these types. `film-view` (crates/apps/film-view) draws them.
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
