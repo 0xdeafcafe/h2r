@@ -1569,7 +1569,7 @@ pub struct App {
     pub codex: std::sync::Arc<crate::codex_link::CodexLink>,
     /// The New asset window and the asset it is making (`app::new_asset`).
     pub new_asset: new_asset::NewAsset,
-    pub asset_model_ai: asset_model_ai::State,
+    pub asset_model_ai: Box<asset_model_ai::State>,
     /// The BSPs' atlas thumbnails in the Light tool (`app::lightmaps_view`).
     pub lightmaps_view: lightmaps_view::LightmapsView,
     /// The section of the Sky or the Light tool that is asked for

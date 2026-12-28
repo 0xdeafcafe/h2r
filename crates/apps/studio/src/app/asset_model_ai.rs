@@ -98,6 +98,7 @@ pub(super) struct Work {
     stop: Arc<Stop>,
     before: Files,
     directory: PathBuf,
+    by: String,
 }
 
 // Package-relative paths only. A link could substitute a picture from the
@@ -188,12 +189,12 @@ impl Work {
             let result = input.build(signal, &tx);
             let _ = tx.send(Update::End(result));
         }).map_err(|e| format!("Starting the model build: {e}"))?;
-        app.asset_model_ai = State {
+        *app.asset_model_ai = State {
             id: Some(id), status: "running", asset: name.into(), package,
             source: source.into(), step: "Reading the model sheet".into(), stop: stop.clone(),
             limit: if agent.is_some() { TRIES } else { 1 }, ..Default::default()
         };
-        Ok(Self { rx, stop, before, directory })
+        Ok(Self { rx, stop, before, directory, by: super::package_journal::by() })
     }
 
     pub fn cancel(&self) { self.stop.cancel(); }
@@ -249,8 +250,8 @@ impl Work {
             }
         }
         let manifest = &loaded.package.manifest;
-        let change = package_doc::put_asset_set(&data, &state.package, manifest, manifest, &out.files,
-            format!("Build the model for {}", state.asset)).map_err(|e| e.to_string())?;
+        let change = super::package_journal::as_by(&self.by, || package_doc::put_asset_set(&data, &state.package, manifest, manifest, &out.files,
+            format!("Build the model for {}", state.asset))).map_err(|e| e.to_string())?;
         out.result["change"] = json!(change);
         Ok(out.result)
     }
@@ -349,5 +350,79 @@ impl Input {
             "last_fault":result.last_fault});
         stop.check()?;
         Ok(Output { files, result })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use asset_flow::{Kind, Sheet, Start, View};
+    use image::Rgba;
+
+    const BOX: &str = "parts:\n  - name: block\n    role: body\n    pivot: [0.25, 0, 0]\n    shapes:\n      - {type: box, size: [1,1,1], material: paint}\n";
+
+    fn drawing() -> (Sheet, Vec<u8>) {
+        let mut picture = RgbaImage::from_pixel(84, 22, Rgba([255; 4]));
+        let mut sheet = Sheet { picture: "assets/block/sheet.png".into(), views: BTreeMap::new(), scale: 1. / 16. };
+        for (i, view) in View::ALL.into_iter().enumerate() {
+            let x = 2 + i as u32 * 20;
+            sheet.views.insert(view, [x, 2, 16, 16]);
+            for u in x..x + 16 {
+                for v in 2..18 { picture.put_pixel(u, v, Rgba([140, 50, 20, 255])); }
+            }
+        }
+        (sheet, png(&picture).unwrap())
+    }
+
+    #[test]
+    fn edited_recipe_passes_the_model_importer_with_its_scale_pivot_and_paint() {
+        let (sheet, bytes) = drawing();
+        let mut asset = Asset::new("block", Kind::Weapon, Start::Scratch).unwrap();
+        asset.concept.sheet = Some(sheet);
+        let input = Input { asset, sheet: bytes, concept: None, agent: None, recipe: Some(BOX.into()) };
+        let (tx, _rx) = mpsc::channel();
+        let output = input.build(Arc::default(), &tx).unwrap();
+        let result = &output.result;
+        assert_eq!(result["matched"], true);
+        assert_eq!(result["parts"]["block"], 12);
+        assert_eq!(result["views"].as_array().unwrap().len(), 4);
+        let glb = output.files[result["file"].as_str().unwrap()].as_ref().unwrap();
+        let source = structure_import::model::read(glb).unwrap();
+        let plan = structure_import::model::plan(&source, "block", None).unwrap();
+        assert!(plan.size.iter().all(|v| (v - 1.).abs() < 1e-5));
+        assert_eq!(plan.model.parts[0].name, "block");
+        let bone = plan.model.bones.iter().position(|b| b.name == "block").unwrap();
+        assert!((plan.model.bones[bone].translation[0] - 0.25).abs() < 1e-5);
+        assert!(plan.model.parts[0].vertices.iter().all(|v| v.bones[0] == (bone as i16, 1.)));
+        assert_eq!(plan.model.paints[0].name, "paint");
+        assert_eq!(output.files[result["recipe"].as_str().unwrap()].as_deref(), Some(BOX.as_bytes()));
+    }
+
+    #[test]
+    fn stopped_and_stale_results_cannot_replace_the_asset() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.set_data_root(tmp.path().to_owned());
+        package_doc::new(tmp.path(), "mine", "Mine").unwrap();
+        let dir = package_doc::local_dir(tmp.path(), "mine").unwrap().canonicalize().unwrap();
+        let file = "assets/block/asset.yaml".to_owned();
+        fs::create_dir_all(dir.join("assets/block")).unwrap();
+        fs::write(dir.join(&file), b"edited").unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut job = Work {
+            directory: dir.clone(), before: BTreeMap::from([(file.clone(), Some(b"old".to_vec()))]),
+            stop: Arc::default(), by: "owner".into(), rx,
+        };
+        app.asset_model_ai.package = "mine".into();
+        let send = || tx.send(Update::End(Ok(Output {
+            files: BTreeMap::from([(file.clone(), Some(b"new".to_vec()))]), result: json!({}),
+        }))).unwrap();
+        send();
+        assert!(job.advance(&mut app, |_| {}).unwrap_err().contains("changed"));
+        job.before.insert(file.clone(), Some(b"edited".to_vec()));
+        send();
+        job.cancel();
+        assert_eq!(job.advance(&mut app, |_| {}).unwrap(), Some(()));
+        assert_eq!(fs::read(dir.join(file)).unwrap(), b"edited");
     }
 }

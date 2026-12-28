@@ -93,7 +93,7 @@ fn cuboid(size: [f32; 3], bevel: f32) -> Result<Vec<Face>, String> {
             faces.push([a, c, b]);
         }
     };
-    let mut quad = |[a, b, c, d]| {
+    let mut quad = |[a, b, c, d]: [Point; 4]| {
         outward([a, b, c]);
         outward([a, c, d]);
     };
