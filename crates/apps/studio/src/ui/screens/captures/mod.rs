@@ -37,8 +37,6 @@ const LIST: &str = "list";
 const TIMELINE: &str = "timeline";
 const PROPERTIES: &str = "properties";
 const FIND: &str = "Find a capture";
-/// How tall the timeline starts.
-const LINE_H: f32 = 150.0;
 
 /// Which of its pages is in front, by the address.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -210,7 +208,7 @@ impl Screen for Captures {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let films = &app.films;
         let properties = Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0);
-        let list = Pane::new(LIST, "Captures", Icon::Film, Place::Left).size(size::LEFT.0 + size::TOOL);
+        let list = Pane::new(LIST, "Captures", Icon::Film, Place::Left);
         match At::of(app) {
             At::Library => {
                 let mut panes = vec![Pane::new(SHOW, "Show", Icon::Filter, Place::Left).size(size::LEFT.0)];
@@ -220,7 +218,7 @@ impl Screen for Captures {
                 }
                 panes
             }
-            At::Film(_) => vec![list, Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(LINE_H), properties],
+            At::Film(_) => vec![list, Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(size::SCREEN_STRIP[0]), properties],
             At::Shot(_) => vec![list, properties],
         }
     }

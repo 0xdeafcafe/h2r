@@ -14,9 +14,9 @@ use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::card::{CHOICE, Card, picture};
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::{scroll, tight};
 use crate::ui::kit::{focus, form, keys, menu, rename};
 use crate::ui::screens::model::parts::words_in;
 use crate::ui::shell::Cx;
@@ -24,7 +24,7 @@ use crate::ui::shell::Cx;
 const LIST: &str = "##captures-list";
 const FIND_ID: &str = "captures-near-find";
 const REFRESH: &str = "captures-near-refresh";
-const THUMB_WIDTH: f32 = 68.0;
+const THUMB_WIDTH: f32 = size::VALUE_ROW_NUMBER;
 const HEADS: [(&str, Kind); 3] = [
     ("captures-near-films", Kind::Films),
     ("captures-near-shots", Kind::Shots),
@@ -43,9 +43,52 @@ pub(super) struct Nearby {
 impl Nearby {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, open: Option<&Thing>, go: &mut bool) -> Option<Ask> {
         let ui = cx.ui;
-        let [wide, high] = cx.room;
-        let top = ui.cursor_screen_pos()[1];
-        bar::pane_tools(ui, wide, size::TOOL, |end| match end {
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
+        pane.top(size::PANE_TOOLS, |bar| self.tools(cx, bar.width()));
+        let changed = pane.top(size::SEARCH, |area| {
+            let tip = Tip::new(FIND, "By level, player, game type, variant, date, file or clip");
+            search(ui, FIND_ID, tip, FIND, &mut self.search, area.width())
+        }).unwrap_or_default();
+
+        let here = open.map(|thing| match thing {
+            Thing::Film(film) => Key::File(film.path.clone()),
+            Thing::Shot(shot) => Key::File(shot.path.clone()),
+            Thing::Clip(clip, _) => Key::of_clip(clip),
+        });
+        let groups = self.groups(&mut cx.app.films);
+        let first = !std::mem::replace(&mut self.mounted, true);
+        let follow = (*go || first).then(|| cx.app.films.selected().or(here.as_ref())).flatten().cloned();
+        // A first visit can arrive before the first scan has finished.
+        *go = cx.app.films.scanning()
+            && follow.as_ref().is_some_and(|key| groups.iter().all(|group| !group.contains(key)));
+        let list = pane.rest();
+        let mut result = (None, None);
+        list.scroll(ui, LIST, |column| {
+            result = column.put(|_| self.rows(cx, &groups, changed, here.as_ref(), follow.as_ref()));
+        });
+        let (ask, ringed) = result;
+        self.focus = None;
+        if ask.is_none() && cx.focused && let Some(key) = &ringed {
+            let shown: Vec<_> = groups.iter().zip(self.folded).filter(|(_, folded)| !folded)
+                .flat_map(|(keys, _)| keys).collect();
+            if let Some(at) = shown.iter().position(|shown| *shown == key)
+                && let Some(to) = crate::ui::interact::list_step(ui, Some(at), shown.len(), (list.height() / CHOICE) as usize)
+                && to != at
+            {
+                let key = shown[to].clone();
+                cx.app.films.pick(Some(key.clone()));
+                self.focus = Some(key);
+                keys::take();
+                crate::perf::keep_drawing("focus capture row");
+            }
+        }
+        self.ringed = ringed;
+        ask
+    }
+
+    fn tools(&self, cx: &mut Cx<'_, '_>, width: f32) {
+        let ui = cx.ui;
+        bar::pane_tools(ui, width, size::TOOL, |end| match end {
             bar::End::Left => {
                 if Button::new("captures-all", "All captures", "Goes back to the full gallery and its filters")
                     .icon(Icon::Back).tone(Tone::Ghost).key(Bound::Focused("Return")).show(ui)
@@ -63,82 +106,56 @@ impl Nearby {
                 }
             }
         });
-        let tip = Tip::new(FIND, "By level, player, game type, variant, date, file or clip");
-        let changed = search(ui, FIND_ID, tip, FIND, &mut self.search, wide);
+    }
 
-        let here = open.map(|thing| match thing {
-            Thing::Film(film) => Key::File(film.path.clone()),
-            Thing::Shot(shot) => Key::File(shot.path.clone()),
-            Thing::Clip(clip, _) => Key::of_clip(clip),
-        });
-        let groups = self.groups(&mut cx.app.films);
-        let first = !std::mem::replace(&mut self.mounted, true);
-        let follow = (*go || first).then(|| cx.app.films.selected().or(here.as_ref())).flatten().cloned();
-        // A first visit can arrive before the first scan has finished.
-        *go = cx.app.films.scanning()
-            && follow.as_ref().is_some_and(|key| groups.iter().all(|group| !group.contains(key)));
-        let rest = (top + high - ui.cursor_screen_pos()[1]).max(1.0);
-        let mut ask = None;
-        let mut ringed = None;
-        scroll(ui, LIST, [wide, rest], || tight(ui, || {
-            if changed {
-                ui.set_scroll_y(0.0);
+    fn rows(
+        &mut self, cx: &mut Cx<'_, '_>, groups: &[Vec<Key>], changed: bool, here: Option<&Key>,
+        follow: Option<&Key>,
+    ) -> (Option<Ask>, Option<Key>) {
+        let ui = cx.ui;
+        let (mut ask, mut ringed) = (None, None);
+        if changed {
+            ui.set_scroll_y(0.0);
+        }
+        if groups.iter().all(Vec::is_empty) {
+            let words = if !self.search.trim().is_empty() {
+                "No captures match this search."
+            } else if cx.app.films.scanning() {
+                "Reading your captures."
+            } else {
+                "There are no captures yet."
+            };
+            words_in(ui, words);
+        }
+        for (n, ((id, kind), keys)) in HEADS.into_iter().zip(groups).enumerate() {
+            if keys.is_empty() {
+                continue;
             }
-            if groups.iter().all(Vec::is_empty) {
-                let words = if !self.search.trim().is_empty() {
-                    "No captures match this search."
-                } else if cx.app.films.scanning() {
-                    "Reading your captures."
-                } else {
-                    "There are no captures yet."
-                };
-                words_in(ui, words);
+            if follow.is_some_and(|key| keys.contains(key)) {
+                self.folded[n] = false;
             }
-            for (n, ((id, kind), keys)) in HEADS.into_iter().zip(&groups).enumerate() {
-                if keys.is_empty() {
-                    continue;
-                }
-                if follow.as_ref().is_some_and(|key| keys.contains(key)) {
-                    self.folded[n] = false;
-                }
-                let mut expanded = !self.folded[n];
-                form::band(ui, id, kind.name(), &keys.len().to_string(), &mut expanded);
-                self.folded[n] = !expanded;
-                if expanded {
-                    let mut clip = ListClipper::new(keys.len()).items_height(CHOICE).begin(ui);
-                    for key in [follow.as_ref(), self.focus.as_ref(), self.ringed.as_ref()].into_iter().flatten() {
-                        if let Some(at) = keys.iter().position(|k| k == key) {
-                            clip.include_item_by_index(at);
-                        }
-                    }
-                    for at in clip.iter() {
-                        let key = &keys[at];
-                        if let Some(thing) = Thing::at(cx.app, key) {
-                            if let Some(new) = self.row(cx, key, &thing, here.as_ref(), follow.as_ref(), &mut ringed) {
-                                ask = Some(new);
-                            }
-                        }
-                    }
+            let mut expanded = !self.folded[n];
+            form::band(ui, id, kind.name(), &keys.len().to_string(), &mut expanded);
+            self.folded[n] = !expanded;
+            if !expanded {
+                continue;
+            }
+            let mut clip = ListClipper::new(keys.len()).items_height(CHOICE).begin(ui);
+            for key in [follow, self.focus.as_ref(), self.ringed.as_ref()].into_iter().flatten() {
+                if let Some(at) = keys.iter().position(|k| k == key) {
+                    clip.include_item_by_index(at);
                 }
             }
-        }));
-        self.focus = None;
-        if ask.is_none() && cx.focused && let Some(key) = &ringed {
-            let shown: Vec<_> = groups.iter().zip(self.folded).filter(|(_, folded)| !folded)
-                .flat_map(|(keys, _)| keys).collect();
-            if let Some(at) = shown.iter().position(|shown| *shown == key)
-                && let Some(to) = crate::ui::interact::list_step(ui, Some(at), shown.len(), (rest / CHOICE) as usize)
-                && to != at
-            {
-                let key = shown[to].clone();
-                cx.app.films.pick(Some(key.clone()));
-                self.focus = Some(key);
-                keys::take();
-                crate::perf::keep_drawing("focus capture row");
+            for at in clip.iter() {
+                let key = &keys[at];
+                if let Some(thing) = Thing::at(cx.app, key)
+                    && let Some(new) = self.row(cx, key, &thing, here, follow, &mut ringed)
+                {
+                    ask = Some(new);
+                }
             }
         }
-        self.ringed = ringed;
-        ask
+        (ask, ringed)
     }
 
     /// Run the library's query over each kind, then restore its controls.
