@@ -425,7 +425,7 @@ fn pick(app: &mut App, p: &P) -> Result<(), RpcError> {
 }
 
 /// Applies the same state patch for hud.render, hud.read, hud.check and hud.state.
-fn state(app: &mut App, p: &P) -> Result<(), RpcError> {
+pub(super) fn state(app: &mut App, p: &P) -> Result<(), RpcError> {
     let Some(value) = p.get("state") else {
         return Ok(());
     };
@@ -549,7 +549,7 @@ fn parse_state(current: &HudState, value: &Value) -> Result<HudState, RpcError> 
     Ok(st)
 }
 
-fn state_json(st: &HudState) -> Value {
+pub(super) fn state_json(st: &HudState) -> Value {
     let mut value = json!({
         "mode": mode_name(st.mode),
         "shield": st.shield.min(1.0),

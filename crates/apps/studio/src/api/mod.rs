@@ -68,6 +68,7 @@ pub(crate) mod command;
 mod campaign_evolved_scan;
 mod campaign_evolved_import;
 mod sandbox_preview;
+mod sandbox_design;
 pub(crate) mod command_methods;
 mod shader;
 mod shader_graph;
