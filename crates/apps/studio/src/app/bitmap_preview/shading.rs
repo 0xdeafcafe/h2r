@@ -296,14 +296,14 @@ pub fn render_shaded(
     camera: Option<Camera>,
     size: [u32; 2],
 ) -> Drawn {
-    render_lit(mesh, painted, role, bitmap, others, camera, size, false)
+    render_lit(mesh, painted, role, bitmap, others, camera, size, false, 1.0)
 }
 
 /// How narrow the shine of [`render_lit`] is, and how bright.
 const SHINE: (f32, f32) = (32.0, 0.7);
 
 /// [`render_shaded`], with a highlight of the light on every face where it
-/// `shines`.
+/// `shines`. Picture AI holds the same auto exposure for every finish.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_lit(
     mesh: &Mesh,
@@ -314,6 +314,7 @@ pub(super) fn render_lit(
     camera: Option<Camera>,
     size: [u32; 2],
     shines: bool,
+    gain: f32,
 ) -> Drawn {
     let mut canvas = Canvas::new(size, BACKGROUND);
     let Some(camera) = camera else {
@@ -398,7 +399,9 @@ pub(super) fn render_lit(
             } else {
                 0.0
             };
-            colour.map(|v| ((v * s + shine) * 255.0).round().clamp(0.0, 255.0) as u8)
+            let lit = colour.map(|v| v * s + shine);
+            let lit = if gain == 1.0 { lit } else { crate::app::object_light::brighten(lit, gain) };
+            lit.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)
         });
     }
     Drawn {
@@ -607,6 +610,7 @@ mod tests {
                 camera,
                 size,
                 shines,
+                1.0,
             ))
         };
         let added = |[x, y]: [u8; 2]| {
