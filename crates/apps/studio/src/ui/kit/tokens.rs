@@ -241,6 +241,11 @@ pub(crate) const HEADSET_GROUND: [f32; 4] = rgb(20, 20, 22);
 pub(crate) const JOB_FACE: [f32; 4] = [GLASS[0], GLASS[1], GLASS[2], 240.0 / 255.0];
 pub(crate) const GLASS_TOP: [f32; 4] = [60.0 / 255.0, 60.0 / 255.0, 66.0 / 255.0, 200.0 / 255.0];
 pub(crate) const GLASS_EDGE: [f32; 4] = crate::theme::white(38.0 / 255.0);
+/// A line the running game said, over its picture: as it lies, under the
+/// pointer, and the shade round the line that joins it to a thing.
+pub(crate) const SAID: [f32; 4] = [16.0 / 255.0, 18.0 / 255.0, 21.0 / 255.0, 0.72];
+pub(crate) const SAID_LIT: [f32; 4] = [31.0 / 255.0, 59.0 / 255.0, 87.0 / 255.0, 0.95];
+pub(crate) const SAID_SHADE: [f32; 4] = [0.0, 0.0, 0.0, 0.66];
 
 // Draw-time accessors compile down to the built const outside native debug.
 macro_rules! draw_number {

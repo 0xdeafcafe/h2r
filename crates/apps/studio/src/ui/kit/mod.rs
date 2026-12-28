@@ -90,6 +90,7 @@ mod told;
 pub(crate) mod rename;
 pub(crate) mod row;
 pub(crate) mod run;
+pub(crate) mod said;
 pub(crate) mod selection;
 pub(crate) mod splash;
 pub(crate) mod split;
