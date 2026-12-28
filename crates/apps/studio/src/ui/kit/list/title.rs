@@ -13,6 +13,7 @@ pub(crate) struct Title<'a> {
     /// Stable identifier of the displayed entry, alongside the combo's id.
     pub entry_id: &'a str,
     pub open_picker: bool,
+    pub search: Option<String>,
     pub open_menu: bool,
     pub nested: bool,
     pub table: bool,
@@ -157,10 +158,10 @@ impl BlockList<'_> {
             let keys_here = (self.form_keys && !self.keyed) || (!self.form_keys && (on.focused || header.get().focused || self.here[0]));
             let down = ui.io().key_alt() && !ui.io().key_shift() && !ui.io().key_ctrl() && !ui.io().key_super()
                 && ui.is_key_pressed_with_repeat(Key::DownArrow, false);
-            if !side && self.count > 1 && (title.open_picker || on.pressed || (on.clicked && on.focused) || (keys_here && down))
+            if !side && self.count > 1 && (title.search.is_some() || title.open_picker || on.pressed || (on.clicked && on.focused) || (keys_here && down))
                 && !ui.is_popup_open(&popup)
             {
-                picked.search = Matches::default();
+                picked.search = Matches { typed: title.search.unwrap_or_default(), ..Matches::default() };
                 picked.sweep = None;
                 popup_anchor::open_popup_from(ui, &popup, popup_anchor::Rect { min: on.min, max: [on.max[0], bar.max[1]] });
             }
@@ -311,7 +312,7 @@ impl BlockList<'_> {
         let mut close = false;
         // A modified click gives the rows the keyboard. Leave editing
         // shortcuts with the search while somebody is typing in it.
-        if active && !opening && !ui.is_item_active() && !ui.io().want_text_input() {
+        if step.is_none() && active && !opening && !ui.is_item_active() && !ui.io().want_text_input() {
             let commands = BlockList { form_keys: false, ..*self };
             if !ui.io().key_alt() {
                 hit = commands.keyed(ui, picked, found, h);

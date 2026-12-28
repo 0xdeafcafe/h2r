@@ -151,6 +151,19 @@ impl Cx<'_, '_> {
         }
         let id = format!("list-{:x}-{pair:x}", tag.0);
         let mut picked = self.st.picked.remove(&(tag, pair)).unwrap_or_default();
+        // A restored document takes focus during the first frames. Opening
+        // a popup before then would close it as soon as the tab gets focus.
+        let request = &mut self.st.settings.form.picker;
+        let mut search = None;
+        if self.form && was && request.as_ref().is_some_and(|p| p.tag == tag && p.path == r.path) {
+            if ui.frame_count() <= 3 {
+                crate::perf::keep_drawing("restore list picker");
+            } else if let Some(p) = request.take() {
+                pick::set_elements(tag, &r.path, p.picked);
+                search = p.search;
+                self.st.settings_changed = true;
+            }
+        }
         let elements = pick::picked_elements(tag, &r.path);
         picked.follow(shown as usize, elements.iter().filter(|i| **i < n).map(|i| *i as usize));
         let clip = pick::elements_clip();
@@ -178,6 +191,7 @@ impl Cx<'_, '_> {
         let title = Title {
             entry_id: &format!("entry-{pair:x}-{shown}"),
             open_picker: head && matches!(key, Some("edit" | "list_open")),
+            search,
             open_menu: head && menu_key,
             nested: self.depth > 0 || r.path.contains('['),
             table,

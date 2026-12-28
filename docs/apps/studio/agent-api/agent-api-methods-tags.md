@@ -329,15 +329,18 @@ Notes on some:
 
   `tag.form` reads the page of the element at `path` (the root by default) after
   the changes asked: `open` and `close` are list paths of that element,
-  `all` is `open` or `closed`, and `element` is `{path, index}`, the
-  drop-down's pick, which also opens the bar. Each of `blocks` is
+  `all` is `open` or `closed`. Give `element: {path, index, picked?, search?}`
+  to open a list and show its zero-based entry. Optional `picked` is an
+  array of valid indices including `index`. On the next drawing of the form,
+  `search` opens the drop-down with that text (`""` for all entries). It
+  requires at least two entries. A wide, short list keeps its side view.
+  Use `shell.capture` after the request to see the picker. Each of `blocks` is
   `{path, label, count, capacity, open, element, element_text, position,
   buttons: {add, insert, duplicate, delete, delete_all}, level}`; `level`
   is `{values, entries, text}` for a list that holds values of the open
   level's own (`2 values only in this map`), else null; `notes` is
   `[{section, title, text}]`; `in_project` is whether the first edit has
-  brought the tag into the project and `chip` the chip the page shows
-  for it. A path that is not a list of the element, or an index past
+  brought the tag into the project. A path that is not a list of the element, or an index past
   the list, is `INVALID_PARAMS`.
 - **Draft and Save.** Tag edits are the map's draft until Save
   ([editor-tags.md](../editor-tags.md), "The document"; `api/tag_draft.rs`
