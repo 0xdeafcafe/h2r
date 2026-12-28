@@ -32,6 +32,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
+use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use ::rules::ir::Ir;
@@ -1180,6 +1181,25 @@ impl App {
             _ => Err("it is not loaded".to_owned()),
         };
         Some(layout_of(&self.session, mesh).map(|l| check(&l)))
+    }
+
+    /// The static checks on a thread of their own, with the bots' mesh as
+    /// it is: each pair of opposing starts is held against every triangle
+    /// of the level, which takes seconds on a large one.
+    pub fn check_apart(&self) -> Result<Receiver<Report>, String> {
+        let nav = self.session.bot_nav().cloned();
+        let why = self.bot_nav_error().unwrap_or("it is not loaded").to_owned();
+        let layout = layout_of(&self.session, Err(why))?;
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut layout: Layout<'_> = layout;
+            if let Some(nav) = nav.as_deref() {
+                layout.mesh = Ok(nav);
+            }
+            // Nobody listens once the run it is for was stopped.
+            let _ = tx.send(check(&layout));
+        });
+        Ok(rx)
     }
 
     /// Each frame the Playtest panel shows the level check: run it again

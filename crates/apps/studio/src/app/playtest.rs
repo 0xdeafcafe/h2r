@@ -397,6 +397,24 @@ impl State {
     }
 }
 
+/// What a run does before its matches begin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The bots' mesh is loaded, or made.
+    Mesh,
+    /// The static checks say which game types are ready.
+    Checks,
+}
+
+impl Step {
+    pub const fn words(self) -> &'static str {
+        match self {
+            Step::Mesh => "Loading where the bots can walk",
+            Step::Checks => "Checking which game types the level is ready for",
+        }
+    }
+}
+
 /// One run: what it played and what came back.
 #[derive(Clone, Debug)]
 pub struct Run {
@@ -426,6 +444,12 @@ pub struct Run {
     pub script: Option<String>,
     /// The static checks' problems when it started, as `kind: text`.
     pub statics: Vec<String>,
+    /// What is done before its matches begin; none once they have.
+    pub preparing: Option<Step>,
+    /// Why its matches never began.
+    pub why: Option<String>,
+    /// The finished run with the same key whose result this is.
+    pub answered_by: Option<String>,
     traces: Arc<Vec<(JobId, Trace)>>,
     bounce: Arc<Vec<(JobId, BounceReport)>>,
     outcomes: Arc<Vec<(JobId, Outcome)>>,
@@ -437,6 +461,42 @@ pub struct Run {
 }
 
 impl Run {
+    /// A run of `spec` with no match chosen yet.
+    fn of(id: String, spec: &Spec, built: Built, dir: PathBuf, now_s: f64) -> Run {
+        Run {
+            id,
+            build: built.key,
+            map: built.map,
+            key: String::new(),
+            preset: spec.preset,
+            dir,
+            game_types: Vec::new(),
+            seeds: (1..=u64::from(spec.seed_count())).collect(),
+            swapped: false,
+            minutes: spec.game_minutes(),
+            bots: spec.seats(),
+            parallel: 0,
+            jobs: Vec::new(),
+            films: Vec::new(),
+            state: State::Running,
+            stale: false,
+            compare_to: spec.compare_to.clone(),
+            script: spec.script.as_ref().map(|s| s.name.clone()),
+            statics: Vec::new(),
+            preparing: None,
+            why: None,
+            answered_by: None,
+            traces: Arc::default(),
+            bounce: Arc::default(),
+            outcomes: Arc::default(),
+            practice: Arc::default(),
+            failed: Vec::new(),
+            died: Vec::new(),
+            started_s: now_s,
+            last_s: now_s,
+        }
+    }
+
     /// Matches that ended, well or not.
     pub fn done(&self) -> usize {
         self.traces.len() + self.failed.len()
@@ -667,6 +727,46 @@ pub struct Started {
     pub cached: bool,
 }
 
+/// What a run plays, settled before anything is started.
+struct Plan {
+    built: Built,
+    key: String,
+    game_types: Vec<String>,
+    swapped: bool,
+}
+
+/// Makes the bots' mesh, writes the match and batch files and starts the
+/// batch.
+fn launch(source: &mut dyn Source, id: String, spec: &Spec, plan: Plan, now_s: f64) -> Result<Run, String> {
+    source
+        .nav(&plan.built.key)
+        .map_err(|e| format!("the bots' mesh: {e}"))?;
+    let dir = source.dir().join(&id);
+    let mut run = Run::of(id, spec, plan.built, dir, now_s);
+    let legs: &[bool] = if plan.swapped { &[false, true] } else { &[false] };
+    for g in &plan.game_types {
+        for &seed in &run.seeds {
+            run.jobs.extend(legs.iter().map(|&swapped| JobId { game_type: g.clone(), seed, swapped }));
+        }
+    }
+    run.parallel = source.parallel().clamp(1, run.jobs.len());
+    let batch = write_files(
+        &run.dir,
+        &run.map,
+        spec,
+        &plan.game_types,
+        &run.seeds,
+        run.parallel,
+        run.jobs.clone(),
+    )?;
+    source.start(&batch).map_err(|e| format!("the sim: {e}"))?;
+    run.key = plan.key;
+    run.game_types = plan.game_types;
+    run.swapped = plan.swapped;
+    run.films = batch.films;
+    Ok(run)
+}
+
 /// The runs of a session.
 #[derive(Default)]
 pub struct Runner {
@@ -721,31 +821,9 @@ impl Runner {
         ready: &[String],
         now_s: f64,
     ) -> Result<Started, String> {
-        spec.check()?;
-        if let Some(r) = spec.compare_to.as_deref().filter(|r| *r != "baseline") {
-            self.reference(r)?;
-        }
-        let game_types = choose(spec, ready)?;
-        let built = source.build().map_err(|e| format!("build: {e}"))?;
-        self.mark_stale(&built.key);
-        let versions = source.versions();
-        let seeds: Vec<u64> = (1..=u64::from(spec.seed_count())).collect();
-        let swapped = swaps(spec, &game_types);
-        let key = format!(
-            "build {}; map {}; image {}; bots {}; {}; script {}; seeds {}; swapped {}; minutes {:?}; seats {}; films {}",
-            built.key,
-            built.map,
-            versions.image,
-            versions.bots,
-            game_types.join(","),
-            spec.script.as_ref().map_or_else(|| "none".to_owned(), Script::key),
-            seeds.len(),
-            swapped,
-            spec.game_minutes(),
-            spec.seats(),
-            spec.films.name(),
-        );
-        if let Some(&i) = self.cache.get(&key) {
+        self.may_start(spec)?;
+        let plan = self.plan(source, spec, ready)?;
+        if let Some(&i) = self.cache.get(&plan.key) {
             let r = &self.runs[i];
             return Ok(Started {
                 run: r.id.clone(),
@@ -758,76 +836,128 @@ impl Runner {
         if self.active().is_some() {
             self.cancel(source, None)?;
         }
-        source
-            .nav(&built.key)
-            .map_err(|e| format!("the bots' mesh: {e}"))?;
-        let mut jobs = Vec::new();
-        for g in &game_types {
-            for &seed in &seeds {
-                jobs.push(JobId {
-                    game_type: g.clone(),
-                    seed,
-                    swapped: false,
-                });
-                if swapped {
-                    jobs.push(JobId {
-                        game_type: g.clone(),
-                        seed,
-                        swapped: true,
-                    });
-                }
-            }
-        }
-        let id = format!("r{}", self.runs.len() + 1);
-        let dir = source.dir().join(&id);
-        let parallel = source.parallel().clamp(1, jobs.len());
-        let batch = write_files(
-            &dir,
-            &built.map,
-            spec,
-            &game_types,
-            &seeds,
-            parallel,
-            jobs.clone(),
-        )?;
-        source.start(&batch).map_err(|e| format!("the sim: {e}"))?;
+        let run = launch(source, self.next_id(), spec, plan, now_s)?;
         let started = Started {
-            run: id.clone(),
-            build: built.key.clone(),
-            matches: jobs.len(),
-            parallel,
+            run: run.id.clone(),
+            build: run.build.clone(),
+            matches: run.total(),
+            parallel: run.parallel,
             cached: false,
         };
-        self.runs.push(Run {
-            id,
-            build: built.key,
-            map: built.map,
-            key,
-            preset: spec.preset,
-            dir,
-            game_types,
-            seeds,
-            swapped,
-            minutes: spec.game_minutes(),
-            bots: spec.seats(),
-            parallel,
-            jobs,
-            films: batch.films,
-            state: State::Running,
-            stale: false,
-            compare_to: spec.compare_to.clone(),
-            script: spec.script.as_ref().map(|s| s.name.clone()),
-            statics: Vec::new(),
-            traces: Arc::new(Vec::new()),
-            bounce: Arc::new(Vec::new()),
-            outcomes: Arc::new(Vec::new()),
-            practice: Arc::default(),
-            failed: Vec::new(),
-            died: Vec::new(),
-            started_s: now_s,
-            last_s: now_s,
-        });
+        self.runs.push(run);
         Ok(started)
+    }
+
+    /// Enters a run of `spec` whose matches have not begun, so that
+    /// `playtest.run` answers while the level is still read and checked.
+    /// [`Runner::begin`] starts them, [`Runner::fail`] says why they never
+    /// were. A run still going is cancelled.
+    pub fn enter(&mut self, source: &mut dyn Source, spec: &Spec, now_s: f64) -> Result<String, String> {
+        self.may_start(spec)?;
+        let built = source.build().map_err(|e| format!("build: {e}"))?;
+        self.mark_stale(&built.key);
+        if self.active().is_some() {
+            self.cancel(source, None)?;
+        }
+        let id = self.next_id();
+        let mut run = Run::of(id.clone(), spec, built, source.dir().join(&id), now_s);
+        run.preparing = Some(Step::Mesh);
+        self.runs.push(run);
+        Ok(id)
+    }
+
+    /// The step the entered run `id` is at, with its matches not begun.
+    pub fn at_step(&mut self, id: &str, step: Step) {
+        if let Some(i) = self.entered(id) {
+            self.runs[i].preparing = Some(step);
+        }
+    }
+
+    /// Run `id` was entered, and nothing has begun, stopped or failed it.
+    pub fn is_entered(&self, id: &str) -> bool {
+        self.entered(id).is_some()
+    }
+
+    fn entered(&self, id: &str) -> Option<usize> {
+        self.runs.iter().position(|r| r.id == id && r.state == State::Running && r.preparing.is_some())
+    }
+
+    /// Starts the matches of the entered run `id` over the `ready` game
+    /// types. A finished run with the same key gives it its result, and
+    /// nothing is played. `statics` are the static checks' problems.
+    pub fn begin(
+        &mut self,
+        source: &mut dyn Source,
+        id: &str,
+        spec: &Spec,
+        ready: &[String],
+        statics: Vec<String>,
+        now_s: f64,
+    ) -> Result<(), String> {
+        let i = self.entered(id).ok_or_else(|| format!("run {id} is over"))?;
+        let plan = self.plan(source, spec, ready)?;
+        let mut run = match self.cache.get(&plan.key) {
+            Some(&hit) => {
+                let mut run = self.runs[hit].clone();
+                run.answered_by = Some(std::mem::replace(&mut run.id, id.to_owned()));
+                run.preset = spec.preset;
+                run.compare_to.clone_from(&spec.compare_to);
+                run
+            }
+            None => launch(source, id.to_owned(), spec, plan, now_s)?,
+        };
+        run.statics = statics;
+        self.runs[i] = run;
+        Ok(())
+    }
+
+    /// Ends the entered run `id` with why its matches never began.
+    pub fn fail(&mut self, id: &str, why: &str) {
+        let Some(i) = self.entered(id) else {
+            return;
+        };
+        let run = &mut self.runs[i];
+        run.preparing = None;
+        run.state = State::Failed;
+        run.why = Some(why.to_owned());
+    }
+
+    fn next_id(&self) -> String {
+        format!("r{}", self.runs.len() + 1)
+    }
+
+    /// What can be told of `spec` with nothing read: its numbers, and that
+    /// the run it is compared with exists.
+    fn may_start(&self, spec: &Spec) -> Result<(), String> {
+        spec.check()?;
+        if let Some(r) = spec.compare_to.as_deref().filter(|r| *r != "baseline") {
+            self.reference(r)?;
+        }
+        Ok(())
+    }
+
+    /// Builds the level and settles what is played on it.
+    fn plan(&mut self, source: &mut dyn Source, spec: &Spec, ready: &[String]) -> Result<Plan, String> {
+        let game_types = choose(spec, ready)?;
+        let built = source.build().map_err(|e| format!("build: {e}"))?;
+        self.mark_stale(&built.key);
+        let versions = source.versions();
+        let swapped = swaps(spec, &game_types);
+        let key = format!(
+            "build {}; map {}; image {}; bots {}; {}; script {}; seeds {}; swapped {}; minutes {:?}; seats {}; films {}",
+            built.key,
+            built.map,
+            versions.image,
+            versions.bots,
+            game_types.join(","),
+            spec.script.as_ref().map_or_else(|| "none".to_owned(), Script::key),
+            spec.seed_count(),
+            swapped,
+            spec.game_minutes(),
+            spec.seats(),
+            spec.films.name(),
+        );
+        Ok(Plan { built, key, game_types, swapped })
     }
 
     /// Folds the matches that ended into the running run.
@@ -836,6 +966,9 @@ impl Runner {
         let Some(i) = self.active() else {
             return;
         };
+        if self.runs[i].preparing.is_some() {
+            return;
+        }
         let run = &mut self.runs[i];
         run.last_s = now_s;
         for f in finished {
@@ -900,6 +1033,7 @@ impl Runner {
         }
         source.cancel();
         self.runs[i].state = State::Cancelled;
+        self.runs[i].preparing = None;
         Ok(true)
     }
 }

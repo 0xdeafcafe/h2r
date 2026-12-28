@@ -160,6 +160,12 @@ fn said(app: &App) -> (Level, String, Option<f32>) {
     let Some(run) = shown.current_run() else {
         return (Level::Info, format!("Run {}", shown.run), None);
     };
+    if let Some(step) = run.preparing {
+        return (Level::Info, step.words().to_owned(), None);
+    }
+    if let Some(why) = &run.why {
+        return (Level::Warning, format!("The matches did not begin: {why}"), None);
+    }
     let (done, all) = (run.done(), run.total());
     let far = done as f32 / all.max(1) as f32;
     let failed = run.failed().len();
