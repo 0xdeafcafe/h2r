@@ -14,6 +14,7 @@ use dear_imgui_rs::Ui;
 use crate::app::App;
 use crate::app::light_queue::{Dialog, ItemState, Scope, Section};
 use crate::theme;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Stick, solve};
 use crate::ui::kit::selection::{self, Drag, Follow};
 use crate::ui::kit::tips;
 
@@ -116,52 +117,39 @@ pub(super) fn page(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_
     let page = LinkPage::GenerateLightmaps;
     let glyph = theme::type_glyph::address(&page.address());
     kit::page_head(ui, glyph, page.title(), "The queue keeps baking when this page closes", 0.0).end();
-    let [x,y] = ui.cursor_screen_pos();
-    let [w,h] = ui.content_region_avail();
-    let ends = [size::RIGHT.0, (w * 0.52).clamp(size::EMPTY_WIDTH, size::RIGHT.1[1])];
-    let usual = (w * 0.275).clamp(ends[0], ends[1]);
-    let side = if view.width == 0.0 { usual } else { view.width }.clamp(ends[0], ends[1]).min(w);
-    let stacked = w < size::EMPTY_WIDTH + ends[0] + size::PANE_GAP;
-    let width = if stacked { w } else { w-side-size::PANE_GAP };
-    let height = if stacked { h*0.44 } else { h };
-    touch::still(ui, "##bake-scene", [width,height], || {
-        scene(ui, app, studio, gpu, &mut view, &map, here, job);
-    });
-    if stacked {
-        ui.set_cursor_screen_pos([x,y+height]);
+    let room = Area::here(ui, ui.content_region_avail());
+    let mut dock = Dock::new(ui, room);
+    let stacked = room.width() < size::EMPTY_WIDTH + size::RIGHT.0 + size::PANE_GAP;
+    let (picture, divider, settings, drag) = if stacked {
+        let picture = dock.cut(Edge::Top, Len::Part { share: 0.44, least: 0.0, most: f32::INFINITY });
+        (picture, None, dock.rest(), None)
     } else {
-        ui.set_cursor_screen_pos([x+width,y]);
-        let mut next = side;
-        kit::pane::Splitter { id: "lq-divider", upright: true, length: h, after: true, usual: &[usual], ends }
-            .show(ui, &mut next);
-        if next != side { view.width = if next == usual { 0.0 } else { next }; }
-        ui.set_cursor_screen_pos([x+w-side,y]);
+        let limit = Len::Part { share: 0.52, least: size::EMPTY_WIDTH, most: size::RIGHT.1[1] };
+        let ends = [size::RIGHT.0, solve(&[limit], room.width(), 0.0)[0].1];
+        let normal = Len::Part { share: 0.275, least: ends[0], most: ends[1] };
+        let usual = solve(&[normal], room.width(), 0.0)[0].1;
+        let side = if view.width == 0.0 { usual } else { view.width }.clamp(ends[0], ends[1]);
+        let settings = dock.cut(Edge::Right, Len::Is(side));
+        let divider = dock.cut(Edge::Right, Len::Is(size::PANE_GAP));
+        (dock.rest(), Some(divider), settings, Some((side, usual, ends)))
+    };
+    picture.draw(ui, |area| {
+        touch::still(ui, "##bake-scene", area.size(), || {
+            scene(ui, app, studio, gpu, &mut view, &map, here, job);
+        });
+    });
+    if let Some((divider, (side, usual, ends))) = divider.zip(drag) {
+        divider.draw(ui, |area| {
+            let mut next = side;
+            kit::pane::Splitter { id: "lq-divider", upright: true, length: area.height(), after: true, usual: &[usual], ends }
+                .show(ui, &mut next);
+            if next != side { view.width = if next == usual { 0.0 } else { next }; }
+        });
     }
-    kit::form::form(ui, "bake-settings", || {
-        if ui.is_window_appearing() {
-            app.light_bake.dialog.note = None;
-        }
-        if !app.light_bake.queue.items.is_empty() && !app.light_bake.dialog.setup {
-            queue_view(ui,app,studio,gpu,&mut view,&map);
-        } else if form(ui, app, &mut view) {
-            app.close_tool_page(LinkPage::GenerateLightmaps);
-        }
-        if here && !view.rooms.is_empty() {
-            let n = view.rooms.len().to_string();
-            let mut open = !view.hide_rooms;
-            kit::form::section(ui,"lq-rooms","Rooms",&n,&mut open,|| {
-                touch::tight(ui, || {
-                    for (i,r) in view.rooms.iter().enumerate() {
-                        let note = r.sheet.map_or_else(|| "No sheet".into(), |p| format!("Sheet {}",p+1));
-                        let hit = Row::new(&format!("lq-room-{i}"),&r.name).list().icon(Icon::Light)
-                            .selected(view.selected == Some(r.target),true).note(&note).does("Selects this room. Return frames it").show(ui);
-                        if hit.clicked || hit.opened || hit.at.focused { view.selected = Some(r.target); }
-                        if hit.opened { frame(app,studio,r.target); }
-                    }
-                });
-            });
-            view.hide_rooms = !open;
-        }
+    settings.scroll(ui, "##bake-settings", |column| {
+        column.put(|_| kit::form::framed(ui, "bake-settings", || {
+            bake_settings(ui, app, studio, gpu, &mut view, &map, here);
+        }));
     });
     if ui.is_key_pressed(Key::Escape) && !ui.io().want_text_input()
         && !ui.is_popup_open_with_flags("",dear_imgui_rs::PopupQueryFlags::ANY_POPUP) {
@@ -170,6 +158,34 @@ pub(super) fn page(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_
         app.close_tool_page(LinkPage::GenerateLightmaps);
     }
     studio.light_view = view;
+}
+
+fn bake_settings(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &mut View, map: &str, here: bool) {
+    if ui.is_window_appearing() {
+        app.light_bake.dialog.note = None;
+    }
+    if !app.light_bake.queue.items.is_empty() && !app.light_bake.dialog.setup {
+        queue_view(ui,app,studio,gpu,view,map);
+    } else if form(ui, app, view) {
+        app.close_tool_page(LinkPage::GenerateLightmaps);
+    }
+    if here && !view.rooms.is_empty() {
+        let n = view.rooms.len().to_string();
+        let mut open = !view.hide_rooms;
+        kit::form::section(ui,"lq-rooms","Rooms",&n,&mut open,|| {
+            touch::tight(ui, || {
+                for (i,r) in view.rooms.iter().enumerate() {
+                    let note = r.sheet.map_or_else(|| "No sheet".into(), |p| format!("Sheet {}",p+1));
+                    let hit = Row::new(&format!("lq-room-{i}"),&r.name).list().icon(Icon::Light)
+                        .selected(view.selected == Some(r.target),true).note(&note).does("Selects this room. Return frames it").show(ui);
+                    if hit.clicked || hit.opened || hit.at.focused { view.selected = Some(r.target); }
+                    if hit.opened { frame(app,studio,r.target); }
+                }
+            });
+        });
+        view.hide_rooms = !open;
+    }
+
 }
 
 /// Keep each option's explanation available even when the box is narrow.
@@ -331,7 +347,8 @@ fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section], sweep: &mut MapSweep)
     let rows: usize = sections.iter().map(|s| s.maps.len() + 1).sum();
     let width = ui.content_region_avail()[0];
     crate::ui::kit::pane::window::bounded(ui, "##lq-maps", width, row, rows, 12, || {
-        let origin = ui.cursor_screen_pos();
+        let width = ui.content_region_avail()[0];
+        let origin = Area::here(ui, [width, row]).corners().0;
         let view = selection::window(ui);
         let drag = sweep.take().map(|mut drag| {
             let state = drag.follow(ui);
@@ -533,8 +550,16 @@ fn light(studio: &mut Studio, app: &mut App, gpu: &mut Gpu<'_>, map: &str,
 #[allow(clippy::too_many_arguments)]
 fn scene(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &mut View,
     map: &str, here: bool, job: Option<u64>) {
+    scene_tools(ui, app, studio, view, here);
+    let room = Area::here(ui, ui.content_region_avail());
+    let mut dock = Dock::new(ui, room);
+    let foot = dock.cut(Edge::Bottom, Len::Is(size::BAND));
+    dock.fill(|area| scene_picture(ui, app, studio, gpu, view, map, here, job, area));
+    foot.draw(ui, |_| scene_caption(ui, app, view, map, here, job));
+}
+
+fn scene_tools(ui: &Ui, app: &mut App, studio: &mut Studio, view: &mut View, here: bool) {
     let selected = view.rooms.iter().find(|r| here && Some(r.target) == view.selected);
-    let area = selected.map(|r| r.area);
     let game = here && matches!(app.game_at(),crate::app::world::GameAt::Here);
     bar::action_group(ui,|row| {
         let choices = [("Rooms","Shows the level and the rooms it contains"),("Light only","Shows the latest ambient sheet for the area")];
@@ -559,8 +584,12 @@ fn scene(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &
             }
         }
     });
-    let [w,h] = ui.content_region_avail();
-    let size = [w.max(1.0),(h-size::BAND).max(1.0)];
+}
+
+fn scene_picture(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &mut View,
+    map: &str, here: bool, job: Option<u64>, picture_area: Area) {
+    let area = view.rooms.iter().find(|r| here && Some(r.target) == view.selected).map(|r| r.area);
+    let size = picture_area.size();
     let picture = if view.light {
         light(studio,app,gpu,map,job,area).map(|p| (p,None))
     } else { level(ui,studio,app,gpu,map,here,size) };
@@ -576,7 +605,7 @@ fn scene(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &
         id:"lq-scene", icon:Icon::Light, picture:picture.map(|p| p.0.0),
         tip:tips::Tip::new("Lightmaps",help), words:if picture.is_some() { "" } else { empty }, busy:false,
     };
-    let [x,y] = ui.cursor_screen_pos();
+    let ([x, y], _) = picture_area.corners();
     let hit = if let Some(((_,dims),camera)) = picture {
         if camera.is_none() && !view.light {
             let (from, to) = kit::card::cover_uv(dims, size, [0.5; 2]);
@@ -584,8 +613,9 @@ fn scene(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &
         } else if camera.is_none() {
             let scale = (size[0]/dims[0].max(1) as f32).min(size[1]/dims[1].max(1) as f32);
             let draw = dims.map(|d| (scale*d as f32).max(1.0));
-            ui.set_cursor_screen_pos([x+(w-draw[0])*0.5,y+(size[1]-draw[1])*0.5]);
-            stage.show(ui,draw)
+            let fitted = picture_area.stick(Stick::Centre, draw);
+            let Some(hit) = fitted.draw(ui, |area| stage.show(ui, area.size())) else { return };
+            hit
         } else {
             let [l,t,r,b] = crate::play::pane_size::crop(size,dims,1.0);
             stage.show_part(ui,size,&[],[[l,t],[r,b]])
@@ -642,7 +672,9 @@ fn scene(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, view: &
         if MenuRow::new("light-output","Show in Output").does("Opens this bake's steps")
             .off(job.is_none().then_some("This level has no bake in Output")).show(ui) { app.light_bake.show_log = job; }
     }
-    ui.set_cursor_screen_pos([x,y+size[1]]);
+}
+
+fn scene_caption(ui: &Ui, app: &App, view: &View, map: &str, here: bool, job: Option<u64>) {
     let level = app.name_of_map(map);
     let room = view.rooms.iter().find(|r| here && Some(r.target) == view.selected);
     let name = room.map_or_else(|| level.clone(), |r| format!("{level}  ·  {}", r.name));
