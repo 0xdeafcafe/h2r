@@ -973,7 +973,7 @@ impl App {
             let held = path
                 .as_deref()
                 .zip(self.rules.path.as_deref())
-                .is_some_and(|(kept, open)| open.display().to_string() == kept);
+                .is_some_and(|(kept, open)| std::path::Path::new(kept) == open);
             if !held {
                 self.tabs.set_item(Doc::Rules, None, None);
             }

@@ -844,7 +844,7 @@ impl App {
                     .films
                     .clips
                     .iter()
-                    .find(|c| c.id() == key)
+                    .find(|c| c.matches_id(key))
                     .cloned()
                     .ok_or_else(|| format!("no clip {key}: films.clips.list lists them"))?;
                 self.open_clip(&row)?;

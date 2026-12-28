@@ -7,7 +7,7 @@
 //! `films.clips.*` lists, plays, makes, renames, trims and deletes Theater's saved
 //! clips (`<data root>/films/theater-clips.json`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use agent_proto::RpcError;
 use agent_proto::theater::CameraMode;
@@ -16,7 +16,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::films::{self, CameraRequest, Clip, FilmOp, Item, Key, Kind, Only, Phase, Sort};
+use crate::app::films::{self, CameraRequest, Clip, FilmOp, Item, Kind, Only, Phase, Sort};
 
 const FILMS_LIST: MethodDef = def(
     m::FILMS_LIST,
@@ -164,6 +164,16 @@ fn key(item: &Item<'_>) -> String {
     }
 }
 
+fn matches_key(item: &Item<'_>, want: &str) -> bool {
+    match item {
+        Item::Clip(clip, _) => clip.matches_id(want),
+        item => {
+            let path = item.path();
+            path == Path::new(want) || path.to_str().is_none() && path.to_string_lossy() == want
+        }
+    }
+}
+
 /// `name` as it is given: `None` when it is not, `Some(None)` for any.
 fn narrowed(p: &P, name: &str) -> Result<Option<Option<String>>, RpcError> {
     Ok(p.opt_str(name)?.map(|s| (!s.is_empty()).then(|| s.to_owned())))
@@ -196,12 +206,12 @@ fn page(app: &mut App, p: &P) -> Reply {
     }
     if let Some(pick) = p.0.get("pick").filter(|v| !v.is_null()) {
         let asked = pick.as_array().ok_or_else(|| invalid("pick is a list of keys"))?;
-        let there: Vec<(String, Key)> = films.items().iter().map(|i| (key(i), i.key())).collect();
+        let there = films.items();
         let mut keys = Vec::new();
         for want in asked {
             let want = want.as_str().ok_or_else(|| invalid("pick is a list of keys"))?;
-            let (_, found) = there.iter().find(|(k, _)| k == want).ok_or_else(|| invalid(format!("the page shows no {want}")))?;
-            keys.push(found.clone());
+            let found = there.iter().find(|item| matches_key(item, want)).ok_or_else(|| invalid(format!("the page shows no {want}")))?;
+            keys.push(found.key());
         }
         films.pick(None);
         for key in keys {
@@ -683,20 +693,26 @@ mod tests {
         for (name, map) in [("a", "lockout"), ("b", "midship"), ("c", "midship")] {
             crate::app::films::tests::write_film(&dir.path().join(format!("films/{name}.h2film")), map, 3_000);
         }
-        let film = dir.path().join("films/b.h2film").display().to_string();
+        let film = dir.path().join("films/b.h2film");
         let mut app = App::default();
         app.films.rescan_now(dir.path());
-        app.films.add_clip(std::path::Path::new(&film), 300, 900, Some("Flag run")).unwrap();
+        app.films.add_clip(&film, 300, 900, Some("Flag run")).unwrap();
         let mut api = Api::new();
         let all = api.call(&mut app, m::FILMS_PAGE, json!({})).unwrap();
         assert_eq!(all["counts"], json!({"all": 3, "films": 3, "screenshots": 0, "clips": 1}));
         assert_eq!(all["facets"]["maps"], json!([{"map": "lockout", "count": 1}, {"map": "midship", "count": 2}]));
         let some = api.call(&mut app, m::FILMS_PAGE, json!({"map": "midship", "pick": [film]})).unwrap();
         assert_eq!(some["items"].as_array().unwrap().len(), 2);
-        assert_eq!(some["picked"], json!([film]));
+        let film_key = some["picked"][0].as_str().unwrap();
+        assert_eq!(Path::new(film_key), film);
+        assert_eq!(some["picked"], json!([film_key]));
+        assert!(some["items"].as_array().unwrap().iter().any(|row| row["key"] == film_key));
         assert_eq!(some["facets"], all["facets"], "it says what else there is");
-        let clips = api.call(&mut app, m::FILMS_PAGE, json!({"kind": "clips"})).unwrap();
-        assert_eq!(clips["items"][0]["key"], format!("clip:300-900:{film}"));
+        let clip = format!("clip:300-900:{}", film.display());
+        let clips = api.call(&mut app, m::FILMS_PAGE, json!({"kind": "clips", "pick": [clip]})).unwrap();
+        let clip_key = format!("clip:300-900:{film_key}");
+        assert_eq!(clips["items"][0]["key"], clip_key);
+        assert_eq!(clips["picked"], json!([clip_key]));
         let any = api.call(&mut app, m::FILMS_PAGE, json!({"kind": "all", "map": "", "player": "Nobody"})).unwrap();
         assert!(any["items"].as_array().unwrap().is_empty());
         for bad in [json!({"kind": "songs"}), json!({"pick": ["none"]}), json!({"sort": "colour"})] {
