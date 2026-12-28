@@ -358,7 +358,7 @@ pub enum Request {
     /// Download that file under this name.
     SaveXbox(String),
     /// Let go of the maps built for the package of this name.
-    ForgetMade(String),
+    ForgetMade(String, Vec<String>),
     /// Show the picker for a disc of this game, or open the one the site
     /// remembers (docs/apps/studio-web/web-editor.md, "Halo and Halo 3").
     PickOther(others::Game),
@@ -1206,7 +1206,7 @@ impl WebStudio {
                 Ask::Xbox { ask, own, files } => self.requests.push(Request::Xbox { ask, own, files }),
                 Ask::StopXbox => self.requests.push(Request::StopXbox),
                 Ask::SaveXbox(name) => self.requests.push(Request::SaveXbox(name)),
-                Ask::ForgetMade(name) => self.requests.push(Request::ForgetMade(name)),
+                Ask::ForgetMade(name, kept) => self.requests.push(Request::ForgetMade(name, kept)),
                 Ask::OtherDisc(game) => self.requests.push(Request::PickOther(game)),
                 Ask::OtherFolder => self.requests.push(Request::PickOtherFolder),
                 Ask::ForgetOther(game) => self.requests.push(Request::ForgetOther(game)),
@@ -1441,6 +1441,9 @@ impl WebStudio {
             && MenuRow::new("web-save-level", SAVE_MAP).icon(Icon::Save).off(self.save_map_off()).show(ui)
         {
             self.save_map();
+        }
+        if menu_item(ui, "Bring back the replaced map", None, false, self.editor.bring_back_off()) {
+            self.editor.bring_back();
         }
         menu::sub(ui, "file-export", "Export", "Downloads a file", None, || {
             if self.editor.sound_in_front() && menu_item(ui, "Download the sound", None, false, None) {

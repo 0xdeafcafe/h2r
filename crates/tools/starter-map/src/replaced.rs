@@ -109,7 +109,7 @@ fn failed(name: &str, what: &str) -> impl Fn(io::Error) -> Error {
 
 /// Moves map `name` out of the way, and answers its number; `None` when there
 /// is no such map.
-pub(crate) fn put_aside(data: &Path, name: &str) -> Result<Option<u32>> {
+pub fn put_aside(data: &Path, name: &str) -> Result<Option<u32>> {
     if !hostfs::exists(package(data, name)).unwrap_or(false) {
         return Ok(None);
     }
@@ -124,7 +124,7 @@ pub(crate) fn put_aside(data: &Path, name: &str) -> Result<Option<u32>> {
 }
 
 /// Puts the map back that made way for one that was not written after all.
-pub(crate) fn undo(data: &Path, name: &str, id: u32) -> Result<()> {
+pub fn undo(data: &Path, name: &str, id: u32) -> Result<()> {
     let what = "the map that was there could not be put back";
     match hostfs::remove_dir_all(package(data, name)) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(failed(name, what)(e)),
@@ -141,7 +141,7 @@ fn is_copy(folder: &Path) -> bool {
 }
 
 /// Lets all but the last [`KEPT`] of `name` go, and all but as many copies.
-pub(crate) fn trim(data: &Path, name: &str) {
+pub fn trim(data: &Path, name: &str) {
     let folders = || numbers(data, name).into_iter().map(|id| folder(data, name, id));
     let (copies, moved): (Vec<PathBuf>, Vec<PathBuf>) = folders().partition(|folder| is_copy(folder));
     for all in [copies, moved] {

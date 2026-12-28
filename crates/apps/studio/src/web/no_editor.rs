@@ -336,6 +336,12 @@ impl Editor {
 
     pub fn switch_blockout(&mut self) {}
 
+    pub fn bring_back_off(&self) -> Option<&'static str> {
+        Some("Open the map that took its place first")
+    }
+
+    pub fn bring_back(&mut self) {}
+
     pub fn forging(&self) -> bool {
         false
     }

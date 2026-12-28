@@ -92,6 +92,11 @@ impl PendingEdit {
         matches!(self, Self::Tags | Self::Doc(Doc::Map))
     }
 
+    /// Whether it is of the open map, and has no place once that goes.
+    pub(crate) fn goes_with_the_map(&self) -> bool {
+        self.is_level() || matches!(self, Self::Scripts | Self::Shots | Self::Strings | Self::MapMode(_))
+    }
+
     /// The browser has no list of the sky's changes.
     pub fn is_sky(&self) -> bool {
         false

@@ -519,6 +519,15 @@ impl Editor {
         self.app.blockout.on
     }
 
+    pub fn bring_back_off(&self) -> Option<&'static str> {
+        self.app.bring_back_off()
+    }
+
+    /// The open map and the one it took the place of swap.
+    pub fn bring_back(&mut self) {
+        self.app.run_bring_back();
+    }
+
     pub fn forging(&self) -> bool {
         self.app.forge_mode_on()
     }

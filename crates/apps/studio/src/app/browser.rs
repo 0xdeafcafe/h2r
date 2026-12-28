@@ -210,6 +210,7 @@ pub mod package_doc {
     mod load_set;
     mod manifest;
     mod map_patch;
+    mod map_share;
     pub mod method;
     mod patches_file;
     mod read;
@@ -223,6 +224,7 @@ pub mod package_doc {
     pub use manifest::{item_add, item_remove, item_set, picture, picture_of, set};
     pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore};
     pub use map_patch::{kept_map_patches, put_map_patch};
+    pub(super) use map_share::{Share, give_share, share_of, take_share};
     pub(super) use patches_file::{put_patches_from, read_patches_of};
     pub use patches_file::{put_patches, read_patches};
     pub(super) use read::edits_of;
@@ -320,6 +322,7 @@ pub(crate) mod standing;
 #[path = "browser/structure_cuts.rs"]
 pub(crate) mod structure_cuts;
 pub(crate) mod structure_shelf;
+mod replaced_map;
 /// Why a building's call came to nothing.
 pub mod structure {
     mod error;

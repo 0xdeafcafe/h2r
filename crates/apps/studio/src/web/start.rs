@@ -111,8 +111,8 @@ pub enum Ask {
     /// Give the visitor the file that was made, under this name.
     SaveXbox(String),
     /// Let go of the map the browser keeps for the package of this name,
-    /// which is gone.
-    ForgetMade(String),
+    /// which is gone. Those of these SHA-256s can be brought back, and stay.
+    ForgetMade(String, Vec<String>),
     /// The picker for a disc of this game, or the one the site remembers.
     OtherDisc(Game),
     /// The picker for a folder with discs and loose maps of Halo in it.

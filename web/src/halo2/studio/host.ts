@@ -195,14 +195,14 @@ async function readDiscFiles(files: File[], name: string, prepared: GameFolder |
 }
 
 /** The package Studio hands over, its files out of `bytes`. */
-const packageOf = ({ name, layer, files }: MadeAsk, bytes: Uint8Array): Package => ({ name, layer, files: parted(files, bytes) });
+const packageOf = ({ name, layer, kept, files }: MadeAsk, bytes: Uint8Array): Package => ({ name, layer, kept, files: parted(files, bytes) });
 
 /** The map built here that `p` is the package of, held by the worker. */
 async function holdMade(p: Package, path: string): Promise<{ map: MapReport; handle: number }> {
   const file = await whole(p);
   // The maps it was built as before are let go once its package is known to
   // be kept: what a visit begins with is.
-  if (!isNew(p.name)) await forget(p.name, p.layer).catch(() => {});
+  if (!isNew(p.name)) await forget(p.name, [p.layer, ...p.kept]).catch(() => {});
   const map: MapReport = { path, name: p.name, kind: "multiplayer", scenario: "", bytes: file.size, tags: 0, groups: [] };
   return { map, handle: await ask<number>({ op: "hold", file }) };
 }
@@ -717,9 +717,11 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "saveXbox":
       download(xboxFile(), text);
       break;
-    case "forgetMade":
-      await forget(text);
+    case "forgetMade": {
+      const gone = JSON.parse(text) as { name: string; kept: string[] };
+      await forget(gone.name, gone.kept);
       break;
+    }
     case "lists":
       await lists(text === "read").catch((e) => {
         const why = (e as Error).message ?? String(e);

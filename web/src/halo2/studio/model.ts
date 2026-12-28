@@ -113,8 +113,9 @@ export function hostEvents(name: string, report: DiscReport): HostEvent[] {
 export interface OwnFile { path: string; len: number }
 
 /** The package of a map built here (madeMaps.ts): `files` are in the buffer
- * beside it. `layer` is the SHA-256 of its map, which this browser keeps. */
-export interface MadeAsk { name: string; layer: string; files: OwnFile[] }
+ * beside it. `layer` is the SHA-256 of its map, which this browser keeps, as
+ * it does those of the maps it took the place of (`kept`). */
+export interface MadeAsk { name: string; layer: string; kept: string[]; files: OwnFile[] }
 
 /** What Studio asks to open: a map's path, and the SHA-256 of the map that
  * the patch beside it was made for. A map built here comes with its package,

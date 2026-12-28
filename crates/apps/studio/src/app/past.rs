@@ -35,7 +35,6 @@ mod detail;
 mod holds;
 mod kept;
 mod level;
-#[cfg(feature = "native")]
 mod maps;
 mod play;
 #[cfg(feature = "native")]
@@ -58,7 +57,6 @@ use std::sync::Arc;
 use super::map_pack::Picture;
 
 pub use holds::{Hold, Holds};
-#[cfg(feature = "native")]
 pub(crate) use maps::MapChange;
 pub use points::SavePoint;
 

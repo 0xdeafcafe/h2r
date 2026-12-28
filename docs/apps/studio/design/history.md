@@ -391,7 +391,7 @@ holds nothing else but the zoom and what is being typed. Every press is an
 | `app/past/maps.rs` | The maps that were replaced and came back, in `<data>/studio/history/maps.json` |
 | `app/past/waits.rs` | What waits for a verdict |
 | `app/past/commits.rs` | The commits |
-| `app/past/alone.rs` | The browser, where nothing waits, no map takes another's place and there is no Git |
+| `app/past/alone.rs` | The browser, where nothing waits and there is no Git |
 
 A value reads as its form writes it (`app/field_says.rs`), with no map open:
 an angle in degrees, a number with its unit, and a choice, a switch or a tag

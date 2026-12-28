@@ -24,6 +24,10 @@ impl Default for PlantsWait {
 }
 
 impl PlantsWait {
+    pub(super) fn has(&self, map: &str) -> bool {
+        self.0.now().contains(map)
+    }
+
     pub(super) fn set(&mut self, map: &str, wait: bool) -> std::io::Result<()> {
         if self.0.now().contains(map) == wait {
             return Ok(());

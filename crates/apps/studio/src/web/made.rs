@@ -21,6 +21,8 @@ const MAPS: &str = "/data/maps";
 /// The structures the visitor stood in them, which a build reads again
 /// (`starter_map::placed::BUILDINGS`).
 const BUILDINGS: &str = "/data/studio/buildings";
+/// The maps that others took the place of (`starter_map::replaced`).
+const REPLACED: &str = "/data/studio/replaced-maps";
 /// What a build says of its map, beside the manifest.
 const REPORT: &str = "report.json";
 
@@ -40,6 +42,8 @@ pub struct Own {
     pub name: String,
     /// The SHA-256 of the map, which the page has.
     pub layer: String,
+    /// Those of the maps it took the place of, which the page keeps too.
+    pub kept: Vec<String>,
     pub files: Vec<(String, Vec<u8>)>,
 }
 
@@ -111,7 +115,7 @@ pub fn own(name: &str, to_build: bool) -> Result<Own, String> {
     if to_build && fs::exists(BUILDINGS).unwrap_or(false) {
         take(BUILDINGS)?;
     }
-    Ok(Own { name: name.to_owned(), layer, files })
+    Ok(Own { name: name.to_owned(), layer, kept: kept_layers(name), files })
 }
 
 /// Puts what a build changed in Studio's files. One that is written is
@@ -134,18 +138,19 @@ pub fn put(built: &Built) -> io::Result<()> {
     Ok(())
 }
 
-/// [`put`] for a map that takes the place of the one of its name, of which
-/// nothing stays. That one is back when the new one is not written.
-pub fn put_in_place(built: &Built) -> io::Result<()> {
-    let mut old = Vec::new();
-    if is_there(&built.name) {
-        walk(Path::new(&folder(&built.name)), &mut old)?;
-        delete(&built.name)?;
-    }
-    put(built).inspect_err(|_| {
-        let _ = delete(&built.name);
-        let _ = put(&Built { files: old, ..Built::default() });
-    })
+/// The maps that others called `name` took the place of and that can be
+/// brought back (`starter_map::replaced`), each by its SHA-256.
+pub fn kept_layers(name: &str) -> Vec<String> {
+    let folders = fs::read_dir(format!("{REPLACED}/{name}")).into_iter().flatten().flatten();
+    let mut all: Vec<String> = folders
+        .filter_map(|entry| {
+            let text = fs::read_to_string(entry.path().join("maps").join(name).join(MANIFEST_FILE)).ok()?;
+            Some(Manifest::from_toml(&text).ok()?.patches.first()?.sha256.to_string())
+        })
+        .collect();
+    all.sort_unstable();
+    all.dedup();
+    all
 }
 
 /// Deletes the package of the map `name`.
@@ -193,21 +198,17 @@ mod tests {
     }
 
     #[test]
-    fn a_map_in_the_place_of_another_has_none_of_its_files() {
+    fn the_maps_another_took_the_place_of_are_named_with_it() {
         Files::new().in_written(|| {
             put(&hill()).unwrap();
-            let mut new = hill();
-            new.files.retain(|(path, _)| !path.ends_with("ground.json"));
-            new.files[1].1 = br#"{"kind":"campaign","title":"High Hill"}"#.to_vec();
-            let there = || (list()[0].kind.clone(), own("high_hill", false).unwrap().files.len());
-
-            let mut bad = Built { name: new.name.clone(), files: new.files.clone(), ..Built::default() };
-            bad.files.push(("/maps/a.map".into(), b"x".to_vec()));
-            assert!(put_in_place(&bad).is_err());
-            assert_eq!(there(), ("multiplayer".to_owned(), 3), "the old one is back");
-
-            put_in_place(&new).unwrap();
-            assert_eq!(there(), ("campaign".to_owned(), 2));
+            assert!(own("high_hill", false).unwrap().kept.is_empty());
+            let aside = format!("{REPLACED}/high_hill/1/maps");
+            fs::create_dir_all(&aside).unwrap();
+            fs::rename(folder("high_hill"), format!("{aside}/high_hill")).unwrap();
+            assert_eq!(kept_layers("high_hill"), ["01".repeat(32)]);
+            assert!(kept_layers("hill").is_empty());
+            put(&hill()).unwrap();
+            assert_eq!(own("high_hill", false).unwrap().kept, ["01".repeat(32)]);
         });
     }
 

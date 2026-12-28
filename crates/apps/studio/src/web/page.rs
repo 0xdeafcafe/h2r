@@ -179,7 +179,7 @@ fn named(files: &[(String, Vec<u8>)], bytes: &mut Vec<u8>) -> Vec<serde_json::Va
 
 /// The package `own` as the host takes it (`MadeAsk`).
 fn package(own: &Own, bytes: &mut Vec<u8>) -> serde_json::Value {
-    serde_json::json!({ "name": own.name, "layer": own.layer, "files": named(&own.files, bytes) })
+    serde_json::json!({ "name": own.name, "layer": own.layer, "kept": own.kept, "files": named(&own.files, bytes) })
 }
 
 /// One event from the host as the shell takes it.
@@ -415,7 +415,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         }
         Request::StopXbox => host_request("stopXbox", "", None),
         Request::SaveXbox(name) => host_request("saveXbox", &name, None),
-        Request::ForgetMade(name) => host_request("forgetMade", &name, None),
+        Request::ForgetMade(name, kept) => host_request("forgetMade", &serde_json::json!({ "name": name, "kept": kept }).to_string(), None),
         Request::StopRead => host_request("stopRead", "", None),
         Request::OpenScenario => host_request("openScenario", "", None),
         Request::ReadBytes(ask) => host_request("readBytes", &ask.json(), None),

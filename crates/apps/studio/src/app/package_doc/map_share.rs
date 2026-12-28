@@ -11,8 +11,9 @@ use content::package::{Item, Maps, SkyRoute, bare_map};
 use hostfs as fs;
 use serde::{Deserialize, Serialize};
 
-use super::files::{Sides, put_files, safe_path};
-use super::{Failed, Refused, Res, Wrote, known, read_patches};
+use super::files::Refusal::{Failed, Refused};
+use super::files::{Res, Sides, Wrote, known, put_files, safe_path};
+use super::read_patches;
 
 /// What one package has for a map. It names the map in each `maps`, as it was.
 #[derive(Clone, Debug, Serialize, Deserialize)]

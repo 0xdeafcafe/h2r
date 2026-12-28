@@ -344,8 +344,8 @@ holds them.
 - Its clouds are its sky's, once, and the build gives them their depth ([one set of clouds](../studio/design/skybox.md#one-set-of-clouds)). A level of the disc may have clouds with depth beside its sky, as an item of a package ([clouds-editor.md](../studio/clouds-editor.md#in-the-browser)).
 - Save puts what is edited into the package saves go to, as for a level of the disc. File > Export > **Save patched copy** downloads the whole map, which the game plays.
 - A browser with no room keeps the map until the page is closed, and says so.
-- **New level** under the name of a map made here takes its place with **Replace the existing level** ticked. The old one is deleted once the new one is built, and a build that fails or is stopped leaves it as it was (`made::put_in_place`). It is refused while the old one is open. `h2studio` keeps the old one aside instead; the browser has room for one of each name.
-- **Delete…** on Home asks once more, then drops the package and the map. What other packages change of it stays in them.
+- **New level** under the name of a map made here takes its place with **Replace the existing level** ticked. The old one is kept, as in `h2studio` ([In place of another map](../studio/editor-scenario.md#in-place-of-another-map)): once the new one is built its package, and what packages have for it alone, go to `/data/studio/replaced-maps/` (`app/replaced_map.rs`), and the page keeps its map too (`made::kept_layers`). **File > Bring back the replaced map** swaps the two, and **Undo it** on the entry in History does the same. The last three of a name are kept. A build that fails or is stopped leaves the old one as it was, and it is refused while the old one has unsaved edits.
+- **Delete…** on Home asks once more, then drops the package and the map. What other packages change of it stays in them, and so does a level it took the place of.
 
 ## How a sound plays
 

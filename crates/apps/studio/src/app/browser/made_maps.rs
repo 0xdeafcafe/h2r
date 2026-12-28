@@ -10,13 +10,14 @@ use std::collections::BTreeSet;
 use scenario_edit::BlockKind;
 use scenario_edit::geometry::Camera;
 use starter_map::placed::Placements;
-use starter_map::{Kind, Template};
+use starter_map::{Kind, Template, replaced};
 use timeline::host_clock::Instant;
 
 use super::App;
 use super::environment::level_docs;
 use super::level_tab::LevelTab;
 use super::new_map::NewMapForm;
+use super::past::MapChange;
 use super::structure::StructureError::{self, Failed, NoDocument, Refused};
 use super::world_tool::WorldTool;
 use crate::web::made::{self, Built, Made};
@@ -439,13 +440,24 @@ impl App {
             if let Some(why) = r.replaces.as_ref().and_then(|name| self.replace_refusal(name)) {
                 return Err(why);
             }
-            let put = if r.replaces.is_some() { made::put_in_place(&built) } else { made::put(&built) };
-            put.map(|()| built).map_err(|e| format!("its files were not kept: {e}"))
+            let gone = r.replaces.as_ref().map(|name| self.make_way(name)).transpose()?.flatten();
+            if let Err(e) = made::put(&built) {
+                let why = format!("its files were not kept: {e}");
+                let back = gone.map(|id| replaced::undo(&self.data_root(), &built.name, id));
+                return Err(match back {
+                    Some(Err(e)) => format!("{why}. And {e}"),
+                    _ => why,
+                });
+            }
+            Ok((built, gone))
         });
-        let built = match kept {
-            Ok(built) => built,
+        let (built, gone) = match kept {
+            Ok(kept) => kept,
             Err(why) => return self.build_failed(&r, why),
         };
+        if let Some(id) = gone {
+            self.went_aside(&built.name, id);
+        }
         if let Some(name) = &r.replaces {
             self.forget_map(name);
         }
@@ -545,19 +557,34 @@ impl App {
         }
         made::delete(name).map_err(|e| Failed(format!("{name} was not deleted: {e}")))?;
         self.forget_map(name);
-        self.start.ask(Ask::ForgetMade(name.to_owned()));
+        self.start.ask(Ask::ForgetMade(name.to_owned(), made::kept_layers(name)));
         self.made_maps.look();
         self.info(format!("Deleted {name}"));
         Ok(())
     }
 
-    /// Nothing that is held here of the map that was called `name` is the
-    /// next one's.
-    fn forget_map(&mut self, name: &str) {
-        self.standing.forget(name);
-        self.building.forget(name);
-        self.blockout.forget(name);
-        self.plan.forget(name);
+    /// Moves the map `name` out of the way of one that was built, and answers
+    /// its number among those that are kept.
+    fn make_way(&mut self, name: &str) -> Result<Option<u32>, String> {
+        self.clear_name(name)?;
+        replaced::put_aside(&self.data_root(), name).map_err(|e| e.to_string())
+    }
+
+    /// What goes with the map that was moved, once another is in its place.
+    fn went_aside(&mut self, name: &str, id: u32) {
+        let data = self.data_root();
+        self.rest_aside(name, id);
+        replaced::trim(&data, name);
+        let title = replaced::title(&replaced::folder(&data, name, id), name);
+        self.info(format!("The {title} that was there is kept: Undo it in History, or File > Bring back the replaced map, puts it back"));
+        self.past_map_changed(MapChange {
+            map: name.to_owned(),
+            title,
+            gone: Some(id),
+            back: None,
+            structure: false,
+            by: super::package_journal::by(),
+        });
     }
 }
 
@@ -568,9 +595,8 @@ impl Running {
 impl App {
     pub(crate) const TAG_FORM: bool = false;
     pub(crate) const REPLACE_LEVEL: bool = true;
-    /// What becomes of the level that is replaced: the browser keeps one of
-    /// each name.
-    pub(crate) const REPLACE_TIP: &str = "Deletes the old level once the new one is built. It cannot be brought back. What packages change of it stays in them.";
+    /// What becomes of the level that is replaced.
+    pub(crate) const REPLACE_TIP: &str = "Keeps the old level aside. File > Bring back the replaced map swaps the two.";
 
     /// The browser has no pack of structures to bring the bases from.
     pub(crate) fn bases_refusal(&mut self, _: &starter_map::Template, _: starter_map::Kind) -> Option<String> {
@@ -579,11 +605,6 @@ impl App {
 
     pub(crate) fn starter_picture(&self, base: &str) -> Option<std::sync::Arc<super::map_pack::Picture>> {
         self.campaign_level_picture("halo2", base)
-    }
-
-    /// Why another map cannot take the place of map `name` now, if it cannot.
-    pub(crate) fn replace_refusal(&self, name: &str) -> Option<String> {
-        (self.opened_package() == Some(name)).then(|| format!("{name} is open: close it first, then replace it"))
     }
 
     pub(crate) fn new_voices(&self) -> Vec<(String,String)> { Vec::new() }
