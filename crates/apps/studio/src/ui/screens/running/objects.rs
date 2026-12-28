@@ -25,10 +25,22 @@ use crate::ui::shell::Cx;
 const COLUMNS: [Column<'static>; 5] = [
     Column { title: "Object", width: 0.0, right: false },
     Column { title: "Kind", width: 96.0, right: false },
-    Column { title: "Id", width: 168.0, right: false },
+    Column { title: "ID", width: size::LEVEL_CARD, right: false },
     Column { title: "Position", width: 176.0, right: true },
     Column { title: "Team", width: 56.0, right: true },
 ];
+
+pub(super) fn icon(kind: &str) -> Icon {
+    match kind {
+        "vehicle" => Icon::Vehicle,
+        "weapon" | "equipment" => Icon::Weapon,
+        "scenery" => Icon::Scenery,
+        "player" | "body" => Icon::Players,
+        "actor" => Icon::Bot,
+        "creature" => Icon::Creature,
+        _ => Icon::Crate,
+    }
+}
 
 /// Whether there are objects before the ones shown, and after them.
 pub(super) fn ends(live: &Live) -> (bool, bool) {
@@ -186,7 +198,7 @@ impl Objects {
         let (at, team) = (position(r.position), team(r));
         let cells = [leaf(&r.definition), &r.kind, &r.id, &at, &team];
         let id = format!("running-object-{}", r.id);
-        let on = row::table_row_with(ui, &id, Some(Icon::Crate), &COLUMNS, &cells, picked, cx.focused, None);
+        let on = row::table_row_with(ui, &id, Some(icon(&r.kind)), &COLUMNS, &cells, picked, cx.focused, None);
         if self.ring.came(&on, &id) || (on.asks_menu(ui) && !picked) {
             cx.app.pairing.engine_live.select(Some(r.id.clone()));
         }

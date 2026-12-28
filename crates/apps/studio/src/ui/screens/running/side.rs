@@ -16,7 +16,7 @@ use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::kit::{bar, live, row, tabs, words};
+use crate::ui::kit::{bar, form, live, row, tabs, words};
 use crate::ui::screens::parts::facts::fact;
 use crate::ui::screens::parts::{button, leaf, opens, words_in};
 use crate::ui::screens::world::TEAMS;
@@ -187,28 +187,27 @@ impl Reading {
     /// The disc model is a picture of the tag, never a camera in the game.
     /// The worker resolves just this key. An older request completing while
     /// the person arrows through the list cannot replace the current one.
-    fn picture(&self, cx: &mut Cx<'_, '_>) {
+    fn picture(&self, cx: &mut Cx<'_, '_>, [width, height]: [f32; 2]) -> bool {
         use crate::app::object_pictures::Stands;
 
-        let Some(map) = self.map.as_deref().filter(|s| !s.is_empty()) else { return };
-        let Some(key) = model_tag(&self.fields) else { return };
+        let Some(map) = self.map.as_deref().filter(|s| !s.is_empty()) else { return false };
+        let Some(key) = model_tag(&self.fields) else { return false };
         let image = match cx.app.tag_picture(&key, true, |_| vec![leaf(map).to_owned()]) {
             Stands::Ready(image) => image,
             Stands::Coming(small) => {
                 crate::perf::keep_drawing("Object tag preview");
-                let Some(image) = small else { return };
+                let Some(image) = small else { return false };
                 image
             }
-            Stands::Never => return,
+            Stands::Never => return false,
         };
-        let Some(texture) = cx.studio.map_list.picture(cx.gpu, "running-tag", &image) else { return };
+        let Some(texture) = cx.studio.map_list.picture(cx.gpu, "running-tag", &image) else { return false };
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
-        let width = ui.content_region_avail()[0].max(1.0);
-        let height = (width * 0.52).min(168.0);
         icon::fitted(ui, texture, [image.width as f32, image.height as f32], [width, height]);
+        bar::facts(ui, [x + space::EDGE, y + height - space::EDGE], width - 2.0 * space::EDGE, "Tag preview from the disc", "");
         end_at(ui, [x, y + height]);
-        words_in(ui, "Tag preview from the disc");
+        true
     }
 }
 
@@ -282,9 +281,6 @@ fn unread(live: &Live) -> &'static str {
     }
 }
 
-/// Room for what stands under the two programs' numbers in a short pane.
-const UNDER: f32 = 160.0;
-
 /// How long a picture took.
 fn took(t: Duration) -> String {
     format!("{:.1} s", t.as_secs_f32())
@@ -309,6 +305,8 @@ pub(super) struct Side {
     code: bool,
     players: bool,
     memory_view: usize,
+    filters: bool,
+    fields: bool,
     last: Option<Reading>,
 }
 
@@ -327,6 +325,8 @@ impl Default for Side {
             code: false,
             players: true,
             memory_view: 1,
+            filters: true,
+            fields: true,
             last: None,
         }
     }
@@ -491,13 +491,18 @@ impl Side {
         let now = Instant::now();
         cx.app.pairing.reads_game(now);
         if let Some(it) = instead(cx.app, Which::Session, now) {
-            let [w, h] = cx.room;
             scroll(ui, "##running-cost", cx.room, || {
-                let top = ui.cursor_screen_pos()[1];
+                if cx.app.pairing.engine_live.session_key().is_none() {
+                    if let Some(map) = cx.app.session.map_name() {
+                        let name = cx.app.name_of_map(map);
+                        row::group(ui, "Open in Studio");
+                        fact(ui, "running-open-level", "Level", "Press Play to start on this level", &name);
+                    }
+                } else {
+                    live::note(ui, "running-no-session", &[(Level::Info, it.words)]);
+                }
                 self.cost(ui, cx.app, now);
                 self.apart(ui, cx.app);
-                let used = ui.cursor_screen_pos()[1] - top;
-                say(ui, "running-no-session", &it, false, [w, (h - used).max(UNDER)]);
             });
             return None;
         }
@@ -511,7 +516,7 @@ impl Side {
         let room = live::above(ui, "running-session-said", &said, cx.room);
         scroll(ui, "##running-session", room, || {
             if opens(ui, "running-level", "Level", "", &mut self.level) {
-                given(ui, "map", "Name", "The level the game has loaded", s.map.as_deref().map(leaf));
+                given(ui, "map", "Name", "The level the game has loaded", s.map.as_deref().map(|map| cx.app.name_of_map(leaf(map))));
                 given(ui, "mode", "Mode", "Campaign, multiplayer or the menus", s.mode.as_deref().map(title));
                 let phase = s.phase.as_deref().map(|p| {
                     let name = if p == "gameplay" { "Playing".to_owned() } else { title(p) };
@@ -581,13 +586,6 @@ impl Side {
         live.want(Which::Objects);
         live.want(Which::Rendering);
         let ready = |w| cx.app.pairing.engine_live.state(w) == State::Ready;
-        if !ready(Which::Objects)
-            && !ready(Which::Rendering)
-            && let Some(it) = instead(cx.app, Which::Objects, now)
-        {
-            say(ui, "running-no-memory", &it, false, cx.room);
-            return None;
-        }
         let live = &cx.app.pairing.engine_live;
         let view = &mut self.memory_view;
         let [w, h] = cx.room;
@@ -616,9 +614,24 @@ impl Side {
                 }
             }
         });
+        let room = [w, (h - size::PANE_TOOLS).max(1.0)];
+        if live.session_key().is_none() {
+            let (title, hint) = [
+                ("Process memory", "Track current and peak memory use and how fast it grows."),
+                ("Data array capacity", "Compare the number of objects and effects in use with the space available for each."),
+                ("GPU memory", "See how much memory the renderer uses for its pictures."),
+            ][*view];
+            feedback::empty(ui, "running-no-memory", Icon::Layers, title, hint, None, room);
+            return None;
+        }
+        if !ready(Which::Objects) && !ready(Which::Rendering)
+            && let Some(it) = instead(cx.app, Which::Objects, now)
+        {
+            say(ui, "running-no-memory", &it, false, room);
+            return None;
+        }
         let mut said = if *view == 2 { lacks(cx.app, Which::Rendering, now) } else { Vec::new() };
         said.extend(pressing(live, now));
-        let room = [w, (h - size::PANE_TOOLS).max(1.0)];
         let room = if said.is_empty() { room } else { live::above(ui, "running-memory-said", &said, room) };
         let id = format!("##running-memory-{view}");
         scroll(ui, &id, room, || match *view {
@@ -655,6 +668,46 @@ impl Side {
         self.last.as_ref().filter(|last| last.belongs_to(live, id))
     }
 
+    /// Keep the selection and its actions above the table, including when
+    /// the Properties pane is closed. A missing model leaves the list tall.
+    pub(super) fn preview(&mut self, cx: &mut Cx<'_, '_>) -> ([f32; 2], Option<Does>) {
+        let ui = cx.ui;
+        let live = &cx.app.pairing.engine_live;
+        let Some(id) = live.query.selected.as_deref() else {
+            self.last = None;
+            return (cx.room, None);
+        };
+        let gone = live.objects.selected.as_ref().is_some_and(|s| matches!(s.value, Selected::Gone));
+        let off = gone.then_some("This object has left the level");
+        let acts = [
+            (Button::new("object-go", "Go to it", GO).icon(Icon::Target).key(Bound::Own("J")).off(off), Does::Go { tag: false }),
+            (Button::new("object-tag", "Open its tag", TAG).icon(Icon::Crate).key(Bound::Own("T")).off(off), Does::Go { tag: true }),
+            (Button::new("object-leave", "Let it go", "Stops reading this object").key(Bound::Own("Esc")), Does::Leave),
+        ];
+        let last = self.remember(live, id);
+        let name = last.and_then(|r| r.fields["tag_name"].as_str()).map(leaf)
+            .or_else(|| live.objects.table.as_ref()?.value.rows.iter().find(|r| r.id == id).map(|r| leaf(&r.definition)))
+            .filter(|s| !s.is_empty()).unwrap_or(id);
+        let [w, h] = cx.room;
+        let width = acts.iter().map(|(button, _)| button.natural(ui)).sum::<f32>() + 2.0 * space::ICON;
+        let mut asked = None;
+        bar::pane_tools(ui, w, width, |end| match end {
+            bar::End::Left => bar::said(ui, name),
+            bar::End::Right => bar::action_group_spaced(ui, space::ICON, |row| {
+                for (button, action) in acts {
+                    if row.show(button) {
+                        asked = Some(action);
+                    }
+                }
+            }),
+        });
+        let room = (h - size::PANE_TOOLS).max(1.0);
+        let height = (room * 0.6).floor();
+        let shown = room - height >= size::BAND + 3.0 * size::ROW
+            && last.is_some_and(|r| r.picture(cx, [w, height]));
+        ([w, if shown { room - height } else { room }], asked)
+    }
+
     /// The Properties of the object that is picked. It stays picked through
     /// searches and pages, and says so when it has left the level.
     pub(super) fn object(&mut self, cx: &mut Cx<'_, '_>) -> Option<Does> {
@@ -662,20 +715,31 @@ impl Side {
         let live = &cx.app.pairing.engine_live;
         let Some(id) = live.query.selected.clone() else {
             self.last = None;
-            feedback::empty(
-                ui,
-                "running-no-object",
-                Icon::Crate,
-                "No object is picked",
-                "Press one in the list",
-                None,
-                cx.room,
-            );
+            scroll(ui, "##running-filters", cx.room, || {
+                if opens(ui, "running-kinds", "Find objects by kind", "", &mut self.filters) {
+                    let live = &mut cx.app.pairing.engine_live;
+                    for (kind, label) in [
+                        ("", "All objects"), ("vehicle", "Vehicles"), ("weapon", "Weapons"),
+                        ("player", "Players"), ("actor", "Characters"), ("scenery", "Scenery"),
+                    ] {
+                        let selected = live.filter == kind;
+                        let id = format!("running-find-{kind}");
+                        let row = row::Row::new(&id, label).list().icon(super::objects::icon(kind));
+                        if row.selected(selected, cx.focused).does("Replace the search with this filter").show(ui).clicked {
+                            live.set_filter(kind);
+                        }
+                    }
+                }
+                if cx.app.pairing.engine_live.session_key().is_some() {
+                    words_in(ui, "Select an object to see its properties.");
+                }
+            });
             return None;
         };
         let mut asked = None;
         let read = live.objects.selected.as_ref();
         let gone = read.is_some_and(|p| matches!(p.value, Selected::Gone));
+        let mut expanded = self.fields;
         let last = self.remember(live, &id);
         let mut said = Vec::new();
         if gone {
@@ -687,36 +751,21 @@ impl Side {
             said.push((Level::Info, unread(live).to_owned()));
         }
         let room = live::above(ui, "running-object-said", &said, cx.room);
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        let off = gone.then_some("This object has left the level");
-        bar::action_group_spaced(ui, space::ICON, |row| {
-            let acts = [
-                (Button::new("object-go", "Go to it", GO).icon(Icon::Target).key(Bound::Own("J")).off(off), Does::Go { tag: false }),
-                (Button::new("object-tag", "Open its tag", TAG).icon(Icon::Crate).key(Bound::Own("T")).off(off), Does::Go { tag: true }),
-                (Button::new("object-copy", "Copy ID", "Copies the object ID").icon(Icon::Copy).key(Bound::Own("C")), Does::Copy),
-                (Button::new("object-leave", "Let it go", "Stops reading this object").key(Bound::Own("Esc")), Does::Leave),
-            ];
-            for (button, does) in acts {
-                if row.show(button) {
-                    asked = Some(does);
-                }
-            }
-        });
-        let bottom = ui.item_rect_max()[1] + space::ICON;
-        end_at(ui, [x, bottom]);
-        let room = [room[0], (room[1] - (bottom - y)).max(1.0)];
         scroll(ui, "##running-object", room, || {
-            if let Some(last) = last {
-                last.picture(cx);
-            }
-            fact(ui, "object-id", "ID", "Which object the game was asked for", &id);
-            if let Some(fields) = last.and_then(|r| r.fields.as_object()) {
+            form::band_with(ui, "object-id", &id, "", &mut expanded, size::TOOL, || {
+                if crate::ui::kit::button::Tool::new("object-copy", Icon::Copy, "Copy ID", "Copies the object ID")
+                    .key(Bound::Own("C")).show(ui)
+                {
+                    asked = Some(Does::Copy);
+                }
+            });
+            if expanded && let Some(fields) = last.and_then(|r| r.fields.as_object()) {
                 for (name, value) in fields.iter().filter(|(k, _)| k.as_str() != "id") {
                     object_field(ui, name, value);
                 }
             }
         });
+        self.fields = expanded;
         asked
     }
 }
@@ -768,9 +817,9 @@ mod tests {
             app.pairing.engine_live.session.as_mut().unwrap().loads = Some(2);
             frames(h, app, 2);
             assert!(h.scene.find(field).is_err());
-            press(h, app, "pane-running-properties>###object-leave");
+            press(h, app, "screen-running>###object-leave");
             assert!(app.pairing.engine_live.query.selected.is_none());
-            assert!(h.scene.find("pane-running-properties>###object-go").is_err());
+            assert!(h.scene.find("screen-running>###object-go").is_err());
         });
     }
 

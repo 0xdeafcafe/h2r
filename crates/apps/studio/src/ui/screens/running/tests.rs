@@ -86,7 +86,7 @@ pub(super) fn filled(name: &str, of: LinkPage, test: impl FnOnce(&mut Headless, 
 }
 
 #[test]
-fn with_no_game_every_part_says_so_and_offers_one() {
+fn with_no_game_the_document_offers_one_and_the_panes_stay_useful() {
     page("running-none", LinkPage::Session, |h, app| {
         for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects] {
             app.dispatch(Action::Go(crate::app::shell::Dest::Key(link.key().into())));
@@ -95,13 +95,22 @@ fn with_no_game_every_part_says_so_and_offers_one() {
                 assert!(h.scene.find(part).is_ok(), "{link:?}: {part}");
             }
             assert!(h.scene.find(&format!("{DOC}###running-none")).is_ok(), "{link:?}: a way to get a game");
+            for pane in ["session", "properties", "memory", "timing", "passes"] {
+                assert!(!crate::probe::says(&format!("pane-running-{pane}"), "No game is running"));
+            }
         }
+        press(h, app, "pane-running-properties>###running-find-vehicle");
+        assert_eq!(app.pairing.engine_live.filter, "vehicle");
+        press(h, app, "pane-running-memory>###running-memory-view-2");
+        assert!(crate::probe::says("pane-running-memory", "GPU memory"));
         let it = instead(app, Which::Objects, Instant::now()).unwrap();
         assert_eq!(
             (it.words.as_str(), it.act),
-            ("No game is running", Some(Fix::PairGame)),
+            ("Inspect a running game", Some(Fix::PairGame)),
             "no level to start one on"
         );
+        app.pairing.engine_live.rekey(Some(1));
+        assert_eq!(app.pairing.engine_live.query.kinds, ["vehicle"]);
     });
 }
 
@@ -166,11 +175,18 @@ fn what_the_game_answers_moves_no_button() {
         press(h, app, &format!("{DOC}###running-object-weapon.e0000002"));
         let parts = [
             format!("{DOC}###running-object-weapon.e0000002"),
-            "pane-running-properties>###object-go".to_owned(),
-            "pane-running-properties>###object-leave".to_owned(),
+            "screen-running>###object-go".to_owned(),
+            "screen-running>###object-leave".to_owned(),
         ];
         let find = |h: &Headless| parts.each_ref().map(|part| h.scene.find(part).unwrap().0);
         let mut at = vec![find(h)];
+        let [object, go, leave] = at[0];
+        assert!(go[3] <= object[1] && go[2] <= leave[0], "the actions sit above the table");
+        assert!(h.scene.find("pane-running-properties>##object-copy").is_ok());
+        assert!(h.scene.find("###running-find-vehicle").is_err());
+        let passes = h.scene.find("win:pane-running-passes").unwrap().0;
+        let memory = h.scene.find("win:pane-running-memory").unwrap().0;
+        assert!(passes[1] < memory[1], "the list of passes has room for more rows than Memory");
         for fields in [0, 1, 30] {
             let live = &mut app.pairing.engine_live;
             let query = live.query.clone();
@@ -232,7 +248,7 @@ fn a_world_pick_opens_the_one_table_and_does_not_trap_the_selection() {
         assert_eq!(app.pairing.engine_live.query.selected.as_deref(), Some("weapon.e0000002"));
         press(h, app, &format!("{DOC}###running-object-scenery.e0000001"));
         assert_eq!(app.pairing.engine_live.query.selected.as_deref(), Some("scenery.e0000001"));
-        assert!(h.scene.find("pane-running-properties>###object-go").is_ok());
+        assert!(h.scene.find("screen-running>###object-go").is_ok());
     });
 }
 
@@ -242,7 +258,7 @@ fn an_object_is_picked_with_the_arrows_found_by_its_name_and_let_go() {
         press(h, app, &format!("{DOC}###running-object-weapon.e0000002"));
         let picked = |app: &App| app.pairing.engine_live.query.selected.clone();
         assert_eq!(picked(app).as_deref(), Some("weapon.e0000002"));
-        assert!(h.scene.find("pane-running-properties>###object-go").is_ok());
+        assert!(h.scene.find("screen-running>###object-go").is_ok());
         key(h, app, Key::DownArrow);
         assert_eq!(picked(app).as_deref(), Some("scenery.e0000001"));
         key(h, app, Key::J);

@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use dear_imgui_rs::{Key, MouseButton};
 
-use super::{Does, OFF, SOLO, hung, instead, over, say};
+use super::{Does, OFF, SOLO, hung, over};
 use crate::play::engine::Ask;
 use crate::play::engine::live::Which;
 use crate::play::render_passes::{Row, RowKind, rows};
@@ -277,9 +277,8 @@ impl Passes {
         let ui = cx.ui;
         if cx.app.pairing.engine_live.session_key().is_none() {
             self.forget();
-            if let Some(it) = instead(cx.app, Which::Rendering, Instant::now()) {
-                say(ui, "running-no-compact", &it, false, cx.room);
-            }
+            feedback::empty(ui, "running-no-compact", Icon::Layers, "Compare render passes",
+                "During play, hide a pass or draw it alone to see what it changes.", None, cx.room);
             return;
         }
         let said = self.refresh(cx);
@@ -452,8 +451,8 @@ impl Passes {
                 ui,
                 "running-no-pass",
                 Icon::Layers,
-                "No pass is picked",
-                "Press one in the list",
+                "Inspect a pass",
+                "Select a pass to see whether it ran and why.",
                 None,
                 cx.room,
             );
@@ -499,9 +498,8 @@ pub(super) fn timing(cx: &mut Cx<'_, '_>) -> Option<Does> {
     let ui = cx.ui;
     let [w, h] = cx.room;
     if cx.app.pairing.engine_live.session_key().is_none() {
-        if let Some(it) = instead(cx.app, Which::Rendering, Instant::now()) {
-            say(ui, "running-no-timing", &it, false, cx.room);
-        }
+        feedback::empty(ui, "running-no-timing", Icon::Clock, "Frame timings",
+            "Compare average and peak times for each part of the frame during play.", None, cx.room);
         return None;
     }
     cx.app.pairing.engine.wanted = true;
