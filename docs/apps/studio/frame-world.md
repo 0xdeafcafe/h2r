@@ -240,6 +240,7 @@ banner is drawn over the World, which is the game's picture.
 | Part | Why | What is missing |
 |---|---|---|
 | world | a BSP in the Game look: the game's world compiles no material of it (`NativeWorld::gap`) | the material's templates |
+| world | a BSP whose whole draw the renderer refused in the last frame, with its reason (`NativeWorld::gap`) | what the reason names |
 | sky model | its load or its plan refused (no sky in the scenario, the executable's constants or stream formats did not read, a part's pipeline, a Halo 3 sky's family parts) | what the reason names |
 | objects | a definition did not load or the planner refused a part or pass | what the reason names |
 | object lighting | placements outside the lightmapped floor on a map with no sky sun | a level light |
@@ -249,6 +250,9 @@ In the Game look the placed objects are the game's object stage
 (`HostObjects`, [native-objects-host.md](../../engine/native-render/objects/native-objects-host.md)):
 each at rest with its definition's change colours. Layer 1 lays depth and
 fills the accumulation target before layer 3 tests that depth for colour.
+An animated material samples at the world's own clock, the time since it was
+uploaded (`NativeWorld::at` gives it a moment instead). A draw with no clock
+refuses the whole world.
 After the lights, layer 2 draws overlays and layer 15 draws sorted parts.
 
 Studio samples the highest lightmapped floor under each placement across

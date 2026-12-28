@@ -1937,3 +1937,59 @@ fn preview_base_value_weights_opaque_textures_by_surface_area() {
     };
     assert!((piece.base_value().unwrap() - 0.35).abs() < 1e-6);
 }
+
+/// A game's world refused whole says why in the look's gap, from the frame
+/// that refused it. Skipped without a wgpu adapter.
+#[test]
+fn a_world_refused_whole_names_itself() {
+    let Some((device, queue)) = device() else { return };
+    let floor = world(&[(0, false)]);
+    let game = native_render::level_world::GameWorld {
+        clusters: native_render::level_world::clusters::open(&floor, [0.0; 3]),
+        volume: None,
+        world: floor,
+        programs: HashMap::new(),
+        images: Default::default(),
+        layered: Default::default(),
+        pages: HashMap::new(),
+        sky_sun: None,
+        refused: BTreeMap::new(),
+        // A part no draw of the world is of.
+        parts: vec![(Owner::Cluster(9), 0)],
+        cutouts: HashMap::new(),
+        layer3_cutouts: HashMap::new(),
+        shader_names: HashMap::new(),
+    };
+    let mut world = NativeWorld::from_game(&device, &queue, &game, None);
+    assert_eq!(world.gap(), None, "nothing has drawn yet");
+    frame(&device, &queue, &mut world, &Camera::default(), [64, 64]);
+    let gap = world.gap().expect("the refused world has a gap");
+    assert!(gap.contains("the game's world draws nothing"), "{gap}");
+}
+
+/// Zanzibar's materials that animate sample at the world's clock, now and at
+/// a given moment: with no clock its ground and walls did not draw.
+#[test]
+#[ignore = "needs the owner's disc image and a wgpu device"]
+fn disc_zanzibar_draws_its_ground_with_its_animated_materials() {
+    let (source, palette) = disc_map_and_palette("zanzibar");
+    let mut map = source.open().unwrap();
+    let mut files = crate::scene::resource_files(&source);
+    let load = NativeLoad::read_with_palette(&mut map, &mut files, 0, Some(&palette)).unwrap();
+    let game = load.game().expect("the game's world");
+    assert!(game.programs.values().any(|p| p.animation.is_some()), "nothing here animates");
+    let mut bounds = crate::geometry::Bounds::EMPTY;
+    for draw in &game.world.draws {
+        bounds.add(draw.bounds.min);
+        bounds.add(draw.bounds.max);
+    }
+    let camera = Camera::frame(&bounds);
+    let (device, queue) = device().expect("a wgpu device");
+    let mut world = NativeWorld::new(&device, &queue, &load, Lighting::Game);
+    for at in [None, Some(0.0), Some(12.5)] {
+        world.at(at);
+        let (picture, _, _) = frame(&device, &queue, &mut world, &camera, [64, 64]);
+        assert_eq!(world.gap(), None, "{at:?}: {:?}", load.parts_refused());
+        assert!(picture.iter().filter(|p| p[..3] != [0, 0, 0]).count() > 200, "{at:?}: the level did not draw");
+    }
+}
