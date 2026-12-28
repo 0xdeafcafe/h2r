@@ -238,6 +238,8 @@ icons! {
         r##"<path fill='#d0d0d0' d='M1 13L6.500 3v10z'/><path fill='#4ea6ea' d='M15 13L9.500 3v10z'/><path fill='none' stroke='#d0d0d0' stroke-width='1' d='M8 1v14'/>"##
     Room "A room."
         r##"<path fill='#d0d0d0' d='M1 2h14v12H1z'/><path fill='#2d2d30' d='M2.500 3.500h11v9h-11z'/><path fill='#4ea6ea' d='M9.500 7h2.500v5.500H9.500z'/>"##
+    Teleporter "A teleporter."
+        r##"<path fill='none' stroke='#4ea6ea' stroke-width='1.5' d='M8 1.500a4 6.500 0 1 1 0 13 4 6.500 0 1 1 0-13z'/><path fill='#d0d0d0' d='M1 7h8V4l4 4-4 4V9H1z'/>"##
     Door "A doorway."
         r##"<path fill='#d0d0d0' d='M3 1h10v14H3z'/><path fill='#2d2d30' d='M4.500 2.500h7V15h-7z'/><path fill='#4ea6ea' d='M9.500 8H11v2H9.500z'/>"##
     Raise "Raise the ground."
