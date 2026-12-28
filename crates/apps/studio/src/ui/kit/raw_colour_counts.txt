@@ -10,3 +10,4 @@
 1 ui/screens/picture/glows.rs # fixed black edge of the two-tone cursor over the authored glow ramp
 2 ui/screens/picture/hand.rs # starting brush colours
 1 ui/screens/rig/bench.rs # identity quaternion
+2 ui/screens/sound/pieces.rs # a waveform thumbnail's own pixels, in the look's colours

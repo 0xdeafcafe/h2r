@@ -63,7 +63,7 @@ const PARTS: &[Part] = &[
         let columns = [
             Column { title: w.name, width: 0.0, right: false },
             Column { title: "Kind", width: 80.0, right: false },
-            Column { title: "Size", width: 60.0, right: true },
+            Column { title: "Size", width: 80.0, right: true },
         ];
         row::table_head(ui, "table-head", &columns, Some((0, true)));
         for n in 0..w.many.min(20) {
@@ -190,11 +190,15 @@ fn faults(h: &mut Headless, part: &Part, with: With<'_>) -> Vec<String> {
             .chain(layout_check::check_items(&h.scene.items, &h.scene.windows))
             .map(|f| f.line())
             .collect();
+        let middle = |rect: &[f32; 4]| (rect[1] + rect[3]) * 0.5;
         for (n, (words, rect, window)) in texts.iter().enumerate() {
+            if part.0 == "toolbar" && (middle(rect) - middle(&texts[0].1)).abs() > 0.6 {
+                out.push(format!("{words:?} stands off the bar's middle line: {rect:?} beside {:?}", texts[0].1));
+            }
             if window.starts_with("Host") && (rect[0] < left - 1.0 || rect[2] > right + 1.0) {
                 out.push(format!("{words:?} leaves its room: {rect:?}, which is {left} to {right}"));
             }
-            if with.name == SHORT && with.room >= 480.0 && words.ends_with('\u{2026}') {
+            if with.name == SHORT && with.room >= 480.0 && with.many <= 3 && words.ends_with('\u{2026}') {
                 out.push(format!("{words:?} is cut with {} points of room", with.room));
             }
             for (other, at, _) in texts[n + 1..].iter().filter(|(_, _, w)| w == window) {

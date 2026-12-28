@@ -295,12 +295,16 @@ fn switch_here<'a>(
     let columns = width.map(|w| super::layout::solve(&vec![super::layout::Len::REST; count], w, 0.0));
     let height = size::field();
     let mut hit = None;
+    // On a bar the line began above the switch.
+    let line = ui.cursor_screen_pos()[1];
     for n in 0..count {
         let (word, tip, why) = choice(n);
         let first = n == 0;
         let last = n + 1 == count;
         if !first {
             ui.same_line_with_spacing(0.0, 0.0);
+            let [x, _] = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([x, line]);
         }
         let icon = icons.get(n).copied();
         let lead = if icon.is_some() { size::ICON + space::icon() } else { 0.0 };

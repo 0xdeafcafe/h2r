@@ -183,7 +183,7 @@ impl Property<'_> {
         let room = ui.content_region_avail()[0];
         let mut hit = RowHit::default();
         // The name's part has the space before the field in it.
-        let label_w = size::LABEL_W + space::tab();
+        let label_w = (size::LABEL_W + space::tab()).min(name_room(room - PROPERTY_TRAIL));
         let field_h = size::field();
         let height = size::PROPERTY.max(field_h);
         let name = self.name(ui, x, label_w, height, true, &mut hit);
@@ -289,11 +289,19 @@ fn row_height() -> f32 {
     if on_page() { PAGE_ROW } else { size::form_row() }
 }
 
+/// The most a name takes of `room`: a pane too narrow for both cuts the
+/// name and leaves the field a place.
+fn name_room(room: f32) -> f32 {
+    (room * 0.6).max(1.0)
+}
+
 fn form_columns(avail: f32, depth: usize) -> (f32, f32) {
     if on_page() {
-        return (PAGE_FIELD, (avail - PAGE_FIELD).clamp(1.0, size::FORM_W));
+        let label = PAGE_FIELD.min(name_room(avail));
+        return (label, (avail - label).clamp(1.0, size::FORM_W));
     }
-    let label = (size::form_label_w() - depth as f32 * RAIL).max(LEAD + space::icon());
+    let rails = depth as f32 * RAIL;
+    let label = (size::form_label_w().min(name_room(avail + rails)) - rails).max(LEAD + space::icon());
     let value = (avail - label).clamp(1.0, size::FORM_W);
     (label, value)
 }

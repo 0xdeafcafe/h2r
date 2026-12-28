@@ -78,9 +78,10 @@ fn entries(ui: &Ui, id: &str, test: Option<Button<'_>>, draw: impl FnOnce(&Table
         column.inset(inset, |list| {
             list.put(|w| {
                 ui.group(|| {
-                    let _rows = ui.push_style_color(StyleColor::TableRowBg, crate::theme::look_colour(t::LIST));
-                    let _other = ui.push_style_color(StyleColor::TableRowBgAlt, crate::theme::look_colour(t::LIST));
-                    let _rules = ui.push_style_color(StyleColor::TableBorderLight, crate::theme::look_colour(t::ROW_LINE));
+                    let _face = crate::theme::Around::default()
+                        .colour(StyleColor::TableRowBg, t::LIST)
+                        .colour(StyleColor::TableRowBgAlt, t::LIST)
+                        .colour(StyleColor::TableBorderLight, t::ROW_LINE);
                     let _padding = crate::theme::push_cell_padding([space::edge(), (size::PANE_TOOLS - size::field()).max(0.0) * 0.5]);
                     let scope = size::LEVEL_CARD.min(w / 3.0);
                     let actions = size::FIELD + test.map_or(0.0, |button| button.natural(ui) + space::word());
