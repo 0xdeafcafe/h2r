@@ -62,3 +62,12 @@ fn water_is_asked_for_in_plain_words() {
     assert!(Halo::ALL.into_iter().all(|of| Halo::known(of.id()) == Some(of) && Halo::said(&format!("{} water", of.name())) == Some(of)));
     assert_eq!(Halo::known("freshwater"), None);
 }
+
+#[test]
+fn new_water_is_halo_3_s_but_on_a_level_from_halo_1() {
+    assert_eq!(Halo::usual_on("halo1\\levels\\test\\bloodgulch\\bloodgulch"), Halo::Halo1);
+    assert_eq!(Halo::usual_on("HALO1\\levels\\a10\\a10"), Halo::Halo1);
+    for scenario in ["scenarios\\multi\\halo\\coagulation\\coagulation", "halo3\\levels\\multi\\guardian\\guardian", "", "halo1"] {
+        assert_eq!(Halo::usual_on(scenario), Halo::Halo3, "{scenario}");
+    }
+}
