@@ -32,6 +32,7 @@ on:
       - 'content/incursion/**'
       - 'crates/engine/native-render/**'
       - 'crates/extensions/game-render/**'
+      - 'crates/extensions/level-air/**'
       - 'crates/extensions/level-mist/**'
       - 'crates/extensions/level-objects/**'
       - 'crates/extensions/level-water/**'

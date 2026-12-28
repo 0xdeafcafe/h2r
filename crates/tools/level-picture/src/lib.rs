@@ -59,7 +59,7 @@ pub const NO_WATER_GAP: &str = "water: the level's own pools and lakes are not l
 /// draw").
 pub const GAPS: &[&str] = &[
     "animated objects and cloth: the simulation poses them",
-    "effects, particles and weather: the simulation spawns them",
+    "effects, particles and a level's own weather: the simulation spawns them",
     "dynamic lights: read from the game's memory",
     "open water: the sea round a level is drawn from the game's memory",
 ];
@@ -87,6 +87,10 @@ pub struct Level<'a> {
     /// drifted. Nothing of them is drawn under Retail, whose mist is a plane
     /// of `air`.
     pub mist: Option<(Vec<Volume>, f32)>,
+    /// What falls in its air, and its lightning, in the Game look at the moment
+    /// it says ([`native_render::falling::Level::at`]). Nothing of it is drawn
+    /// under Retail.
+    pub falling: Option<native_render::falling::Level>,
     /// The caller's own layers of the frame's scene.
     pub scene: Vec<SharedScene>,
 }
@@ -201,6 +205,7 @@ impl LevelPicture {
             dressing,
             air,
             mist,
+            falling,
             mut scene,
         } = level;
         let dressing = dressing.map(|d| bsps::Pools::select(&mut self.pools, d, collision, subset));
@@ -302,10 +307,12 @@ impl LevelPicture {
         let mist = mist.filter(|_| look.view == View::Game && look.fog);
         let _one = mist::in_force();
         native_render::mist::set(mist.map(|(volumes, seconds)| mist::drifted(volumes, seconds, tick)));
+        native_render::falling::set(falling.filter(|_| look.view == View::Game && look.fog));
         // As a map load puts it in force in the game.
         native_render::own_light::set(look.own_light);
         let frame = frame.draw(self.renderer(ctx, (width, height)), (width, height), tick);
         native_render::mist::set(None);
+        native_render::falling::set(None);
         native_render::own_light::set(None);
         Drawn {
             frame,

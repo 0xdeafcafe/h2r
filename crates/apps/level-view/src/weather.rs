@@ -1,11 +1,14 @@
-//! The rain or snow a map wears (docs/apps/studio/weather.md, "In the
-//! picture"): the sheets of the disc's own weather tag with the document's
-//! numbers, as a build writes them, before the eye. The renderer draws them
-//! as it does the game's (`native_render::weather_scene`).
+//! The weather a map wears (docs/apps/studio/weather.md, "In the picture").
+//! Under Evolve it is ours, by the code the game draws it with ([`InTheAir`],
+//! docs/engine/native-render/post/weather.md). Under Retail it is the sheets of
+//! the disc's own weather tag with the document's numbers, as a build writes
+//! them, before the eye ([`Weather`]); the renderer draws them as it does the
+//! game's (`native_render::weather_scene`). A picture has one of the two.
 //!
 //! ```text
-//!  the document ─► level_weather::now ─┐
-//!  the tag tree ─► a thread: the tag ──┴─► Tag, Moving ─► SceneLayer
+//!  the document ─┬► LevelAir, the level's roofs ─► level_picture::Level::falling
+//!                └► level_weather::now ─┐
+//!  the tag tree ─► a thread: the tag ───┴─► Tag, Moving ─► SceneLayer
 //! ```
 //!
 //! The drops and flakes between the sheets are not drawn, here or by the
@@ -18,13 +21,16 @@ use std::time::Instant;
 
 use frame_scene::effect::{EffectItem, WeatherPlate};
 use frame_types::{RenderCamera, Slot};
+use level_air::LevelAir;
 use level_frame::SceneLayer;
 use level_picture::dress::Falls;
 use level_weather::Falling;
 use map::FourCC;
 use native_render::Stage;
+use native_render::falling::{Level, Roofs};
 use native_render::particle_set::SpriteBitmap;
 use scenario_edit::MapSource;
+use scenario_edit::collision_view::{LevelCollision, SurfaceClass};
 use weather_plates::{ELEMENT, Eye, Moving, ROOT, Tag};
 
 use crate::scene;
@@ -52,7 +58,76 @@ enum Of {
     Not(String),
 }
 
-/// What falls in the picture.
+/// The weather of a document as our own renderer draws it, over the roofs of
+/// the open level.
+#[derive(Default)]
+pub struct InTheAir {
+    worn: Option<Falls>,
+    air: Option<LevelAir>,
+    /// The hour the map stands at.
+    hour: f32,
+    /// The level whose roofs it has.
+    over: Option<Arc<LevelCollision>>,
+    why: Option<String>,
+}
+
+impl InTheAir {
+    /// Wears `falls` from here on, over `level`.
+    pub fn wear(&mut self, falls: Option<&Falls>, level: Option<&Arc<LevelCollision>>) {
+        let other = falls != self.worn.as_ref();
+        if other {
+            self.worn = falls.cloned();
+            self.hour = falls.map_or(0.0, |f| f.sky.day.hour(0.0));
+            let read = falls.map(|f| air_of(&f.sky)).transpose();
+            self.why = read.as_ref().err().cloned();
+            self.air = read.unwrap_or_default();
+        }
+        let Some(air) = &mut self.air else {
+            self.over = None;
+            return;
+        };
+        let same = match (&self.over, level) {
+            (Some(had), Some(now)) => Arc::ptr_eq(had, now),
+            (None, None) => true,
+            _ => false,
+        };
+        if other || !same {
+            self.over = level.cloned();
+            air.over(level.and_then(|l| roofs(l.as_ref())).map(Arc::new));
+        }
+    }
+
+    /// It as it is so many seconds in.
+    pub fn at(&self, seconds: f64) -> Option<Level> {
+        // The lamps of a level are the game's to light.
+        self.air.as_ref().map(|air| air.at(self.hour, []).at(seconds))
+    }
+
+    /// Whether the picture changes by itself.
+    pub fn moves(&self) -> bool {
+        self.air.as_ref().is_some_and(|air| air.weather(self.hour).draws())
+    }
+
+    /// Why nothing falls, when it should.
+    pub fn gaps(&self) -> Option<String> {
+        self.why.as_ref().map(|why| format!("the weather: {why}"))
+    }
+}
+
+/// The document read as the game reads it from the level's package.
+fn air_of(sky: &sky_edit::Sky) -> Result<LevelAir, String> {
+    let text = serde_json::to_vec(sky).map_err(|e| e.to_string())?;
+    LevelAir::read(&text)
+}
+
+/// What keeps rain out of a level: the surfaces of its collision that are
+/// drawn. An unseen ceiling is none.
+fn roofs(level: &LevelCollision) -> Option<Roofs> {
+    let drawn = level.surfaces.iter().filter(|s| s.class == SurfaceClass::Drawn);
+    Roofs::new(drawn.flat_map(|s| s.triangles()))
+}
+
+/// What falls in the picture under Retail, as the original has it.
 #[derive(Default)]
 pub struct Weather {
     worn: Option<Falls>,
@@ -196,3 +271,7 @@ fn read(tags: &Path, (name, path): (&str, &str), open: &OpenParams) -> Result<Re
     }
     Ok(Read { root, elements: elements.concat() })
 }
+
+#[cfg(test)]
+#[path = "weather_tests.rs"]
+mod tests;

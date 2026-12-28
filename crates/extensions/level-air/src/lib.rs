@@ -52,6 +52,11 @@ fn fall(of: &air_doc::Fall, hour: f32) -> Fall {
 }
 
 impl LevelAir {
+    /// Of the text of a document.
+    pub fn read(text: &[u8]) -> Result<Self, String> {
+        AirDoc::parse(text).map(Self::of)
+    }
+
     pub fn of(doc: AirDoc) -> Self {
         let covers = doc.weather.dry.iter().map(|d| Cover { outline: d.shape.corners(), ceiling: d.ceiling }).collect();
         let mut out = Self { doc, covers, level: None, roofs: None };

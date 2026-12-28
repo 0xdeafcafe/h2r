@@ -38,7 +38,7 @@ use crate::plants::Plants;
 use crate::read::{self, Facts, Kept, Objects, Step, Steps};
 use crate::scene::{self, Lit, Part, Sky};
 use crate::state::{DEFAULT_SIZE, Image, Pose, Shared, Wanted};
-use crate::weather::Weather;
+use crate::weather::{InTheAir, Weather};
 use crate::wire::{Eye, State};
 
 /// The clip planes of a pose's picture, the ones Studio unprojects a pick
@@ -82,8 +82,10 @@ struct Loaded {
     own_air: bool,
     /// The map's mists as the renderer has them ([`Wanted::mist`]).
     mists: LevelMists,
-    /// The rain or snow of what it wears.
+    /// The weather of what it wears under Retail: the original's sheets.
     weather: Arc<Mutex<Weather>>,
+    /// And under Evolve, whose is ours.
+    in_the_air: Arc<Mutex<InTheAir>>,
     /// The screen fog, which comes with the game's own worlds.
     fog: Option<Part<Fog>>,
     /// What the read could not bring.
@@ -166,6 +168,7 @@ impl Loaded {
             gaps.extend(scene::gaps(fog, "screen fog", Fog::gaps));
         }
         gaps.extend(lock(&self.weather).gaps());
+        gaps.extend(lock(&self.in_the_air).gaps());
         gaps.extend(GAPS.iter().map(|gap| (*gap).to_owned()));
         gaps
     }
@@ -423,7 +426,11 @@ impl Loaded {
         self.lay_water(wanted);
         self.own_sky = wanted.dressing.as_ref().is_some_and(|d| d.sky.is_some());
         self.own_air = wanted.air.as_ref().is_some_and(|air| !air.air_is_drawn);
-        lock(&self.weather).wear(wanted.dressing.as_ref().and_then(|d| d.weather.as_ref()), wanted.open.as_ref());
+        // One kind at a time, as in the game.
+        let falls = wanted.dressing.as_ref().and_then(|d| d.weather.as_ref());
+        let (ours, sheets) = if wanted.look.dynamic { (falls, None) } else { (None, falls) };
+        lock(&self.weather).wear(sheets, wanted.open.as_ref());
+        lock(&self.in_the_air).wear(ours, self.collision.as_ref());
         // A map built with a ground of its own is drawn without it while
         // the sheet it was built from lies there.
         let laid = !lock(ground).is_empty();
@@ -437,6 +444,7 @@ impl Loaded {
         };
         let seconds = now.saturating_duration_since(*DRIFTS_SINCE).as_secs_f32();
         let mist = wanted.mist.as_ref().map(|m| (self.mists.shown(m), seconds));
+        let falling = lock(&self.in_the_air).at(now.saturating_duration_since(*DRIFTS_SINCE).as_secs_f64());
         // The model pass stands in for the lit objects until all of them
         // are drawn.
         let (scene, whole) = self.layers(&look, ground, bodies);
@@ -453,6 +461,7 @@ impl Loaded {
             dressing: wanted.dressing.clone(),
             air: wanted.air.clone().map(|air| (air, seconds)),
             mist,
+            falling,
             scene,
         };
         let frame = picture.draw_parts(ctx, level, &look, size, |indices| {
@@ -879,7 +888,7 @@ impl Level {
     /// Whether something falls in the picture of `wanted`, so that it changes
     /// with nothing asked.
     pub fn weather_moves(&self, wanted: &Wanted) -> bool {
-        wanted.dressing.as_ref().is_some_and(|d| d.weather.is_some()) && lock(&self.loaded.weather).moves()
+        wanted.dressing.as_ref().is_some_and(|d| d.weather.is_some()) && (lock(&self.loaded.weather).moves() || lock(&self.loaded.in_the_air).moves())
     }
 
     /// How many layers of the picture on show wait for a program.
@@ -1365,7 +1374,7 @@ mod disc_bsp {
                 let level = level_picture::Level {
                     worlds: &worlds, objects: None, collision: session.collision(),
                     camera, fog: AtmosphereUniforms::NONE.view_fog, dressing: None,
-                    scene: Vec::new(), mist: None, air: None,
+                    scene: Vec::new(), mist: None, falling: None, air: None,
                 };
                 let look = LevelLook {
                     view: Lighting::Flat, dynamic: false, sky: false, fog: false,

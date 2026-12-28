@@ -491,6 +491,7 @@ impl Open {
             dressing,
             air: None,
             mist: None,
+            falling: None,
             scene,
         };
         let drawn = self.picture.draw_parts(ctx, level, &look, size, |indices| {
