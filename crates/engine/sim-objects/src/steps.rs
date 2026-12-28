@@ -478,6 +478,9 @@ impl Request {
 /// it. A host that has none of it answers `None` and the step is
 /// unported (a named gap) until the host is wired.
 pub trait StepHost {
+    /// A pending request to right the vehicle. Clear only when accepted.
+    fn right_vehicle(&mut self) -> u8 { 0 }
+    fn righting_started(&mut self) {}
     /// The game's store of section `kind` in the host's world
     /// (`sim_world::World::store_mut`); a step downcasts it through
     /// [`Store::as_any_mut`].
@@ -680,6 +683,13 @@ pub trait MovementStep: Send + Sync {
     fn serves(&self, kind: Kind) -> bool;
     /// Whether a biped definition in `format` carries this game's data.
     fn claims(&self, format: TagFormat) -> bool;
+    /// This model requires its records on live players and driven vehicles,
+    /// including native and scripted placements.
+    fn requires_records(&self) -> bool { false }
+    /// A foreign player body may name the model's full player table.
+    fn player_record(&self, _tags: &dyn sim_tags::TagBytes, _datum: u32) -> bool { false }
+    /// Seat placement and ragdoll take ownership of the body.
+    fn suspend_biped(&self, _object: u32) {}
     /// Where this game's match-wide numbers live, if it supplies any.
     fn globals(&self) -> Option<&'static MovementGlobals> {
         None
@@ -816,6 +826,7 @@ impl MovementSteps {
     /// [`crate::vehicle_body::Halo2Body::complete`]), else
     /// [`crate::movement::vehicle_game`]'s.
     pub fn vehicle_model(&self, model: MovementModel, own_game: bool, format: TagFormat, halo2_body: bool) -> MovementModel {
+        if self.for_model(model).is_some_and(|s| s.requires_records()) { return model; }
         match self.model_for(Kind::Vehicle, format) {
             Some(owner) if !halo2_body && self.for_model(owner).is_some_and(|s| s.pins_vehicles()) => owner,
             _ => crate::movement::vehicle_game(model, own_game, format),

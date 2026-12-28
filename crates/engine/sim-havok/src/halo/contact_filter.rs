@@ -43,6 +43,9 @@ pub enum Body {
 
 /// A game's refusal of contacts Havok would solve.
 pub trait ContactFilter: Send + Sync {
+    /// Override world gravity for an owned dynamic body. No override
+    /// leaves the original floating point operations unchanged.
+    fn gravity_factor(&self, _body: Body) -> Option<f32> { None }
     /// Names the game in logs; a second registration of a name is ignored.
     fn name(&self) -> &'static str;
     /// Whether a contact between `a` and `b` is refused. Called with the
@@ -145,6 +148,15 @@ pub fn classify(j: &Journal, entity: u32) -> Result<Body, Fallback> {
         return Err(Fallback::Memory);
     }
     Ok(Body::Object { kind, definition: word(j, object)?, address: object })
+}
+
+/// Resolve the owner through this step's journal. The world vector
+/// belongs to all bodies in the island and must never be edited.
+pub fn gravity_factor(j: &Journal, entity: u32) -> f32 {
+    let filters = REGISTRY.read().unwrap_or_else(|e| e.into_inner());
+    if filters.is_empty() || entity == 0 { return 1.0; }
+    let Ok(body) = classify(j, entity) else { return 1.0 };
+    filters.0.iter().find_map(|f| f.gravity_factor(body)).unwrap_or(1.0)
 }
 
 /// Whether the registered filters refuse a contact between the rigid

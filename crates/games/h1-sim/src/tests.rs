@@ -690,7 +690,8 @@ fn gameplay_and_the_definitions_record_pick_whether_halo_1s_step_moves_a_vehicle
     // Its own game: a Halo 1 vehicle runs Halo 1's step whatever the model.
     for model in [Halo1, Halo2, Halo3] {
         assert_eq!(vehicle_route(model, true, TagFormat::Halo1, VEHI), Route::Registered(Halo1));
-        assert_eq!(vehicle_route(model, true, TagFormat::Halo2, MADE), Route::Native(Halo2));
+        let want = if model == Halo1 { Route::Registered(Halo1) } else { Route::Native(Halo2) };
+        assert_eq!(vehicle_route(model, true, TagFormat::Halo2, MADE), want);
     }
 }
 

@@ -149,7 +149,7 @@ pub fn integrate(j: &mut Journal, island: u32, input: u32, fpu: Fpu) -> Result<O
         let forces = j.get(vt.wrapping_add(MOTION_FORCES_SLOT)).ok_or(Memory)?;
         let pose = j.get(vt.wrapping_add(MOTION_POSE_SLOT)).ok_or(Memory)?;
         let class = FreeClass::of(forces, pose).ok_or(Motion)?;
-        motion_solve::forces(j, class, motion, step, gravity, fpu).map_err(float)?;
+        motion_solve::forces_entity(j, class, motion, step, gravity, fpu, entity).map_err(float)?;
         motion_solve::pose(j, class, motion, step, fpu).map_err(float)?;
     }
     Ok(Outcome { solved: false })

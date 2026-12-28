@@ -244,6 +244,13 @@ pub fn accumulate(
     gravity: u32,
     fpu: Fpu,
 ) -> Result<Accumulator, Fallback> {
+    accumulate_entity(j, class, motion, step, gravity, fpu, 0)
+}
+
+/// Island solve with the owning entity available for per-body gravity.
+pub fn accumulate_entity(
+    j: &mut Journal, class: SolverClass, motion: u32, step: u32, gravity: u32, fpu: Fpu, entity: u32,
+) -> Result<Accumulator, Fallback> {
     use field::*;
     use SolverClass::*;
     match class {
@@ -257,7 +264,9 @@ pub fn accumulate(
     let mut u = Units::new(j, fpu)?;
     let sphere = matches!(class, Sphere | StabilizedSphere);
     let dt_bits = j.get(step).ok_or(Fallback::Memory)?;
-    let g = vector(j, gravity).ok_or(Fallback::Memory)?;
+    let factor = crate::halo::contact_filter::gravity_factor(j, entity);
+    let world = vector(j, gravity).ok_or(Fallback::Memory)?;
+    let g = if factor == 1.0 { world } else { u.sse.mul(splat(factor.to_bits()), world) };
     let mut m = Motion { j, at: motion };
     let (linear, angular) = integrate_forces(&mut u, &mut m, sphere, dt_bits, g)?;
     let center = m.vector(CENTER)?;
@@ -457,6 +466,13 @@ impl FreeClass {
 /// and torque into the velocities (the first half of their `vt[+0x0c]`);
 /// types 6 and 7 write nothing.
 pub fn forces(j: &mut Journal, class: FreeClass, motion: u32, step: u32, gravity: u32, fpu: Fpu) -> Result<(), Fallback> {
+    forces_entity(j, class, motion, step, gravity, fpu, 0)
+}
+
+/// Free integrate with the owning entity available for per-body gravity.
+pub fn forces_entity(
+    j: &mut Journal, class: FreeClass, motion: u32, step: u32, gravity: u32, fpu: Fpu, entity: u32,
+) -> Result<(), Fallback> {
     let sphere = match class {
         FreeClass::Sphere => true,
         FreeClass::Box => false,
@@ -464,7 +480,9 @@ pub fn forces(j: &mut Journal, class: FreeClass, motion: u32, step: u32, gravity
     };
     let mut u = Units::new(j, fpu)?;
     let dt_bits = j.get(step).ok_or(Fallback::Memory)?;
-    let g = vector(j, gravity).ok_or(Fallback::Memory)?;
+    let factor = crate::halo::contact_filter::gravity_factor(j, entity);
+    let world = vector(j, gravity).ok_or(Fallback::Memory)?;
+    let g = if factor == 1.0 { world } else { u.sse.mul(splat(factor.to_bits()), world) };
     let mut m = Motion { j, at: motion };
     integrate_forces(&mut u, &mut m, sphere, dt_bits, g)?;
     u.done()

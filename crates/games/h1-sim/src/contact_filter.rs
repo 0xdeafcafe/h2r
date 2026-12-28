@@ -107,6 +107,15 @@ impl Halo1Vehicles {
 }
 
 impl ContactFilter for Halo1Vehicles {
+    fn gravity_factor(&self, body: Body) -> Option<f32> {
+        // Units carry their step's velocities. Only loose bodies take
+        // their acceleration from Havok's gravity vector.
+        let Body::Object { kind, definition, .. } = body else { return None };
+        if kind <= VEHICLE || movement::model() != MovementModel::Halo1 { return None; }
+        let factor = sim_objects::gravity::factor(definition);
+        (factor != 1.0).then_some(factor)
+    }
+
     fn name(&self) -> &'static str {
         "halo1-vehicles"
     }

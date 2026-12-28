@@ -2024,7 +2024,7 @@ impl Shell {
                     let entity = m.u32(entities.wrapping_add(b.wrapping_mul(4)))?;
                     let gravity = m.u32(island.wrapping_add(0x20))?.wrapping_add(0xe0);
                     let motion = m.u32(entity.wrapping_add(0x3c))?;
-                    integrate_motion(m, motion, input.wrapping_add(0x10), gravity)?;
+                    integrate_motion(m, entity, motion, input.wrapping_add(0x10), gravity)?;
                     self.stage = Stage::IntegrateNext { island, input, b };
                 }
                 Stage::IntegrateNext { island, input, b } => {
@@ -2636,7 +2636,7 @@ const STEP_FPU: sim_havok::jacobian::Fpu = sim_havok::jacobian::Fpu { mxcsr: MXC
 /// decline (a word they cannot read, a non-finite float the x87 code would load), is a named gap:
 /// the journal is dropped, so that entity's step is left out, and no lifted virtual runs in its
 /// place. The kernels raise their SSE flags in their own MXCSR copy, not the guest's.
-fn integrate_motion(m: &mut dyn GuestMemory, motion: u32, step: u32, gravity: u32) -> Result<(), MemFault> {
+fn integrate_motion(m: &mut dyn GuestMemory, entity: u32, motion: u32, step: u32, gravity: u32) -> Result<(), MemFault> {
     use island_integrate::Fallback as Decline;
     // `mov eax, [ecx]; call [eax + 8]`: the table and its slots are read as the guest reads them.
     let table = m.u32(motion)?;
@@ -2647,7 +2647,7 @@ fn integrate_motion(m: &mut dyn GuestMemory, motion: u32, step: u32, gravity: u3
         let mut journal = sim_havok::mem::Journal::new(&words);
         let stepped = match FreeClass::of(forces_at, pose_at) {
             None => Err(("an unported class", Decline::Motion)),
-            Some(class) => motion_solve::forces(&mut journal, class, motion, step, gravity, STEP_FPU)
+            Some(class) => motion_solve::forces_entity(&mut journal, class, motion, step, gravity, STEP_FPU, entity)
                 .and_then(|()| motion_solve::pose(&mut journal, class, motion, step, STEP_FPU))
                 .map_err(|f| (f.name(), if f == island_solve::Fallback::Float { Decline::Float } else { Decline::Memory })),
         };

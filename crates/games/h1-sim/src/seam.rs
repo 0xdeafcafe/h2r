@@ -108,6 +108,20 @@ impl MovementStep for Halo1Movement {
         MovementModel::Halo1
     }
 
+    fn requires_records(&self) -> bool { true }
+
+    fn player_record(&self, tags: &dyn TagBytes, datum: u32) -> bool {
+        crate::lookup::player_record(tags, datum)
+    }
+
+    fn suspend_biped(&self, object: u32) {
+        steps::with_store(store::KIND, |s| {
+            if let Some(store) = s.as_any_mut().and_then(|s| s.downcast_mut::<H1Store>()) {
+                store.remove(object);
+            }
+        });
+    }
+
     fn serves(&self, _: Kind) -> bool {
         true
     }
@@ -264,6 +278,12 @@ fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str
     let head = host.body(object).ok_or(NO_BODY)?;
     let control = host.control(object).unwrap_or_default();
     let (mut h1o, read) = h1(host).ok_or(NO_STORE)?.take(object).ok_or(NO_ENTRY)?;
+    let flip = host.right_vehicle();
+    if (1..=4).contains(&flip) && let Body::Vehicle(state) = &mut h1o.body {
+        state.flags |= vehicle_flag::FLIPPING;
+        state.flip_kind = flip;
+        state.flip_ticks = 0;
+    }
     // `0x36d20` looks the markers up only for a definition with a thruster
     // effect.
     let markers = if read.tail.effect { host.markers(object, THRUSTERS).unwrap_or_default() } else { Vec::new() };
@@ -296,6 +316,7 @@ fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str
     for why in errors {
         host.note_gap(why);
     }
+    if (1..=4).contains(&flip) { host.righting_started(); }
     for e in &tail.events {
         host.event(object, e);
     }

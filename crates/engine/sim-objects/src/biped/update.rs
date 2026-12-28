@@ -143,7 +143,13 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
         (Claim::Lacks, Some(step)) if model != MovementModel::Halo2 => host.step_match_movement(&|f| step.claims(f)),
         _ => None,
     };
-    let data = Data { claim, globals: table.is_some(), native: false };
+    let player = !unit(host, object, UnitPart::PLAYER).is_none();
+    let required = player && steps.for_model(model).is_some_and(|step| step.requires_records());
+    let mut record = false;
+    if required && claim == Claim::Lacks && let Some(step) = steps.for_model(model) {
+        host.step_tags(&mut |tags| record = step.player_record(tags, datum));
+    }
+    let data = Data { claim, globals: table.is_some() || record, native: false };
     // A registered step replaces the movement step and mode moves. The
     // input and vectors also drive the animation request, so both paths
     // need them (docs/games/h1/physics.md, "Biped step").
@@ -191,6 +197,9 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
 
     let mut result = state::timer_update(host, object).await;
     let mut unparented = false;
+    if carrier != NONE || part(host, object, BipedPart::STATE) == 3 {
+        if let Some(step) = steps.for_model(model) { step.suspend_biped(object); }
+    }
     if carrier == NONE {
         unparented = true;
     } else {
@@ -232,7 +241,7 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
         let flag = (core(host, object, ObjectCore::DAMAGE_FLAGS) >> 2) & 1 != 0;
         let keep = !flag
             && (part(host, object, BipedPart::STATE) == 2 || (host.read32(definition.addr_of(Bipd::PHYSICS_FLAGS)) >> 3) & 1 != 0);
-        if !keep {
+        if !required && !keep {
             let mut facing = unit(host, object, UnitPart::DESIRED_FACING);
             facing[2] = 0.0;
             set_unit(host, object, UnitPart::DESIRED_FACING, facing);
@@ -248,7 +257,7 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
         set_part(host, object, BipedPart::ANIMATION_KIND, biped_leaves::animation_kind(name, &ids));
 
         let [x, y, z] = unit(host, object, UnitPart::THROTTLE);
-        if !below_or_equal(f(host, K_45E02C), (x * x + y * y) + z * z) {
+        if !required && !below_or_equal(f(host, K_45E02C), (x * x + y * y) + z * z) {
             let default = words(host, host.read32(VECTOR_A4));
             set_unit(host, object, UnitPart::THROTTLE, default.map(f32::from_bits));
         }
@@ -291,6 +300,9 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
             Some(model) => super::step_host::run(host, &steps, model, object, datum, table).await,
             None => false,
         };
+        if required && !stepped && part(host, object, BipedPart::STATE) != 3 {
+            panic!("{model} cannot move player {datum:#010x}. Rebuild the level with its movement records");
+        }
         if !stepped && owns_facing {
             // The step did not run (a named gap): Halo 2's update turns
             // the biped as it moves it.

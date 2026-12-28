@@ -588,6 +588,16 @@ impl<H: VehicleHost> crate::steps::StepHost for StepView<'_, H> {
     fn set_body(&mut self, _: u32, body: &crate::steps::Body) {
         self.placed = Some(*body);
     }
+    fn right_vehicle(&mut self) -> u8 {
+        if self.body.part_field(VehiclePart::STATE) & 0x40 == 0 { return 0; }
+        self.body.field(Off::<u8>::new(0x34d))
+    }
+    fn righting_started(&mut self) {
+        let state = self.body.part_field(VehiclePart::STATE);
+        self.body.set_part_field(VehiclePart::STATE, state & !0x40);
+        self.body.set_field(Off::<u8>::new(0x34d), 0);
+        self.body.set_field(Off::<u8>::new(0x34e), 0);
+    }
     fn control(&mut self, _: u32) -> Option<crate::steps::Control> {
         // A vehicle's body carries the unit part: its driver's control.
         let b = &*self.body;
@@ -966,7 +976,12 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
     let model = host.movement_model();
     let scripted = scripted_motion(body.unit_field(crate::UnitPart::FLAGS), body.part_field(VehiclePart::STATE));
     let steps = host.movement_steps();
-    let game = steps.vehicle_model(model, host.own_game() || scripted, format, def.body.complete());
+    let required = def.kind != 6 && steps.for_model(model).is_some_and(|s| s.requires_records());
+    let game = if def.kind == 6 && steps.for_model(model).is_some_and(|s| s.requires_records()) {
+        crate::movement::vehicle_game(model, true, format)
+    } else {
+        steps.vehicle_model(model, host.own_game() || scripted, format, def.body.complete())
+    };
     let (driver, mut data) = with_view(host, body, game, datum, def.body.powered_seats, |view| steps.vehicle_claim(game, datum, view));
     // Halo 2's step drives on the definition's Halo 2 drive. One with no
     // friction and no hover points that carries another game's drive
@@ -991,6 +1006,9 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
         }
         // Halo 2's step: its update, below.
         crate::movement::Route::Native(_) | crate::movement::Route::Halo2 => {}
+    }
+    if required {
+        panic!("{model} cannot drive vehicle {datum:#010x} (type {}). Rebuild the level with its movement records", def.kind);
     }
     note_mover(object, host.clock().tick, crate::movement::MovementModel::Halo2);
     let gated = gate(body.field(ObjectCore::DAMAGE_FLAGS), &def);

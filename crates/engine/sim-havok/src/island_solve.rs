@@ -441,7 +441,11 @@ pub fn accumulate(j: &mut Journal, a: &Args, island: &Island, fpu: Fpu) -> Resul
     island
         .bodies
         .iter()
-        .map(|b| motion_solve::accumulate(j, b.class, b.motion, a.step, a.gravity, fpu))
+        .enumerate()
+        .map(|(i, b)| {
+            let entity = j.get(a.entities.wrapping_add(4 * i as u32)).ok_or(Fallback::Memory)?;
+            motion_solve::accumulate_entity(j, b.class, b.motion, a.step, a.gravity, fpu, entity)
+        })
         .collect()
 }
 

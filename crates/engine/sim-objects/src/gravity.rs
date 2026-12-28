@@ -12,8 +12,7 @@
 //!
 //! The world's gravity stays the host's: the game variant's and a skull's
 //! scale of it carry through, and the factor multiplies what they leave.
-//! A Havok body (a dropped weapon, a crate) falls by Havok's world gravity,
-//! which this seam does not reach.
+//! Dynamic bodies use the factor through the registered Havok owner filter.
 //!
 //! The engine names no game: a scale is registered under its model word;
 //! the world's gravity is the native entry (Halo 2's, [`crate::native`]), a
