@@ -3,16 +3,16 @@
 use super::*;
 use crate::app::model_view::{camera_for, laid::Skinned};
 use crate::probe;
+use scenario_edit::native_view::preview::Piece;
 
 const FIELDS: &str = "pane-model-properties";
 
 /// Each material the model shows, with its pictures by what they are for.
 type Worn = Vec<(String, Vec<(String, TagId)>)>;
 
-fn worn(w: &Walk<'_>, id: TagId) -> Result<Worn> {
-    let piece = w.app.model_view_pose(id).map_err(anyhow::Error::msg)?.piece;
-    let made = w.app.model_materials(&piece);
-    Ok(made.into_iter().map(|m| (m.shader, m.sheets.into_iter().map(|s| (s.name, s.bitmap)).collect())).collect())
+fn worn(w: &Walk<'_>, piece: &Piece) -> Worn {
+    let made = w.app.model_materials(piece);
+    made.into_iter().map(|m| (m.shader, m.sheets.into_iter().map(|s| (s.name, s.bitmap)).collect())).collect()
 }
 
 /// The pictures that differ between the two.
@@ -40,18 +40,19 @@ fn a_picture_dropped_on_a_model_is_worn_instead() -> Result<()> {
             ensure!(w.h.scene.find("###model-lit-from-bar").is_ok(), "what it is lit by is not on the bar");
             Ok(())
         });
-        let before = worn(&w, id)?;
+        let piece = w.app.model_view_pose(id).map_err(anyhow::Error::msg)?.piece;
+        let before = worn(&w, &piece);
         w.step("drop", |w| {
             w.reveal(FIELDS, "###lay-picture-bumps")?;
             let from = part(rect(w, "###lay-picture-bumps")?, 0.4, 0.5);
             let to = center(rect(w, "###model-picture")?);
             drag(w, from, to)?;
-            w.until("the bumps worn as the picture", |w| worn(w, id).is_ok_and(|now| now != before))?;
-            ensure!(!changed(&before, &worn(w, id)?).is_empty(), "nothing else is worn");
+            w.until("the bumps worn as the picture", |w| worn(w, &piece) != before)?;
+            ensure!(!changed(&before, &worn(w, &piece)).is_empty(), "nothing else is worn");
             w.shortcut(Key::Z, false)?;
-            ensure!(worn(w, id)? == before, "one Undo did not bring the picture back");
+            ensure!(worn(w, &piece) == before, "one Undo did not bring the picture back");
             w.shortcut(Key::Z, true)?;
-            ensure!(worn(w, id)? != before, "Redo did not wear it again");
+            ensure!(worn(w, &piece) != before, "Redo did not wear it again");
             w.shortcut(Key::Z, false)
         });
         w.step("pick", |w| {
@@ -63,9 +64,9 @@ fn a_picture_dropped_on_a_model_is_worn_instead() -> Result<()> {
             let row = format!("###menu-pick-{:x}", bumps.0);
             w.until("the pictures", |w| w.h.scene.find(&row).is_ok())?;
             w.click(&row)?;
-            w.until("the one that was picked", |w| worn(w, id).is_ok_and(|now| changed(&before, &now).contains(&bumps)))?;
+            w.until("the one that was picked", |w| changed(&before, &worn(w, &piece)).contains(&bumps))?;
             w.shortcut(Key::Z, false)?;
-            ensure!(worn(w, id)? == before, "one Undo did not bring the picture back");
+            ensure!(worn(w, &piece) == before, "one Undo did not bring the picture back");
             Ok(())
         });
         Ok(())
