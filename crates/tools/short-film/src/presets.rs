@@ -104,11 +104,12 @@ pub fn starting_film(
             film.shots = cut_for_me(&film)?;
         }
         Starter::SomeoneWalksIn => {
-            let person = film.people.first_mut().ok_or("Pick someone to walk in")?;
-            require(
-                person.walk.is_some(),
-                "Pick someone with a walking animation",
-            )?;
+            let i = (1..film.people.len())
+                .chain(0..film.people.len().min(1))
+                .find(|&i| film.people[i].walk.is_some())
+                .ok_or("Pick someone with a walking animation")?;
+            let person = &mut film.people[i];
+            let walker = person.id;
             let mark = person.place.position;
             person.place.position[0] -= 1.6;
             person.place.position[1] += 0.6;
@@ -125,22 +126,15 @@ pub fn starting_film(
                     speed: crate::math::length(direction) / duration,
                 },
             });
-            choose(&mut film, Suggestion::Follow);
+            choose(&mut film, Suggestion::Follow, Some(walker));
         }
         Starter::ADance => {
-            let person = film.people.first_mut().ok_or("Pick someone to dance")?;
-            let animation = person
-                .dance
-                .clone()
-                .ok_or("Pick someone with a dance animation")?;
-            person.actions.push(Action {
-                span: film.range,
-                what: ActionKind::Play {
-                    animation,
-                    speed: 1.0,
-                },
-            });
-            choose(&mut film, Suggestion::Wide);
+            require(!film.people.is_empty(), "Pick someone to dance")?;
+            for person in &mut film.people {
+                person.place.facing = -std::f64::consts::FRAC_PI_2;
+                dance(person, film.range, 1.0)?;
+            }
+            choose(&mut film, Suggestion::Wide, None);
         }
         Starter::Nothing => {}
     }
@@ -148,11 +142,83 @@ pub fn starting_film(
     Ok(film)
 }
 
-fn choose(film: &mut Film, wanted: Suggestion) {
+fn choose(film: &mut Film, wanted: Suggestion, lead: Option<Id>) {
     film.shots = suggested_shots(film, film.range.from)
         .into_iter()
         .filter(|shot| matches!(shot.camera, ShotCamera::Suggested { kind, .. } if kind == wanted))
         .collect();
+    if let Some(lead) = lead
+        && let Some(Shot {
+            camera: ShotCamera::Suggested { subject, other, .. },
+            ..
+        }) = film.shots.first_mut()
+        && *subject != Some(lead)
+    {
+        *other = *subject;
+        *subject = Some(lead);
+    }
+}
+
+/// Add selected local music to a dance and fit one animation cycle to the
+/// chosen number of beats. The caller supplies each cast member's cycle
+/// length in seconds, using film person IDs, and the Sound editor's tempo.
+pub fn dance_to_music(
+    film: &Film,
+    source: AudioSource,
+    tempo: sound_edit::tempo::Tempo,
+    beats: u32,
+    cycle_seconds: &[(Id, f64)],
+) -> Result<Command, String> {
+    require(!film.people.is_empty(), "Pick someone to dance")?;
+    let cycle = f64::from(beats) * tempo.beat_ms / 1000.0;
+    require(
+        cycle.is_finite()
+            && cycle > 0.0
+            && tempo.offset_ms.is_finite()
+            && (0.0..tempo.beat_ms).contains(&tempo.offset_ms),
+        "The music needs a beat to time the dance to",
+    )?;
+    let mut commands = Vec::new();
+    for mut person in film.people.iter().cloned() {
+        let (_, seconds) = cycle_seconds
+            .iter()
+            .find(|(id, _)| *id == person.id)
+            .ok_or_else(|| format!("Find the dance animation length for {}", person.name))?;
+        let speed = seconds / cycle;
+        require(
+            speed.is_finite() && speed > 0.0,
+            "A dance animation needs a length greater than zero",
+        )?;
+        dance(&mut person, film.range, speed)?;
+        commands.push(Command::PutPerson(person));
+    }
+    commands.push(Command::PutMusic(AudioCue {
+        id: film.next_id(),
+        source,
+        span: film.range,
+        offset: tempo.offset_ms / 1000.0,
+        gain: 0.75,
+        looped: false,
+    }));
+    Ok(Command::Batch(commands))
+}
+
+fn dance(person: &mut Person, span: Span, speed: f64) -> Result<(), String> {
+    let mut animation = person
+        .dance
+        .clone()
+        .ok_or_else(|| format!("Pick a dance animation for {}", person.name))?;
+    if let Animation::Clip { looped, .. } = &mut animation {
+        *looped = true;
+    }
+    person.actions.retain(|action| {
+        action.span != span || !matches!(&action.what, ActionKind::Play { animation: before, .. } if *before == animation)
+    });
+    person.actions.push(Action {
+        span,
+        what: ActionKind::Play { animation, speed },
+    });
+    Ok(())
 }
 
 /// A light rig in stage coordinates with IDs 1, 2 and 3. Commands installing

@@ -410,7 +410,7 @@ mod presets;
 pub use audio::sound_plan;
 pub use camera::{cut_for_me, snap_to_word, suggested_shots};
 pub use evaluation::evaluate;
-pub use presets::{lights_for, starting_film};
+pub use presets::{dance_to_music, lights_for, starting_film};
 
 #[cfg(test)]
 mod tests;

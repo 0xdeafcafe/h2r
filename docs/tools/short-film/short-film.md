@@ -30,6 +30,7 @@ spans include their start. At the end, the next span can begin without overlap.
 | Entry point | Contract |
 |---|---|
 | `starting_film` | New cast entries, placed in stage space. Walk and dance use the chosen person's existing clip. |
+| `dance_to_music` | Add selected local music and time each dancer's cycle to its beat using the Sound editor's tempo. The beat and each cast member's cycle length come from the selected assets. |
 | `suggested_shots` | Eight candidates at a time. Each keeps its framing rule when lens, focus, shake or movement are edited. |
 | `cut_for_me` | A camera per line in the export window, aimed at the speaker. Consecutive lines use alternating framings. |
 | `snap_to_word` | The nearest word's start within the given time tolerance. A tie picks the earlier start. |

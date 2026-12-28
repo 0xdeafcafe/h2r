@@ -124,15 +124,51 @@ fn starting_films_use_the_cast_animations() {
             (start.people[0].place.position[i] + end.people[0].place.position[i]) * 0.5,
         );
     }
-    let dance = new(Starter::ADance, vec![actor.clone()]);
+    let dance = new(Starter::ADance, vec![actor.clone(), person(1, 0.8)]);
     let frame = evaluate(&dance, 5.0, Shape::Wide.size());
     assert_eq!(frame.people[0].animation, actor.dance);
     assert_eq!(frame.people[0].animation_time, 5.0);
+    assert_eq!(frame.people[1].animation, actor.dance);
+    let walk_in = new(Starter::SomeoneWalksIn, vec![actor.clone(), person(1, 0.8)]);
+    let before = evaluate(&walk_in, 0.0, Shape::Wide.size());
+    let after = evaluate(&walk_in, 5.0, Shape::Wide.size());
+    assert_eq!(before.people[0].place, after.people[0].place);
+    assert_ne!(before.people[1].place, after.people[1].place);
     let nothing = new(Starter::Nothing, vec![]);
     let frame = evaluate(&nothing, 0.0, Shape::Wide.size());
     assert!(frame.people.is_empty() && frame.shot.is_none());
     assert_eq!(frame.lights.len(), 3);
     assert_eq!(talking().lines.len(), 2);
+}
+
+#[test]
+fn dance_cycles_align_with_selected_local_music() {
+    let film = starting_film(
+        Starter::ADance,
+        "Dance",
+        10.0,
+        Backdrop::NeonGrid,
+        vec![person(0, 0.7), person(0, 0.8)],
+    )
+    .unwrap();
+    let tempo = sound_edit::tempo::Tempo {
+        bpm: 120.0,
+        beat_ms: 500.0,
+        offset_ms: 125.0,
+        confidence: 1.0,
+    };
+    let cycles = [(film.people[0].id, 1.6), (film.people[1].id, 2.4)];
+    let dance = dance_to_music(&film, game_sound("invented beat"), tempo, 4, &cycles).unwrap();
+    let mut history = History::new(film.clone());
+    history.apply("Dance to the music", dance).unwrap();
+    let four_beats = evaluate(history.film(), 2.0, Shape::Wide.size());
+    near(four_beats.people[0].animation_time, 1.6);
+    near(four_beats.people[1].animation_time, 2.4);
+    let plan = sound_plan(history.film());
+    assert_eq!(plan.cues[0].bus, Bus::Music);
+    assert_eq!(plan.cues[0].offset, 0.125);
+    assert_eq!(history.undo(), Some("Dance to the music"));
+    assert_eq!(history.film(), &film);
 }
 
 #[test]
