@@ -615,9 +615,10 @@ impl Gun {
                 let does = "The left hand, stock, muzzle and roll apply when the level loads";
                 fact(ui, "other-contacts", "Muzzle and roll apply on level load.", "", does);
                 buttons(ui, || {
-                    if Button::new("vr-copy-hold", "Copy to like weapons…", "Copy the hand positions, roll and response time to weapons held the same way").key(Bound::Own("C")).show(ui) {
-                        run(cx, Does::CopyHold);
+                    if Button::new("vr-copy-hold", "Copy to like weapons…", "Copy the hand positions, roll and response time to weapons held the same way").show(ui) {
+                        menu::open_below(ui, COPY_TO, false);
                     }
+                    copy_menu(cx);
                 });
             });
             if docs.two_hands() {
@@ -639,6 +640,34 @@ impl Gun {
                 note(ui, "The scope is part of the game's build: a change shows after it is saved and the game is built.");
             });
         }));
+    }
+}
+
+const COPY_TO: &str = "##vr-copy-to";
+
+/// Which of the weapons held the same way take this hold: all, or one. Each
+/// is one step of Undo, and Save writes every weapon it changed.
+fn copy_menu(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let Some(_menu) = menu::popup(ui, COPY_TO) else { return };
+    let like = cx.app.vr_desk.alike();
+    menu::group(ui, "Held the same way");
+    let none = like.is_empty().then_some("No other weapon is held this way");
+    let all = format!("All {}", like.len());
+    if MenuRow::new("vr-copy-all", &all).does("Holds every one of them like this").icon(Icon::Copy).key(Bound::Own("C")).off(none).show(ui) {
+        run(cx, Does::CopyHold);
+    }
+    if !like.is_empty() {
+        menu::rule(ui);
+    }
+    for name in &like {
+        let words = weapon_name(name);
+        if MenuRow::new(&format!("vr-copy-to-{name}"), &words).does("Holds this one like it").icon(Icon::Weapon).show(ui) {
+            match cx.app.vr_desk.copy_hold(std::slice::from_ref(name)) {
+                Ok(_) => cx.app.info(format!("{words} is held like it")),
+                Err(why) => cx.app.info(crate::plain::told(&why)),
+            }
+        }
     }
 }
 
@@ -854,6 +883,27 @@ mod tests {
             assert!(h.scene.find("pane-vr-grip>##vr-grip-rotate").is_err());
             key(h, app, Key::Y);
             assert!(h.scene.find("pane-vr-grip>##vr-grip-rotate").is_ok());
+        });
+    }
+
+    #[test]
+    fn a_hold_is_copied_to_the_one_weapon_picked_from_those_held_alike() {
+        page("vr-copy-hold", |h, app| {
+            key(h, app, Key::Key2);
+            let desk = &mut app.vr_desk;
+            desk.choose_weapon("battle_rifle").unwrap();
+            let docs = desk.hold.docs().unwrap().clone();
+            let mut one = crate::app::vr_desk::hold::held_with(&docs, Way::OneHand, None).unwrap();
+            assert!(Amount::Roll.put(&mut one, 7.0));
+            desk.edit_docs("Hold it in one hand", one, false).unwrap();
+            assert_eq!(desk.alike(), ["smg"]);
+            frames(h, app, 3);
+            press(h, app, "pane-vr-hold>###vr-copy-hold");
+            assert!(h.scene.find("###menu-vr-copy-all").is_ok());
+            press(h, app, "###menu-vr-copy-to-smg");
+            app.vr_desk.choose_weapon("smg").unwrap();
+            assert_eq!(Amount::Roll.of(app.vr_desk.hold.docs().unwrap()), Some(7.0));
+            assert_eq!(app.vr_desk.step_name(true), Some("Copy the hold"));
         });
     }
 

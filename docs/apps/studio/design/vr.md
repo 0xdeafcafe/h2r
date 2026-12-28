@@ -129,7 +129,7 @@ model from the open level, with its own camera. A weapon has a grip in
 | Arrows, Page Up, Page Down | Moves the picked point 0.5 cm, with Shift 0.1 cm |
 | Reload, Melee, Throw | Plays the game's own movement of hands and gun |
 | One hand, Two hands, Shoulder | Changes the way it is held |
-| Copy to like weapons | Every weapon held the same way gets the right hand, the turn and the settling. The ends of each gun stay its own |
+| Copy to like weapons | Lists the weapons held the same way. **All** or the one picked gets the right hand, the turn and the settling. The ends of each gun stay its own |
 
 **Weapons** lists those of the open level with no hold yet. One press gives a
 weapon a grip file of its own, begun from the one in front.
@@ -312,7 +312,7 @@ needs of them:
 | J, C, R, U | Look | Sit, centre, hands back, stand where the World looks |
 | W, P, T | Weapons | The next weapon, point, way it is held |
 | O, R | Weapons | The next place to look from, the next movement |
-| C, G, H | Weapons | Copy to like weapons, give it to the player, fit in the headset |
+| C, G, H | Weapons | Copy to all like weapons, give it to the player, fit in the headset |
 | K, J, N | Weapons | Show hands, sit or stand, change what the stand-in sees |
 | Y, X | Grip | Cycle Side, Top and Orbit, switch between moving and rotating |
 | I, Q | Weapons | Show the HUD, reset the hands |

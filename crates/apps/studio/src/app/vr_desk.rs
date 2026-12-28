@@ -550,6 +550,11 @@ impl VrDesk {
         Ok(changed)
     }
 
+    /// The other weapons held the same way as the one in front, by name.
+    pub fn alike(&mut self) -> Vec<String> {
+        self.at().map(|root| self.hold.alike(&root)).unwrap_or_default()
+    }
+
     /// Hold every weapon held the same way as the one in front is held.
     pub fn copy_to_alike(&mut self) -> Result<usize, String> {
         let root = self.at()?;
