@@ -118,7 +118,7 @@ fn plan(app: &mut App, p: &P) -> Reply {
 fn run(app: &mut App, p: &P) -> Reply {
     let (items, skipped, out, options) = pick(app, p)?;
     if items.is_empty() {
-        return Err(err(code::REFUSED, "none of the picked tags is one Extract writes"));
+        return Err(err(code::REFUSED, crate::app::extract::NOTHING_TO_WRITE));
     }
     let show = p.bool("show")?;
     let display = |app: &mut App| {

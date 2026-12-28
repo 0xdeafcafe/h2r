@@ -1436,3 +1436,29 @@ fn theme_is_a_preference_and_captures_can_override_it() {
     }
     crate::theme::choose(before).unwrap();
 }
+
+/// A page that is no document comes to the front and moves along the strip
+/// by its key, as a drag of its tab does.
+#[test]
+fn a_page_of_the_strip_is_focused_and_moved_by_its_key() {
+    let t = Temp::new("focus-page");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let keys = |app: &mut App| -> Vec<String> {
+        app.sync_tabs();
+        app.strip_pages().into_iter().map(|p| app.page_key(p)).collect()
+    };
+    for page in ["shortcuts", "history"] {
+        call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": page}));
+    }
+    let before = keys(&mut app);
+    let from = before.iter().position(|k| k == "history").expect("History is in the strip");
+    let to = before.iter().position(|k| k == "shortcuts").expect("Shortcuts is in the strip");
+    assert!(to < from, "{before:?}");
+    let v = call(&mut api, &mut app, m::SHELL_FOCUS, json!({"doc": "shortcuts"}));
+    assert_eq!(v["front"], "shortcuts");
+    let v = call(&mut api, &mut app, m::SHELL_FOCUS, json!({"doc": "history", "at": to}));
+    assert_eq!((v["front"].clone(), v["tab"].clone()), (json!("history"), Value::Null));
+    let after = keys(&mut app);
+    assert!(after.iter().position(|k| k == "history") < after.iter().position(|k| k == "shortcuts"), "{after:?}");
+}

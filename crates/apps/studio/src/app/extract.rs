@@ -51,6 +51,9 @@ pub enum Kind {
     Scenario,
 }
 
+/// Why nothing of what was picked can be taken out.
+pub const NOTHING_TO_WRITE: &str = "None of these can be taken out. Pick a model, a sound, a picture, a structure, text or a level. An animation is written with its model";
+
 impl Kind {
     pub const ALL: [Kind; 6] =
         [Kind::Sound, Kind::Model, Kind::Bitmap, Kind::Structure, Kind::Strings, Kind::Scenario];
@@ -644,7 +647,7 @@ impl App {
         }
         let (queue, _) = self.extract_items(tags);
         if queue.is_empty() {
-            return Err("none of the picked tags is one Extract writes".into());
+            return Err(NOTHING_TO_WRITE.into());
         }
         if let Some(why) = self.extract_stays(&queue) {
             return Err(why);

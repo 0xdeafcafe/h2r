@@ -351,8 +351,21 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         }
         m::SHELL_OPEN => open(app, p),
         m::SHELL_FOCUS => {
-            let doc = doc_param(app, p)?;
             let at = p.opt_usize("at")?;
+            app.sync_tabs();
+            // A page that is no document (History, World) by its key of the
+            // strip, as a press or a drag of its tab.
+            if let Some(key) = tab_param(p)?
+                && let Some(page) = app.strip_pages().into_iter().find(|&page| !matches!(page, Page::Doc(_)) && app.page_key(page) == key)
+            {
+                app.open_page(key).map_err(|why| err(code::REFUSED, why))?;
+                if let Some(slot) = at {
+                    app.move_tab(page, slot);
+                }
+                let view = app.frame_view();
+                return Ok(json!({"tab": Value::Null, "front": view["front"], "frame": view, "log": []}));
+            }
+            let doc = doc_param(app, p)?;
             let log = run(app, Action::FocusDoc(doc), false)?;
             if let Some(slot) = at {
                 app.move_tab(Page::Doc(doc), slot);
