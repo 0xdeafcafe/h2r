@@ -12,9 +12,13 @@ use ::workspace::{CACHE_DIR, GameSet, PACKAGES_DIR};
 
 use super::STAMP_EVERY;
 
-/// The package folder's stamp: every file and folder under
-/// `<data>/packages` but the built maps' cache, by relative path, size
-/// and modified time. Any write, add, rename or removal changes it.
+/// The package folder's stamp: every file under `<data>/packages` but the
+/// built maps' cache, by relative path, size and modified time, and every
+/// folder by its path. Any write, add, rename or removal changes it.
+///
+/// A folder's own size and time are left out, and a file is asked for its
+/// own: Windows brings what a listing says up to date some time after the
+/// write, so the same folder read twice would seem changed.
 pub fn stamp(data_root: &Path) -> u64 {
     let root = data_root.join(PACKAGES_DIR);
     let mut h = DefaultHasher::new();
@@ -26,16 +30,19 @@ pub fn stamp(data_root: &Path) -> u64 {
             if dir == root && e.file_name() == CACHE_DIR {
                 continue;
             }
-            let Ok(meta) = e.metadata() else { continue };
+            let Ok(kind) = e.file_type() else { continue };
+            let rel = path.strip_prefix(&root).unwrap_or(&path).to_path_buf();
+            if kind.is_dir() {
+                dirs.push(path);
+                entries.push((rel, 0, 0));
+                continue;
+            }
+            let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
             let modified = meta
                 .modified()
                 .ok()
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map_or(0, |d| d.as_nanos());
-            if meta.is_dir() {
-                dirs.push(path.clone());
-            }
-            let rel = path.strip_prefix(&root).unwrap_or(&path).to_path_buf();
             entries.push((rel, meta.len(), modified));
         }
     }
