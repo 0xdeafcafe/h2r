@@ -72,7 +72,7 @@ One thing a line, `#` starts a remark. Files run in the order of their names.
 | `pic NAME like DRAWING` | a picture, and the drawing it goes beside |
 | `see WORDS` | what a person looks for in it, never a pass by itself |
 | `left "WHY"` | a step no program can do |
-| `reset`, `reset all` | nothing open and nothing unsaved; `all` turns the packages of earlier areas off |
+| `reset`, `reset all` | nothing open and nothing unsaved, and the disc read from again; `all` turns the packages of earlier areas off |
 | `restart` | stop the program and start it with the same data |
 
 Paths are `.a.b`, `[0]`, `[-1]`, `[key=value]`, `[key~words]`, `.#` (how many)

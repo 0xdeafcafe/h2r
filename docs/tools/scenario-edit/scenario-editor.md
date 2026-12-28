@@ -756,7 +756,10 @@ thing the level has lost since is refused too.
 
 Not covered: a squad's starting locations. Their value is known
 (`0xc0000000 | squad << 16 | location`), but not how a script spells one,
-so only one the map's scripts already spell compiles. No game has loaded
+so only one the map's scripts already spell compiles. When its squad gets
+another name with `names.set` and `update_scripts`, the scripts say
+`<new name>/<location>` and the package keeps them
+(`workspace::level_scripts::compile`). No game has loaded
 a map with a name added here.
 
 The agent API is `names.list` and `names.set`

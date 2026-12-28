@@ -71,7 +71,6 @@ type Run struct {
 	unready   string        // why what the area needs first could not be done again
 	resets    time.Duration // spent on resets after failures
 	stopping  atomic.Bool
-	moved     bool // a step opened a map or a disc by its path
 	missing   map[string]bool
 	has       map[string]bool // ick's own list of methods
 }
@@ -854,19 +853,36 @@ func (r *Run) empty() error {
 		{"doc.close", `{"doc":"bitmaps","discard":true}`},
 		{"shell.front", `{"tab":"home"}`},
 	} {
-		if c[0] == "shell.front" && r.moved {
-			// A map of our own was opened from its file and stands where the disc was.
-			b, _ := json.Marshal(map[string]any{"path": r.o.disc})
-			if _, err := r.ick.conn.call("source.open", b, 60*time.Second); err != nil {
+		if c[0] == "shell.front" {
+			if err := r.discBack(); err != nil {
 				return err
 			}
-			r.moved = false
 		}
 		if _, err := ask(c[0], c[1]); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// discBack opens the disc again when something else stands in its place: a map
+// opened from its file, or one a call made and opened itself, as
+// sandbox.preview does.
+func (r *Run) discBack() error {
+	v, err := r.ick.conn.call("source.maps", []byte("{}"), usualLimit)
+	if err != nil || isSource(v, r.o.disc) {
+		return err
+	}
+	b, _ := json.Marshal(map[string]any{"path": r.o.disc})
+	_, err = r.ick.conn.call("source.open", b, 60*time.Second)
+	return err
+}
+
+// isSource reads from an answer of source.maps whether ick reads from path.
+func isSource(v any, path string) bool {
+	m, _ := v.(map[string]any)
+	now, _ := m["source"].(string)
+	return now != "" && filepath.Clean(now) == filepath.Clean(path)
 }
 
 // alone turns off the packages earlier areas made, so an area finds the disc
