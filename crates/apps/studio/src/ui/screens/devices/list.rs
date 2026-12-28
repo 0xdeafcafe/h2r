@@ -11,14 +11,14 @@ use crate::app::Action;
 use crate::device_build::State;
 use crate::devices::{Board, Device, Holds, Reach, Stage};
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::device::{DeviceRow, Model};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, facts};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll, tight};
 use crate::ui::kit::words;
 use crate::ui::shell::Cx;
@@ -145,7 +145,10 @@ impl Devices {
     pub(super) fn list_pane(&mut self, cx: &mut Cx<'_, '_>) {
         let [w, h] = cx.room;
         let has_connection = self.connection_device(&cx.app.devices).is_some();
-        let height = if has_connection { (h * 0.56).round() } else { h };
+        // The Devices band's title is supplied by the dock above this body.
+        // The lower Connection view needs room even when the window shrinks.
+        const DEVICES_H: f32 = 424.0;
+        let height = if has_connection { (DEVICES_H - size::PANE_TITLE).min((h * 0.6).round()) } else { h };
         scroll(cx.ui, "##devices-list", [w, height], || {
             self.add(cx);
             self.cards(cx);
@@ -165,9 +168,9 @@ impl Devices {
         let mut picked = None;
         for (n, device) in ordered(&hub.board).enumerate() {
             if n == here {
-                row::group(ui, &format!("Not here   {}", hub.board.devices.len() - here));
+                crate::ui::kit::start::section_note(ui, "Not here", &(hub.board.devices.len() - here).to_string(), ui.content_region_avail()[0]);
             } else if n == 0 {
-                row::group(ui, &format!("Devices here   {here}"));
+                crate::ui::kit::start::section_note(ui, "Devices here", &here.to_string(), ui.content_region_avail()[0]);
             }
             let (status, progress) = says(hub, device);
             let note = match hub.board.live(&device.id) {
@@ -206,7 +209,7 @@ impl Devices {
         }
     }
 
-    fn connection_device<'a>(&self, hub: &'a Hub) -> Option<&'a Device> {
+    pub(super) fn connection_device<'a>(&self, hub: &'a Hub) -> Option<&'a Device> {
         if !self.adding {
             return hub.shown();
         }
@@ -225,30 +228,28 @@ impl Devices {
         let ui = cx.ui;
         let hub = &cx.app.devices;
         let Some(device) = self.connection_device(hub) else { return };
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        ui.group(|| {
-            // At rest the selected model and connection are in the document.
-            if self.adding || self.watching(cx.app, device) || self.performance(cx.app, device) {
-                words::group_header(ui, "Connection");
-                facts_of(ui, device);
-            } else if let Holds::Game { at: Some(at), .. } = &device.holds {
-                facts::kv(ui, "Last install", &told::ago(*at));
+        let width = ui.content_region_avail()[0];
+        crate::ui::kit::start::section_note(ui, "Connection", "", width);
+        // At rest the selected model and connection are in the document.
+        if self.adding || self.watching(cx.app, device) || self.performance(cx.app, device) {
+            if crate::ui::kit::view_head::page_section(ui, "device-connection", &device.name, None, true) {
+                crate::ui::kit::pane::inset(ui, width, |_| facts_of(ui, device));
             }
-            previous_times(ui, &hub.board, &device.id);
-        });
+        } else if let Holds::Game { at: Some(at), .. } = &device.holds {
+            crate::ui::kit::pane::inset(ui, width, |_| facts::kv(ui, "Last install", &told::ago(*at)));
+        }
+        previous_times(ui, &hub.board, &device.id);
         if self.adding {
             return;
         }
-        ui.set_cursor_screen_pos([x + space::EDGE, ui.cursor_screen_pos()[1]]);
-        bar::action_group(ui, |bar| {
+        crate::ui::kit::pane::inset(ui, width, |_| bar::action_group(ui, |bar| {
             if bar.show(Button::new("devices-details", "Details…", "Shows or hides build and install options").key(Bound::Own("D"))) {
                 self.details.toggle();
             }
             if cx.app.device_build.state != State::Idle && bar.show(Button::new("devices-command", "Command", "Shows what the last build command said")) {
                 cx.show_pane("log");
             }
-        });
+        }));
     }
 
     /// The devices that can't be found, and what would find them.
@@ -273,39 +274,42 @@ impl Devices {
 
     fn add(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
         let hub = &cx.app.devices;
         if !hub.has_machine() {
             return;
         }
-        ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);
         let looking = hub.board.looks;
         let choosing = hub.shown().is_none() && hub.board.set_up.is_none();
         let off = looking.then_some("Looking for devices");
-        if Tool::new("devices-look", Icon::Refresh, "Look again", "Looks for devices on cables and the network").key(Bound::Own("R")).off(off).show(ui) {
-            self.look(cx.app);
-        }
-        if !choosing {
-            bar::next(ui);
-            let (icon, words, does) = if self.adding {
-                (Icon::Back, "Back to devices", "Leaves setup for later")
-            } else if cx.app.devices.board.set_up.is_some() {
-                (Icon::Device, "Continue setup", "Returns to the unfinished setup")
-            } else {
-                (Icon::Add, "Add a device…", "Shows how to set up a device, one step at a time")
-            };
-            if Button::new("devices-add", words, does).icon(icon).key(Bound::Own("A")).show(ui) {
-                self.adding = !self.adding;
+        bar::pane_bar(ui, "device-list-tools", ui.content_region_avail()[0], 0.0, |end, _| {
+            if end == bar::End::Right {
+                return;
             }
-        }
-        if looking || choosing {
-            if choosing {
+            if Tool::new("devices-look", Icon::Refresh, "Look again", "Looks for devices on cables and the network").key(Bound::Own("R")).off(off).show(ui) {
+                self.look(cx.app);
+            }
+            if !choosing {
                 bar::next(ui);
+                let (icon, words, does) = if self.adding {
+                    (Icon::Back, "Back to devices", "Leaves setup for later")
+                } else if cx.app.devices.board.set_up.is_some() {
+                    (Icon::Device, "Continue setup", "Returns to the unfinished setup")
+                } else {
+                    (Icon::Add, "Add a device…", "Shows how to set up a device, one step at a time")
+                };
+                let button = Button::new("devices-add", words, does).icon(icon).key(Bound::Own("A")).tone(Tone::Link);
+                if bar::centred(ui, size::button(), || button.show(ui)) {
+                    self.adding = !self.adding;
+                }
             }
-            let waiting = looking || (!cx.app.devices.board.looked && self.refused.is_none());
-            bar::said(ui, if waiting { "Looking for devices…" } else { "No devices found" });
-        }
-        end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
+            if looking || choosing {
+                if choosing {
+                    bar::next(ui);
+                }
+                let waiting = looking || (!cx.app.devices.board.looked && self.refused.is_none());
+                bar::said(ui, if waiting { "Looking for devices…" } else { "No devices found" });
+            }
+        });
     }
 }
 

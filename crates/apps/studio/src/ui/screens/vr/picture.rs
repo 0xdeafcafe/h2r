@@ -19,7 +19,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{bar, feedback, start, touch};
+use crate::ui::kit::{bar, feedback, touch};
 use crate::ui::shell::Cx;
 
 /// How far the body's camera goes round for a radian of the stage's.
@@ -145,7 +145,7 @@ impl Picture {
         let (ui, room) = (cx.ui, cx.room);
         let [x, y] = ui.cursor_screen_pos();
         let left = ((room[0] - size::PANE_GAP) * 0.5).floor().max(1.0);
-        let height = (room[1] - start::SECTION).max(1.0);
+        let height = room[1].max(1.0);
         cx.room = [left, height];
         self.fitting_eye(cx);
         let offset = left + size::PANE_GAP;
@@ -166,7 +166,9 @@ impl Picture {
         let play = &cx.studio.play.play;
         let connected = play.vr.status.as_ref().is_some_and(|s| s.perf.transport.route.is_some() && s.pose_held);
         let title = if shown.is_some() { source(play.bench.source, connected) } else { "Left eye · Headset" };
-        start::section(cx.ui, title, cx.room[0], [0.0; 2], || {});
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let room = cx.room;
         if !play.is_paired() {
             return idle(cx);
         }
@@ -180,6 +182,9 @@ impl Picture {
             shown.words = format!("Player holds {}", crate::app::vr_desk::words(&equipped.name));
         }
         Self::stage(cx, "vr-fit-eye", See::Eye, shown, &mut self.fit_near);
+        let edge = space::edge();
+        bar::facts(ui, [x + edge, y + edge + size::TOOL], (room[0] - 2.0 * edge).max(1.0), title, "");
+        touch::end_at(ui, [x, y + room[1]]);
     }
 
     fn stage(cx: &mut Cx<'_, '_>, id: &str, see: See, shown: Shown, near: &mut f32) {

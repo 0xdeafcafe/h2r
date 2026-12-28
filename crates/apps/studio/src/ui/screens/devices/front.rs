@@ -11,6 +11,7 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::device::Model;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row::facts;
 use crate::ui::kit::stages::{self, Mark, Stop};
 use crate::ui::kit::things::Banner;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -80,16 +81,39 @@ impl Devices {
         let (ui, [width, height]) = (cx.ui, cx.room);
         let watching = self.watching(cx.app, &device);
         // Keep Play in reach when there are more files than fit in the pane.
-        let footer = size::BAND + size::BIG_BUTTON + 3.0 * size::ROW + 3.0 * space::EDGE;
+        let footer = size::BAND + size::BUTTON + 3.0 * size::PROPERTY + 2.0 * space::EDGE;
         let list = if watching { (height - footer).max(height * 0.5) } else { height };
         scroll(ui, "##device-contents", [width, list], || self.on_it(cx, &device));
         if watching {
             scroll(ui, "##device-next", [width, 0.0], || {
-                crate::ui::kit::row::group(ui, "Next start");
-                end_at(ui, [ui.cursor_screen_pos()[0], ui.cursor_screen_pos()[1] + space::EDGE]);
-                self.play_button(cx, &device, ui.content_region_avail()[0]);
+                if crate::ui::kit::view_head::page_section(ui, "device-next-start", "Next start", None, true) {
+                    self.next_start(cx, &device);
+                }
             });
         }
+    }
+
+    fn next_start(&mut self, cx: &mut Cx<'_, '_>, device: &Device) {
+        let ui = cx.ui;
+        let plan = cx.app.what_plays(&device.id);
+        let label = format!("Play latest on {}", device.name);
+        let off = cx.app.devices.play_off(device);
+        let does = "Builds what changed, sends what it lacks, starts it there and connects to it";
+        crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |room| {
+            if matches!(plan, crate::devices::Play::Front)
+                && let Some(map) = cx.app.session.map_name()
+            {
+                facts::kv(ui, "Level", &cx.app.name_of_map(map));
+                let as_what = cx.studio.played_as(cx.app);
+                if !as_what.is_empty() {
+                    facts::kv(ui, "Game type", &as_what);
+                }
+            }
+            let button = Button::new("device-play", &label, does).icon(Icon::Play).tone(Tone::Primary).key(Bound::Own("P")).off(off.as_deref());
+            if button.width(button.natural(ui).min(room)).show(ui) {
+                self.play(cx.app, device);
+            }
+        });
     }
 
     /// Its picture, its name, whether it is here and what is on it.
@@ -149,12 +173,12 @@ impl Devices {
             outside(ui, x, PAD);
             return;
         }
-        let words = if self.watching(cx.app, device) { "Play latest".to_owned() } else { format!("Play on {name}") };
+        let words = format!("Play on {name}");
         let off = cx.app.devices.play_off(device);
         let play = cx.app.what_plays(&device.id);
         let does = "Builds what changed, sends what it lacks, starts it there and connects to it";
         let button = Button::new("device-play", &words, does).icon(Icon::Play).tone(Tone::Primary).key(Bound::Own("P"));
-        let live = !self.watching(cx.app, device) && cx.app.devices.board.live(&device.id).is_some();
+        let live = cx.app.devices.board.live(&device.id).is_some();
         bar::action_group_spaced(ui, space::word(), |row| {
             let play_button = button.off(off.as_deref()).big();
             let stop = Button::new("device-stop-game", "Stop", "Ends the game that runs there").icon(Icon::Stop).key(Bound::Own("S")).big();

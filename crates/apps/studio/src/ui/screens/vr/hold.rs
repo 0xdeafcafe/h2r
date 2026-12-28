@@ -581,28 +581,36 @@ impl Gun {
         let (docs, saved) = (open.docs.clone(), open.saved.clone());
         let Open { points, more, scope, reach, .. } = &mut self.open;
         touch::scroll(ui, "##vr-hold", room, || {
-            part(ui, "vr-points", &name, "cm from root", points, || {
+            part(ui, "vr-points", &name, "Hold", points, || {
                 buttons(ui, || {
                     if let Some(way) = tabs::switch(ui, "vr-ways", &WAYS, Way::of(&docs) as usize) {
                         run(cx, Does::Way(Way::ALL[way]));
                     }
                 });
-                note(ui, "Ahead, left and up in centimetres");
+                note(ui, "From the root, in centimetres");
                 for p in Point::ALL.into_iter().filter(|p| *p != Point::Eyepiece) {
                     point_row(cx, p, &docs, &saved);
                 }
                 amount_row(cx, Amount::Roll, &docs, &saved);
+                let live = cx.studio.play.play.vr_grip_confirmed(cx.app);
+                let state = if live { "Right hand live in the solo game" } else { "Live changes need the weapon equipped in a paired solo game" };
+                let does = "The right hand moves once the game accepts the live edit";
+                fact(ui, "hand-confirmed", state, "", does);
+                let does = "The left hand, stock, muzzle and roll apply when the level loads";
+                fact(ui, "other-contacts", "Muzzle and roll apply on level load.", "", does);
+                buttons(ui, || {
+                    if Button::new("vr-copy-hold", "Copy to like weapons…", "Copy the hand positions, roll and response time to weapons held the same way").key(Bound::Own("C")).show(ui) {
+                        run(cx, Does::CopyHold);
+                    }
+                });
             });
             if docs.two_hands() {
                 part(ui, "vr-held", "Support hand", "", more, || {
                     amount_row(cx, Amount::Settle, &docs, &saved);
                 });
             }
-            buttons(ui, || {
-                if Button::new("vr-copy-hold", "Copy to like weapons", "Copy the hand positions, roll and response time to weapons held the same way").key(Bound::Own("C")).show(ui) {
-                    run(cx, Does::CopyHold);
-                }
-            });
+            part(ui, "vr-reach", "Reach", "From the shoulders", reach, || reach_rows(cx));
+            super::fit_dials(cx, &mut self.fit_sections);
             part(ui, "vr-scope", "Scope", "", scope, || {
                 if docs.sight.is_none() {
                     note(ui, "This gun has no scope to look through. One has to be added to the renderer first.");
@@ -614,8 +622,6 @@ impl Gun {
                 }
                 note(ui, "The scope is part of the game's build: a change shows after it is saved and the game is built.");
             });
-            part(ui, "vr-reach", "Reach", "", reach, || reach_rows(cx));
-            super::fit_dials(cx, &mut self.fit_sections);
         });
     }
 }

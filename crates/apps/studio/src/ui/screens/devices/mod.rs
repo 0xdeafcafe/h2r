@@ -45,7 +45,8 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// How wide the pane of devices starts, and the one of the game.
 const LIST_W: f32 = size::LEFT.0;
-const GAME_W: f32 = size::RIGHT.0;
+const GAME_W: f32 = 300.0;
+const DEBUG_MEMORY_H: f32 = 528.0;
 /// Round what is not a list in the document.
 const PAD: f32 = 2.0 * space::EDGE;
 
@@ -243,6 +244,15 @@ impl Devices {
         }
     }
 
+    fn command_stop(&mut self, cx: &mut Cx<'_, '_>) {
+        if cx.app.device_build.busy() {
+            bar::gap(cx.ui);
+            if Tool::new("device-stop", Icon::Stop, "Stop the command", "Ends the command of Details. What it has done so far stays").show(cx.ui) {
+                self.details.error = cx.app.device_build.cancel().err();
+            }
+        }
+    }
+
     fn keys(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let io = ui.io();
@@ -309,20 +319,21 @@ impl Screen for Devices {
         if adding || app.devices.shown().is_none() {
             if adding && app.devices.board.set_up.is_some() {
                 panes.push(Pane::new("checks", "Setup checks", Icon::Device, Place::Right).size(GAME_W));
-                panes.push(Pane::new("setup-log", "Setup history", Icon::Console, Place::Foot));
+                panes.push(Pane::new("setup-log", "Output", Icon::Console, Place::Foot).size(134.0));
             } else if app.devices.has_machine() {
                 panes.push(Pane::new("connect", "Connection", Icon::Link, Place::Right).size(GAME_W));
             }
         } else {
             if performance {
                 panes.push(Pane::new("last", "Last picture", Icon::Play, Place::Right).size(GAME_W));
-                panes.push(Pane::new("memory", "Memory", Icon::Device, Place::Below).size(GAME_W));
+                panes.push(Pane::new("memory", "Memory", Icon::Device, Place::Below).size(DEBUG_MEMORY_H));
             }
             panes.push(Pane::new("running", "What is on it", Icon::Play, if performance { Place::Below } else { Place::Right }).size(GAME_W));
             panes.push(Pane::new("crashes", "Crashes", Icon::Warning, if performance { Place::Below } else { Place::Right }).size(GAME_W));
         }
         if !adding && app.devices.shown().is_some_and(|d| self.watching(app, d) || performance || app.devices.board.live(&d.id).is_some()) {
-            panes.push(Pane::new("game-log", "Game log", Icon::Console, Place::Foot));
+            let height = if performance { 298.0 } else { 218.0 };
+            panes.push(Pane::new("game-log", "Game log", Icon::Console, Place::Foot).size(height));
         }
         if app.device_build.state != State::Idle {
             panes.push(Pane::new("log", "Command", Icon::Console, Place::Foot));
@@ -370,24 +381,20 @@ impl Screen for Devices {
 
     fn bars(&self, app: &App) -> Bars {
         let readings = !self.adding && app.devices.shown().is_some_and(|d| self.has_readings(app, d));
-        Bars { tools: readings || app.device_build.busy(), strip: false }
+        Bars { tools: self.adding || app.devices.adds || readings || app.device_build.busy(), strip: false }
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         self.turn(cx);
-        let ui = cx.ui;
+        if self.adding {
+            self.setup_tools(cx);
+            return;
+        }
         if let Some(device) = cx.app.devices.shown().cloned().filter(|d| !self.adding && self.has_readings(cx.app, d)) {
-            let switch = [("Game", "Shows the game picture (V)"), ("Performance", "Compares frame times with memory use (V)")];
-            if let Some(view) = crate::ui::kit::tabs::switch(ui, "device-view", &switch, usize::from(self.performance(cx.app, &device))) {
-                self.change_view(cx, &device, view == 1);
-            }
+            self.watch_tools(cx, &device);
+            return;
         }
-        if cx.app.device_build.busy() {
-            bar::gap(ui);
-            if Tool::new("device-stop", Icon::Stop, "Stop the command", "Ends the command of Details. What it has done so far stays").show(ui) {
-                self.details.error = cx.app.device_build.cancel().err();
-            }
-        }
+        self.command_stop(cx);
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
@@ -411,9 +418,10 @@ impl Screen for Devices {
             _ if !hub.has_machine() => "Use the desktop app to connect a device.".to_owned(),
             _ if self.adding && hub.board.set_up.is_some() => "Checks update as you complete each step.".to_owned(),
             _ if self.adding || hub.shown().is_none() => "Choose a device to start setup. R searches again.".to_owned(),
+            Some(d) if self.performance(app, d) && hub.board.live(&d.id).is_some_and(|l| l.paused && l.steps_off.is_none()) => "K resumes the game. Full stop advances one tick.".into(),
             Some(d) if self.performance(app, d) => "Choose a second to see its log lines. Esc follows the latest reading. V returns to Game.".into(),
             Some(d) if hub.under_way(&d.id).is_some() => "It goes on when you leave the page. S stops it".to_owned(),
-            Some(d) if hub.board.live(&d.id).is_some() => format!("P plays what is open on {} again, S stops it", d.name),
+            Some(d) if hub.board.live(&d.id).is_some() => "Play latest builds and sends changes, then starts the game again.".into(),
             Some(d) if hub.play_off(d).is_none() => format!("P plays on {}", d.name),
             _ => "A adds a device, R looks again".to_owned(),
         };

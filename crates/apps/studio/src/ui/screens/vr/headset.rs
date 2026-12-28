@@ -30,7 +30,8 @@ use crate::ui::shell::Cx;
 
 const LINK_H: f32 = 48.0;
 /// The side of the headset's picture.
-const PICTURE: f32 = 3.0 * size::ROW - 2.0 * space::ICON;
+const PICTURE: f32 = 52.0;
+const HEADSET_ROW: f32 = 64.0;
 const NO_TEST: &str = "Start a VR test first";
 const UNSAID: &str = "not reported";
 /// Recordings there is room for.
@@ -195,13 +196,14 @@ fn head(cx: &mut Cx<'_, '_>) {
     let w = ui.content_region_avail()[0];
     let device = cx.app.devices.headset();
     let (code, here) = device.map_or(("", false), |d| (d.code.as_str(), d.reach.here()));
-    let at = [x + space::EDGE, y + space::ICON];
+    let at = [x + space::edge(), touch::mid(y, HEADSET_ROW, PICTURE)];
     Model::new(Kind::Quest, code).plate(ui, &cx.studio.fonts, at, [PICTURE; 2], if here { 1.0 } else { 0.6 });
     let play = &cx.studio.play.play;
-    let linked = play.is_paired() && play.vr.status.as_ref().is_some_and(|s| s.on && route(s).is_some());
+    let linked = play.vr.status.as_ref().filter(|s| play.is_paired() && s.on && route(s).is_some());
+    let refresh = linked.and_then(|s| s.perf.transport.client_display_hz.or(s.perf.frames.display_hz));
     let (name, model, state) = match device {
         Some(d) => (d.name.as_str(), if d.name == d.model { "" } else { d.model.as_str() }, told::reach(d.reach)),
-        None if linked => ("Headset", "", "Streaming".to_owned()),
+        None if linked.is_some() => ("Headset", "", "Streaming".to_owned()),
         None => ("No headset", "", "Set up in Devices".to_owned()),
     };
     let left = at[0] + PICTURE + space::EDGE;
@@ -213,7 +215,12 @@ fn head(cx: &mut Cx<'_, '_>) {
         touch::text(ui, &dl, left, y, size::ROW, room, t::DIM, model);
         y += size::ROW - space::ICON;
     }
-    let active = here || (device.is_none() && linked);
+    let state = match (linked, refresh) {
+        (Some(_), Some(hz)) => format!("Streaming · {hz:.0} Hz"),
+        (Some(_), None) => "Streaming".into(),
+        _ => state,
+    };
+    let active = here || linked.is_some();
     touch::text(ui, &dl, left, y, size::ROW, room, if active { t::OK } else { t::DIM }, &state);
     ui.set_cursor_screen_pos([tool, at[1]]);
     if Tool::new("vr-its-page", Icon::Device, "Open Devices", "Show the headset, its files and setup")
@@ -221,7 +228,7 @@ fn head(cx: &mut Cx<'_, '_>) {
     {
         devices(cx);
     }
-    touch::end_at(ui, [x, at[1] + PICTURE + space::ICON]);
+    touch::end_at(ui, [x, y + HEADSET_ROW]);
 }
 
 pub(super) fn devices(cx: &mut Cx<'_, '_>) {
@@ -243,35 +250,34 @@ pub(super) fn brief(cx: &mut Cx<'_, '_>) {
     let play = &cx.studio.play.play;
     let status = play.vr.status.as_ref().filter(|s| play.is_paired() && s.on);
     let path = status.and_then(route);
-    let hz = status.and_then(|s| s.perf.transport.client_display_hz.or(s.perf.frames.display_hz));
-    let link = match (path, hz) {
-        (Some(route), Some(rate)) => format!("{route} · {rate:.0} Hz"),
-        (Some(route), _) => route.to_owned(),
-        (None, _) if status.is_some() => "Waiting for a headset".into(),
-        _ => "No stream".into(),
-    };
-    row::group(ui, "Tracking");
+    let link = path.unwrap_or(if status.is_some() { "Waiting for a headset" } else { "No stream" });
+    let tracking = crate::ui::kit::view_head::page_section(ui, "vr-brief-tracking", "Tracking", None, true);
     let pose = if status.is_some_and(|s| s.pose_held) { "Pose received" } else { "No pose" };
-    fact(ui, "tracking", "Head and hands", pose, "The game can also hold a test pose. It gives no separate reading per hand");
-    row::group(ui, "Link");
-    fact(ui, "connection", "Connection", &link, "Route and refresh rate reported by the headset");
-    if let Some(s) = status.filter(|_| path.is_some()) {
-        let p = &s.perf;
-        if let Some(rate) = p.encoding.actual_mbps {
-            fact(ui, "rate", "Rate", &format!("{rate:.0} Mbit/s"), "Measured stream rate");
-        }
-        for (id, name, value, tip) in [
-            ("way", "On the way", p.wire.one_way_ms.p50, "Median time for a frame to reach the headset"),
-            ("photon", "Head to panel", p.wire.pose_to_photon_ms.p50, "Median time from head movement to display"),
-            ("clock", "Round trip", p.wire.clock_rtt_ms, "Time to exchange clock readings"),
-        ] {
-            if let Some(value) = value {
-                fact(ui, id, name, &format!("{} ms", ms(Some(value))), tip);
+    if tracking {
+        fact(ui, "tracking", "Head", pose, "The game can also hold a test pose. It gives no separate reading per hand");
+    }
+    if crate::ui::kit::view_head::page_section(ui, "vr-brief-link", "Link", None, true) {
+        fact(ui, "connection", "Connection", link, "Route reported by the headset");
+        if let Some(s) = status.filter(|_| path.is_some()) {
+            let p = &s.perf;
+            if let Some(rate) = p.encoding.actual_mbps {
+                let words = p.wire.rate_mbps.or(p.encoding.target_mbps)
+                    .map_or_else(|| format!("{rate:.0} Mbit/s"), |top| format!("{rate:.0} of {top:.0} Mbit/s"));
+                fact(ui, "rate", "Rate", &words, "Measured stream rate, of what the pacing allows");
+            }
+            for (id, name, value, tip) in [
+                ("way", "On the way", p.wire.one_way_ms.p50, "Median time for a frame to reach the headset"),
+                ("photon", "Head to panel", p.wire.pose_to_photon_ms.p50, "Median time from head movement to display"),
+                ("clock", "Round trip", p.wire.clock_rtt_ms, "Time to exchange clock readings"),
+            ] {
+                if let Some(value) = value {
+                    fact(ui, id, name, &format!("{} ms", ms(Some(value))), tip);
+                }
             }
         }
+        let streaming = status.is_some();
+        stream_buttons(cx, streaming);
     }
-    let streaming = status.is_some();
-    stream_buttons(cx, streaming);
     cx.room[1] = (cx.room[1] - (ui.cursor_screen_pos()[1] - start)).max(1.0);
 }
 

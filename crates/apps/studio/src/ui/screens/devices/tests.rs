@@ -139,7 +139,7 @@ fn the_running_game_has_transport_above_the_log_and_contents_alongside() {
         assert!(has(h, "###status-device"), "the status bar says which game is edited");
         assert!(has(h, "##device-log-find"));
         assert!(has(h, "win:pane-devices-game-log"));
-        assert!(has(h, "Play latest###device-play"));
+        assert!(has(h, "Play latest on Living Room###device-play"));
         assert!(has(h, "###device-item-m1"));
         let ([_, _, _, end], _) = h.scene.find("win:##device-contents").unwrap();
         let ([_, play, _, _], _) = h.scene.find("###device-play").unwrap();
@@ -179,7 +179,7 @@ fn performance_keeps_the_log_and_shows_when_the_game_has_ended() {
         h.frames(app, 3).unwrap();
         assert_eq!(app.devices.performance.as_deref(), Some("tv"));
         assert!(has(h, "##device-frames") && has(h, "##device-memory") && has(h, "##device-log-find"));
-        assert!(has(h, "###device-follow") && has(h, "##device-pause"));
+        assert!(has(h, "##device-pause"));
         let live = app.devices.board.live.remove(0);
         app.devices.board.ended.push(live);
         h.frames(app, 3).unwrap();

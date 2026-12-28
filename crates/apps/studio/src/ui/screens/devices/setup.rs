@@ -17,6 +17,7 @@ use crate::app::device_hub::told;
 use crate::devices::{Ask, Kind, Met, Need, SetUp};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::device::Model;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{TextField, returned};
@@ -25,7 +26,7 @@ use crate::ui::kit::start::{self, STEP_WORDS, Stage};
 use crate::ui::kit::things::Banner;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, text};
+use crate::ui::kit::touch::{end_at, text, tight};
 use crate::ui::kit::words::{Words, paragraph};
 use crate::ui::shell::Cx;
 
@@ -64,6 +65,33 @@ fn label(need: Need) -> &'static str {
         Need::Link => "Game access",
         Need::Address => "Address",
         Need::Disc => "Halo 2 disc",
+    }
+}
+
+fn check_name(need: Need, kind: Kind) -> &'static str {
+    match (need, kind) {
+        (Need::Connect, Kind::Phone) => "Connect the phone",
+        (Need::Connect, Kind::Tablet) => "Connect the tablet",
+        (Need::Trust, Kind::Phone | Kind::Tablet | Kind::AppleTv) => "Trust this Mac",
+        (Need::Signing, _) => "Choose a signing team",
+        (Need::Link, Kind::Phone | Kind::Tablet | Kind::AppleTv) => "Allow this Mac to follow the game",
+        _ => told::need(need, kind),
+    }
+}
+
+fn check_value(need: Need, met: &Met, current: bool) -> String {
+    match met {
+        Met::Yes(_) if need == Need::Trust => "Confirmed".into(),
+        Met::Yes(_) if need == Need::DeveloperMode => "On".into(),
+        Met::Yes(_) if need == Need::Connect => "Connected".into(),
+        Met::Yes(_) if need == Need::PairCode => "Paired".into(),
+        Met::Yes(_) if need == Need::Signing => "Team chosen".into(),
+        Met::Yes(_) if need == Need::Link => "Allowed".into(),
+        Met::Yes(_) if need == Need::Disc => "Chosen".into(),
+        Met::Yes(_) if need != Need::Tools => "Done".into(),
+        Met::No | Met::Unseen if !current => "Waiting".into(),
+        Met::Yes(_) => told::met(met),
+        _ => outcome(met).into(),
     }
 }
 
@@ -108,24 +136,70 @@ pub(super) fn connect(ui: &Ui) {
 }
 
 impl Devices {
-    pub(super) fn checks(&self, cx: &Cx<'_, '_>) {
+    pub(super) fn checks(&mut self, cx: &Cx<'_, '_>) {
         let ui = cx.ui;
         let Some(now) = &cx.app.devices.board.set_up else {
             super::said(ui, None, "Pick a kind of device to see what it needs.");
             return;
         };
-        words::group_header(ui, "On this computer");
-        for (need, met) in &now.needs {
-            facts::kv(ui, label(*need), outcome(met));
-            if *need == Need::Signing && now.next() == Some(*need)
-                && let Some(n) = self.details.team_count(now.kind)
-            {
-                facts::kv(ui, "Team ID", &format!("{n} of 10 characters"));
-            }
+        let next = now.next();
+        let tool = if now.kind.apple() { "Xcode" } else { "Build tools" };
+        let pairing = now.needs.iter().filter(|(need, _)| *need != Need::Tools);
+        if crate::ui::kit::view_head::page_section(ui, "setup-pairing", "Pairing", None, true) {
+            tight(ui, || {
+                for (need, met) in pairing {
+                    let name = match *need {
+                        Need::Connect if matches!(now.kind, Kind::Phone | Kind::Tablet | Kind::Quest) => "Cable",
+                        Need::Signing => "Signing",
+                        Need::Disc => "Disc",
+                        other => label(other),
+                    };
+                    let current = next == Some(*need);
+                    let value = if current && *need == Need::Signing {
+                        self.details.team_count(now.kind).map(|n| format!("{n} of 10 characters"))
+                    } else {
+                        None
+                    };
+                    facts::kv(ui, name, &value.unwrap_or_else(|| check_value(*need, met, current)));
+                }
+            });
         }
-        words::group_header(ui, "Disc images");
-        super::content::defaults(ui, cx.app.devices.sends(now.kind), self.setup.root.as_deref());
-        super::said(ui, None, "Change which disc images to send in Details.");
+        if now.kind.apple() && crate::ui::kit::view_head::page_section(ui, "setup-signing-check", "Signing on this Mac", None, true) {
+            if let Some((_, met)) = now.needs.iter().find(|(need, _)| *need == Need::Tools) {
+                facts::kv(ui, tool, &check_value(Need::Tools, met, next == Some(Need::Tools)));
+            }
+            self.details.signing_checks(cx, self.setup.root.clone());
+        }
+        if !now.kind.apple() && let Some((_, met)) = now.needs.iter().find(|(need, _)| *need == Need::Tools) {
+            facts::kv(ui, tool, &check_value(Need::Tools, met, next == Some(Need::Tools)));
+        }
+        if now.needs.iter().any(|(need, _)| *need == Need::Link)
+            && crate::ui::kit::view_head::page_section(ui, "setup-access", "Game access", None, true)
+        {
+            super::said(ui, None, "This computer can send levels, read the log and stop the game. Forgetting the device revokes access.");
+        }
+        if crate::ui::kit::view_head::page_section(ui, "setup-discs", "Disc images", None, true) {
+            super::content::defaults(ui, cx.app.devices.sends(now.kind), self.setup.root.as_deref());
+            super::said(ui, None, "The project looks for disc/halo2.iso. You can choose a different image in its setup step.");
+        }
+    }
+
+    pub(super) fn setup_tools(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let other = Button::new("device-setup-other", "Another kind…", "Goes back to the kinds of device");
+        let choosing = cx.app.devices.board.set_up.as_ref().is_some_and(|setup| setup.device.is_none());
+        bar::ends(ui, cx.room[0], if choosing { other.natural(ui) } else { 0.0 }, |end| match end {
+            End::Left => {
+                bar::said(ui, "Set up a device");
+                self.command_stop(cx);
+            }
+            End::Right if choosing => {
+                if bar::centred(ui, size::BUTTON, || other.show(ui)) {
+                    self.ask(cx.app, "", &Ask::LeaveSetUp);
+                }
+            }
+            End::Right => {}
+        });
     }
 
     pub(super) fn setup_log(&mut self, cx: &mut Cx<'_, '_>) {
@@ -208,54 +282,67 @@ impl Devices {
     fn steps(&mut self, cx: &mut Cx<'_, '_>, now: &SetUp) {
         let ui = cx.ui;
         let kind = now.kind;
-        let done = now.device.as_deref().and_then(|id| cx.app.devices.board.device(id)).cloned();
-        let words = match &done {
-            Some(device) => format!("{} is ready", device.name),
+        let device = self.connection_device(&cx.app.devices).cloned();
+        let done = device.as_ref().filter(|d| now.device.as_deref() == Some(d.id.as_str()));
+        let title = match &device {
+            Some(device) if done.is_some() => format!("{} is ready", device.name),
+            Some(device) => format!("Set up {}", device.name),
             None => format!("Set up the {}", kind.words()),
         };
-        let left = now.needs.iter().filter(|(_, met)| !matches!(met, Met::Yes(_))).count();
-        let about = match left {
-            0 => "All checks passed".to_owned(),
-            1 => "One step left".to_owned(),
-            n => format!("{n} steps left"),
+        let step = now.needs.iter().position(|(_, met)| !matches!(met, Met::Yes(_)));
+        let progress = match step {
+            Some(n) => format!("Step {} of {}", n + 1, now.needs.len()),
+            None => "All checks passed".to_owned(),
         };
-        self.title(cx, &words, &about);
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + PAD, y]);
-        let played = bar::action_group_spaced(ui, space::word(), |row| {
-            if let Some(device) = &done {
+        let about = device.as_ref().filter(|d| !d.model.is_empty())
+            .map_or_else(|| progress.clone(), |d| format!("{} · {progress}", d.model));
+        let (words, does) = if done.is_some() {
+            ("Done", "Shows the device")
+        } else {
+            ("Leave for later", "What is done stays done, and Add a device goes on from here")
+        };
+        let leave = Button::new("device-setup-leave", words, does);
+        let mut played = false;
+        crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |_| {
+            const PLATE: f32 = 64.0;
+            let code = device.as_ref().map_or("", |d| d.code.as_str());
+            Model::new(kind, code).plate(ui, &cx.studio.fonts, ui.cursor_screen_pos(), [PLATE; 2], 1.0);
+            ui.dummy([PLATE; 2]);
+            ui.same_line_with_spacing(0.0, space::edge());
+            ui.group(|| {
+                Words::Title.show(ui, &cx.studio.fonts, &title);
+                words::coloured(ui, t::DIM, &about);
+            });
+            let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+            let remaining = right - ui.item_rect_max()[0];
+            if remaining >= leave.natural(ui) + space::edge() {
+                ui.same_line_with_spacing(0.0, remaining - leave.natural(ui));
+            }
+            if leave.show(ui) {
+                self.adding = false;
+                if let Some(device) = done {
+                    self.pick(cx.app, &device.id);
+                    self.ask(cx.app, "", &Ask::LeaveSetUp);
+                }
+            }
+            if let Some(device) = done {
                 let words = format!("Play on {}", device.name);
                 let play = Button::new("device-setup-play", &words, "Builds the game, sends it there and starts it").icon(Icon::Play).tone(Tone::Primary).big();
-                if row.show(play.off(cx.app.devices.play_off(device).as_deref())) {
+                if play.off(cx.app.devices.play_off(device).as_deref()).show(ui) {
                     self.pick(cx.app, &device.id);
                     self.ask(cx.app, "", &Ask::LeaveSetUp);
                     self.play(cx.app, device);
-                    return true;
+                    played = true;
                 }
             }
-            let (words, does) = if done.is_some() { ("Done", "Shows the device") } else { ("Leave for later", "What is done stays done, and Add a device goes on from here") };
-            if row.show(Button::new("device-setup-leave", words, does)) {
-                self.adding = false;
-                if let Some(device) = &done {
-                    self.pick(cx.app, &device.id);
-                    self.ask(cx.app, "", &Ask::LeaveSetUp);
-                }
-            }
-            if done.is_none() && row.show(Button::new("device-setup-other", "Another kind", "Goes back to the kinds of device")) {
-                self.ask(cx.app, "", &Ask::LeaveSetUp);
-            }
-            false
         });
         if played {
             return;
         }
-        end_at(ui, [x, ui.item_rect_max()[1] + PAD]);
         if let Some(trouble) = &now.trouble {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + PAD, y]);
-            let width = ui.content_region_avail()[0] - PAD;
-            Banner { level: Level::Error, words: &trouble.what, amount: "", bar: None, about: &trouble.todo, note: "", acts: &[] }.show(ui, width);
-            end_at(ui, [x, ui.item_rect_max()[1] + PAD]);
+            crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |width| {
+                Banner { level: Level::Error, words: &trouble.what, amount: "", bar: None, about: &trouble.todo, note: "", acts: &[] }.show(ui, width);
+            });
         }
         let next = now.next();
         for (n, (need, met)) in now.needs.iter().enumerate() {
@@ -270,19 +357,26 @@ impl Devices {
         let width = ui.content_region_avail()[0];
         let (stage, about) = match met {
             Met::Yes(_) => (Stage::Done, ""),
+            _ if next && need == Need::Signing && kind.apple() => (Stage::Next, match kind {
+                Kind::Phone => "Choose the Apple team that signs the game for this phone.",
+                Kind::Tablet => "Choose the Apple team that signs the game for this tablet.",
+                _ => "Choose the Apple team that signs the game for this Apple TV.",
+            }),
             _ if next => (Stage::Next, told::need_how(need, kind)),
             _ => (Stage::Later, ""),
         };
-        start::step_open(ui, n, stage, told::need(need, kind), about, width);
+        start::step_open(ui, n, stage, check_name(need, kind), about, width);
         let [x, y] = ui.cursor_screen_pos();
         if next {
             ui.set_cursor_screen_pos([x + STEP_WORDS, y]);
             let room = (width - STEP_WORDS - PAD).max(40.0);
-            ui.group(|| self.meet(cx, kind, need, met, room));
+            ui.group(|| {
+                if need == Need::Signing && kind.apple() {
+                    self.details.sign(cx, kind);
+                }
+                self.meet(cx, kind, need, met, room);
+            });
             end_at(ui, [x, ui.item_rect_max()[1] + PAD]);
-            if need == Need::Signing {
-                self.details.sign(cx, kind);
-            }
         }
         start::rule(ui, width);
     }

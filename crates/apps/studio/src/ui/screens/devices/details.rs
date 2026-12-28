@@ -151,13 +151,17 @@ impl Details {
         let ui = cx.ui;
         self.hold(cx.app, kind);
         let root = self.root().cloned();
-        form::framed(ui, "device-setup-signing", || self.signing.show(ui, target_of(kind), cx.studio.dialogs, root.as_ref()));
+        self.signing.setup(ui, target_of(kind), cx.studio.dialogs, root.as_ref());
         if !ui.is_any_item_active() {
             self.keep(cx.app);
         }
         if let Some(why) = &self.error {
             said(ui, Some(Level::Error), why);
         }
+    }
+
+    pub(super) fn signing_checks(&mut self, cx: &Cx<'_, '_>, root: Option<PathBuf>) {
+        self.signing.checks(cx.ui, cx.studio.dialogs, root);
     }
 
     /// What a recipe for `device` is given.

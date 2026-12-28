@@ -19,7 +19,7 @@ use crate::ui::kit::pad::{self, Does as PadDoes};
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens as t;
-use crate::ui::kit::{button, feedback, focus, start, tabs, touch};
+use crate::ui::kit::{button, feedback, focus, tabs, touch};
 use crate::ui::shell::Cx;
 
 type V3 = [f32; 3];
@@ -245,24 +245,23 @@ impl Look {
         }
     }
 
-    pub(super) fn fitting(&mut self, cx: &mut Cx<'_, '_>) {
-        let ui = cx.ui;
-        let name = if cx.app.vr_desk.wear.head_m < -0.2 { "Stand-in · Seated" } else { "Stand-in · Standing" };
+    pub(super) fn hands_switch(&mut self, ui: &Ui) {
         let mut hands = !self.hide_hands;
         let tip = Tip::new("Hands", "Show the stand-in's hands and arms. Hiding them keeps the pose").key(Bound::Own("K"));
-        let width = button::switch_width(ui, tip.name);
-        let room = cx.room[0] - 2.0 * start::INSET - t::space::WORD;
-        let name = if room >= width + start::title_width(ui, name) { name } else { "Stand-in" };
-        if room >= width + start::title_width(ui, name) {
-            if start::section(ui, name, cx.room[0], [width, t::size::button()], || {
-                button::toggle(ui, "vr-fit-hands", &tip, &mut hands, false, None)
-            }) {
-                self.toggle_hands();
-            }
-        } else {
-            start::section(ui, name, cx.room[0], [0.0; 2], || {});
+        if button::check(ui, "vr-fit-hands", &tip, &mut hands, false, None) {
+            self.toggle_hands();
         }
+    }
+
+    pub(super) fn fitting(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let room = cx.room;
+        let position = if cx.app.vr_desk.wear.head_m < -0.2 { "Seated" } else { "Standing" };
         self.stage(cx, true);
+        let edge = t::space::edge();
+        bar::facts(ui, [x + edge, y + edge + t::size::TOOL], (room[0] - 2.0 * edge).max(1.0), "Stand-in", position);
+        touch::end_at(ui, [x, y + room[1]]);
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {

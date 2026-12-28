@@ -31,6 +31,9 @@ use crate::ui::kit::tokens::{self as t, ink, size, space};
 use crate::ui::kit::{feedback, live, row, touch, words};
 use crate::ui::shell::Cx;
 
+const REFRESH_CHART: f32 = 172.0;
+const FRAME_TIMELINE: f32 = 136.0;
+
 struct Strip {
     of: Rc<Told>,
     bars: Vec<Bar>,
@@ -209,7 +212,8 @@ fn tracks<'a>(spans: &[VrSpan], labels: &'a [String], totals: &'a [String; 4]) -
             colour: colour(lane),
             ..Clip::default()
         });
-        Track { id: lane as u32 + 1, name: lane.name(), note, does: "Time spent in this stage. Open its menu to locate a related setting", clips: clips.collect(), ..Track::default() }
+        let high = (FRAME_TIMELINE - size::RULER) / VrLane::ALL.len() as f32;
+        Track { id: lane as u32 + 1, name: lane.name(), note, does: "Time spent in this stage. Open its menu to locate a related setting", clips: clips.collect(), high, ..Track::default() }
     };
     VrLane::ALL.into_iter().zip(totals).map(of).collect()
 }
@@ -279,8 +283,8 @@ impl Frames {
             self.strip = Some(Strip { of: Rc::clone(&told), bars: bars(&run, &told) });
             self.picked = None;
         }
-        let fixed = 5.0 * size::BAND + size::RULER + 4.0 * size::TRACK + 2.0 * size::row() + 16.0;
-        let height = (room[1] - fixed).clamp(100.0, 248.0);
+        let fixed = 5.0 * size::BAND + FRAME_TIMELINE + 2.0 * size::row() + space::edge();
+        let height = (room[1] - fixed).clamp(size::BAND * 4.0, REFRESH_CHART);
         let mut document = || {
             let w = ui.content_region_avail()[0];
             let verdict = told.verdict();
@@ -293,9 +297,14 @@ impl Frames {
             let on = touch::aside(ui, || touch::touch(ui, "##vr-smooth", [w, size::BAND], &tip));
             ui.set_cursor_screen_pos(on.min);
             words_row(ui, &verdict.line, colour, w);
-            let fps = told.fps.map(|v| format!(" · {v:.1} pictures/s")).unwrap_or_default();
-            let facts = format!("Picture gaps · {}{fps}", source(&told));
-            words_row(ui, &facts, t::LABEL, w);
+            let place = match told.judged.at {
+                VrSeenAt::Panel => "At the headset",
+                VrSeenAt::Headset => "At headset arrival",
+                VrSeenAt::Socket => "At the Mac",
+            };
+            let facts = format!("Time between pictures  ·  {place}  ·  {:.0} Hz{}", told.refresh_hz, if told.refresh_said { "" } else { " assumed" });
+            let late = format!("On time    Late above {:.1} ms", told.refresh_ms() * 1.5);
+            crate::ui::kit::start::section_note(ui, &facts, &late, w);
             self.strip(cx, &told, [w, height], step);
             self.frame(cx, &run, &told, w);
             if !verdict.change.is_empty() {
@@ -326,7 +335,8 @@ impl Frames {
         if let Some(n) = hit.picked.or_else(|| chart::stepped(&strip.bars, frames.picked, step?)) {
             frames.pick(Some(n));
         }
-        touch::end_at(ui, [x, y + h + space::ICON]);
+        chart.picked_time(ui, &hit, frames.picked);
+        touch::end_at(ui, [x, y + h]);
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>, run: &Run, told: &Told, w: f32) {
@@ -361,7 +371,7 @@ impl Frames {
         let labels = clip_names(&spans);
         let tracks = tracks(&spans, &labels, &totals);
         let length = spans.last().map_or(0.0, |s| s.to) / 1000.0;
-        let room = [w, size::RULER + tracks.len() as f32 * size::TRACK + 2.0];
+        let room = [w, FRAME_TIMELINE];
         let timeline = Timeline {
             id: "vr-frame",
             length: length.max(0.001),
@@ -407,16 +417,17 @@ impl Frames {
         touch::scroll(ui, "##vr-kept", room, || {
             let frames = &cx.app.vr_desk.frames;
             row::group(ui, "Watching");
-            let live = match (frames.active, frames.paired()) {
-                (true, _) => "live",
-                (false, true) => "no stream",
-                (false, false) => "not running",
+            let live = match (frames.held(), frames.active, frames.paired()) {
+                (true, _, _) => "Held",
+                (_, true, _) => "Live",
+                (_, false, true) => "No stream",
+                (_, false, false) => "Not running",
             };
             let row = row::Row::new("vr-run-live", "The running game").list().icon(Icon::Link).selected(frames.shown == Shown::Live, cx.focused);
             if row.note(live).does("Its newest eye frames").show(ui).clicked {
                 show(cx, Shown::Live);
             }
-            row::group(ui, "Kept");
+            row::group(ui, &format!("Kept {}", list.len()));
             for e in &list {
                 self.entry(cx, e, &mut delete);
             }
@@ -444,7 +455,9 @@ impl Frames {
         let id = format!("vr-run-{}", e.id);
         let icon = if e.head.stand_in { Icon::Measure } else { Icon::Headset };
         let row = row::Row::new(&id, &e.head.name).list().icon(icon).selected(on, cx.focused);
-        let hit = row.note(if against { "comparison" } else { "" }).does(&about(&e.head)).show(ui);
+        let duration = e.head.of.map(|of| format!("{:.0} s", of.seconds));
+        let aside = if against { "Against" } else { duration.as_deref().unwrap_or("") };
+        let hit = row.note(aside).does(&about(&e.head)).show(ui);
         if hit.clicked {
             show(cx, Shown::Kept(e.id.clone()));
         }
@@ -493,7 +506,7 @@ impl Frames {
         let Open { pacing, edges, .. } = &mut self.open;
         touch::scroll(ui, "##vr-stream", room, || {
             super::dials::group(cx, Group::Edges, edges);
-            part(ui, "vr-pacing", "Pacing", "", pacing, || pacing_rows(cx));
+            part(ui, "vr-pacing", "Pacing", "", pacing, || pacing_rows(cx, true));
         });
     }
 
@@ -510,12 +523,10 @@ fn show(cx: &mut Cx<'_, '_>, what: Shown) {
     cx.app.vr_desk.view = View::Speed;
 }
 
-pub(super) fn pacing_rows(cx: &mut Cx<'_, '_>) {
+fn pacing_values(cx: &mut Cx<'_, '_>, include: impl Fn(&str) -> bool) {
     let ui = cx.ui;
     let desk = cx.app.vr_desk.pacing;
-    let mut rows = Pacing::ROWS;
-    rows.sort_by_key(|r| r.key != "max_mbps");
-    for r in rows {
+    for r in Pacing::ROWS.into_iter().filter(|r| include(r.key)) {
         let Some(now) = desk.now.value(r.key) else { continue };
         let running = desk.in_force.and_then(|p| p.value(r.key)).filter(|v| *v != now);
         let more = running.map(|v| format!("The game goes by {v} {}", r.unit)).unwrap_or_default();
@@ -527,6 +538,16 @@ pub(super) fn pacing_rows(cx: &mut Cx<'_, '_>) {
             cx.app.info(crate::plain::told(&why));
         }
     }
+}
+
+pub(super) fn highest_rate(cx: &mut Cx<'_, '_>) {
+    pacing_values(cx, |key| key == "max_mbps");
+}
+
+pub(super) fn pacing_rows(cx: &mut Cx<'_, '_>, include_highest: bool) {
+    let ui = cx.ui;
+    let desk = cx.app.vr_desk.pacing;
+    pacing_values(cx, |key| include_highest || key != "max_mbps");
     let mut usual = false;
     let none = (desk.now == Pacing::default()).then_some("These are the usual values");
     buttons(ui, || usual = Button::new("vr-pacing-usual", "Usual values", "Every row above goes back to what the game is built with").off(none).show(ui));
@@ -589,9 +610,22 @@ pub(super) fn measure_rows(cx: &mut Cx<'_, '_>) {
     let none = (!cx.app.vr_desk.frames.paired()).then_some("Start a VR test to measure frames");
     let words = left.map_or_else(|| "Measure".to_owned(), |l| format!("Stop, {:.0} s left", l.as_secs_f32().ceil()));
     let mut asked = false;
-    buttons(ui, || asked = Button::new("vr-measure-run", &words, "Measure drawing and encoding without a headset and save the result").key(Bound::Own("M")).off(none).show(ui));
+    let mut compare = false;
+    let frames = &cx.app.vr_desk.frames;
+    let active = frames.against.is_some();
+    let other = frames.runs.list().iter().any(|e| !matches!(&frames.shown, Shown::Kept(id) if *id == e.id));
+    buttons(ui, || {
+        super::bar::action_group_spaced(ui, super::bar::NEXT, |row| {
+            asked = row.show(Button::new("vr-measure-run", &words, "Measure drawing and encoding without a headset and save the result").key(Bound::Own("M")).icon(Icon::Measure).off(none));
+            compare = row.show(Button::new("vr-compare-saved-measurements", if active { "Stop comparing" } else { "Compare saved" }, "Compare with the newest other measurement")
+                .key(Bound::Own("A")).icon(Icon::Split).off((!active && !other).then_some("Keep another measurement first")));
+        });
+    });
     if asked {
         run(cx, Does::Measure);
+    }
+    if compare {
+        run(cx, Does::Against);
     }
     if !crate::ui::kit::disclosure::fold(ui, "Simulation settings###vr-simulation", false) {
         return;

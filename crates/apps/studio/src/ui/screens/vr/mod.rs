@@ -38,18 +38,22 @@ use crate::play::vr::VrOp;
 use crate::play::vr_bench::{Ab, BenchOp};
 use crate::play::vr_editor::{EditorOp, KeysOp, plain_words};
 use crate::ui::interact;
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::{Change, Number};
+use crate::ui::kit::field::{Change, Combo, Number};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::words::paragraph;
-use crate::ui::kit::{bar, form, live, row, tabs, touch};
+use crate::ui::kit::{bar, form, live, menu, row, tabs, touch};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const NO_HOLD: &str = "No weapon has a grip yet";
+const RIGHT_W: f32 = 300.0;
+const GRIP_H: f32 = 370.0;
+const LATE_H: f32 = 226.0;
+const AGAINST_W: f32 = 160.0;
 
 const VIEWS: [(&str, &str); 4] = [
     ("Look", "The open level through a headset, with comfort, the menu and the HUD (1)"),
@@ -456,11 +460,7 @@ fn words_row(ui: &Ui, words: &str, ink: [f32; 4], w: f32) {
 
 /// Words as long as they need to be, down a pane.
 fn note(ui: &Ui, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    paragraph(ui, words, t::DIM, w.max(1.0));
-    touch::end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
+    crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |w| paragraph(ui, words, t::DIM, w));
 }
 
 /// A name and what it is, on a line.
@@ -520,10 +520,7 @@ fn part(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool, body: impl 
 
 /// Buttons in a pane, set in from its edge and with room round them.
 fn buttons(ui: &Ui, draw: impl FnOnce()) {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    ui.group(draw);
-    touch::end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+    crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |_| draw());
 }
 
 /// What the game last refused, in plain words.
@@ -601,32 +598,34 @@ impl Vr {
             asked = Some(Does::View(View::ALL[n]));
         }
         bar::gap(ui);
-        let link = cx.studio.play.play.displayed_link(cx.app);
-        if link.can_stop {
-            if Tool::new("vr-stop", Icon::Stop, "Stop", "Ends the game ick started").show(ui) {
-                cx.app.pairing.input.request_release();
-                ask(cx, Request::Stop);
+        let view = cx.app.vr_desk.view;
+        if matches!(view, View::Weapons | View::Speed) {
+            let more = match view {
+                View::Weapons => hold_tools(cx),
+                View::Speed => frame_tools(cx),
+                _ => None,
+            };
+            bar::gap(ui);
+            let menu = Tool::new("vr-game-tools", Icon::Down, "More", "Start or stream the VR test, or manage measurements").more().show(ui);
+            let mut extra = None;
+            crate::ui::kit::button::fly_out(ui, "vr-game-tools", menu, || {
+                extra = game_tools(cx);
+                if view == View::Speed {
+                    bar::gap(ui);
+                    extra = frame_other_tools(cx).or(extra);
+                }
+            });
+            if let Some(does) = more.or(extra).or(asked) {
+                run(cx, does);
             }
-        } else {
-            let (_, off) = headset::start(cx);
-            let does = "Starts the scene chosen under Headset, with VR on. The open document stays as it is";
-            if Tool::new("vr-start", Icon::Play, "Start VR test", does).key(Bound::Own("S")).off(off.as_deref()).show(ui) {
-                asked = Some(Does::Start);
-            }
+            return;
         }
-        bar::next(ui);
-        let on = cx.studio.play.play.vr.on();
-        let off = why_not(cx, &Request::Vr(if on { VrOp::Disable } else { VrOp::Enable { lan: false } }));
-        let does = "Draws both eyes and sends them to a headset on USB. Over the network is under Headset";
-        if Tool::new("vr-stream", Icon::Headset, "Stream to the headset", does).key(Bound::Own("V")).switch(on).off(off.as_deref()).show(ui) {
-            asked = Some(Does::Stream);
-        }
+        asked = game_tools(cx).or(asked);
         bar::gap(ui);
         let more = match cx.app.vr_desk.view {
             View::Look => picture_tools(cx),
-            View::Weapons => hold_tools(cx),
             View::Controls => controls::tools(cx),
-            View::Speed => frame_tools(cx),
+            View::Weapons | View::Speed => None,
         };
         if let Some(does) = more.or(asked) {
             run(cx, does);
@@ -634,17 +633,55 @@ impl Vr {
     }
 
     fn against_tools(&mut self, cx: &mut Cx<'_, '_>) {
-        let frames = &cx.app.vr_desk.frames;
-        let active = frames.against.is_some();
-        let other = frames.runs.list().iter().any(|e| !matches!(&frames.shown, Shown::Kept(id) if *id == e.id));
-        let tip = if active { "Stop comparing" } else { "Compare with the newest other measurement. Right-click a measurement to choose it" };
-        if Tool::new("vr-against", Icon::Split, "Compare", tip)
-            .key(Bound::Own("A")).switch(active)
-            .off((!active && !other).then_some("Keep another measurement first")).show(cx.ui)
-        {
-            run(cx, Does::Against);
+        let ui = cx.ui;
+        let frames = &mut cx.app.vr_desk.frames;
+        bar::said(ui, "Against");
+        bar::next(ui);
+        let shown = frames.against.as_deref().and_then(|id| frames.runs.entry(id)).map_or("None", |e| e.head.name.as_str());
+        let tip = Tip::new("Against", "Compares the stage medians with a saved measurement").key(Bound::Own("A"));
+        let mut pick = None;
+        bar::centred(ui, size::FIELD, || Combo::new("vr-against", tip, shown, AGAINST_W).list(ui, || {
+            if menu::MenuRow::new("vr-against-none", "None").radio(frames.against.is_none()).show(ui) {
+                pick = Some(None);
+            }
+            for entry in frames.runs.list().iter().filter(|e| !matches!(&frames.shown, Shown::Kept(on) if *on == e.id)) {
+                let id = format!("vr-against-{}", entry.id);
+                let active = frames.against.as_deref() == Some(entry.id.as_str());
+                if menu::MenuRow::new(&id, &entry.head.name).radio(active).show(ui) {
+                    pick = Some(Some(entry.id.clone()));
+                }
+            }
+        }));
+        if let Some(pick) = pick {
+            frames.against = pick;
         }
     }
+}
+
+fn game_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
+    let ui = cx.ui;
+    let mut asked = None;
+    let link = cx.studio.play.play.displayed_link(cx.app);
+    if link.can_stop {
+        if Tool::new("vr-stop", Icon::Stop, "Stop", "Ends the game ick started").show(ui) {
+            cx.app.pairing.input.request_release();
+            ask(cx, Request::Stop);
+        }
+    } else {
+        let (_, off) = headset::start(cx);
+        let does = "Starts the scene chosen under Headset, with VR on. The open document stays as it is";
+        if Tool::new("vr-start", Icon::Play, "Start VR test", does).key(Bound::Own("S")).off(off.as_deref()).show(ui) {
+            asked = Some(Does::Start);
+        }
+    }
+    bar::next(ui);
+    let on = cx.studio.play.play.vr.on();
+    let off = why_not(cx, &Request::Vr(if on { VrOp::Disable } else { VrOp::Enable { lan: false } }));
+    let does = "Draws both eyes and sends them to a headset on USB. Over the network is under Headset";
+    if Tool::new("vr-stream", Icon::Headset, "Stream to the headset", does).key(Bound::Own("V")).switch(on).off(off.as_deref()).show(ui) {
+        asked = Some(Does::Stream);
+    }
+    asked
 }
 
 fn picture_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
@@ -668,19 +705,15 @@ fn picture_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
 /// All the preview controls share the Look pose and tuning history.
 fn fit_dials(cx: &mut Cx<'_, '_>, sections: &mut [bool; 4]) {
     let ui = cx.ui;
-    let (state, why) = if cx.studio.play.play.vr_grip_confirmed(cx.app) {
-        ("Applied in solo play", "The game accepted this weapon’s right hand position")
-    } else {
-        ("Editor", "Live changes need the weapon equipped in a paired solo game")
-    };
-    fact(ui, "hand-confirmed", "Right hand", state, why);
-    fact(ui, "other-contacts", "Other contacts", "On level load", "The left hand, stock, muzzle and roll apply when the level loads");
     let [seat, rest @ ..] = sections;
     part(ui, "vr-seat", "Seat", "Stand-in", seat, || {
         let choices = [("Standing", "Stand at full height (J)"), ("Seated", "Lower the stand-in’s eyes (J)")];
         let wear = &mut cx.app.vr_desk.wear;
         let mut chosen = None;
-        buttons(ui, || chosen = tabs::switch(ui, "vr-position", &choices, usize::from(wear.head_m < -0.2)));
+        let tip = Tip::new("Position", "Shows the stand-in seated or standing");
+        Property { id: "vr-position", tip, fixed: true, ..Property::default() }.show(ui, |_, _| {
+            chosen = tabs::switch(ui, "vr-position", &choices, usize::from(wear.head_m < -0.2));
+        });
         if let Some(position) = chosen {
             wear.sit(position == 1);
         }
@@ -691,12 +724,21 @@ fn fit_dials(cx: &mut Cx<'_, '_>, sections: &mut [bool; 4]) {
     }
 }
 
-fn desk_tools(cx: &mut Cx<'_, '_>) {
+fn desk_tools(cx: &mut Cx<'_, '_>, look: &mut look::Look) {
     let ui = cx.ui;
     let wear = cx.app.vr_desk.wear;
     let mut asked = None;
-    bar::pane_bar(ui, "vr-desk-tools", cx.room[0], 0.0, |end, _| {
+    let hud_w = crate::ui::kit::button::switch_width(ui, "HUD");
+    let hands_w = crate::ui::kit::button::switch_width(ui, "Hands");
+    bar::pane_bar(ui, "vr-desk-tools", cx.room[0], hud_w + hands_w + bar::NEXT, |end, _| {
         if end == bar::End::Right {
+            bar::centred(ui, size::field(), || look.hands_switch(ui));
+            bar::next(ui);
+            let tip = Tip::new("HUD", "Show the HUD in the stand-in").key(Bound::Own("I"));
+            let mut shown = wear.hud;
+            if bar::centred(ui, size::field(), || crate::ui::kit::button::check(ui, "vr-desk-hud", &tip, &mut shown, false, None)) {
+                asked = Some(Does::Hud);
+            }
             return;
         }
         let views = [
@@ -704,23 +746,21 @@ fn desk_tools(cx: &mut Cx<'_, '_>) {
             ("Menu", "Place the menu in front of the stand-in (N)"),
             ("Cutscene", "See the cutscene panel (N)"),
         ];
-        if let Some(n) = tabs::switch(ui, "vr-desk-shows", &views, wear.shows as usize) {
-            cx.app.vr_desk.wear.show(Shows::ALL[n]);
-        }
-        bar::gap(ui);
-        for (id, icon, name, tip, key, act) in [
-            ("vr-desk-stand", Icon::Pin, "Stand here", "Stand under the World camera", "U", Does::Stand),
-            ("vr-desk-centre", Icon::Target, "Centre", "Face ahead at standing height", "C", Does::Centre),
-            ("vr-desk-rest", Icon::Repeat, "Reset hands", "Return the hands to their starting positions", "Q", Does::Rest),
-            ("vr-desk-hud", Icon::Layers, "HUD", "Show the HUD in the stand-in", "I", Does::Hud),
+        for (id, name, tip, key, act) in [
+            ("vr-desk-stand", "Stand", "Stand under the World camera", "U", Does::Stand),
+            ("vr-desk-centre", "Centre", "Face ahead at standing height", "C", Does::Centre),
+            ("vr-desk-rest", "Reset hands", "Return the hands to their starting positions", "Q", Does::Rest),
         ] {
             let off = (act == Does::Stand && !cx.app.session.is_open()).then_some("Open a level to stand in it");
-            let tool = Tool::new(id, icon, name, tip).key(Bound::Own(key)).off(off);
-            let tool = if act == Does::Hud { tool.switch(wear.hud) } else { tool };
-            if tool.show(ui) {
+            let button = Button::new(id, name, tip).key(Bound::Own(key)).off(off);
+            if bar::centred(ui, size::button(), || button.show(ui)) {
                 asked = Some(act);
             }
             bar::next(ui);
+        }
+        bar::gap(ui);
+        if let Some(n) = tabs::switch(ui, "vr-desk-shows", &views, wear.shows as usize) {
+            cx.app.vr_desk.wear.show(Shows::ALL[n]);
         }
     });
     if let Some(does) = asked {
@@ -747,14 +787,16 @@ fn hold_actions(cx: &mut Cx<'_, '_>) {
     let give = cx.app.vr_desk.hold.weapon.clone().map(|name| Request::VrEditor(EditorOp::Weapon(name)));
     let none = give.is_none().then_some(NO_HOLD);
     let off = give.as_ref().and_then(|r| why_not(cx, r));
-    if Tool::new("vr-give", Icon::Weapon, "Give it to the player", "Puts it in the player's hands in the running game").key(Bound::Own("G")).off(off.as_deref().or(none)).show(ui) {
+    let give = give_button().key(Bound::Own("G")).off(off.as_deref().or(none));
+    if bar::centred(ui, size::button(), || give.show(ui)) {
         asked = Some(Does::Give);
     }
     bar::next(ui);
     let on = cx.app.vr_desk.fitting.on;
     let off = cx.studio.play.play.vr_fit_blocked(cx.app).filter(|_| !on);
     let does = "The left hand moves it there: its trigger takes the gun, X sets its place, Y undoes";
-    if Tool::new("vr-worn", Icon::Hand, "Fit in the headset", does).key(Bound::Own("H")).switch(on).off(off.as_deref()).show(ui) {
+    let fit = worn_button().does(does).key(Bound::Own("H")).tone(if on { Tone::Primary } else { Tone::Plain }).off(off.as_deref());
+    if bar::centred(ui, size::button(), || fit.show(ui)) {
         asked = Some(Does::Worn);
     }
     bar::next(ui);
@@ -766,9 +808,17 @@ fn hold_actions(cx: &mut Cx<'_, '_>) {
     }
 }
 
+fn give_button() -> Button<'static> {
+    Button::new("vr-give", "Give to player", "Puts it in the player's hands in the running game").icon(Icon::Weapon)
+}
+
+fn worn_button() -> Button<'static> {
+    Button::new("vr-worn", "Fit in headset", "").icon(Icon::Headset)
+}
+
 fn frame_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     let ui = cx.ui;
-    let frames = &cx.app.vr_desk.frames;
+    let frames = &mut cx.app.vr_desk.frames;
     let mut asked = None;
     let away = (frames.shown != Shown::Live).then_some("A kept measurement is shown");
     let held = frames.held();
@@ -781,7 +831,30 @@ fn frame_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     if Tool::new("vr-keep", Icon::Save, "Keep these frames", "Keeps the live frames as a measurement").key(Bound::Own("K")).off(none).show(ui) {
         asked = Some(Does::Keep);
     }
-    bar::next(ui);
+    bar::gap(ui);
+    let told = frames.told();
+    let late = &told.judged.late;
+    for (id, icon, name, back, key) in [("vr-late-before", Icon::Back, "The late one before", true, ","), ("vr-late-after", Icon::Forward, "The late one after", false, ".")] {
+        if Tool::new(id, icon, name, "Picks it, and says why it was late").key(Bound::Own(key)).off(late.is_empty().then_some("No picture came late")).show(ui) {
+            asked = Some(Does::Late { back });
+        }
+        bar::next(ui);
+    }
+    if let Some(n) = late.iter().position(|l| Some(l.n) == frames.picked) {
+        bar::said(ui, &format!("Late picture {} of {}", n + 1, late.len()));
+    }
+    if let Some(left) = frames.left(Instant::now()) {
+        bar::next(ui);
+        let which = cx.app.vr_desk.trial.as_ref().map_or("", |t| t.which());
+        bar::said(ui, &format!("Measuring{which}, {} s left", left.as_secs()));
+    }
+    asked
+}
+
+fn frame_other_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
+    let ui = cx.ui;
+    let frames = &cx.app.vr_desk.frames;
+    let mut asked = None;
     let undo = frames.undo_name();
     if Tool::new("vr-undo-measurement", Icon::Undo, "Undo", undo.unwrap_or("Undo a measurement edit"))
         .key(Bound::Own("Y")).off(undo.is_none().then_some("No measurement edit to undo")).show(ui)
@@ -806,19 +879,6 @@ fn frame_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     if Tool::new("vr-trial", Icon::Split, "Compare with what is saved", does).key(Bound::Own("T")).switch(on).off(why.as_deref()).show(ui) {
         asked = Some(Does::Trial);
     }
-    bar::gap(ui);
-    let late = cx.app.vr_desk.frames.told().judged.late.is_empty().then_some("No picture came late");
-    for (id, icon, name, back, key) in [("vr-late-before", Icon::Back, "The late one before", true, ","), ("vr-late-after", Icon::Forward, "The late one after", false, ".")] {
-        if Tool::new(id, icon, name, "Picks it, and says why it was late").key(Bound::Own(key)).off(late).show(ui) {
-            asked = Some(Does::Late { back });
-        }
-        bar::next(ui);
-    }
-    // Last, so that it moves no tool as it comes and goes.
-    if let Some(left) = running {
-        let which = cx.app.vr_desk.trial.as_ref().map_or("", |t| t.which());
-        bar::said(ui, &format!("Measuring{which}, {} s left", left.as_secs()));
-    }
     asked
 }
 
@@ -837,19 +897,19 @@ impl Screen for Vr {
             Pane::new("motion", "Motion", Icon::Record, Place::Left),
             Pane::new("kept", "Measurements", Icon::Measure, Place::Left),
             Pane::new("weapons", "Weapons", Icon::Weapon, Place::Left),
-            Pane::new("comfort", "Comfort", Icon::Settings, Place::Right),
-            Pane::new("placed", "Menu and HUD", Icon::Layers, Place::Right),
-            Pane::new("controls", "Controls", Icon::Controller, Place::Right),
-            Pane::new("view", "Picture", Icon::Picture, Place::Right),
-            Pane::new("hold", "Hold", Icon::Weapon, Place::Right),
+            Pane::new("comfort", "Comfort", Icon::Settings, Place::Right).size(RIGHT_W),
+            Pane::new("placed", "Menu and HUD", Icon::Layers, Place::Right).size(RIGHT_W),
+            Pane::new("controls", "Controls", Icon::Controller, Place::Right).size(RIGHT_W),
+            Pane::new("view", "Picture", Icon::Picture, Place::Right).size(RIGHT_W),
+            Pane::new("hold", "Hold", Icon::Weapon, Place::Right).size(RIGHT_W),
         ];
         if app.vr_desk.view == View::Speed {
-            panes.push(Pane::new("late", "Late pictures", Icon::Warning, Place::Foot).size(192.0));
+            panes.push(Pane::new("late", "Late pictures", Icon::Warning, Place::Foot).size(LATE_H));
         } else {
-            panes.push(Pane::new("stream", "Stream", Icon::Link, Place::Right));
+            panes.push(Pane::new("stream", "Stream", Icon::Link, Place::Right).size(RIGHT_W));
         }
         if app.vr_desk.view == View::Weapons {
-            panes.push(Pane::new("grip", "Grip", Icon::Weapon, Place::Foot).size(292.0));
+            panes.push(Pane::new("grip", "Grip", Icon::Weapon, Place::Foot).size(GRIP_H));
         }
         panes
     }
@@ -916,8 +976,8 @@ impl Screen for Vr {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let view = cx.app.vr_desk.view;
         let right = match view {
-            View::Weapons => 3.0 * size::TOOL + 2.0 * bar::NEXT,
-            View::Speed => size::TOOL,
+            View::Weapons => give_button().natural(cx.ui) + worn_button().natural(cx.ui) + size::TOOL + 2.0 * bar::NEXT,
+            View::Speed => cx.ui.calc_text_size("Against")[0].ceil() + bar::NEXT + AGAINST_W,
             _ => 0.0,
         };
         bar::tools(cx.ui, "vr-more", cx.room[0], right, |end, _| match (end, view) {
@@ -947,7 +1007,7 @@ impl Screen for Vr {
             View::Weapons => {
                 cx.room[1] = (cx.room[1] - size::PANE_TOOLS).max(1.0);
                 self.picture.fitting(cx, &mut self.look);
-                desk_tools(cx);
+                desk_tools(cx, &mut self.look);
             }
             View::Controls => self.controls.board(cx),
             View::Speed => self.frames.draw(cx),
@@ -995,7 +1055,7 @@ impl Screen for Vr {
             (View::Weapons, _) => "Drag a point, with Shift along the barrel, or the ring to turn it. P picks the next, and the arrows, Page Up and Page Down move it.",
             (View::Controls, _) => "Drag an action onto a button. With Option it stays beside what is there. X goes from foot to vehicle to two weapons.",
             (View::Speed, None) => "Press a picture to see where its time went. Comma and full stop go from late one to late one.",
-            (View::Speed, Some(_)) => "Left and Right go along the frames. Esc lets the frame go.",
+            (View::Speed, Some(_)) => "Comma and full stop move between late pictures. H follows the stream again.",
         };
         Status { hint: hint.into(), cells }
     }

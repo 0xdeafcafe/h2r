@@ -13,7 +13,6 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, Combo};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
 use crate::ui::kit::{bar, live, touch};
 use crate::ui::shell::Cx;
 
@@ -23,7 +22,10 @@ fn row(ui: &Ui, dial: &Dial, desk: &VrDesk) -> Option<f32> {
     let (v, was, off) = (dial.of(now), dial.of(saved), desk.dial_off(dial));
     let id = format!("vr-dial-{}", dial.id);
     match dial.kind {
-        Kind::Number { unit, ends, decimals } => Num { id: &id, name: dial.name, does: dial.does, unit, ends, decimals, was: Some(was), more: "", off }.show(ui, v),
+        Kind::Number { unit, ends, decimals } => {
+            let unit = if dial.id == "edge_detail" { "pixels per degree" } else { unit };
+            Num { id: &id, name: dial.name, does: dial.does, unit, ends, decimals, was: Some(was), more: "", off }.show(ui, v)
+        }
         Kind::Choice(words) => {
             let tip = Tip::new(dial.name, dial.does);
             let (shown, before) = (dial.words(now), dial.words(saved));
@@ -107,8 +109,12 @@ fn said(cx: &Cx<'_, '_>) -> Option<(Level, String)> {
 }
 
 pub(super) fn fixed(ui: &Ui, id: &str, name: &str, value: &str, tip: &str) {
-    crate::ui::kit::row::Row::new(&format!("vr-fixed-{id}"), name)
-        .list().icon(crate::ui::kit::icon::Icon::Lock).note(value).does(tip).show(ui);
+    let id = format!("vr-fixed-{id}");
+    let tip = Tip::new(name, tip);
+    Property { id: &id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+        let value = crate::ui::kit::words::fit(ui, value, (w - crate::ui::kit::tokens::size::TOOL).max(1.0));
+        bar::locked(ui, &id, &tip, &value);
+    });
 }
 
 /// The starting sets, and the rows of comfort.
@@ -117,26 +123,18 @@ pub(super) fn comfort(cx: &mut Cx<'_, '_>, open: &mut [bool; 4]) {
     let [sets, movement, height, menu] = open;
     part(ui, "vr-starts", "Start from", "", sets, || {
         let mut from = None;
-        let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-        let total = STARTS.iter().map(|s| Button::new(s.id, s.name, s.does).natural(ui)).sum::<f32>();
-        let count = if total + (STARTS.len() - 1) as f32 * bar::NEXT <= w { STARTS.len() } else { 2 };
-        for line in STARTS.chunks(count) {
-            let used = line.iter().map(|s| Button::new(s.id, s.name, s.does).natural(ui)).sum::<f32>();
-            let extra = (w - used - (line.len() - 1) as f32 * bar::NEXT) / line.len() as f32;
-            buttons(ui, || {
-                for (n, s) in line.iter().enumerate() {
-                    if n > 0 {
-                        bar::next(ui);
-                    }
+        buttons(ui, || {
+            bar::action_group_spaced(ui, bar::NEXT, |row| {
+                for s in &STARTS {
                     let on = s.is(&cx.app.vr_desk.tuning.now);
                     let id = format!("vr-from-{}", s.id);
                     let button = Button::new(&id, s.name, s.does).tone(if on { Tone::Primary } else { Tone::Plain });
-                    if button.width((button.natural(ui) + extra).floor()).show(ui) && !on {
+                    if row.show(button) && !on {
                         from = Some(s.id);
                     }
                 }
             });
-        }
+        });
         if let Some(id) = from
             && let Err(why) = cx.app.vr_desk.start_from(id)
         {
