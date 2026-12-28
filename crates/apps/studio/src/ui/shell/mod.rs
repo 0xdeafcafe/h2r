@@ -410,6 +410,7 @@ pub(crate) fn row(ui: &Ui, name: &str, r: Area, body: impl FnOnce()) {
         // What opens from the row has its own inset.
         let _popups = crate::ui::kit::popup_anchor::padding(ui);
         body();
+        crate::ui::kit::touch::settle_cursor(ui);
     });
 }
 

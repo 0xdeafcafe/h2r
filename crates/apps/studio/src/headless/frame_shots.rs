@@ -994,6 +994,37 @@ fn a_cursor_set_last_in_a_window_is_settled_on_an_item() {
     drop(turn);
 }
 
+/// Every region of the kit settles its own end, so a page that finishes on a
+/// cursor move past its content draws without an error.
+#[test]
+fn a_region_that_ends_on_a_cursor_move_draws() {
+    use dear_imgui_rs::{Condition, WindowFlags};
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([640.0, 480.0], 1.0) else {
+        return;
+    };
+    let past = |ui: &dear_imgui_rs::Ui| {
+        ui.button("Strip");
+        ui.set_cursor_pos([0.0, 400.0]);
+    };
+    for _ in 0..2 {
+        h.draw(|ui| {
+            ui.window("Regions###regions")
+                .size([400.0, 300.0], Condition::Always)
+                .position([20.0, 20.0], Condition::Always)
+                .flags(WindowFlags::NO_SAVED_SETTINGS)
+                .build(|| {
+                    crate::ui::kit::touch::still(ui, "still", [200.0, 80.0], || past(ui));
+                    crate::ui::kit::touch::across(ui, "across", [200.0, 80.0], || past(ui));
+                    crate::ui::kit::pane::window::list_above(ui, "list", 100.0, 20.0, || past(ui));
+                });
+            crate::ui::shell::row(ui, "Row###row", crate::ui::kit::layout::Area::new([0.0, 440.0], [640.0, 40.0]), || past(ui));
+        })
+        .expect("each region ends on an item");
+    }
+    drop(turn);
+}
+
 /// A window that ends on a cursor set past its content, the error behind
 /// the `__assert_rtn` abort in `ImGui::End()` under `dock_panel`, is
 /// recovered: the process goes on, and the headless frame fails naming
