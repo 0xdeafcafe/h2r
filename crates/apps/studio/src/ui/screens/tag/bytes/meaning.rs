@@ -263,9 +263,9 @@ fn head(ui: &Ui, app: &App, b: &mut Bytes, id: TagId, done: &mut Vec<Typing>, ac
         words(ui, w, &name);
         if let Some(_menu) = menu::context(ui, "tag-bytes-field", field) {
             if let Some((words, does)) = &to {
-                follow = MenuRow::new("tag-bytes-go", words).does(does).icon(Icon::Forward).show(ui);
+                follow = MenuRow::from_label(&format!("{words}###tag-bytes-go")).does(does).icon(Icon::Forward).show(ui);
             }
-            if MenuRow::new("tag-bytes-listed", "Data and resources").does("Shows the data and resources this tag uses").check(listed).show(ui) {
+            if MenuRow::from_label("Data and resources###tag-bytes-listed").does("Shows the data and resources this tag uses").check(listed).show(ui) {
                 listed = !listed;
             }
         }

@@ -14,8 +14,8 @@ fn compact_name(name: &str) -> Option<&'static str> {
     Some(match name {
         "can_trigger_automatic_opening_doors" => "Can open automatic doors",
         "kills_riders_at_terminal_velocity" => "Terminal speed kills riders",
-        "first_person_camera_slaved_to_gun" => "First person camera follows gun",
-        "allow_vehicle_communication_animations" => "Allow vehicle comms animations",
+        "first_person_camera_slaved_to_gun" => "First person follows gun",
+        "allow_vehicle_communication_animations" => "Vehicle comms animations",
         "ai_firing_disabled_by_maximum_acceleration" => "Max acceleration stops AI fire",
         _ => return None,
     })
@@ -76,7 +76,9 @@ impl Cx<'_, '_> {
         if !state.is_open() {
             for (flag, bit) in list.iter_mut().zip(&bits) {
                 if let Some(short) = bit.name.as_deref().and_then(compact_name) {
-                    flag.does = flag.name;
+                    if r.read_only.is_none() {
+                        flag.does = flag.name;
+                    }
                     flag.name = short;
                 }
             }
@@ -218,6 +220,8 @@ group weap 0x10
         app.dispatch(Action::Undo);
         assert_eq!(read(&app), 0x20001);
         click(&mut h, &mut app, &mut st, &format!("###flags-{addr:x}-fold"));
+        let full = row::words("allow_vehicle_communication_animations");
+        assert!(h.scene.find(&format!("{full}{}", id(14))).is_ok(), "expansion restores the definition name");
         click(&mut h, &mut app, &mut st, &format!("Bit 17{}", id(17)));
         assert_eq!(read(&app), 1);
 

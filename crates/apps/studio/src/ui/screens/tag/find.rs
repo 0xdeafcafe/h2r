@@ -570,16 +570,16 @@ fn results_menu(ui: &Ui, app: &mut App, walk: &Walk, top: [f32; 2], entry: bool,
     let Some(_menu) = menu::popup(ui, MENU) else { return false };
     if walk.paused {
         menu::group(ui, &format!("{} of {} entries searched", grouped(walk.searched), grouped(walk.total)));
-        let more = MenuRow::new("tag-found-more", "Continue").does("Searches the values of the next 5,000 entries").show(ui);
-        let all = MenuRow::new("tag-found-all", "Search all").does("Searches the values of every entry").show(ui);
+        let more = MenuRow::from_label("Continue###tag-found-more").does("Searches the values of the next 5,000 entries").show(ui);
+        let all = MenuRow::from_label("Search all###tag-found-all").does("Searches the values of every entry").show(ui);
         if more || all {
             app.tag_views.live.find.allow = more.then_some(walk.searched + STRETCH);
         }
     }
-    if entry && MenuRow::new("tag-found-whole", "Search the whole tag").does("Looks outside this entry too").show(ui) {
+    if entry && MenuRow::from_label("Search the whole tag###tag-found-whole").does("Looks outside this entry too").show(ui) {
         app.tag_views.live.find.scope = FindScope::Tag;
     }
-    every && MenuRow::new("tag-found-everywhere", "Search every tag").does(EVERYWHERE).show(ui)
+    every && MenuRow::from_label("Search every tag###tag-found-everywhere").does(EVERYWHERE).show(ui)
 }
 
 /// A field of some tag that has the words, and the levels it is in.
