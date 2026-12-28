@@ -221,11 +221,15 @@ impl Glows {
         if of > 1 {
             bar(cx, glow);
         }
-        if let Some(disc) = made.disc_glow()
-            && let [first, .., last] = disc.colours.as_slice()
-        {
-            let (dark, bright) = if disc.dark_first() { (*first, *last) } else { (*last, *first) };
-            words_in(ui, &format!("On the disc the dark end is {} and the bright end is {}.", hex(dark), hex(bright)));
+        if let Some(disc) = made.disc_glow() {
+            match disc.colours.as_slice() {
+                [only] => words_in(ui, &format!("On the disc it stays {}.", hex(*only))),
+                [first, .., last] => {
+                    let (dark, bright) = if disc.dark_first() { (*first, *last) } else { (*last, *first) };
+                    words_in(ui, &format!("On the disc the dark end is {} and the bright end is {}.", hex(dark), hex(bright)));
+                }
+                [] => {}
+            }
         }
         words_in(ui, &glow.by.as_ref().map_or_else(|| SAYS.to_owned(), |by| format!("What moves it is the object's {}. {SAYS}", by.replace('_', " "))));
         let done = match (back, change) {

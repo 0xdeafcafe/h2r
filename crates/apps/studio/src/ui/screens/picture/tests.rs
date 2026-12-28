@@ -950,7 +950,7 @@ fn a_weapon_with_no_arms_says_so_and_goes_to_where_they_are_set_up() {
     use crate::app::in_hands::seen::Way;
     assert_eq!(Way::ALL.map(|w| ways.title(w)), ["In your hands", "Held by Tartarus", "On the ground", "From far"]);
     let weapon = ways.object;
-    let card = |id| h.scene.find(&format!("pane-picture-seen>###picture-seen-{id}")).unwrap().1;
+    let card = |id: &str| h.scene.find(&format!("pane-picture-seen>###picture-seen-{id}")).unwrap().1;
     let before = |a: [f32; 2], b: [f32; 2]| a[1] < b[1] || (a[1] == b[1] && a[0] < b[0]);
     assert!(before(card("held"), card("ground")) && before(card("ground"), card("hands")));
     click(&mut h, &mut app, button);
@@ -1085,6 +1085,13 @@ fn the_brush_presses_into_the_bumps_of_a_thing() {
     assert_eq!(there(&app), 2);
     assert!(app.pixels_undo(false).unwrap());
     assert_eq!(there(&app), 1);
+    step(&mut h, &mut app, &Step::Move(from.clone()));
+    for (key, path) in [(Key::U, BUMPS), (Key::C, FLOOR)] {
+        step(&mut h, &mut app, &Step::Key(key, 1));
+        frames(&mut h, &mut app, 4);
+        assert_eq!(app.pixels.tag, Some(format!("bitm:{path}")));
+        assert_eq!(there(&app), 1, "switching sheets changed the number of relief layers");
+    }
 }
 
 /// How it glows is under the layers of the glow, and what is dragged there
@@ -1102,9 +1109,13 @@ fn the_glow_is_changed_under_its_layers() {
     let part = |id: &str| format!("pane-picture-layers>##{id}");
     let there = |h: &Headless, id: &str| h.scene.items.iter().any(|i| i.label.contains(id));
     assert!(there(&h, "picture-glow-swing-in") && !there(&h, "picture-glow-seconds-in"), "it stays as it is");
+    let original = app.picture_material_now().unwrap().glow.clone().unwrap();
     app.picture_glow(&GlowEdit::Swing(Swing::Gently), None).unwrap();
     app.picture_glow(&GlowEdit::Seconds(8.0), None).unwrap();
     frames(&mut h, &mut app, 4);
+    let made = app.picture_material_now().unwrap();
+    assert_eq!(made.disc_glow(), Some(&original));
+    assert_ne!(made.glow.as_ref(), made.disc_glow());
     assert!(there(&h, "picture-glow-seconds-in"));
     let bar = "pane-picture-layers>##picture-glow-bar-in";
     let ([a, b, c, d], _) = h.scene.find(bar).unwrap();
