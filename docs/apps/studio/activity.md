@@ -33,6 +33,10 @@ status bar, after the hint:
 | … a content install, an import (`App::content_progress`) | `<label>: <source>`, step the installer's line | the installer's gauge |
 | … a package build (`build-project`, `check-package`) | its label and last line | none |
 | A Campaign Evolved import | `import:<id>`, `Importing <level>`, step the stage | stages done of 5 |
+
+While a source opens, the Open dialog shows its current stage and progress.
+**Carry on behind** closes the dialog while opening continues. **Stop** cancels
+the read. Both the status bar and Output report the same task.
 | A device build (`DeviceBuild`) | `device`, `Device <action> (<target>)`, step its last line | none |
 | The game on its way to a device (`Board::runs`, [Devices](design/devices.md#getting-there)) | `on-device:<id>`, `Playing on <name>`, step what is happening. A press opens the page at that device | stages done of 6 |
 | A window capture past 750 ms (`WindowCapture::running_for`) | `capture`, `Capturing the window` | none |

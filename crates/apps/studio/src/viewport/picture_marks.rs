@@ -38,6 +38,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use dear_imgui_rs::Ui;
 use scenario_edit::BlockKind;
 use scenario_edit::gameplay_view::{Annotation, AreaDress, Projected, Target, pack_selection_dressed};
 use scenario_edit::gameplay_view::Batches;
@@ -52,6 +53,32 @@ use super::{gameplay, mirror};
 use agent_proto::editor::PlacementGeometry;
 
 use super::placed::{self, Placed};
+use crate::ui::kit::{layout::Area, marks::Over, overlay, tokens::{size, space}, words};
+
+/// Paint a tool's readout with the same glass chip as other picture marks.
+/// Keep its visible text in the overlay audit and let hover read a cut line.
+pub(super) fn tool_readout(ui: &Ui, picture: Area, at: [f32; 2], text: &str, ink: [f32; 4]) {
+    let room = picture.width() - 2.0 * (space::ICON + space::WORD);
+    if room <= 1.0 || picture.height() < size::TOOL + 2.0 * space::ICON || !at.iter().all(|v| v.is_finite()) {
+        return;
+    }
+    let shown = overlay::fit_text(ui, text, room - 1.0);
+    if shown.is_empty() {
+        return;
+    }
+    let resume = ui.cursor_screen_pos();
+    Over::new(picture.corners().0, picture.size()).chip(ui, at, &shown, ink);
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos(resume);
+    let [width, height] = ui.calc_text_size(&shown);
+    overlay::record_overlay(&shown, [x + space::WORD, words::text_top(ui, y, size::TOOL)], [width, height]);
+    if shown != text {
+        let [mx, my] = ui.io().mouse_pos();
+        if (x..=x + width.ceil() + 2.0 * space::WORD).contains(&mx) && (y..=y + size::TOOL).contains(&my) {
+            ui.tooltip_text(text);
+        }
+    }
+}
 
 /// What the captions were made for: the placements' revision, the layers,
 /// and the game type and map text they name.

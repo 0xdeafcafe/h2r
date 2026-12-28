@@ -1,13 +1,17 @@
 //! Local games and **Pair over lab** in the Game link popup
 //! (docs/apps/studio/game-view.md, "Pair over lab").
 
-use crate::ui::kit::words;
 use dear_imgui_rs::Ui;
 
 use crate::app::App;
 use crate::play::{LinkState, LinkView, pair::Request};
 use crate::theme;
-use crate::ui::kit::tips;
+use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::dialog::{Dialog, Foot};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::{self, Tip};
+use crate::ui::kit::words;
 
 const DEFAULT_HOST: &str = "lab-mac";
 
@@ -22,6 +26,7 @@ pub(crate) enum Target {
 
 /// What the lab pairing fields hold.
 pub(crate) struct LabPair {
+    open: bool,
     host: String,
     target: Target,
     job: String,
@@ -34,6 +39,7 @@ pub(crate) struct LabPair {
 impl Default for LabPair {
     fn default() -> Self {
         Self {
+            open: false,
             host: DEFAULT_HOST.into(),
             target: Target::Run,
             job: String::new(),
@@ -45,6 +51,11 @@ impl Default for LabPair {
 
 fn digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn can_pair(view: &LinkView) -> bool {
+    !view.paired && !view.can_stop && !view.playtest_busy
+        && matches!(view.state, LinkState::NoGame | LinkState::Found { .. } | LinkState::Lost { .. })
 }
 
 impl LabPair {
@@ -92,7 +103,7 @@ impl LabPair {
 
 impl super::PlayUi {
     /// Only offer a new target when the session is free.
-    pub(super) fn game_pairing(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
+    pub(super) fn game_pairing(&mut self, ui: &Ui, view: &LinkView) {
         if view.paired {
             crate::ui::kit::words::group_header(ui, if view.over_lab { "Paired over lab" } else { "Connected game" });
             if let Some(address) = self.play.endpoint() {
@@ -106,58 +117,71 @@ impl super::PlayUi {
             }
             return;
         }
-        if view.can_stop
-            || view.playtest_busy
-            || !matches!(view.state, LinkState::NoGame | LinkState::Found { .. } | LinkState::Lost { .. })
-        {
+        if !can_pair(view) {
             return;
         }
-        use crate::ui::kit::menu;
         menu::rule(ui);
         menu::sub(ui, "pair-local", "Local games", "Find a game on this computer", None, || self.local_games(ui));
-        menu::sub(ui, "pair-lab", "Pair over lab", "Find a game on a lab host", None, || self.lab_fields(ui, app));
+        if MenuRow::new("pair-lab", "Pair over lab…").icon(Icon::Device).does("Find a game on a lab host").show(ui) {
+            self.lab.open = true;
+        }
     }
 
-    fn lab_fields(&mut self, ui: &Ui, app: &mut App) {
+    pub(super) fn lab_dialog(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
         let lab = &mut self.lab;
-        use crate::ui::kit::{field::TextField, tips::Tip};
-        let width = crate::ui::kit::tokens::size::LEFT.0;
-        TextField::new("lab-host", Tip::new("Lab host", "The paired Mac the game runs on"), "Lab host", width)
-            .show(ui, &mut lab.host);
-        let selected = usize::from(lab.target == Target::Player);
-        if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &["Run job", "Player"], &["Pairs with a game a lab job started", "Pairs with the game someone is playing on that Mac"], "lab-target", selected) {
-            lab.target = if i == 0 { Target::Run } else { Target::Player };
-        }
-        match lab.target {
-            Target::Run => {
-                TextField::new("lab-job", Tip::new("Job number", "A run job that is still running on the host"), "Job number, such as 0001", width)
-                    .show(ui, &mut lab.job);
-            }
-            Target::Player => {
-                TextField::new("lab-pid", Tip::new("Process ID", "The player's game on the host. Leave empty when it runs just one"), "Process ID (optional)", width)
-                    .show(ui, &mut lab.pid);
-                if crate::ui::kit::button::switch(ui, "Allow player controls", "lab-controls", lab.controls) {
-                    lab.controls = !lab.controls;
+        let mut open = lab.open;
+        let mut chosen = None;
+        Dialog::new("Pair over lab###lab-pair-dialog").show(ui, &mut open, |d| {
+            d.body(|| {
+                let host = Tip::new("Lab host", "The paired Mac the game runs on");
+                d.input("Lab host", "lab-host", host, "Lab host", &mut lab.host, None);
+                d.form("Target", |_| {
+                    let selected = usize::from(lab.target == Target::Player);
+                    let options = ["Run job", "Player"];
+                    let tips = ["Pairs with a game a lab job started", "Pairs with the game someone is playing on that Mac"];
+                    if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &options, &tips, "lab-target", selected) {
+                        lab.target = if i == 0 { Target::Run } else { Target::Player };
+                    }
+                });
+                match lab.target {
+                    Target::Run => {
+                        let tip = Tip::new("Job number", "A run job that is still running on the host");
+                        d.input("Job number", "lab-job", tip, "Job number, such as 0001", &mut lab.job, None);
+                    }
+                    Target::Player => {
+                        let tip = Tip::new("Process ID", "The player's game on the host. Leave empty when it runs just one");
+                        d.input("Process ID", "lab-pid", tip, "Process ID (optional)", &mut lab.pid, None);
+                        d.form("", |_| {
+                            if crate::ui::kit::button::switch(ui, "Allow player controls", "lab-controls", lab.controls) {
+                                lab.controls = !lab.controls;
+                            }
+                            tips::says(ui, "Off: read the player's game only. On: ick may also control it");
+                        });
+                    }
                 }
-                tips::says(ui,
-                    "Off: read the player's game only. On: ick may also control it",
-                );
+            });
+            let uri = lab.uri();
+            let off = (!can_pair(view)).then_some("Another game session is in use").or(uri.as_ref().err().copied());
+            let pair = Button::new("lab-pair", "Pair", "Connects to the game named above").tone(Tone::Primary).off(off);
+            let cancel = Button::new("lab-pair-cancel", "Cancel", "Closes without connecting to a game");
+            let answer = d.buttons(&[(Foot::Does, pair), (Foot::Leaves, cancel)]);
+            if answer == Some(Foot::Does) {
+                chosen = uri.ok();
             }
-        }
-        let uri = lab.uri();
-        if tips::told(ui, crate::ui::kit::button::action_off(ui, "Pair", "lab-pair", uri.as_ref().err().copied()), "Connects to the game named above")
-            && let Ok(uri) = uri
-        {
-            // A later player selection must opt in separately.
+            answer.is_some()
+        });
+        lab.open = open;
+        if !open {
+            // A later player selection opts in separately.
             lab.controls = false;
+        }
+        if let Some(uri) = chosen {
             self.play.socket_text = uri;
             self.play.pair_socket_text(app);
         }
     }
 
     fn local_games(&mut self, ui: &Ui) {
-        use crate::ui::kit::{icon::Icon, menu::MenuRow};
-
         let finder = &mut self.play.finder;
         if MenuRow::new("local-rescan", "Rescan").icon(Icon::Refresh).does("Looks for games running on this computer again").show(ui) {
             finder.look_again();

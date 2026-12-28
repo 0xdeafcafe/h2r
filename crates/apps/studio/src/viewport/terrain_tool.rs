@@ -18,6 +18,7 @@ use crate::app::terrain::edges::{Edge, Ends};
 use crate::app::terrain::grips::{Grip, Which};
 use crate::app::terrain::{CoatTool, Held, Holding, ShapeTool, TerrainTool};
 use crate::theme;
+use crate::ui::kit::{layout::Area, tokens::{self as t, size, space}};
 
 const SHAPE: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
 const COAT: [f32; 4] = [1.0, 0.62, 0.20, 0.95];
@@ -26,8 +27,6 @@ const FROM: [f32; 4] = theme::ACCENT;
 const CAVES: [f32; 4] = [1.0, 1.0, 1.0, 0.45];
 const ARROW: [f32; 4] = theme::MARK_GREEN;
 const SHEET: [f32; 4] = [0.75, 0.80, 0.85, 0.35];
-const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
-const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
 const UP: Vec3 = [0.0, 0.0, 1.0];
 /// How near the arrow the pointer is to take it, pixels.
 const HANDLE_REACH: f32 = 9.0;
@@ -460,27 +459,22 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
             Hold::Arrow(line) => raises(&name, line),
             Hold::Dot(at) => {
                 let Some(p) = place(at) else { continue };
-                list.add_circle(p, 6.0, CHIP_FILL).filled(true).build();
+                list.add_circle(p, 6.0, theme::SHADOW).filled(true).build();
                 list.add_circle(p, 4.5, if grip.which == Which::Turn { FROM } else { ARROW }).filled(true).build();
                 crate::ui::kit::overlay::record_overlay_block(&name, [p[0] - 8.0, p[1] - 8.0], [16.0, 16.0]);
             }
         }
     }
-    let chip = |p: [f32; 2], colour: [f32; 4], words: &str| {
-        let [w, h] = ui.calc_text_size(words);
-        list.add_rect([p[0] - 5.0, p[1] - 3.0], [p[0] + w + 5.0, p[1] + h + 3.0], CHIP_FILL).filled(true).rounding(4.0).build();
-        list.add_text(p, colour, words);
-        crate::ui::kit::overlay::record_overlay(words, p, [w, h]);
-        h + 6.0
-    };
+    let picture = Area::new(origin, size);
+    let chip = |at, ink, words: &str| super::picture_marks::tool_readout(ui, picture, at, words, ink);
     if let Some((grip, words)) = tool.gripped() {
         if let Some(p) = place(grip.at) {
-            chip([p[0] + 14.0, p[1] + 8.0], CHIP_TEXT, &words);
+            chip([p[0] + size::ICON, p[1] + space::WORD], t::TEXT, &words);
         }
         return;
     }
     if let (Some((words, warns)), Some(p)) = (tool.cave_says().or_else(|| tool.edge_says()), tool.cursor.and_then(place)) {
-        chip([p[0] + 18.0, p[1] + 10.0], if warns { theme::WARN } else { CHIP_TEXT }, &words);
+        chip([p[0] + size::ICON, p[1] + space::WORD], if warns { t::GOLD } else { t::TEXT }, &words);
         return;
     }
     let (Some(at), Some(under)) = (tool.cursor, tool.under()) else { return };
@@ -490,10 +484,18 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
     // Beside the ring, where the brush does not cover it.
     let Some(mut p) = place(at) else { return };
     let edge = place([at[0] + tool.bristles().size, at[1], at[2]]).map_or(0.0, |e| dist(p, e));
-    p[0] = (p[0] + edge.min(size[0] * 0.25) + 14.0).min(origin[0] + size[0] - 180.0);
-    for (words, colour) in [(Some(under.shape.as_str()), CHIP_TEXT), (under.blocks.as_deref(), theme::WARN)] {
-        let Some(words) = words else { continue };
-        p[1] += chip(p, colour, words);
+    p[0] += edge.min(size[0] * 0.25) + size::ICON;
+    if let Some(words) = &under.blocks {
+        if size[1] < 2.0 * size::TOOL + 3.0 * space::ICON {
+            chip(p, t::GOLD, &format!("{} · {words}", under.shape));
+            return;
+        }
+        let pitch = size::TOOL + space::ICON;
+        p[1] = p[1].clamp(origin[1] + space::ICON, origin[1] + size[1] - pitch - size::TOOL - space::ICON);
+        chip(p, t::TEXT, &under.shape);
+        chip([p[0], p[1] + pitch], t::GOLD, words);
+    } else {
+        chip(p, t::TEXT, &under.shape);
     }
 }
 

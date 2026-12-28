@@ -18,7 +18,7 @@ use crate::ui::kit::row;
 use crate::ui::kit::start::{self, INSET, Link, STEP_WORDS, Stage};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::{feedback, field, find, words};
+use crate::ui::kit::{feedback, field, find, form::Property, words};
 use crate::ui::screens::parts::buttons;
 use crate::ui::shell::{Cx, Screen, Status, level_drag};
 use crate::web::shell::DiscMap;
@@ -228,6 +228,12 @@ fn disc_storage(ui: &Ui, app: &mut App, col: &mut Column<'_>, change: &mut bool)
     }
     let off = busy(app);
     col.put(|w| start::section_note(ui, "Disc settings", "", w));
+    let location = |id, name, value: &str| {
+        let tip = Tip::new(name, value);
+        Property { id, tip, fixed: true, ..Default::default() }.show(ui, |width, _| {
+            field::Shown::new(id, tip, value, width).show(ui);
+        });
+    };
     let ask = col.inset(Pad { top: 0.0, ..Pad::all(INSET) }, |inner| {
         if !storage.message.is_empty() {
             inner.put(|w| words::paragraph(ui, &storage.message, t::TEXT, w));
@@ -235,7 +241,7 @@ fn disc_storage(ui: &Ui, app: &mut App, col: &mut Column<'_>, change: &mut bool)
         let mut ask = None;
         if storage.handles {
             if !storage.place.is_empty() {
-                inner.put(|w| start::outcome(ui, Icon::Disc, &storage.place, "", w));
+                inner.put(|_| location("disc-remembered-location", "Location", &storage.place));
                 let actions = [
                     Button::new("disc-place-change", "Change", "Choose a file or directory").off(off),
                     Button::new("disc-place-forget", "Forget", "Stop loading from this place").off(off),
@@ -281,7 +287,7 @@ fn disc_storage(ui: &Ui, app: &mut App, col: &mut Column<'_>, change: &mut bool)
             }
         }
         if !storage.copy_name.is_empty() {
-            inner.put(|w| start::outcome(ui, Icon::Disc, &storage.copy_name, "", w));
+            inner.put(|_| location("disc-browser-copy", "Browser copy", &storage.copy_name));
         }
         if !storage.remove.is_empty() && buttons(ui, inner, &[Button::new("disc-copy-remove", &storage.remove, "Deletes the copy in this browser")]).is_some() {
             ask = Some("removeDiscCopy");
@@ -316,18 +322,25 @@ fn first(ui: &Ui, cx: &mut Cx<'_, '_>, col: &mut Column<'_>) {
     let app = &mut *cx.app;
     col.put(|w| start::section_note(ui, "Getting started", "", w));
     col.put(|w| start::step_open(ui, 0, Stage::Next, STEPS[0].0, STEPS[0].1, w));
-    let ids = WAYS.each_ref().map(|(id, ..)| format!("{id}-step"));
-    let actions: Vec<_> = WAYS
-        .iter()
-        .zip(&ids)
-        .enumerate()
-        .map(|(n, ((_, _, words, does, _), id))| {
-            Button::new(id, words, does).tone(if n == 0 { Tone::Primary } else { Tone::Plain }).off(busy(app))
-        })
-        .collect();
+    let off = busy(app);
     let pad = Pad { left: STEP_WORDS, right: INSET, bottom: INSET, ..Pad::default() };
-    if let Some(n) = col.inset(pad, |inner| buttons(ui, inner, &actions)) {
-        app.start.ask(WAYS[n].4.clone());
+    let ask = col.inset(pad, |inner| inner.put(|_| {
+        use crate::ui::kit::{button, menu::MenuRow};
+        let open = Button::new("start-choose", "Choose…", "Choose a disc image, a game folder, map files or a package")
+            .tone(Tone::Primary).off(off).show(ui);
+        let mut picked = None;
+        button::fly_out(ui, "start-choose-source", open, || {
+            for (id, icon, name, does, ask) in WAYS {
+                let label = format!("{name}###{id}-step");
+                if MenuRow::from_label(&label).icon(icon).does(does).off(off).show(ui) {
+                    picked = Some(ask);
+                }
+            }
+        });
+        picked
+    }));
+    if let Some(ask) = ask {
+        app.start.ask(ask);
     }
     col.put(|w| start::rule(ui, w));
     for (n, (name, about)) in STEPS.iter().enumerate().skip(1) {

@@ -1171,8 +1171,11 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         let click = |label: &str| Step::Click(label.into(), Button::Left);
         h.step(&mut app, &click("##status-row>###link-pill")).unwrap();
-        h.step(&mut app, &Step::Hover("###menu-pair-lab".into())).unwrap();
+        h.step(&mut app, &click("###menu-pair-lab")).unwrap();
         assert!(h.scene.find("###lab-pair").is_ok());
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        assert!(h.studio.play.play.endpoint().is_none());
+        h.step(&mut app, &click("##status-row>###link-pill")).unwrap();
         h.step(&mut app, &Step::Hover("###menu-pair-local".into())).unwrap();
         h.step(&mut app, &click("###menu-local-rescan")).unwrap();
         assert!(h.studio.play.play.endpoint().is_none());

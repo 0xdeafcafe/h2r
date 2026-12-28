@@ -29,13 +29,12 @@ use crate::app::pools::words;
 use crate::app::rays::{axis_param, ground_hit};
 use crate::app::water::snap;
 use crate::theme::{ACCENT, faded};
+use crate::ui::kit::{layout::Area, tokens::{self as t, size, space}};
 
 const OTHERS: [f32; 4] = [0.80, 0.86, 0.90, 0.55];
 const KEEPS_OUT: [f32; 4] = [0.95, 0.55, 0.45, 0.8];
 const RISES: [f32; 4] = [0.45, 0.80, 1.0, 0.95];
 const PAINTS: [f32; 4] = [0.95, 0.80, 0.45, 0.9];
-const WORDS: [f32; 4] = [1.0; 4];
-const BEHIND: [f32; 4] = [0.05, 0.06, 0.07, 0.8];
 /// How near a handle the pointer is to take it, and how near a line, in
 /// points.
 const REACH: f32 = 10.0;
@@ -471,12 +470,10 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
             line(*a, places[(n + 1) % places.len()], colour, thick);
         }
     };
-    let say = |at: [f32; 2], words: &str| {
-        let [w, h] = ui.calc_text_size(words);
-        let at = [at[0] + 14.0, at[1] - h - 10.0];
-        list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0], BEHIND).filled(true).rounding(3.0).build();
-        list.add_text(at, WORDS, words);
-        crate::ui::kit::overlay::record_overlay(words, at, [w, h]);
+    let picture = Area::new(origin, size);
+    let say = |[x, y]: [f32; 2], words: &str| {
+        let beside = [x + size::ICON, y - size::TOOL - space::ICON];
+        super::picture_marks::tool_readout(ui, picture, beside, words, t::TEXT);
     };
     let square = |[x, y]: [f32; 2], half: f32, name: &str| {
         list.add_rect([x - half, y - half], [x + half, y + half], ACCENT).filled(true).build();

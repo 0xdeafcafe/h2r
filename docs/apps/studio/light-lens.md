@@ -369,8 +369,9 @@ Retail maps use the shipped lightmaps for their game. `env.tab` omits
 | Sun's size, Sky's light, Finer light | the [recipe](#recipe) |
 | **Bake several levels** | opens the [Generate lightmaps](#generate-lightmaps) page, from any level |
 
-A bake that an agent asked for with `lighting.bake {ask}` stands in the band as
-a question, with **Bake** and **Not now** (`lighting.bake {confirm}`).
+The Bake pane opens a confirmation dialog for `lighting.bake {ask}`. Choose
+**Bake** to start the job or **Not now** to dismiss the request. Escape also
+dismisses it. `lighting.bake {confirm}` answers the same request.
 
 ```text
 Bake ──> background job bake-lightmaps: h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>

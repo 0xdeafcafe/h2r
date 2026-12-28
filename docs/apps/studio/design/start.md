@@ -44,7 +44,7 @@ What each row does and when it shows is in [home.md](../home.md#home).
 | New | Starts one | ⌘N opens the whole list |
 | Open | A level (⌘O), anything by name, a package, a file, a device | A file dropped anywhere on the window does what **A file from this computer** does |
 | A card of what can be made | [Getting started](guide.md#getting-started) with it picked | A kit icon stands in for a missing render |
-| Getting started | What is left to do of the four steps | **Open** opens [the guide](guide.md) |
+| Getting started | Progress through the four steps until all four are complete | **Open** opens [the guide](guide.md) |
 | Needs you | The button puts it right, or goes to it | A second, quieter answer under it |
 | Running now | Goes to where it runs | The cross stops a level on its way |
 | What's new | **Show me** opens it here, **Read** its page of the guide | **All of it** opens the change list |
@@ -68,9 +68,12 @@ shortcuts under **Home**.
 | Nothing needs you | The section is not there |
 
 In a browser the same columns hold the disc or folder picker, the open
-level with **Carry on**, and the Getting started cards. **Browse levels**
+level with **Carry on**, and the Getting started cards. **Choose…** in the
+first step offers disc images, game folders, map files and packages.
+**Browse levels**
 goes to the disc's levels on the same page. Maps made in the browser have
-their own list.
+their own list. **Delete…** names the selected level in a confirmation
+dialog. **Keep it** or Escape leaves the level in the list.
 
 ## The splash
 

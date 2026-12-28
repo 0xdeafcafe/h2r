@@ -15,13 +15,12 @@ use super::scatter::{Point, Region};
 use super::{Pointer, Press, launch};
 use crate::app::brush_tool;
 use crate::app::place_tools::{AreaKind, Handle};
+use crate::ui::kit::{layout::Area, tokens::{self as t, size, space}};
 
 const ACCENT: [f32; 4] = crate::theme::ACCENT;
 const POINT: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
 const ARC: [f32; 4] = [0.55, 0.90, 0.60, 0.95];
 const BLOCKED: [f32; 4] = [1.0, 0.35, 0.30, 0.95];
-const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
-const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
 /// How near a handle the pointer is to take it, pixels.
 const HANDLE_REACH: f32 = 9.0;
 /// How far under and over the drawn box's corners the ground may be.
@@ -441,19 +440,11 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
         chips.push("Click the level where the launch should land (Esc stops)".into());
     }
 
-    let room = (size[0] - 30.0).max(40.0);
-    let mut y = origin[1] + size[1] - 26.0;
+    let picture = Area::new(origin, size);
+    let mut y = origin[1] + size[1] - size::TOOL - space::WORD;
     for text in chips {
-        let shown = crate::ui::kit::overlay::fit_text(ui, &text, room);
-        let [w, h] = ui.calc_text_size(&shown);
-        let at = [origin[0] + 10.0, y];
-        list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0], CHIP_FILL)
-            .filled(true)
-            .rounding(4.0)
-            .build();
-        list.add_text(at, CHIP_TEXT, &shown);
-        crate::ui::kit::overlay::record_overlay(&shown, at, [w, h]);
-        y -= 24.0;
+        super::picture_marks::tool_readout(ui, picture, [origin[0] + space::WORD, y], &text, t::TEXT);
+        y -= size::TOOL + space::ICON;
     }
 }
 

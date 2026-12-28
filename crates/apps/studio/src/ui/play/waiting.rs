@@ -68,11 +68,6 @@ impl PlayUi {
         let buttons = [
             (Button::new("patches-send", "Send", "Sends the waiting edits to the game").off(none), Apply::Send),
             (
-                Button::new("patches-reload", "Reload the map", "Loads the map again with the edits that need it")
-                    .off(none.or((!reloads).then_some("No edit that waits needs it"))),
-                Apply::Reload,
-            ),
-            (
                 Button::new("patches-respawn", "Respawn", "Puts the player back in, with what changed about them")
                     .off((!respawns).then_some("No player to put back in")),
                 Apply::Respawn,
@@ -82,8 +77,15 @@ impl PlayUi {
         let words = plural(unsaved, "unsaved edit", "unsaved edits");
         let does = format!("Shows unsaved edits on the page for {}", app.working_summary().name);
         let page = (unsaved > 0).then(|| Button::new("sync-changes", &words, &does).icon(Icon::Save).tone(Tone::Link));
-        bar::pane_tools(ui, w, page.map_or(0.0, |b| b.natural(ui)), |end| match end {
+        let reload = Button::new("patches-reload", "Reload level", "Loads the level again with the edits that need it")
+            .icon(Icon::Refresh).off(none.or((!reloads).then_some("No edit that waits needs it")));
+        bar::pane_bar(ui, "waiting-more", w, reload.natural(ui), |end, _| match end {
             End::Left => bar::action_group_spaced(ui, space::icon(), |row| {
+                if let Some(page) = page
+                    && row.item(page.natural(ui), |ui| bar::centred(ui, size::button(), || page.show(ui)))
+                {
+                    app.open_working_package();
+                }
                 for (button, does) in &buttons {
                     if row.item(button.natural(ui), |ui| bar::centred(ui, size::button(), || button.show(ui))) {
                         action = Some(does.clone());
@@ -95,8 +97,8 @@ impl PlayUi {
                 }
             }),
             End::Right => {
-                if page.is_some_and(|page| bar::centred(ui, size::button(), || page.show(ui))) {
-                    app.open_working_package();
+                if bar::centred(ui, size::button(), || reload.show(ui)) {
+                    action = Some(Apply::Reload);
                 }
             }
         });

@@ -71,9 +71,10 @@ click (`ui::play::lab`).
 ### Pair over lab
 
 **Pair over lab** pairs the one session with a game on a paired lab Mac, for
-working on VR without running the game here (`ui::play::lab`). It is in the
-bar's game link menu. The VR page uses that same session.
-Nothing is paired until **Pair** is clicked.
+working on VR without running the game here (`ui::play::lab`).
+**Pair over lab…** in the game link menu opens the form. The VR page uses
+the same session. **Pair** connects to the game. **Cancel** or Escape closes
+the form and clears the opt-in for player controls.
 
 | Field | Contents |
 |---|---|
@@ -1559,6 +1560,11 @@ mode's box drag, hint and label, and the area chips. While the game draws the
 marks (`Published::drawn_by_game`) each overlay's `overlay` takes `by_game` and
 skips only its lines, rings, dots and fills; the Game panel's spots layer
 (`picture_spots`) is a picture of its own and stays 2D.
+
+Water, fog, Place, Ground, Building, Block-out and Readiness use the kit's
+glass chip for measurements, refusals and finding details
+(`viewport/picture_marks.rs`). The chip stays inside the picture. Hover to
+read its full text when it is shortened.
 
 Everything above rides in the placements' entry, so it is sent only while the
 placements are (a paired game on this level, the Selection overlay on). An
