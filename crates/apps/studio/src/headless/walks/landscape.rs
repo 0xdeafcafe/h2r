@@ -7,7 +7,7 @@ use dear_imgui_rs::{Key, MouseButton};
 use serde_json::json;
 
 use super::{Button, OPEN, Step, Walk, picture::Rect, walk, world::point};
-use crate::app::{App, terrain::ShapeTool, world_tool::WorldTool};
+use crate::app::{App, pools::Way, terrain::ShapeTool, world_tool::WorldTool};
 
 const MAP: &str = "walkyard";
 const GROUND: &str = "##ground-pane";
@@ -506,6 +506,35 @@ fn lay_and_raise_a_water_plane() -> Result<()> {
             w.shortcut(Key::Z, true)?;
             ensure!(pool(&w.app)? == &raised, "Redo did not raise the sheet again");
             Ok(())
+        });
+        w.step("mirror-and-take-a-look", |w| {
+            let aim = |w: &mut Walk<'_>, xy: [f32; 2]| {
+                let at = point(w.project(on(&w.app, xy)?)?);
+                w.input(Step::Move(at))
+            };
+            let bodies = |app: &App| app.level_water().map_or_else(Vec::new, |water| water.bodies.clone());
+            aim(w, BRUSH)?;
+            w.key(Key::Key5)?;
+            ensure!(w.app.water.pools.way == Way::Mirror, "5 did not take the mirror");
+            drag(w, [2., -3.], [2., 3.])?;
+            let copy = w.app.pool().cloned().context("the copy is not picked")?;
+            ensure!(bodies(&w.app).len() == 2 && copy.id != raised.id, "the mirror made no copy");
+            let (was, now) = (crate::app::pools::middle(&raised.shape), crate::app::pools::middle(&copy.shape));
+            ensure!((was[0] + now[0] - 4.).abs() < 0.3, "the copy at {now:?} is not across the line from {was:?}");
+            action(w, WATER, "###water-look-shallows")?;
+            ensure!(w.app.pool().is_some_and(|b| b.look == "shallows"), "the Shallows picture did not give its look");
+            w.click("tools-world>##water-eyedropper")?;
+            ensure!(w.app.water.pools.way == Way::Look, "the eyedropper is not in hand");
+            dab(w, [-1., -1.], false)?;
+            ensure!(w.app.pool().is_some_and(|b| b.id == copy.id && b.look == raised.look), "the eyedropper did not take the first sheet's look");
+            for _ in 0..3 {
+                w.shortcut(Key::Z, false)?;
+            }
+            ensure!(bodies(&w.app) == [raised.clone()], "three Undos did not take back the look, the picture and the copy");
+            aim(w, BRUSH)?;
+            w.key(Key::Key1)?;
+            ensure!(w.app.water.pools.way == Way::Sheet, "1 did not take Sheet");
+            clear_pointer(w)
         });
         w.step("save-and-build", |w| {
             let at = sources(&w.app).join("water.json");

@@ -27,6 +27,7 @@ use crate::app::Refused;
 use crate::app::environment::{EnvState, SkyPick};
 use crate::app::level_fog::FogView;
 use crate::app::mist_places::{Hold, Placing};
+use crate::app::pools::Way;
 use crate::app::sky_pick::Lights;
 #[cfg(feature = "native")]
 use crate::app::{
@@ -157,6 +158,12 @@ pub(crate) trait Pools {
     fn put_drag(&mut self, body: Body, gesture: u64);
     /// New water of a shape, which is picked.
     fn lay(&mut self, shape: Shape);
+    /// Takes a tool of the bar in hand.
+    fn take(&mut self, way: Way);
+    /// A copy of the picked body on the other side of the line from `a` to `b`.
+    fn mirror(&mut self, a: [f32; 2], b: [f32; 2]);
+    /// The picked body, or the next one made, looks like the body `id`.
+    fn take_look(&mut self, id: &str);
     /// New water that fills the ground round `at`.
     fn fill(&mut self, at: Vec3);
     /// The stream that was drawn is laid.
