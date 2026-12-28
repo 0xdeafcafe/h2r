@@ -244,9 +244,7 @@ impl Open {
         } else if live && let Some(hand) = HAND.get() {
             self.steer(ui, hand, here);
         }
-        let arrow = |more, less| f32::from(i8::from(on.key(ui, more)) - i8::from(on.key(ui, less))) * if ui.io().key_shift() { 0.1 } else { 1.0 };
-        self.shift.hue = turned(self.shift.hue + 5.0 * arrow(Key::RightArrow, Key::LeftArrow));
-        self.shift.brightness = (self.shift.brightness + 0.05 * arrow(Key::UpArrow, Key::DownArrow)).clamp(-1.0, 1.0);
+        self.arrows(ui, |key| on.key(ui, key));
 
         let dl = theme::paint();
         wheel::face(&dl, centre, r, 1.0);
@@ -268,6 +266,19 @@ impl Open {
             }
         }
         on.ring(ui, &dl, false);
+    }
+
+    /// The arrows: across turns the hue, up and down goes lighter and darker,
+    /// with Shift a tenth as far.
+    pub(super) fn arrows(&mut self, ui: &Ui, pressed: impl Fn(Key) -> bool) {
+        let by = |more, less| f32::from(i8::from(pressed(more)) - i8::from(pressed(less))) * if ui.io().key_shift() { 0.1 } else { 1.0 };
+        let (turn, light) = (by(Key::RightArrow, Key::LeftArrow), by(Key::UpArrow, Key::DownArrow));
+        if turn != 0.0 {
+            self.shift.hue = turned(self.shift.hue + 5.0 * turn);
+        }
+        if light != 0.0 {
+            self.shift.brightness = (self.shift.brightness + 0.05 * light).clamp(-1.0, 1.0);
+        }
     }
 
     fn steer(&mut self, ui: &Ui, hand: Hand, here: [f32; 2]) {
@@ -312,9 +323,11 @@ impl Open {
             self.movement(ui);
         }
         if self.band(ui, 3, "colour-many-leave", "Leave alone") {
+            let left: Vec<&str> = self.items.iter().filter(|i| i.team).map(|i| i.name.as_str()).collect();
+            let left = if left.is_empty() { "None of these is a team's".to_owned() } else { format!("These: {}", left.join(", ")) };
             let [greys, teams] = &mut self.leave;
             flag(ui, "colour-many-greys", Tip::new("Greys", "Leaves what has next to no colour as it is"), "", greys);
-            let tip = Tip::new("Team colours", "Leaves what has red or blue in its name as it is: it tells the teams apart");
+            let tip = Tip::new("Team colours", "Leaves what has red or blue in its name as it is: it tells the teams apart").note(&left);
             flag(ui, "colour-many-teams", tip, "red and blue stay", teams);
         }
         if !self.textures {

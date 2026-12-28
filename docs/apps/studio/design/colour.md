@@ -129,6 +129,8 @@ The frame loop draws that one frame into a picture it can read back
 | Yours | Made by hand, or from a picture (up to 12 colours) | `sources/colours.json` in the package that edits go to |
 | The game's | UNSC, Covenant, Forerunner, Flood, and each level's sky, read from the tags on the player's own disc | Studio's cache only |
 
+- A right click on a swatch copies its code, keeps it, and with **Find where
+  it is used** shows only what of the level, or of the tag, has that colour.
 - When Studio shows swatches with a disc attached, it reads the game's sets
   automatically in the background. The swatch menu can read them again.
   The sets stay in Studio's cache (`app::colours::game`).
@@ -167,6 +169,7 @@ one floating window.
 | Dark to light | In the Ready-made menu for colours, or a band for pictures. One gradient for each group of pictures and one for the colours, with what they are beside what they are to be. The one last used has hills under it. A drag of one bar onto another row gives it the same gradient |
 | Move them all | Hue, Rich, Light and Strength. Warmth is in the band's menu |
 | Pull together | Towards one colour, and how far. **Keep brightness** keeps each as light as it was |
+| Left and Right, Up and Down | Turn the hue, and go lighter or darker, wherever in the pane the keyboard is. With Shift a tenth as far |
 | Leave alone | Greys, and what has red or blue in its name. The second is on from the start |
 | Copies | How many of the changed pictures other levels have too. They stay as they are there |
 

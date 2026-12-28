@@ -217,6 +217,18 @@ pub(crate) fn open(title: &str, items: Vec<Item>) {
     OPEN.with(|open| *open.borrow_mut() = Some(o));
 }
 
+/// Shows only what has `colour`, or one that cannot be told from it.
+pub(crate) fn find(colour: Colour) {
+    /// How far off a colour that was written and read again can be.
+    const SAME: f32 = 1.0;
+    OPEN.with(|o| {
+        if let Some(o) = o.borrow_mut().as_mut() {
+            o.typed.clear();
+            o.close_to = (colour.shown, SAME);
+        }
+    });
+}
+
 /// The colours are, or in one that was opened for the pictures those of the
 /// ground and what grows on it: a wall is what it
 /// was built of, and fine detail goes with what it is laid over.
@@ -479,6 +491,10 @@ impl Open {
             }
             if press(Key::Enter) && self.changed() {
                 return Some(Told::Keep);
+            }
+            // Among pictures the arrows go from card to card.
+            if !self.textures && !io.key_alt() {
+                self.arrows(ui, |key| ui.is_key_pressed(key));
             }
         }
         if press(Key::Escape) {
