@@ -400,3 +400,16 @@ fn a_forge_click_waits_for_the_logical_row_even_when_the_list_has_focus() {
     focus(&mut m, row_at(2));
     assert_eq!(r.pulse(&m), A);
 }
+
+#[test]
+fn a_rebound_widget_cannot_confirm_the_wrong_row() {
+    let (mut m, rows) = fixture();
+    let mut r = rig(FULL);
+    r.feed(PointerInput { primary_edge: Some(true), ..on(320.0, 240.0) });
+    assert_eq!(r.pulse(&m), DOWN);
+    focus(&mut m, row_at(2));
+    m.put_u32(row_at(2) + 0x70, rows[1].0);
+    assert_eq!(r.pulse(&m), DOWN, "the old widget holds row one");
+    m.put_u32(row_at(2) + 0x70, rows[2].0);
+    assert_eq!(r.pulse(&m), A);
+}

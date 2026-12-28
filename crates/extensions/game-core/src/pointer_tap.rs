@@ -89,14 +89,14 @@ impl PointerSource for InputPointer {
         let seq = pointer::motion_seq(id);
         let moved = self.seen.is_some_and(|(i, s)| i != id || s != seq);
         self.seen = Some((id, seq));
-        let edges = pointer::take_edges(id);
+        let (edges, pos) = pointer::global().take_input(id);
         let edge = |b| match (edges.pressed(b), edges.released(b)) {
             (true, _) => Some(true),
             (false, true) => Some(false),
             _ => None,
         };
         Some(PointerInput {
-            pos: pointer::pos(id),
+            pos,
             moved,
             primary_edge: edge(Button::Primary),
             secondary_edge: edge(Button::Secondary),
@@ -502,7 +502,9 @@ impl PointerTap {
             self.goal = None;
             return 0;
         }
-        let arrived = if goal.kind == Kind::Row && goal.list == Some(goal.widget) {
+        // Scrolling can rebind a visible widget while the pad walks.
+        // Confirm the logical row even when the widget address survived.
+        let arrived = if goal.kind == Kind::Row && goal.row.is_some() && owner.row.is_some() {
             owner.list == goal.list && owner.row == goal.row
         } else {
             focused(m, owner.leaf, goal.widget)
