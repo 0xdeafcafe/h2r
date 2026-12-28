@@ -6,10 +6,11 @@
 //! From outside, the paint is on the far half of a ball round the level's
 //! eye, as far off as the furthest piece, and the pieces stand in it.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use sky_edit::{Kind, Layer, Sky, angles, way};
-use skybox::{Camera, Canvas, Placed, Scene, draw};
+use skybox::{Camera, Canvas, Scene, Shape, draw};
 use starter_map::sky::shown as display;
 
 use super::App;
@@ -68,18 +69,16 @@ pub fn reach(shown: &Shown) -> f32 {
     points.map(|p| dot(p.at, p.at)).fold(0.0, f32::max).sqrt().max(LEAST) * 1.02
 }
 
-/// `piece` with what of it stands between `eye` and the middle left out, when
+/// The shape with what stands between `eye` and the middle left out, when
 /// it goes all round: a dome is looked into.
-fn opened(piece: &Placed, eye: [f32; 3]) -> Placed {
-    let shape = &piece.shape;
+pub(crate) fn opened(shape: &Shape, eye: [f32; 3]) -> Cow<'_, Shape> {
     let middle = shape.middle();
     let round = shape.points.iter().map(|p| (0..3).map(|i| (p.at[i] - middle[i]).powi(2)).sum::<f32>()).fold(0.0, f32::max).sqrt();
     if dot(middle, middle).sqrt() >= round * 0.8 {
-        return piece.clone();
+        return Cow::Borrowed(shape);
     }
     let behind = |t: &[u32; 3]| dot(shape.corners(*t).iter().fold([0.0; 3], |sum, p| std::array::from_fn(|i| sum[i] + p.at[i])), eye) <= 0.0;
-    let shape = shape.only(shape.triangles.iter().copied().filter(behind));
-    Placed { shape, ..piece.clone() }
+    Cow::Owned(shape.only(shape.triangles.iter().copied().filter(behind)))
 }
 
 /// A sky from `camera`, in a ball of `radius`. `alone`: only that piece is
@@ -97,7 +96,7 @@ pub fn draw_outside(paint: &skybox::Picture, shown: &Shown, camera: &Camera, rad
     });
     for (piece, paint) in shown.scene.pieces.iter().zip(&shown.paints) {
         if alone.is_none_or(|id| id == piece.id) {
-            canvas.shape(camera, &opened(piece, camera.eye).shape, paint);
+            canvas.shape(camera, &opened(&piece.shape, camera.eye), paint);
         }
     }
     canvas

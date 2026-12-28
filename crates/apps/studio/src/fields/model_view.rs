@@ -6,6 +6,8 @@
 //! and `anim.port`; this keeps only the pictures of it: the game's own
 //! ([`ObjectPicture`]), and a plain one where that has none.
 
+pub(crate) mod selection;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -14,14 +16,18 @@ use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
 use scenario_edit::geometry::Camera;
 
+use self::selection::{Projection, Surfaces, Under};
+
 use crate::App;
 use crate::app::art_reads::is_reading;
 use crate::app::map_pack::Picture;
 use crate::app::model_view::{self, Posed, Setup, Shading};
 use crate::app::object_picture::ObjectPicture;
+use crate::ui::kit::marks::Over;
 use crate::ui::kit::stage::StageHit;
 use crate::ui::map_list::MapListUi;
 use crate::viewport::Gpu;
+use crate::viewport::selection_outline::Style;
 
 /// The tab's id (`tag.view`'s `tab`).
 pub const ID: &str = "model";
@@ -40,6 +46,13 @@ struct Drawn {
     bounds: model_view::framing::Bounds,
     /// The plain picture, once it is asked for.
     texture: Option<Texture>,
+    surfaces: Surfaces,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Pick {
+    Mesh(Under),
+    Seat(String),
 }
 
 /// The picture last drawn, and what it was drawn of.
@@ -49,12 +62,72 @@ pub struct ModelUi {
     of: Option<TagId>,
     /// The same by the game's renderer.
     whole: ObjectPicture,
+    picked: Option<Pick>,
+    seats: Option<((TagId, u64), Vec<(String, String)>)>,
 }
 
 impl ModelUi {
     /// How long what moves by itself in the picture takes to come round.
     pub(crate) fn swing(&self) -> Option<f64> {
         self.whole.swing()
+    }
+
+    pub(crate) fn pick_mesh(&mut self, mesh: Under) {
+        self.picked = Some(Pick::Mesh(mesh));
+    }
+
+    /// Pick the closest posed part, fitting or visible seat marker in the well.
+    pub(crate) fn selection(&mut self, ui: &Ui, app: &mut App, tag: TagId, group: [u8; 4], hit: &StageHit) {
+        let Some((_, Ok(drawn))) = &mut self.shown else { return };
+        if hit.picked {
+            self.picked = None;
+        }
+        let room = std::array::from_fn(|i| hit.touch.max[i] - hit.touch.min[i]);
+        let aspect = drawn.size[0] as f32 / drawn.size[1].max(1) as f32;
+        let picture = Projection::new(&drawn.posed, &drawn.camera, aspect, hit.touch.min, room);
+        let over = Over::new(hit.touch.min, room);
+        let mut markers = Vec::new();
+        if group == *b"vehi" {
+            let doc = app.shown_tags();
+            let key = (tag, doc.rev());
+            if self.seats.as_ref().is_none_or(|(was, _)| *was != key) {
+                let vehicle = crate::app::tag_api::read_tag(doc, tag).unwrap_or_default();
+                let seats = vehicle["fields"]["seats"].as_array().into_iter().flatten().filter_map(|seat| {
+                    let label = seat["label"].as_str().filter(|s| !s.is_empty())?;
+                    let marker = seat["seat_marker_name"].as_str().filter(|s| !s.is_empty())?;
+                    Some((label.to_owned(), marker.to_owned()))
+                });
+                self.seats = Some((key, seats.collect()));
+            }
+            if let Some((_, seats)) = &self.seats {
+                for (name, at) in &drawn.posed.markers {
+                    let Some((uv, _)) = model_view::project(&drawn.camera, aspect, at.position) else { continue };
+                    markers.extend(seats.iter().filter(|(_, marker)| marker == name).map(|(label, _)| (label.clone(), uv)));
+                }
+            }
+        }
+        let mouse = ui.io().mouse_pos();
+        let at = hit.at.or_else(|| (hit.touch.hovered && !hit.touch.held).then(|| {
+            std::array::from_fn(|i| (mouse[i] - hit.touch.min[i]) / room[i].max(1.0))
+        }));
+        let near_point = at.and_then(|_| over.point_at(&markers, mouse));
+        let hovered = near_point.map(|n| Pick::Seat(markers[n].0.clone())).or_else(|| {
+            drawn.surfaces.at(app, tag, &drawn.posed, &drawn.camera, aspect, at?).map(Pick::Mesh)
+        });
+        if hit.at.is_some() {
+            self.picked.clone_from(&hovered);
+        }
+        if let Some(Pick::Mesh(which)) = hovered.as_ref().filter(|which| self.picked.as_ref() != Some(*which)) {
+            drawn.surfaces.draw(ui, app, tag, &picture, which, Style::Hovered);
+        }
+        if let Some(Pick::Mesh(which)) = &self.picked {
+            drawn.surfaces.draw(ui, app, tag, &picture, which, Style::Selected);
+        }
+        let seat = match self.picked.as_ref() {
+            Some(Pick::Seat(label)) => Some(label.as_str()),
+            _ => None,
+        };
+        over.named_points(ui, &markers, seat, near_point);
     }
 
     fn forget(&mut self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
@@ -176,12 +249,15 @@ fn redraw(ui: &Ui, app: &mut App, tag: TagId, group: [u8; 4], gpu: &mut Gpu<'_>,
             return;
         }
         st.forget(gpu, pictures);
+        if st.of != Some(tag) {
+            st.picked = None;
+        }
         st.of = Some(tag);
         let key = if reading { String::new() } else { key };
         let drawn = posed.map(|posed| {
             let bottom = crate::ui::kit::tokens::size::ROW * 1.5 / view[1].max(1.0);
             let (camera, bounds) = model_view::stage_camera(&posed, &state.orbit, group, size, bottom);
-            Drawn { posed, camera, size, bounds, texture: None }
+            Drawn { posed, camera, size, bounds, texture: None, surfaces: Surfaces::default() }
         });
         st.shown = Some((key, drawn));
     }

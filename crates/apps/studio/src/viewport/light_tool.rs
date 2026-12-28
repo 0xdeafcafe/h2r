@@ -3,9 +3,13 @@
 //! reaches, and what a press does. The arrows of the picked one are
 //! [`super::lighting`]'s; what a press makes is `app::light_hand`'s.
 
-use dear_imgui_rs::{MouseButton, Ui};
-use scenario_edit::geometry::{Camera, Vec3, cross, normalize};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
+use dear_imgui_rs::{MouseButton, Ui};
+use scenario_edit::geometry::{Camera, Vec3, cross, normalize, transform};
+
+use super::picture_depth::Depth;
+use super::selection_outline::{Outline, Style};
 use super::stage::Stage;
 use super::{GizmoOp, Pointer, Press, ViewportView, gizmo_snap};
 use crate::app::level_tab::LevelTab;
@@ -179,9 +183,15 @@ fn finish(stage: &mut dyn Stage, grab: Grab) {
     }
 }
 
+#[derive(Default)]
+pub(super) struct LightOutlines {
+    picked: Outline,
+    pointed: Outline,
+}
+
 /// The dots of the lights, and how far the picked one reaches, over the
 /// picture `camera` drew.
-pub(super) fn overlay(ui: &Ui, stage: &dyn Stage, camera: &Camera, origin: [f32; 2], size: [f32; 2]) {
+pub(super) fn overlay(ui: &Ui, stage: &dyn Stage, camera: &Camera, origin: [f32; 2], size: [f32; 2], ink: &mut LightOutlines, depth: &Depth) {
     let desk = stage.desk();
     if desk.level_tab != Some(LevelTab::Lighting) {
         return;
@@ -208,13 +218,27 @@ pub(super) fn overlay(ui: &Ui, stage: &dyn Stage, camera: &Camera, origin: [f32;
             }
         }
     }
+    let matrix = camera.view_proj(s.aspect);
+    let mut picked_center = None;
+    let mut pointed_center = None;
     for (n, row) in tool.rows.iter().enumerate().filter(|(_, r)| dotted(r)) {
-        let Some(at) = row.position.and_then(|p| s.at(p)) else { continue };
+        let drag = tool.drag.filter(|(i, _)| placement(&row.id) == Some(*i)).map(|(_, p)| p);
+        let Some(p) = drag.or(row.position) else { continue };
+        let Some(at) = s.at(p) else { continue };
         let picked = tool.selected.as_ref() == Some(&row.id);
+        let center = transform(&matrix, [p[0], p[1], p[2], 1.0]);
+        if picked {
+            picked_center = Some(center);
+        } else if under == Some(n) {
+            pointed_center = Some(center);
+        } else if depth.visible_clip(center) {
+            list.add_circle(at, DOT + 1.5, EDGE).filled(true).build();
+        }
         let [r, g, b] = row.colour.unwrap_or(PLAIN).map(|c| c.clamp(0.0, 1.0));
-        let wide = if picked || under == Some(n) { DOT + 2.0 } else { DOT };
-        list.add_circle(at, wide + 1.5, if picked { ACCENT } else { EDGE }).filled(true).build();
-        list.add_circle(at, wide, [r, g, b, 1.0]).filled(true).build();
+        let wide = DOT;
+        if depth.visible_clip(center) {
+            list.add_circle(at, wide, [r, g, b, 1.0]).filled(true).build();
+        }
         crate::ui::kit::overlay::record_overlay_block("light", [at[0] - wide, at[1] - wide], [2.0 * wide; 2]);
         if under == Some(n) && !picked {
             let [w, h] = ui.calc_text_size(&row.name);
@@ -223,6 +247,26 @@ pub(super) fn overlay(ui: &Ui, stage: &dyn Stage, camera: &Camera, origin: [f32;
             list.add_text([x, y], WORDS, &row.name);
         }
     }
+    let rect = [origin[0], origin[1], size[0], size[1]];
+    for (center, outline, style) in [
+        (pointed_center, &mut ink.pointed, Style::Hovered),
+        (picked_center, &mut ink.picked, Style::Selected),
+    ] {
+        let mut key = DefaultHasher::new();
+        matrix.map(|v| v.map(f32::to_bits)).hash(&mut key);
+        desk.session.world_rev().hash(&mut key);
+        desk.layers.visible(scenario_edit::layers::LayerId::Structure).hash(&mut key);
+        center.map(|p| p.map(f32::to_bits)).hash(&mut key);
+        outline.update(key.finish(), size.map(|n| n.max(1.0) as u32), |o| {
+            if let Some(center) = center {
+                o.enable_depth();
+                o.push_disc(center, DOT);
+                o.apply_visibility(|p| depth.visible_clip(p));
+            }
+        });
+        outline.draw(ui, rect, style);
+    }
+
 }
 
 #[cfg(test)]

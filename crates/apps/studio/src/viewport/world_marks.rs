@@ -46,6 +46,15 @@ const RING_SEGMENTS: usize = 24;
 pub(super) const BOX_EDGES: [(usize, usize); 12] =
     [(0, 1), (1, 3), (3, 2), (2, 0), (4, 5), (5, 7), (7, 6), (6, 4), (0, 4), (1, 5), (2, 6), (3, 7)];
 
+/// The same octahedron for the viewport and its selection silhouette.
+pub(super) fn dot_triangles(center: Vec3, radius: f32) -> impl Iterator<Item = [Vec3; 3]> {
+    (0..8).map(move |corner| std::array::from_fn(|axis| {
+        let mut p = center;
+        p[axis] += if corner & (1 << (2 - axis)) == 0 { -radius } else { radius };
+        p
+    }))
+}
+
 /// Marks in world space, in the gameplay view's three classes: translucent
 /// fills, wires and glyphs.
 #[derive(Clone, Debug, Default)]
@@ -140,20 +149,12 @@ impl Marks {
         if center.iter().any(|n| !n.is_finite()) || !radius.is_finite() {
             return;
         }
-        for sx in [-1.0f32, 1.0] {
-            for sy in [-1.0f32, 1.0] {
-                for sz in [-1.0f32, 1.0] {
-                    let normal = geometry::normalize([sx, sy, sz]);
-                    let tip = |axis: usize, sign: f32| {
-                        let mut p = center;
-                        p[axis] += sign * radius;
-                        p
-                    };
-                    for p in [tip(0, sx), tip(1, sy), tip(2, sz)] {
-                        self.batches.glyphs.push(vertex(p, center, normal, color));
-                    }
-                }
-            }
+        for points in dot_triangles(center, radius) {
+            let normal = geometry::normalize(geometry::sub(
+                geometry::scale(geometry::add(geometry::add(points[0], points[1]), points[2]), 1.0 / 3.0),
+                center,
+            ));
+            self.batches.glyphs.extend(points.map(|p| vertex(p, center, normal, color)));
         }
     }
 

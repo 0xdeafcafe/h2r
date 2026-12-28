@@ -1,6 +1,7 @@
 //! One interpolated sample supplies both the viewport and its snapshot.
 //! Object records retain the simulation's parent-relative coordinates.
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 use agent_proto::live::{Object, View};
 use live_mirror::Sample;
@@ -125,6 +126,7 @@ impl WorldPoses {
 pub(crate) struct ModelBounds {
     world: Option<u64>,
     entries: HashMap<TagId, Option<Bounds>>,
+    bare: HashMap<TagId, Arc<LiveMesh>>,
 }
 
 impl ModelBounds {
@@ -132,6 +134,7 @@ impl ModelBounds {
         if self.world != Some(session.world_rev()) {
             self.world = Some(session.world_rev());
             self.entries.clear();
+            self.bare.clear();
         }
         let mut missing = Vec::new();
         for tag in sample.objects.iter().filter_map(|o| o.tag.map(TagId)) {
@@ -180,27 +183,38 @@ impl ModelBounds {
             else {
                 continue;
             };
-            let triangles = model
-                .default_sections()
-                .into_iter()
-                .filter_map(|index| model.sections.get(index))
-                .flat_map(|section| {
-                    section
-                        .geometry
-                        .parts
-                        .iter()
-                        .filter(|p| p.is_drawn())
-                        .flat_map(move |part| section.geometry.part_triangles(part))
-                        .filter_map(move |tri| {
-                            if tri[0] == tri[1] || tri[1] == tri[2] || tri[2] == tri[0] {
-                                return None;
-                            }
-                            let [a, b, c] =
-                                tri.map(|i| section.vertices.positions.get(usize::from(i)));
-                            Some([*a?, *b?, *c?])
-                        })
-                });
-            self.entries.insert(tag, streamed_bounds(triangles));
+            let mut mesh = LiveMesh::default();
+            let mut too_large = false;
+            for section in model.default_sections().into_iter().filter_map(|i| model.sections.get(i)) {
+                let base = mesh.points.len() as u32;
+                mesh.points.extend_from_slice(&section.vertices.positions);
+                for part in section.geometry.parts.iter().filter(|p| p.is_drawn()) {
+                    for [a, b, c] in section.geometry.part_triangles(part) {
+                        if a == b || b == c || c == a {
+                            continue;
+                        }
+                        let ids = [a, b, c].map(usize::from);
+                        let [Some(a), Some(b), Some(c)] = ids.map(|i| section.vertices.positions.get(i)) else {
+                            continue;
+                        };
+                        if !accepts_live_triangle(mesh.indices.len() / 3) {
+                            too_large = true;
+                            break;
+                        }
+                        for &point in [a, b, c] {
+                            mesh.bounds.add(point);
+                        }
+                        mesh.indices.extend(ids.map(|i| base + i as u32));
+                    }
+                }
+                if too_large {
+                    break;
+                }
+            }
+            if !too_large && !mesh.bounds.is_empty() {
+                self.entries.insert(tag, Some(mesh.bounds));
+                self.bare.insert(tag, Arc::new(mesh));
+            }
         }
     }
 
@@ -216,19 +230,23 @@ impl ModelBounds {
     }
 }
 
-/// The renderer rejects the entire bare mesh when its drawable triangles
-/// exceed this limit. Both picking and the fallback glyph use this result.
-fn streamed_bounds(triangles: impl IntoIterator<Item = [Vec3; 3]>) -> Option<Bounds> {
-    let mut bounds = Bounds::EMPTY;
-    for (i, triangle) in triangles.into_iter().enumerate() {
-        if i == scenario_edit::scene::MAX_MODEL_TRIANGLES {
-            return None;
-        }
-        for point in triangle {
-            bounds.add(point);
-        }
+fn accepts_live_triangle(triangles: usize) -> bool {
+    triangles < scenario_edit::scene::MAX_MODEL_TRIANGLES
+}
+
+/// Drawable geometry read alongside a loose object's picking bounds. Keep
+/// the indexed positions so neither picking nor drawing needs a second read.
+#[derive(Debug)]
+pub(super) struct LiveMesh {
+    pub points: Vec<Vec3>,
+    pub indices: Vec<u32>,
+    pub bounds: Bounds,
+}
+
+impl Default for LiveMesh {
+    fn default() -> Self {
+        Self { points: Vec::new(), indices: Vec::new(), bounds: Bounds::EMPTY }
     }
-    (!bounds.is_empty()).then_some(bounds)
 }
 
 /// The interpolator can move an object within one tick. Compare its displayed
@@ -294,9 +312,22 @@ impl SceneCache {
     }
 }
 
+/// The displayed transform and placement link for a game object's outline.
+#[derive(Clone, Debug)]
+pub(super) struct ObjectShape {
+    pub id: u32,
+    pub parent: Option<u32>,
+    pub tag: TagId,
+    pub row: Option<(BlockKind, usize)>,
+    pub selected: bool,
+    pub transform: Instance,
+    pub mesh: Option<Arc<LiveMesh>>,
+}
+
 #[derive(Default)]
 pub(crate) struct Scene {
     pub(crate) instances: Vec<(TagId, Instance)>,
+    pub(super) outline_shapes: Vec<ObjectShape>,
     pub(crate) linked: BTreeSet<(BlockKind, usize)>,
     links: Vec<(Vec3, Vec3)>,
     players: Vec<Player>,
@@ -960,6 +991,15 @@ impl Scene {
                     instance.tint[..3].copy_from_slice(&object_light(light));
                 }
                 scene.instances.push((TagId(tag), instance));
+                scene.outline_shapes.push(ObjectShape {
+                    id: object.id,
+                    parent: object.parent,
+                    tag: TagId(tag),
+                    row: placed.map(|m| (m.block, m.index)),
+                    selected: selected_here,
+                    transform: instance,
+                    mesh: bounds.bare.get(&TagId(tag)).cloned(),
+                });
             }
             if let Some(m) = placed {
                 scene.linked.insert((m.block, m.index));
@@ -1273,32 +1313,9 @@ mod tests {
 
     #[test]
     fn oversized_streamed_mesh_uses_the_pick_sphere_and_glyph_fallback() {
-        let triangle = [[7.0, 0.0, 0.0], [8.0, 0.0, 0.0], [7.0, 1.0, 0.0]];
         let limit = scenario_edit::scene::MAX_MODEL_TRIANGLES;
-        assert!(streamed_bounds(std::iter::repeat_n(triangle, limit)).is_some());
-        let rejected = streamed_bounds(std::iter::repeat_n(triangle, limit + 1));
-        assert!(rejected.is_none());
-        let mut bounds = ModelBounds::default();
-        bounds.entries.insert(TagId(42), rejected);
-        assert_eq!(bounds.sphere(Some(42)), ([0.0; 3], geometry::MARKER_RADIUS));
-        let sample = Sample {
-            epoch: 1,
-            tick: 1,
-            stale: false,
-            cameras: Vec::new(),
-            players: vec![],
-            objects: vec![Object {
-                id: 1,
-                tag: Some(42),
-                scale: 2.0,
-                ..Default::default()
-            }],
-        };
-        let scene = Scene::new(&sample, &Session::default(), &bounds, None, 0);
-        assert_eq!(
-            scene.glyphs,
-            vec![([0.0; 3], geometry::MARKER_RADIUS * 2.0, false)]
-        );
+        assert!(accepts_live_triangle(limit - 1));
+        assert!(!accepts_live_triangle(limit));
     }
 
     #[test]

@@ -587,7 +587,7 @@ h2 agent render.parity '{"arm": true}'
   | `object` | `render.pick`'s sphere hit | `handle`, `definition` |
   | `light` | an active light of the guest's array whose origin is within `radius` window pixels (`lights_agent::picked_lights`) | `handle`, `definition` (the `ligh`), `source` (`placed`, `object`, `effect`), `placement`, `owner`, `marker` |
   | `flare` | an active lens flare entry within `radius` (`render.flares`' entries) | `definition` (the lens) |
-  | `decal` | a decal quad of the last sealed frame | `cluster`, `definition` (the bitmap) |
+  | `decal` | a decal quad of the last sealed frame | `cluster`, `definition` (the bitmap), `quads` (the record's rendered quads in world coordinates) |
   | `sky` | nothing seen | `bsp` |
 
   `hit` is a seen light or flare when there is one (not more than 0.25

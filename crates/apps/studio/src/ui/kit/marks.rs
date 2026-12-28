@@ -15,6 +15,7 @@ use super::bar::{self, glass};
 use super::tokens::{self as t, size, space};
 use super::touch::{fill, mid, text};
 use crate::theme;
+use crate::viewport::selection_outline::{Outline, Style};
 
 const LINE: f32 = 2.0;
 const BONE: f32 = 1.5;
@@ -90,6 +91,23 @@ fn off_line(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
 /// The colour of a bar with `left` of it to go.
 fn health_ink(left: f32) -> [f32; 4] {
     if left > 0.5 { t::OK } else { t::GOLD }
+}
+
+/// A billboard point has a circular footprint in the picture.
+fn point_outline(ui: &Ui, outline: &mut Outline, [x, y]: [f32; 2], style: Style) {
+    const SIDE: u32 = 12;
+    const SEGMENTS: usize = 16;
+    let half = SIDE as f32 * 0.5;
+    outline.update(0, [SIDE; 2], |outline| {
+        let rim = |n: usize| {
+            let (sin, cos) = (std::f32::consts::TAU * n as f32 / SEGMENTS as f32).sin_cos();
+            [half + cos * POINT, half + sin * POINT]
+        };
+        for n in 0..SEGMENTS {
+            outline.push_screen([[half; 2], rim(n), rim(n + 1)]);
+        }
+    });
+    outline.draw(ui, [x - half, y - half, SIDE as f32, SIDE as f32], style);
 }
 
 /// A picture on the screen.
@@ -277,41 +295,44 @@ impl Over {
         dl.add_rect([x - HANDLE, y - HANDLE], [x + HANDLE, y + HANDLE], theme::ink(t::STAGE_GOLD)).thickness(EDGE).build();
     }
 
+    /// The nearest visible point in reach of the pointer, in window points.
+    pub(crate) fn point_at(&self, points: &[(String, [f32; 2])], mouse: [f32; 2]) -> Option<usize> {
+        if !(0..2).all(|axis| (self.min[axis]..self.max[axis]).contains(&mouse[axis])) {
+            return None;
+        }
+        points.iter().enumerate().filter_map(|(n, (_, uv))| {
+            let [x, y] = self.at(*uv);
+            let far = (x - mouse[0]).hypot(y - mouse[1]);
+            (far < NEAR).then_some((n, far))
+        }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(n, _)| n)
+    }
+
     /// Named points. The one by the pointer says its name, and so does the
     /// one `picked`.
     pub(crate) fn points(&self, ui: &Ui, points: &[(String, [f32; 2])], picked: Option<&str>) {
+        self.named_points(ui, points, picked, self.point_at(points, ui.io().mouse_pos()));
+    }
+
+    pub(crate) fn named_points(&self, ui: &Ui, points: &[(String, [f32; 2])], picked: Option<&str>, hovered: Option<usize>) {
         let dl = theme::paint();
         let _clip = dl.clip(self.min, self.max);
-        let mouse = ui.io().mouse_pos();
-        let mut near: Option<(usize, f32)> = None;
+        let mut outline = Outline::default();
         for (n, (name, p)) in points.iter().enumerate() {
-            let p = self.at(*p);
-            let on = picked == Some(name.as_str());
-            dl.add_circle(
-                p,
-                if on { POINT + 1.0 } else { POINT },
-                theme::ink(if on { t::ACCENT } else { t::POINT }),
-            )
-            .filled(true)
-            .build();
-            let far = (p[0] - mouse[0]).hypot(p[1] - mouse[1]);
-            if far < NEAR && near.is_none_or(|(_, best)| far < best) {
-                near = Some((n, far));
-            }
+            let centre = self.at(*p);
+            dl.add_circle(centre, POINT, theme::ink(t::POINT)).filled(true).build();
+            let style = if picked == Some(name.as_str()) {
+                Style::Selected
+            } else if hovered == Some(n) {
+                Style::Hovered
+            } else {
+                continue;
+            };
+            point_outline(ui, &mut outline, centre, style);
         }
-        let said = near.map(|(n, _)| n).or_else(|| {
-            points
-                .iter()
-                .position(|(name, _)| picked == Some(name.as_str()))
-        });
+        let said = hovered.or_else(|| points.iter().position(|(name, _)| picked == Some(name.as_str())));
         if let Some((name, p)) = said.and_then(|n| points.get(n)) {
             let p = self.at(*p);
-            self.chip(
-                ui,
-                [p[0] + space::WORD, p[1] - size::ROW - space::ICON],
-                name,
-                t::TEXT,
-            );
+            self.chip(ui, [p[0] + space::WORD, p[1] - size::ROW - space::ICON], name, t::TEXT);
         }
     }
 

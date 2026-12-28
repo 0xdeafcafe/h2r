@@ -26,6 +26,7 @@ pub(crate) struct ToolView {
     sculpt: sculpt::SculptBrush,
     /// Edit mode's pointer, hover and gizmo drag.
     pub(super) mesh: mesh_tool::MeshInput,
+    pub(super) area_outlines: bsp_area::AreaOutlines,
     daylight: daylight::Daylight,
     /// The sun and moon handles stay away: the picture's screen has bars of its
     /// own.
@@ -132,12 +133,14 @@ impl ViewportView {
     ) -> (bool, bool) {
         let Over { camera, origin, size, by_game } = *over;
         // The people of a cinematic, under every handle.
-        self.ghosts(ui, &*stage, gpu, over, free);
+        let over_actor = self.ghosts(ui, stage, gpu, over, free);
+        let creature_hover = free && !over_actor && !self.tool_armed() && !ui.io().key_alt();
+        self.tools.creature.outline(ui, &stage.desk(), over, creature_hover, self.picture_marks.depth());
         // The sculpt brush, while it is on (viewport/sculpt.rs).
         let (over_brush, using_brush) = self.tools.sculpt.run(ui, stage, origin, size, camera);
         // The whole BSP: its selection gestures, drags and paint
         // (viewport/bsp_whole.rs).
-        let (over_whole, using_whole) = self.tools.whole.run(ui, stage, origin, size, camera, free);
+        let (over_whole, using_whole) = self.tools.whole.run(ui, stage, origin, size, camera, free, self.picture_marks.depth());
         // Edit mode's wire, selection and normals over the level.
         self.mesh_overlay(ui, &stage.desk(), GizmoSurface::Viewport, camera, origin, size, by_game);
         // The hovered and the selected BSP area, in the geometry mode.
@@ -152,7 +155,7 @@ impl ViewportView {
         // The mists that stand somewhere, and the picked one's handles.
         mist_tool::overlay(ui, stage, camera, origin, size);
         // The Light tool's dots, and how far the picked light reaches.
-        light_tool::overlay(ui, &*stage, camera, origin, size);
+        light_tool::overlay(ui, &*stage, camera, origin, size, &mut self.light_ink, self.picture_marks.depth());
         // Ground's and Paint's ring, and the last hill's arrow.
         terrain_tool::overlay(ui, &stage.desk(), camera, origin, size, by_game);
         // The building in hand, and the arrows it is pulled by.
@@ -166,7 +169,7 @@ impl ViewportView {
         // The sun and moon handles in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
-        (over_brush || over_whole || over_day, using_brush || using_whole || using_day)
+        (over_actor || over_brush || over_whole || over_day, using_brush || using_whole || using_day)
     }
 
     pub(super) fn hover_rest(

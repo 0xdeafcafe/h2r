@@ -1038,16 +1038,14 @@ the list, the hover pick and the outline are
 | What | How |
 |---|---|
 | Mode | **Select** picks placements and shows their gizmo. Double-click a BSP surface to open its geometry. **More > Edit area geometry** uses a single click to pick an area for editing. `geometry.open` does the same for a cluster or instanced definition. |
-| Hover | Geometry mode, nothing open: the one area under the cursor (the nearest cluster triangle, either side) gets one thin outline, the convex hull of its projected vertices, and a one-line chip at the cursor: `Cluster 12 · BSP foundation_a` |
-| Selected | A solid outline, and `Cluster 12 · BSP foundation_a` with its kind on the World's chip, at the bottom left. Nothing else is boxed |
-| Picker | **Level structure** groups cluster and instance rows by BSP. Hover outlines a cluster, click frames it, and double-click, Return or the row's edit icon focuses its mesh. Raw **Structure tags** open in Tag data. |
+| Hover | Geometry mode, nothing open: the one area under the cursor (the nearest cluster triangle, either side) gets a thin blue silhouette of its render triangles, and a one-line chip at the cursor: `Cluster 12 · BSP foundation_a` |
+| Selected | A thicker blue silhouette with a light fill, and `Cluster 12 · BSP foundation_a` with its kind on the World's chip, at the bottom left |
+| Picker | **Level structure** groups cluster and instance rows by BSP. Hover outlines a cluster or the placements of an instanced definition, click frames it, and double-click, Return or the row's edit icon focuses its mesh. Raw **Structure tags** open in Tag data. |
 | Leaving | **Objects** closes the open area (edits stay) and keeps the pick; Tab does the same in edit mode |
 
 The cluster triangles that hover picks are read once a map, the first time
 the geometry mode hovers (`geometry_edit::areas::read_areas`); the list is
-the Modeling targets' (`geometry_edit::list`) grouped by BSP. Cluster
-bounds and portals are not drawn in the viewport; nothing there is
-boxed but the hovered and the selected area.
+the Modeling targets' (`geometry_edit::list`) grouped by BSP. The viewport unions the render triangles for the hovered or selected area.
 
 In the level view's BSP tab a click in the World opens the cluster under
 it and picks its face, edge or vertex in one go, with the structure's
@@ -1061,8 +1059,8 @@ and `area.hover {origin, dir}` (the hover a ray makes, with its chip,
 label and distance), in `api/areas.rs`. Each answer names the geometry's
 kind in `geometry` (`render`, `collision`, `both`); select
 and mode are `Action::Area` (`app/bsp_areas.rs`), as the window's clicks
-are. Tests: `api/tests/areas_tests.rs`, and the naming, grouping, hover and
-outline in `geometry-edit/src/areas.rs`.
+are. `viewport/bsp_area.rs` draws the silhouette using `viewport/selection_outline.rs`.
+Tests: `api/tests/areas_tests.rs` and `geometry-edit/src/areas.rs`.
 
 - **Structure editing** uses the World stage for the whole structure
   and a focused part. The mesh session holds the edits while focus changes.

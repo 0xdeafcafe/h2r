@@ -39,7 +39,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use scenario_edit::BlockKind;
-use scenario_edit::gameplay_view::{Annotation, AreaDress, Projected, Shape, Target, pack_selection_dressed};
+use scenario_edit::gameplay_view::{Annotation, AreaDress, Projected, Target, pack_selection_dressed};
 use scenario_edit::gameplay_view::Batches;
 use scenario_edit::geometry::{self, Camera, transform};
 use scenario_edit::layers::{LayerId, Layers};
@@ -47,7 +47,7 @@ use scenario_edit::marker_view::game_markers::Palette;
 
 use super::desk::Desk;
 use super::picture_depth::Depth;
-use super::selection_outline::Outline;
+use super::placement_outline::Outlines;
 use super::{gameplay, mirror};
 use agent_proto::editor::PlacementGeometry;
 
@@ -74,6 +74,8 @@ pub(crate) struct Focus {
     pub unseen: Arc<BTreeSet<(BlockKind, usize)>>,
     /// What the pointer is over.
     pub hover: Option<Target>,
+    pub live_hover: Option<u32>,
+    pub surface_outline: bool,
 }
 
 #[derive(Default)]
@@ -98,12 +100,13 @@ pub(crate) struct PictureMarks {
     projected: Projected,
     view: Option<(Camera, [u32; 2])>,
     prims: Vec<Prim>,
-    /// The picked item's shape, independent of the respawn layer.
-    outline: Outline,
+    /// Selected and pointed placements, independent of the respawn layer.
+    outlines: Outlines,
+    live_scene: Option<Arc<mirror::Scene>>,
     /// The level's depth from the picture's camera, made with `view`.
     depth: Depth,
     /// The world revision and the structure's visibility `depth` was made for.
-    depth_for: Option<(u64, bool)>,
+    depth_for: Option<(u64, u64, bool)>,
     /// The game draws the markers and volumes (`play::presence::placements`):
     /// no prims are made, and no depth is rasterised.
     game_draws: bool,
@@ -245,9 +248,9 @@ impl PictureMarks {
     pub(super) fn draw_geometry(&mut self, ui: &dear_imgui_rs::Ui, desk: &Desk<'_>, camera: &Camera, rect: [f32; 4]) {
         let size = [rect[2].max(1.0) as u32, rect[3].max(1.0) as u32];
         self.refresh(desk, camera, size);
-        self.outline.draw(ui, rect);
         // The game draws them while it holds them: `prims` is then empty.
         draw_prims(ui, rect, &self.prims);
+        self.outlines.draw(ui, rect);
     }
 
     /// Whether the game draws the markers and volumes
@@ -259,6 +262,10 @@ impl PictureMarks {
     }
 
     /// What is being worked on this frame ([`Focus`]).
+    pub(super) fn set_live_scene(&mut self, live: Arc<mirror::Scene>) {
+        self.live_scene = Some(live);
+    }
+
     pub(crate) fn set_focus(&mut self, focus: Focus) {
         self.focus = focus;
     }
@@ -344,16 +351,7 @@ impl PictureMarks {
         // never for a camera move.
         let selection = (session.selection(), session.selected_volume());
         let selection_changed = self.placed_for.as_ref() != Some(&selection);
-        let picked = match selection.0.as_slice() {
-            &[(kind @ (BlockKind::NetgameEquipment | BlockKind::Weapons | BlockKind::Vehicles | BlockKind::Equipment), i)]
-                if desk.layers.placement(kind) && desk.layers.visible(LayerId::Objects) => Some(Target::Placement(kind, i)),
-            _ => None,
-        };
-        // A quiet marker under the pointer draws in its hover state; one
-        // that is drawn already is left as it is.
-        let hover = self.focus.hover.filter(|&h| {
-            self.index.iter().any(|a| a.covers(h) && !self.asked_for(a, desk.layers, &selection))
-        });
+        let hover = self.focus.hover.filter(|&h| self.index.iter().any(|a| a.covers(h)));
         // ImGui's draw list does not bind the map's shader: there a
         // boundary's strip is its plain glow. The game draws the strip.
         let dress = AreaDress { style: desk.layers.area_style, strips: false };
@@ -364,12 +362,14 @@ impl PictureMarks {
                 .index
                 .iter()
                 .filter(|a| self.asked_for(a, desk.layers, &selection) || hover.is_some_and(|h| a.covers(h)))
-                .filter(|a| Some(a.target) != picked || !matches!(&a.shape, Shape::Bounds { .. }))
                 .cloned()
                 .collect();
             for a in &mut self.drawn {
-                if Some(a.target) == picked && let Shape::Marker { model_bounds, .. } = &mut a.shape {
-                    *model_bounds = None;
+                if matches!(a.target, Target::Placement(b, _) if b != BlockKind::Decals)
+                    && (a.members.iter().any(|m| selection.0.contains(m))
+                        || hover.is_some_and(|h| a.covers(h)))
+                {
+                    a.use_outline();
                 }
             }
             self.drawn_ids = self.drawn.iter().map(|a| a.target).collect();
@@ -394,12 +394,23 @@ impl PictureMarks {
             self.extras_dirty = false;
         }
         let structure = desk.layers.visible(LayerId::Structure);
-        let depth_for = (session.world_rev(), structure);
+        let depth_for = (session.world_rev(), session.art_rev(), structure);
         let moved = self.view != Some((*camera, size));
-        // The level's depth is only for the shapes made here: while the game
-        // draws the markers (with its own depth) none is rasterised.
-        let depth_stale = !self.game_draws && self.depth_for != Some(depth_for);
-        if self.game_draws {
+        // Keep depth when Studio draws the markers or a tool needs to
+        // distinguish visible and hidden selection ink.
+        let needs_depth = !self.game_draws
+            || desk.areas.mode == crate::app::bsp_areas::AreaMode::Geometry
+            || super::bsp_area::bsp_tab(desk)
+            || desk.encounters_open()
+            || desk.bsp.whole.is_some()
+            || desk.surgery.instance.is_some()
+            || super::geometry_tool::editing_mesh(desk)
+            || desk.creatures.on
+            || desk.session.selected_stood().is_some()
+            || desk.level_tab == Some(crate::app::level_tab::LevelTab::Lighting)
+            || self.focus.surface_outline;
+        let depth_stale = needs_depth && self.depth_for != Some(depth_for);
+        if !needs_depth {
             if self.depth_for.take().is_some() {
                 self.depth = Depth::default();
             }
@@ -409,14 +420,10 @@ impl PictureMarks {
             self.depth_for = Some(depth_for);
         }
         let depth_changed = depth_stale || self.made_for_game != self.game_draws;
-        if rebuilt || selection_changed || moved || depth_changed {
-            self.outline.clear();
-            if let Some(Target::Placement(kind, i)) = picked
-                && let Some(marker) = session.markers().iter().find(|m| (m.block, m.index) == (kind, i))
-            {
-                self.outline.project(session, marker, camera, size, &self.depth);
-            }
-        }
+        self.outlines.refresh(
+            desk, camera, size, &selection.0, self.focus.hover, self.live_scene.as_deref(),
+            self.focus.live_hover, &self.index, &self.palette,
+        );
         if base_stale || moved || depth_changed {
             // The pick targets, clusters and captions are the camera's, so
             // they stay Studio's (`projected`, `labels`).
@@ -447,9 +454,12 @@ impl PictureMarks {
         }
     }
 
-    /// The placements' marks as last packed, at the picture's size in
-    /// points: what the pointer hovers and picks (clusters, dots, which
-    /// glyphs show).
+    /// Cached structure depth at the picture camera.
+    pub(super) fn depth(&self) -> &Depth {
+        &self.depth
+    }
+
+    /// The placement pick targets, clusters and markers at the picture camera.
     pub(crate) fn projected(&self) -> &Projected {
         &self.projected
     }

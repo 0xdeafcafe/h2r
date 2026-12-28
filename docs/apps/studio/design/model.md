@@ -67,9 +67,15 @@ wear, or none, and what to fit.
 | **Look** and **Turret** | Pick a look and what it carries on the bar. The light is at the right |
 | **Show** | Open Wrap or Preview settings. Settings has Backdrop and Brightness. Time appears when something in its materials moves |
 | Run | Starts or stops what moves by itself in the materials ([The object's light and time](../level-lights.md#the-light-of-an-objects-picture)) |
-| Click a part in the picture | Picks its row. What is fitted is picked the same way |
+| Click a part or fitting in the picture | Picks its row and outlines the posed geometry |
+| Click a shown point | Picks the point. The outline follows its fitting or marks the point itself |
 | Right click a cell | Copy, paste, same in every look, only this version |
 | Drag a version onto the picture | Puts it on |
+
+The model draws a thin blue silhouette when the pointer is over a part or
+fitting. The selected silhouette is thicker and washes the inside lightly in
+blue. Pieces of the same fitting share one outline. The stroke dims where
+opaque geometry covers it.
 
 The posed outline is centred and fills about 88% of the limiting dimension
 (`model_view::framing::fit`), including what the model carries. **F** frames

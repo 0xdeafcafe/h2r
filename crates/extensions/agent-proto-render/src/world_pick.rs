@@ -214,6 +214,9 @@ pub struct PickRecord {
     /// of a light or flare.
     pub distance: f32,
     pub point: [f32; 3],
+    /// A picked decal's rendered quads, in world space.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quads: Vec<[[f32; 3]; 4]>,
     /// Farther than the nearest opaque structure hit: listed, not seen.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,

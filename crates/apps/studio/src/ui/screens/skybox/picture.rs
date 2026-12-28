@@ -3,7 +3,10 @@
 //! press on something in the sky takes hold of it; one on nothing looks
 //! round.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
 
 use dear_imgui_rs::{Key, MouseButton, MouseCursor, Ui};
 use scenario_edit::geometry::Camera as LevelCamera;
@@ -15,13 +18,13 @@ use super::{LOOKED, OWN, SHELF, act, arrange, told};
 use crate::app::clouds_hands::CloudGrip;
 use crate::app::environment as env;
 use crate::app::sky_list::{Arrange, Item, Press, SkyAction};
-use crate::app::sky_outside::{from_the_eye, onto};
-use crate::app::sky_scene::{Deed, Goes, New};
+use crate::app::sky_outside::{from_the_eye, onto, opened};
+use crate::app::sky_scene::{Deed, Goes, New, Shown};
 use crate::app::sky_screen::{From, Hand, Pull};
 use crate::app::sky_shelf::Looked;
 use crate::app::{App, pools};
 use crate::camera::{Controller, camera_at};
-use crate::ui::kit::card::cover;
+use crate::ui::kit::card::{cover, cover_uv};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level, ToastHit};
 use crate::ui::kit::icon::Icon;
@@ -34,6 +37,7 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{bar, touch};
 use crate::ui::screens::world::sky::layers;
 use crate::ui::shell::Cx;
+use crate::viewport::selection_outline::{Outline, OutlineDepth, Style};
 
 /// The other picture, in the corner of the large one.
 const INSET: [f32; 2] = size::SKYBOX_INSET;
@@ -96,11 +100,17 @@ struct View {
     stands: Option<[f32; 3]>,
     origin: [f32; 2],
     room: [f32; 2],
+    /// Studio's rendered image before `cover` crops it to the viewport.
+    image: Option<[u32; 2]>,
 }
 
 impl View {
     fn pixels(&self) -> [usize; 2] {
-        self.room.map(|v| v.round().max(1.0) as usize)
+        self.image.map_or_else(|| self.room.map(|v| v.round().max(1.0) as usize), |size| size.map(|n| n as usize))
+    }
+
+    fn image_uv(&self) -> ([f32; 2], [f32; 2]) {
+        self.image.map_or(([0.0; 2], [1.0; 2]), |size| cover_uv(size, self.room, [0.5; 2]))
     }
 
     fn at(&self, mouse: [f32; 2]) -> [f32; 2] {
@@ -109,7 +119,10 @@ impl View {
 
     /// Which way a place of the picture looks.
     fn to(&self, at: [f32; 2]) -> [f32; 3] {
-        self.cam.way(at, self.pixels())
+        let pixels = self.pixels();
+        let (from, to) = self.image_uv();
+        let at = std::array::from_fn(|i| (from[i] + (to[i] - from[i]) * at[i] / self.room[i].max(1.0)) * pixels[i] as f32);
+        self.cam.way(at, pixels)
     }
 
     /// The way its middle looks.
@@ -124,8 +137,31 @@ impl View {
 
     /// Where a point is, 0 to 1.
     fn place(&self, point: [f32; 3]) -> Option<[f32; 2]> {
-        let ([x, y], _) = self.cam.place(point, self.pixels())?;
-        Some([x / self.room[0].max(1.0), y / self.room[1].max(1.0)])
+        let pixels = self.pixels();
+        let (at, _) = self.cam.place(point, pixels)?;
+        let (from, to) = self.image_uv();
+        Some(std::array::from_fn(|i| (at[i] / pixels[i] as f32 - from[i]) / (to[i] - from[i])))
+    }
+
+    /// The sky camera's perspective and near plane, followed by the same
+    /// centred crop as the picture. Keep W so the outline can clip triangles.
+    fn clip(&self) -> impl Fn([f32; 3]) -> [f32; 4] {
+        let eye = self.cam.eye;
+        let ahead = self.looks();
+        let (s, c) = self.cam.azimuth.to_radians().sin_cos();
+        let right = [s, -c, 0.0];
+        let above = cross(right, ahead);
+        let half = (self.cam.across.clamp(1.0, 170.0) / 2.0).to_radians().tan();
+        let [w, h] = self.pixels().map(|n| n as f32);
+        let (from, to) = self.image_uv();
+        let sx = 1.0 / (half * (to[0] - from[0]));
+        let sy = w / (h * half * (to[1] - from[1]));
+        move |point| {
+            let p: [f32; 3] = std::array::from_fn(|i| point[i] - eye[i]);
+            let dot = |axis: [f32; 3]| (0..3).map(|i| p[i] * axis[i]).sum::<f32>();
+            let depth = dot(ahead);
+            [sx * dot(right), sy * dot(above), depth - 0.5, depth]
+        }
     }
 
     /// Where the paint towards `to` is.
@@ -222,7 +258,8 @@ fn body(app: &mut App, view: &View, id: &str) -> Option<Body> {
         Kind::Piece(_) => {
             let shown = app.sky_seen().ok()?;
             let piece = shown.scene.pieces.iter().find(|p| p.id == id)?;
-            let mut edge: Vec<_> = round(piece.shape.points.iter().filter_map(|p| view.place(p.at)).collect()).into_iter().map(Some).collect();
+            let shape = if view.ball.is_some() { opened(&piece.shape, view.cam.eye) } else { Cow::Borrowed(&piece.shape) };
+            let mut edge: Vec<_> = round(shape.points.iter().filter_map(|p| view.place(p.at)).collect()).into_iter().map(Some).collect();
             edge.extend(edge.first().copied());
             (edge, Vec::new(), None)
         }
@@ -376,6 +413,80 @@ struct Drag {
     refused: bool,
 }
 
+#[derive(Default)]
+struct PieceOutlines {
+    selected: Outline,
+    hovered: Outline,
+    depth: OutlineDepth,
+    depth_key: Option<(u64, [u32; 2])>,
+    opacity: Vec<(std::sync::Weak<skybox::Picture>, bool)>,
+    /// Keep the previous scene alive so its cache identity cannot be reused.
+    _shown: Option<Arc<Shown>>,
+}
+
+impl PieceOutlines {
+    fn draw(&mut self, ui: &Ui, view: &View, shown: Arc<Shown>, picked: &[&str], over: Option<&str>) {
+        let [x, y] = view.origin;
+        let [w, h] = view.room;
+        let rect = [x, y, w, h];
+        let size = view.room.map(|n| n.round().max(1.0) as u32);
+        let mut key = DefaultHasher::new();
+        Arc::as_ptr(&shown).hash(&mut key);
+        view.cam.eye.map(f32::to_bits).hash(&mut key);
+        [view.cam.azimuth, view.cam.up, view.cam.across, w, h].map(f32::to_bits).hash(&mut key);
+        view.image.hash(&mut key);
+        view.ball.is_some().hash(&mut key);
+
+        let clip = view.clip();
+        let depth_key = (key.finish(), size);
+        if (!picked.is_empty() || over.is_some()) && self.depth_key != Some(depth_key) {
+            self.depth.reset(size);
+            self.opacity.retain(|(picture, _)| picture.strong_count() > 0);
+            for (piece, paint) in shown.scene.pieces.iter().zip(&shown.paints) {
+                if paint.adds || paint.cover < 1.0 {
+                    continue;
+                }
+                let opaque = paint.pictures.iter().all(|coat| {
+                    let picture = Arc::downgrade(&coat.picture);
+                    if let Some((_, opaque)) = self.opacity.iter().find(|(cached, _)| cached.ptr_eq(&picture)) {
+                        return *opaque;
+                    }
+                    let opaque = coat.picture.rgba.chunks_exact(4).all(|p| p[3] == 255);
+                    self.opacity.push((picture, opaque));
+                    opaque
+                });
+                if opaque {
+                    let shape = if view.ball.is_some() { opened(&piece.shape, view.cam.eye) } else { Cow::Borrowed(&piece.shape) };
+                    for &tri in &shape.triangles {
+                        self.depth.push_clip(tri.map(|i| clip(shape.points[i as usize].at)));
+                    }
+                }
+            }
+            self.depth_key = Some(depth_key);
+        }
+
+        let depth = &self.depth;
+        for (outline, ids, style) in [
+            (&mut self.hovered, over.as_slice(), Style::Hovered),
+            (&mut self.selected, picked, Style::Selected),
+        ] {
+            let mut key = key.clone();
+            ids.hash(&mut key);
+            outline.update(key.finish(), size, |outline| {
+                if ids.is_empty() { return }
+                outline.enable_depth();
+                for piece in shown.scene.pieces.iter().filter(|piece| ids.contains(&piece.id.as_str())) {
+                    let shape = if view.ball.is_some() { opened(&piece.shape, view.cam.eye) } else { Cow::Borrowed(&piece.shape) };
+                    outline.mesh(shape.points.iter().map(|p| clip(p.at)), shape.triangles.as_flattened());
+                }
+                outline.apply_occlusion(depth);
+            });
+            outline.draw(ui, rect, style);
+        }
+        self._shown = Some(shown);
+    }
+}
+
 /// What a drag from `drag.from` to `at` asks for.
 fn pull(drag: &Drag, view: &View, at: [f32; 2], level: bool) -> Option<Pull> {
     let away = |p: [f32; 2]| [p[0] - drag.mid[0], p[1] - drag.mid[1]];
@@ -404,10 +515,11 @@ fn pull(drag: &Drag, view: &View, at: [f32; 2], level: bool) -> Option<Pull> {
 #[derive(Default)]
 pub(super) struct Picture {
     drag: Option<Drag>,
+    outlines: PieceOutlines,
     /// When the wheel was last turned.
     pub wheeled: f64,
-    /// Where the pointer was when what is under it was last looked for.
-    seen: Option<[f32; 2]>,
+    /// The ray used to find what was last under the pointer.
+    seen: Option<[[f32; 3]; 2]>,
     /// What was not drawn, once somebody read it.
     read: Vec<String>,
     /// The picture of a sky that is only looked at.
@@ -548,7 +660,7 @@ impl Picture {
             let across = 2.0 * ((by.camera.fov_y * 0.5).tan() * aspect).atan().to_degrees();
             let [azimuth, up] = angles(by.camera.forward());
             let cam = Camera { eye: [0.0; 3], azimuth, up, across };
-            return (Some(View { cam, ball: None, stands: Some(by.camera.eye()), origin: by.origin, room: by.size }), by.hovered);
+            return (Some(View { cam, ball: None, stands: Some(by.camera.eye()), origin: by.origin, room: by.size, image: None }), by.hovered);
         }
         if !alone {
             return (None, false);
@@ -556,8 +668,9 @@ impl Picture {
         let screen = &cx.app.sky_screen;
         let cam = Camera { eye: [0.0; 3], azimuth: screen.look[0], up: screen.look[1], across: screen.across };
         let made = cx.app.sky_by_itself(&cam, fine(room, 1.0));
+        let image = made.as_ref().ok().map(|picture| [picture.width, picture.height]);
         let hovered = self.drawn(cx, "sky-level-large#", made, origin, room);
-        (Some(View { cam, ball: None, stands: None, origin, room }), hovered)
+        (image.map(|size| View { cam, ball: None, stands: None, origin, room, image: Some(size) }), hovered)
     }
 
     /// The whole sky from outside.
@@ -565,7 +678,10 @@ impl Picture {
         let quick = self.busy(cx.ui);
         let made = cx.app.sky_outside(fine(room, if quick { 0.5 } else { 1.0 }), quick);
         let (view, picture) = match made {
-            Ok(out) => (Some(View { cam: out.camera, ball: Some(out.radius), stands: None, origin, room }), Ok(std::sync::Arc::clone(&out.picture))),
+            Ok(out) => {
+                let image = Some([out.picture.width, out.picture.height]);
+                (Some(View { cam: out.camera, ball: Some(out.radius), stands: None, origin, room, image }), Ok(Arc::clone(&out.picture)))
+            }
             Err(why) => (None, Err(why)),
         };
         let hovered = self.drawn(cx, "sky-outside-large#", picture, origin, room);
@@ -581,8 +697,9 @@ impl Picture {
             self.worn = Some((looked.map.clone(), cam, std::sync::Arc::new(made)));
         }
         let made = self.worn.as_ref().map(|w| std::sync::Arc::clone(&w.2)).ok_or_else(String::new);
+        let image = made.as_ref().ok().map(|picture| [picture.width, picture.height]);
         let hovered = self.drawn(cx, "sky-worn#", made, origin, room);
-        (Some(View { cam, ball: None, stands: None, origin, room }), hovered)
+        (image.map(|size| View { cam, ball: None, stands: None, origin, room, image: Some(size) }), hovered)
     }
 
     /// A picture Studio drew itself, over the room. Whether the pointer is on
@@ -706,8 +823,9 @@ impl Picture {
             cx.app.sky_screen.over = None;
             return;
         }
-        if self.seen != Some(at) {
-            self.seen = Some(at);
+        let ray = [view.cam.eye, to];
+        if self.seen != Some(ray) {
+            self.seen = Some(ray);
             cx.app.sky_screen.over = cx.app.sky_edge_under(view.cam.eye, to, paint);
         }
         if wheel != 0.0 {
@@ -802,10 +920,19 @@ impl Picture {
     }
 
     /// The lines, squares and arms over the picture.
-    fn marks(&self, cx: &mut Cx<'_, '_>, view: &View) {
+    fn marks(&mut self, cx: &mut Cx<'_, '_>, view: &View) {
         let ui = cx.ui;
         let app = &mut *cx.app;
         let marks = Over::new(view.origin, view.room);
+        let over = app.sky_over().and_then(Item::layer).map(str::to_owned);
+        let picked = app.sky_picked().layers();
+        let hovered = over.as_deref().filter(|id| !picked.iter().any(|picked| picked.as_str() == *id));
+        let piece = |id: &str| app.level_sky().and_then(|sky| sky.layer(id)).is_some_and(|layer| matches!(&layer.kind, Kind::Piece(_)));
+        let piece_picked = picked.iter().map(String::as_str).filter(|id| piece(id)).collect::<Vec<_>>();
+        let piece_over = hovered.filter(|id| piece(id));
+        if (!piece_picked.is_empty() || piece_over.is_some()) && let Ok(shown) = app.sky_seen() {
+            self.outlines.draw(ui, view, shown, &piece_picked, piece_over);
+        }
         if let Some(radius) = view.ball {
             level_marks(app, &marks, view, radius);
         }
@@ -820,10 +947,8 @@ impl Picture {
         {
             marks.trace(&clouds.edge, t::MARK_PART, false);
         }
-        let over = app.sky_over().and_then(Item::layer).map(str::to_owned);
-        let picked = app.sky_picked().layers();
-        if let Some(over) = over.filter(|id| !picked.contains(id))
-            && let Some(body) = body(app, view, &over)
+        if let Some(over) = hovered.filter(|id| Some(*id) != piece_over)
+            && let Some(body) = body(app, view, over)
         {
             marks.trace(&body.edge, t::MARK_PART, false);
         }
@@ -833,7 +958,9 @@ impl Picture {
         let lead = app.sky_picked().lead().and_then(Item::layer).map(str::to_owned);
         for id in &picked {
             let Some(body) = body(app, view, id) else { continue };
-            marks.trace(&body.edge, t::MARK, false);
+            if !piece_picked.contains(&id.as_str()) {
+                marks.trace(&body.edge, t::MARK, false);
+            }
             if lead.as_ref() != Some(id) {
                 continue;
             }
@@ -1219,7 +1346,7 @@ mod tests {
     use super::*;
 
     fn level() -> View {
-        View { cam: Camera { eye: [0.0; 3], azimuth: 90.0, up: 0.0, across: 90.0 }, ball: None, stands: Some([0.0; 3]), origin: [100.0, 50.0], room: [800.0, 400.0] }
+        View { cam: Camera { eye: [0.0; 3], azimuth: 90.0, up: 0.0, across: 90.0 }, ball: None, stands: Some([0.0; 3]), origin: [100.0, 50.0], room: [800.0, 400.0], image: None }
     }
 
     fn drag(grip: Grip, from: [f32; 2]) -> Drag {
@@ -1277,6 +1404,18 @@ mod tests {
             let [x, y] = view.painted(to).unwrap();
             assert!((x * 800.0 - 420.0).abs() < 0.5 && (y * 400.0 - 180.0).abs() < 0.5, "{x} {y}");
         }
+    }
+
+    #[test]
+    fn the_clip_projection_follows_the_cropped_picture() {
+        let view = View { image: Some([320, 320]), ..level() };
+        let point = [2.0, 10.0, 1.0];
+        let [x, y, _, w] = view.clip()(point);
+        let projected = [(1.0 + x / w) * 0.5, (1.0 - y / w) * 0.5];
+        let at = view.place(point).unwrap();
+        assert!(projected.into_iter().zip(at).all(|(clip, image)| (clip - image).abs() < 1e-5));
+        let ray = view.to([at[0] * view.room[0], at[1] * view.room[1]]);
+        assert!(apart(ray, unit(point)) < 0.1);
     }
 
     #[test]

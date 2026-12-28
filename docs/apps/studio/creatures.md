@@ -54,6 +54,7 @@ at one side and has an end at the other.
 | a dot with an arrow | where some come in, and the way they start off |
 | a ring | where they go, and are gone |
 | the creature's model | one of them. A mark stands for one whose model the open level does not have |
+| a blue silhouette | the flock under the pointer, or the selected flock with a thicker line |
 
 | Hand | Does |
 |---|---|

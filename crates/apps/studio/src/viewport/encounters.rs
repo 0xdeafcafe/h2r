@@ -6,6 +6,8 @@
 //! A press picks a spawn or a position and a drag moves it over the level;
 //! a press on neither puts there what the Squad tool has armed. The gizmo
 //! moves and turns the selected one (`ViewportView::encounter_gizmo`).
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use dear_imgui_rs::Ui;
 use dear_imguizmo::{GuizmoExt, Mode, Operation};
 use scenario_edit::encounters::{self as enc, AreaSet, EncounterState, Target};
@@ -14,9 +16,12 @@ use scenario_edit::marker_view::game_markers::look;
 
 use super::desk::Desk;
 use super::stage::Stage;
+use super::picture_depth::Depth;
+use super::selection_outline::{Outline, Style};
+use super::world_marks::dot_triangles;
 use super::{GizmoAt, GizmoOp, GizmoSurface, Pointer, Press, StageAction, ViewportView, gizmo_look, gizmo_snap};
 use crate::app::encounters::{EncounterAction, Placing, yaw_from};
-use crate::theme::{self, icon};
+use crate::theme;
 use crate::ui::kit::marks::Over;
 use crate::ui::kit::tokens::{self as t, size, space};
 
@@ -260,11 +265,68 @@ struct Held {
 #[derive(Default)]
 pub(crate) struct SquadInput {
     press: Option<Held>,
+    selected_ink: Outline,
+    hover_ink: Outline,
     /// The gizmo has the drag under way.
     pub(super) handles: bool,
 }
 
 impl SquadInput {
+    pub(super) fn outline(&mut self, ui: &Ui, desk: &Desk<'_>, camera: &Camera, rect: [f32; 4], hover: bool, depth: &Depth) {
+        let Some(state) = desk.session.encounters().filter(|s| s.error.is_none() && desk.encounters_open()) else {
+            return;
+        };
+        let [x, y, w, h] = rect;
+        let aspect = w / h.max(1.0);
+        let size = [w, h];
+        let mouse = ui.io().mouse_pos();
+        let pointer = hover.then(|| pick(state, camera, aspect, size, [mouse[0] - x, mouse[1] - y])).flatten();
+        let selected = desk.encounter_selected();
+        let start = |s: usize, i: usize| Some((enc::start_position(state.now.squads.get(s)?.starts.get(i)?), SPAWN_DOT));
+        let points = |target| -> Vec<(Vec3, f32)> {
+            match target {
+                Some(Target::Squad(s)) => state.now.squads.get(s).into_iter().flat_map(|q| &q.starts)
+                    .map(|raw| (enc::start_position(raw), SPAWN_DOT)).collect(),
+                Some(Target::Start(s, i)) => start(s, i).into_iter().collect(),
+                Some(Target::Position(z, p)) => state.now.zones.get(z).and_then(|zone| {
+                    let at = enc::position_at(zone.positions.get(p)?);
+                    visible(desk, zone, at).then_some((at, POSITION_DOT))
+                }).into_iter().collect(),
+                _ => Vec::new(),
+            }
+        };
+        let matrix = camera.view_proj(aspect);
+        let eye = camera.eye();
+        let hovered = pointer.filter(|&t| Some(t) != selected && !matches!((selected, t),
+            (Some(Target::Squad(s)), Target::Start(other, _)) if s == other));
+        for (target, outline, style) in [
+            (hovered, &mut self.hover_ink, Style::Hovered),
+            (selected, &mut self.selected_ink, Style::Selected),
+        ] {
+            let points = points(target);
+            let mut key = DefaultHasher::new();
+            matrix.map(|v| v.map(f32::to_bits)).hash(&mut key);
+            eye.map(f32::to_bits).hash(&mut key);
+            desk.session.world_rev().hash(&mut key);
+            desk.layers.visible(scenario_edit::layers::LayerId::Structure).hash(&mut key);
+            for (p, r) in &points {
+                p.map(f32::to_bits).hash(&mut key);
+                r.to_bits().hash(&mut key);
+            }
+            outline.update(key.finish(), size.map(|n| n.max(1.0) as u32), |o| {
+                if points.is_empty() { return }
+                o.enable_depth();
+                for (p, r) in points {
+                    for tri in dot_triangles(p, r * geometry::glyph_scale(eye, p)) {
+                        o.push_clip(tri.map(|[x, y, z]| geometry::transform(&matrix, [x, y, z, 1.0])));
+                    }
+                }
+                o.apply_visibility(|p| depth.visible_clip(p));
+            });
+            outline.draw(ui, rect, style);
+        }
+    }
+
     /// Put away, with the press it had.
     pub(crate) fn put_away(&mut self) {
         self.press = None;
@@ -460,15 +522,12 @@ pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
                 marks.line(a, b, colour, 1.0);
             }
         }
-        for (p, raw) in zone.positions.iter().enumerate() {
+        for raw in &zone.positions {
             if !visible(desk, zone, enc::position_at(raw)) { continue; }
             let at = enc::position_at(raw);
             let a = usize::try_from(enc::position_area(raw)).unwrap_or(usize::MAX);
             let colour = area_colour(z, a.min(64));
             marks.dot(at, POSITION_DOT, colour);
-            if selected == Some(Target::Position(z, p)) {
-                marks.ring(at, POSITION_DOT * 2.5, theme::TEXT, 1.5);
-            }
         }
     }
     for line in order_lines(state, selected) {
@@ -495,9 +554,6 @@ pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
                 marks.line(p, tip, colour, 1.5);
             }
             marks.dot(p, SPAWN_DOT, spawn_colour());
-            if picked {
-                marks.ring(p, SPAWN_DOT * 2.0, theme::TEXT, 1.5);
-            }
         }
     }
     if let Some(findings) = desk.encounter_findings_current() {
@@ -573,12 +629,13 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
         }
         for (p, raw) in zone.positions.iter().enumerate() {
             if !visible(desk, zone, enc::position_at(raw)) { continue; }
-            let Some(at) = screen(enc::position_at(raw)).filter(|_| !by_game) else { continue };
-            let a = usize::try_from(enc::position_area(raw)).unwrap_or(usize::MAX);
-            let colour = area_colour(z, a.min(64));
-            dl.add_circle(at, 3.5, colour).filled(true).build();
-            if selected == Some(Target::Position(z, p)) {
-                dl.add_circle(at, 6.5, theme::TEXT).thickness(1.5).build();
+            if by_game { continue }
+            let at = enc::position_at(raw);
+            let area = usize::try_from(enc::position_area(raw)).unwrap_or(usize::MAX);
+            let colour = area_colour(z, area.min(64));
+            for tri in dot_triangles(at, POSITION_DOT * geometry::glyph_scale(cam.eye(), at)) {
+                let [Some(a), Some(b), Some(c)] = tri.map(screen) else { continue };
+                dl.add_triangle(a, b, c, colour).filled(true).build();
             }
         }
     }
@@ -593,7 +650,6 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
         }
     }
     // The spawns: the character glyph, and the way each faces.
-    let glyph_w = ui.calc_text_size(icon::USERS);
     for (s, q) in e.squads.iter().enumerate() {
         let mine = squad == Some(s);
         for (i, raw) in q.starts.iter().enumerate() {
@@ -603,7 +659,6 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
             }
             let p = enc::start_position(raw);
             let Some(uv) = project(p) else { continue };
-            let at = pixels(uv);
             let yaw = enc::start_facing(raw)[0];
             let tip = geometry::add(p, [yaw.cos() * FACING, yaw.sin() * FACING, 0.0]);
             if let Some(end) = project(tip) {
@@ -619,9 +674,9 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
             if by_game {
                 continue;
             }
-            dl.add_text([at[0] - glyph_w[0] * 0.5, at[1] - glyph_w[1] * 0.5], spawn_colour(), icon::USERS);
-            if picked {
-                dl.add_circle(at, glyph_w[0].max(glyph_w[1]) * 0.75, theme::TEXT).thickness(1.5).build();
+            for tri in dot_triangles(p, SPAWN_DOT * geometry::glyph_scale(cam.eye(), p)) {
+                let [Some(a), Some(b), Some(c)] = tri.map(screen) else { continue };
+                dl.add_triangle(a, b, c, spawn_colour()).filled(true).build();
             }
         }
         if mine && let Some(c) = q.centre().and_then(screen) {

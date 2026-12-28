@@ -17,11 +17,13 @@
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use geometry_edit::mesh_edit::math::{self, Vec3};
-use geometry_edit::mesh_edit::{Mesh, MeshOp, Modal, ModalKind, SelectHow, SelectMode};
+use geometry_edit::mesh_edit::{FaceId, Mesh, MeshOp, Modal, ModalKind, SelectHow, SelectMode};
 use scenario_edit::geometry::Camera;
 
-use super::bsp_area::{CHIP_FILL, CHIP_TEXT};
-use super::mesh_tool::imgui_key;
+use super::bsp_area::{CHIP_FILL, CHIP_TEXT, draw_triangles};
+use super::picture_depth::Depth;
+use super::selection_outline::{Outline, Style};
+use super::mesh_tool::{face_triangles, imgui_key};
 use super::StageAction;
 use super::bsp_build::{self, End, Follow, Over};
 use super::desk::Desk;
@@ -42,8 +44,6 @@ const LASSO_STEP: f32 = 4.0;
 const BOX: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
 const HINT: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
 const SOFT: [f32; 4] = [0.95, 0.75, 0.25, 0.9];
-/// The most faces the selection fill draws; past it only edges.
-const FILL_LIMIT: usize = 20_000;
 
 /// A modal G, R or S on the whole selection.
 #[derive(Debug)]
@@ -86,6 +86,10 @@ pub struct WholeInput {
     pending_grab: bool,
     /// The operation being tried: what the pointer and the keys do to it.
     follow: Follow,
+    face_outline: Outline,
+    face_hover: Outline,
+    under_face: Option<(geometry_edit::Target, FaceId)>,
+    hover_key: Option<(Vec3, Vec3, u64)>,
     /// Where the picture was drawn last (origin, size), for the keys' ray.
     rect: Option<([f32; 2], [f32; 2], Camera)>,
 }
@@ -218,7 +222,7 @@ impl WholeInput {
     /// One frame of the pointer, and the overlay, while the whole BSP is
     /// open. Answers whether the pointer is the whole BSP's (over the
     /// picture) and whether a drag holds it, as the sculpt brush does.
-    pub fn run(&mut self, ui: &Ui, stage: &mut dyn Stage, origin: [f32; 2], size: [f32; 2], camera: &Camera, hovered: bool) -> (bool, bool) {
+    pub fn run(&mut self, ui: &Ui, stage: &mut dyn Stage, origin: [f32; 2], size: [f32; 2], camera: &Camera, hovered: bool, depth: &Depth) -> (bool, bool) {
         let aspect = size[0] / size[1].max(1.0);
         self.ate_right = false;
         self.ate_wheel = false;
@@ -241,6 +245,8 @@ impl WholeInput {
 
         // A modal drag owns the pointer and the keys until it ends.
         if let Some(drag) = &mut self.drag {
+            self.under_face = None;
+            self.hover_key = None;
             let pivot_px = camera
                 .project(drag.modal.pivot, aspect)
                 .map_or(drag.start, |p| [origin[0] + p[0] * size[0], origin[1] + p[1] * size[1]]);
@@ -288,7 +294,7 @@ impl WholeInput {
                 self.ate_right = cancel;
                 stage.dispatch(whole(WholeAction::DragEnd { cancel }));
             }
-            self.draw(ui, &stage.desk(), &camera, origin, size, aspect, None, Some((pivot, label)));
+            self.draw(ui, &stage.desk(), &camera, origin, size, aspect, depth, None, Some((pivot, label)));
             return (true, true);
         }
 
@@ -296,6 +302,8 @@ impl WholeInput {
         // for the camera's.
         let trying = stage.desk().whole_trying().cloned();
         if let Some(trying) = trying {
+            self.under_face = None;
+            self.hover_key = None;
             self.gesture = None;
             let over = Over { mouse, on: hovered && inside, view: run::seen(&camera, trying.about.0, size[1]) };
             if let Some(end) = self.follow.run(ui, stage, &trying, &over) {
@@ -304,7 +312,7 @@ impl WholeInput {
                 stage.dispatch(whole(WholeAction::DragEnd { cancel: end == End::PutBack }));
             }
             self.hint = None;
-            self.draw(ui, &stage.desk(), &camera, origin, size, aspect, None, None);
+            self.draw(ui, &stage.desk(), &camera, origin, size, aspect, depth, None, None);
             let desk = stage.desk();
             if inside && let Some(now) = desk.whole_trying() {
                 let list = ui.get_window_draw_list();
@@ -402,8 +410,15 @@ impl WholeInput {
                 Gesture::Paint => stage.dispatch(whole(WholeAction::PaintEnd)),
             }
         }
+        let desk = stage.desk();
+        let pointer_key = (hovered && inside && !alt && !follows && self.gesture.is_none())
+            .then_some((ray.origin, ray.dir, desk.modeling.session.rev()));
+        if pointer_key != self.hover_key {
+            self.hover_key = pointer_key;
+            self.under_face = pointer_key.and_then(|_| desk.whole_hit(&ray)).map(|hit| (hit.target, hit.face));
+        }
         let cursor = hit.filter(|_| hovered && !alt).map(|h| (h.point, h.normal));
-        self.draw(ui, &stage.desk(), &camera, origin, size, aspect, cursor, None);
+        self.draw(ui, &desk, &camera, origin, size, aspect, depth, cursor, None);
         (hovered && inside, self.gesture.is_some())
     }
 
@@ -411,13 +426,14 @@ impl WholeInput {
     /// brush at the cursor and the drag's falloff circle and header.
     #[allow(clippy::too_many_arguments)]
     fn draw(
-        &self,
+        &mut self,
         ui: &Ui,
         desk: &Desk<'_>,
         camera: &Camera,
         origin: [f32; 2],
         size: [f32; 2],
         aspect: f32,
+        depth: &Depth,
         cursor: Option<(Vec3, Vec3)>,
         drag: Option<(Vec3, String)>,
     ) {
@@ -426,18 +442,29 @@ impl WholeInput {
         let list = ui.get_window_draw_list();
         let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
         let kind = crate::app::geometry_kind::SCULPT;
-        let (outline, fill) = (kind.outline(), kind.face());
-
-        // The selection, cluster by cluster.
-        let mut filled = 0usize;
-        for t in desk.whole_targets() {
-            let Some(mesh) = desk.modeling.session.mesh(t) else {
-                continue;
-            };
-            if mesh.selection().is_empty() {
-                continue;
+        let outline = kind.outline();
+        let targets = desk.whole_targets();
+        let selected = targets.iter().filter_map(|&t| desk.modeling.session.mesh(t))
+            .filter(|mesh| !mesh.selection().is_empty()).collect::<Vec<_>>();
+        let rect = [origin[0], origin[1], size[0], size[1]];
+        let key = (desk.session.world_rev(), desk.modeling.session.rev(), targets.as_slice(),
+            desk.layers.visible(scenario_edit::layers::LayerId::Structure));
+        if let Some((target, face)) = self.under_face
+            && let Some(mesh) = desk.modeling.session.mesh(target)
+            && mesh.selection().mode() == SelectMode::Face
+            && !mesh.selection().faces().any(|f| f == face)
+        {
+            let triangles = || face_triangles(mesh, face);
+            draw_triangles(&mut self.face_hover, ui, camera, rect, (key, target, face), Style::Hovered, Some(depth),
+                triangles);
+        }
+        let faces = selected.iter().filter(|mesh| mesh.selection().mode() == SelectMode::Face)
+            .flat_map(|mesh| mesh.selection().faces().flat_map(move |face| face_triangles(mesh, face)));
+        draw_triangles(&mut self.face_outline, ui, camera, rect, key, Style::Selected, Some(depth), || faces);
+        for mesh in selected {
+            if mesh.selection().mode() != SelectMode::Face {
+                draw_handles(&list, mesh, &px, outline);
             }
-            draw_selection(&list, mesh, &px, outline, fill, &mut filled);
         }
         super::mesh_tool::surgery_lines(desk, |a, b, colour, width| {
             if let (Some(a), Some(b)) = (px(a), px(b)) {
@@ -546,38 +573,14 @@ impl WholeInput {
     }
 }
 
-/// One cluster's selection: faces filled, edges and vertices outlined.
-fn draw_selection(
+/// Edge and vertex handles of the component editing modes.
+fn draw_handles(
     list: &dear_imgui_rs::DrawListMut<'_>,
     mesh: &Mesh,
     px: &impl Fn(Vec3) -> Option<[f32; 2]>,
     outline: [f32; 4],
-    fill: [f32; 4],
-    filled: &mut usize,
 ) {
     let o = mesh_tool::overlay(mesh, &crate::app::mesh_tool::Overlays { wire: false, normals: false, normal_length: 0.0 });
-    for face in &o.faces {
-        if *filled >= FILL_LIMIT {
-            break;
-        }
-        *filled += 1;
-        let corners: Option<Vec<[f32; 2]>> = face.iter().map(|p| px(*p)).collect();
-        if let Some(c) = corners {
-            for k in 1..c.len().saturating_sub(1) {
-                list.add_triangle(c[0], c[k], c[k + 1], fill).filled(true).build();
-            }
-        }
-    }
-    if mesh.selection().mode() == SelectMode::Face {
-        for face in &o.faces {
-            let c: Vec<Option<[f32; 2]>> = face.iter().map(|p| px(*p)).collect();
-            for k in 0..c.len() {
-                if let (Some(a), Some(b)) = (c[k], c[(k + 1) % c.len()]) {
-                    list.add_line(a, b, outline).thickness(1.0).build();
-                }
-            }
-        }
-    }
     for [a, b] in &o.edges {
         if let (Some(a), Some(b)) = (px(*a), px(*b)) {
             list.add_line(a, b, outline).thickness(2.0).build();
