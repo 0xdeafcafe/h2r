@@ -393,14 +393,14 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, links: &mut Links, side: Side, key: &Tag
     let ui = cx.ui;
     let mut dock = Dock::new(ui, Area::here(ui, cx.room));
     if let Some((done, total)) = links.reading {
-        dock.top(size::row(), |line| {
+        dock.top(size::MESSAGE_ROW, |line| {
             feedback::message(ui, Level::Info, &format!("Reading what links to what, {done} of {total}"), line.width());
         });
         dock.top(space::GROUP, |line| feedback::progress(ui, line.width(), (total > 0).then(|| done as f32 / total as f32)));
         crate::perf::keep_drawing("tag links");
     }
     if let Some((level, words)) = &links.waiting {
-        dock.top(size::row(), |line| feedback::message(ui, *level, words, line.width()));
+        dock.top(size::MESSAGE_ROW, |line| feedback::message(ui, *level, words, line.width()));
     }
     if let Some(tag) = links.here.filter(|_| side == Side::UsedBy) {
         dock.top(size::PANE_TOOLS, |bar| outline(cx, tag, bar.width()));
