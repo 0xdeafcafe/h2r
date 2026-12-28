@@ -125,6 +125,18 @@ fn dab(w: &mut Walk<'_>, xy: [f32; 2], key: bool) -> Result<()> {
     }
 }
 
+fn raise_arrow(w: &mut Walk<'_>, name: &str) -> Result<()> {
+    let block = format!("{}{name}", crate::ui::kit::overlay::BLOCK);
+    let [l, t, r, b] = w.h.overlay.iter().find(|mark| mark.text == block)
+        .with_context(|| format!("{name} arrow is not drawn"))?.rect;
+    let [x, y] = [(l + r) * 0.5, (t + b) * 0.5];
+    // Take the shaft below the tip and drag it towards the top.
+    w.input(Step::Move(point([x, y + 22.])))?;
+    let moved = w.input(Step::Down).and_then(|_| w.input(Step::Move(point([x, y - 10.]))));
+    let release = w.input(Step::Up);
+    moved.and(release)
+}
+
 /// A rectangle around a local change, calculated in the settled camera.
 fn patch(w: &Walk<'_>, xy: [f32; 2], half: f32, top: f32) -> Result<Rect> {
     let [l, t, r, b] = w.view()?;
@@ -379,6 +391,13 @@ fn lay_and_raise_a_water_plane() -> Result<()> {
                 (height - bed - crate::app::pools::LIFT).abs() < 0.075,
                 "sheet at {height} ignores raised ground at {bed}"
             );
+            clear_pointer(w)
+        });
+        w.step("raise-with-the-arrow", |w| {
+            let before = pool(&w.app)?.shape.z().context("sheet has no height")?;
+            raise_arrow(w, "water height")?;
+            let after = pool(&w.app)?.shape.z().context("sheet has no height after dragging")?;
+            ensure!(after > before + 0.05, "dragging the arrow did not raise water: {before} to {after}");
             clear_pointer(w)
         });
         let drawn = pool(&w.app)?.clone();
@@ -713,14 +732,7 @@ fn set_fog_and_low_mist() -> Result<()> {
         sky_history(&mut w, &marsh, &fog);
         w.step("raise-the-mist-by-its-arrow", |w| {
             let before = w.app.mist_now().context("no mist height")?.height;
-            let block = format!("{}mist height", crate::ui::kit::overlay::BLOCK);
-            let [l, t, r, b] = w.h.overlay.iter().find(|mark| mark.text == block).context("mist height arrow is not drawn")?.rect;
-            let [x, y] = [(l + r) * 0.5, (t + b) * 0.5];
-            // Take the shaft below the tip and drag it towards the top.
-            w.input(Step::Move(point([x, y + 22.])))?;
-            let moved = w.input(Step::Down).and_then(|_| w.input(Step::Move(point([x, y - 10.]))));
-            let release = w.input(Step::Up);
-            moved.and(release)?;
+            raise_arrow(w, "mist height")?;
             let after = w.app.mist_now().context("no mist after dragging")?.height;
             ensure!(after > before + 0.05, "dragging the arrow did not raise mist: {before} to {after}");
             ensure!(sky(&w.app)? == &fog, "moving the mist changed the air");

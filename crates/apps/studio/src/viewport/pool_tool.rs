@@ -214,7 +214,7 @@ fn grip(stage: &mut dyn Stage, pointer: &Pointer, press: Press, pixel: [f32; 2],
     let drag = 'found: {
         if let Some(at) = stem(&body.shape)
             && let Some([x, y]) = screen.at(at)
-            && apart(pixel, [x, y - ARROW]) <= REACH
+            && off_line(pixel, [x, y], [x, y - ARROW]).0 <= REACH
         {
             let [px, py, _] = at;
             let holds = if matches!(body.shape, Shape::Lake { .. }) { pools.holds([px, py]) } else { Vec::new() };
