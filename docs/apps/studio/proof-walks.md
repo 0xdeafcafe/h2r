@@ -18,6 +18,10 @@ from that camera and no later than the displayed frame. The frame must show
 the latest edited copy. A wait has a 60 second limit, and the World's
 picture 180 seconds: a campaign level's first one reads and uploads all of it.
 
+`walks/geometry/ops.rs` keeps Inset, a tapered pull, Cut, Slice, Copy half,
+Mirror, Divide and Delete on the pulled wall, and takes each back with one
+Undo.
+
 On Coagulation, Tab takes Geometry. The walk checks the bar, all twelve tiles,
 the facts chip and the status bar. `geometry/wall.rs` finds a broad vertical
 face by a flag stand that can be seen from two angles. The walk checks that

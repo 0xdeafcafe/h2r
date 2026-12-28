@@ -10,6 +10,7 @@ use super::{Button, Step, Walk, walk, world::point};
 use crate::app::{App, Doc, bsp_build::{BuildOp, Way}, modeling::UNVERIFIED_REFUSAL, package_doc, world_tool::WorldTool};
 use crate::app::bsp_edit::properties::{self, Palette};
 
+mod ops;
 mod wall;
 use wall::Wall;
 
@@ -534,6 +535,9 @@ fn coagulation_base_wall() -> Result<()> {
         });
         w.step("material-row", |w| material_row(w, wall()?, paint_slot()?));
         w.step("round-edge", |w| round_edge(w, wall()?, paint_slot()?));
+        if let (Ok(wall), Ok(slot)) = (wall(), paint_slot()) {
+            ops::all(&mut w, wall, slot);
+        }
         w.step("room-properties", |w| room_properties(w, wall()?));
         w.step("refused-bridge", refuse);
         w.step("finished-wall", |w| {
