@@ -23,8 +23,8 @@ const SOFT_S: f64 = 0.03;
 const MOMENT_MS: u64 = 90;
 /// The flags of a sound that takes its class's nearest and furthest
 /// distance (`tags::sound::Playback::distance`).
-const CLASS_NEAR: u16 = 0x400;
-const CLASS_FAR: u16 = 0x800;
+pub(super) const CLASS_NEAR: u16 = 0x400;
+pub(super) const CLASS_FAR: u16 = 0x800;
 
 /// The distances `info`'s sound has of its own, and not of its class.
 pub(super) fn own_reach(info: &super::super::audition::SoundInfo) -> Option<[f64; 2]> {
@@ -54,6 +54,12 @@ struct Wants {
     over: AtomicBool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlayMode {
+    Editor,
+    Recording { without: Option<u64> },
+}
+
 /// The sound that plays.
 pub(super) struct Playing {
     mix: u64,
@@ -63,6 +69,7 @@ pub(super) struct Playing {
     wants: Arc<Wants>,
     /// The loop's join is what plays, cut out of these.
     round: Option<Arc<Mutex<Arc<LoopParts>>>>,
+    mode: PlayMode,
 }
 
 /// A mixer as the audition's output takes one.
@@ -71,6 +78,7 @@ struct Player {
     wants: Arc<Wants>,
     rate: u32,
     gain: f32,
+    mode: PlayMode,
 }
 
 impl Player {
@@ -99,7 +107,15 @@ impl Source for Player {
                 }
                 to
             }
-            None => self.wants.until.load(Relaxed).min(mixer.frames()),
+            None => {
+                let until = self.wants.until.load(Relaxed);
+                match self.mode {
+                    PlayMode::Editor => until.min(mixer.frames()),
+                    // The click of stopping playback must not lose the
+                    // recording clock at the last of the backing audio.
+                    PlayMode::Recording { .. } => until,
+                }
+            }
         };
         let left = usize::try_from(end.saturating_sub(mixer.position())).unwrap_or(usize::MAX);
         let frames = left.min(out.len() / 2);
@@ -218,7 +234,7 @@ pub struct Own {
 
 /// The nearest and furthest distance of sound class `class` of the level's
 /// sound classes (`sncl`, a row of `0x5c` bytes a class).
-fn class_reach(doc: &TagDoc, class: u8) -> Option<[f64; 2]> {
+pub(super) fn class_reach(doc: &TagDoc, class: u8) -> Option<[f64; 2]> {
     let tag = doc.tags().iter().find(|t| t.group == FourCC(*b"sncl"))?;
     let word = |at: u32| doc.read(tag.id, at, 4).and_then(|b| <[u8; 4]>::try_from(&b[..]).ok()).map(u32::from_le_bytes);
     if u32::from(class) >= word(tag.address)? {
@@ -344,10 +360,36 @@ impl App {
 
     /// Plays from `at` up to `until`. The playhead goes back to `began`.
     pub(super) fn mix_start(&mut self, id: u64, at: u64, until: Option<u64>, began: u64) -> Result<(), String> {
+        if self.mix_recorder(id).is_some_and(|r| r.is_taking()) {
+            return Err("finish the take before changing playback".into());
+        }
+        self.mix_start_with(id, at, until, began, PlayMode::Editor)
+    }
+
+    /// A fixed monitor stream, with its own clock and no repeating or seeking.
+    pub(super) fn mix_record_play(&mut self, id: u64, at: u64, until: u64, without: Option<u64>) -> Result<(), String> {
+        self.mix_start_with(id, at, Some(until), at, PlayMode::Recording { without })
+    }
+
+    fn mix_start_with(&mut self, id: u64, at: u64, until: Option<u64>, began: u64, mode: PlayMode) -> Result<(), String> {
         let gain = self.mix_loudness(id);
         let mix = self.mixes.get(id)?;
         let Some(mixer) = mix.mixer.clone() else {
             return Err("its sounds are still being read".into());
+        };
+        let mixer = match mode {
+            PlayMode::Editor => mixer,
+            PlayMode::Recording { without } => {
+                let mut monitor = mixer.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                if let Some(track) = without {
+                    let mut backing = mix.project().clone();
+                    let excluded = backing.track_mut(track)?;
+                    excluded.mute = true;
+                    excluded.solo = false;
+                    monitor.update(&backing, &mix.pool)?;
+                }
+                Arc::new(Mutex::new(monitor))
+            }
         };
         if let Some(last) = &self.mixes.playing {
             last.wants.over.store(true, Relaxed);
@@ -361,14 +403,14 @@ impl App {
             over: AtomicBool::new(false),
         });
         // A moment of a dragged playhead does not repeat.
-        if until.is_none() || !mix.repeat {
+        if mode == PlayMode::Editor && (until.is_none() || !mix.repeat) {
             mix.wants(&wants, gain);
         } else {
             wants.gain.store((gain as f32).to_bits(), Relaxed);
         }
-        let player = Player { mixer, wants: wants.clone(), rate: mix.rate(), gain: gain as f32 };
+        let player = Player { mixer, wants: wants.clone(), rate: mix.rate(), gain: gain as f32, mode };
         let turn = self.sound_stream(Box::new(player)).map_err(|e| e.to_string())?;
-        self.mixes.playing = Some(Playing { mix: id, turn, began, wants, round: None });
+        self.mixes.playing = Some(Playing { mix: id, turn, began, wants, round: None, mode });
         if let Ok(mix) = self.mixes.get_mut(id) {
             mix.head = began;
         }
@@ -378,6 +420,9 @@ impl App {
     /// Plays the end of sound `id`'s loop into its start, over and over, as
     /// it is saved. What is changed is heard as soon as it is worked out.
     pub fn mix_join(&mut self, id: u64) -> Result<(), String> {
+        if self.mix_recorder(id).is_some_and(|r| r.is_taking()) {
+            return Err("finish the take before listening to the loop join".into());
+        }
         let gain = self.mix_loudness(id);
         let mix = self.mixes.get_mut(id)?;
         let points = mix.project().loop_points.ok_or("no part of it is marked to go round: Shift and a drag on the ruler marks it")?;
@@ -396,7 +441,7 @@ impl App {
         let round = Arc::new(Mutex::new(parts));
         let join = Join { parts: round.clone(), wants: wants.clone(), rate, at: 0, times };
         let turn = self.sound_stream(Box::new(join)).map_err(|e| e.to_string())?;
-        self.mixes.playing = Some(Playing { mix: id, turn, began, wants, round: Some(round) });
+        self.mixes.playing = Some(Playing { mix: id, turn, began, wants, round: Some(round), mode: PlayMode::Editor });
         Ok(())
     }
 
@@ -427,6 +472,9 @@ impl App {
     /// Puts the playhead of sound `id` at `at`. What plays goes on from
     /// there; when nothing does, `heard` plays a moment of it.
     pub fn mix_seek(&mut self, id: u64, at: u64, heard: bool) -> Result<(), String> {
+        if self.mix_recorder(id).is_some_and(|r| r.is_taking()) {
+            return Err("finish the take before moving the playhead".into());
+        }
         if self.mix_joining(id) {
             // It is at its own place. Somewhere else is the end of it.
             self.mix_stop(false);
@@ -458,7 +506,7 @@ impl App {
 
     /// What plays goes by how sound `id` is set now.
     pub fn mix_follow(&mut self, id: u64) {
-        if self.mix_playing() != Some(id) {
+        if self.mix_playing() != Some(id) || self.mixes.playing.as_ref().is_some_and(|p| p.mode != PlayMode::Editor) {
             return;
         }
         let gain = self.mix_loudness(id);
