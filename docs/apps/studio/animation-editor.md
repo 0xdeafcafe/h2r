@@ -120,12 +120,16 @@ clip is not saved. `anim.read {doc}` answers the state (`DocStatus`):
 | `saved` | the package item holds these keys and action placement |
 | `edited_since_save` | the package holds older keys or an older action placement |
 
-A save records the document's revision and, for new clips, its action
-placement. A key edit or a change to when the clip plays marks it as
+A save records the document's revision and, for new clips, how and when it
+plays. Choose **Plays** before adding keys or layers. The choice and edits to
+**Used for** each take one undo step. A key or playback edit marks the clip as
 `edited_since_save`. Enter an action in **When** to save a new clip. The
 game takes the saved clip when the package builds and the level loads.
 The Clip screen opens the saved source from the enabled packages on the
 graph's first visit. New clips appear in the Clips pane.
+
+The retail clip's playback kind and travel track are shown in Properties.
+Changing travel requires the package builder to write the travel data.
 
 Keys are the clip's document and moments are the graph's, so a clip with
 both changed is saved twice: Save takes the keys, and with none changed the

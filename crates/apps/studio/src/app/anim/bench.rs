@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anim_edit::graph::{Edit, EventList, Graph, Pick, What};
-use anim_edit::{AnimDoc, Bone, ClipEdit, Gesture, Interp, Key, Node, ik, mirror, turn};
+use anim_edit::{AnimDoc, Bone, ClipEdit, ClipKind, Gesture, Interp, Key, Node, ik, mirror, turn};
 use map::TagId;
 use serde::{Deserialize, Serialize};
 use tags::anim_keys::{self, Kind, Tolerance};
@@ -305,6 +305,8 @@ pub enum Act {
     Repeats { from: usize },
     /// A new clip's name.
     Name { name: String },
+    /// How an unkeyed draft is composed with the rest of the animation.
+    Playback { kind: ClipKind },
     /// When a new clip plays: what is not said stays.
     Plays {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -525,16 +527,27 @@ impl App {
             Clip::Retail(i) => self.clip_info().and_then(|info| Some(info.animations.get(i)?.kind == "overlay")).unwrap_or(false),
             Clip::Draft(doc) => self.anim_doc_overlay(doc).unwrap_or(false),
         };
-        let info = self.clip_info();
+        let under = self.clip_base();
         let bench = &mut self.anim.bench;
         bench.clip = clip;
-        let under = |i: &AnimInfo| i.animations.iter().find(|a| a.kind == "base" && !a.aim_grid && a.error.is_none()).map(|a| a.index);
-        bench.base = if overlay { bench.base.or_else(|| under(info.as_deref()?)) } else { None };
+        bench.base = if overlay { bench.base.or(under) } else { None };
         bench.head.frame = 0.0;
         bench.range = None;
         bench.keys.clear();
         bench.said = None;
         bench.drag = None;
+    }
+
+    fn clip_base(&self) -> Option<usize> {
+        self.clip_info()?.animations.iter()
+            .find(|a| a.kind == "base" && !a.aim_grid && a.error.is_none())
+            .map(|a| a.index)
+    }
+
+    pub(super) fn clip_kind_changed(&mut self, doc: u64, kind: &str) {
+        if self.anim.bench.clip == Clip::Draft(doc) {
+            self.anim.bench.base = if kind == "overlay" { self.clip_base() } else { None };
+        }
     }
 
     /// Restore a named clip without changing the navigation or keyboard focus.
@@ -1015,6 +1028,10 @@ impl App {
                 self.anim_rename(id, name)?;
                 Ok(format!("Named {name}"))
             }
+            Act::Playback { kind } => {
+                self.clip_change_kind(id, super::document::kept::kind_name(*kind))?;
+                Ok("Changed how the clip plays".to_owned())
+            }
             Act::Plays { doing, holding, weapon, when } => {
                 if s.retail().is_some() {
                     return Err("A clip of the game plays where its graph says. Make a copy to play it elsewhere".to_owned());
@@ -1025,8 +1042,8 @@ impl App {
                         said.trim().clone_into(field);
                     }
                 }
-                self.clip_plays(id, place);
-                Ok("Saved with the clip".to_owned())
+                self.clip_change_placement(id, place)?;
+                Ok("Changed when the clip plays".to_owned())
             }
             _ => Err("That makes a clip, or is of the graph".to_owned()),
         }

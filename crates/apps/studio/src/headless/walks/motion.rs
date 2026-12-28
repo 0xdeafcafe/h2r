@@ -283,6 +283,56 @@ fn animation_draws_a_transition_and_reopens_the_graph() -> Result<()> {
     })
 }
 
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn clip_playback_choice_undoes_and_reopens() -> Result<()> {
+    let playback = |w: &mut Walk<'_>| w.app.clip_showing().map(|s| s.summary.kind);
+    walk("motion-clip-playback", |run| {
+        let mut w = open_small(run)?;
+        w.level(ANIM_MAP);
+        w.step("choose-playback", |w| {
+            new_clip(w)?;
+            let field = "###clip-plays-field";
+            w.reveal("##clip-side", field)?;
+            let doc = clip_doc(w)?;
+            w.click(field)?;
+            w.click("###clip-plays-field-1")?;
+            ensure!(playback(w) == Some("overlay"), "the playback choice did not change");
+            ensure!(w.app.anim_doc(doc).map_err(anyhow::Error::msg)?.channels().next().is_none(), "the playback choice added keys");
+            w.shortcut(Key::Z, false)?;
+            ensure!(playback(w) == Some("base"), "Undo did not put Whole body back");
+            w.shortcut(Key::Z, true)?;
+            ensure!(playback(w) == Some("overlay"), "Redo did not restore On top of the rest");
+            Ok(())
+        });
+        w.step("save-playback", |w| {
+            let when = "##clip-when-field";
+            w.reveal("##clip-side", when)?;
+            type_in(w, when, "walkproof_overlay")?;
+            w.key(Key::Tab)?;
+            w.shortcut(Key::S, false)?;
+            let doc = clip_doc(w)?;
+            ensure!(w.app.anim_doc_status(doc).map_err(anyhow::Error::msg)?.in_package(), "the overlay did not save");
+            Ok(())
+        });
+        drop(w);
+
+        let mut w = open_small(run)?;
+        w.level(ANIM_MAP);
+        w.step("reopen-playback", |w| {
+            let tag = open_tag(w, *b"jmad", GRAPH)?;
+            w.until("saved clip", |w| !w.app.anim_docs(tag).is_empty() && w.h.scene.find(CLIP_PICTURE).is_ok())?;
+            w.shortcut(Key::UpArrow, false)?;
+            let doc = w.app.anim_docs(tag).into_iter()
+                .find(|&doc| w.app.clip_placement(doc).action == "walkproof_overlay")
+                .context("the saved overlay did not reopen")?;
+            w.click(&format!("###clip-new-{doc}"))?;
+            ensure!(playback(w) == Some("overlay"), "the saved playback kind changed");
+            Ok(())
+        })
+    })
+}
+
 /// The Warthog's own graph has its body, its wheels and what they hang on;
 /// the turret on it is another model.
 #[test]

@@ -322,12 +322,14 @@ Three File menu items and a mesh file dropped on the window run the importer wit
 | **Replace structure from mesh...** (`replace-structure`) | The open package was made by New map (its directory has a `report.json`), has no unsaved edits, and a disc is open | Picks a mesh, asks (below), then replaces the package's structure and keeps its placements (`structure.import {file, map}`) |
 | **Export structure as GLB...** (`export-structure`) | A map is open | Saves a `.glb` of BSP 0 (`structure.export {file}`) |
 
-A mesh (`.glb`, `.gltf` or `.obj`, any case) dropped on the window is checked by `App::drop_check` (`drop.check` and the hover outline say the same) and run by `App::mesh_drop`:
+A mesh (`.glb`, `.gltf` or `.obj`, any case) dropped on the window is checked by `App::drop_check` (`drop.check` and the hover outline say the same):
 
 | State | A dropped mesh |
 |---|---|
 | No disc open, or a new map building | Refused with the reason of **New map from mesh...** |
 | Dropped with any other file | Refused: a mesh is dropped on its own, one at a time |
+| Blank Model page in front | Opens the file preview for the object in front, with **Bring it in** to keep the model |
+| Clip page in front, GLB or glTF | Imports the file's first clip into the graph in front |
 | A disc open, no New map package open | Starts a new map from the mesh, titled from the file's stem, as **New map from mesh...** does |
 | A New map package open | Asks (`ui/mesh_ask.rs`): **New map** or **Replace structure**. **Replace structure** is off with its reason when **Replace structure from mesh...** is (unsaved edits) |
 

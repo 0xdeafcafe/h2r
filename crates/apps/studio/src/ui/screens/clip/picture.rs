@@ -49,6 +49,7 @@ struct Of {
     clip: Clip,
     frame: u32,
     revision: u64,
+    kind: &'static str,
     over: Option<(usize, u64)>,
     model: usize,
 }
@@ -116,7 +117,7 @@ fn of(app: &App, s: &Showing) -> Of {
     // It goes smoothly while it plays, and stands on a frame otherwise.
     let frame = if bench.head.playing { bench.head.frame } else { bench.head.frame.round() };
     let over = s.base.map(|i| (i, app.anim_opened(s.tag, i).map_or(0, revision)));
-    Of { tag: s.tag, clip: s.clip, frame: frame.to_bits(), revision: s.doc.map_or(0, revision), over, model: bench.model }
+    Of { tag: s.tag, clip: s.clip, frame: frame.to_bits(), revision: s.doc.map_or(0, revision), kind: s.summary.kind, over, model: bench.model }
 }
 
 /// The one who wears the clip, as the picture's renderer asks for him.

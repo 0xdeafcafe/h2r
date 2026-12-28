@@ -28,7 +28,6 @@ enum From {
     Poses,
     Another,
     File,
-    Play,
 }
 
 /// Whether the cards are up.
@@ -45,9 +44,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, s: &Showing, clips: &mut Clips) {
         ("clip-start-pose", From::Poses, Icon::Key, "Pose him and press K", "Each pose you key becomes part of the clip", "Takes the cards away, so that you can turn his bones", None),
         ("clip-start-another", From::Another, Icon::Duplicate, "Start from another clip", another.as_str(), "Goes to the clips. The one you press is copied", None),
         ("clip-start-file", From::File, Icon::Download, "Bring one in", "GLB or glTF, or drop it here", "Puts a clip from another tool on his bones", file),
-        ("clip-start-play", From::Play, Icon::Record, "Act it out", "Take a character in the game and record", "What you do in the game becomes the clip", Some(NOT_RECORDED)),
     ];
-    let tall = size::ROW + (CHOICE + space::WORD) * cards.len() as f32;
+    let tall = size::ROW + (CHOICE + space::WORD) * (cards.len() + 1) as f32;
     let mut pressed = None;
     Area::here(ui, cx.room).pad(Pad::all(space::EDGE)).stick(Stick::Centre, [WIDE, tall])
         .scroll(ui, "##clip-start-cards", |column| {
@@ -59,6 +57,15 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, s: &Showing, clips: &mut Clips) {
                     pressed = Some(from);
                 }
             }
+            column.put(|width| Card {
+                id: "clip-start-play",
+                tip: Tip::new("Act it out", "What you do in the game becomes the clip"),
+                note: "Take a character in the game and record",
+                picture: None,
+                icon: Icon::Record,
+                selected: false,
+                off: Some(NOT_RECORDED),
+            }.choice(ui, width));
         });
     match pressed {
         Some(From::Poses) => cx.app.anim.bench.begun.extend(s.doc),
@@ -67,6 +74,6 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, s: &Showing, clips: &mut Clips) {
             cx.show_pane(CLIPS);
         }
         Some(From::File) => bring(cx.app),
-        Some(From::Play) | None => {}
+        None => {}
     }
 }

@@ -420,6 +420,7 @@ pub struct SavedMark {
     /// The package-relative `.anim.yaml` path.
     pub source: String,
     pub revision: u64,
+    pub kind: &'static str,
 }
 
 /// What a document is against the package: the editor states it beside
@@ -558,8 +559,8 @@ impl App {
         let saved = self.anim.saved.get(&doc).cloned();
         let revision = entry.clip.revision();
         let edited = match &saved {
-            Some(mark) => mark.revision != revision || self.clip_placement_dirty(doc),
-            None => revision != 0,
+            Some(mark) => mark.revision != revision || mark.kind != entry.summary.kind || self.clip_placement_dirty(doc),
+            None => revision != 0 || self.anim.draft_steps.get(&doc).is_some_and(|steps| steps.can(true)),
         };
         Ok(DocStatus {
             source_clip: entry.retail_index.is_some(),
@@ -802,6 +803,7 @@ mod tests {
             package: "mine".to_owned(),
             source: "anims/wave.anim.yaml".to_owned(),
             revision: 4,
+            kind: "base",
         };
         let status = |source_clip, edited, saved: Option<SavedMark>| DocStatus {
             source_clip,
