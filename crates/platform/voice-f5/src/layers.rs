@@ -154,7 +154,9 @@ impl<B: Backend> ConvNext<B> {
         let h = self.norm.apply(self.dw.apply(x.clone()));
         let y = burn::tensor::activation::gelu(self.up.apply(h));
         let out = if let Some(bias) = &self.grn_bias {
-            let g = (y.clone() * y.clone()).sum_dim(1).sqrt();
+            // A channel that is silent in every frame has no slope at its root:
+            // the speck keeps the gradient a number.
+            let g = ((y.clone() * y.clone()).sum_dim(1) + 1e-20).sqrt();
             let n = g.clone() / (g.mean_dim(2) + 1e-6);
             self.down
                 .apply(y.clone() + self.gain.clone() * (y * n) + bias.clone())
@@ -185,5 +187,46 @@ mod tests {
         let x = Tensor::from_floats([[[2., 4.], [3., 8.], [5., 10.]]], &device);
         let y = conv.apply(x).into_data().into_vec::<f32>().unwrap();
         assert_eq!(y, [13., 5., 23., 9., 13., 11.]);
+    }
+
+    #[test]
+    fn a_channel_silent_in_every_frame_has_a_gradient_that_is_a_number() {
+        use burn::backend::Autodiff;
+        type Ad = Autodiff<NdArray>;
+        let device = Default::default();
+        // The second of the wide layer's two channels is far below nothing.
+        let up = Tensor::<Ad, 2>::from_floats([[1., -400.]], &device).require_grad();
+        let block = ConvNext::<Ad> {
+            dw: Conv {
+                w: Tensor::from_floats([[[1.]]], &device),
+                bias: Tensor::from_floats([0.], &device),
+                groups: 1,
+            },
+            norm: Norm {
+                w: Tensor::from_floats([[[0.]]], &device),
+                bias: Tensor::from_floats([[[1.]]], &device),
+            },
+            up: Dense {
+                lora: None,
+                w: up.clone(),
+                bias: Tensor::from_floats([[[0., 0.]]], &device),
+            },
+            down: Dense {
+                lora: None,
+                w: Tensor::from_floats([[1.], [1.]], &device),
+                bias: Tensor::from_floats([[[0.]]], &device),
+            },
+            gain: Tensor::from_floats([[[1., 1.]]], &device),
+            grn_bias: Some(Tensor::from_floats([[[0., 0.]]], &device)),
+        };
+        let x = Tensor::from_floats([[[2.], [3.]]], &device);
+        let grads = block.apply(x).sum().backward();
+        let got = up
+            .grad(&grads)
+            .unwrap()
+            .into_data()
+            .into_vec::<f32>()
+            .unwrap();
+        assert!(got.iter().all(|v| v.is_finite()), "{got:?}");
     }
 }

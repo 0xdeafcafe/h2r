@@ -5,6 +5,7 @@
 //! not band-limit, so large downsamples alias. [`resample_sinc`] is the
 //! band-limited path, for clips converted once (Studio's `import.sound`).
 //! [`resample_sinc_part`] is the same a part at a time.
+//! [`resample_clean`] is for speech that is taught from: flat nearly to the top.
 
 /// Reads the frame at fractional position `pos` (in frames) from interleaved
 /// `src`, writing `channels` values to `out`. Positions past the end clamp to
@@ -123,6 +124,78 @@ fn sinc_part(src: &[f32], channels: usize, from: u32, to: u32, first: usize, out
             *v = (acc[c] / norm) as f32;
         }
     }
+}
+
+/// What [`resample_clean`] keeps whole and where it lets nothing through, as
+/// shares of the lower rate's Nyquist.
+const CLEAN_KEEP: f64 = 0.91;
+const CLEAN_STOP: f64 = 1.0;
+/// How far down what it lets nothing through is, in dB.
+const CLEAN_DOWN: f64 = 80.0;
+
+/// The zeroth modified Bessel function of the first kind, for the Kaiser
+/// window.
+fn bessel(x: f64) -> f64 {
+    let (mut sum, mut term, mut k) = (1.0, 1.0, 1.0);
+    while term > sum * 1e-12 {
+        term *= (x / (2.0 * k)).powi(2);
+        sum += term;
+        k += 1.0;
+    }
+    sum
+}
+
+fn gcd(a: usize, b: usize) -> usize {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+/// Resamples a mono clip from `from` Hz to `to` Hz for speech that is taught
+/// from or measured: whole up to 91% of the lower rate's band and nothing
+/// from beyond it, 80 dB down. [`resample_sinc`] gives way sooner and folds a
+/// little back. A Kaiser-windowed sinc in polyphase form. The clip is as long
+/// as [`sinc_frames`] says, and what is outside it reads as silence.
+pub fn resample_clean(src: &[f32], from: u32, to: u32) -> Vec<f32> {
+    assert!(from > 0 && to > 0);
+    if src.is_empty() || from == to {
+        return src.to_vec();
+    }
+    let g = gcd(from as usize, to as usize);
+    let (up, down) = (to as usize / g, from as usize / g);
+    let low = (up as f64 / down as f64).min(1.0);
+    // Kaiser's own formulas for the window and its length.
+    let beta = 0.1102 * (CLEAN_DOWN - 8.7);
+    let width = std::f64::consts::PI * (CLEAN_STOP - CLEAN_KEEP);
+    let wing = (CLEAN_DOWN - 7.95) / (2.285 * width) / 2.0 / low;
+    let cut = low * (CLEAN_KEEP + CLEAN_STOP) / 2.0;
+    let side = wing.ceil() as usize;
+    let taps = 2 * side;
+    // One row for each place an output sample can have between two of `src`.
+    let mut rows = vec![0.0f32; up * taps];
+    for (phase, row) in rows.chunks_exact_mut(taps).enumerate() {
+        let at = phase as f64 / up as f64;
+        let whole: Vec<f64> = (0..taps)
+            .map(|k| {
+                let d = k as f64 + 1.0 - side as f64 - at;
+                let edge = 1.0 - (d / wing).powi(2);
+                if edge <= 0.0 { 0.0 } else { sinc(d * cut) * bessel(beta * edge.sqrt()) }
+            })
+            .collect();
+        let sum: f64 = whole.iter().sum();
+        for (r, w) in row.iter_mut().zip(whole) {
+            *r = (w / sum) as f32;
+        }
+    }
+    (0..sinc_frames(src.len(), from, to))
+        .map(|n| {
+            let (first, phase) = (n * down / up, n * down % up);
+            let row = &rows[phase * taps..][..taps];
+            // Row k is for the sample k + 1 - side after `first`.
+            let skip = (side - 1).saturating_sub(first);
+            let begin = first + skip + 1 - side;
+            let part = src.get(begin..).unwrap_or(&[]);
+            row[skip..].iter().zip(part).map(|(w, x)| w * x).sum()
+        })
+        .collect()
 }
 
 /// Streaming resampler: feed chunks, get converted chunks, with continuity
@@ -367,5 +440,55 @@ mod tests {
         for f in out.chunks_exact(2).skip(40).take(720) {
             assert!((f[0] - 0.25).abs() < 1e-3 && (f[1] + 0.5).abs() < 1e-3, "{f:?}");
         }
+    }
+
+    /// How loud a tone of `hz` comes out, in dB, away from the clip's ends.
+    fn clean_tone(hz: f64, from: u32, to: u32) -> f64 {
+        let src: Vec<f32> = (0..from / 2)
+            .map(|i| (std::f64::consts::TAU * hz * f64::from(i) / f64::from(from)).sin() as f32)
+            .collect();
+        let out = resample_clean(&src, from, to);
+        assert_eq!(out.len(), to as usize / 2);
+        let mid = &out[out.len() / 4..out.len() * 3 / 4];
+        let power: f64 = mid.iter().map(|x| f64::from(*x).powi(2)).sum::<f64>() / mid.len() as f64;
+        10.0 * (power * 2.0).max(1e-30).log10()
+    }
+
+    #[test]
+    fn clean_is_flat_to_nine_tenths_of_the_band() {
+        for (from, to) in [(32_000, 24_000), (32_000, 16_000), (44_100, 24_000), (24_000, 32_000), (16_000, 44_100)] {
+            let band = f64::from(from.min(to)) / 2.0;
+            for tenth in [0.05, 0.3, 0.5, 0.7, 0.8, 0.85, 0.9] {
+                let db = clean_tone(band * tenth, from, to);
+                assert!(db.abs() < 0.5, "{from} to {to}, {tenth} of the band: {db:.2} dB");
+            }
+        }
+    }
+
+    #[test]
+    fn clean_folds_nothing_back() {
+        for (from, to) in [(32_000, 24_000), (32_000, 16_000), (44_100, 24_000)] {
+            let band = f64::from(to) / 2.0;
+            for past in [1.01, 1.05, 1.1, 1.2] {
+                let db = clean_tone(band * past, from, to);
+                assert!(db < -70.0, "{from} to {to}, {past} of the band: {db:.1} dB");
+            }
+        }
+    }
+
+    #[test]
+    fn clean_keeps_time_and_level() {
+        // A click stays where it was, and what is steady stays as it was.
+        let mut src = vec![0.0; 3_200];
+        src[1_600] = 1.0;
+        let out = resample_clean(&src, 32_000, 24_000);
+        let top = out.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap().0;
+        assert_eq!(top, 1_200);
+        let flat = resample_clean(&[0.5; 4_000], 32_000, 24_000);
+        assert!(flat[500..2_500].iter().all(|x| (x - 0.5).abs() < 1e-5));
+        assert!(resample_clean(&[], 32_000, 24_000).is_empty());
+        assert_eq!(resample_clean(&[0.1, 0.2], 8_000, 8_000), [0.1, 0.2]);
+        // Shorter than the filter is long.
+        assert_eq!(resample_clean(&[0.1; 8], 32_000, 24_000).len(), 6);
     }
 }

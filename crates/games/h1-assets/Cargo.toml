@@ -52,5 +52,9 @@ path = "tests/sounds/real_disc.rs"
 name = "text_dump"
 path = "examples/text/dump.rs"
 
+[[example]]
+name = "h1_speech"
+path = "examples/speech.rs"
+
 [lints]
 workspace = true

@@ -778,7 +778,23 @@ impl<B: AutodiffBackend> Model<B> {
             }
             let (grads, scalar) = self.grads(rows, rest, step)?;
             let long = length_of(&grads);
-            ensure!(long.is_finite(), "non-finite gradients at step {step}");
+            if !long.is_finite() {
+                let names = self
+                    .dit
+                    .targets()
+                    .into_iter()
+                    .flat_map(|(key, _)| [format!("{key} A"), format!("{key} B")]);
+                let bad: Vec<_> = names
+                    .zip(&grads)
+                    .filter(|(_, g)| !length_of(&[(*g).clone()]).is_finite())
+                    .map(|(name, _)| name)
+                    .collect();
+                bail!(
+                    "non-finite gradients at step {step} in {} matrices, the last {:?}",
+                    bad.len(),
+                    bad.last()
+                );
+            }
             let scale = (LONGEST / (long + 1e-6)).min(1.);
             let now = rate_at(step, steps, lr);
             let mut states = optim.iter_mut().zip(grads);
@@ -881,7 +897,10 @@ mod tests {
         let same = asked(b"rows", b"held", &fit);
         let meta = place.meta(&same);
         assert_eq!(Place::of(&meta, &same, 3).unwrap(), place);
-        let none = Place { best: None, ..place };
+        let none = Place {
+            best: None,
+            ..place
+        };
         assert_eq!(Place::of(&none.meta(&same), &same, 3).unwrap(), none);
         assert!(Place::of(&meta, &same, 4).is_err());
         for other in [

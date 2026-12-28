@@ -128,6 +128,35 @@ pitch and the length. A take that is one of those lines is compared with the
 others, which gives the top of the scale. Lines of somebody else give the
 bottom. Use it to choose between takes. It does not tell that one is good.
 
+## What each step loses
+
+Three commands tell where a voice is lost. `again` takes a line to a mel and
+back through Vocos. `fill` makes a part of a line again with the rest of it as
+what is copied, as F5's `speech_edit.py` does. `differ` tells how far a take is
+from the recording it keeps the timing of.
+
+```sh
+voice-f5 wgpu BUNDLE again LINE.wav OUT.wav
+voice-f5 wgpu BUNDLE fill ROWS.tsv
+voice-f5 wgpu BUNDLE adapted ADAPTER.safetensors fill ROWS.tsv
+voice-f5 differ REAL.wav TAKE.wav...
+```
+
+A row of `ROWS.tsv` is the line's WAV, the words of all of it, from and to in
+seconds, the WAV to write and the seed, with tabs.
+
+| `differ` prints | What it is |
+|---|---|
+| `mel dB`, `by thirds` | the mean distance of the two log mels where the recording sounds, and in the low, middle and high third of the bands |
+| `colour dB` | how much more of each third the whole take has |
+| `tune, was and is` | the span of the pitch in semitones, the tenth at either end left out |
+| `pitch`, `voiced` | the middle difference in pitch in semitones, and how much of what the recording voices the take voices too |
+| `late` | by how much the take was moved to lie on the recording, 60 ms at most |
+
+`colour` and `tune` fit any take of the same words. The others need its timing.
+Each is laid at its own loudness first. The measurements are in a
+[note](../../../docs/platform/voice-f5/notes/2026-12-28-where-her-voice-is-lost.md).
+
 ## Inputs
 
 Supply the three files below from the
