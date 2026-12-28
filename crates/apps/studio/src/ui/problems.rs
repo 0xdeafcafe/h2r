@@ -13,7 +13,7 @@ use dear_imgui_rs::{ListClipper, Ui};
 use crate::api::checks::Severity;
 use crate::app::panel_state::Panel;
 use crate::app::problems::{Problem, SOURCES, source_label};
-use crate::app::{Action, App, flag_rules, rebuild, xbox};
+use crate::app::{Action, App, bsp_problems, flag_rules, rebuild, xbox};
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
@@ -109,6 +109,9 @@ fn place(p: &Problem) -> &str {
 /// names nothing to go to.
 fn fix(p: &Problem) -> (String, &'static str) {
     let goes = |words: &str, does| (words.to_owned(), does);
+    if p.area == bsp_problems::AREA {
+        return goes("Fix", "Correct this structure assignment in one undo step");
+    }
     if p.area == flag_rules::AREA {
         return goes("Fix all flags", "Gives each netgame flag the game leaves out the settings its type needs, in one undo step");
     }
@@ -210,6 +213,12 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
         let does = "Checks the level for the original Xbox (2004) as you make it: what it has room for, and what of the level it does not get";
         if Tool::new("problems-xbox", Icon::Disc, xbox::NAME, does).switch(on).show(ui) {
             watch = Some(!on);
+        }
+        if problems.of(st.source).any(|p| p.area == bsp_problems::AREA) {
+            bar::next(ui);
+            if Button::new("repair-structures", "Fix all", "Correct all structure assignments in one undo step").show(ui) {
+                cx.actions.push(Action::FixBsps(None));
+            }
         }
         let skipped: Vec<String> = problems
             .skipped
@@ -351,7 +360,11 @@ fn one(ui: &Ui, p: &Problem, i: usize, inside: bool, st: &mut ProblemsUi, action
         }
         Some(FindingHit::Fix) => {
             st.selected = Some(i);
-            actions.push(if p.area == flag_rules::AREA { Action::FixLeftOutFlags } else { Action::OpenProblem(i) });
+            actions.push(match p.area.as_str() {
+                bsp_problems::AREA => Action::FixBsps(p.field.clone()),
+                flag_rules::AREA => Action::FixLeftOutFlags,
+                _ => Action::OpenProblem(i),
+            });
         }
         Some(FindingHit::Fold(_)) | None => {}
     }
@@ -366,6 +379,9 @@ fn menu_rows(ui: &Ui, p: &Problem, i: usize, actions: &mut Vec<Action>) {
     let why = words.is_empty().then_some("It names no tag, file or page to open");
     if MenuRow::new("problem-open", "Go to it").does("Opens what it is about").off(why).show(ui) {
         actions.push(Action::OpenProblem(i));
+    }
+    if p.area == bsp_problems::AREA && MenuRow::new("fix-structure", &words).does(does).show(ui) {
+        actions.push(Action::FixBsps(p.field.clone()));
     }
     if p.area == flag_rules::AREA && MenuRow::new("problem-fix", &words).does(does).show(ui) {
         actions.push(Action::FixLeftOutFlags);

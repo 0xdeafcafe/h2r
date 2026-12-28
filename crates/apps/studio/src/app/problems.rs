@@ -361,6 +361,10 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
         out.rows.extend(rows);
     }
     if wanted("check") && app.session.scenario().is_some() {
+        app.scenario_bsps();
+        let rows = app.bsp_rows();
+        out.ran.push(json!({"source": "check", "check": "level.structures", "findings": rows.len()}));
+        out.rows.extend(rows);
         let rows = app.left_out_flag_rows();
         out.ran.push(json!({"source": "check", "check": "scenario.flags", "findings": rows.len()}));
         out.rows.extend(rows);
@@ -573,6 +577,9 @@ impl App {
         {
             self.jobs.reveal = Some((id, seq));
             return;
+        }
+        if p.area == super::bsp_problems::AREA {
+            return self.open_bsp_problem(&p);
         }
         if p.area == super::flag_rules::AREA {
             return self.open_left_out_flag(&p.target);

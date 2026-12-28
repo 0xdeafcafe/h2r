@@ -277,6 +277,21 @@ current target. Only one request goes out at a time.
 **Draw BSP switch volume** in Level structure still takes the Volume
 tool. Draw the trigger, then set **Change structure here** in Properties.
 
+### Problems
+
+Check again in Problems lists misplaced default-policy objects, fixed
+zones and squads assigned to a zone in another structure. A squad's only
+structure record is its initial zone, so there is one squad check.
+A row requires a unique leaf for every point, agreement across all
+members and no relative reference frame. Unchanged source assignments,
+manual object masks and all-structure objects are left alone.
+
+**Fix** and **Fix all** change the references in one undo step. A zone
+repair also rebinds its clusters and sectors. A squad takes a matching
+zone or drops the wrong initial zone if there is no match. Its orders
+stay intact. The ignored `headless::bsp_disc` tests count raw mismatches
+and source exclusions per campaign level.
+
 ## Interfaces
 
 `bsp.mesh.*` ([agent-api-extensions.md](agent-api/agent-api-extensions.md)):

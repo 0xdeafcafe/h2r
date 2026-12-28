@@ -113,6 +113,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         | Action::Add(_)
         | Action::DeleteEntry(..)
         | Action::DuplicateEntry(..)
+        | Action::FixBsps(_)
         | Action::FixLeftOutFlags => PLACEMENTS,
         Action::VolumeGesture(_)
         | Action::SetVolumeFrame { .. }
