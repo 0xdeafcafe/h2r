@@ -19,8 +19,7 @@ fn it_starts_at_the_main_menu_with_the_rest_folded() {
     assert!(flow.sheet.node(node(&flow, "game:6")).is_some_and(|n| n.ports.len() > 4));
     assert!(flow.sheet.node(node(&flow, "game:12")).is_none(), "in an area that is folded");
     assert!(flow.sheet.nodes.iter().any(|n| n.name == "Campaign" && matches!(what(n.id), What::Area(_))));
-    let unopened = flow.sheet.groups.iter().find(|(a, _)| AREAS[*a].1 == "Nothing opens these").unwrap();
-    assert!(unopened.1.iter().all(|n| flow.sheet.node(*n).is_some_and(|n| n.picture)) && unopened.1.len() > 10, "a group of its own, each with its picture");
+    assert!(flow.sheet.nodes.iter().any(|n| n.name == "Nothing opens these" && matches!(what(n.id), What::Area(_))));
     // Every line ends on a node that is there.
     for w in flow.sheet.wires() {
         assert!(flow.sheet.node(w.to.node).is_some() && flow.sheet.port(w.from).is_some());
@@ -70,7 +69,10 @@ fn a_line_goes_only_where_the_button_can_be_sent() {
 
 #[test]
 fn main_menu_titles_and_branches_are_readable_in_the_tree_and_on_the_sheet() {
-    let flow = view();
+    let mut flow = view();
+    flow.expanded.insert(flow.graph.at("game:6").unwrap());
+    flow.old = true;
+    flow.lay();
     for (id, title) in [("game:6", "Main menu"), ("game:30", "Players sign in")] {
         let screen = &flow.graph.screens[flow.graph.at(id).unwrap()];
         assert_eq!(crate::app::menus::places::name_of(&screen.front().unwrap()), title);
@@ -115,8 +117,32 @@ fn flow_lists_one_campaign_button_and_pressing_it_opens_campaign_home() {
     assert_eq!(rows.len(), 1, "{rows:?}");
     h.step(&mut app, &Step::Click(rows[0].clone(), Button::Left)).unwrap();
     frames(&mut h, &mut app);
+    assert_eq!(app.menus.flow_button.as_deref(), Some("campaign"));
+    assert!(h.scene.find("###flow-destination").is_ok());
+    h.step(&mut app, &Step::Click("###flow-follow-side".into(), Button::Left)).unwrap();
+    frames(&mut h, &mut app);
     assert_eq!(app.menus_picked(), Some(Front::Ours("campaign-home".into())));
     assert!(h.scene.items.iter().any(|i| i.label.starts_with("Campaign home###menu-flow-node-")));
+}
+
+#[test]
+fn inspecting_the_settings_button_keeps_its_source_and_shows_the_target() {
+    let mut app = App::new();
+    let mut flow = FlowView::default();
+    let graph = app.ui_flow();
+    let n = graph.at("game:19").unwrap();
+    let from = graph.screens[n].front().unwrap();
+    app.menus_pick(from.clone());
+    app.menus.flow_button = Some("row.1".into());
+    flow.follow(&mut app);
+    flow.lay();
+    assert_eq!(flow.source(), Some(n));
+    assert_eq!(flow.view.picked, BTreeSet::from([node_of(n)]));
+    let link = &graph.links[flow.edge.unwrap()];
+    assert_eq!(link.to, To::Screen(graph.at("game:60").unwrap()));
+    assert_eq!(flow.sheet.link(flow.view.wire.unwrap()), flow.edge);
+    assert_eq!(app.menus_picked(), Some(from));
+    assert!(flow.sheet.node(node_of(n)).unwrap().picture);
 }
 
 /// A button that is sent elsewhere is a file's from then on: it stays the one
@@ -131,6 +157,7 @@ fn a_picked_button_of_the_game_stays_picked_as_it_is_sent() {
         flow.graph.out(at).find(|(_, l)| l.port() == "row.2").unwrap().0
     };
     flow.edge = Some(of(&flow));
+    app.menus.flow_button = Some("row.2".into());
     app.dispatch(Action::UiEdit(EditAction::SetOpen { screen: "game:6".to_owned(), id: "row.2".to_owned(), to: "video".to_owned() }));
     assert_eq!(app.ui_screens.edit.last_error, None);
     flow.follow(&mut app);

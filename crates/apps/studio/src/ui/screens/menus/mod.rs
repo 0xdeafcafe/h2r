@@ -284,7 +284,7 @@ impl Menus {
     fn properties(&mut self, cx: &mut Cx<'_, '_>) {
         let view = cx.app.menus_view();
         if view == View::Flow && self.flow.picked() {
-            return self.flow.properties(cx);
+            return self.flow.properties(cx, &mut self.pictures);
         }
         if view != View::Design {
             let front = self.front(cx);
@@ -378,6 +378,13 @@ impl Screen for Menus {
         let (ui, room) = (cx.ui, cx.room);
         let [x, y] = ui.cursor_screen_pos();
         let front = self.front(cx);
+        cx.app.menus.elsewhere.retain_for(front.as_ref());
+        if cx.app.menus_view() != View::Design
+            && let Some(screen) = front.as_ref().filter(|screen| screen.is_menu())
+            && cx.app.menus_look(screen)
+        {
+            crate::perf::keep_drawing("menus");
+        }
         let tall = preview::draw(cx, front.as_ref());
         ui.set_cursor_screen_pos([x, y + tall]);
         cx.room = [room[0], (room[1] - tall).max(1.0)];
@@ -410,10 +417,12 @@ impl Screen for Menus {
             panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right));
         }
         panes.push(Pane::new(KIT, "Kit", Icon::Package, Place::Left));
-        panes.push(Pane::new(MOVING, "Animation", Icon::Clip, Place::Foot).size(STRINGS_H));
-        panes.push(Pane::new(STRINGS, "Strings", Icon::Text, Place::Foot).size(STRINGS_H));
+        if app.menus_view() != View::Flow {
+            panes.push(Pane::new(MOVING, "Animation", Icon::Clip, Place::Foot).size(STRINGS_H));
+            panes.push(Pane::new(STRINGS, "Strings", Icon::Text, Place::Foot).size(STRINGS_H));
+        }
         #[cfg(feature = "native")]
-        if self.every {
+        if self.every && app.menus_view() != View::Flow {
             panes.extend(self.strings.panes(app).into_iter().filter(|pane| STRING.contains(&pane.id)));
         }
         panes
@@ -510,7 +519,8 @@ impl Screen for Menus {
             return Status { hint, cells };
         }
         let hint = match app.menus_picked() {
-            _ if app.menus_view() == View::Flow => String::new(),
+            _ if app.menus_view() == View::Flow => "Arrows follow links. Shift-click another screen to see the ways there.".to_owned(),
+            Some(ref front) if app.menus_needs_level(front) => "Return opens the list of levels.".to_owned(),
             Some(front) => format!("Return or a double press opens {}. Page Up and Page Down go to the next", crate::app::menus::places::name_of(&front)),
             None => "Press a picture to see it large".to_owned(),
         };
@@ -544,4 +554,4 @@ impl Screen for Menus {
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::ui::screens) mod tests;

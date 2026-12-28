@@ -43,7 +43,9 @@ the snapping are the same for each.
 
 The list at the left has every screen and HUD by where a player meets it
 (`app/menus/places.rs`): Main menu, Lobby, Campaign, Forge, In game, HUD, and
-Samples for what our screens are made of. A press picks one, a double press opens
+Samples for what our screens are made of. **Show all** expands just that group.
+Search includes every row, and an external pick reveals its row.
+A press picks one, a double press opens
 it in Design. Picking one anywhere opens its place here and goes to it. With one
 open, **Pieces** stands beside the list, and **Kit** has what a screen can be
 [made of](#kit).
@@ -54,8 +56,10 @@ bar and the timeline say.
 
 ## The preview bar
 
-Over all three views, and kept from one screen to the next. **Preview settings**
-holds the fields. Play, Safe area and All sizes are on the bar itself.
+All three views keep the preview settings when the selection changes. The bar
+shows Size, Split screen, Language and Words or String IDs as space permits.
+**Preview settings** holds the remaining fields. Play appears on menus.
+Safe area and All sizes stay on the bar.
 Design's **Preview settings**, beside Fit, picks the picture to compare.
 
 | Part | Does |

@@ -7,7 +7,9 @@ use std::collections::BTreeSet;
 use dear_imgui_rs::Ui;
 
 use super::sheet::{said, told};
-use super::{FlowView, Route};
+use super::{FlowView, Route, Pictures, Small};
+use crate::ui::kit::tile::Plate;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::app::Action;
 use crate::app::menus::{MenusAction, WalkStep};
 use crate::app::pieces::Front;
@@ -55,7 +57,7 @@ fn icon(how: How) -> Icon {
 fn goal(graph: &Graph, to: &To) -> String {
     match to {
         To::Screen(n) => graph.screens[*n].name.clone(),
-        To::Missing(id) => format!("{id}, which isn't there"),
+        To::Missing(_) => "Missing screen".to_owned(),
         To::Back => "Back".to_owned(),
         To::Stays => "Stays here".to_owned(),
         To::Unread => "Nobody has read it".to_owned(),
@@ -65,16 +67,22 @@ fn goal(graph: &Graph, to: &To) -> String {
 impl FlowView {
     /// A link is picked, or two screens: Properties is the flow's.
     pub(crate) fn picked(&self) -> bool {
-        self.edge.is_some() || self.route.is_some()
+        self.source().is_some() || self.edge.is_some() || self.route.is_some()
     }
 
-    pub(crate) fn properties(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(crate) fn properties(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut Pictures) {
+        self.follow(cx.app);
         let (ui, room) = (cx.ui, cx.room);
         scroll(ui, "##menu-flow-side", room, || {
-            if let Some(link) = self.edge {
-                self.link_facts(cx, link);
-            } else if self.route.is_some() {
+            if self.route.is_some() {
                 self.ways(cx);
+                return;
+            }
+            if let Some(n) = self.source() {
+                self.buttons(cx, n);
+            }
+            if let Some(link) = self.edge {
+                self.link_facts(cx, link, pictures);
             }
         });
         // Its list opens in the pane, and not in what scrolls.
@@ -84,24 +92,59 @@ impl FlowView {
         self.list_here(cx);
     }
 
-    fn link_facts(&mut self, cx: &mut Cx<'_, '_>, n: usize) {
+    fn buttons(&mut self, cx: &mut Cx<'_, '_>, n: usize) {
+        let ui = cx.ui;
+        let graph = self.graph.clone();
+        let screen = &graph.screens[n];
+        let exits = graph.buttons(n).filter(|(_, l)| l.to != To::Back).collect::<Vec<_>>();
+        if band(ui, "flow-source", &screen.name, "") {
+            fact(ui, "flow-place", "Place", "Where the screen appears", super::AREAS[screen.area].1);
+            let opens: BTreeSet<_> = exits.iter().filter_map(|(_, l)| if let To::Screen(to) = l.to { Some(to) } else { None }).collect();
+            fact(ui, "flow-exits", "Opens", "Different screens reached from this one", &opens.len().to_string());
+            let from: BTreeSet<_> = graph.openers(n).map(|(_, l)| graph.screens[l.from].name.as_str()).collect();
+            if !from.is_empty() {
+                let names = from.into_iter().collect::<Vec<_>>().join(", ");
+                fact(ui, "flow-parents", "Opened by", &names, &names);
+            }
+        }
+        let back = graph.goes_back(n);
+        if !band(ui, "flow-buttons", "Buttons", &(exits.len() + usize::from(back)).to_string()) {
+            return;
+        }
+        for (i, link) in exits {
+            let id = format!("flow-goes-{i}");
+            let does = told(&graph, link);
+            let press = if link.press == "event" { "Automatic" } else { &link.press };
+            let button = Row::new(&id, &link.words).list().selected(self.edge == Some(i), cx.focused)
+                .note(press).does(&does);
+            let hit = match link.to {
+                To::Screen(_) => button.trail(Icon::Forward, "Follow", "Go to the screen this button opens"),
+                _ => button,
+            }.show(ui);
+            if hit.trail && let To::Screen(to) = link.to {
+                self.pick(cx, to);
+                return;
+            } else if hit.clicked || hit.opened {
+                self.pick_link(cx, i);
+            }
+        }
+        if back {
+            row(ui, "flow-goes-back", "B  Back", "Previous screen", "Returns to whichever screen opened this one", Icon::Back);
+        }
+    }
+
+    fn link_facts(&mut self, cx: &mut Cx<'_, '_>, n: usize, pictures: &mut Pictures) {
         let ui = cx.ui;
         let graph = self.graph.clone();
         let link = &graph.links[n];
         if !band(ui, "flow-link", &said(link), "") {
             return;
         }
-        fact(ui, "flow-from", "From", "The screen the button is on", &graph.screens[link.from].name);
-        let press = if link.press == "event" { "Comes by itself" } else { &link.press };
-        fact(ui, "flow-press", "Press", "The button of the pad, or that it comes without one", press);
-        if let Some(row) = &link.row {
-            fact(ui, "flow-row", "Row", "The button's id on the screen", row);
+        if let Some(row) = &link.row && let Some(number) = row.strip_prefix("row.") {
+            fact(ui, "flow-row", "Row", row, number.split(':').next().unwrap_or(number));
         }
         fact(ui, "flow-to", "Goes to", "The screen it opens", &goal(&graph, &link.to));
-        fact(ui, "flow-how", "Known", "How this link is known", link.how.words());
-        if !link.at.is_empty() {
-            fact(ui, "flow-at", "Read at", "The address in the game's code, or the file", &link.at);
-        }
+        fact(ui, "flow-how", "Source", &told(&graph, link), link.how.words());
         if !link.note.is_empty() {
             words_in(ui, &link.note);
         }
@@ -125,6 +168,25 @@ impl FlowView {
             if button(ui, Button::new("flow-in-game-side", "Open it in the game", "Opens the screen on the main menu of the game that runs, as its file is here").icon(Icon::Play).off(off.as_deref())) {
                 cx.actions.push(Action::Menus(MenusAction::InGame(graph.screens[to].id.clone())));
             }
+            if let Some(front) = graph.screens[to].front()
+                && band(ui, "flow-target", "Destination", "")
+            {
+                let (picture, nothing) = match pictures.get(cx, &front) {
+                    Small::Ready(texture, _) => (Some(texture), ""),
+                    Small::Coming => (None, "Drawing the screen"),
+                    Small::Failed(_) => (None, "Preview unavailable"),
+                };
+                let tip = Tip::new(&graph.screens[to].name, "Follow this button to its destination").key(Bound::Focused("Return"));
+                let plate = Plate { id: "flow-destination", tip, picture, nothing, mark: None, selected: false };
+                if plate.show(ui, ui.content_region_avail()[0].clamp(1.0, 256.0)).clicked {
+                    self.pick(cx, to);
+                }
+            }
+        }
+        if link.site.is_some() && graph.screens[link.from].tag.is_some() {
+            let package = cx.app.package_name(&cx.app.write_target_name());
+            fact(ui, "flow-package", "Package", "The game reads the saved route when it next starts", &package);
+            words_in(ui, "Applies next game");
         }
     }
 

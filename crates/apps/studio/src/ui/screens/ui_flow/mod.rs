@@ -14,7 +14,7 @@ use crate::app::menus::MenusAction;
 use crate::app::pieces::Front;
 use crate::app::ui_flow::check::{self, Finding};
 use crate::app::ui_flow::paths::{self, Ways};
-use crate::app::ui_flow::{AREAS, Graph, How, Kind, Link, UNOPENED, area, sites};
+use crate::app::ui_flow::{AREAS, Graph, How, Kind, Link, area, sites};
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::{Action, App};
 use crate::theme;
@@ -68,6 +68,7 @@ pub(crate) struct FlowView {
     view: View,
     /// The areas that are unfolded.
     open: BTreeSet<usize>,
+    expanded: BTreeSet<usize>,
     /// Where nodes were dragged to.
     moved: BTreeMap<u32, [f32; 2]>,
     /// The nodes that are picked, in the order they were.
@@ -81,6 +82,8 @@ pub(crate) struct FlowView {
     /// The search was typed in last: Return is its own.
     finding: bool,
     menu: Option<On>,
+    // Port rows can move when a compact node expands under a popup.
+    menu_link: Option<usize>,
     /// The button a screen is being chosen for, and what is typed.
     sending: Option<usize>,
     /// The one Properties asked that for: its list opens there.
@@ -98,6 +101,7 @@ impl Default for FlowView {
             old: true,
             view: View::walking(),
             open: FIRST.map(area).into(),
+            expanded: BTreeSet::new(),
             moved: BTreeMap::new(),
             order: Vec::new(),
             seen: None,
@@ -106,6 +110,7 @@ impl Default for FlowView {
             find: String::new(),
             finding: false,
             menu: None,
+            menu_link: None,
             sending: None,
             asked: None,
             typed: String::new(),
@@ -114,9 +119,8 @@ impl Default for FlowView {
     }
 }
 
-/// The areas that are open at first: where a player starts, and the screens
-/// no press comes to.
-const FIRST: [&str; 3] = ["boot", "menu", UNOPENED];
+/// Start with the main menu. A pick opens its own area alongside it.
+const FIRST: [&str; 1] = ["menu"];
 
 fn enter(ui: &Ui) -> bool {
     ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter)
@@ -152,6 +156,12 @@ fn sends(graph: &Graph, link: usize, n: usize) -> Result<String, String> {
 }
 
 impl FlowView {
+    fn source(&self) -> Option<usize> {
+        let [node] = self.order.as_slice() else { return None };
+        let What::Screen(n) = what(*node) else { return None };
+        self.graph.screens.get(n).map(|_| n)
+    }
+
     /// Takes in what changed since the last frame: the links, and the screen
     /// the workspace has picked.
     fn follow(&mut self, app: &mut App) {
@@ -168,6 +178,7 @@ impl FlowView {
             let moved: Vec<(String, [f32; 2])> = moved.into_iter().filter_map(|(n, at)| Some((self.name(n)?, at))).collect();
             let route = self.route.take().map(|r| (self.graph.screens[r.from].id.clone(), self.graph.screens[r.to].id.clone()));
             self.graph = graph;
+            self.expanded.clear();
             let graph = &self.graph;
             self.found = check::check(graph);
             self.moved = moved.into_iter().filter_map(|(id, at)| Some((node_of(graph.at(&id)?), at))).collect();
@@ -182,9 +193,16 @@ impl FlowView {
                 self.go(from, to);
             }
             (self.sending, self.asked) = (None, None);
+            self.menu = None;
+            self.menu_link = None;
             self.old = true;
         }
         let picked = app.menus_picked();
+        if self.seen.is_none() && self.order.is_empty() && picked.is_none()
+            && let Some(n) = self.graph.at("game:6")
+        {
+            self.reveal(n);
+        }
         if picked != self.seen {
             self.seen.clone_from(&picked);
             if let Some(n) = picked.and_then(|front| self.graph.find(&front))
@@ -193,6 +211,20 @@ impl FlowView {
                 self.edge = None;
                 self.route = None;
                 self.reveal(n);
+            }
+        }
+        if let Some(n) = self.source() {
+            let asked = app.menus.flow_button.as_deref();
+            let next = self.edge.filter(|&i| {
+                let link = &self.graph.links[i];
+                link.from == n && Some(link.port()) == asked
+            }).or_else(|| self.graph.buttons(n).find(|(_, link)| Some(link.port()) == asked).map(|(i, _)| i));
+            if self.edge != next {
+                self.edge = next;
+                if next.is_some_and(|i| sheet::conditional(&self.graph, i)) {
+                    self.expanded.insert(n);
+                }
+                self.old = true;
             }
         }
     }
@@ -207,6 +239,10 @@ impl FlowView {
     fn lay(&mut self) {
         if std::mem::take(&mut self.old) {
             self.sheet = Sheet::new(&self.graph, &self.found, &self.open, &self.moved);
+            let focus = self.source();
+            if self.route.is_none() && self.open.len() < AREAS.len() {
+                self.sheet.compact(&self.graph, focus, &self.expanded, &self.moved);
+            }
             self.view.wire = self.edge.and_then(|n| self.sheet.known(self.sheet.end(n)?));
         }
     }
@@ -217,6 +253,7 @@ impl FlowView {
 
     /// Picks screen `n` alone and brings it into sight.
     fn reveal(&mut self, n: usize) {
+        self.old = true;
         self.unfold(self.graph.screens[n].area);
         self.order = vec![node_of(n)];
         self.view.pick([node_of(n)]);
@@ -225,6 +262,7 @@ impl FlowView {
 
     /// Picks screen `n` here and in the rest of the workspace.
     fn pick(&mut self, cx: &mut Cx<'_, '_>, n: usize) {
+        cx.app.menus.flow_button = None;
         self.edge = None;
         self.route = None;
         self.reveal(n);
@@ -255,6 +293,7 @@ impl FlowView {
 
     /// Lights the way that is on: its screens are picked, and unfolded.
     fn show_way(&mut self, fit: bool) {
+        self.old = true;
         let Some(route) = &self.route else { return };
         let mut on = vec![route.from];
         on.extend(route.found.ways.get(route.on).into_iter().flatten().map(|s| s.to));
@@ -283,7 +322,7 @@ impl FlowView {
         let parts = [
             ("Game code", sheet::ink(How::Code)),
             ("Tag", sheet::ink(How::Tag)),
-            ("Rust", sheet::ink(How::Rust)),
+            ("Our code", sheet::ink(How::Rust)),
             ("Screen file", sheet::ink(How::File)),
             ("Dashed if assumed", sheet::ink(How::Guess)),
             (unread.as_str(), t::ERROR),
@@ -309,6 +348,7 @@ impl FlowView {
             .iter()
             .map(|n| {
                 let What::Screen(screen) = what(n.id) else { return None };
+                if !n.picture { return None; }
                 let size = crate::ui::kit::graph::rect(&n.node(None, false)).size;
                 let (a, b) = (self.view.point(n.at), self.view.point([n.at[0] + size[0], n.at[1] + size[1]]));
                 let seen = (0..2).all(|i| b[i] >= 0.0 && a[i] <= room[i]);
@@ -333,7 +373,17 @@ impl FlowView {
         match hit {
             Hit::Picked => self.picked_now(cx),
             Hit::Value(end) => {
-                if let Some(link) = self.sheet.port(end).and_then(|p| p.link) {
+                if self.sheet.port(end).is_some_and(|p| p.disclosure)
+                    && let What::Screen(n) = what(end.node)
+                {
+                    self.expanded.insert(n);
+                    self.old = true;
+                    if self.sheet.node(end.node).is_some_and(|node| node.ports.len() == 1) {
+                        self.pick(cx, n);
+                    } else {
+                        self.view.fit(true);
+                    }
+                } else if let Some(link) = self.sheet.port(end).and_then(|p| p.link) {
                     self.pick_link(cx, link);
                 }
             }
@@ -371,6 +421,7 @@ impl FlowView {
             }
             Hit::Step(by) => self.step(cx, by),
             Hit::Menu { on, anchor, .. } => {
+                self.menu_link = if let On::Wire(end) = on { self.sheet.link(end) } else { None };
                 self.menu = Some(on);
                 menu::open_at(ui, MENU, anchor);
             }
@@ -382,17 +433,20 @@ impl FlowView {
     /// Other nodes are picked, or a line: one screen is the workspace's too,
     /// and between two of them the ways are found.
     fn picked_now(&mut self, cx: &mut Cx<'_, '_>) {
+        self.old = true;
         self.route = None;
         self.edge = self.view.wire.and_then(|end| self.sheet.link(end));
-        if self.edge.is_some() {
-            return;
+        if let Some(link) = self.edge {
+            return self.pick_link(cx, link);
         }
+        cx.app.menus.flow_button = None;
         self.order.retain(|n| self.view.picked.contains(n));
         let new: Vec<u32> = self.view.picked.iter().copied().filter(|n| !self.order.contains(n)).collect();
         self.order.extend(new);
         match self.order[..] {
             [one] => {
                 if let What::Screen(n) = what(one) {
+                    self.view.fit(true);
                     self.tell(cx, n);
                 }
             }
@@ -407,8 +461,19 @@ impl FlowView {
 
     fn pick_link(&mut self, cx: &mut Cx<'_, '_>, link: usize) {
         self.route = None;
-        self.order.clear();
-        self.view.pick([]);
+        let from = self.graph.links[link].from;
+        self.old = true;
+        self.order = vec![node_of(from)];
+        self.view.pick([node_of(from)]);
+        self.view.fit(true);
+        if sheet::conditional(&self.graph, link) {
+            self.expanded.insert(from);
+        }
+        if let Some(front) = self.graph.screens[from].front() {
+            self.seen = Some(front.clone());
+            cx.app.menus_pick(front);
+        }
+        cx.app.menus.flow_button = Some(self.graph.links[link].port().to_owned());
         self.edge = Some(link);
         self.unfold(self.graph.screens[self.graph.links[link].from].area);
         self.view.wire = self.sheet.end(link).and_then(|end| self.sheet.known(end));
@@ -507,9 +572,13 @@ impl FlowView {
         }
         bar::next(ui);
         let all = AREAS.len() - 1 <= self.open.len();
-        let (name, does) = if all { ("Fold", "Folds every area but the start and those nothing opens") } else { ("Unfold", "Opens every area: the whole map") };
+        let (name, does) = if all { ("Fold", "Keeps the main menu and the selected area open") } else { ("Unfold", "Opens every area and shows every button") };
         if Tool::new("menu-flow-fold", if all { Icon::Folder } else { Icon::FolderOpen }, name, does).show(ui) {
             self.open = if all { FIRST.map(area).into() } else { (0..AREAS.len()).collect() };
+            self.expanded.clear();
+            if let Some(n) = self.source() {
+                self.open.insert(self.graph.screens[n].area);
+            }
             self.moved.clear();
             self.old = true;
             self.view.fit(false);
@@ -535,7 +604,7 @@ impl FlowView {
         if let Some(_list) = menu::popup(ui, OUT) {
             if MenuRow::new("menu-flow-svg", "As a picture\u{2026}").icon(Icon::Picture).does("What is unfolded now, as an SVG: names and lines, without the game's pictures").show(ui) {
                 self.lay();
-                let fit = |words: &str| crate::ui::kit::words::fit(ui, words, shader_edit::canvas::WIDTH - 2.0 * space::EDGE);
+                let fit = |words: &str| crate::ui::kit::words::fit(ui, words, crate::ui::kit::graph::SCREEN_WIDTH - 2.0 * space::EDGE);
                 write(cx.app, "menu-flow.svg", "SVG picture", export::svg(&self.sheet, fit));
             }
             if MenuRow::new("menu-flow-json", "As JSON\u{2026}").icon(Icon::Script).does("Every screen and every link, with where each was read").show(ui) {
@@ -602,7 +671,7 @@ impl FlowView {
                         }
                     }
                 },
-                On::Wire(end) => choose = self.wire_menu(cx, end),
+                On::Wire(_) => choose = self.wire_menu(cx),
                 On::Sheet => {
                     if MenuRow::new("flow-fit", "Fit the whole map").icon(Icon::Fit).show(ui) {
                         self.view.fit(false);
@@ -664,9 +733,9 @@ impl FlowView {
     }
 
     /// The menu of a line. The link to choose a screen for.
-    fn wire_menu(&mut self, cx: &mut Cx<'_, '_>, end: End) -> Option<usize> {
+    fn wire_menu(&mut self, cx: &mut Cx<'_, '_>) -> Option<usize> {
         let ui = cx.ui;
-        let Some(link) = self.sheet.link(end) else {
+        let Some(link) = self.menu_link else {
             menu::group(ui, "Several links of a folded area");
             return None;
         };

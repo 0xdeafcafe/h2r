@@ -135,6 +135,8 @@ pub struct Menus {
     pub picks: u32,
     /// Design was requested for a disc HUD before a level was opened.
     pub needs_level: bool,
+    /// Flow button requested for the selected screen, as named in flow.graph.
+    pub flow_button: Option<String>,
     pub size: Size,
     /// How wide the window of one's own is, at 480 lines.
     pub own: u32,
@@ -190,6 +192,7 @@ impl Default for Menus {
             picked: None,
             picks: 0,
             needs_level: false,
+            flow_button: None,
             size: Size::default(),
             own: 960,
             players: 1,
@@ -576,6 +579,7 @@ impl App {
         }
         if self.menus.picked.as_ref() != Some(&front) {
             self.menus.play.rest();
+            self.menus.flow_button = None;
         }
         self.menus.picked = Some(front);
         self.menus.picks = self.menus.picks.wrapping_add(1);
@@ -587,6 +591,7 @@ impl App {
         let front = self.ui_screens.pick.as_ref().map(front_for);
         if self.menus.picked != front {
             self.menus.play.rest();
+            self.menus.flow_button = None;
         }
         self.menus.picked = front;
         self.menus.picks = self.menus.picks.wrapping_add(1);

@@ -12,19 +12,19 @@ use dear_imgui_rs::Key;
 /// One of ours with more states than one.
 const OURS: &str = "signin-code";
 
-fn frames(h: &mut Headless, app: &mut App, count: usize) {
+pub(in crate::ui::screens) fn frames(h: &mut Headless, app: &mut App, count: usize) {
     for _ in 0..count {
         h.frame(app, 1.0 / 60.0).unwrap();
     }
 }
 
-fn press(h: &mut Headless, app: &mut App, part: &str, button: Button) {
+pub(in crate::ui::screens) fn press(h: &mut Headless, app: &mut App, part: &str, button: Button) {
     h.step(app, &Step::Click(part.to_owned(), button)).unwrap_or_else(|e| panic!("{part}: {e}"));
     frames(h, app, 3);
 }
 
 /// `test` on the page, with no disc.
-fn page(test: impl FnOnce(&mut Headless, &mut App)) {
+pub(in crate::ui::screens) fn page(test: impl FnOnce(&mut Headless, &mut App)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     let mut app = App::new();
@@ -58,7 +58,7 @@ fn the_page_has_one_large_and_everything_round_it() {
         for part in [
             "tools-menus>##menus-view-0",
             "tools-menus>##ui-new",
-            "screen-menus>##menus-settings",
+            "screen-menus>##menus-size",
             "pane-menus-screens>###menus-place-main-menu",
             "pane-menus-screens>###menus-place-hud",
             "win:pane-menus-properties",
@@ -94,6 +94,22 @@ fn a_press_shows_a_screen_large_and_a_double_press_opens_it() {
 }
 
 #[test]
+fn showing_every_screen_opens_the_group_in_place() {
+    page(|h, app| {
+        app.ui_screens.made.extend((0..22).map(|n| format!("test-menu-{n}")));
+        frames(h, app, 4);
+        let count = |h: &Headless| h.scene.items.iter().filter(|item| item.label.contains("###menus-pick-")).count();
+        let first = count(h);
+        let on = app.menus_picked();
+        press(h, app, "pane-menus-screens>###menus-all-main-menu", Button::Left);
+        assert_eq!(app.menus_picked(), on);
+        assert!(count(h) > first);
+        find(h, app, "test-menu-21");
+        assert!(h.scene.find("###menus-pick-test-menu-21").is_ok());
+    });
+}
+
+#[test]
 fn a_search_with_nothing_offers_the_way_back() {
     page(|h, app| {
         find(h, app, "no such screen");
@@ -108,25 +124,20 @@ fn a_search_with_nothing_offers_the_way_back() {
 #[test]
 fn the_size_and_the_words_are_kept_from_one_screen_to_the_next() {
     page(|h, app| {
-        press(h, app, "screen-menus>##menus-settings", Button::Left);
-        for field in ["##menus-size", "##menus-language", "##menus-ids"] {
+        for field in ["##menus-size", "##menus-language", "##menus-players", "##menus-ids-0", "##menus-ids-1"] {
             assert!(h.scene.find(field).is_ok(), "{field} in Preview settings");
         }
         press(h, app, "##menus-size", Button::Left);
         press(h, app, "###menu-menus-size-21:9", Button::Left);
         assert_eq!(app.menus.size, Size::Wide);
-        if h.scene.find("##menus-ids").is_err() {
-            press(h, app, "screen-menus>##menus-settings", Button::Left);
-        }
-        press(h, app, "##menus-ids", Button::Left);
-        press(h, app, "###menu-menus-ids-1", Button::Left);
+        press(h, app, "screen-menus>##menus-ids-1", Button::Left);
         assert!(app.menus.ids);
         pick(app, OURS);
         frames(h, app, 3);
         assert_eq!((app.menus.size, app.menus.ids), (Size::Wide, true));
         app.dispatch(Action::Menus(MenusAction::View(View::Design)));
         frames(h, app, 3);
-        assert!(h.scene.find("screen-menus>##menus-settings").is_ok(), "the same bar is over it");
+        assert!(h.scene.find("screen-menus>##menus-size").is_ok(), "the same bar is over it");
         assert_eq!(app.menus.size, Size::Wide);
     });
 }
