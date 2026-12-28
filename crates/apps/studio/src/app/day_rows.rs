@@ -449,7 +449,7 @@ impl Days {
     /// The parts of the sky: the horizon, what is in it with the nearest at
     /// the top, and what else has keys, or all of that. `air` has its own row.
     fn sky(&self, sky: &Sky, view: &View, air: Option<&str>) -> Vec<DayRow> {
-        let mut parts: Vec<(&str, bool)> = vec![("sky", false)];
+        let mut parts: Vec<(&str, bool)> = vec![("sky", false), ("light", false), ("wind", false)];
         parts.extend(sky.layers.iter().rev().map(|layer| (&*layer.id, true)));
         for dial in self.dials[0].iter().filter(|d| view.all || !d.keys.is_empty()) {
             let Some((part, _)) = dial.name.rsplit_once('.') else { continue };
@@ -464,7 +464,7 @@ impl Days {
                 Some([r, g, b, if up(*hour) { a } else { a * UNDER }])
             };
             let washes = self.hours.iter().zip(&self.dials).filter_map(wash).collect();
-            let name = if part == "sky" { "Horizon".to_owned() } else { words(part) };
+            let name = match part { "sky" => "Horizon".to_owned(), "light" => "Ground light".to_owned(), _ => words(part) };
             let line = Line::Sky(part.to_owned());
             let open = view.open.contains(&line);
             let hidden = sky.layer(part).is_some_and(|l| l.hidden);

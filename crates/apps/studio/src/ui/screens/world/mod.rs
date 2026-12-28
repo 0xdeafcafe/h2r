@@ -462,11 +462,14 @@ impl Screen for World {
         if std::mem::take(&mut cx.studio.more_asked.find) {
             interact::find(interact::Panel::Outliner);
         }
-        // The areas of the level are its own properties, with nothing picked.
+        // The structure picker belongs to the Geometry hand.
         #[cfg(feature = "native")]
         if std::mem::take(&mut cx.studio.more_asked.bsps) {
-            cx.actions.push(Action::Select(None));
-            cx.show_pane(PROPERTIES);
+            if let Err(why) = cx.app.take_world_tool(WorldTool::Geometry) {
+                cx.app.info(why);
+            } else {
+                cx.show_pane("geometry-structure");
+            }
         }
         #[cfg(feature = "native")]
         {

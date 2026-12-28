@@ -52,9 +52,7 @@ pub enum Context {
     Sound,
     /// The Package screen: what is in a package, and its words.
     Package,
-    /// The Changes screen: what a package changes, and its history.
-    Changes,
-    /// The Git screen: a project's folder in Git.
+    /// The package's repository dialog.
     Versions,
     /// The History screen: everything that was done.
     History,
@@ -68,6 +66,9 @@ pub enum Context {
     Playlists,
     /// The Campaigns page: the missions of the open campaign.
     Campaigns,
+    Skulls,
+    GameContent,
+    LevelScripts,
     /// The Voice screen: its lines and its steps.
     Voice,
     /// The Clip screen: a clip's bones and its timeline.
@@ -78,6 +79,8 @@ pub enum Context {
     Picture,
     /// The Fonts page: a font's sheet, a character of it and a line in it.
     Fonts,
+    /// The cursor, headset pointer and button pictures of a package.
+    Controls,
     /// The UI Screens canvas.
     UiScreens,
     /// The game type script's text.
@@ -94,7 +97,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 34] = [
+    pub const ALL: [Context; 37] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -111,7 +114,6 @@ impl Context {
         Context::Skybox,
         Context::Sound,
         Context::Package,
-        Context::Changes,
         Context::Versions,
         Context::History,
         Context::Maker,
@@ -119,11 +121,15 @@ impl Context {
         Context::Film,
         Context::Playlists,
         Context::Campaigns,
+        Context::Skulls,
+        Context::GameContent,
+        Context::LevelScripts,
         Context::Voice,
         Context::Clip,
         Context::Lips,
         Context::Picture,
         Context::Fonts,
+        Context::Controls,
         Context::UiScreens,
         Context::Script,
         Context::Console,
@@ -137,8 +143,6 @@ impl Context {
             Context::Global => None,
             Context::Viewport | Context::Outliner | Context::MeshEdit => Some(Context::Scene),
             Context::Fog => Some(Context::Viewport),
-            // What a package changes is on its own page.
-            Context::Package => Some(Context::Changes),
             Context::Scene
             | Context::TagData
             | Context::Browser
@@ -148,7 +152,7 @@ impl Context {
             | Context::Cinematic
             | Context::Skybox
             | Context::Sound
-            | Context::Changes
+            | Context::Package
             | Context::Versions
             | Context::History
             | Context::Maker
@@ -156,11 +160,15 @@ impl Context {
             | Context::Film
             | Context::Playlists
             | Context::Campaigns
+            | Context::Skulls
+            | Context::GameContent
+            | Context::LevelScripts
             | Context::Voice
             | Context::Clip
             | Context::Lips
             | Context::Picture
             | Context::Fonts
+            | Context::Controls
             | Context::UiScreens
             | Context::Script
             | Context::Console
@@ -208,7 +216,6 @@ impl Context {
             Context::Skybox => "skybox",
             Context::Sound => "sound",
             Context::Package => "package",
-            Context::Changes => "changes",
             Context::Versions => "versions",
             Context::History => "history",
             Context::Maker => "make",
@@ -216,11 +223,15 @@ impl Context {
             Context::Film => "film",
             Context::Playlists => "playlists",
             Context::Campaigns => "campaigns",
+            Context::Skulls => "skulls",
+            Context::GameContent => "game-content",
+            Context::LevelScripts => "scripts",
             Context::Voice => "voice",
             Context::Clip => "clip",
             Context::Lips => "lips",
             Context::Picture => "picture",
             Context::Fonts => "fonts",
+            Context::Controls => "controls",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
             Context::Console => "console",
@@ -248,20 +259,27 @@ impl Context {
             Context::Skybox => "Skybox",
             Context::Sound => "Sound",
             Context::Package => "Package",
-            Context::Changes => "Changes",
-            Context::Versions => "Git",
+            Context::Versions => "Keep in Git",
             Context::History => "History",
             Context::Maker => "Make",
             Context::Captures => "Captures",
             Context::Film => "Film",
             Context::Playlists => "Playlists",
             Context::Campaigns => "Campaigns",
+            Context::Skulls => "Skulls",
+            Context::GameContent => "Game content",
+            Context::LevelScripts => "Level scripts",
             Context::Voice => "Voice",
             Context::Clip => "Clip",
             Context::Lips => "Lips",
             Context::Picture => "Picture",
             Context::Fonts => "Fonts",
+<<<<<<< HEAD
             Context::UiScreens => "Menus and HUD",
+=======
+            Context::Controls => "Cursors and buttons",
+            Context::UiScreens => "UI Screens",
+>>>>>>> all-on-the-kit
             Context::Script => "Script editor",
             Context::Console => "Terminal",
             Context::Assistant => "Assistant",
@@ -847,27 +865,25 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Escape"), X::Games, "Back to the games, or show every one"),
     // The Package screen (`ui::screens::package`).
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
-    over(panel(key("Delete"), X::Package, "Take the item out")),
     panel(key("4"), X::Package, "What the package is made of"),
-    // The Changes screen (`ui::screens::changes`).
-    panel(key("Up"), X::Changes, "The change above"),
-    panel(key("Down"), X::Changes, "The change below"),
-    panel(key("Left"), X::Changes, "The card before, or the line between before and after"),
-    panel(key("Right"), X::Changes, "The card after, or the line between before and after"),
-    panel(shift("Up"), X::Changes, "Pick up to the change above"),
-    panel(shift("Down"), X::Changes, "Pick down to the change below"),
-    panel(cmd("A"), X::Changes, "Pick every change shown"),
-    panel(key("Enter"), X::Changes, "Open the change where it is edited"),
-    panel(key("M"), X::Changes, "Move the changes picked to another package"),
-    panel(key("O"), X::Changes, "Turn the changes picked on or off"),
-    panel(key("Delete"), X::Changes, "Take the changes picked out"),
-    panel(key("Escape"), X::Changes, "Pick no change"),
-    panel(key("1"), X::Changes, "What the package changes"),
-    panel(key("2"), X::Changes, "The package's history"),
-    panel(key("3"), X::Changes, "The levels the package reaches"),
-    panel(alt("Up"), X::Changes, "Load the package earlier"),
-    panel(alt("Down"), X::Changes, "Load the package later"),
-    // The Versions screen (`ui::screens::versions`).
+    panel(key("Up"), X::Package, "The change above"),
+    panel(key("Down"), X::Package, "The change below"),
+    panel(key("Left"), X::Package, "The card before, or the line between before and after"),
+    panel(key("Right"), X::Package, "The card after, or the line between before and after"),
+    panel(shift("Up"), X::Package, "Pick up to the change above"),
+    panel(shift("Down"), X::Package, "Pick down to the change below"),
+    panel(cmd("A"), X::Package, "Pick every change shown"),
+    panel(key("Enter"), X::Package, "Open the change where it is edited"),
+    panel(key("M"), X::Package, "Move the changes picked to another package"),
+    panel(key("O"), X::Package, "Turn the changes picked on or off"),
+    over(panel(key("Delete"), X::Package, "Take the changes or the item picked out")),
+    panel(key("Escape"), X::Package, "Pick no change"),
+    panel(key("1"), X::Package, "What the package changes"),
+    panel(key("2"), X::Package, "The package's history"),
+    panel(key("3"), X::Package, "The levels the package reaches"),
+    panel(alt("Up"), X::Package, "Load the package earlier"),
+    panel(alt("Down"), X::Package, "Load the package later"),
+    // The package's repository dialog.
     panel(key("Up"), X::Versions, "The file above"),
     panel(key("Down"), X::Versions, "The file below"),
     panel(key("S"), X::Versions, "Put the file in the next commit, or take it out"),
@@ -937,7 +953,23 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("3"), X::Film, "See what a player sees"),
     panel(key("F"), X::Film, "Show the clip picked, or the whole film"),
     panel(key("Delete"), X::Film, "Delete the clip picked"),
+    panel(key("F"), X::GameContent, "Fit the preview"),
+    panel(key("Left"), X::GameContent, "Turn the preview left"),
+    panel(key("Right"), X::GameContent, "Turn the preview right"),
+    panel(key("Up"), X::GameContent, "Tilt the preview up or pick the previous object"),
+    panel(key("Down"), X::GameContent, "Tilt the preview down or pick the next object"),
+    panel(key("="), X::GameContent, "Zoom in"),
+    panel(key("-"), X::GameContent, "Zoom out"),
+    panel(key("Enter"), X::GameContent, "Open the focused item or cycle placements in the preview"),
+    panel(key("L"), X::GameContent, "Toggle model lighting"),
+    panel(shift("L"), X::GameContent, "Cycle model lights"),
     // The Playlists screen (`ui::screens::playlists`).
+    panel(key("Enter"), X::Playlists, "Open the selected change or use the focused command"),
+    panel(key("Left"), X::Playlists, "Reduce the weight by one"),
+    panel(key("Right"), X::Playlists, "Increase the weight by one"),
+    panel(shift("Left"), X::Playlists, "Reduce the weight by ten"),
+    panel(shift("Right"), X::Playlists, "Increase the weight by ten"),
+    panel(key("F2"), X::Playlists, "Rename the playlist"),
     panel(key("N"), X::Playlists, "Add a map"),
     panel(key("L"), X::Playlists, "Another level for the map picked"),
     panel(key("G"), X::Playlists, "Another game type for the map picked"),
@@ -949,8 +981,18 @@ pub const TABLE: &[Shortcut] = &[
     typed(panel(key("Enter"), X::Assistant, "Send what is written")),
     typed(panel(shift("Enter"), X::Assistant, "A new line in the box")),
     typed(panel(cmd("."), X::Assistant, "Stop the answer")),
+    over(panel(key("Space"), X::Skulls, "Add or remove the picked skull")),
+    panel(key("Enter"), X::Skulls, "Pick a skull or open a saved set"),
+    panel(cmd("D"), X::Skulls, "Duplicate the skull set"),
+    panel(key("N"), X::Skulls, "Start an empty skull set"),
+    panel(key("Left"), X::Skulls, "Previous skull"),
+    panel(key("Right"), X::Skulls, "Next skull"),
+    panel(key("Up"), X::Skulls, "Skull above"),
+    panel(key("Down"), X::Skulls, "Skull below"),
     // The Campaigns page (`ui::screens::setup::campaign`).
     panel(key("N"), X::Campaigns, "Add a mission"),
+    panel(key("Enter"), X::Campaigns, "Add the first available level in the search"),
+    panel(key("Escape"), X::Campaigns, "Clear the level search"),
     panel(alt("Up"), X::Campaigns, "Move the mission up"),
     panel(alt("Down"), X::Campaigns, "Move the mission down"),
     panel(key("Delete"), X::Campaigns, "Take the mission out"),
@@ -1055,6 +1097,25 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Enter"), X::Picture, "Put down what was put on"),
     panel(key("Delete"), X::Picture, "Clear what is selected of the layer"),
     panel(key("Escape"), X::Picture, "Take off what was put on, or select nothing"),
+    // The cursor canvas, headset and button grid share one page.
+    panel(key("1"), X::Controls, "Edit the cursor"),
+    panel(key("2"), X::Controls, "Try it in the headset"),
+    panel(key("3"), X::Controls, "Edit the button pictures"),
+    panel(key("N"), X::Controls, "Copy the picked set and name it"),
+    panel(key("F2"), X::Controls, "Rename your set"),
+    panel(key("Delete"), X::Controls, "Delete your set"),
+    panel(key("Tab"), X::Controls, "Move to the next control"),
+    panel(key("Left"), X::Controls, "Move the hot spot or selection left, or adjust the menu"),
+    panel(key("Right"), X::Controls, "Move the hot spot or selection right, or adjust the menu"),
+    panel(key("Up"), X::Controls, "Move the hot spot up, or pick the set, button or menu row above"),
+    panel(key("Down"), X::Controls, "Move the hot spot down, or pick the set, button or menu row below"),
+    panel(key("Enter"), X::Controls, "Replace the picture, keep a name or choose a menu item"),
+    over(panel(key("Space"), X::Controls, "Hold the cursor down on the menu")),
+    panel(key("B"), X::Controls, "Show both eyes or one"),
+    panel(key("C"), X::Controls, "Compare all button sets or see one"),
+    panel(key("P"), X::Controls, "Listen for the button that presses the picked control"),
+    panel(key("Escape"), X::Controls, "Stop listening, cancel a name or close menu choices"),
+    panel(shift("F10"), X::Controls, "Open the actions for a set, cursor or button"),
     // The Fonts page (`ui::screens::fonts`): the sheet, a character and the
     // game's screen each answer the ones that are theirs.
     panel(key("1"), X::Fonts, "The sheet of characters"),
@@ -1083,6 +1144,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("="), X::Fonts, "Nearer"),
     panel(key("-"), X::Fonts, "Farther"),
     // The HUD and menu screen, on a menu (`ui::screens::hud`).
+<<<<<<< HEAD
     panel(key("Enter"), X::UiScreens, "Open a screen, try a view, use a Kit item, choose a placement or edit words"),
     panel(key("Left"), X::UiScreens, "Follow a link back, choose the previous placement or move left"),
     panel(key("Right"), X::UiScreens, "Follow a link, choose the next placement or move right"),
@@ -1111,6 +1173,23 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("H"), X::UiScreens, "Take a clean game picture for the HUD or return to the plain background"),
     panel(key("Tab"), X::UiScreens, "Next piece or field. In Strings choose a language, a use or a button to insert"),
     panel(shift("F10"), X::UiScreens, "Open the focused row's menu"),
+=======
+    panel(key("Left"), X::UiScreens, "Move the widget left"),
+    panel(key("Right"), X::UiScreens, "Move the widget right"),
+    panel(key("Up"), X::UiScreens, "Move the widget up"),
+    panel(key("Down"), X::UiScreens, "Move the widget down"),
+    panel(key("Escape"), X::UiScreens, "Select no widget"),
+    typed(over(panel(cmd("Enter"), X::LevelScripts, "Check the selected script"))),
+    typed(panel(ctrl("Space"), X::LevelScripts, "Complete a name")),
+    panel(key("Left"), X::LevelScripts, "Fold a group or move left in Calls"),
+    panel(key("Right"), X::LevelScripts, "Unfold a group or move right in Calls"),
+    panel(key("Up"), X::LevelScripts, "Previous result or call"),
+    panel(key("Down"), X::LevelScripts, "Next result or call"),
+    panel(key("PageUp"), X::LevelScripts, "Previous page of results"),
+    panel(key("PageDown"), X::LevelScripts, "Next page of results"),
+    panel(key("Enter"), X::LevelScripts, "Open a definition or follow the selected call"),
+    panel(key("H"), X::LevelScripts, "Hold or resume the sampled values"),
+>>>>>>> all-on-the-kit
     // The game type script (`ui::screens::game_type`).
     typed(over(panel(cmd("S"), X::Script, "Save the script"))),
     typed(panel(ctrl("Space"), X::Script, "Completions")),
@@ -1122,6 +1201,18 @@ pub const TABLE: &[Shortcut] = &[
     typed(over(panel(cmd("Enter"), X::Script, "Reload the script into the game"))),
     typed(panel(key("F8"), X::Script, "The next problem")),
     typed(panel(shift("F8"), X::Script, "The problem before")),
+    panel(key("F"), X::Script, "Show the whole level in the match preview"),
+    panel(key("Enter"), X::Script, "Open a declaration, run a scenario, follow an event or frame an objective"),
+    panel(key("Up"), X::Script, "Turn up in the match preview"),
+    panel(key("Down"), X::Script, "Turn down in the match preview"),
+    panel(key("="), X::Script, "Zoom in on the level"),
+    panel(key("-"), X::Script, "Zoom out from the level"),
+    panel(key("F7"), X::Script, "Play this preset"),
+    panel(key("Delete"), X::Script, "Remove the focused preset"),
+    panel(key("Left"), X::Script, "Fold a declaration, turn left or move the clock back an hour"),
+    panel(key("Right"), X::Script, "Unfold a declaration, turn right or move the clock on an hour"),
+    typed(panel(alt("Enter"), X::Script, "Use the option and rerun the scenario")),
+    panel(cmd("C"), X::Script, "Copy selected trace text or the whole run"),
     typed(panel(key("F9"), X::Script, "Run the script's scenarios")),
     typed(panel(key("Escape"), X::Script, "Close the menu")),
     // The terminal (`ui::console::terminal`).
@@ -1359,6 +1450,38 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
                 if !lines.contains(&line) {
                     lines.push(line);
                 }
+            }
+            // Focused kit controls share Return. These describe their local action
+            // without binding another command over the viewport.
+            if context == Context::Scene {
+                lines.push(("Tab, Enter".into(), "Structures: filter style, inspect a cut, follow matching ends or place at view centre".into()));
+            }
+            if context == Context::Skybox {
+                lines.push(("Arrows".into(), "Adjust the focused sun, wind or hour on the arc".into()));
+                lines.push(("Enter".into(), "Visit a ground sample".into()));
+                lines.push(("Shift+F10".into(), "Pin or reset a ground sample".into()));
+            }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Material: frame a node or picture, choose a model, part or light".into()));
+                lines.push(("F".into(), "Fit the focused material preview".into()));
+                lines.push(("Shift+F10".into(), "Material preview: fit, show all parts or change model".into()));
+                lines.push(("Arrows".into(), "Inspect a Pulse sample and stop the previews at its time".into()));
+            }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Vehicle: expand the trial, switch Drive, Damage or Fire, choose a weapon or course and start".into()));
+                lines.push(("Enter".into(), "Take control of the focused trial picture".into()));
+                lines.push(("Arrows".into(), "Inspect a speed sample. Tab to Freeze, Resume or Clear".into()));
+                lines.push(("Escape".into(), "End the trial and release the controls".into()));
+            }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Effect: switch Preview or In the game, inspect missing tags, play the level or choose a marker".into()));
+                lines.push(("Enter".into(), "Pick the centre of the focused game picture on the level".into()));
+            }
+            if context == Context::Scene {
+                lines.push(("Tab, Enter".into(), "Geometry: choose Piece, move or copy, choose caps to join, frame a check or find a flat face".into()));
+            }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Model: choose a starting point or fill a missing part".into()));
             }
             (!lines.is_empty()).then_some((context, lines))
         })

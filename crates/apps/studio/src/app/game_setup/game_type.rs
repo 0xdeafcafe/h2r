@@ -51,8 +51,8 @@ impl Lens {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Rules => "Rules",
-            Self::Presets => "Presets",
+            Self::Rules => "Script",
+            Self::Presets => "Match",
             Self::MapSetup => "Map setup",
         }
     }
@@ -187,7 +187,7 @@ impl App {
         let dir = crate::app::package_doc::local_dir(&self.data_root(), &package).ok();
         let place = match (&self.rules.path, dir) {
             (Some(path), Some(dir)) if path.starts_with(&dir) => {
-                let file = path.strip_prefix(&dir).unwrap_or(path.as_path()).display().to_string();
+                let file = hostfs::slash_path(path.strip_prefix(&dir).unwrap_or(path.as_path()));
                 RulesPlace { package, file, copy: false }
             }
             (opened, _) => {

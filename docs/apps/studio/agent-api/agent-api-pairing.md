@@ -964,15 +964,16 @@ One game session per Studio instance, launched or connected locally or through a
   map: `h2 studio open mainmenu`, `h2 studio render-stats`, then
   `h2 studio snapshot` and look at the PNG.
 - **An object's light.** `view.object_light {}` returns `{light, brightness,
-  lights, waiting}` for Model, Material, Clip and the tag Preview pane.
-  Studio comes first, then Daylight and the level's spots. A floor gives
-  `page`, `base`, `way` and its measured `bright` where available. Studio's
-  floor fields are null. `{"name": "Studio", "brightness": 125}` sets the
-  shared choice and percentage. A null name restores the backdrop's default,
-  and a null brightness restores 100%. Brightness accepts 25 through 400.
-  Both settings persist. The level is read on a worker, with the reason in
-  `waiting` until its spots are available. Hover cards and thumbnails
-  always use Studio at 100%.
+  brightness_used, lights, waiting}` for Model, Material, Clip and the tag
+  Preview pane. Studio comes first, then Daylight and the level's spots.
+  A floor gives `page`, `base`, `way` and its measured `bright` where available.
+  Studio's floor fields are null. `{"name": "Studio", "brightness": "auto"}`
+  sets the light and enables metering. A number from 25 through 400 selects
+  manual brightness. A null name restores the backdrop's light. A null
+  brightness restores Auto. `brightness_used` is the percentage for the
+  full-size preview, or null with the light off. The light and brightness
+  mode persist. `waiting` reports why the level's spots are unavailable.
+  Hover cards and thumbnails use Studio with Auto brightness.
   [Preview lighting](../level-lights.md#the-light-of-an-objects-picture)
 - **What moves in an object's picture.** `view.object_time {}` returns
   `{seconds, running}`: the one clock of the glows and sliding textures in those
@@ -1050,6 +1051,10 @@ sets **Ground and Chief effects** for the range and defaults to `true`.
 An accepted request remembers both choices between sessions. Omit either
 to use its saved value. An invalid or refused request keeps both settings.
 The open level always uses its own materials.
+
+A live Drive sample includes `speed` in world units per second and
+`speed_tick` from the same vehicle in the live stream. Both are null when
+the reading is stale, the vehicle is absent or another trial is active.
 
 All four methods answer immediately with state. Read `preview.state`
 until `ready` is true before using `preview.do`. Read `why` for an

@@ -641,8 +641,7 @@ page_records! {
             let root = crate::app::package_doc::package_dir(&app.data_root(), &package)?;
             let rel = path
                 .strip_prefix(root)
-                .map_err(|_| "the variant is outside its package")?
-                .to_string_lossy();
+                .map_err(|_| "the variant is outside its package")?;
             let manifest = crate::app::package_doc::manifest_of(&app.data_root(), &package)
                 .map_err(|e| e.to_string())?;
             let then = unique(
@@ -652,7 +651,7 @@ page_records! {
                     .enumerate()
                     .filter(|(_, item)| {
                         item.kind == content::package::Kind::MapVariant
-                            && item.source.as_deref() == Some(rel.as_ref())
+                            && item.source.as_deref().is_some_and(|source| Path::new(source) == rel)
                     })
                     .map(|(at, _)| at),
             )

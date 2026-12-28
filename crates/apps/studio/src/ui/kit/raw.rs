@@ -147,6 +147,27 @@ fn a_raw_call_is_counted_once_and_not_in_a_comment() {
     assert!(screen("ui/tags.rs") && !screen("ui/kit/button.rs") && !screen("viewport/menus.rs"));
 }
 
+/// Includes the kit itself and every native and browser source file.
+/// A second wrapper would split focus, closing and layout between paths.
+#[cfg(feature = "native")]
+#[test]
+fn every_studio_modal_uses_the_dialog_part() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut paths = Vec::new();
+    files(&src, &mut paths);
+    let mut calls = Vec::new();
+    for path in paths {
+        let source = std::fs::read_to_string(&path).unwrap();
+        let code = crate::source_scan::code(&source);
+        for name in code.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+            if matches!(name, "begin_modal_popup" | "begin_modal_popup_config" | "igBeginPopupModal" | "BeginPopupModal") {
+                calls.push(path.clone());
+            }
+        }
+    }
+    assert_eq!(calls, [src.join("ui/kit/dialog.rs")], "Use kit::dialog::Dialog for every modal");
+}
+
 /// Names the kit owns. The ledger admits the existing modal callers.
 const KIT_THEME_PARTS: &[&str] = &[
     "Density", "DensityGuard", "Off", "Pose", "ReadOnly", "Space",

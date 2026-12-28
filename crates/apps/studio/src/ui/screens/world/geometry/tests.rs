@@ -12,7 +12,6 @@ use super::*;
 use crate::app::bsp_areas::AreaMode;
 use crate::app::bsp_whole::WholeSelect;
 use crate::app::level_tab::LevelTab;
-use crate::app::modeling::ModelAction;
 use crate::app::shell_tests::Temp;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button, Step};
@@ -83,6 +82,8 @@ fn the_bar_changes_what_a_click_and_a_drag_take() {
     let mode = |app: &mut App| app.whole_status().unwrap().mode;
     click(&mut h, &mut app, "tools-world>###geometry-pick-3");
     assert!(app.bsp.build.piece);
+    assert!(h.scene.find("pane-world-geometry>###geometry-rest").is_ok(), "Piece opens the cutting tools");
+    assert!(h.scene.find("pane-world-geometry>###geometry-piece-own").is_ok());
     assert_eq!(mode(&mut app), Some(SelectMode::Face), "a piece is faces");
     click(&mut h, &mut app, "tools-world>###geometry-pick-1");
     assert!(!app.bsp.build.piece);
@@ -117,8 +118,12 @@ fn an_operation_is_tried_kept_as_one_step_and_put_back_by_undo() {
     click(&mut h, &mut app, "pane-world-geometry>###geometry-keep-it");
     assert!(app.desk().whole_trying().is_none());
     assert!(faces(&mut app) > before);
-    app.perform(Action::Model(ModelAction::Undo), false).unwrap();
+    assert!(app.can_undo() && !app.edit_steps(true, 1).is_empty());
+    h.hold(Key::ModCtrl, true);
+    h.step(&mut app, &Step::Key(Key::Z, 1)).unwrap();
+    h.hold(Key::ModCtrl, false);
     assert_eq!(faces(&mut app), before, "one step");
+    assert!(app.can_redo() && !app.edit_steps(false, 1).is_empty());
 }
 
 #[test]

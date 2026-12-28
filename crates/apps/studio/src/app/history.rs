@@ -1,4 +1,4 @@
-//! The Versions page's state (docs/apps/studio/project-history.md): the
+//! The package repository controls' state (docs/apps/studio/project-history.md): the
 //! authoring repository, its last status, branches and recent commits, the
 //! diff and log shown, and the Studio drafts that are not files yet.
 //! Every call goes through `api::history`, which the page and the agent API
@@ -26,8 +26,6 @@ pub struct History {
     pub diff: Option<Diff>,
     /// The commits of the asset selected.
     pub log: Option<(String, Vec<Commit>)>,
-    /// Whether the Versions page is up.
-    pub shown: bool,
     /// What the last command said, or why it was refused.
     pub result: Option<Result<String, String>>,
 }
@@ -35,7 +33,7 @@ pub struct History {
 impl History {
     /// Puts the project away. Its folder stays as it is.
     pub fn close(&mut self) {
-        *self = Self { shown: self.shown, ..Self::default() };
+        *self = Self::default();
     }
 }
 

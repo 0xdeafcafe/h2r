@@ -142,11 +142,7 @@ pub(super) fn ordered(known: &Known, file: &SetFile) -> Res<Set> {
 }
 
 pub(super) fn safe_path(path: &str) -> bool {
-    !path.is_empty()
-        && !path.contains("..")
-        && !path.starts_with(['/', '\\'])
-        && !path.contains(':')
-        && !path.contains('\0')
+    ::workspace::h2pkg::safe_path(path) && !path.contains("..")
 }
 
 pub(super) fn check_item_paths(item: &Item) -> Res<()> {

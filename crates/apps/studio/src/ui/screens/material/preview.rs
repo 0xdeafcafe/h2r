@@ -132,7 +132,7 @@ pub(super) struct Preview {
     orbit: Orbit,
     light: Light,
     pub playing: bool,
-    seconds: f32,
+    pub(super) seconds: f32,
     hurt: [f32; 2],
     came: u64,
     face: Face,
@@ -191,7 +191,7 @@ impl Preview {
         }
     }
 
-    fn stand_on(&mut self, on: OnShape) {
+    pub(super) fn stand_on(&mut self, on: OnShape) {
         if self.on != on {
             (self.on, self.part, self.stand, self.orbit) = (on, None, None, Orbit::default());
         }
@@ -313,11 +313,27 @@ impl Preview {
     }
 
     /// The pane for a graph of our own.
-    pub(super) fn graph(&mut self, cx: &mut Cx<'_, '_>, sheet: &Sheet, name: &str) {
+    pub(super) fn graph(&mut self, cx: &mut Cx<'_, '_>, sheet: &Sheet, name: &str, ball: &mut Preview) {
         let ui = cx.ui;
         self.stand(cx.app, cx.gpu);
         let hurts = words::hurts(&sheet.graph);
-        let room = self.head(cx, &[], true, hurts, None);
+        let mut room = self.head(cx, &[], true, hurts, None);
+        if self.on != OnShape::Sphere {
+            let [x, y] = ui.cursor_screen_pos();
+            room[0] = ((room[0] - 4.0) / 2.0).max(1.0);
+            ball.follow(cx.app);
+            ball.stand(cx.app, cx.gpu);
+            ball.seconds = self.seconds;
+            ball.light = self.light;
+            ball.hurt = self.hurt;
+            ball.subject(cx, sheet, "Ball", room, "material-ball");
+            ui.set_cursor_screen_pos([x + room[0] + 4.0, y]);
+        }
+        self.subject(cx, sheet, name, room, "material-stage");
+    }
+
+    fn subject(&mut self, cx: &mut Cx<'_, '_>, sheet: &Sheet, name: &str, room: [f32; 2], stage: &str) {
+        let ui = cx.ui;
         let mut words = String::new();
         let mut busy = false;
         let size = texels(ui, room);
@@ -369,8 +385,17 @@ impl Preview {
         }
         let tip = Tip::new("Preview", "Drag to orbit, scroll towards the pointer, or press F to frame. Click a part to put the material there alone");
         let picture = self.face.texture().filter(|_| seen);
-        let hit = Stage { id: "material-stage", tip, picture, icon: Icon::Material, words: words.trim_end(), busy }.show(ui, room);
-        if let Some(at) = hit.at {
+        let hit = Stage { id: stage, tip, picture, icon: Icon::Material, words: words.trim_end(), busy }.show(ui, room);
+        if let Some(_menu) = menu::context(ui, &format!("{stage}-options"), &hit.touch) {
+            if MenuRow::new("fit", "Fit").does("Frame this preview alone").show(ui) { self.orbit = Orbit::default(); }
+            if stage == "material-stage" {
+                if MenuRow::new("parts", "Show all parts").does("Apply the material across the model").show(ui) { self.part = None; }
+                menu::sub(ui, "change-model", "Change model", "Choose another preview subject", None, || {
+                    if let Some(on) = self.places(ui, cx.app, &[]) { self.stand_on(on); }
+                });
+            }
+        }
+        if let Some(at) = hit.at && stage == "material-stage" {
             self.pick_part(at, size);
         }
         let bounds = self.stand.as_ref().and_then(|(_, s)| s.as_ref().ok()).map(|(shape, _)| shape.bounds);
@@ -444,9 +469,6 @@ impl Preview {
         let ui = cx.ui;
         let top = ui.cursor_screen_pos()[1];
         let [w, h] = cx.room;
-        if ours && self.playing {
-            self.seconds += ui.io().delta_time();
-        }
         let parts = if ours { self.materials() } else { Vec::new() };
         let mut labels = vec!["Shown on", "Backdrop"];
         labels.extend(if ours { &["Light"][..] } else { &["Lit from", "Brightness"][..] });

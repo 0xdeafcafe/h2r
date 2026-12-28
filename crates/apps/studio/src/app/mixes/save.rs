@@ -214,7 +214,7 @@ impl App {
         document.drop_unused_sources();
         let inside = |p: &Path| -> Result<String, String> {
             let rel = p.strip_prefix(dir).map_err(|e| e.to_string())?;
-            Ok(rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
+            Ok(hostfs::slash_path(rel))
         };
         let parts = parts_of(path);
         let mut puts = Puts::new(dir);
@@ -385,7 +385,7 @@ impl App {
                 self.mouths_leave(&package, &target.tag)?;
                 let path = package_doc::put_sound(&data, &package, "", Some((target.tag.as_str(), Default::default())), wav).map_err(|e| e.to_string())?;
                 let dir = super::super::sound_replace::package_dir_in(&data, &package)?;
-                let rel = path.strip_prefix(&dir).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
+                let rel = hostfs::slash_path(path.strip_prefix(&dir).map_err(|e| e.to_string())?);
                 (Puts::new(&dir), rel.clone(), rel)
             }
         };

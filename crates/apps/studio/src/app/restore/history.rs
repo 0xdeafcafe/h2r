@@ -83,6 +83,7 @@ fn filters(app: &mut App, record: &Value) {
             .into_iter()
             .find(|w| filter["who"].as_str() == Some(w.words())),
         package: text(&filter["package"]),
+        ..Filter::default()
     };
     app.past.page.no_ghosts = record["no_ghosts"].as_bool().unwrap_or_default();
     app.past.page.way = match record["way"].as_str() {

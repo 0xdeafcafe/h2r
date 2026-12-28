@@ -192,10 +192,18 @@ impl TagView {
     }
 }
 
+/// A request for the next drawing of this tag, scoped to the current map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PreviewRequest {
+    Trial(crate::play::try_it::Kind),
+    Effect { game: bool },
+}
+
 /// The views of every tag tab: the live one and the parked ones.
 #[derive(Debug, Default)]
 pub struct TagViews {
     pub live: TagView,
+    pub(crate) preview: Option<(super::art_reads::MapKey, map::TagId, PreviewRequest)>,
     parked: HashMap<String, TagView>,
     /// The parked addresses, oldest first: past [`Self::KEEP`] the oldest
     /// is dropped.
@@ -206,6 +214,11 @@ pub struct TagViews {
 pub type Parts = (ViewSettings, PanelView, Focus);
 
 impl TagViews {
+    pub(crate) fn take_preview(&mut self, map: &super::art_reads::MapKey, tag: map::TagId) -> Option<PreviewRequest> {
+        let (of, id, request) = self.preview.take()?;
+        (of == *map && id == tag).then_some(request)
+    }
+
     /// Parked views kept.
     pub const KEEP: usize = 64;
 

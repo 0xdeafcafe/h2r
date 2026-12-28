@@ -152,9 +152,9 @@ impl Table {
                 for line in &group.lines {
                     if self.go && lead == Some(&line.key) {
                         self.go = false;
-                        sight.bring(ui, size::ROW);
+                        sight.bring(ui, size::row());
                     }
-                    if !sight.has(ui, size::ROW) {
+                    if !sight.has(ui, size::row()) {
                         continue;
                     }
                     let cells: Vec<&str> = look.cells.iter().map(|c| line.cells.get(*c).map_or("", String::as_str)).collect();

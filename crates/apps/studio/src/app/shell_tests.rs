@@ -1151,7 +1151,7 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
 }
 
 /// The pages the menus open, with what each is.
-fn menu_pages() -> [(&'static str, Page); 13] {
+fn menu_pages() -> [(&'static str, Page); 14] {
     [
         ("engine-session", Page::Link(LinkPage::Session)),
         ("engine-rendering", Page::Link(LinkPage::Rendering)),
@@ -1162,6 +1162,7 @@ fn menu_pages() -> [(&'static str, Page); 13] {
         ("engine-hud", Page::Doc(Doc::Hud)),
         ("text", Page::Link(LinkPage::Strings)),
         ("fonts", Page::Link(LinkPage::Fonts)),
+        ("controls", Page::Link(LinkPage::Controls)),
         ("films", Page::Link(LinkPage::Films)),
         ("devices", Page::Link(LinkPage::Devices)),
         ("pose", Page::Link(LinkPage::Pose)),
@@ -1426,7 +1427,7 @@ fn routes_that_edit_the_level_bring_world_forward() {
 #[test]
 fn every_pages_address_reads_back() {
     for page in LinkPage::ALL {
-        let address = page.address("canyon-night");
+        let address = page.address();
         assert_eq!(crate::app::graph::Address::parse(&address.to_string()), Ok(address.clone()), "{page:?}");
         assert_eq!(LinkPage::of(&address), Some(page));
     }
@@ -1619,12 +1620,17 @@ fn save_and_undo_follow_the_page_in_front() {
     let first = count(&app);
     set(&mut app, kit_id(), "count", json!(first + 1));
     assert_eq!(app.visible_doc(), Some(Doc::Map));
-    for key in ["session", "devices", "strings"] {
+    for key in ["session", "devices", "strings", "controls"] {
         app.open_page(key).unwrap();
         assert_eq!(app.visible_doc(), None, "{key}");
         assert!(app.save_action().is_err(), "{key} saves nothing of the level");
         assert!(MenuCommand::Save.item(&app).action.is_none(), "{key}: File > Save is off");
     }
+    assert_eq!(app.edit_owner(true), None, "a cursor edit cannot reach the level behind it");
+    app.dispatch(Action::Undo);
+    assert_eq!(count(&app), first + 1);
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Controls));
+    app.open_page("strings").unwrap();
     let draft = DraftKey { map: "alpha".into(), language: "English".into(), id: "x".into(), package: String::new() };
     app.string_drafts.set(draft, "words".into());
     // Another group in view: the draft is not the page's to save.
@@ -1736,4 +1742,45 @@ fn a_side_inspector_edit_keeps_the_world_and_reaches_the_game() {
     let write = set_field(&app.tags, weap_id(), "speed", &json!(4.0)).unwrap();
     app.dispatch(Action::InspectorTag(write));
     assert!(app.tag_refusal(weap_id()).is_none(), "an edit made clears it");
+}
+
+#[test]
+fn the_controls_tab_owns_its_history_and_unsaved_row() {
+    use super::controls::View;
+    use super::edit_owner::EditOwner;
+    use super::level_file::tests::Temp as Package;
+    let temp = Package::with("controls-shell", &fixture::fixture_at_end());
+    let mut app = temp.open();
+    app.open_page("controls").unwrap();
+    app.controls_open(View::Headset).unwrap();
+    let mut headset = app.controls.headset();
+    headset.dominant_left = !headset.dominant_left;
+    app.controls_edit_headset(headset).unwrap();
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Controls));
+    assert_eq!(app.save_action(), Ok(Action::SaveControls));
+    let frame = app.frame_view();
+    assert_eq!(frame["body"], "page:controls");
+    let page = frame["strip"].as_array().unwrap().iter().find(|p| p["key"] == "controls").unwrap();
+    assert_eq!(page["dirty"], true);
+    assert_eq!(page["can_undo"], true);
+    assert_eq!(page["can_redo"], false);
+    app.dispatch(Action::Undo);
+    assert!(!app.controls.dirty());
+    assert_eq!(app.edit_owner(false), Some(EditOwner::Controls));
+    app.dispatch(Action::Redo);
+    app.close_link_page(LinkPage::Controls);
+
+    let edits = app.unsaved_rows();
+    let (row, _) = edits.iter().find(|(_, label)| label == "Cursors and buttons").unwrap();
+    assert!(row.saves_here());
+    app.review_pending(row);
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Controls));
+    assert_eq!(app.controls.headset(), headset);
+    assert!(app.save_pending(std::slice::from_ref(row)).is_empty());
+    assert!(!app.controls.dirty());
+    app.dispatch(Action::Undo);
+    assert!(app.controls.dirty());
+    app.discard_pending(row);
+    assert!(!app.controls.dirty());
+    assert_eq!(app.controls.headset(), headset);
 }

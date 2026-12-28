@@ -37,7 +37,7 @@ use super::{Floor, Shot, Stood, Worn};
 use super::stood::dressed;
 use crate::app::App;
 use crate::app::art_reads::MapKey;
-use crate::app::object_light::{LightKey, studio_light};
+use crate::app::object_light::{DEFAULT_BRIGHTNESS, LightKey, read_auto_brightness, studio_light};
 use crate::app::picture_lacks::{Lack, What};
 use crate::app::pose_backdrop_gpu::{self as backdrop, Scene, stage_view};
 use crate::app::pose_background::{Background, Kind, Sweep};
@@ -160,6 +160,7 @@ impl Default for Shared {
 /// A frame of a picture, in the targets of its size until another of that
 /// size is drawn.
 pub(super) struct Taken {
+    gain: f32,
     frame: HostedFrame,
     pub size: [u32; 2],
     background: Background,
@@ -234,6 +235,7 @@ impl Shared {
     ) -> Result<Taken, Missed> {
         self.on(&ctx.device);
         let (w, h) = (shot.size[0].max(1), shot.size[1].max(1));
+        let (light, gain) = light.for_preview();
         let (mut left_out, bounds) = {
             let mut whole = lock(whole);
             whole.seconds = shot.seconds.unwrap_or(0.0);
@@ -282,7 +284,7 @@ impl Shared {
             lock(level).preview_frame(renderer, view, [w, h], self.tick, look, bounds)
         });
         let scene = Scene { view, bounds, key: [0.0, 0.0, 1.0], soles: [None, None], floor: on_floor };
-        Ok(Taken { frame, size: [w, h], background, scene, level, warming: whole.warming, left_out })
+        Ok(Taken { frame, size: [w, h], background, scene, level, gain, warming: whole.warming, left_out })
     }
 }
 
@@ -290,9 +292,9 @@ impl Taken {
     /// Lays the frame over its background into `view`, whole: the game
     /// leaves data of its own in the colour's alpha.
     pub fn encode(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
-        let Self { frame, size, background, scene, level, .. } = self;
+        let Self { frame, size, background, scene, level, gain, .. } = self;
         let behind = level.as_ref().map(|(level, far)| backdrop::Behind::Level { colour: &level.colour, depth: &level.depth, far: *far });
-        backdrop::encode(device, encoder, &frame.colour, &frame.depth, behind, view, COLOUR_FORMAT, *size, background, scene);
+        backdrop::encode_object(device, encoder, &frame.colour, &frame.depth, behind, view, COLOUR_FORMAT, *size, background, scene, *gain);
     }
 }
 
@@ -410,6 +412,7 @@ pub(super) struct Whole {
     pub(super) painted: Painted,
     /// The definition each object asked for is drawn as, or why it is not.
     drawn_as: HashMap<TagId, Result<TagId, String>>,
+    exposure: HashMap<TagId, f32>,
     /// The box round each definition at rest in its own look.
     bounds: HashMap<TagId, Bounds>,
     /// The looks each definition was dressed in last.
@@ -428,6 +431,11 @@ pub(super) struct Whole {
 }
 
 impl Whole {
+    pub(super) fn auto_brightness(&self, object: TagId) -> f32 {
+        self.drawn_as.get(&object).and_then(|tag| tag.as_ref().ok())
+            .and_then(|tag| self.exposure.get(tag)).copied().unwrap_or(DEFAULT_BRIGHTNESS)
+    }
+
     /// The next frame shows `stood` in `light`. The objects of one definition wear one look in a
     /// picture. Gives why each that is left out is.
     fn stand(&mut self, stood: &[Stood], light: LightKey, camera: &Camera) -> Result<Vec<Lack>, String> {
@@ -561,7 +569,7 @@ fn load(
     let (device, queue) = (ctx.device.clone(), ctx.queue.clone());
     let objects = objects.to_vec();
     Ok(move || {
-        let (mut map, files) = map.open_native()?;
+        let (mut map, mut files) = map.open_native()?;
         let tags = Context::read(&mut map).map_err(|e| e.to_string())?;
         let drawn_as = |object: TagId| {
             let group = map.tag(object).map_err(|e| e.to_string())?.group;
@@ -576,6 +584,7 @@ fn load(
         let mut wanted: Vec<TagId> = drawn_as.values().flatten().copied().collect();
         wanted.sort_unstable_by_key(|tag| tag.0);
         wanted.dedup();
+        let exposure = wanted.iter().map(|&tag| (tag, read_auto_brightness(&mut map, &mut files, &tags, tag))).collect();
         let mut read = HostObjects::load_to_dress(map, files, palettes, formats, &wanted, &device, &queue, SEAMS)?;
         read.set_emblem(emblem);
         let round = |&definition: &TagId| {
@@ -601,6 +610,7 @@ fn load(
             objects: read,
             painted: Painted::default(),
             drawn_as,
+            exposure,
             bounds,
             looks: HashMap::new(),
             defaults,

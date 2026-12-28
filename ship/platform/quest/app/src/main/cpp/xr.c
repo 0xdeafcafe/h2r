@@ -68,6 +68,10 @@ void gl_draw_solid(const int32_t viewport[4], const float pos[3],
                    const float quat[4], const float fov[4], float near_z,
                    float far_z, const mat4 model, const float rgba[4], bool disc);
 
+void gl_draw_cursor(const int32_t viewport[4], const float pos[3],
+                    const float quat[4], const float fov[4], const mat4 model,
+                    bool covenant, bool pressed);
+
 static XrInstance g_instance;
 static XrSession g_session;
 static XrSpace g_local;
@@ -607,12 +611,17 @@ static bool bool_of(XrAction a, XrPath hand) {
 /// Returns the `ok` bits (1 position, 2 orientation valid).
 #ifndef H2QUEST_GAME
 static int locate(XrSpace space, XrTime t, float q[4], float p[3], float *vel,
-                  float *ang) {
+                  float *ang, bool *tracked) {
     XrSpaceVelocity v = {.type = XR_TYPE_SPACE_VELOCITY};
     XrSpaceLocation loc = {.type = XR_TYPE_SPACE_LOCATION,
                            .next = vel ? &v : NULL};
     if (xrLocateSpace(space, g_local, t, &loc) != XR_SUCCESS)
         return 0;
+    if (tracked) {
+        const XrSpaceLocationFlags both = XR_SPACE_LOCATION_POSITION_TRACKED_BIT |
+                                          XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT;
+        *tracked = (loc.locationFlags & both) == both;
+    }
     int ok = 0;
     if (loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) {
         ok |= 1;
@@ -640,14 +649,14 @@ static int locate(XrSpace space, XrTime t, float q[4], float p[3], float *vel,
 /// Both hands' poses at `t`: an untracked hand is all zero with `ok` 0
 /// (never a half-filled pose). The pose is valid only with both its
 /// position and orientation, so a hand the runtime has lost reads gone.
-static void locate_hands(XrTime t, struct h2_hand hands[2]) {
+static void locate_hands(XrTime t, struct h2_hand hands[2], bool tracked[2]) {
     for (int h = 0; h < 2; h++) {
         struct h2_hand *o = &hands[h];
         memset(o, 0, sizeof *o);
         o->grip_q[3] = 1;
         o->aim_q[3] = 1;
-        int gok = locate(g_grip_space[h], t, o->grip_q, o->grip_p, NULL, NULL);
-        int aok = locate(g_aim_space[h], t, o->aim_q, o->aim_p, o->v, o->w);
+        int gok = locate(g_grip_space[h], t, o->grip_q, o->grip_p, NULL, NULL, NULL);
+        int aok = locate(g_aim_space[h], t, o->aim_q, o->aim_p, o->v, o->w, tracked ? &tracked[h] : NULL);
         // `ok` is the aim's (the ray the game fires along); a hand whose
         // grip is lost is treated as lost too.
         o->ok = (gok == 3) ? aok : 0;
@@ -768,27 +777,14 @@ static void screen_ahead(const XrPosef *view, float distance) {
     xm_screen_ahead(pos, quat, distance, g_screen_pos, g_screen_quat);
 }
 
-/// The menu laser of one controller against the panel at (`spos`, `squat`) of
-/// `w` x `h` metres: from the hand along its aim to the panel's plane (or a
-/// short way out when it points away). `on_panel` says the ray lands inside the
-/// panel, where `hit` is the dot's place. False for an untracked hand.
-static bool panel_laser(const struct h2_hand *hand, const float spos[3],
-                        const float squat[4], float w, float h, float a[3],
-                        float b[3], float hit[3], bool *on_panel) {
-    *on_panel = false;
-    if (hand->ok != 3) return false;
-    float uv[2];
-    xm_panel_ray(hand->aim_p, hand->aim_q, spos, squat, w, h, a, b, hit, on_panel, uv);
-    return true;
-}
+static const float stock_laser[4] = {0.45f, 0.85f, 1.0f, 0.9f};
 
-/// One eye's laser: a thin quad from `a` to `b` turned to the eye, and a disc
-/// of `dot_m` on the panel where it lands.
-void draw_laser(const int32_t viewport[4], const float eye_pos[3],
-                       const float eye_quat[4], const float fov[4],
-                       const float a[3], const float b[3], bool on_panel,
-                       const float hit[3], const float squat[4], float ray_w,
-                       float dot_m) {
+/// A thin beam turned to the eye. Draw the cursor separately so that it
+/// survives even when the beam is exactly end-on.
+static void draw_coloured_laser(const int32_t viewport[4], const float eye_pos[3],
+                                const float eye_quat[4], const float fov[4],
+                                const float a[3], const float b[3], float ray_w,
+                                const float laser[4]) {
     float d[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
     float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     if (len < 1e-4f) return;
@@ -814,20 +810,14 @@ void draw_laser(const int32_t viewport[4], const float eye_pos[3],
         m[12 + i] = mid[i];
     }
     m[15] = 1.0f;
-    static const float laser[4] = {0.45f, 0.85f, 1.0f, 0.9f};
     gl_draw_solid(viewport, eye_pos, eye_quat, fov, 0.05f, 100.0f, m, laser, false);
-    if (!on_panel) return;
-    mat4 dm;
-    float n[3];
-    xm_pose_model(hit, squat, dm);
-    for (int i = 0; i < 3; i++) n[i] = dm[8 + i];
-    for (int i = 0; i < 3; i++) {
-        dm[i] *= dot_m;
-        dm[4 + i] *= dot_m;
-        dm[12 + i] += n[i] * 0.004f; // just off the panel
-    }
-    static const float white[4] = {1, 1, 1, 1};
-    gl_draw_solid(viewport, eye_pos, eye_quat, fov, 0.05f, 100.0f, dm, white, true);
+}
+
+// Keep the headset's own overlay independent of the game's package.
+void draw_laser(const int32_t viewport[4], const float eye_pos[3],
+                const float eye_quat[4], const float fov[4],
+                const float a[3], const float b[3], float ray_w) {
+    draw_coloured_laser(viewport, eye_pos, eye_quat, fov, a, b, ray_w, stock_laser);
 }
 
 /// Destroys the instance (its session, spaces, swapchain, actions and
@@ -932,8 +922,9 @@ int xr_run(void) {
     XrTime local_change = 0;
     uint64_t previous_pose_id = 0;
     struct view_panel panel = {0};
-    bool pointer_was_main_menu = false;
-    bool pointer_trigger[2] = {false, false};
+    struct cursor_state cursor = {0};
+    float menu_laser[4];
+    memcpy(menu_laser, stock_laser, sizeof menu_laser);
     bool pointer_live = false;
     // When this run's session started, for the settle window (view.h), and
     // whether the last frame showed an immersive picture.
@@ -1121,8 +1112,10 @@ int xr_run(void) {
             // One aim sample for the app UI, the pose post and both eyes'
             // laser passes. Different samples can disagree during a turn.
             struct h2_hand hands[2] = {0};
+            bool tracked[2] = {false, false};
+            bool was_open = ui_open();
             if (sr == XR_SUCCESS) {
-                locate_hands(frame.predictedDisplayTime, hands);
+                locate_hands(frame.predictedDisplayTime, hands, tracked);
                 struct timespec ts;
                 clock_gettime(CLOCK_MONOTONIC, &ts);
                 recentre = read_pad((int64_t)ts.tv_sec * 1000000000ll + ts.tv_nsec,
@@ -1191,10 +1184,22 @@ int xr_run(void) {
             // or, until the game has answered a pose of this run, nothing.
             // The panel counts only while the newest answer names one.
             float answer[12];
+            struct cursor_settings cfg = {0};
             // An answer has no epoch on the wire. Do not let the last
             // panel override a recenter before a new posed frame arrives.
             bool old_pose = have_rec && rec.pose_id && rec.epoch != g_epoch;
-            bool panel_fresh = !old_pose && !recentered && stream_panel(answer);
+            struct cursor_art art = {0};
+            bool panel_fresh = !old_pose && !recentered && stream_panel(answer, &cfg, &art);
+            if (art.changed) {
+                gl_update_cursor(&art);
+                free(art.png);
+                // Studio supplies sRGB. The swapchain takes linear colours.
+                for (int i = 0; i < 3; i++) {
+                    float c = art.rgb[i] / 255.0f;
+                    menu_laser[i] = art.mode == CURSOR_STOCK ? stock_laser[i]
+                        : c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+                }
+            }
             enum view_kind view = view_choose(&(struct view_in){
                 .have_record = have_rec,
                 .record_immersive = immersive,
@@ -1232,13 +1237,16 @@ int xr_run(void) {
             float scr_h = panel_on ? panel.data[8] : 0;
             if (view == VIEW_FLOATING && !panel_on)
                 scr_h = scr_w / view_screen_aspect(rec.rect[0], pw, ph, warp[0].scale, warp[1].scale);
-            bool main_menu = immersive && (rec.flags & RECORD_FLAG_MAIN_MENU) && rec.epoch == g_epoch;
-            bool pointer_active = (panel.interactive || main_menu) && head_ok && !ui_open() &&
-                g_state == XR_SESSION_STATE_FOCUSED && sr == XR_SUCCESS;
-            if (pointer_live && (!pointer_active || pointer_was_main_menu != main_menu))
+            int dominant = panel.data[11] > 0.5f ? 1 : 0;
+            bool pointer_active = panel.interactive && cfg.generation &&
+                rec.pose_id >= cfg.first_pose && tracked[dominant] &&
+                head_ok && !was_open && !ui_open() && g_state == XR_SESSION_STATE_FOCUSED &&
+                sr == XR_SUCCESS;
+            if (pointer_live && (!pointer_active || cursor.generation != cfg.generation))
                 stream_clear_pointers();
-            pointer_was_main_menu = main_menu;
+            if (!pointer_live || !pointer_active) cursor = (struct cursor_state){0};
             pointer_live = pointer_active;
+            struct cursor_frame aim = {0};
             // The immersive sample, newest only. The head-look deltas
             // are not sent: an immersive pose is view-only, and the
             // game never turns the player's facing from it.
@@ -1270,20 +1278,14 @@ int xr_run(void) {
                 if (sr == XR_SUCCESS)
                     memcpy(s.hands, hands, sizeof hands);
                 else
-                    locate_hands(frame.predictedDisplayTime, s.hands);
+                    locate_hands(frame.predictedDisplayTime, s.hands, NULL);
                 s.pad = pad;
-                for (int h = 0; h < 2; h++) {
-                    // The decoded record is also the compositor submission:
-                    // intersect each hand against that eye camera, not today's head pose. The host maps full unwarped eye UV to its UI fit.
-                    if (main_menu)
-                        pointer_eye_step(&s.pointers[h], &pointer_trigger[h], pointer_active,
-                                         &s.hands[h], h == 0 ? pad.lt : pad.rt,
-                                         rec.eye[h].pose.pos, rec.eye[h].pose.quat,
-                                         rec.eye[h].fov, 2.4f);
-                    else
-                        pointer_step(&s.pointers[h], &pointer_trigger[h], pointer_active,
-                                     &s.hands[h], h == 0 ? pad.lt : pad.rt,
-                                     scr_pos, scr_quat, scr_w, scr_h);
+                if (pointer_active) {
+                    aim = cursor_step(&cursor, &cfg, panel.data, s.head_p,
+                                      &hands[dominant], &pad, s.time);
+                    s.cursor = cfg.generation;
+                    s.pointers[dominant] = aim.point;
+                    if (aim.point.pressed) s.press_id = s.id;
                 }
                 stream_send_immersive(&s);
             }
@@ -1335,15 +1337,6 @@ int xr_run(void) {
             glClear(GL_COLOR_BUFFER_BIT);
             gl_use_program();
 
-            // the menu laser, from the controller the game names
-            float laser_a[3], laser_b[3], laser_hit[3];
-            bool laser_on_panel = false, laser = false;
-            // A cutscene's screen names a laser 0 thick: none.
-            if (pointer_active && panel.interactive) {
-                laser = panel_laser(&hands[panel.data[11] > 0.5f ? 1 : 0], scr_pos,
-                                    scr_quat, scr_w, scr_h, laser_a, laser_b,
-                                    laser_hit, &laser_on_panel);
-            }
             // the eye passes: each view into its half of the image
             XrCompositionLayerProjectionView layer_views[2];
             for (uint32_t e = 0; e < 2; e++) {
@@ -1407,10 +1400,15 @@ int xr_run(void) {
                 gl_draw_eye(viewport, pos, quat, fov, 0.05f, 100.0f,
                             scr_pos, scr_quat, scr_w,
                             scr_h, uv, pw, ph, tex_matrix, warp, &inset);
-                if (laser)
-                    draw_laser(viewport, pos, quat, fov, laser_a, laser_b,
-                               laser_on_panel, laser_hit, scr_quat, panel.data[9],
-                               panel.data[10]);
+                if (aim.laser)
+                    draw_coloured_laser(viewport, pos, quat, fov, aim.a, aim.b,
+                                        panel.data[9], menu_laser);
+                if (aim.point.valid) {
+                    mat4 model;
+                    xm_pose_model(aim.b, scr_quat, model);
+                    for (int i = 0; i < 8; i++) model[i] *= aim.size_m;
+                    gl_draw_cursor(viewport, pos, quat, fov, model, cfg.covenant, aim.point.down);
+                }
                 ui_draw_lasers(viewport, pos, quat, fov);
             }
 

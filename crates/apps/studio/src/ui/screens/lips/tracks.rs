@@ -13,6 +13,7 @@ use crate::app::App;
 use crate::app::frame::plural;
 use crate::app::lips::{self, Act, By, HZ, Showing, Take};
 use crate::ui::kit::button::Tool;
+use crate::ui::kit::field::Combo;
 use crate::ui::kit::card::{Card, SMALL};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -140,7 +141,7 @@ impl Tracks {
         }
         let app = &mut *cx.app;
         bar::ground(ui, w, size::TOOLBAR);
-        bar::ends(ui, w, size::TOOL, |end| match end {
+        bar::tools(ui, "lips-timeline-more", w, size::TOOL, |end, _| match end {
             bar::End::Left => self.left(ui, app, s),
             bar::End::Right => {
                 if Tool::new("lips-fit", Icon::Fit, "Show all of it", "Puts the whole line in sight").key(Bound::Panel("Show all of it")).show(ui) {
@@ -221,6 +222,7 @@ impl Tracks {
         let shapes = shapes.map(|(n, (i, p))| Clip { faint: !used, ..bar(Bar::Piece(n, i), p.letters.as_str(), named(p.shape).0, p.from, p.to, ink::THING) });
         let line: Vec<[f32; 2]> = s.curve.iter().enumerate().map(|(n, b)| [lips::secs(n as f64), f32::from(*b) / 255.0]).collect();
         let loud = s.wave.as_deref().unwrap_or_default();
+        let why = s.wave.as_ref().err().map(|why| crate::plain::shown(why));
         let tracks = [
             Track {
                 id: SOUND,
@@ -230,7 +232,7 @@ impl Tracks {
                 note: &long,
                 clips: vec![Clip { to: s.length, ..bar(Bar::Sound, "", "The line", 0.0, 0.0, ink::SOUND) }],
                 wave: loud,
-                wrong: s.wave.as_ref().err().map(String::as_str),
+                wrong: why.as_deref(),
                 ..Track::default()
             },
             Track { id: WORDS, icon: Some(Icon::Text), name: "Words", does: "Each word where it is said", note: &fitted, clips: words.collect(), ..Track::default() },
@@ -414,6 +416,24 @@ impl Tracks {
         bar::gap(ui);
         if let Some(n) = tabs::switch(ui, "lips-times", &TIMES, usize::from(app.lips.frames)) {
             app.lips.frames = n == 1;
+        }
+        bar::gap(ui);
+        bar::word(ui, "Take");
+        let ranges = s.takes.iter().any(|t| t.0 != s.take.0);
+        let label = |(r, p): Take| if ranges { format!("Range {} / {}", r + 1, p + 1) } else { (p + 1).to_string() };
+        let tip = Tip::new("Take", "The recorded line and its own mouth, grouped by pitch range");
+        if s.takes.len() < 2 {
+            bar::said(ui, &label(s.take));
+        } else {
+            let names: Vec<_> = s.takes.iter().copied().map(label).collect();
+            let words: Vec<_> = names.iter().map(String::as_str).collect();
+            let on = s.takes.iter().position(|t| *t == s.take).unwrap_or(words.len());
+            let shown = label(s.take);
+            let field = Combo::new("lips-take", tip, &shown, if ranges { 112.0 } else { 56.0 }).bar();
+            if let Some(n) = field.choose(ui, &words, on).filter(|n| *n != on) {
+                app.lips_stop(true);
+                app.lips.show(s.takes[n]);
+            }
         }
     }
 }

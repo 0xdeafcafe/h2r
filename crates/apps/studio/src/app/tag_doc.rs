@@ -1304,7 +1304,7 @@ impl TagDoc {
 
     /// Show `bytes` at `address` without an undo step: for a tool that
     /// keeps its own edits and history (the HUD tool) and draws them with
-    /// [`crate::fields::panel`]. Outside the metadata, nothing.
+    /// `crate::fields::panel_with_marks`. Outside the metadata, nothing.
     pub fn mirror(&mut self, address: u32, bytes: &[u8]) {
         let len = bytes.len() as u32;
         if self

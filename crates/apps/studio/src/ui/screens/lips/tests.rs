@@ -73,12 +73,29 @@ fn the_page_has_its_face_its_tracks_and_its_panes() {
             "win:pane-lips-properties",
             "tools-lips>##lips-from-words",
             "tools-lips>##lips-from-sound",
+            "tools-lips>###lips-speaker",
+            "tools-lips>###lips-seen",
             "pane-lips-timeline>##lips-play",
             "pane-lips-timeline>##lips-key",
             "pane-lips-properties>##lips-text",
+            "pane-lips-properties>###lips-between",
+            "pane-lips-properties>###lips-source",
         ] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
+    });
+}
+
+#[test]
+fn the_angle_is_changed_on_the_bar_without_changing_the_mouth() {
+    page("lips-angle", |h, app| {
+        let came = shown(app).curve.clone();
+        press(h, app, "tools-lips>###lips-seen");
+        press(h, app, "###menu-lips-seen-1");
+        assert_eq!(app.lips.view.yaw, picture::SEEN[1].1);
+        assert!(h.scene.find("Between###lips-seen").is_ok());
+        assert_eq!(shown(app).curve, came);
+        assert!(h.scene.find("tools-lips>##lips-settings").is_err());
     });
 }
 

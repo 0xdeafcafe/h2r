@@ -1,4 +1,4 @@
-//! The Changes page's **Levels** view over one local package
+//! The package page's **Levels** view over one local package
 //! (docs/apps/studio/design/package.md, "Levels"): for each map, the
 //! tag fields that end up other than the disc's, the other changes that
 //! reach it, and the changes it skips with why.

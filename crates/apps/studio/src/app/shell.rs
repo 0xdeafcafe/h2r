@@ -441,7 +441,7 @@ impl Tabs {
     /// after it.
     pub(crate) fn starting() -> Tabs {
         let home = super::frame::Link {
-            address: LinkPage::Home.address(""),
+            address: LinkPage::Home.address(),
             lens: "primary".into(),
             selection: None,
             scope: super::frame::Scope::Everywhere,
@@ -794,7 +794,7 @@ impl App {
         }
         let action = self.doc_save_action(doc).ok_or_else(|| format!("{} has nothing to save", self.doc_title(doc)))?;
         // The save's own reason, as every caller says it (Close page,
-        // Quit, the Changes page's unsaved list), never a pointer to the log.
+        // Quit, the package page's unsaved list), never a pointer to the log.
         let lines = self.run_logged(action);
         if self.doc_dirty(doc) { Err(super::pending_edits::save_failure(&lines)) } else { Ok(()) }
     }
@@ -833,7 +833,7 @@ impl App {
     /// and redo while an undone step is newer than every step that is (a
     /// step made after an undo leaves the undone ones wrong). The map's
     /// scripts are the map document's while the Scripts surface shows them,
-    /// and a target in edit mode takes the map's undo
+    /// and a target in edit mode or the whole BSP takes the map's undo
     /// (docs/tools/mesh-edit/modeling.md).
     pub fn doc_can(&self, doc: Doc) -> (bool, bool) {
         match doc {
@@ -853,7 +853,7 @@ impl App {
                     (undo > 0, redo > 0)
                 })
             }
-            Doc::Map if self.modeling.session.active.is_some() => {
+            Doc::Map if self.geometry_takes_undo() => {
                 let g = &self.modeling.session;
                 (g.can_undo(), g.can_redo())
             }
@@ -973,7 +973,7 @@ impl App {
             let held = path
                 .as_deref()
                 .zip(self.rules.path.as_deref())
-                .is_some_and(|(kept, open)| open.display().to_string() == kept);
+                .is_some_and(|(kept, open)| std::path::Path::new(kept) == open);
             if !held {
                 self.tabs.set_item(Doc::Rules, None, None);
             }

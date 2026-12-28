@@ -64,18 +64,24 @@ fn state(name: &str, package: &str, parts: &[&str], also: impl Fn(&mut Headless,
 
 fn look(h: &mut Headless, app: &mut App, name: &str, parts: &[&str]) {
     let size = h.size;
-    checked_to(h, app, &shots().join(format!("page-{name}-{}.png", size[0])), &PAGE, |_| {});
-    // Its check measured words in a frame of their own.
-    h.frames(app, 1).unwrap();
+    let mut down = false;
     for part in parts {
         // In a low window the values are under the picture, a scroll away.
-        if h.scene.find(part).is_err() {
+        if h.scene.find(part).is_err() && h.scene.find("###history-compare").is_ok() {
             h.step(app, &Step::Move("###history-compare".into())).unwrap();
             h.step(app, &Step::Wheel(-8.0)).unwrap();
             h.step(app, &Step::Wait(3)).unwrap();
+            down = true;
         }
         assert!(h.scene.find(part).is_ok(), "{name} at {size:?}: no {part}");
     }
+    if down {
+        h.step(app, &Step::Wheel(8.0)).unwrap();
+        h.step(app, &Step::Wait(3)).unwrap();
+    }
+    // Last: its check measures words in a frame of their own, which closes
+    // an open dialog.
+    checked_to(h, app, &shots().join(format!("page-{name}-{}.png", size[0])), &PAGE, |_| {});
 }
 
 /// Pick thing `n` of the sample.

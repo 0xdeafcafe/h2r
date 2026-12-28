@@ -280,11 +280,7 @@ pub fn forbidden_files(dir: &Path) -> Vec<String> {
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
             let path = e.path();
-            let rel = path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
+            let rel = hostfs::slash_path(path.strip_prefix(root).unwrap_or(&path));
             let name = e.file_name().to_string_lossy().to_ascii_lowercase();
             if path.fs_is_dir() {
                 if matches!(

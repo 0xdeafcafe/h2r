@@ -1,4 +1,4 @@
-//! A `look_proposal` item in the Review panel (docs/apps/studio/concepts.md,
+//! A `look_proposal` item in History (docs/apps/studio/concepts.md,
 //! "Flow 3", "Review"): the key painting beside the before and after
 //! previews from the pinned camera, the exact patch, the conflicts kept out
 //! of it, the impacted faces and the skipped regions, and each measured
@@ -134,7 +134,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &
         ui.separator();
         words::body(ui, slot);
         match p.outlines.get(slot) {
-            Some(path) => st.show(ui, gpu, &format!("look/{id}/outline/{slot}"), path, HEIGHT),
+            Some(path) => action_group(ui, |row| st.show(row, gpu, &format!("look/{id}/outline/{slot}"), path, HEIGHT)),
             None => words::muted(ui, "A manual swatch: its polygon was drawn on the painting."),
         }
         let mut on = p.confirmed.contains(slot);

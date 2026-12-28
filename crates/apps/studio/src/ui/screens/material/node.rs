@@ -235,12 +235,12 @@ impl Side {
         if !opens(ui, "material-limits", "Limits", "", &mut self.open[3]) {
             return;
         }
-        let functions: BTreeSet<&str> = graph.nodes.iter().filter_map(|n| if let Kind::Object { function } = &n.kind { Some(function.as_str()) } else { None }).collect();
+        let cost = words::cost(graph);
         for (id, name, does, has, most) in [
             ("nodes", "Nodes", "A material holds this many", graph.nodes.len(), MAX_NODES),
-            ("pictures", "Pictures", "One that two nodes share counts once", words::pictures_of(graph), MAX_TEXTURES),
-            ("values", "Values", "The numbers and colours no line feeds", graph.slots().len(), MAX_VALUES),
-            ("functions", "Object values", "Values of the object it reads by name", functions.len(), MAX_FUNCTIONS),
+            ("pictures", "Pictures", "A repeated picture and a clamped copy use separate bindings", cost.pictures, MAX_TEXTURES),
+            ("values", "Values", "All occupied slots, including wired inputs", cost.slots, MAX_VALUES),
+            ("functions", "Object values", "Values of the object it reads by name", cost.functions, MAX_FUNCTIONS),
         ] {
             Property { id, tip: Tip::new(name, does), ..Property::default() }.show(ui, |_, _| note(ui, &format!("{has} of {most}")));
         }

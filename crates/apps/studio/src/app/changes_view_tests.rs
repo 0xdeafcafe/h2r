@@ -130,26 +130,6 @@ fn what_is_picked_is_let_go_with_its_package_and_with_the_change() {
 }
 
 #[test]
-fn an_address_shows_its_package_and_its_lens_the_entry_once() {
-    let t = Temp::new("changes-address");
-    let mut app = app(&t);
-    app.open_page("packages").unwrap();
-    app.changes_follow();
-    assert_eq!((app.changes_package().as_str(), app.changes_page.view), (SCRATCH, View::Changes));
-    app.open_change("br", "c-0001");
-    assert_eq!((app.changes_package().as_str(), app.changes_page.view), ("br", View::History));
-    assert_eq!(app.changes_entry().unwrap().change.id, "c-0001");
-    app.changes_page.view = View::Levels;
-    app.changes_follow();
-    assert_eq!(app.changes_page.view, View::Levels, "it is followed once");
-    app.open_change("br", "c-0001");
-    assert_eq!(app.changes_page.view, View::History, "asked for again, it opens again");
-    app.changes_show(SCRATCH).unwrap();
-    app.changes_follow();
-    assert_eq!(app.changes_package(), SCRATCH, "the address goes along");
-}
-
-#[test]
 fn the_history_is_newest_first_and_narrows_to_who_made_it() {
     let t = Temp::new("changes-by");
     let mut app = app(&t);

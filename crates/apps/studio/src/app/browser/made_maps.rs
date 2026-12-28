@@ -73,6 +73,11 @@ pub struct Running {
 }
 
 impl Running {
+    pub(crate) fn progress(&self) -> Option<f32> {
+        let (done, total) = self.at;
+        (total > 0).then(|| done as f32 / total as f32)
+    }
+
     /// The step it is at, in words.
     pub fn step(&self) -> String {
         match self.at {

@@ -584,7 +584,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("slide-ground", M::View, "Snapping", Some(Icon::Ground), "Slide along the ground", "Moved placements keep to the ground", R::Window(W::SlideGround)),
     def("overlay", M::View, "Show", Some(Icon::Layers), "Halo 1 overlay", "Show the Halo 1 level over this one", R::Command(MenuCommand::Overlay)),
     def("light-lens", M::View, "Show", Some(Icon::Sky), "Sky and air", "The level's day, its sky, its clouds and its air", R::Window(W::LightLens)).key(K::LightLens),
-    def("review", M::View, "Show", Some(Icon::Done), "Review", "The review queue, in its pane at the foot", R::Window(W::Review)),
+    def("review", M::View, "Show", Some(Icon::Done), "Review", "Work that waits for you in History", R::Window(W::Review)),
     def("assistant", M::View, "Show", Some(Icon::Chat), "Assistant", "Ask Claude or Codex about the open document or edit it", R::Window(W::Assistant)).key(K::Row("assistant")),
     def("fold-panes", M::View, "Layout", Some(Icon::Split), "Fold the panes away", "Leaves the document alone in the window", R::Window(W::FoldPanes)).key(K::FoldPanes),
     def("lock-layout", M::View, "Layout", Some(Icon::Lock), "Lock layout", "Keep every pane where it is, at the size it is", R::Window(W::LockLayout)),
@@ -633,6 +633,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("back-to-shared", M::Tag, "Edits apply to", Some(Icon::Undo), "Back to shared", "Give it the shared tag again and drop its copy", R::Act(back_to_shared)).when(already_shared),
     def("text", M::Tag, "Screens", Some(Icon::Text), "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
     def("fonts", M::Tag, "Screens", Some(Icon::Text), "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
+    def("controls", M::Tag, "Screens", Some(Icon::Controller), "Cursors and buttons", "Edit menu cursors, headset pointers and controller prompts", R::Page("controls")),
     def("engine-ui", M::Tag, "Screens", Some(Icon::Picture), "Menus and HUD", "Every menu and HUD: where it leads and what it is made of", R::Page("ui")),
     def("engine-hud", M::Tag, "Screens", Some(Icon::Picture), "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
     // Game: running it, and what it is played as.
@@ -682,7 +683,6 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("device-builds", M::Tools, "", Some(Icon::Device), "Devices", "Play on another device and follow the game there", R::Window(W::DeviceBuilds)),
     def("account", M::Tools, "", Some(Icon::Players), "Live account", "Your h2 Live account: sign in to put things in it", R::Methods(&["live.status", "live.sign_in", "live.sign_out"])),
     def("history", M::Tools, "", Some(Icon::Clock), "History", "See what changed and go back to an earlier step", R::Page("history")),
-    def("git", M::Tools, "", Some(Icon::Folder), "Git", "Keep a project's folder in Git: commit, branch, look back", R::Page("git")),
     def("training", M::Tools, "Bots", Some(Icon::Bot), "Bots and training", "Train bots, play test matches, search for superbounces", R::Page("training")),
     def("settings", M::Tools, "Settings", Some(Icon::Settings), "Settings", "What ick tells you of when you look at something else", R::Page("settings")).key(K::Row("settings")),
     def("kit", M::Tools, "Kit", Some(Icon::Building), "Component kit", "Every part of the window in every state", R::Page("kit")),
@@ -993,9 +993,9 @@ mod tests {
         let level: Vec<&str> = groups(Menu::Level).into_iter().map(|(name, _)| name).collect();
         assert_eq!(level, ["Level", "Arrange", "Add", "Land", "Match"]);
         assert_eq!(ids(Menu::Level)[24..], ["skybox", "fog-tool", "light-tool", "geometry-tool", "building-tool", "squad-tool", "creature-tool", "event-tool"]);
-        assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "only-here", "back-to-shared", "text", "fonts", "engine-ui", "engine-hud"]);
+        assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "only-here", "back-to-shared", "text", "fonts", "controls", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
-        assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "history", "git", "training", "settings", "kit"]);
+        assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "history", "training", "settings", "kit"]);
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
         assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "engine-physics", "profiler", "engine-vr"]);
         assert_eq!(group(Menu::File, "Sources").unwrap(), ["games"]);
@@ -1088,7 +1088,7 @@ mod tests {
         // The pages of every map need no scenario: only Forge and
         // Lightmaps are the open level's. The renamed ids name the same
         // commands (`RENAMED`: Game variants, Clips).
-        for id in ["tags", "text", "fonts", "films", "skulls", "campaigns", "game-content"] {
+        for id in ["tags", "text", "fonts", "controls", "films", "skulls", "campaigns", "game-content"] {
             assert_eq!(off(&app, get(id)), None, "{id}");
         }
         for (old, new) in RENAMED {

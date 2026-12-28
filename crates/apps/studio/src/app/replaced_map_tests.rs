@@ -18,15 +18,15 @@ fn put(data: &Path, rel: impl AsRef<Path>, text: &str) {
 
 /// The files of the data directory that are of the yard, or of a package, by
 /// their paths. A package's journal says what was done to it, and stays.
-fn files(data: &Path) -> BTreeMap<String, String> {
-    fn walk(root: &Path, at: &Path, out: &mut BTreeMap<String, String>) {
+fn files(data: &Path) -> BTreeMap<PathBuf, String> {
+    fn walk(root: &Path, at: &Path, out: &mut BTreeMap<PathBuf, String>) {
         for e in std::fs::read_dir(at).into_iter().flatten().flatten() {
             let path = e.path();
             if path.is_dir() {
                 walk(root, &path, out);
                 continue;
             }
-            let rel = path.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+            let rel = path.strip_prefix(root).unwrap().to_path_buf();
             out.insert(rel, String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned());
         }
     }
@@ -36,7 +36,7 @@ fn files(data: &Path) -> BTreeMap<String, String> {
     }
     for file in ["package.toml", "yard.yaml", "snow.yaml"] {
         if let Ok(text) = std::fs::read_to_string(data.join("packages/mine").join(file)) {
-            out.insert(file.to_owned(), text);
+            out.insert(PathBuf::from(file), text);
         }
     }
     out
@@ -85,10 +85,11 @@ fn a_map_in_place_of_another_starts_afresh_and_the_other_comes_back() {
     let back = app.bring_back_map("yard", None).ok().unwrap();
     assert_eq!((back.map.id, back.replaced, back.left.len()), (1, Some(2), 0));
     let now = files(&data);
-    let names: Vec<&str> = now.keys().map(String::as_str).collect();
-    let bare = ["maps/yard/manifest.toml", "maps/yard/report.json", "maps/yard/yard.map", "package.toml", "snow.yaml"];
+    let names: Vec<&Path> = now.keys().map(PathBuf::as_path).collect();
+    let bare = ["maps/yard/manifest.toml", "maps/yard/report.json", "maps/yard/yard.map", "package.toml", "snow.yaml"].map(Path::new);
     assert_eq!(names, bare, "none of what the other had");
-    assert!(!now["package.toml"].contains("yard.yaml") && now["package.toml"].contains("snow.yaml"));
+    let manifest = &now[Path::new("package.toml")];
+    assert!(!manifest.contains("yard.yaml") && manifest.contains("snow.yaml"));
     assert!(app.plan.map.is_none(), "nor of what was held of it");
     assert_eq!(replaced::list(&data, "yard").iter().map(|r| r.id).collect::<Vec<_>>(), [2]);
 
@@ -96,9 +97,9 @@ fn a_map_in_place_of_another_starts_afresh_and_the_other_comes_back() {
     app.wait_loads();
     let back = app.bring_back_map("yard", Some(2)).ok().unwrap();
     assert_eq!((back.replaced, back.left.len()), (Some(3), 0));
-    let sorted = |mut all: BTreeMap<String, String>| {
+    let sorted = |mut all: BTreeMap<PathBuf, String>| {
         // The item is last now.
-        let mut lines: Vec<String> = all.remove("package.toml").unwrap().lines().map(str::to_owned).collect();
+        let mut lines: Vec<String> = all.remove(Path::new("package.toml")).unwrap().lines().map(str::to_owned).collect();
         lines.sort();
         (all, lines)
     };
@@ -146,11 +147,11 @@ fn a_level_with_its_old_structure_keeps_what_others_have_for_it() {
     let data = t.0.join("data");
     let others = |data: &Path| {
         let mut all = files(data);
-        all.retain(|file, _| file.starts_with("studio/") || !file.contains('/'));
+        all.retain(|file, _| file.starts_with("studio") || file.components().count() == 1);
         all
     };
     let had = others(&data);
-    assert!(had.keys().any(|file| file.starts_with("studio/map-text")) && had.contains_key("yard.yaml"));
+    assert!(had.keys().any(|file| file.starts_with("studio/map-text")) && had.contains_key(Path::new("yard.yaml")));
     app.bring_back_map("yard", None).ok().unwrap();
     assert!(!data.join("maps/yard/sources/yard/terrain.json").exists(), "the level is the other one");
     assert_eq!(others(&data), had);
