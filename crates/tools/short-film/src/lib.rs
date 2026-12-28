@@ -399,3 +399,18 @@ pub struct History {
 
 pub use api::*;
 mod api;
+mod audio;
+mod camera;
+mod document;
+mod edits;
+mod evaluation;
+mod math;
+mod presets;
+
+pub use audio::sound_plan;
+pub use camera::{cut_for_me, snap_to_word, suggested_shots};
+pub use evaluation::evaluate;
+pub use presets::{lights_for, starting_film};
+
+#[cfg(test)]
+mod tests;

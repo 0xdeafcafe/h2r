@@ -99,51 +99,6 @@ pub struct Duck {
     pub release: f64,
 }
 
-impl Film {
-    pub fn new(name: impl Into<String>) -> Self {
-        let _ = name;
-        todo!()
-    }
-    pub fn open(text: &str) -> Result<Self, String> {
-        let _ = text;
-        todo!()
-    }
-    pub fn save(&self) -> Result<String, String> {
-        todo!()
-    }
-    pub fn check(&self) -> Result<(), String> {
-        todo!()
-    }
-    pub fn next_id(&self) -> Id {
-        todo!()
-    }
-}
-
-impl History {
-    pub fn new(film: Film) -> Self {
-        Self {
-            film,
-            past: Vec::new(),
-            future: Vec::new(),
-        }
-    }
-    pub fn film(&self) -> &Film {
-        &self.film
-    }
-    pub fn apply(&mut self, label: &str, command: Command) -> Result<(), String> {
-        let _ = (label, command);
-        todo!()
-    }
-    pub fn undo(&mut self) -> Option<&str> {
-        let _ = &self.past;
-        todo!()
-    }
-    pub fn redo(&mut self) -> Option<&str> {
-        let _ = &self.future;
-        todo!()
-    }
-}
-
 impl Shape {
     pub const fn size(self) -> [u32; 2] {
         match self {
@@ -152,48 +107,4 @@ impl Shape {
             Self::Tall => [1080, 1920],
         }
     }
-}
-
-impl SoundPlan {
-    /// Linear gain for an event at this export-relative time, with ducking.
-    pub fn gain_at(&self, event: &SoundEvent, time: f64) -> f32 {
-        let _ = (event, time);
-        todo!()
-    }
-}
-
-/// time is in timeline seconds, and size is the framebuffer in pixels.
-pub fn evaluate(film: &Film, time: f64, size: [u32; 2]) -> Frame {
-    let _ = (film, time, size);
-    todo!()
-}
-pub fn starting_film(
-    kind: Starter,
-    name: &str,
-    seconds: f64,
-    backdrop: Backdrop,
-    people: Vec<Person>,
-) -> Result<Film, String> {
-    let _ = (kind, name, seconds, backdrop, people);
-    todo!()
-}
-pub fn suggested_shots(film: &Film, at: f64) -> Vec<Shot> {
-    let _ = (film, at);
-    todo!()
-}
-pub fn cut_for_me(film: &Film) -> Result<Vec<Shot>, String> {
-    let _ = film;
-    todo!()
-}
-pub fn snap_to_word(film: &Film, near: f64, tolerance: f64) -> Option<f64> {
-    let _ = (film, near, tolerance);
-    todo!()
-}
-pub fn lights_for(look: Look, place: Place) -> Vec<Light> {
-    let _ = (look, place);
-    todo!()
-}
-pub fn sound_plan(film: &Film) -> SoundPlan {
-    let _ = film;
-    todo!()
 }
