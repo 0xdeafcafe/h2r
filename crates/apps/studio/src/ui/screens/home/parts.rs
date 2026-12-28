@@ -251,9 +251,7 @@ fn topic_card(ui: &Ui, area: Area, topic: &Topic, photo: Option<Shown>) -> bool 
     let frame = cells[0].stick(Stick::Centre, PHOTO);
     let icon = guide::icon(topic.page);
     if matches!(topic.id, "model" | "sound" | "voice" | "hud") && !frame.is_empty() {
-        let (at, end) = frame.corners();
-        card::picture::preview(ui, &theme::paint(), at, end, photo, icon);
-        line(&theme::paint(), at, end, t::LINE);
+        start::picture(ui, &theme::paint(), frame.corners().0, frame.size(), photo, icon);
     } else {
         preview(ui, frame, photo, icon);
     }

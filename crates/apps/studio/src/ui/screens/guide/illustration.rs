@@ -26,9 +26,10 @@ pub(super) fn detail(cx: &mut Cx<'_, '_>, column: &mut Column<'_>, topic: &Topic
     let ui = cx.ui;
     if let Some(peaks) = peaks(topic.id) {
         column.band(size::GUIDE_SOUND_DETAIL, |area| Band::Preview.show(ui, peaks, area.size()));
-    } else if let Some(shown) = Pictures::read(cx.app).of(cx, topic.picture()) {
+    } else {
+        let shown = Pictures::read(cx.app).of(cx, topic.picture());
         column.band(size::GUIDE_SOUND_DETAIL, |area| {
-            prose::plate(ui, Some(shown), crate::ui::guide::icon(topic.page), area.size());
+            prose::plate(ui, shown, crate::ui::guide::icon(topic.page), area.size());
         });
     }
 }
