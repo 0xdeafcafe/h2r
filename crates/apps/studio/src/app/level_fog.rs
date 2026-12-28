@@ -813,7 +813,10 @@ impl App {
 impl Fogs for App {
     fn mist_height(&self) -> Option<f32> {
         let placing = &self.fog.placing;
-        let free = placing.brush.is_none() && placing.outline.is_empty() && self.placed_mist().is_none();
+        let free = placing.way == Way::Air
+            && placing.brush.is_none()
+            && placing.outline.is_empty()
+            && self.placed_mist().is_none();
         self.mist_now().filter(|_| free || self.mist_off().is_some()).map(|m| m.height)
     }
 
