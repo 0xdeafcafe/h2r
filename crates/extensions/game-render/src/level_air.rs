@@ -1,7 +1,8 @@
 //! The loaded map's weather put in force (docs/engine/native-render/post/weather.md,
 //! "In the game"): a map made here has it in the sky document in its package,
-//! a disc map in the `skybox` item a package that is on has for it, and a disc
-//! map with neither in its own `weat` tag. The renderer draws it
+//! a disc map in the `skybox` item a package that is on has for it, else in
+//! the copy the map carries, and a disc map with none of them in its own
+//! `weat` tag. The renderer draws it
 //! (`native_render::falling`) under every lighting but Retail, in place of the
 //! original's sheets.
 //!
@@ -149,12 +150,41 @@ fn own_weather(map: &mut crate::native_map::NativeMap, bsp: map::TagId) -> Resul
     Ok(of_tag(name, root, &sheets))
 }
 
+/// The document as the map carries it, in a tag of our own
+/// (docs/apps/studio/weather.md): for a level of the disc whose package's
+/// document nobody gave to [`install_packaged`]. `None` with no such tag.
+fn carried(map: &mut crate::native_map::NativeMap) -> Result<Option<AirDoc>, String> {
+    let group = map::FourCC(AirDoc::GROUP);
+    let found = map.tags().iter().find(|t| t.group == group && t.name.as_deref() == Some(AirDoc::PATH));
+    let Some((id, at)) = found.and_then(|t| Some((t.id, t.location.as_ref()?.address))) else { return Ok(None) };
+    let bytes = map.read_tag_bytes(id).map_err(|e| e.to_string())?;
+    let view = TagView::new(&bytes, at);
+    let root = view.at(0, AirDoc::ROOT).map_err(|e| e.to_string())?;
+    let word = |at: usize| u32::from_le_bytes([root[at], root[at + 1], root[at + 2], root[at + 3]]);
+    let text = view.range(word(4), u64::from(word(0))).map_err(|e| e.to_string())?;
+    AirDoc::parse(text).map(|doc| Some(doc).filter(|d| !d.says_nothing()))
+}
+
+/// Has the loaded map drawn by the document it carries, when it has no other.
+/// Whether it has one now.
+fn written(name: &str, generation: u64, map: &mut crate::native_map::NativeMap) -> bool {
+    let mut loaded = lock(&LOADED);
+    let Some(l) = loaded.as_mut().filter(|l| l.map == name && l.generation == generation) else { return false };
+    if l.air.is_none() {
+        l.air = carried(map).unwrap_or_else(|why| {
+            logging::warn!(target: "weather", "{name}: the weather it carries does not read: {why}");
+            None
+        }).map(LevelAir::of);
+    }
+    l.air.is_some()
+}
+
 /// Takes what the weather needs of a BSP that is loading: its roofs, from the
 /// `world` built of it, and its own weather when no document has one. On the
 /// loader's thread. A level with neither keeps no roofs.
 pub fn built(name: &str, generation: u64, map: &mut crate::native_map::NativeMap, bsp: map::TagId, world: &native_render::world::World) {
     static NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let written = lock(&LOADED).as_ref().is_some_and(|l| l.map == name && l.generation == generation && l.air.is_some());
+    let written = written(name, generation, map);
     let own = if written {
         None
     } else {
@@ -180,7 +210,7 @@ pub fn frame(mem: &dyn GuestMemory) {
         sound::hear(mem, None);
         return;
     };
-    let hour = time_now().unwrap_or(NOON);
+    let hour = time_now().or_else(|| l.air.as_ref()?.doc().hour).unwrap_or(NOON);
     put(l, hour);
     heard(l, mem, hour);
 }

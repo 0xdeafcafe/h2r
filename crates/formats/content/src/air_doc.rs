@@ -35,6 +35,8 @@ pub type Number = Keyed<f32>;
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct AirDoc {
+    /// The hour the map stands at, which only a map's own copy says ([`Self::GROUP`]).
+    pub hour: Option<f32>,
     pub weather: Weather,
     pub wind: Wind,
     pub fog: Vec<Fog>,
@@ -147,7 +149,7 @@ impl Default for Weather {
         Self {
             rain: none(3.0, 0.12, 0.35),
             snow: none(0.45, 0.012, 0.9),
-            ash: none(0.2, 0.02, 1.0),
+            ash: none(0.25, 0.01, 0.95),
             dry: Vec::new(),
             tint: None,
             lightning: Lightning::default(),
@@ -211,6 +213,13 @@ impl Shape {
 }
 
 impl AirDoc {
+    /// The tag a map has it in (`level_weather::carried`, whose text has the
+    /// hour, the weather and the wind), its name, and its root: how many bytes
+    /// of text there are and their address.
+    pub const GROUP: [u8; 4] = *b"wthr";
+    pub const PATH: &str = r"sky\weather";
+    pub const ROOT: usize = 8;
+
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
         serde_json::from_slice(bytes).map_err(|e| e.to_string())
     }
@@ -287,6 +296,8 @@ mod tests {
     #[test]
     fn a_sky_with_no_weather_says_nothing_and_a_broken_one_is_refused() {
         assert!(AirDoc::parse(b"{}").unwrap().says_nothing());
+        let carried = AirDoc::parse(br#"{ "hour": 21.5, "weather": { "lightning": { "often": 2.0 } }, "wind": {}, "legacy": { "falls": "rain" } }"#).unwrap();
+        assert!(!carried.says_nothing() && carried.hour == Some(21.5));
         assert!(AirDoc::parse(br#"{ "wind": { "speed": 9.0 } }"#).unwrap().says_nothing());
         assert!(AirDoc::parse(br#"{ "weather": { "rain": { "amount": "much" } } }"#).is_err());
     }
