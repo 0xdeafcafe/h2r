@@ -34,6 +34,7 @@ pub(crate) mod placing;
 mod pool_tool;
 pub(crate) mod selection_outline;
 pub(crate) mod stage;
+mod teach;
 pub(crate) mod terrain_tool;
 pub(crate) mod tools;
 mod volume_faces;
@@ -552,6 +553,12 @@ pub struct ViewportView {
     game_draws_gizmo: bool,
     /// The World's gizmo this frame, as `editor.marks` takes it.
     gizmo_seen: Option<gizmo_mark::GizmoMark>,
+    /// `teach` draws this gizmo's marks, so `decorate` draws none.
+    teaching: bool,
+    /// The run that the handle under the pointer begins.
+    taught_handle: Option<move_teach::Run>,
+    /// The tool in hand takes X, Y and Z (the World screen says).
+    pub(crate) axis_runs: bool,
     /// The selection's label this frame (x0, y0, x1, y1) and its text.
     selection_chip: Option<([f32; 4], String)>,
     /// The placements' captions over the game's picture.
@@ -644,6 +651,9 @@ impl ViewportView {
             gizmo_by_game: false,
             game_draws_gizmo: false,
             gizmo_seen: None,
+            teaching: false,
+            taught_handle: None,
+            axis_runs: false,
             selection_chip: None,
             picture_marks: Default::default(),
             light_ink: Default::default(),
@@ -1043,6 +1053,7 @@ impl ViewportView {
     fn gizmo(&mut self, ui: &Ui, stage: &mut dyn Stage, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2]) -> (bool, bool) {
         let aspect = size[0] / size[1].max(1.0);
         self.gizmo_disc = None;
+        self.taught_handle = None;
         let view = geometry::flat(&camera.view());
         let proj = geometry::flat(&camera.proj(aspect));
         if let Some(r) = self.tool_gizmo(ui, stage, camera, origin, size, &view, &proj) {
@@ -1213,6 +1224,7 @@ impl ViewportView {
         let snap = self.snap_now(ui);
         self.world_gizmo = false;
         self.game_draws_gizmo = false;
+        self.teaching = false;
         if let Some(r) = self.geometry_gizmo(ui, stage, &gizmo, at, &view, &proj, mode, &snap) {
             return r;
         }
@@ -1261,6 +1273,12 @@ impl ViewportView {
                 }
             }
             let op = gizmo_operation(self.op, &t, scale.is_some());
+            // Studio draws a move's and a turn's handles itself, unless the
+            // game does.
+            self.teaching = at.surface == GizmoSurface::Viewport && !op.intersects(Operation::SCALE);
+            if self.teaching && !self.game_draws_gizmo {
+                gizmo_look::hide(&gizmo);
+            }
             if op == Operation::TRANSLATE {
                 let picture = gizmo_look::Picture::new(&at.camera, at.origin, at.size);
                 gizmo_look::placement_move(&gizmo, &picture, t.position, ui.io().mouse_pos());
@@ -1295,6 +1313,10 @@ impl ViewportView {
                     stage.dispatch(gizmo_action(self.op, &t, op, &model));
                 }
             }
+            let rings = gizmo_operation(GizmoOp::Rotate, &t, false);
+            let turns = [Operation::ROTATE_X, Operation::ROTATE_Y, Operation::ROTATE_Z].map(|ring| rings.contains(ring));
+            let handles = self.teaching && !self.game_draws_gizmo;
+            self.teach(ui, stage, at, using, handles, turns, &snap);
         }
         self.holds.set(at.surface, using);
         if !using {
@@ -1471,6 +1493,7 @@ impl ViewportView {
                 using,
                 readout,
                 hidden: self.game_draws_gizmo,
+                taught: self.teaching,
             },
         );
         if self.world_gizmo

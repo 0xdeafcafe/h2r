@@ -55,6 +55,7 @@ mod icon_art;
 pub(crate) mod inset;
 #[cfg(all(feature = "native", debug_assertions))]
 pub(crate) mod look_values;
+pub(crate) mod key_strip;
 pub(crate) mod keys;
 pub(crate) mod layout;
 pub(crate) mod lines;

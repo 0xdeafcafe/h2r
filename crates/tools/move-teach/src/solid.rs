@@ -73,7 +73,7 @@ pub fn arrow(from: V3, to: V3, radius: f32) -> Vec<Face> {
     let mut out = Vec::with_capacity(SIDES * 3 + 1);
     for i in 0..SIDES {
         let side = |at: V3, r: f32, i: usize| circle(at, u, v, r, i);
-        let mid = unit(sub(circle([0.0; 3], u, v, 1.0, i), scale(circle([0.0; 3], u, v, 1.0, i + SIDES / 2), 1.0)));
+        let mid = unit(add(circle([0.0; 3], u, v, 1.0, i), circle([0.0; 3], u, v, 1.0, i + 1)));
         out.push(Face {
             corners: vec![side(from, radius, i), side(from, radius, i + 1), side(neck, radius, i + 1), side(neck, radius, i)],
             out: mid,
@@ -116,6 +116,16 @@ pub struct Flat {
     far: f32,
 }
 
+/// Put the corners of a convex shape on the picture (y down) in clockwise
+/// order, as a filled shape's smooth edge needs.
+pub fn clockwise(corners: &mut [[f32; 2]]) {
+    let next = corners.iter().cycle().skip(1);
+    let area: f32 = corners.iter().zip(next).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum();
+    if area < 0.0 {
+        corners.reverse();
+    }
+}
+
 /// The faces of `faces` that look at `eye`, projected, the far ones first.
 /// `middle` parts the near half of a shape from the half behind.
 pub fn flatten(faces: &[Face], eye: V3, middle: V3, project: impl Fn(V3) -> Option<[f32; 2]>) -> Vec<Flat> {
@@ -130,7 +140,8 @@ pub fn flatten(faces: &[Face], eye: V3, middle: V3, project: impl Fn(V3) -> Opti
             if dot(to, f.out) >= 0.0 {
                 return None;
             }
-            let corners = f.corners.iter().map(|c| project(*c)).collect::<Option<Vec<_>>>()?;
+            let mut corners = f.corners.iter().map(|c| project(*c)).collect::<Option<Vec<_>>>()?;
+            clockwise(&mut corners);
             let lit = DIM + (1.0 - DIM) * dot(f.out, light).max(0.0);
             let far = dot(to, to);
             Some(Flat { corners, light: lit, behind: far > reach, far })

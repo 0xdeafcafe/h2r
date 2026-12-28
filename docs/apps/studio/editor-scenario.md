@@ -740,10 +740,27 @@ again on the same spot take the next thing behind, wrapping
 
 ### The gizmo
 
-The selection's gizmo is ImGuizmo, sized and styled each frame by
-`viewport/gizmo_look.rs`; that module also draws what ImGuizmo's style
-cannot. The viewport, the Game panel's picture and a picked camera point
-share it.
+| On a placement moved or turned in the viewport | Who draws it |
+|---|---|
+| Hover and drag | ImGuizmo, its own handles clear |
+| Solid arrows, rings, numbers, keys | `viewport/teach.rs`, maths in `move-teach` |
+| The handles, while the game draws the gizmo | The game; `teach` adds the rest |
+
+Size, ghost box, drop line and keys:
+
+| Part | Look and behaviour |
+|---|---|
+| Arrows and rings | Solid, lit from one side, the far half of a ring faint. Each ends in its key (**X**, **Y**, **Z**); on a ring also **Roll**, **Tip**, **Turn** |
+| Hover | The handle grows and fills its key; an arrow also says **Forward**, **Sideways** or **Up**. X, Y or Z then begins that run, whatever the tool |
+| Planes | A lit square while pointed at or held |
+| While it moves | A faint box where it was. Along an axis a ruler in quarter units and **+1.25 units along X**; free, a dashed line and its length. A turn sweeps a wedge with **+45° turn** |
+| Off the ground | A dashed drop line, a ring on the structure below and **0.52 units up** |
+| Key strip | Along the foot of the picture, only the keys that work: G and R at rest; X, Y, Z, Shift (no steps), typed number, Return and Escape in a run; Shift (follow the ground) and Ctrl or Cmd (snap the other way) in a drag (`move_teach::keys`) |
+
+Scale, trigger volumes, camera points and the Game panel's picture keep
+ImGuizmo's handles, sized and styled each frame by `viewport/gizmo_look.rs`;
+that module also draws what ImGuizmo's style cannot. The table below is
+those.
 
 | Part | Look and behaviour |
 |---|---|
@@ -756,6 +773,7 @@ share it.
 | Scale | Scale handles show in Scale (S) only |
 | Readout | While dragging, a chip by the cursor gives the change: **Move 1.52 wu (+1.50, +0.00, -0.25)**, **Turn +30.0°** or **Scale ×1.20**, and **· snap 0.5 wu** when snapping (`gizmo_look::readout`) |
 | Snapping | Moves snap to the grid step and turns to the angle step (15° by default), each with its toolbar toggle. Holding Ctrl or Cmd while dragging turns each the other way (`gizmo_look::snap_now`) |
+| Direction | Handles never flip to face the eye |
 | Axes | Click **World axes** or **Local axes** beside Rotate, or press Alt+X to switch |
 | Sliding | In slide mode a Move drag follows the surface under the pointer ([below](#snap-to-ground-and-move-along-the-ground)) |
 
@@ -784,7 +802,7 @@ selection is edited as in Blender. Each key is a row of
 |---|---|
 | Shift+A | The add menu at the cursor (`ui::viewport_menus`): a search box over the groups Scenery, Crates, Spawns, Flags, Equipment, Weapons and Vehicles. Each lists a new entry of its block and a copy of each object type the level already places. A pick places through the placing tool's path (`ViewportView::place_at_hit`: tool options, grid snap, ground), where the cursor met the level when the menu opened, and selects it. Enter picks the first row |
 | G, R, S | Move, rotate or scale the selection with the pointer, at once and with no button held (`viewport::modal`). The tool stays in hand. With the pointer off the picture or nothing selected they only take the tool (`arrange::key`) |
-| X, Y or Z, in a run or with one of those tools in hand | Keep it to that world axis, or begin a run along it. The mouse moves it, by the keys of every [run](component-kit.md#a-run); a number is a distance, degrees (Z yaw, Y pitch, X roll) or a scale factor. Scale refuses a placement with no scale field. Grid and angle snapping apply |
+| X, Y or Z, in a run or with one of those tools in hand | Keep it to that world axis, or begin a run along it. The mouse moves it, by the keys of every [run](component-kit.md#a-run); a number is a distance, degrees (Z yaw, Y pitch, X roll) or a scale factor. Scale refuses a placement with no scale field. Grid and angle snapping apply; Shift holds it off |
 | Shift+D | Duplicate the selection and grab the copies. A cancel takes the copies away too |
 | Delete, Backspace | Delete the selection; Cmd+Z brings it back |
 | A middle click that does not drag | The pie menu on the cursor: Move, Rotate, Scale, Duplicate, Delete, To ground, Frame and Add. Each does what its key does. A middle drag still pans |

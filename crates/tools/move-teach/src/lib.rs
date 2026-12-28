@@ -6,7 +6,7 @@
 mod solid;
 mod words;
 
-pub use solid::{Face, Flat, arrow, flatten, ring, sweep, ticks, turn_between};
+pub use solid::{Face, Flat, arrow, clockwise, flatten, ring, sweep, ticks, turn_between};
 pub use words::{Key, Keys, Run, State, keys, moved, turned};
 
 /// A point or a direction.

@@ -345,6 +345,8 @@ impl World {
     /// The picture is drawn: the tool in hand has the view as it was left.
     fn drawn(&mut self, cx: &mut Cx<'_, '_>) {
         let now = self.at(self.held);
+        // Whether X, Y and Z begin a run, for the strip along the picture.
+        cx.studio.viewport.axis_runs = arrange::run_of(cx.app.world_tool()).is_some();
         self.hands[now].drawn(cx);
     }
 
