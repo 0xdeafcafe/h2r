@@ -365,7 +365,7 @@ pub fn front_for(pick: &Pick) -> Front {
 }
 
 impl App {
-    /// Whether `page` is one of this workspace's: they share a tab.
+    /// Whether `page` uses the menus and HUD workspace.
     pub fn of_menus(&self, page: Page) -> bool {
         match page {
             Page::Doc(Doc::Ui | Doc::Hud) => true,
@@ -381,17 +381,35 @@ impl App {
         self.map_text.front || self.map_text.reveal
     }
 
-    /// `pages` with one tab for all of the workspace's: that of the one in
-    /// front, or of the first there is.
+    /// A level HUD is its own document, with its own close and dirty mark.
+    pub(crate) fn menus_tab(&self, page: Page) -> bool {
+        self.of_menus(page) && !matches!(page, Page::Doc(Doc::Tag(id)) if self.tags.tag(id).is_some_and(|t| &t.group.0 == b"nhdt"))
+    }
+
+    pub(crate) fn hud_tab(&self, page: Page) -> Option<String> {
+        let Page::Doc(Doc::Tag(id)) = page else { return None };
+        let tag = self.tags.tag(id)?;
+        if &tag.group.0 != b"nhdt" {
+            return None;
+        }
+        Some(format!("{}.hud", super::tag_api::display_name(&self.tags, id)))
+    }
+
+    pub(crate) fn design_title(&self) -> Option<String> {
+        let front = self.menus_open()?;
+        Some(places::name_of(&front))
+    }
+
+    /// Keep a single workspace tab beside any level HUD documents.
     pub(crate) fn menus_folded(&self, pages: Vec<Page>) -> Vec<Page> {
         let front = self.front_page();
-        let kept = pages.iter().copied().filter(|p| self.of_menus(*p)).min_by_key(|p| *p != front);
-        pages.into_iter().filter(|p| Some(*p) == kept || !self.of_menus(*p)).collect()
+        let kept = pages.iter().copied().filter(|p| self.menus_tab(*p)).min_by_key(|p| *p != front);
+        pages.into_iter().filter(|p| Some(*p) == kept || !self.menus_tab(*p)).collect()
     }
 
     /// The pages of the workspace that are open behind its one tab.
     pub fn menus_pages(&self) -> Vec<Page> {
-        self.strip_pages().into_iter().filter(|p| self.of_menus(*p)).collect()
+        self.strip_pages().into_iter().filter(|p| self.menus_tab(*p)).collect()
     }
 
     /// The view that is up: one that is open is in Design.

@@ -250,6 +250,18 @@ impl App {
         false
     }
 
+    pub(crate) fn menus_tab(&self, _page: super::shell::Page) -> bool {
+        false
+    }
+
+    pub(crate) fn design_title(&self) -> Option<String> {
+        None
+    }
+
+    pub(crate) fn hud_tab(&self, _page: super::shell::Page) -> Option<String> {
+        None
+    }
+
     pub(crate) fn menus_pages(&self) -> Vec<super::shell::Page> {
         Vec::new()
     }
