@@ -503,7 +503,7 @@ impl Fonts {
         let off = cx.app.font_edit.open.is_none().then_some("No font is open");
         #[cfg(feature = "native")]
         if bar::centred(ui, size::FIELD, || Button::from_label("Save font as…##fonts-save-as", ButtonKind::Secondary)
-            .beside_field().does("Writes the font with your changes to a file. Save writes there from then on").off(off).show(ui))
+            .beside_field().icon(Icon::Save).does("Writes the font with your changes to a file. Save writes there from then on").off(off).show(ui))
         {
             save_as(cx.app);
         }

@@ -1479,6 +1479,7 @@
       ["tour.stand_in",{"dirty":"world"}],
       ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
       ["pixels.import",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog_standard","package":"canyon-night"}],
+      ["pixels.view",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog_standard","view":"paint"}],
       ["pixels.stroke",{"op":"layer.add","name":"Panel stripe"}],
       ["pixels.stroke",{"op":"layer.add","name":"Edge stripe"}],
       ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
@@ -2359,6 +2360,7 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["tour.stand_in",{"dirty":"world"}],
       ["pixels.import",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog_standard","package":"canyon-night"}],
+      ["pixels.view",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog_standard","view":"paint"}],
       ["tour.stand_in",{"game":"running","upscale":"building"}],
       ["upscale.compare",{"view":"flat","line":0.3333333333333333,"zoom":2}]
     ],

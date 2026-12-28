@@ -132,6 +132,7 @@ impl Sizes {
                     let at = if after + extent[i] <= on.max[i] { after } else { before };
                     at.max(on.min[i]).min(on.max[i] - extent[i]).round()
                 });
+                fill(&dl, corner, [corner[0] + extent[0], corner[1] + extent[1]], t::PANE);
                 glass(&dl, corner, [corner[0] + extent[0], corner[1] + extent[1]]);
                 for i in 0..3 {
                     let left = corner[0] + LOUPE_PAD + i as f32 * (side + LOUPE_GAP);
