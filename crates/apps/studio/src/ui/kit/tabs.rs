@@ -10,6 +10,7 @@ use dear_imgui_rs::{MouseButton, Ui};
 use super::button::Tool;
 use super::drag::{self, Cargo, Carried};
 use super::icon::{self, Icon};
+use super::menu::MenuRow;
 use super::tokens::{self as t, size, space};
 use super::tips::Tip;
 use super::touch::{cut_to, end_at, fill, finish, label, line, mid, name_of, over, text, tight, touch, wash};
@@ -499,19 +500,54 @@ pub(crate) fn foot_tabs_told(ui: &Ui, id: &str, words: &[&str], tips: &[&str], o
     pane_tabs(ui, id, &all, tips, on, width)
 }
 
-/// [`foot_tabs`] of panes with something to say.
+/// The sides of a pane's tab where the usual ones leave a tab no room.
+const PANE_TAB_TIGHT: f32 = 6.0;
+
+/// The button that lists the panes there is no room for.
+const PANE_TAB_MORE: f32 = 24.0;
+
+/// Which of tabs `wide` each stand in `room`, in their order, and which are
+/// listed at the end instead. `on` always stands.
+fn pane_room(wide: &[f32], on: usize, room: f32) -> (Vec<usize>, Vec<usize>) {
+    if wide.iter().sum::<f32>() <= room {
+        return ((0..wide.len()).collect(), Vec::new());
+    }
+    let mut left = room - PANE_TAB_MORE - wide.get(on).copied().unwrap_or(0.0);
+    let mut full = false;
+    (0..wide.len()).partition(|&n| {
+        if n == on {
+            return true;
+        }
+        full |= wide[n] > left;
+        if !full {
+            left -= wide[n];
+        }
+        !full
+    })
+}
+
+/// [`foot_tabs`] of panes with something to say. A name is never cut to
+/// make room for another: the panes that do not fit are listed at the end.
 pub(crate) fn pane_tabs(ui: &Ui, id: &str, all: &[PaneTab<'_>], tips: &[&str], on: usize, width: f32) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
     fill(&dl, [x, y], [x + width, y + size::FOOT_TAB], t::WINDOW);
     let mut hit = None;
     let mut left = x;
-    for (n, tab) in all.iter().enumerate() {
+    let wide = |n: usize, side: f32| {
+        let inset = side + if n == on { 1.0 } else { 0.0 };
+        (ui.calc_text_size(all[n].words)[0] + all[n].beside(ui) + 2.0 * inset).ceil()
+    };
+    let every = |side: f32| (0..all.len()).map(|n| wide(n, side)).collect::<Vec<f32>>();
+    let side = if every(space::tab()).iter().sum::<f32>() <= width { space::tab() } else { PANE_TAB_TIGHT.min(space::tab()) };
+    let (stand, listed) = pane_room(&every(side), on, width);
+    let end = x + width - if listed.is_empty() { 0.0 } else { PANE_TAB_MORE };
+    for &n in &stand {
+        let tab = &all[n];
         let (word, beside) = (tab.words, tab.beside(ui));
-        let room = (x + width - left).max(0.0);
         let shown = n == on;
-        let inset = space::tab() + if shown { 1.0 } else { 0.0 };
-        let w = (ui.calc_text_size(word)[0] + beside + 2.0 * inset).ceil().min(room);
+        let inset = side + if shown { 1.0 } else { 0.0 };
+        let w = wide(n, side).min((end - left).max(0.0));
         if w < beside + 2.0 * inset {
             break;
         }
@@ -534,6 +570,22 @@ pub(crate) fn pane_tabs(ui: &Ui, id: &str, all: &[PaneTab<'_>], tips: &[&str], o
         at.ring(ui, &dl, false);
         hit = at.clicked.then_some(n).or(tab_step(ui, id, at.focused, n, all.len(), |_| true)).or(hit);
         left += w;
+    }
+    if !listed.is_empty() && width >= PANE_TAB_MORE {
+        ui.set_cursor_screen_pos([left, y]);
+        let list = format!("##{id}-panes");
+        if Tool::new(&format!("{id}-more"), Icon::More, "More panes", "Lists the panes there is no room for").side(PANE_TAB_MORE).show(ui) {
+            super::menu::open_below(ui, &list, false);
+        }
+        if let Some(_list) = super::menu::popup(ui, &list) {
+            for n in listed {
+                let does = all[n].does(tips.get(n).copied().unwrap_or("Shows this pane"));
+                if MenuRow::new(&format!("{id}-listed-{n}"), all[n].words).does(&does).show(ui) {
+                    hit = Some(n);
+                }
+            }
+        }
+        left += PANE_TAB_MORE;
     }
     super::tips::keep_clear([x, y], [left, y + size::FOOT_TAB]);
     end_at(ui, [x, y + size::FOOT_TAB]);
@@ -670,6 +722,15 @@ mod tests {
             moves: true,
             tip: "",
         }
+    }
+
+    #[test]
+    fn a_pane_with_no_room_for_its_tab_is_listed_and_the_one_shown_never_is() {
+        let wide = [80.0, 70.0, 60.0, 50.0];
+        assert_eq!(pane_room(&wide, 0, 260.0), (vec![0, 1, 2, 3], vec![]));
+        assert_eq!(pane_room(&wide, 0, 259.0), (vec![0, 1, 2], vec![3]));
+        assert_eq!(pane_room(&wide, 3, 259.0), (vec![0, 1, 3], vec![2]));
+        assert_eq!(pane_room(&wide, 2, 100.0), (vec![2], vec![0, 1, 3]));
     }
 
     #[test]
