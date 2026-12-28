@@ -10,22 +10,24 @@ use crate::app::App;
 use crate::app::graph::Address;
 use crate::app::inspect::{self, Explained, Place, hit_address};
 use crate::play::inspect::{Ask, SPEEDS, STEPS};
+use crate::play::pair::Request;
 use crate::theme;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{self, Tip};
 use crate::ui::kit::layout::{self, Area, Dock, Pad, Stick};
 use crate::ui::kit::tokens::{self as t, size};
-use crate::ui::kit::{field::Shown, form, tabs, words};
+use crate::ui::kit::{bar, face_pair, field::Shown, form, tabs, words};
 
 mod table;
 mod views;
 
 use crate::app::world_tool::WorldTool;
 use crate::ui::shell::{Cx, Pane, Place as DockSide, Status};
-use crate::ui::kit::button::Button;
+use crate::ui::kit::button::{Button, Tool as ToolButton};
 
 const FACE_PANE: &str = "inspect-face";
+const LIGHTMAP_WIDTH: f32 = 284.0;
 
 pub(crate) struct Tool;
 
@@ -41,14 +43,15 @@ impl crate::ui::screens::world::Hand for Tool {
     }
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
-        views::choose(cx.ui, cx.app, cx.room[0]);
+        bar::centred(cx.ui, size::field(), || views::choose(cx.ui, cx.app, cx.room[0]));
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = vec![Pane::new("inspect-details", "Inspect", Icon::Search, DockSide::Right).size(size::RIGHT.0)];
         if app.pairing.inspect.lens == 0 && current(app).is_some() {
             // The header, tools, three edges, one spare row and the foot tabs.
-            let height = size::PANE_TITLE + size::PANE_TOOLS + size::BAND + 4.0 * size::ROW + size::FOOT_TAB;
+            let height = size::PANE_TITLE + size::PANE_TOOLS + size::BAND
+                + 4.0 * table::ROW.height() + size::FOOT_TAB;
             panes.push(Pane::new(FACE_PANE, "Neighbours", Icon::Graph, DockSide::Foot).size(height));
         }
         panes
@@ -73,8 +76,10 @@ impl crate::ui::screens::world::Hand for Tool {
     }
 
     fn status(&self, app: &App) -> Status {
-        let hint = if app.pairing.published.is_some() {
-            "Click in the game to inspect. Shift-click for lights and transparent surfaces."
+        let hint = if app.pairing.inspect.lens == 0 && current(app).is_some() {
+            "Select an edge to compare both faces. Double-click a neighbour to go to it."
+        } else if app.pairing.published.is_some() {
+            "Click a surface or object to inspect it. Shift-click to sample a pixel."
         } else {
             "Play the level to pick a surface, or check the open level for seams."
         };
@@ -120,7 +125,10 @@ fn title(rest: &str) -> String {
         Place::Face(f) => format!("Face {} · Part {}", f.triangle, f.part),
         Place::Pixel => {
             let at = rest.rsplit('/').next().unwrap_or_default();
-            at.split_once('@').map_or_else(|| "Pixel".into(), |(xy, frame)| format!("Pixel {xy} · Frame {frame}"))
+            at.split_once('@').map_or_else(|| "Pixel".into(), |(xy, frame)| {
+                let xy = xy.replace(',', ", ");
+                format!("Pixel {xy} · Frame {frame}")
+            })
         }
         Place::Other => rest.strip_prefix("object/").map_or_else(|| "Object".into(), |id| format!("Object {id}")),
     }
@@ -141,8 +149,9 @@ pub(super) fn pane(cx: &mut Cx<'_, '_>, picked: Option<&str>, show_comparison: b
 
         if let Some(rest) = picked.filter(|rest| inspect::place_of(rest) == Place::Pixel) {
             let heading = title(rest);
+            let (name, note) = heading.split_once(" · ").unwrap_or((&heading, ""));
             column.put(|_| {
-                if band(ui, "inspect-pixel", &heading, "", true)
+                if band(ui, "inspect-pixel", name, note, true)
                     && (lens != 1 || app.pairing.inspect.sample.is_none())
                     && let Some(face) = &source
                 {
@@ -178,7 +187,14 @@ pub(super) fn pane(cx: &mut Cx<'_, '_>, picked: Option<&str>, show_comparison: b
                 }
             }
         }
-        column.put(|_| rail(ui, app, picked, source.as_deref()));
+        column.put(|_| rail(ui, app, picked, source.as_deref(), lens != 0));
+        if lens == 0 && source.is_some() && !show_comparison {
+            column.put(|_| {
+                if band(ui, "inspect-pixel-colour", "Pixel colour", "", true) {
+                    inspector_note(ui, "The game reports the face. It cannot say which passes drew this pixel.");
+                }
+            });
+        }
         if !show_comparison && !face_foot_shown {
             column.put(|width| {
                 if band(ui, "inspect-time", "Time", "", true) {
@@ -256,26 +272,27 @@ fn show_face(ui: &Ui, app: &mut App, rest: &str, e: &Explained) {
     let material = e.material.map_or_else(|| "Unknown".to_owned(), |m| m.to_string());
     let mut hop = None;
     layout::column(ui, |column| {
-        column.put(|_| face_properties(ui, rest, e, &material, gap));
+        column.put(|_| face_properties(ui, rest, e, &material, gap, neighbour.as_ref(), edge));
         if !e.findings.is_empty() {
             column.put(|_| face_findings(ui, e));
         }
         if column.put(|_| band(ui, "inspect-lightmap", "Lightmap coordinates", "", true)) {
             let f = &e.face;
-            column.inset(Pad::sides(t::space::EDGE, 0.0), |picture| {
-                picture.band(size::LIST_SIDE_MIN, |area| {
-                    crate::ui::kit::face_pair::show(ui, area.size(), f.positions,
-                        neighbour.as_ref().map(|n| n.face.positions), f.lightmap_uvs,
-                        neighbour.as_ref().map(|n| n.face.lightmap_uvs), edge);
+            column.inset(Pad { top: t::space::GROUP, bottom: t::space::EDGE, ..Pad::sides(t::space::EDGE, 0.0) }, |picture| {
+                picture.band(size::UV_PLOT, |area| {
+                    face_pair::show_lightmap(
+                        ui, area.width().min(LIGHTMAP_WIDTH), f.positions, neighbour.as_ref().map(|n| n.face.positions),
+                        f.lightmap_uvs, neighbour.as_ref().map(|n| n.face.lightmap_uvs), edge,
+                    );
                 });
             });
             column.put(|_| {
                 if let Some(gap) = gap {
-                    let note = format!("Lightmap gap {gap:.5}");
-                    property(ui, "inspect-lightmap-gap", Tip::new("Gap", &note), &format!("{gap:.3} of the page"), false);
+                    let mut note = format!("Lightmap gap {gap:.5}");
                     if gap > 0.0 {
-                        words::note(ui, "Possible seam. Check the brightness on each side in the game.", None);
+                        note.push_str(". Possible seam. Check the brightness on each side in the game.");
                     }
+                    property(ui, "inspect-lightmap-gap", Tip::new("Gap", &note), &format!("{gap:.3} of the page"), false);
                 } else {
                     words::muted(ui, "No neighbour on this edge");
                 }
@@ -312,13 +329,20 @@ fn show_face(ui: &Ui, app: &mut App, rest: &str, e: &Explained) {
 }
 
 fn action_right(ui: &Ui, area: Area, button: &Button<'_>) -> bool {
-    area.pad(Pad::sides(t::space::EDGE, 0.0))
-        .stick(Stick::Right, [button.natural(ui), size::button()])
+    area.inset(Stick::Right, [button.natural(ui), size::button()], Pad::sides(t::space::EDGE, 0.0))
         .draw(ui, |slot| button.clone().width(slot.width()).show(ui))
         .unwrap_or(false)
 }
 
-fn face_properties(ui: &Ui, rest: &str, e: &Explained, material: &str, gap: Option<f32>) {
+fn face_properties(
+    ui: &Ui,
+    rest: &str,
+    e: &Explained,
+    material: &str,
+    gap: Option<f32>,
+    neighbour: Option<&Explained>,
+    edge: usize,
+) {
     let Ok(at) = inspect::FaceAddr::parse(rest) else { return };
     if !band(ui, "inspect-face-properties", &format!("Face {}", at.triangle), "Level geometry", true) {
         return;
@@ -348,6 +372,16 @@ fn face_properties(ui: &Ui, rest: &str, e: &Explained, material: &str, gap: Opti
             let gap = gap.map(|gap| gap.to_string()).unwrap_or_default();
             crate::ui::interact::copy_table([vec![e.address.clone(), f.area.to_string(), material.to_owned(), v3(f.face_normal), gap]]);
         }
+        layout::column(ui, |body| {
+            body.inset(Pad::sides(t::space::EDGE, 0.0), |body| {
+                body.band(size::UV_PLOT, |area| {
+                    face_pair::show(
+                        ui, area.size(), f.positions, neighbour.map(|n| n.face.positions),
+                        f.lightmap_uvs, neighbour.map(|n| n.face.lightmap_uvs), edge,
+                    );
+                });
+            });
+        });
     }
 }
 
@@ -356,46 +390,93 @@ fn face_findings(ui: &Ui, e: &Explained) {
         for (i, finding) in e.findings.iter().enumerate() {
             let words = crate::plain::told(&finding.why);
             let icon = if inspect::severity(finding.kind) == "warning" { Icon::Warning } else { Icon::Info };
-            Row::new(&format!("inspect-finding-{i}"), table::finding_name(finding.kind)).icon(icon).does(&words).list().show(ui);
-            words::note(ui, &words, None);
+            let edge = (0..e.face.positions.len())
+                .find(|&n| table::on_edge(e, finding, n))
+                .map(|n| format!("Edge {}", table::edge_ends(e, n)));
+            Row::new(&format!("inspect-finding-{i}"), table::finding_name(finding.kind))
+                .icon(icon).note(edge.as_deref().unwrap_or("")).does(&words).list().show(ui);
+            inspector_note(ui, &words);
         }
     }
+}
+
+fn inspector_note(ui: &Ui, note: &str) {
+    layout::column(ui, |column| {
+        column.inset(Pad { top: t::space::WORD - t::space::GROUP, ..Pad::sides(t::space::EDGE, 0.0) }, |body| {
+            body.put(|width| words::paragraph(ui, note, t::LABEL, width));
+        });
+    });
 }
 
 fn face_foot(cx: &mut Cx<'_, '_>, e: &Explained) {
     let (ui, app) = (cx.ui, &mut *cx.app);
     select_edge(app, e);
     let mut dock = Dock::new(ui, Area::here(ui, cx.room));
-    let tools = seam_button(app);
-    let action_w = tools.natural(ui) + 2.0 * t::space::EDGE;
-    let transport_w = strip_width(ui);
-    let stacked = cx.room[0] < transport_w + action_w;
-    let ran = if stacked {
-        let height = if cx.room[0] < transport_w { 2.0 * size::PANE_TOOLS } else { size::PANE_TOOLS };
-        dock.top(height, |area| strip(ui, app, area.width()));
-        dock.top(size::PANE_TOOLS, |area| action_right(ui, area, &seam_button(app)))
-    } else {
+    let seams = seam_button(app);
+    let tick = app.pairing.published.as_ref().and_then(|state| state["tick"].as_u64())
+        .map(|tick| format!("Tick {tick}"));
+    let tick_width = tick.as_ref().map_or(0.0, |tick| ui.calc_text_size(tick)[0].ceil() + t::space::WORD);
+    let strip_w = strip_width(ui);
+    let action_w = seams.natural(ui) + tick_width;
+    let transport_w = 2.0 * size::TOOL + t::space::ICON;
+    let ran = if cx.room[0] >= transport_w + strip_w + action_w + 2.0 * t::space::EDGE {
         dock.top(size::PANE_TOOLS, |area| {
             let mut ran = false;
-            layout::across(ui, area.size(), &[layout::Len::REST, layout::Len::Is(action_w)], 0.0, |n, cell| {
-                if n == 0 {
-                    strip(ui, app, cell.width());
-                } else {
-                    ran = action_right(ui, cell, &seam_button(app));
+            bar::pane_tools(ui, area.width(), action_w, |end| match end {
+                bar::End::Left => {
+                    transport(ui, &mut cx.studio.play, app);
+                    ui.same_line_with_spacing(0.0, t::space::ICON);
+                    strip(ui, app, strip_w);
+                }
+                bar::End::Right => {
+                    if let Some(tick) = &tick {
+                        bar::said(ui, tick);
+                        ui.same_line_with_spacing(0.0, t::space::WORD);
+                    }
+                    ran = bar::centred(ui, size::button(), || seams.clone().show(ui));
                 }
             });
             ran
         })
+    } else {
+        let height = if cx.room[0] < strip_w { 2.0 * size::PANE_TOOLS } else { size::PANE_TOOLS };
+        dock.top(height, |area| strip(ui, app, area.width()));
+        dock.top(size::PANE_TOOLS, |area| action_right(ui, area, &seams))
     };
     if ran == Some(true) && check_seams(app) {
         cx.studio.problems.only("check", "geometry.seams");
     }
-    dock.bottom(size::FOOT_TAB, |_| table::tabs(ui, &mut app.pairing.inspect.vertices));
+    dock.bottom(size::FOOT_TAB, |area| table::foot_tabs(ui, &mut app.pairing.inspect.vertices, area.width()));
     dock.fill(|area| {
         let (mut edge, vertices) = (app.pairing.inspect.edge, app.pairing.inspect.vertices);
         table::body(ui, app, e, &mut edge, vertices, area.size());
         app.pairing.inspect.edge = edge;
     });
+}
+
+fn transport(ui: &Ui, play: &mut super::play::PlayUi, app: &App) {
+    let view = play.play.displayed_link(app);
+    let pause = play.pause_ask(app, &view, false);
+    let resume = view.paused || matches!(&pause, Some(Request::Mode { play: true, .. } | Request::Resume));
+    let (icon, name, does) = if resume {
+        (Icon::Play, "Resume", "Lets the game run on from here")
+    } else {
+        (Icon::Pause, "Pause", "Freezes the game to look around and edit")
+    };
+    if ToolButton::new("inspect-pause", icon, name, does)
+        .off(pause.is_none().then_some("The game cannot pause or resume here"))
+        .show(ui)
+        && let Some(request) = pause
+    {
+        play.play.request(request);
+    }
+    bar::next(ui);
+    if ToolButton::new("inspect-advance", Icon::Forward, "Step", "Runs the selected number of ticks, then pauses again")
+        .off(view.step.refusal())
+        .show(ui)
+    {
+        play.step_by(app.pairing.inspect.step_ticks());
+    }
 }
 
 fn comparison(ui: &Ui, app: &mut App, e: &Explained) {
@@ -436,7 +517,7 @@ fn check(ui: &Ui, app: &mut App) -> bool {
     ran
 }
 
-fn rail(ui: &Ui, app: &mut App, picked: Option<&str>, source: Option<&str>) {
+fn rail(ui: &Ui, app: &mut App, picked: Option<&str>, source: Option<&str>, initially_open: bool) {
     let state = &app.pairing.inspect;
     let hits: Vec<_> = state.landed.iter().chain(&state.rail).enumerate().filter_map(|(i, a)| {
         let Address::Other { rest, .. } = a else { return None };
@@ -445,7 +526,7 @@ fn rail(ui: &Ui, app: &mut App, picked: Option<&str>, source: Option<&str>) {
     if hits.is_empty() {
         return;
     }
-    if !band(ui, "inspect-other-hits", "Other hits", &hits.len().to_string(), true) {
+    if !band(ui, "inspect-other-hits", "Other hits", &hits.len().to_string(), initially_open) {
         return;
     }
     for (i, address, name) in hits {
@@ -485,28 +566,26 @@ fn strip(ui: &Ui, app: &mut App, width: f32) {
     let off = [(!paired).then_some("No game is paired"); SPEEDS.len()];
     let sizes = strip_sizes(ui, &steps, &speeds);
     let speed = app.pairing.inspect.speed;
-    layout::flow(ui, width, [t::space::ICON, t::space::GROUP], &sizes, |cell, area| match cell {
-        0 => flow_word(ui, area, "Step"),
+    layout::flow(ui, width, [t::space::ICON, t::space::GROUP], &sizes, |cell, _| match cell {
+        0 => bar::said(ui, "Step"),
         1 => {
-            if let Some(i) = tabs::segmented_tips(ui, &step_labels, &["Ticks the game advances when Step is pressed"], "inspect-step", app.pairing.inspect.step) {
+            if let Some(i) = bar::centred(ui, size::field(), || {
+                tabs::segmented_tips(ui, &step_labels, &["Ticks the game advances when Step is pressed"], "inspect-step", app.pairing.inspect.step)
+            }) {
                 app.pairing.inspect.step = i;
             }
         }
-        2 => flow_word(ui, area, "ticks"),
-        3 => flow_word(ui, area, "Speed"),
+        2 => bar::said(ui, "ticks"),
+        3 => bar::said(ui, "Speed"),
         _ => {
-            if let Some(i) = tabs::segmented_all(ui, &speed_labels, &["Runs the game at its own speed", "Runs the game at half speed", "Runs the game at a quarter of its speed", "Runs the game at a tenth of its speed"], &off, "inspect-speed", speed)
-                && i != speed
+            if let Some(i) = bar::centred(ui, size::field(), || {
+                tabs::segmented_all(ui, &speed_labels, &["Runs the game at its own speed", "Runs the game at half speed", "Runs the game at a quarter of its speed", "Runs the game at a tenth of its speed"], &off, "inspect-speed", speed)
+            }) && i != speed
             {
                 app.pairing.inspect.asks.push(Ask::Speed(i));
             }
         }
     });
-}
-
-fn flow_word(ui: &Ui, area: Area, word: &str) {
-    let ([left, top], _) = area.corners();
-    crate::ui::kit::touch::text(ui, &theme::paint(), left, top, area.height(), area.width(), t::DIM, word);
 }
 
 /// Arrow keys move by one texel of the reported game window. Convert

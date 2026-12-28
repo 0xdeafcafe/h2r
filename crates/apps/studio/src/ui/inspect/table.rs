@@ -1,33 +1,34 @@
 //! Face data in the bottom pane of Inspect.
 use dear_imgui_rs::{Key, MouseButton, TableColumnWidth, Ui};
-use geometry_edit::mesh_edit::seams::{Kind, Shared, Tolerances};
+use geometry_edit::mesh_edit::seams::{Finding, Kind, Shared, Tolerances};
 
 use crate::app::App;
 use crate::app::graph::Address;
 use crate::app::inspect::{Area, Explained, FaceAddr};
 use crate::ui::frame;
 use crate::ui::kit::{
-    row::{self, Table},
+    row::{Table, TableRow},
     tabs,
     tips::{self, Tip},
-    tokens::{self as t, size},
+    tokens::{self as t, space},
     touch::label,
     words,
 };
 
+pub(super) const ROW: TableRow = TableRow::Dense;
+
+const TABS: [&str; 2] = ["Neighbours", "Vertices"];
+const TIPS: [&str; 2] = ["Shows the faces across each edge", "Shows the positions, normals and UVs at each corner"];
+
 pub(super) fn show(ui: &Ui, app: &mut App, e: &Explained, edge: &mut usize, vertices: &mut bool) {
-    tabs(ui, vertices);
+    if let Some(tab) = tabs::segmented_tips(ui, &TABS, &TIPS, "face-table", usize::from(*vertices)) {
+        *vertices = tab == 1;
+    }
     body(ui, app, e, edge, *vertices, [0.0; 2]);
 }
 
-pub(super) fn tabs(ui: &Ui, vertices: &mut bool) {
-    if let Some(tab) = tabs::segmented_tips(
-        ui,
-        &["Neighbours", "Vertices"],
-        &["Shows the faces across each edge", "Shows the positions, normals and UVs at each corner"],
-        "face-table",
-        usize::from(*vertices),
-    ) {
+pub(super) fn foot_tabs(ui: &Ui, vertices: &mut bool, width: f32) {
+    if let Some(tab) = tabs::foot_tabs_told(ui, "face-table", &TABS, &TIPS, usize::from(*vertices), width) {
         *vertices = tab == 1;
     }
 }
@@ -42,25 +43,33 @@ pub(super) fn body(ui: &Ui, app: &mut App, e: &Explained, edge: &mut usize, vert
 
 fn neighbour_table(ui: &Ui, e: &Explained, edge: &mut usize, room: [f32; 2]) -> Option<Address> {
     let table = Table::data(ui, "##face-neighbours", 6, room)?;
-    for (heading, weight) in [
-        ("Edge", 0.8),
-        ("Other face", 1.4),
-        ("Angle", 0.8),
-        ("Texture gap", 1.1),
-        ("Lightmap gap", 1.2),
-        ("Finding", 1.6),
-    ] {
-        table.column(heading, Some(TableColumnWidth::Stretch(weight)));
+    let columns = [
+        ("Edge", "3 to 1", 0.8),
+        ("Other face", "Unavailable", 1.4),
+        ("Angle", "180.0°", 0.8),
+        ("Texture gap", "", 1.1),
+        ("Lightmap gap", "", 1.2),
+    ];
+    let widths = columns.map(|(heading, sample, _)| {
+        ui.calc_text_size(heading)[0].max(ui.calc_text_size(sample)[0]).ceil()
+    });
+    let width = if room[0] > 0.0 { room[0] } else { ui.content_region_avail()[0] };
+    let fits = width >= widths.iter().sum::<f32>()
+        + ui.calc_text_size("Finding")[0]
+        + 2.0 * space::EDGE * (columns.len() + 1) as f32;
+    for ((heading, _, weight), width) in columns.into_iter().zip(widths) {
+        let width = if fits { TableColumnWidth::Fixed(width) } else { TableColumnWidth::Stretch(weight) };
+        table.column(heading, Some(width));
     }
+    table.column("Finding", Some(TableColumnWidth::Stretch(1.6)));
     if room[1] > 0.0 {
         table.freeze_head();
     }
-    table.head(&[2, 3, 4]);
+    table.head(&[]);
 
     let mut hop = None;
     for (n, address) in &e.neighbours {
         let i = usize::from(n.edge);
-        let next = (i + 1) % e.face.positions.len();
         let other = address
             .as_deref()
             .and_then(|a| a.strip_prefix("game:"))
@@ -95,11 +104,11 @@ fn neighbour_table(ui: &Ui, e: &Explained, edge: &mut usize, room: [f32; 2]) -> 
         } else {
             "Click or press Space or Return to select."
         };
-        let finding = edge_findings(e, i, next);
+        let finding = edge_findings(e, i);
 
-        table.row(size::row());
+        table.row(ROW.height());
         table.next_cell();
-        let ends = format!("{} to {}", i + 1, next + 1);
+        let ends = edge_ends(e, i);
         let item = label(&ends, &format!("face-neighbour-{i}"));
         let selected = table.pick(&item, &Tip::new(&name, action).note(&details), *edge == i, 0.0);
         let focused = ui.is_item_focused();
@@ -122,9 +131,8 @@ fn neighbour_table(ui: &Ui, e: &Explained, edge: &mut usize, room: [f32; 2]) -> 
             format!("{:.3}", n.lightmap_gap),
         ].into_iter().enumerate() {
             table.next_cell();
-            ui.align_text_to_frame_padding();
             let ink = if index == 2 && n.lightmap_gap > 0.0 { t::GOLD } else { t::TEXT };
-            row::cell_right_coloured(ui, if n.triangle.is_some() { &value } else { "–" }, ink);
+            coloured_cell(ui, if n.triangle.is_some() { &value } else { "–" }, ink);
         }
         table.next_cell();
         if finding.is_empty() {
@@ -136,18 +144,23 @@ fn neighbour_table(ui: &Ui, e: &Explained, edge: &mut usize, room: [f32; 2]) -> 
     hop
 }
 
-fn edge_findings(e: &Explained, i: usize, next: usize) -> String {
-    let [a, b] = [e.face.positions[i], e.face.positions[next]];
+pub(super) fn edge_ends(e: &Explained, i: usize) -> String {
+    format!("{} to {}", i + 1, (i + 1) % e.face.positions.len() + 1)
+}
+
+pub(super) fn on_edge(e: &Explained, finding: &Finding, i: usize) -> bool {
+    let Some([p, q]) = finding.edge else { return false };
+    let [a, b] = [e.face.positions[i], e.face.positions[(i + 1) % e.face.positions.len()]];
     let tolerance = 2.0 * Tolerances::default().weld;
     let near = |p: [f32; 3], q: [f32; 3]| {
         p.into_iter().zip(q).all(|(p, q)| (p - q).abs() <= tolerance)
     };
+    near(p, a) && near(q, b) || near(p, b) && near(q, a)
+}
+
+fn edge_findings(e: &Explained, i: usize) -> String {
     let mut names = Vec::new();
-    for finding in &e.findings {
-        let Some([p, q]) = finding.edge else { continue };
-        if !(near(p, a) && near(q, b) || near(p, b) && near(q, a)) {
-            continue;
-        }
+    for finding in e.findings.iter().filter(|finding| on_edge(e, finding, i)) {
         let name = finding_name(finding.kind);
         if !names.contains(&name) {
             names.push(name);
@@ -189,7 +202,7 @@ fn vertex_table(ui: &Ui, e: &Explained, room: [f32; 2]) {
         let [nx, ny, nz] = f.normals[i];
         let [u, v] = f.uvs[i];
         let [lu, lv] = f.lightmap_uvs[i];
-        table.row(size::row());
+        table.row(ROW.height());
         for value in [
             i.to_string(),
             format!("{x:.2} {y:.2} {z:.2}"),
