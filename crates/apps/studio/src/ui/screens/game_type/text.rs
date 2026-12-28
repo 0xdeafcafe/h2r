@@ -151,6 +151,12 @@ impl Language for Rules<'_> {
 
 fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, score: Option<&ScoreFix>, fold: Option<usize>) -> (Vec<String>, Said) {
     r.refresh();
+    let lines: Vec<LineMark> = if r.live.runs() {
+        r.said.want();
+        r.lit().into_iter().map(|lit| LineMark { line: lit.line, went: Went::Ran, words: lit.words(), ..Default::default() }).collect()
+    } else {
+        Vec::new()
+    };
     let offsets = CodeOffsets::new(&r.text);
     let mut faults: Vec<_> = r.analysis.diagnostics.iter().map(|d| Fault {
         range: offsets.range(d.range),
@@ -176,12 +182,6 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, score: Option<&ScoreFix>,
         Some(index)
     } else { None };
     let line_notes = rules_edit::line_notes(&r.analysis.hints, &r.analysis.lenses);
-    let lines: Vec<LineMark> = if r.live.runs() {
-        r.said.want();
-        r.lit().into_iter().map(|lit| LineMark { line: lit.line, went: Went::Ran, words: lit.words(), ..Default::default() }).collect()
-    } else {
-        Vec::new()
-    };
     let fixes = r.menu.as_ref().filter(|m| m.kind == MenuKind::Fixes)
         .map_or(&[][..], |m| m.choices.as_slice());
     let language = Rules { names: r.level_names.as_ref(), diagnostics: &r.analysis.diagnostics };

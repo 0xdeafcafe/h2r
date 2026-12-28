@@ -9,6 +9,7 @@ use hs::Item;
 use super::find::Uses;
 use super::text::Under;
 use super::{shown, thing};
+use crate::app::scripts::nav::Key as DraftKey;
 use crate::app::{Action, App, ScriptAction};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback;

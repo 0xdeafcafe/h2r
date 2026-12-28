@@ -43,7 +43,7 @@ pub(crate) mod objects;
 mod field_links;
 
 /// Availability of same-field suggestions for the open tag.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) enum LinkPeers {
     #[default]
     Reading,

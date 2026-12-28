@@ -55,7 +55,7 @@ fn read_picker_text<R: Read + Seek>(mut map: Map<R>, package: Option<(&Path, &st
     let overrides: HashMap<_, _> = package.into_iter()
         .flat_map(|(root, package, map)| saved(root, package, map))
         .filter(|o| o.language == language)
-        .map(|o| (o.id, o.text))
+        .map(|o| (o.id.0, o.text))
         .collect();
     let mut text = HashMap::new();
     for id in lists {
@@ -63,7 +63,7 @@ fn read_picker_text<R: Read + Seek>(mut map: Map<R>, package: Option<(&Path, &st
         let entries = locale.entries_for(&unic, language).map_err(|why| why.to_string())?;
         let start = usize::try_from(unic.ranges[language as usize].start).unwrap_or_default();
         let lines = entries.iter().enumerate().filter_map(|(i, entry)| {
-            overrides.get(&entry.id).cloned().or_else(|| table.text_at(start + i))
+            overrides.get(&entry.id.0).cloned().or_else(|| table.text_at(start + i))
         }).collect();
         text.insert(id, lines);
     }
