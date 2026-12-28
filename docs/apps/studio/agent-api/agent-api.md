@@ -325,7 +325,7 @@ What goes through actions, from both sides:
 | UI screen edits | `UiEdit(EditAction)`, `UndoIn(UiScreens)`, `RedoIn(UiScreens)` | the page Menus and HUD: canvas drags, handles, nudges, inline text, Selected section and Save | `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.hide`, `ui.duplicate`, `ui.set_string`, `ui.revert`, `ui.undo`, `ui.redo`, `ui.save` |
 | Playtest | `play::playtest::decide` | F5, Play button, Game menu and confirmation dialog | `game.play {confirm?, prompt?}` |
 | Playtest settings | `play::pair::Bridge` | World and Playtest Setup, Game menu and spawn picker | `game.settings {sandbox?, loadout?, spawn?, pause_while_editing?, keep_game_loaded?, game_start?, warm_up?, live_world?, game_audio?}` |
-| Play check | `app::play_check` | World Playtest | `play_check.start`, `play_check.state`, `play_check.stop`, `play_check.open` ([runner and reports](../../cli/play-check.md)) |
+| Level checks | `app::play_check` | World > Playtest > Level checks | `play_check.start`, `play_check.state`, `play_check.stop`, `play_check.show`, `play_check.open`, `play_check.visit`, `play_check.picture`, `play_check.known` ([pages](../level-checks.md)) |
 | Live selection | `play::select` | click a live object, Aim select in the bar or Game menu | `mirror.pick`, `mirror.aim_select` |
 | Shared camera and player moves | `play::presence` | viewport camera menu, T and Shift+T | `mirror.camera`, `mirror.player` |
 | Game link | `play::pair::Request` | game link bar, Game menu and Game panel | `game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.stop`, `game.need`, `game.cost`, `game.control`, `game.possession`, `mirror.control`, `game.edit`, `game.grip`, `game.vr` |

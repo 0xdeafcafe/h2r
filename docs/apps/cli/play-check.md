@@ -6,7 +6,7 @@ Tests: `crates/tools/play-check/src/tests.rs`, `crates/extensions/agent/src/prob
 Switch: none.
 
 ```text
-h2 play-check / Studio World Playtest
+h2 play-check / Studio Level checks
        │            ▲
        ▼            │ report.json and per-level reports
 one h2 serve ── game agent API ── play-check
@@ -29,8 +29,10 @@ H2_OPT=2 h2 play-check --game halo1 --level bloodgulch --only spawns --disc "$H2
 H2_OPT=2 h2 play-check --game halo1 --level bloodgulch --only vehicles --physics halo1 --disc "$H2_DISC" --data "$H2_DATA" --image "$H2_IMAGE" --out "$RUSH_KEEP/play-check"
 ```
 
-Omit `--level` to cover the selected game's installed levels. Omit
-`--game` to cover all three. `--only walk` and `--only vehicles` reload
+Repeat `--level` to run a selection in one pass. Omit it to cover the
+selected game's installed levels. Omit `--game` to cover all three.
+`--difficulty` takes easy, normal, heroic or legendary for campaign runs.
+`--only walk` and `--only vehicles` reload
 using each physics choice unless `--physics` names one. The exit code
 is non-zero for a failed check, a failed run or a stop.
 
@@ -69,7 +71,7 @@ already present separately.
 | File under `--out` | Contents |
 |---|---|
 | `report.json` | Run state and the rows written so far |
-| `levels/<game>/<name>.json` | The latest report for one level |
+| `levels/<game>/<name>.json` | The last reported observation per check for one level |
 | `levels/<game>/<name>.baseline.json` | The last observed verdict per check |
 | `logs/serve-*.log` | The game's output for each process |
 
@@ -77,14 +79,14 @@ The worker writes report files atomically after each check. A previous
 passed or failed row can become newly broken or newly mended. A row marked
 not run leaves its last observed verdict in the baseline. Each row names
 the result and includes the place, tick, measurements, a bounded log cut
-and a picture request where the failure has a position.
+and references to any pictures the check records.
 
-Studio's World Playtest pane shows the same reports. Its socket provides
-`play_check.start`, `play_check.state`, `play_check.stop` and
-`play_check.open`. Opening a failed row selects the placement where
-known, frames the position, and starts Studio's own game there with the
-row's gameplay physics choice. The manual retry starts a fresh level.
-Pass `play:false` to frame the failure in the editor.
+[Level checks](../studio/level-checks.md) in Studio reads the same reports.
+The socket starts and stops the runner and opens a recorded fault or
+trial. Opening a fault frames its position and selects its placement when
+the report names one. The retry starts a fresh level at the recorded
+position with its requested physics. Pass `play:false` to frame the
+failure in the editor.
 
 ```sh
 h2 studio play_check.start '{"game":"halo1","level":"bloodgulch","only":"vehicles","physics":"halo1","image":"/path/to/image"}'
