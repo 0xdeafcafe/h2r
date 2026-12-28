@@ -432,7 +432,7 @@ impl<'a> BlockList<'a> {
         let w = ui.content_region_avail()[0];
         let [a, b] = selection::window(ui);
         let view = [[x, a[1]], [x + w, b[1]]];
-        let grip = if self.off.is_none() && found.is_none() { space::ICON * 2.0 + GRIP_W } else { 0.0 };
+        let grip = if self.off.is_none() && found.is_none() { size::ICON } else { 0.0 };
         let can_start = if ui.io().mouse_pos()[1] < y + shown as f32 * size::ROW { x + grip } else { x };
         if !drag::carrying() && crate::ui::kit::touch::posed().is_none() && selection::pressed(ui, [[can_start, a[1]], view[1]]) {
             let p = ui.io().mouse_pos();
@@ -521,29 +521,28 @@ impl<'a> BlockList<'a> {
         if picked.side.visible && n == picked.on {
             fill(&dl, on.min, [x + 3.0, on.max[1]], if lit { t::ON_SELECTED } else { t::ACCENT });
         }
-        let grip = x + space::icon();
+        let mut grid = super::row::RowGrid::new(ui, x, w, 0, 0.0);
+        let grip = mid(grid.icon, size::ICON, GRIP_W);
         let top = mid(y, size::row(), GRIP_H);
         let grip_ink = if lit { t::ON_SELECTED } else if self.off.is_some() { theme::faded(GRIP_INK, super::row::DISABLED_ICON) } else { GRIP_INK };
         if !picked.side.visible || on.hovered || on.held {
             super::pane::grip(&dl, [grip, top], [grip + GRIP_W, top + GRIP_H], grip_ink);
         }
-        let number = grip + GRIP_W + space::icon();
+        let number = grid.name;
         let column = NUMBER_W.max(ui.calc_text_size(self.count.saturating_sub(1).to_string())[0]);
         let number_words = n.to_string();
         let number_w = ui.calc_text_size(&number_words)[0];
         let number_ink = if lit { t::ON_SELECTED } else { t::DIM };
         text(ui, &dl, number + column - number_w, y, size::row(), number_w + 1.0, number_ink, &number_words);
-        let left = number + column + space::WORD + space::icon();
-        let end = on.max[0] - space::edge();
-        let facts = crate::ui::kit::words::fit(ui, &entry.facts, ((end - left) * 0.5).max(0.0));
-        let facts_w = ui.calc_text_size(&facts)[0];
+        grid.name = number + column + space::word();
+        let fit = grid.fit(ui, name, &entry.facts);
         let note_ink = if lit { t::ON_SELECTED_NOTE } else { t::DIM };
         let name_ink = if lit { t::ON_SELECTED } else if entry.name.is_empty() { t::DIM } else { t::TEXT };
         {
             let _bold = (picked.side.visible && n == picked.on).then(|| super::words::push_bold(ui));
-            text(ui, &dl, left, y, size::row(), end - left - facts_w - space::icon(), name_ink, name);
+            text(ui, &dl, grid.name, y, size::row(), fit.room, name_ink, name);
         }
-        text(ui, &dl, end - facts_w, y, size::row(), facts_w + 1.0, note_ink, &facts);
+        text(ui, &dl, fit.x, y, size::row(), fit.width, note_ink, fit.value);
         on.ring(ui, &dl, lit);
         self.pressed(ui, picked, n, &on, name, found, swept)
     }

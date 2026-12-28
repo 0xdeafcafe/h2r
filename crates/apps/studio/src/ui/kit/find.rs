@@ -654,11 +654,12 @@ impl CommandPane {
             Kind::Field if !self.inside.is_empty() => format!("Fields in {}", self.inside),
             _ => kind.title().to_owned(),
         };
-        text(ui, &dl, x + space::WORD, y, size::BAND, w, t::LABEL, &title);
+        let grid = super::row::RowGrid::new(ui, x, w, 0, 0.0);
         // The agent's row is one thing to do, not a count of results.
         let count = if kind == Kind::Agent { String::new() } else { crate::ui::kit::words::thousands(count) };
-        let cw = ui.calc_text_size(&count)[0];
-        text(ui, &dl, x + w - cw - space::WORD, y, size::BAND, cw + 1.0, t::DIM, &count);
+        let fit = grid.fit(ui, &title, &count);
+        text(ui, &dl, grid.name, y, size::BAND, fit.room, t::LABEL, &title);
+        text(ui, &dl, fit.x, y, size::BAND, fit.width, t::DIM, fit.value);
     }
 
     /// The row that shows the rest of a group. One press is enough.
@@ -673,7 +674,7 @@ impl CommandPane {
         let on = stop(ui, lit, || touch(ui, &label(&words, &id), [w, size::row()], &tip));
         let dl = theme::paint();
         fill(&dl, on.min, on.max, if lit { t::SELECTED } else { on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::ACCENT) });
-        let x = on.min[0] + space::WORD + size::ICON + space::tab();
+        let x = super::row::RowGrid::new(ui, on.min[0], w, 0, 0.0).name;
         text(ui, &dl, x, on.min[1], size::row(), w, if lit { t::ON_SELECTED } else { t::LINK }, &words);
         on.ring(ui, &dl, lit);
         if on.focused {
@@ -686,7 +687,8 @@ impl CommandPane {
     /// it. One that is off can be picked, and says why.
     fn result(&mut self, ui: &Ui, n: usize, f: &Found, typed: &str, w: f32) -> bool {
         let keys = host_shell::words::keys(&f.keys);
-        let tip = Tip::new(&f.words, f.off.as_deref().unwrap_or(&f.note)).note(&keys);
+        let detail = [&f.note[..], &keys[..]].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        let tip = Tip::new(&f.words, f.off.as_deref().unwrap_or("")).note(&detail);
         let lit = self.on == On::Result(n);
         let on = stop(ui, lit, || touch(ui, &label(&f.words, &format!("command-pane-{n}")), [w, size::row()], &tip));
         let dl = theme::paint();
@@ -697,17 +699,15 @@ impl CommandPane {
             _ => (t::TEXT, t::DIM),
         };
         let y = on.min[1];
-        icon::draw_at(ui, f.icon, [on.min[0] + space::WORD, mid(y, size::row(), size::ICON)], size::ICON, if f.off.is_some() && !lit { 0.5 } else { 1.0 });
-        let keys = if lit && keys.is_empty() { Bound::Own("Return").chord() } else { keys };
-        let kw = ui.calc_text_size(&keys)[0];
-        let right = on.max[0] - kw - space::WORD;
-        text(ui, &dl, right, y, size::row(), kw + 1.0, ink, &keys);
-        let mut x = on.min[0] + space::WORD + size::ICON + space::tab();
-        // The name keeps two thirds of the row from a long note.
-        let note_w = ui.calc_text_size(&f.note)[0].min((right - x) * 0.34);
-        let room = right - x - note_w - 2.0 * space::WORD;
-        x += marked(ui, &dl, [x, y], size::row(), room, ink, &f.words, &matched(&f.words, typed)) + space::WORD;
-        text(ui, &dl, x, y, size::row(), right - x - space::WORD, dim, &f.note);
+        let grid = super::row::RowGrid::new(ui, on.min[0], w, 0, 0.0);
+        icon::draw_at(ui, f.icon, [grid.icon, mid(y, size::row(), size::ICON)], size::ICON, if f.off.is_some() && !lit { 0.5 } else { 1.0 });
+        let value = if keys.is_empty() { &f.note } else { &keys };
+        let fit = grid.fit(ui, &f.words, value);
+        let used = marked(ui, &dl, [grid.name, y], size::row(), fit.room, ink, &f.words, &matched(&f.words, typed));
+        if !keys.is_empty() && used + space::word() + ui.calc_text_size(&f.note)[0] <= fit.room {
+            text(ui, &dl, grid.name + used + space::word(), y, size::row(), fit.room - used - space::word(), dim, &f.note);
+        }
+        text(ui, &dl, fit.x, y, size::row(), fit.width, if keys.is_empty() { dim } else { ink }, fit.value);
         on.ring(ui, &dl, lit);
         let double = crate::ui::kit::touch::posed().is_none() && lit && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
         if on.focused || on.clicked {

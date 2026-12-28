@@ -443,7 +443,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
     if ui.io().mouse_delta() != [0.0, 0.0] {
         st.keyboard = false;
     }
-    scroll(ui, "##library-objects", [0.0, height], || {
+    row::Rows::default().scroll(ui, "##library-objects", [0.0, height], || {
         if let Some(pos) = target.and_then(|i| visible.binary_search(&i).ok()) {
             tag_explorer::scroll_to(ui, pos);
         }

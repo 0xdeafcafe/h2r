@@ -8,7 +8,7 @@ use super::audit::{self, Kind};
 use super::button::Button;
 use super::icon::{self as kit_icon, Icon};
 use super::row;
-use super::tips::{self, Bound, Tip};
+use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, mid, tight, touch};
 use crate::{theme, ui::kit::button::ButtonKind};
@@ -16,7 +16,6 @@ use crate::ui::tags::grid;
 
 const GAP: f32 = space::EDGE;
 const GLYPH: f32 = size::ICON;
-pub(crate) const GLYPH_STEP: f32 = size::INDENT;
 
 fn text_y(ui: &Ui, top: f32, h: f32) -> f32 {
     (top + (h - ui.text_line_height()) * 0.5).round()
@@ -99,7 +98,6 @@ pub(crate) struct Row<'a> {
     tip: Option<&'a str>,
     fold: Option<bool>,
     indent: u8,
-    meta_fit: fn(&Ui, &str, f32) -> String,
     marks: &'a [(usize, usize)],
 }
 
@@ -128,7 +126,6 @@ impl<'a> Row<'a> {
             tip: None,
             fold: None,
             indent: 0,
-            meta_fit: crate::ui::kit::words::fit,
             marks: &[],
         }
     }
@@ -182,13 +179,6 @@ impl<'a> Row<'a> {
         self
     }
 
-    /// How the meta is cut where it does not fit: [`crate::ui::kit::words::fit`] (its end
-    /// goes) by default; [`crate::ui::kit::words::fit_key`] keeps a name's distinctive end.
-    pub(crate) fn meta_fit(mut self, fit: fn(&Ui, &str, f32) -> String) -> Self {
-        self.meta_fit = fit;
-        self
-    }
-
     /// Byte ranges of the title a filter matched, marked behind the words
     /// where the shown title still holds them.
     pub(crate) fn marks(mut self, ranges: &'a [(usize, usize)]) -> Self {
@@ -217,10 +207,11 @@ impl<'a> Row<'a> {
         if visible_y > y {
             ui.set_cursor_screen_pos([x, visible_y]);
         }
-        let w = ui.content_region_avail()[0].max(1.0);
-        let hit_w = (w - self.trailing).max(1.0);
+        let grid = row::RowGrid::new(ui, x, ui.content_region_avail()[0], usize::from(self.indent) + 1, self.trailing);
+        let w = grid.end - x;
+        let hit_w = grid.action - x;
         let name = if self.title.is_empty() { "Row" } else { self.title };
-        let tip = Tip::new(name, self.tip.unwrap_or("")).key(Bound::Focused("Return"));
+        let tip = Tip::new(name, self.tip.unwrap_or("")).note(self.meta).key(Bound::Focused("Return"));
         let hit = tight(ui, || touch(ui, self.id, [hit_w, h - (visible_y - y)], &tip));
         let double = hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
         let over = hit.hovered || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, visible_y], [x + w, y + h]));
@@ -236,34 +227,25 @@ impl<'a> Row<'a> {
         let hit = Touch { hovered: over, ..hit };
         fill(&dl, min, max, row::row_fill(&hit, self.selected, focused));
         let ink = |colour| theme::ink(theme::on_select(selected, colour));
-        let inset = row::row_inset();
         let ty = text_y(ui, y, h);
-        let mut left = x + inset + f32::from(self.indent) * GLYPH_STEP;
         if let Some(open) = self.fold {
             let arrow = if open { Icon::Opened } else { Icon::Closed };
-            kit_icon::draw(ui, arrow, [left, mid(y, h, size::ICON)]);
-            left += size::ICON + space::ICON;
+            kit_icon::draw(ui, arrow, [grid.arrow, mid(y, h, size::ICON)]);
         }
         if let Some((glyph, tone)) = self.glyph {
             let gw = ui.calc_text_size(glyph)[0];
-            dl.add_text([(left + (GLYPH - gw) * 0.5).round(), ty], ink(tone), glyph);
-            left += size::ICON + space::ICON;
+            dl.add_text([mid(grid.icon, GLYPH, gw), ty], ink(tone), glyph);
         }
-        let right = x + hit_w - space::WORD;
-        let meta_w = if self.meta.is_empty() { 0.0 } else { ui.calc_text_size(self.meta)[0].min((right - left) * 0.45) };
-        let meta = if meta_w > 0.0 { (self.meta_fit)(ui, self.meta, meta_w) } else { String::new() };
-        let title_room = (right - left - if meta_w > 0.0 { meta_w + theme::EDGE } else { 0.0 }).max(0.0);
+        let fit = grid.fit(ui, self.title, self.meta);
+        let left = grid.name;
+        let title_room = fit.room;
         let title = crate::ui::kit::words::fit_key(ui, self.title, title_room);
         mark_matches(ui, &dl, self.title, &title, self.marks, [left, y], h);
         dl.add_text([left, ty], ink(self.title_ink), &title);
-        if !meta.is_empty() {
-            let mw = ui.calc_text_size(&meta)[0];
-            dl.add_text([right - mw, ty], ink(self.meta_ink), &meta);
+        if !fit.value.is_empty() {
+            dl.add_text([fit.x, ty], ink(self.meta_ink), fit.value);
         }
         hit.ring(ui, &dl, selected);
-        if hit.hovered && self.tip.is_none() && (title != self.title || meta != self.meta) {
-            tips::last(ui, &tip.note(self.meta));
-        }
         result
     }
 }

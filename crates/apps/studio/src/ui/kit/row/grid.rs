@@ -77,13 +77,17 @@ pub(in crate::ui::kit) struct RowGrid {
 impl RowGrid {
     /// ImGui already subtracts a visible scrollbar. Clamp to the same
     /// edge when it is absent without charging narrower subcolumns twice.
-    pub fn new(_ui: &Ui, left: f32, width: f32, level: usize, action: f32) -> Self {
+    pub fn width(_ui: &Ui, left: f32, width: f32) -> f32 {
         // SAFETY: read the current window and style inside its UI frame.
         let limit = unsafe {
             let win = &*sys::igGetCurrentWindow();
             win.Pos.x + win.Size.x - win.WindowPadding.x - (*sys::igGetStyle()).ScrollbarSize
         };
-        Self::at(left, (left + width).min(limit), level, action)
+        width.min(limit - left).max(1.0)
+    }
+
+    pub fn new(ui: &Ui, left: f32, width: f32, level: usize, action: f32) -> Self {
+        Self::at(left, left + Self::width(ui, left, width), level, action)
     }
 
     pub fn at(left: f32, right: f32, level: usize, action: f32) -> Self {
@@ -95,7 +99,7 @@ impl RowGrid {
             arrow: icon - size::INDENT,
             icon,
             name: icon + size::ICON + space::icon(),
-            value: action,
+            value: if action < end { action - space::icon() } else { action },
             action,
             end,
         }

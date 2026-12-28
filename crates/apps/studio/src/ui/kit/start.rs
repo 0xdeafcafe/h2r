@@ -22,7 +22,7 @@ use crate::theme::{self, Paint};
 pub(crate) const SECTION: f32 = 28.0;
 pub(crate) const INSET: f32 = 12.0;
 /// A row of [`Link`]s, and one of [`Was`].
-pub(crate) const LINK: f32 = 24.0;
+pub(crate) const LINK: f32 = 22.0;
 pub(crate) const WAS: f32 = 40.0;
 /// A line of words that go over several.
 const LINE: f32 = 16.0;
@@ -117,17 +117,16 @@ impl<'a> Link<'a> {
         let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [width, LINK], &self.tip));
         let dl = theme::paint();
         let y = on.min[1];
-        icon::draw_at(ui, self.icon, [on.min[0], mid(y, LINK, size::ICON)], size::ICON, if self.off.is_some() { 0.6 } else { 1.0 });
-        let x = on.min[0] + size::ICON + space::WORD;
+        let grid = super::row::RowGrid::new(ui, on.min[0], width, 0, 0.0);
+        icon::draw_at(ui, self.icon, [grid.icon, mid(y, LINK, size::ICON)], size::ICON, if self.off.is_some() { 0.6 } else { 1.0 });
         let chord = self.tip.key.chord();
-        let chord_w = ui.calc_text_size(&chord)[0];
+        let fit = grid.fit(ui, self.tip.name, &chord);
         let ink = on.ease(t::LINK, t::ACCENT_HOVER, t::ACCENT_PRESS);
-        let room = on.max[0] - x - if chord.is_empty() { 0.0 } else { chord_w + space::WORD };
-        let w = text(ui, &dl, x, y, LINK, room, ink, self.tip.name);
+        let w = text(ui, &dl, grid.name, y, LINK, fit.room, ink, self.tip.name);
         if on.hovered {
-            fill(&dl, [x, y + LINK - 5.0], [x + w, y + LINK - 4.0], ink);
+            fill(&dl, [grid.name, y + LINK - 5.0], [grid.name + w, y + LINK - 4.0], ink);
         }
-        text(ui, &dl, on.max[0] - chord_w, y, LINK, chord_w + 1.0, t::DIM, &chord);
+        text(ui, &dl, fit.x, y, LINK, fit.width, t::DIM, fit.value);
         on.ring(ui, &dl, false);
         on.clicked
     }

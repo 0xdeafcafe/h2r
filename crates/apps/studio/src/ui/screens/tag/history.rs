@@ -18,7 +18,7 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid, scroll};
+use crate::ui::kit::touch::{end_at, mid};
 use crate::ui::shell::Cx;
 use crate::ui::tags::{go_to, keep};
 
@@ -189,7 +189,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut History, t: &TagEntry) {
         return;
     }
     let now = dates::now();
-    scroll(ui, "##tag-history-rows", room, || {
+    crate::ui::kit::row::Rows::default().actions().scroll(ui, "##tag-history-rows", room, || {
         for i in ListClipper::new(lines.len()).items_height(size::ROW).begin(ui).iter() {
             if let Some(asked) = line(ui, app, t.id, &lines[i], open.as_deref(), now, cx.focused) {
                 did = Some(asked);

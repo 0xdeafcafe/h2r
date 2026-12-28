@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use dear_imgui_rs::StyleVar;
 
 use super::command::Ask;
-use super::parts::{Head, Ring, Sight};
+use super::parts::{Ring, Sight};
 use crate::app::App;
 use crate::app::changes_rows::RowKey;
 use crate::ui::kit::button::Tool;
@@ -86,7 +86,6 @@ pub(super) struct Hit {
 /// What a table keeps between frames.
 #[derive(Default)]
 pub(super) struct Table {
-    head: Head,
     ring: Ring,
     /// The groups that are not as they start.
     turned: BTreeSet<String>,
@@ -136,10 +135,9 @@ impl Table {
         {
             self.turn(&group.key);
         }
-        hit.sort = self.head.draw(ui, look.id, look.columns, look.sorted);
+        hit.sort = row::table_head(ui, look.id, look.columns, look.sorted);
         scroll(ui, &format!("##{}", look.id), [w, (h - size::BAND).max(1.0)], || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            self.head.measure(ui);
             hit.ask = first(cx);
             let sight = Sight::of(ui);
             for (n, group) in groups.iter().enumerate() {

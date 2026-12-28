@@ -22,7 +22,7 @@ use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::changes::parts::{Head, Ring, Sight, beside};
+use crate::ui::screens::changes::parts::{Ring, Sight, beside};
 use crate::ui::screens::parts::{button, fact, words_in};
 use crate::ui::shell::Cx;
 
@@ -102,7 +102,6 @@ pub(super) struct Passes {
     /// The bands that are folded, by the id of their heading.
     folded: BTreeSet<String>,
     pub(super) picked: Option<String>,
-    head: Head,
     ring: Ring,
     bring: bool,
 }
@@ -352,10 +351,9 @@ impl Passes {
         let [x, y] = ui.cursor_screen_pos();
         // They stand in the order they are drawn, which is what they are
         // read for: a column pressed changes nothing.
-        let _ = self.head.draw(ui, "running-passes", &COLUMNS, None);
+        let _ = row::table_head(ui, "running-passes", &COLUMNS, None);
         let shown: Vec<Row> = self.listed().into_iter().cloned().collect();
         scroll(ui, "##running-passes", [w, (h - size::BAND).max(1.0)], || {
-            self.head.measure(ui);
             let sight = Sight::of(ui);
             for r in &shown {
                 if r.kind == RowKind::Heading && r.depth == 0 {

@@ -117,7 +117,7 @@ impl Results {
         }
         let keyboard = next != self.selected;
         self.select(next);
-        scroll(ui, "##matches", [0.0, 0.0], || {
+        crate::ui::kit::row::Rows::default().scroll(ui, "##matches", [0.0, 0.0], || {
             for (i, hit) in result.hits.iter().enumerate() {
                 let name = crate::app::tag_tree::leaf(&hit.key.path).replace('_', " ");
                 let state = match hit.availability {

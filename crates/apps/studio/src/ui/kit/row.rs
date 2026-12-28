@@ -661,7 +661,7 @@ pub(super) fn columns_at(columns: &[Column<'_>], room: f32) -> Vec<(f32, f32)> {
 /// the column it is sorted by, and whether from the top down.
 pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(usize, bool)>) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0];
+    let w = RowGrid::width(ui, x, ui.content_region_avail()[0]);
     let dl = theme::paint();
     let mut hit = None;
     fill(&dl, [x, y], [x + w, y + size::BAND], t::WINDOW);
@@ -748,17 +748,20 @@ pub(crate) fn table_row_with(
     let _alpha = off.map(|_| ui.push_style_var(StyleVar::DisabledAlpha(1.0)));
     let _off = crate::ui::kit::touch::disabled::off(ui, off);
     let words = cells.first().copied().unwrap_or("");
-    let tip = Tip::new(words, cells.get(1).copied().unwrap_or(""));
+    let values = cells.get(1..).unwrap_or_default().join(" · ");
+    let tip = Tip::new(words, &values);
     let hit = drawn_row(ui, id, &tip, columns, selected, focused, |n, [x, y], w, ink| {
-        let lead = match icon.filter(|_| n == 0) {
-            Some(icon) if w >= space::edge() + size::ICON => {
-                let alpha = if ink == t::DISABLED { DISABLED_ICON } else { 1.0 };
-                icon::on_face(ui, icon, [x + space::edge(), mid(y, size::row(), size::ICON)], size::ICON, alpha, ink == t::ON_SELECTED);
-                size::ICON + space::icon()
+        let words = cells.get(n).copied().unwrap_or("");
+        if let Some(icon) = icon.filter(|_| n == 0) {
+            let grid = RowGrid::at(x, x + w, 0, 0.0);
+            let alpha = if ink == t::DISABLED { DISABLED_ICON } else { 1.0 };
+            if w >= size::ICON {
+                icon::on_face(ui, icon, [grid.icon, mid(y, size::row(), size::ICON)], size::ICON, alpha, ink == t::ON_SELECTED);
             }
-            _ => 0.0,
-        };
-        cell(ui, &columns[n], [x + lead, y], w - lead, size::row(), ink, cells.get(n).copied().unwrap_or(""));
+            text(ui, &theme::paint(), grid.name, y, size::row(), grid.value - grid.name, ink, words);
+        } else {
+            cell(ui, &columns[n], [x, y], w, size::row(), ink, words);
+        }
     });
     crate::ui::interact::copy_row(ui, cells);
     hit
@@ -776,7 +779,7 @@ pub(crate) fn drawn_row(
     focused: bool,
     mut draw: impl FnMut(usize, [f32; 2], f32, [f32; 4]),
 ) -> Touch {
-    let w = ui.content_region_avail()[0].max(1.0);
+    let w = RowGrid::width(ui, ui.cursor_screen_pos()[0], ui.content_region_avail()[0]);
     let disabled = crate::ui::kit::touch::disabled::off_now().is_some() || crate::ui::kit::field::state::read_only_now();
     let on = row_touch(ui, &label(tip.name, id), w, &tip.key(Bound::Focused("Return")), disabled);
     super::focus::row(ui);
@@ -818,7 +821,7 @@ impl ChoiceRow<'_> {
     /// the rest of the row.
     pub(crate) fn show(&self, ui: &Ui, id: &str, choice: impl FnOnce(f32, [f32; 4])) -> Touch {
         let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0].max(1.0);
+        let w = RowGrid::width(ui, x, ui.content_region_avail()[0]);
         let places = columns_at(self.columns, w);
         let (from, wide) = places[self.at];
         let words = self.cells.first().copied().unwrap_or("");

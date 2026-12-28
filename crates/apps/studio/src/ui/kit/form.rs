@@ -350,13 +350,21 @@ fn section_face(dl: &Paint, a: [f32; 2], b: [f32; 2], on: &Touch) {
 /// `note` is a count at its right. Left and Right fold and open it.
 pub(crate) fn band(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool) -> bool {
     let w = ui.content_region_avail()[0];
-    let tip = Tip::new(words, "Folds and opens the category").key(Bound::Focused("Space"));
+    let tip = Tip::new(words, "Folds and opens the category").note(note).key(Bound::Focused("Space"));
     let on = tight(ui, || touch(ui, &label(words, id), [w, size::BAND], &tip));
     let dl = theme::paint();
     section_face(&dl, on.min, on.max, &on);
-    fold_head(ui, &dl, on.min, on.max[0], size::BAND, words, *open);
-    let nw = ui.calc_text_size(note)[0];
-    text(ui, &dl, on.max[0] - nw - space::edge(), on.min[1], size::BAND, nw + 1.0, t::DIM, note);
+    let actions = super::row::Rows::here(ui).unwrap_or_default().action_width();
+    let grid = super::row::RowGrid::new(ui, on.min[0], w, 0, actions);
+    let fit = grid.fit(ui, words, note);
+    let arrow = if *open { Icon::Opened } else { Icon::Closed };
+    icon::draw(ui, arrow, [grid.icon, mid(on.min[1], size::BAND, size::ICON)]);
+    {
+        let _font = super::words::push_bold(ui);
+        cut_to(words, &super::words::fit(ui, words, fit.room));
+        text(ui, &dl, grid.name, on.min[1], size::BAND, fit.room, t::TEXT, words);
+    }
+    text(ui, &dl, fit.x, on.min[1], size::BAND, fit.width, t::DIM, fit.value);
     on.ring(ui, &dl, false);
     folded(ui, &on, open)
 }

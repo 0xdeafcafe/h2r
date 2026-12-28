@@ -1082,7 +1082,7 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
     let inside = app.frame.library.inside;
     let mut asked = Asked::default();
     let mut on_it = None;
-    scroll(ui, "##library-results-here", [0.0, height], || {
+    row::Rows::default().scroll(ui, "##library-results-here", [0.0, height], || {
         if tags.is_empty() {
             row::group(ui, "No tags match");
         }
@@ -1208,7 +1208,7 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
         }
     }
     let mut on_it = None;
-    scroll(ui, "##library-tree-here", [0.0, height], || {
+    row::Rows::default().scroll(ui, "##library-tree-here", [0.0, height], || {
         if let Some(at) = target {
             tag_explorer::scroll_to(ui, at);
         }
