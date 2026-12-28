@@ -84,20 +84,23 @@ pub(in crate::ui::screens) fn tools(ui: &Ui, draw: impl FnOnce()) {
     });
 }
 
-/// Pane actions wrap within their inset. A hit runs while its button is
-/// still the last item, so it can also anchor a picker.
-pub(super) fn actions<const N: usize>(ui: &Ui, over: f32, buttons: [Button<'_>; N], mut hit: impl FnMut(usize)) {
+/// Pane actions wrap within their inset.
+pub(super) fn actions<const N: usize>(ui: &Ui, over: f32, buttons: [Button<'_>; N], hit: impl FnMut(usize)) {
     layout::column(ui, |column| {
         column.inset(Pad::sides(space::EDGE, over), |body| {
-            body.put(|width| {
-                let sizes = buttons.map(|button| [button.natural(ui), size::button()]);
-                layout::flow(ui, width, [space::word(); 2], &sizes, |n, area| {
-                    if buttons[n].width(area.width()).show(ui) {
-                        hit(n);
-                    }
-                });
-            });
+            body.put(|width| action_buttons(ui, width, space::word(), buttons, hit));
         });
+    });
+}
+
+/// Wrap actions within the room their pane or property gives them. A hit
+/// runs while its button is still the last item, so it can anchor a picker.
+pub(super) fn action_buttons<const N: usize>(ui: &Ui, width: f32, gap: f32, buttons: [Button<'_>; N], mut hit: impl FnMut(usize)) {
+    let sizes = buttons.map(|button| [button.natural(ui), size::button()]);
+    layout::flow(ui, width, [gap; 2], &sizes, |n, area| {
+        if buttons[n].width(area.width()).show(ui) {
+            hit(n);
+        }
     });
 }
 
