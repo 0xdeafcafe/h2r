@@ -16,18 +16,19 @@ use crate::app::tag_doc::{TagDoc, TagEntry};
 use crate::app::{Action, App, TagAction, tag_api, tag_tree};
 use crate::fields::row::is_angle;
 use crate::theme;
-use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Boxed, Change, Combo, TextField};
 use crate::ui::kit::form::{self, Property, RowHit};
 use crate::ui::kit::hex;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll, text};
+use crate::ui::kit::touch::text;
+use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
 /// The most bytes shown, and typed, as hex.
@@ -193,11 +194,10 @@ fn row(ui: &Ui, typing: &mut Option<Typing>, done: &mut Vec<Typing>, (at, len): 
     hit
 }
 
-/// Words that are not typed in, in a row's place for a field.
-fn words(ui: &Ui, w: f32, shown: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    text(ui, &theme::paint(), x, y, size::FIELD, w, t::TEXT, shown);
-    end_at(ui, [x + w, y + size::FIELD]);
+/// Paint a single line of a passive reading within its allotted cell.
+fn reading_text(ui: &Ui, area: Area, ink: [f32; 4], shown: &str) {
+    let ([x, y], _) = area.corners();
+    text(ui, &theme::paint(), x, y, area.height(), area.width(), ink, shown);
 }
 
 /// The band `n` of the pane. Whether what is under it shows.
@@ -217,16 +217,20 @@ pub(in crate::ui::screens::tag) fn draw(cx: &mut Cx<'_, '_>, b: &mut Bytes, tag:
     }
     let (app, actions) = (&*cx.app, &mut *cx.actions);
     let mut done = Vec::new();
-    scroll(ui, "##tag-bytes-side", cx.room, || {
-        head(ui, app, b, tag.id, &mut done, actions);
-        reads(ui, app.shown_tags(), b, tag.id, &mut done, actions);
-        compare(ui, app, b, tag, actions);
-        if band(ui, &mut b.side.shut, 2, "tag-bytes-colours", "Colours", "") {
-            hex::colours(ui, &b.tones.iter().map(|tone| colour(*tone)).collect::<Vec<_>>());
-        }
+    Area::here(ui, cx.room).scroll(ui, "##tag-bytes-side", |column| {
+        column.put(|_| head(ui, app, b, tag.id, &mut done, actions));
+        column.put(|_| reads(ui, app.shown_tags(), b, tag.id, &mut done, actions));
+        column.put(|_| compare(ui, app, b, tag, actions));
+        column.put(|_| {
+            if band(ui, &mut b.side.shut, 2, "tag-bytes-colours", "Colours", "") {
+                hex::colours(ui, &b.tones.iter().map(|tone| colour(*tone)).collect::<Vec<_>>());
+            }
+        });
         if b.side.listed {
-            row::group(ui, "Data and resources");
-            resources(ui, app.shown_tags(), b, tag.id);
+            column.put(|_| {
+                row::group(ui, "Data and resources");
+                resources(ui, app.shown_tags(), b, tag.id);
+            });
         }
     });
     done.extend(b.side.typing.take_if(|t| !std::mem::take(&mut t.live)));
@@ -260,7 +264,7 @@ fn head(ui: &Ui, app: &App, b: &mut Bytes, id: TagId, done: &mut Vec<Typing>, ac
     };
     let (mut follow, mut listed) = (false, b.side.listed);
     let hit = property.show(ui, |w, field| {
-        words(ui, w, &name);
+        Area::here(ui, [w, size::field()]).draw(ui, |cell| reading_text(ui, cell, t::TEXT, &name));
         if let Some(_menu) = menu::context(ui, "tag-bytes-field", field) {
             if let Some((words, does)) = &to {
                 follow = MenuRow::from_label(&format!("{words}###tag-bytes-go")).does(does).icon(Icon::Forward).show(ui);
@@ -280,16 +284,18 @@ fn head(ui: &Ui, app: &App, b: &mut Bytes, id: TagId, done: &mut Vec<Typing>, ac
     let long = format!("{count} {unit}");
     Property { id: "tag-bytes-length", tip, value: &long, fixed: true, ..Property::default() }.show(ui, |width, _| {
         Boxed { tip, width, ..Boxed::default() }.show(ui, |w| {
-            let [x, y] = ui.cursor_screen_pos();
-            let dl = theme::paint();
-            let at = x + space::FIELD;
+            let well = Area::here(ui, [w, size::field()]);
+            let inner = well.pad(Pad::sides(space::FIELD, 0.0));
             let unit_w = ui.calc_text_size(unit)[0].ceil();
-            let end = x + w - space::FIELD - unit_w;
-            let used = text(ui, &dl, at, y, size::field(), w - 2.0 * space::FIELD, t::TEXT, &count);
-            if end >= at + used + space::FIELD {
-                text(ui, &dl, end, y, size::field(), unit_w + 1.0, t::DIM, unit);
-            }
-            end_at(ui, [x + w, y + size::field()]);
+            well.draw(ui, |_| {
+                if ui.calc_text_size(&count)[0] + space::FIELD + unit_w <= inner.width() {
+                    let cells = inner.columns(&[Len::REST, Len::Is(unit_w)], space::FIELD);
+                    reading_text(ui, cells[0], t::TEXT, &count);
+                    reading_text(ui, cells[1], t::DIM, unit);
+                } else {
+                    reading_text(ui, inner, t::TEXT, &count);
+                }
+            });
         });
     });
     b.side.listed = listed;
@@ -393,13 +399,18 @@ fn compare(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<
     let from = (part(lo, len, b.caret.at(), r.width() as u32) - lo) as usize;
     let value = then.as_ref().and_then(|bytes| shown(doc, r, bytes.get(from..)?)).unwrap_or_default();
     Property { id: "tag-bytes-there", tip: Tip::new("There", "The same bytes there, and what they read as"), value: &hex, fixed: true, ..Property::default() }.show(ui, |w, _| {
-        let [x, y] = ui.cursor_screen_pos();
-        let used = {
-            let _code = crate::ui::kit::words::push_code(ui);
-            text(ui, &theme::paint(), x, y, size::FIELD, w, t::TEXT, &hex)
-        } + space::WORD;
-        text(ui, &theme::paint(), x + used, y, size::FIELD, w - used, t::DIM, &value);
-        end_at(ui, [x + w, y + size::FIELD]);
+        let hex_w = {
+            let _code = words::push_code(ui);
+            ui.calc_text_size(&hex)[0].ceil()
+        };
+        layout::across(ui, [w, size::field()], &[Len::Is(hex_w), Len::REST], space::WORD, |n, cell| {
+            if n == 0 {
+                let _code = words::push_code(ui);
+                reading_text(ui, cell, t::TEXT, &hex);
+            } else {
+                reading_text(ui, cell, t::DIM, &value);
+            }
+        });
     });
 
     let same = then.is_some() && then == doc.read(id, b.map.base + lo, len);
@@ -407,15 +418,7 @@ fn compare(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<
     let take = Button::new("tag-bytes-take", "Put this back", "Writes the bytes from there over these").off(why);
     let does = format!("Goes to the next bytes that differ. {} in this tag.", plural(runs, "difference", "differences"));
     let next = Button::new("tag-bytes-next", "Next difference", &does).off((runs == 0).then_some("Nothing differs"));
-    let mut pressed = (false, false);
-    let width = ui.content_region_avail()[0];
-    let commands = take.natural(ui) + space::word() + next.natural(ui);
-    bar::ends(ui, width, commands, |end| {
-        if end == End::Right {
-            pressed = bar::action_group_spaced(ui, space::word(), |row| (row.show(take), row.show(next)));
-        }
-    });
-    let (take, next) = pressed;
+    let [take, next] = comparison_buttons(ui, [take, next]);
 
     if let Some(bytes) = then.filter(|_| take) {
         b.write(doc, id, lo, bytes, actions);
@@ -427,6 +430,33 @@ fn compare(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<
     if let Some(against) = picked {
         b.side.against = against;
     }
+}
+
+/// Comparison commands sit at the right and wrap if both no longer fit.
+fn comparison_buttons(ui: &Ui, buttons: [Button<'_>; 2]) -> [bool; 2] {
+    let height = size::button();
+    let sizes = buttons.map(|button| [button.natural(ui), height]);
+    let gap = space::word();
+    let wide = sizes[0][0] + gap + sizes[1][0];
+    let mut pressed = [false; 2];
+    let mut show = |width| {
+        layout::flow(ui, width, [gap, space::GROUP], &sizes, |n, cell| {
+            pressed[n] = buttons[n].width(cell.width()).show(ui);
+        });
+    };
+    layout::column(ui, |column| {
+        let pad = Pad::sides(space::edge(), space::GROUP);
+        column.inset(pad, |inner| {
+            if wide <= inner.width() {
+                inner.band(height, |row| {
+                    row.stick(Stick::Right, [wide, height]).draw(ui, |commands| show(commands.width()));
+                });
+            } else {
+                inner.put(show);
+            }
+        });
+    });
+    pressed
 }
 
 /// The tag's data and what it keeps outside the level's file. A press on

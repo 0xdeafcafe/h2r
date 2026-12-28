@@ -13,7 +13,7 @@ mod tree;
 use std::cell::Cell;
 use std::collections::HashSet;
 
-use dear_imgui_rs::{ChildFlags, PopupQueryFlags, Ui, WindowFlags};
+use dear_imgui_rs::{PopupQueryFlags, Ui};
 use map::TagId;
 use ::tags::registry::Kind;
 
@@ -31,11 +31,12 @@ use crate::ui::interact;
 use crate::ui::kit::feedback;
 use crate::ui::kit::hex::{self, Caret, HexGrid, HexHit, Look};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pane::{self, Splitter};
+use crate::ui::kit::row::Rows;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, tight};
 use crate::ui::shell::{self, Cx};
 use crate::ui::tags::{self, go_to_tag, keys, receipt};
 
@@ -43,8 +44,8 @@ use crate::ui::tags::{self, go_to_tag, keys, receipt};
 /// one when the tag's shape changes.
 const SMALL_MAP: usize = 4096;
 /// How wide the fields start, and the least a drag leaves them.
-const TREE_W: f32 = 264.0;
-const TREE_LEAST: f32 = 160.0;
+const TREE_W: f32 = size::LEFT.0;
+const TREE_LEAST: f32 = size::LIST_SIDE_MIN;
 /// Digits typed one after another are one step of Undo.
 const TYPED: u64 = 0xb17e_0000_0000_0000;
 const POINTER: &str = "A pointer or a count can be read, not typed over";
@@ -124,12 +125,16 @@ fn within(runs: &[(u32, u32)], at: u32) -> bool {
 /// to a row, of `w`, and how many to a row. No width: they do not fit.
 fn share(w: f32, needs: [f32; 2], asked: f32) -> (Option<f32>, u32) {
     for (need, cols) in needs.into_iter().zip([16, 8]) {
-        let room = w - need - size::PANE_GAP;
+        let room = tree_room(w, need);
         if room >= TREE_LEAST {
             return (Some(asked.min(room).max(TREE_LEAST)), cols);
         }
     }
     (None, if w >= needs[0] { 16 } else { 8 })
+}
+
+fn tree_room(width: f32, grid_need: f32) -> f32 {
+    width - grid_need - size::PANE_GAP
 }
 
 impl Bytes {
@@ -399,8 +404,6 @@ impl Bytes {
     /// The bytes and the fields beside them, over the whole document.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, t: &TagEntry) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
         self.keys(cx.app, ui);
         if let Access::None(why) = &t.access {
             return form::elsewhere(cx, t, why);
@@ -410,36 +413,47 @@ impl Bytes {
             return;
         }
         let (app, st, actions) = (&mut *cx.app, &mut cx.studio.tags, &mut *cx.actions);
-        tight(ui, || {
-            tags::access_band(ui, app, t);
-            receipt::bands(ui, app, st, t, actions);
-        });
-        let body = ui.cursor_screen_pos()[1];
-        let top = body + space::GROUP;
-        let tall = (y + h - top).max(size::row());
-
-        let inset = 2.0 * space::edge();
-        let needs = [16, 8].map(|cols| hex::width(ui, self.map.size, cols) + 2.0 * inset);
-        let (fields, cols) = share(w, needs, self.tree_w.unwrap_or(TREE_W));
-        pane::ground(ui, [w, (y + h - body).max(0.0)], true);
-        let mut left = x;
-        if let Some(mut across) = fields {
-            pane::ground(ui, [across, (y + h - body).max(0.0)], false);
-            pane::window::placed(ui, "##tag-bytes-tree", [x, top], [across, tall], WindowFlags::empty(), ChildFlags::NONE, || {
-                crate::ui::kit::row::Rows::default().rooted().within(ui, || tree::draw(ui, app, self, t, actions));
+        layout::column_wide(ui, cx.room[0], |column| {
+            column.put(|_| {
+                tags::access_band(ui, app, t);
+                receipt::bands(ui, app, st, t, actions);
             });
-            ui.set_cursor_screen_pos([x + across, body]);
-            let most = w - needs[usize::from(cols == 8)] - size::PANE_GAP;
-            let splitter = Splitter { id: "tag-bytes-width", upright: true, length: (y + h - body).max(0.0), after: false, usual: &[TREE_W], ends: [TREE_LEAST, most] };
-            if splitter.show(ui, &mut across) {
-                self.tree_w = Some(across);
-            }
-            left += across + size::PANE_GAP;
-        }
-        ui.set_cursor_screen_pos([left + inset, top]);
-        self.grid(ui, app, t.id, cols, [(x + w - left - 2.0 * inset).max(1.0), tall], actions);
+            column.put(|width| {
+                let area = Area::here(ui, [width, ui.content_region_avail()[1]]);
+                self.document(ui, app, t, area, actions);
+            });
+        });
         app.tag_views.live.selected = st.selected(app);
-        end_at(ui, [x, y + h]);
+    }
+
+    fn document(&mut self, ui: &Ui, app: &App, tag: &TagEntry, area: Area, actions: &mut Vec<Action>) {
+        let grid_pad = Pad { top: space::GROUP, ..Pad::sides(2.0 * space::edge(), 0.0) };
+        let needs = [16, 8].map(|cols| hex::width(ui, self.map.size, cols) + grid_pad.left + grid_pad.right);
+        let (fields, cols) = share(area.width(), needs, self.tree_w.unwrap_or(TREE_W));
+        let mut dock = Dock::new(ui, area);
+        if let Some(mut width) = fields {
+            dock.left(Len::Is(width), |field_area| {
+                self.fields(ui, app, tag, field_area, actions);
+            });
+            let most = tree_room(area.width(), needs[usize::from(cols == 8)]);
+            dock.left(Len::Is(size::PANE_GAP), |rail| {
+                let splitter = Splitter { id: "tag-bytes-width", upright: true, length: rail.height(), after: false, usual: &[TREE_W], ends: [TREE_LEAST, most] };
+                if splitter.show(ui, &mut width) {
+                    self.tree_w = Some(width);
+                }
+            });
+        }
+        dock.fill(|grid| {
+            grid.pad(grid_pad).draw(ui, |body| self.grid(ui, app, tag.id, cols, body.size(), actions));
+        });
+    }
+
+    fn fields(&mut self, ui: &Ui, app: &App, tag: &TagEntry, area: Area, actions: &mut Vec<Action>) {
+        area.paint(t::PANE).pad(Pad { top: space::GROUP, ..Pad::default() }).draw(ui, |body| {
+            pane::window::fixed(ui, "##tag-bytes-tree", body.size(), || {
+                Rows::default().rooted().within(ui, || tree::draw(ui, app, self, tag, actions));
+            });
+        });
     }
 
     /// The keys of the whole page.
