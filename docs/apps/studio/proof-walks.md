@@ -54,6 +54,11 @@ its area on Coagulation, picks its entry in Level, pauses and restarts the
 preview, and changes the maximum population. It checks the box and flock
 together through Undo and Redo and compares the reopened flock document.
 
+The `shape_a_building` walk uses a Ground starter. It turns a carried
+building, switches the three floor views and requests variations from
+a typed seed. It compares the recipe through a handle edit, Undo, Redo
+and reopening the saved building file.
+
 The `set_event_delay` walk starts an event script in World on Coagulation,
 adds a named event and edits **After**. It compares all event fields before
 and after Undo and Redo, then opens the saved script from Game types and

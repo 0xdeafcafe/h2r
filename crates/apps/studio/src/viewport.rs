@@ -1129,10 +1129,18 @@ impl ViewportView {
         let pad = self.pad(ui, stage, at, mode);
         self.piloted = pad.moves();
         let water_wheel = at.hovered && !at.using_gizmo && pool_tool::takes_wheel(ui, stage);
+        let building_wheel = at.hovered && !at.using_gizmo && !self.flying && self.tools.building.on
+            && io.mouse_wheel() != 0.0 && stage.desk().building.is_carried() && !stage.desk().building.is_busy()
+            && stage.desk().building.ghost().is_some();
+        if building_wheel && let Some(mut stand) = stage.desk().building.ghost() {
+            let step = if self.snap.angle { self.snap.angle_step } else { 5.0 };
+            stand.turn = (stand.turn + io.mouse_wheel() * step).rem_euclid(360.0);
+            stage.desk_mut().building.set_ghost(Some(stand));
+        }
         let input = camera::Input {
             dt: io.delta_time(),
             mouse: io.mouse_delta(),
-            wheel: if (at.hovered || self.flying) && !self.tools.ate_wheel() && !water_wheel {
+            wheel: if (at.hovered || self.flying) && !self.tools.ate_wheel() && !water_wheel && !building_wheel {
                 io.mouse_wheel()
             } else {
                 0.0
