@@ -3046,7 +3046,7 @@ mod off_tests {
         assert!(files.len() > 100, "the crate's sources are found");
         let mut bare = Vec::new();
         for path in files {
-            let rel = path.strip_prefix(&root).unwrap().display().to_string();
+            let rel = hostfs::slash_path(path.strip_prefix(&root).unwrap());
             if matches!(rel.as_str(), "theme.rs" | "ui/kit/field/state.rs" | "ui/kit/touch/disabled.rs") {
                 continue;
             }
