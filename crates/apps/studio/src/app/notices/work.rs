@@ -16,7 +16,7 @@ pub(super) fn job_kind(key: &str) -> Option<Kind> {
     Some(match key {
         BAKE_LIGHTMAPS => Kind::Bake,
         INSTALL_CONTENT | "import-bitmap" | "import-model" | "import-sound" | "import-tags" | "open-geometry" | "convert-halo1" => Kind::Import,
-        "build-level" | "build-project" | "build-package" | "build-image" => Kind::Build,
+        "build-level" | "build-project" | "build-package" | "build-image" | "asset-model" => Kind::Build,
         "extract-disc" => Kind::Export,
         _ => return None,
     })

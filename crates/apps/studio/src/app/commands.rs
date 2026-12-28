@@ -585,8 +585,8 @@ const OPEN_SCENE_DETAIL: &str = "Open an editor: the map's placements";
 /// Why [`App::perform`] did not do what was asked.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Refused {
-    /// The action would drop `tool`'s unsaved edits.
-    Unsaved(ToolKind),
+    /// The action would drop unsaved edits, of the things named.
+    Unsaved(String),
     /// It ran and failed; the log's error lines.
     Failed(String),
 }
@@ -594,11 +594,9 @@ pub enum Refused {
 impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Refused::Unsaved(t) => write!(
-                f,
-                "{} has unsaved edits: save them, or pass \"discard\": true",
-                t.title()
-            ),
+            Refused::Unsaved(names) => {
+                write!(f, "Unsaved edits in {names}: save them, or pass \"discard\": true")
+            }
             Refused::Failed(e) => f.write_str(e),
         }
     }
@@ -656,11 +654,11 @@ impl App {
         // the tools (`app/pending_edits.rs`); `discard` drops them.
         let held = self.pending_beyond_tools(&action, discard);
         if !held.is_empty() {
-            return Err(Refused::Failed(format!("Unsaved edits in {}", held.join(", "))));
+            return Err(Refused::Unsaved(held.join(", ")));
         }
         if let Some(tool) = action.discards(self) {
             if !discard {
-                return Err(Refused::Unsaved(tool));
+                return Err(Refused::Unsaved(tool.title().to_owned()));
             }
             self.close_tool(tool);
         }

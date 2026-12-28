@@ -518,9 +518,10 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     // The label in any case names the item; Account answers the Live status.
     let acct = call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "LIVE ACCOUNT"}));
     assert!(acct["result"].is_object(), "{acct}");
-    // A window item needs the window.
-    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "New..."})).unwrap_err();
+    // A file picker needs the window. New... asks in ick's own, so it opens.
+    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "open-source"})).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
+    assert_eq!(call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "New..."}))["ran"], "new-map");
 }
 
 /// An agent opens both menus of the Play bar and reads what the bar says. It
