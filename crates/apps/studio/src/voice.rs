@@ -19,6 +19,7 @@
 pub mod audio;
 pub mod clone;
 pub mod dataset;
+pub mod f5;
 pub mod fish;
 pub mod inventory;
 pub mod key;
@@ -232,7 +233,7 @@ impl fmt::Display for VoiceError {
 impl std::error::Error for VoiceError {}
 
 impl VoiceError {
-    /// The error as the Voice screen says it: sentences, no traceback.
+    /// The error as the Voice screen says it.
     pub fn readable(&self) -> String {
         match self {
             VoiceError::Model(s) => readable(s),

@@ -80,7 +80,7 @@ impl CloneVoice {
     fn ask(&self, params: Value, stop_with: StopWith<'_>) -> Result<Value, VoiceError> {
         let mut slot = self.sidecar.lock().unwrap_or_else(|e| e.into_inner());
         if slot.as_ref().is_none_or(|(b, _)| *b != self.backend) {
-            *slot = Some((self.backend, self.launcher.launch(self.backend)?));
+            *slot = Some((self.backend, self.launcher.launch_speaker(self.backend)?));
         }
         let side = &mut slot.as_mut().expect("launched").1;
         stop_with(side.stopper());
@@ -146,12 +146,11 @@ impl Maker for CloneVoice {
         let can = self.launcher.speaks(self.backend).map_err(|e| e.readable());
         let dir = self.voices_dir.join(voice);
         let built = dir.join(dataset::MANIFEST).is_file();
-        let say = can.clone().and_then(|()| {
+        let say = can.and_then(|()| {
             if built { Ok(()) } else { Err("It has no lines to copy the voice from yet. Set it up first".to_owned()) }
         });
-        let train = can.and_then(|()| {
-            if self.backend.trains() { Ok(()) } else { Err(format!("{} copies a voice from one line. It is not taught", self.backend.id())) }
-        });
+        // The voice it starts from can still be to fetch: Teach does it.
+        let train = self.launcher.teaches(self.backend).map_err(|e| e.readable());
         let learnt = self.trained(voice).map(|(v, _)| {
             let minutes = v["minutes"].as_f64().unwrap_or(0.0);
             match v["steps"].as_u64() {
@@ -164,10 +163,12 @@ impl Maker for CloneVoice {
 
     fn train(&self, lesson: &Lesson, on: &mut dyn FnMut(&Progress), stop_with: StopWith<'_>) -> Result<Learnt, VoiceError> {
         self.launcher.speaks(self.backend)?;
-        if !self.launcher.installed(self.backend) {
+        if !self.launcher.says(self.backend) {
             self.launcher.install(self.backend, on)?;
         }
-        let mut side = self.launcher.launch(self.backend)?;
+        // One copy of the model at a time: the one that says lines goes.
+        *self.sidecar.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        let mut side = self.launcher.launch_speaker(self.backend)?;
         stop_with(side.stopper());
         let mut params = json!({
             "backend": self.backend.id(),
@@ -177,6 +178,11 @@ impl Maker for CloneVoice {
         if let Some(n) = lesson.steps {
             params["steps"] = json!(n);
         }
+        if let Some(hear) = &lesson.hear {
+            params["say"] = json!(hear.words.display().to_string());
+            params["every"] = json!(hear.every);
+            params["like"] = json!(hear.like);
+        }
         let r = side.call("train", params, on)?;
         let weights = r["checkpoint"].as_str().ok_or_else(|| VoiceError::Model("the fine-tune named no checkpoint".into()))?;
         Ok(Learnt { weights: PathBuf::from(weights), steps: r["steps"].as_u64() })
@@ -185,7 +191,7 @@ impl Maker for CloneVoice {
     fn take(&self, req: &Request, stop_with: StopWith<'_>) -> Result<Pcm, VoiceError> {
         dataset::check_id(&req.voice)?;
         self.launcher.speaks(self.backend)?;
-        if !self.launcher.installed(self.backend) {
+        if !self.launcher.says(self.backend) {
             return Err(VoiceError::Setup(format!(
                 "the local voice model ({}) is not installed",
                 self.backend.id()
@@ -233,7 +239,7 @@ impl VoiceSource for CloneVoice {
     }
 
     fn ready(&mut self) -> Result<(), VoiceError> {
-        if self.launcher.installed(self.backend) {
+        if self.launcher.says(self.backend) {
             Ok(())
         } else {
             Err(VoiceError::Setup(format!(

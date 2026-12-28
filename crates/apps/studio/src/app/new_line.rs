@@ -673,10 +673,8 @@ impl App {
                         Some(Err(why)) => set(self, Step::Failed(why)),
                     };
                 }
-                let backend = self.voices.backend();
                 self.voices.clone.voices_dir = self.voices_dir();
                 if !train
-                    || !backend.trains()
                     || self.voices.clone.trained(&character).is_some()
                 {
                     return set(self, Step::Ready);

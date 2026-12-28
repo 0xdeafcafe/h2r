@@ -93,10 +93,11 @@ const BATCH_SAVE: MethodDef = def(
 
 /// The error, with what to do next for a clone that is not ready.
 fn clone_error(app: &App, e: VoiceError) -> RpcError {
+    use crate::voice::sidecar::{no_base, no_model};
     // What is missing: the model (its install has been started), or the
     // character's dataset or its text.
     let step = match &e {
-        VoiceError::Setup(w) if w.contains(crate::voice::sidecar::no_model()) => Some("model"),
+        VoiceError::Setup(w) if [no_model(), no_base()].iter().any(|why| w.contains(why)) => Some("model"),
         VoiceError::Setup(w) if w.contains("install") => Some("install"),
         VoiceError::Setup(_) => Some("dataset"),
         _ => None,
