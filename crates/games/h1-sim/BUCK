@@ -64,6 +64,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -95,6 +96,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -127,6 +129,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -159,6 +162,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -191,6 +195,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -223,6 +228,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -255,6 +261,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -287,6 +294,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -319,6 +327,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -351,6 +360,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -383,6 +393,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -415,6 +426,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -447,6 +459,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -479,6 +492,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -511,6 +525,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -543,6 +558,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -575,6 +591,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",
@@ -607,6 +624,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:serde_json",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-core:sim-core",
         "//crates/engine/sim-havok:sim-havok",

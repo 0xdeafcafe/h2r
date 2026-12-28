@@ -26,6 +26,7 @@ tags.workspace = true
 map.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 sim-collision = { workspace = true, features = ["synth"] }
 # The oracle runs Halo 1's own routines on the IR interpreter (tests/oracle).
 lifted = { path = "../../runtime/lifted" }

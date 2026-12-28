@@ -6079,6 +6079,7 @@ version = "0.1.0"
 dependencies = [
  "h1-map",
  "map",
+ "serde_json",
  "xiso",
 ]
 
@@ -6253,6 +6254,7 @@ dependencies = [
  "lift",
  "lifted",
  "map",
+ "serde_json",
  "sim-collision",
  "sim-core",
  "sim-havok",

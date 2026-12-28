@@ -28,6 +28,7 @@
 use std::fmt;
 
 pub mod biped;
+pub mod curve;
 pub mod entry;
 pub mod h2_materials;
 pub mod materials;
