@@ -124,7 +124,7 @@ fn a_tree_that_cannot_be_written_is_refused_and_changes_nothing() {
         root: META + SCNR as u32 + 0x10,
         ..tree()
     };
-    refuse(&mut s, scnr, "belong to the Scenario tool");
+    refuse(&mut s, scnr, "are changed in World");
     refuse(&mut s, TreeGrown { count: 0, ..tree() }, "no elements");
     refuse(
         &mut s,

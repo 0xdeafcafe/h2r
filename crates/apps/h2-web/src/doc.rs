@@ -18,7 +18,7 @@ use tags::repo::TagFormat;
 
 /// Why the scenario tag is shown and not written.
 pub const SCENARIO_OWNED: &str =
-    "the scenario's bytes belong to the Scenario tool, which the web editor does not have yet";
+    "the level's own bytes are changed in World, which the web editor does not have yet";
 /// Why a tag has no fields here.
 pub const NO_DATA: &str = "no data in this map: the tag lives in a shared map";
 pub const NO_LAYOUT: &str = "no layout for this group in the registry";

@@ -69,8 +69,8 @@ thread_local! {
 }
 
 /// Why a tag's bytes can be read but not written.
-pub const SCENARIO_OWNED: &str = "the scenario tag's bytes belong to the Scenario tool (edit \
-     placements there); shown as in the source";
+pub const SCENARIO_OWNED: &str = "A level's own tag is changed in World. This shows it as \
+     it is stored";
 /// Why a tag has no fields here.
 pub const NO_DATA: &str = "no data in this map: the tag lives in a shared map";
 /// Why the browser shows no fields of a structure's own tags.

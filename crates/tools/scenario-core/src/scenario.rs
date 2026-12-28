@@ -1416,7 +1416,7 @@ impl Scenario {
             a < hi && lo < e
         }) {
             return Err(Error::Refused(
-                "the scenario tag's bytes belong to the Scenario tool",
+                "the level's own bytes are changed in World",
             ));
         }
         replace(&mut self.tag_patches, patches, &mut self.art_rev);
@@ -1454,14 +1454,14 @@ impl Scenario {
             a < hi && lo < e
         }) {
             return Err(Error::Refused(
-                "the scenario tag's bytes belong to the Scenario tool",
+                "the level's own bytes are changed in World",
             ));
         }
         for g in &changes.grown {
             let (a, e) = (u64::from(g.pair), u64::from(g.pair) + 8);
             if g.pair_space.is_none() && a < hi && lo < e {
                 return Err(Error::Refused(
-                    "the scenario tag's bytes belong to the Scenario tool",
+                    "the level's own bytes are changed in World",
                 ));
             }
             if g.bytes.is_empty() || g.count == 0 {
@@ -1492,12 +1492,12 @@ impl Scenario {
             a < hi && lo < e
         }) {
             return Err(Error::Refused(
-                "the scenario tag's bytes belong to the Scenario tool",
+                "the level's own bytes are changed in World",
             ));
         }
         if changes.moved.iter().any(|m| m.tag == self.tag) {
             return Err(Error::Refused(
-                "the scenario tag's bytes belong to the Scenario tool",
+                "the level's own bytes are changed in World",
             ));
         }
         replace(&mut self.bitmap, changes, &mut self.art_rev);
@@ -1688,7 +1688,7 @@ impl Scenario {
         let end = root.saturating_add(8);
         if root < hi && lo < end {
             return Err(Error::Refused(
-                "the scenario tag's bytes belong to the Scenario tool",
+                "the level's own bytes are changed in World",
             ));
         }
         if self
