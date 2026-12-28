@@ -27,7 +27,6 @@ use crate::ui::kit::{keys, tabs, words, works::Works};
 use crate::ui::shell::Cx;
 
 const GAMES: [&str; 3] = ["Halo", "Halo 2", "Halo 3"];
-const SOURCES: [&str; 3] = ["halo1", "halo2", "halo3"];
 const TITLES: [&str; 3] = ["Halo · Cyborg", "Halo 2 · Chief", "Halo 3 · Spartan"];
 const HUD_MISSING: &str = "This HUD is unavailable. Open a level with this HUD installed";
 const PICK_FIRST: &str = "Pick a piece to copy";
@@ -445,12 +444,7 @@ fn fit_health(health: &Widget, src: &Hud, dst: &Hud) -> Result<(u16, [(i16, i16)
 fn shared_background(app: &App) -> Option<Arc<Picture>> {
     [1, 0, 2].into_iter().find_map(|i| {
         let session = app.sandbox_design.sessions[i].as_ref()?;
-        let (game, map) = session
-            .name
-            .split_once('/')
-            .filter(|(game, _)| SOURCES.contains(game))
-            .unwrap_or((SOURCES[i], &session.name));
-        app.campaign_level_picture(game, map)
+        super::canvas::background(app, session)
     })
 }
 

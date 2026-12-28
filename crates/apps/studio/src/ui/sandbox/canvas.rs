@@ -250,14 +250,13 @@ impl Drawing {
     }
 }
 
-/// The selected game supplies its level picture. These locally available cards
+/// The open level supplies its picture. These locally available cards
 /// are also used by the level picker and are never exported by the canvas.
-fn background(app: &App, session: &HudSession, game: &str) -> Option<Arc<Picture>> {
+pub(super) fn background(app: &App, session: &HudSession) -> Option<Arc<Picture>> {
     let (game, level) = session
         .name
         .split_once('/')
-        .filter(|(g, _)| GAMES.contains(g))
-        .unwrap_or((game, &session.name));
+        .unwrap_or(("halo2", session.name.as_str()));
     app.campaign_level_picture(game, level)
 }
 
@@ -686,7 +685,7 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
         && !ui.io().key_alt();
     let background = cx.app.sandbox_design.sessions[game]
         .as_ref()
-        .and_then(|session| background(cx.app, session, GAMES[game]));
+        .and_then(|session| background(cx.app, session));
     let id = format!("sandbox-hud-document-{game}");
     DOCUMENTS.with(|docs| {
         let mut docs = docs.borrow_mut();
@@ -820,11 +819,7 @@ fn weapon_picture(
 pub(crate) fn preview(cx: &mut Cx<'_, '_>, session: &mut HudSession, room: [f32; 2]) {
     let state = cx.app.hud.state.clone();
     let shape = Shape::of(cx.app, state.mode);
-    let game = GAMES
-        .get(cx.app.sandbox_design.game)
-        .copied()
-        .unwrap_or("halo2");
-    let background = background(cx.app, session, game);
+    let background = background(cx.app, session);
     MIXER.with(|doc| {
         let mut doc = doc.borrow_mut();
         doc.read(session, &state, shape, false, false);
