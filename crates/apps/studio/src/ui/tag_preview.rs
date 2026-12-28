@@ -549,7 +549,7 @@ pub(crate) struct Card {
 
 impl Card {
     pub(crate) fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
-        let offer = super::peek::offered(ui);
+        let (offer, forced) = super::peek::offered(ui, app);
         if self.auditioning.as_ref().is_some_and(|key| offer.as_ref().is_none_or(|o| o.key != *key)) {
             Sound::stop(app);
             self.auditioning = None;
@@ -570,6 +570,7 @@ impl Card {
         };
         let kind = peek_kind(offer.key.group);
         if let PeekKind::Sound { looping } = kind
+            && !forced
             && !ui.io().want_text_input()
             && ui.is_key_pressed(Key::Space)
         {
@@ -595,7 +596,7 @@ impl Card {
         // The picture's or waveform's place is laid out from the first
         // frame at its final size, a skeleton in it until it is read, so the
         // card never changes shape when it arrives (`crate::ui::kit::card::picture::preview_slot`).
-        let ready = held >= PEEK_DELAY;
+        let ready = forced || held >= PEEK_DELAY;
         if !ready && kind != PeekKind::Info {
             crate::perf::keep_drawing("tag hover delay");
         }

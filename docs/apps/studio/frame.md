@@ -899,7 +899,8 @@ takes no focus or clicks.
 |---|---|
 | At once | Name, type, game, literal path, then where it is in one line (`tag_preview::place_line`): how many maps hold it and whether the shown map, the one the scope chip names, is one (`In 32 maps, not 00a_introduction`); for a picture or a sound, its slot at its final size with a skeleton in it ([Preview slots](design-standards.md#preview-slots)) |
 | After 0.27 s (`PEEK_DELAY`) | The draft bitmap or a framed model ([in Studio light with Auto brightness](level-lights.md#the-light-of-an-objects-picture)), fitted in a 320 by 240 slot, or the waveform in a 56 pt band (its length and `Space plays`), fading in over the skeleton a frame after the delay. A tinted decal or a particle render for `effe` and `prt3`. A shader or legacy particle can show a labelled source bitmap |
-| Space on a sound | Plays or stops it (and does not peek). Leaving the row stops it. Space typed into a search box does not audition |
+| Space on a tag, outside an active field | Holds the same card beside the pointer, opening its preview immediately. Space again or Esc closes it |
+| Space on a hovered sound | Plays or stops it (and does not peek). Leaving the row stops it. Space typed into a search box does not audition |
 | Mouse button down, or Esc | No card |
 
 A preview needs the tag in the shown map. A tag the shown map lacks says

@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use dear_imgui_rs::{ItemHoveredFlags, Key, MouseButton, Ui};
 use tags::repo::TagKey;
 
-use crate::app::{App, tag_api};
+use crate::app::{App, frame, graph::Address, tag_api};
 use crate::theme;
 
 /// The card's content width.
@@ -69,10 +69,34 @@ pub(super) fn card_pos(min: [f32; 2], max: [f32; 2], card: [f32; 2], origin: [f3
 
 /// What was offered this frame, taken: nothing while the button is down or
 /// Escape is pressed.
-pub(super) fn offered(ui: &Ui) -> Option<Offer> {
-    OFFER
-        .with(|o| o.borrow_mut().take())
-        .filter(|_| !ui.is_mouse_down(MouseButton::Left) && !ui.is_key_pressed(Key::Escape))
+pub(super) fn offered(ui: &Ui, app: &mut App) -> (Option<Offer>, bool) {
+    let offered = OFFER.with(|o| o.borrow_mut().take());
+    let close = ui.is_key_pressed(Key::Escape)
+        || [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().any(|button| ui.is_mouse_clicked(button));
+    let held = app.frame.peek.as_ref();
+    let forced = if let Some(address @ Address::Tag { key, .. }) = held {
+        if frame::peek_stays(address, app.frame.hovered_before.as_ref(), close) {
+            let at = app.frame.peek_at.filter(|at| at.iter().all(|p| p.is_finite()))
+                .unwrap_or_else(|| ui.main_viewport().work_pos());
+            Some(Offer { key: key.clone(), min: at, max: at, note: "Space or Esc closes".to_owned() })
+        } else {
+            app.frame.peek = None;
+            None
+        }
+    } else {
+        None
+    };
+    if close || ui.is_mouse_down(MouseButton::Left) {
+        return (None, false);
+    }
+    let hover_sound = offered.as_ref().is_some_and(|offer| matches!(peek_kind(offer.key.group), PeekKind::Sound { .. }));
+    if hover_sound && ui.is_key_pressed(Key::Space) {
+        (offered, false)
+    } else if forced.is_some() {
+        (forced, true)
+    } else {
+        (offered, false)
+    }
 }
 
 /// The card's words, in the tooltip being drawn.
