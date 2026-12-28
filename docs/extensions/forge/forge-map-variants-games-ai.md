@@ -176,7 +176,8 @@ collision and each machine builds its own.
   session goes on over it with its document, log, undo, the monitor's
   place and the tool. The notice adds `Loading the map with it...`, then
   says `The map has the AI ground.` when the session has gone on over
-  it. A game that cannot reload (no agent socket or editor map mount)
+  it. A game that cannot reload (no agent socket or editor map mount, and
+  no reloader of its host's)
   adds `The running map is not changed.` instead. The running map then
   holds the ground until an edit makes it stale
   (`Session::ground_loaded`, `forge.ground`'s `loaded`). It has no

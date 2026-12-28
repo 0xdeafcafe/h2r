@@ -56,6 +56,8 @@ mod level_glb;
 #[cfg(feature = "maps")]
 pub mod firefight_maps;
 #[cfg(feature = "maps")]
+pub mod forge_jobs;
+#[cfg(feature = "maps")]
 pub mod forge_maps;
 #[cfg(feature = "maps")]
 pub mod made_maps;

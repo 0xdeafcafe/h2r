@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { FORGE_FILES, forgeRows, loadForge, merged, saveForge, withImport } from "../../src/halo2/forgeKeep";
-import { ForgeMaker, type ForgeWorker } from "../../src/halo2/forgeMaker";
+import { BuiltFiles, ForgeMaker, type ForgeWorker } from "../../src/halo2/forgeMaker";
+import { FOLDER_HANDLES } from "../../src/halo2/extraDiscs";
+import { FORGE_FILES_HELD, PLAY_MAP } from "../../src/halo2/studioPlay";
 import type { Store } from "../../src/halo2/liftCache";
 
 const variant = (title: string, map = "lockout") => JSON.stringify({ title, base: { map, sha256: "00" } });
@@ -76,6 +78,10 @@ test("asks are done in turn over the disc's maps, and the worker ends with the l
           if (ask.maps[0] === "bad") throw new Error("out of memory");
           return { answer: { kind: "kits", kits: [{ map: "lockout", stamp: "s", files: [] }], failures: [] }, file: new Blob(["kit"]) } as never;
         }
+        if (ask.kind === "job") {
+          if (ask.work.make === "nav") throw new Error("out of memory");
+          return { answer: { kind: "made", job: ask.job, made: { made: ask.work.make } }, file: ask.work.make === "copy" ? new Blob(["copy"]) : null } as never;
+        }
         if (ask.document === "bad") throw new Error("out of memory");
         return { answer: { kind: "built", id: ask.id, files: [] }, file: new Blob(["map"]) } as never;
       },
@@ -101,6 +107,38 @@ test("asks are done in turn over the disc's maps, and the worker ends with the l
   expect(kits.map((a) => JSON.parse(a.text).kind)).toEqual(["kits", "kits"]);
   expect(await kits[0]!.file!.text()).toBe("kit");
   expect(JSON.parse(kits[1]!.text)).toMatchObject({ kits: [], failures: ["The maps could not be made: out of memory"] });
+  // A session's builds go by their number.
+  for (const [job, make] of ["donors", "copy", "nav"].entries()) maker.ask(JSON.stringify({ kind: "job", job, work: { make } }));
+  await maker.idle();
+  const jobs = maker.take();
+  expect(jobs.map((a) => JSON.parse(a.text))).toMatchObject([
+    { kind: "doing", job: 0, doing: "Adding the pieces (2 of 3)" }, { kind: "made", job: 0, made: { made: "donors" } },
+    { kind: "doing", job: 1 }, { kind: "made", job: 1 },
+    { kind: "doing", job: 2 }, { kind: "notMade", job: 2, sentence: "It could not be built: out of memory" },
+  ]);
+  expect(await jobs[3]!.file!.text()).toBe("copy");
+  expect(jobs[1]!.file).toBeNull();
   expect(stopped).toBeGreaterThan(0);
   expect(maker.take()).toEqual([]);
+});
+
+test("a built map has its handle until the game has finished with it", () => {
+  const read = new Set<number>();
+  const files = new BuiltFiles((handle) => read.has(handle));
+  const [first, second] = [new Blob(["1"]), new Blob(["2"])];
+  const handle = files.hold(first);
+  expect(handle).toBeGreaterThan(PLAY_MAP);
+  read.add(handle);
+  files.tidy();
+  const next = files.hold(second);
+  expect(next).not.toBe(handle);
+  expect([files.get(handle), files.get(next)]).toEqual([first, second]);
+  files.tidy();
+  expect(files.get(next)).toBeUndefined();
+  read.clear();
+  files.tidy();
+  expect(files.get(handle)).toBeUndefined();
+  read.add(files.hold(first));
+  for (let n = 1; n < FORGE_FILES_HELD; n++) expect(files.hold(second)).toBeLessThan(FOLDER_HANDLES);
+  expect(() => files.hold(second)).toThrow("still reading");
 });

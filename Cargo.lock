@@ -6612,6 +6612,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "assets",
+ "bots",
  "content",
  "content-hash",
  "editor-core",
@@ -6620,6 +6621,7 @@ dependencies = [
  "forge",
  "forge-build",
  "forge-doc",
+ "forge-nav",
  "hostfs",
  "infinitier_bik_decoder",
  "level-geo",

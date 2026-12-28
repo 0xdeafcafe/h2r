@@ -1,7 +1,7 @@
 # Forge and Firefight in the browser
 
-Status: Partly built. Map Pack bases and Forge's own map builds (AI ground, Rebuild map, Generate nav) are not made on the page.
-Code: `crates/apps/web-runtime/src/forge.rs` (`take_ask`, `answer`, `put_files`, `changed_files`, `prepare`, `start`), `crates/apps/web-runtime/src/levels.rs` (`publish`), `crates/extensions/game-core/src/map_variant/elsewhere.rs` (`Elsewhere`), `crates/apps/h2-web/src/forge_maps.rs` (`run`), `crates/apps/web-runtime/src/firefight.rs` (`take_ask`, `answer`), `crates/apps/h2-web/src/firefight_maps.rs` (`run`), `web/src/halo2/forgeMaker.ts` (`ForgeMaker`), `web/src/halo2/forgeKeep.ts`, `web/src/halo2/ForgeShelf.tsx`. Tests: the unit tests in those Rust files, `web/test/halo2/forge.test.ts`.
+Status: Partly built. Map Pack bases are not built on the page; "What the desktop's game has and the browser's has not" lists the rest.
+Code: `crates/apps/web-runtime/src/forge.rs` (`take_ask`, `answer`, `put_files`, `changed_files`, `prepare`, `start`), `crates/apps/web-runtime/src/forge_copy.rs` (`offer`, `keeps`, `install`), `crates/apps/web-runtime/src/placed.rs` (`Over`), `crates/apps/web-runtime/src/levels.rs` (`publish`), `crates/extensions/game-forge/src/forge_glue/elsewhere.rs` (`run`, `take_ask`, `answered`), `crates/extensions/forge/src/jobs.rs` (`Work`, `Made`), `crates/apps/h2-web/src/forge_jobs.rs` (`run`), `crates/extensions/game-core/src/map_variant/elsewhere.rs` (`Elsewhere`), `crates/apps/h2-web/src/forge_maps.rs` (`run`), `crates/apps/web-runtime/src/firefight.rs` (`take_ask`, `answer`), `crates/apps/h2-web/src/firefight_maps.rs` (`run`), `web/src/halo2/forgeMaker.ts` (`ForgeMaker`), `web/src/halo2/forgeKeep.ts`, `web/src/halo2/ForgeShelf.tsx`. Tests: the unit tests in those Rust files, `web/test/halo2/forge.test.ts`.
 Switches: `forge` and `firefight` (on), listed in [switches.md](../../runtime/switches.md).
 
 The game in the browser plays Forge as the desktop's does: the lobby's mode
@@ -30,6 +30,7 @@ h2rt_forge_answer ── <data>/maps/forge-<id> ── levels::publish ── bu
 | `hash` | reads the disc's map and hashes it | its SHA-256, or none when the disc has no such map |
 | `build` | builds the document's package with the desktop's own builder | what it is at (`says`), then the package's files, or a refusal of the [rules table](../../extensions/forge/forge-map-variants.md) |
 | `kits` | makes the named Firefight kits ("Firefight") | each kit's files and stamp, and a line for each that could not be made |
+| `job` | one build of the session that is played ("The builds of a session") | what it is at (`doing`), then what was made (`made`), or why it was not (`notMade`) |
 
 The asks are done one after another, so a Forge map picked while the kits are
 made waits for them.
@@ -45,6 +46,41 @@ has at `/disc/halo2.iso`, read-only.
 
 The cache slots are sized for a map larger than the disc's own while Forge is
 on (`Menu::configure_cache`).
+
+## The builds of a session
+
+**Rebuild map**, **Generate nav**, **Build AI ground** and **Test waves** build
+in the worker too. The desktop's builders answer at once; the editor's file
+job here (`Editor::build`) is run from its start each time an answer has come,
+and stops at the first thing it has no answer for (`forge_glue::elsewhere`).
+The notice says how far the worker is, and edits wait, as on the desktop.
+
+| Row | What the worker is asked (`Work`) | What comes back (`Made`) |
+|---|---|---|
+| Rebuild map | `copy` | the map |
+| Build AI ground, Test waves | `donors`, then `ground` | the map and the report: zones, squad slots, problems, costs |
+| Generate nav | `nav` | the bots' mesh and its report |
+
+The ground needs the campaign levels its enemies come from. The worker takes
+their tags out of the disc's maps into a tag tree in its own memory
+(`forge_jobs::ground_tags`), each time it builds. A lobby build of a variant
+saved with its AI ground does the same.
+
+```
+made ── forge_copy::offer ── forge_copy (Reloader) ── agent::sim::reload_onto ── placed::place
+                                                                                     │
+        the game reads \Device\CdRom0\maps\lockout.map ── placed::Over ── the page's file
+```
+
+A built map is never written to the data root. It stays a file of the page's,
+which the runtime reads as it reads the disc (`BuiltFiles` keeps its handle
+while `h2rt_forge_keeps` says so). `placed::Over` stands it in the place of the
+running map's own file on both volumes maps are read from, the map cache
+forgets the old one, and the game starts again with the options it had. In the
+main menu the disc's own map is back.
+
+A build whose session has ended is thrown away. A map larger than the game's
+map cache is refused with both sizes.
 
 ## Kept between visits
 
@@ -123,6 +159,23 @@ the game never sees that press: the browser keeps it.
   start on the built map, a save and its return at the next visit.
 - Firefight: how long the kits take, the worker's memory while it holds two campaign levels' tags, and a match.
 - The memory a built map takes while the data root is in memory (a game ick plays, or another tab holding the pack).
+- The builds of a session: how long the AI ground takes with its campaign levels read first, and the reload onto the page's file.
+
+## What the desktop's game has and the browser's has not
+
+| Feature | Why |
+|---|---|
+| Forge and Firefight on Map Pack maps | the worker is given the Halo 2 disc's maps only |
+| Firefight with another game's cast | the rebuild (`test_maps`) and its recipes are `crates/apps/boot`'s |
+| Theater and films of each game | `theater: None` in the shared plan; recording, playback and Theater's screens are set up in `boot` and use threads and files |
+| Joining a game on a map the visitor has not got | no `MapGate`: it uses `std::fs` and downloads whole maps while it waits |
+| Voice chat | `voice_glue` is installed by `boot` over a native microphone |
+| System Link, QoS probes | a page has no UDP; Live's tunnel and WebRTC stand in |
+| Telemetry | its socket needs a header a browser cannot send |
+| The attract movie when the menu idles | `install_from_disc` plays the disc's movies and makes no `Attract` |
+| The picture while a level loads or a match ends | drawn by the desktop window's own thread (`loading_host`, `return_to_menu`) |
+| Superbounce ghosts, bots' checked spots and walking data, kept | written with `std::fs`, which keeps nothing in a page |
+| A headset, pad speakers and lights, Steam pads | native devices |
 
 ## Related
 

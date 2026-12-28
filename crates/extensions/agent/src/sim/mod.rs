@@ -46,7 +46,7 @@ mod edits;
 pub use edits::{LevelRefresh, MapRebind, MapReload, MapReloader, PreparedMapReload, ReservedMapReload};
 /// The active game's options block, as `map.reload {}` replays it
 /// (`rules.reload`'s restart patches its variant's script reference).
-pub use edits::active_options;
+pub use edits::{active_options, reload_onto};
 pub mod events;
 pub mod hashes;
 pub mod interaction;

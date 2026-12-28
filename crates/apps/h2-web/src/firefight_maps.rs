@@ -92,24 +92,28 @@ fn take(map: &str, built: &Path, bytes: &mut Vec<u8>) -> std::io::Result<Kit> {
 }
 
 /// Puts the tags of the levels a kit copies from ([`SHIP_DONORS`], the first
-/// of them the Elite's) in a tag tree at `tree`, as `h2 tags extract` does.
+/// of them the Elite's) in a tag tree at `tree`.
 fn donors(maps: &Path, tree: &Path) -> Result<(), String> {
-    let named = |e: tags::repo::Error| format!("the campaign's ships were not read: {e}");
+    extract_levels(maps, tree, &SHIP_DONORS.map(str::to_owned)).map_err(|e| format!("the campaign's ships were not read: {e}"))
+}
+
+/// Puts the tags of `levels` in a tag tree at `tree`, as `h2 tags extract`
+/// does.
+pub(crate) fn extract_levels(maps: &Path, tree: &Path, levels: &[String]) -> tags::repo::Result<()> {
     let at = |stem: &str| -> tags::repo::Result<PathBuf> {
         find(maps, stem).ok_or_else(|| tags::repo::Error::Invalid(format!("the disc has no {stem}.map")))
     };
     let mut infos = Vec::new();
-    for stem in SHARED_CACHES.into_iter().chain(SHIP_DONORS) {
-        let hash = at(stem).and_then(|path| file_hash(hostfs::File::open(path)?)).map_err(named)?;
+    for stem in SHARED_CACHES.into_iter().chain(levels.iter().map(String::as_str)) {
+        let hash = file_hash(hostfs::File::open(at(stem)?)?)?;
         infos.push(MapInfo { stem: stem.to_owned(), set: MapSet::Disc, hash });
     }
-    let wanted = SHIP_DONORS.map(str::to_owned);
-    let mut repo = TagRepo::create(tree).map_err(named)?;
+    let mut repo = TagRepo::create(tree)?;
     let mut open = |stem: &str| -> tags::repo::Result<map::Map<hostfs::File>> {
         Ok(map::Map::from_reader(hostfs::File::open(at(stem)?)?)?)
     };
-    let run = Run { wanted: Some(&wanted), ..Run::default() };
-    extract(&mut repo, &infos, run, &mut open, &mut |_| {}, &mut |_, _| {}).map_err(named)?;
+    let run = Run { wanted: Some(levels), ..Run::default() };
+    extract(&mut repo, &infos, run, &mut open, &mut |_| {}, &mut |_, _| {})?;
     Ok(())
 }
 

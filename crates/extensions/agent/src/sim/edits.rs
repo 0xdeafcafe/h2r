@@ -78,16 +78,25 @@ impl Reloading {
 }
 
 /// A reload a game-side caller asked for ([`MapReloader::reload`]).
-pub struct MapReload(Reloading);
+pub struct MapReload {
+    reloading: Reloading,
+    /// The queue of a game with no agent ([`reload_onto`]): nothing there
+    /// sees the map start, so the reload is over once the game has it.
+    alone: Option<calls::Shared>,
+}
 
 impl MapReload {
     /// The play copy's header checksum once the game has queued the
     /// reload onto it, or why it did not; none while it is under way.
     pub fn poll(&mut self) -> Option<Result<u32, String>> {
-        self.0.poll().map(|out| {
+        let out = self.reloading.poll()?;
+        if let Some(queue) = self.alone.take() {
+            calls::lock(&queue).forget_transition();
+        }
+        Some(
             out.map(|result| result.checksum.unwrap_or_default())
                 .map_err(|e| e.message)
-        })
+        )
     }
 }
 
@@ -120,25 +129,70 @@ impl MapReloader {
         }
         let options = active_options(m).map_err(|e| e.message)?;
         let probe = Arc::clone(&sim.probe);
-        let check: calls::EditCheck = Box::new(move |m| {
-            if EditIdentity::read(m)? != identity {
-                return Err(refused("the active map or session changed before the reload"));
-            }
-            let current = read_session(&probe, m);
-            if current.kind != session.kind
-                || current.host != session.host
-                || current.protocol != session.protocol
-                || current.peers != session.peers
-            {
-                return Err(refused("the session or its peer count changed before the reload"));
-            }
-            Ok(())
-        });
+        let check = unchanged(identity, session, move |m| read_session(&probe, m));
         let file = file.to_str().ok_or("the play copy's path is not UTF-8")?.to_owned();
         sim.start_reload(name, options, Some(file), q, check, &self.input)
-            .map(MapReload)
+            .map(|reloading| MapReload { reloading, alone: None })
             .map_err(|e| e.message)
     }
+}
+
+/// The check at the execution boundary of a reload a game-side caller asked
+/// for: the map, the simulation and the session are the ones it asked over.
+fn unchanged(
+    identity: EditIdentity,
+    session: SessionView,
+    probe: impl Fn(&dyn GuestMemory) -> SessionView + Send + 'static,
+) -> calls::EditCheck {
+    Box::new(move |m| {
+        if EditIdentity::read(m)? != identity {
+            return Err(refused("the active map or session changed before the reload"));
+        }
+        let current = probe(m);
+        if current.kind != session.kind
+            || current.host != session.host
+            || current.protocol != session.protocol
+            || current.peers != session.peers
+        {
+            return Err(refused("the session or its peer count changed before the reload"));
+        }
+        Ok(())
+    })
+}
+
+/// [`MapReloader::reload`] for a host with no agent, onto a map it has ready:
+/// `binding` is given the running cache's name and answers the map's header
+/// checksum and how it takes the place of the running one's file. `q` is the
+/// queue of the game's guest calls and `probe` reads the session.
+pub fn reload_onto(
+    q: &calls::Shared,
+    m: &dyn GuestMemory,
+    probe: impl Fn(&dyn GuestMemory) -> SessionView + Send + 'static,
+    binding: impl FnOnce(&str) -> Result<PreparedMapReload, String>,
+) -> Result<MapReload, String> {
+    let session = probe(m).settle();
+    session.kind.writes().map_err(str::to_owned)?;
+    let identity = EditIdentity::read(m).map_err(|e| e.message)?;
+    let len = identity.name.iter().position(|&b| b == 0).unwrap_or(identity.name.len());
+    let map = String::from_utf8_lossy(&identity.name[..len]).into_owned();
+    if map.is_empty() {
+        return Err("the running map has no name".into());
+    }
+    let options = active_options(m).map_err(|e| e.message)?;
+    let check = unchanged(identity, session, move |m| probe(m).settle());
+    let mut pending = calls::hold_reload(q, check).map_err(|e| e.message)?;
+    let binding = binding(&map)?;
+    let result = wire::MapReloadResult {
+        queued: true,
+        map,
+        activation: pending.activation(),
+        file: None,
+        checksum: Some(binding.checksum),
+        sandbox: None,
+    };
+    pending.schedule_reload(options, Some(binding));
+    let reloading = Reloading { pending, preparing: None, _guard: PreparationGuard::default(), result };
+    Ok(MapReload { reloading, alone: Some(q.clone()) })
 }
 
 /// A validated file and the host operation that retires its old cache entry.

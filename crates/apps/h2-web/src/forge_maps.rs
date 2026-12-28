@@ -11,7 +11,10 @@ use forge_doc::{ForgeDoc, Limits};
 use scenario_edit::MapSource;
 use serde::{Deserialize, Serialize};
 
+use forge::jobs::{self, Work};
+
 use crate::firefight_maps::{self, Made};
+use crate::forge_jobs;
 
 /// What the lobby asks.
 #[derive(Debug, Deserialize)]
@@ -23,6 +26,9 @@ pub enum Ask {
     Build { id: String, document: String },
     /// The built-in Firefight kits of `maps` ([`firefight_maps`]).
     Kits { maps: Vec<String> },
+    /// A build of the session that is played (`forge::jobs`); `job` tells one
+    /// from the next.
+    Job { job: u64, work: Work },
 }
 
 /// One file of the built package. Their bytes come one after another.
@@ -41,6 +47,9 @@ pub enum Answer {
     /// The kits made, and a line for each that was not.
     Kits { kits: Vec<firefight_maps::Kit>, failures: Vec<String> },
     Failed { id: String, code: &'static str, sentence: String },
+    /// The session's build. The map, or the mesh, is the bytes.
+    Made { job: u64, made: jobs::Made },
+    NotMade { job: u64, sentence: String },
 }
 
 /// Does `ask` over the maps in the folder `maps`, with the tag tree at `tree`,
@@ -61,6 +70,10 @@ pub fn run(ask: Ask, maps: &Path, tree: &Path, says: impl Fn(&str, usize, usize)
             let Made { kits, failures, bytes } = firefight_maps::run(&wanted, maps, Path::new("/kits"), &says);
             (Answer::Kits { kits, failures }, bytes)
         }
+        Ask::Job { job, work } => match forge_jobs::run(work, maps, tree, &says) {
+            Ok((made, bytes)) => (Answer::Made { job, made }, bytes),
+            Err(sentence) => (Answer::NotMade { job, sentence }, Vec::new()),
+        },
     }
 }
 
@@ -77,6 +90,8 @@ type Refused = (&'static str, String);
 fn build(id: &str, document: &str, maps: &Path, tree: &Path, says: impl Fn(&str, usize, usize)) -> Result<(Vec<Part>, Vec<u8>), Refused> {
     let doc = ForgeDoc::from_bytes(document.as_bytes(), &Limits::default())
         .map_err(|e| ("variant_build", format!("The map does not read: {e}")))?;
+    // A variant saved with its AI ground is built with it.
+    forge_jobs::ground_tags(&doc, maps, tree, &says).map_err(|why| ("variant_build", why))?;
     says("Reading the map", 0, 3);
     let built = forge_build::build_in(&doc, tree, |name| {
         if name.eq_ignore_ascii_case(&doc.base.map) {
@@ -145,6 +160,14 @@ mod tests {
         let Answer::Failed { id, code, sentence } = got else { panic!("{got:?}") };
         assert_eq!((id.as_str(), code), ("ab", "variant_build"));
         assert!(sentence.starts_with("The map does not read"), "{sentence}");
+    }
+
+    #[test]
+    fn a_sessions_build_that_fails_keeps_its_job() {
+        let maps = tempfile::tempdir().unwrap();
+        let (got, bytes) = run(ask(r#"{"kind":"job","job":4,"work":{"make":"copy","document":"{"}}"#), maps.path(), maps.path(), quiet);
+        let Answer::NotMade { job: 4, sentence } = got else { panic!("{got:?}") };
+        assert!(sentence.starts_with("The map does not read") && bytes.is_empty(), "{sentence}");
     }
 
     #[test]

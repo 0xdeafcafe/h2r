@@ -26,6 +26,7 @@ use forge_doc::{
     BlockKind, Edit, Endpoint, F32, FieldWrite, Forge, ForgeDoc, GROUND_BLOCK, GroundLabel,
     GroundClass, GroundMark, GroundRecipe, Label, Op, OpId, Placement, Sha256, Value,
 };
+use serde::{Deserialize, Serialize};
 
 use super::{Session, files, reason, scene, vector};
 use crate::{Frame, World};
@@ -54,7 +55,8 @@ impl GroundState {
 }
 
 /// A label the ground build could not honour, as the overlay draws it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GroundProblem {
     /// The label's text: `ff_drop`, `siege_site`.
     pub label: String,
@@ -64,7 +66,8 @@ pub struct GroundProblem {
 
 /// The inputs a build covers, as digests (`firefight_kit::ground::Receipt`):
 /// what `forge.ground` reports, so two builds can be told apart.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GroundReceipt {
     /// The materialised map the ground was built over, as hex.
     pub base: String,
@@ -74,7 +77,8 @@ pub struct GroundReceipt {
 }
 
 /// What one class the build kept added to the map.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GroundClassCost {
     pub name: String,
     /// Tags copied in (those the map already had are not counted).
@@ -84,7 +88,8 @@ pub struct GroundClassCost {
 }
 
 /// What a build made, for the overlay and the HUD.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GroundReport {
     pub zones: usize,
     pub squads: usize,

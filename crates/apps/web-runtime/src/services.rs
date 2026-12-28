@@ -858,6 +858,8 @@ mod enabled {
         // level's words resolve through, as boot registers them
         // (docs/dev/game-capabilities.md, "Health and HUD models").
         crate::content::register_games();
+        // Forge loads the map its session built again, from the page's file.
+        crate::forge_copy::install(rt).map_err(|e| format!("Forge: {e}"))?;
         let game = game::plan::register_game(
             &mut features,
             game::plan::Host {

@@ -7,6 +7,10 @@
 //! is put in `<data>/maps/forge-*`, as the native game's build is, and listed
 //! ([`crate::levels::publish`]) before the pick is ready.
 //!
+//! The builds of the session that is played are asked for the same way
+//! (`game::forge_glue::elsewhere`). Their map stays the page's file, which the
+//! game loads in the place of the running one ([`crate::forge_copy`]).
+//!
 //! The map variants and prefabs a player saves are text files under the data
 //! root. The page keeps them ([`changed_files`]) and puts them back before
 //! the next boot ([`put_files`]).
@@ -16,9 +20,12 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use bots::cache::MapData;
 use content::manifest::{MANIFEST_FILE, Manifest};
 use content::{MapId, store};
+use forge::jobs::{Made, Work};
 use forge_doc::ForgeDoc;
+use game::forge_glue::elsewhere;
 use game::map_variant::{self, Elsewhere, Maps, Refusal};
 use hostfs::PathExt as _;
 use serde::{Deserialize, Serialize};
@@ -40,6 +47,8 @@ enum Ask {
     Hash { map: String },
     /// The package of `document`, whose id is `id`.
     Build { id: String, document: String },
+    /// A build of the session that is played ([`elsewhere`]).
+    Job { job: u64, work: Work },
 }
 
 /// What it answers.
@@ -51,6 +60,11 @@ enum Answer {
     /// The package's files, one after another in the page's file.
     Built { id: String, files: Vec<Part> },
     Failed { id: String, code: String, sentence: String },
+    /// How far the session's build is.
+    Doing { job: u64, doing: String },
+    /// The session's build: the map, or the mesh, is the page's file.
+    Made { job: u64, made: Made },
+    NotMade { job: u64, sentence: String },
     /// Firefight's ([`crate::firefight`]).
     Kits(crate::firefight::Kits),
 }
@@ -85,7 +99,7 @@ impl Elsewhere for Page {
 
 /// The next ask as JSON, for the page's worker.
 pub fn take_ask() -> Option<String> {
-    let ask = asks().pop_front()?;
+    let ask = asks().pop_front().or_else(|| elsewhere::take_ask().map(|(job, work)| Ask::Job { job, work }))?;
     serde_json::to_string(&ask).ok()
 }
 
@@ -118,6 +132,7 @@ fn package_dir(data: &Path, id: &MapId) -> PathBuf {
 pub fn install(data: &Path) {
     static DONE: std::sync::Once = std::sync::Once::new();
     DONE.call_once(|| {
+        elsewhere::install();
         map_variant::install_elsewhere(Box::new(Library(data.to_owned())), Box::new(Page));
         if let Err(e) = prune(data, KEPT_MAPS) {
             logging(&format!("Forge: the maps kept from earlier visits were not tidied: {e}"));
@@ -163,8 +178,15 @@ pub fn start(level: &mut game::level_boot::Request) -> Result<(), String> {
 }
 
 /// The worker's answer (JSON, [`Answer`]); `read` reads the page's file that
-/// came with it.
-pub fn answer(data: &Path, text: &str, read: &mut dyn FnMut(u64, &mut [u8]) -> io::Result<usize>) -> Result<(), String> {
+/// came with it, whose handle is `handle`, and `whole` is all of it, for one
+/// the page keeps.
+pub fn answer(
+    data: &Path,
+    text: &str,
+    handle: u32,
+    whole: &dyn Fn() -> vfs::StreamFile,
+    read: &mut dyn FnMut(u64, &mut [u8]) -> io::Result<usize>,
+) -> Result<(), String> {
     let id = |id: &str| id.parse::<MapId>().map_err(|_| format!("Forge: {id:?} is not a map's id"));
     match serde_json::from_str(text).map_err(|e| format!("Forge: an answer does not read: {e}"))? {
         Answer::Hash { map, hash } => {
@@ -186,9 +208,31 @@ pub fn answer(data: &Path, text: &str, read: &mut dyn FnMut(u64, &mut [u8]) -> i
             crate::levels::sync_data();
             map_variant::build_answered(&id, built);
         }
+        Answer::Doing { job, doing } => elsewhere::says(job, &doing),
+        Answer::NotMade { job, sentence } => {
+            elsewhere::answered(job, Err(sentence), None);
+        }
+        Answer::Made { job, made } => {
+            let mesh = matches!(made, Made::Nav { .. }).then(|| mesh(&whole())).transpose();
+            let map = matches!(made, Made::Ground { .. } | Made::Copy);
+            let wanted = match mesh {
+                Ok(mesh) => elsewhere::answered(job, Ok(made), mesh),
+                Err(why) => elsewhere::answered(job, Err(why), None),
+            };
+            // The map of a session that is over is not kept.
+            if wanted && map {
+                crate::forge_copy::offer(handle, whole());
+            }
+        }
         Answer::Kits(made) => crate::firefight::answer(data, made, read),
     }
     Ok(())
+}
+
+/// The bots' mesh in `file`.
+fn mesh(file: &vfs::StreamFile) -> Result<MapData, String> {
+    let bytes = file.read_all().map_err(|e| format!("The nav did not reach the game: {e}"))?;
+    MapData::from_bytes(&bytes).map(|(mesh, _)| mesh).ok_or_else(|| "The nav did not reach the game whole.".into())
 }
 
 /// The refusal of the rules table a worker's code names.
@@ -423,6 +467,24 @@ mod tests {
         Page.hash("lockout");
         assert_eq!(take_ask().as_deref(), Some(r#"{"kind":"hash","map":"lockout"}"#));
         assert_eq!(take_ask(), None);
+    }
+
+    #[test]
+    fn a_sessions_build_is_the_workers_words() {
+        let ask = Ask::Job { job: 3, work: Work::Donors { classes: vec!["grunt".into()] } };
+        assert_eq!(serde_json::to_string(&ask).unwrap(), r#"{"kind":"job","job":3,"work":{"make":"donors","classes":["grunt"]}}"#);
+        let made: Answer = serde_json::from_str(r#"{"kind":"made","job":3,"made":{"made":"copy"}}"#).unwrap();
+        assert!(matches!(made, Answer::Made { job: 3, made: Made::Copy }));
+        let not: Answer = serde_json::from_str(r#"{"kind":"notMade","job":3,"sentence":"No."}"#).unwrap();
+        assert!(matches!(not, Answer::NotMade { job: 3, sentence } if sentence == "No."));
+    }
+
+    #[test]
+    fn a_mesh_comes_back_as_it_was_and_half_of_one_is_refused() {
+        let bytes = MapData::default().to_bytes(bots::cache::Stamp::now(0));
+        let file = |bytes: &[u8]| vfs::StreamFile::whole(std::sync::Arc::new(bytes.to_vec()));
+        assert_eq!(mesh(&file(&bytes)).unwrap(), MapData::default());
+        assert!(mesh(&file(&bytes[..bytes.len() / 2])).is_err());
     }
 
     #[test]

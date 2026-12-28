@@ -17,8 +17,13 @@
 //! build of a copy ([`install_builder`]: `forge_build` over the disc's maps,
 //! from the composition root) and the reload (`agent::sim::MapReloader`,
 //! the agent's, which [`super::install`] takes when the game has an
-//! agent). With either missing **Rebuild map** says so by name and the
+//! agent, or the host's own, [`install_host`]). With either missing
+//! **Rebuild map** says so by name and the
 //! AI ground's notice says the running map is not changed.
+//!
+//! In the browser the page builds the copy and keeps it
+//! ([`super::elsewhere`]): nothing is written here, and the host's reloader
+//! knows the file.
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -67,6 +72,9 @@ pub fn uninstall_builder() {
 /// Whether a copy can be built. A build in progress holds the lock and the
 /// builder is then there, so this never waits for one.
 pub fn can_build() -> bool {
+    if super::elsewhere::installed() {
+        return true;
+    }
     match BUILDER.try_lock() {
         Ok(guard) => guard.is_some(),
         Err(std::sync::TryLockError::WouldBlock) => true,
@@ -78,6 +86,27 @@ pub fn can_build() -> bool {
 pub fn build(doc: &ForgeDoc) -> Result<Vec<u8>, String> {
     let mut guard = BUILDER.lock().unwrap_or_else(|e| e.into_inner());
     guard.as_mut().ok_or(NO_BUILDER)?.build(doc)
+}
+
+/// The play copy of `doc` made and put at `file`, or kept by the host that
+/// makes it.
+pub fn make_copy(doc: &ForgeDoc, file: &Path) -> Result<(), String> {
+    if super::elsewhere::installed() {
+        return super::elsewhere::copy(doc);
+    }
+    write_copy(file, &build(doc)?)
+}
+
+/// The map the last ground build made, put at `file`, or kept by the host
+/// that made it. False when the build left none.
+pub fn put_ground_copy(file: &Path) -> Result<bool, String> {
+    if super::elsewhere::installed() {
+        return Ok(true);
+    }
+    let Some(bytes) = take_ground_copy() else {
+        return Ok(false);
+    };
+    write_copy(file, &bytes).map(|()| true)
 }
 
 /// Whether this game reloads the map with what it builds.
@@ -147,6 +176,24 @@ pub trait Reloader: Send {
         m: &dyn guest_layout::GuestMemory,
         file: &Path,
     ) -> Result<Box<dyn Ticket>, String>;
+}
+
+/// Makes the host's own reloader over the session's guest-call queue.
+type MakeReloader = Box<dyn FnOnce(agent::sim::calls::Shared) -> Box<dyn Reloader> + Send>;
+
+static HOST: Mutex<Option<MakeReloader>> = Mutex::new(None);
+
+/// This host reloads the running map itself, with an agent or without one
+/// (the browser's page, `web_runtime::forge_copy`). Before Forge is
+/// installed.
+pub fn install_host(make: MakeReloader) {
+    *HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(make);
+}
+
+/// The host's reloader over `calls`, when it has one.
+pub(super) fn host(calls: &agent::sim::calls::Shared) -> Option<Box<dyn Reloader>> {
+    let make = HOST.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+    Some(make(calls.clone()))
 }
 
 /// The reload `map.reload` runs, through the agent's `sim` handle.

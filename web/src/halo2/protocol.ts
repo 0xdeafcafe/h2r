@@ -193,9 +193,9 @@ export interface LevelRow { map: string; touched: boolean; problems: string[]; t
  * no file. */
 export interface LevelBuilt { row: LevelRow; file: Blob | null }
 
-/** What `forge.make` answers: what the lobby hears
- * (crates/apps/h2-web/src/forge_maps.rs, `Answer`), and a built map's files,
- * one after another. */
+/** What `forge.make` answers: what the lobby or the session hears
+ * (crates/apps/h2-web/src/forge_maps.rs, `Answer`), and what was built: a
+ * map's files one after another, or a session's map or nav. */
 export interface ForgeMade { answer: { kind: string }; file: Blob | null }
 
 /** What `xbox.make` answers: what the original has of the level

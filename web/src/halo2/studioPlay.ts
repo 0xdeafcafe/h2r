@@ -12,8 +12,10 @@ import type { AgentLink, AgentSocket } from "./agentLink";
  * disc (1) and the other discs (2 to 4), before the loose folders (16). */
 export const PLAY_MAP = 5;
 
-/** The handle for a map Forge built (forgeMaker.ts), while the runtime reads it. */
-export const FORGE_MAP = 6;
+/** The handles for what Forge and Firefight built (forgeMaker.ts, `BuiltFiles`),
+ * each while the runtime reads it: the first, and how many. */
+export const FORGE_FILES_FROM = 6;
+export const FORGE_FILES_HELD = 10;
 
 /** How a level starts: Studio's words for the runtime's options (crates/apps/web-runtime/src/options.rs, `Play`). */
 export interface PlaySetup {

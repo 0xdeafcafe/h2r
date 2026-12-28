@@ -240,8 +240,10 @@ spare rows) reaches the game.
   (`agent::sim::MapReloader`, `Sim::start_reload`): the driver hands
   it the copy's file and the game queues the reload onto it with the
   options it is running. It needs what `map.reload {file}` needs, the
-  agent socket and the editor map mount; without them the row says
-  `This game cannot reload the map.`
+  agent socket and the editor map mount, or a reloader of the host's own
+  (`forge_glue::reload::install_host`), as the
+  [browser's page](../../apps/web-runtime/web-forge.md#the-builds-of-a-session)
+  has; with neither the row says `This game cannot reload the map.`
 - **The session goes on.** The map's activation would end the session,
   so the driver carries the editor across a reload of its own
   (`forge_glue::reload::Carry`) and, when the session opens on a map

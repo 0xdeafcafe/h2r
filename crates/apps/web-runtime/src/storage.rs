@@ -286,11 +286,11 @@ impl Storage {
                     serve.active.clone(),
                     paths,
                 );
-                v.mount(vfs::CDROM_DEVICE, dvd).map_err(|e| format!("disc: mount: {e:?}"))?;
+                v.mount(vfs::CDROM_DEVICE, over(vfs::CDROM_DEVICE, dvd)).map_err(|e| format!("disc: mount: {e:?}"))?;
                 Some(serve)
             }
             None => {
-                v.mount(vfs::CDROM_DEVICE, disc).map_err(|e| format!("disc: mount: {e:?}"))?;
+                v.mount(vfs::CDROM_DEVICE, over(vfs::CDROM_DEVICE, disc)).map_err(|e| format!("disc: mount: {e:?}"))?;
                 None
             }
         };
@@ -306,22 +306,37 @@ impl Storage {
             let mounted = match (&levels, i) {
                 (Some(l), 0) => v.mount(
                     &device,
-                    vfs::level_map::LevelMapBackend::on_paths(
-                        data(p),
-                        l.root.clone(),
-                        l.builds.clone(),
-                        l.active.clone(),
-                        l.paths.clone(),
-                    )
-                    .with_preview(l.preview.clone()),
+                    over(
+                        vfs::DATA_DEVICE,
+                        vfs::level_map::LevelMapBackend::on_paths(
+                            data(p),
+                            l.root.clone(),
+                            l.builds.clone(),
+                            l.active.clone(),
+                            l.paths.clone(),
+                        )
+                        .with_preview(l.preview.clone()),
+                    ),
                 ),
-                (None, 0) => v.mount(&device, data(p)),
+                (None, 0) => v.mount(&device, over(vfs::DATA_DEVICE, data(p))),
                 _ => v.mount(&device, p.clone()),
             };
             mounted.map_err(|e| format!("{device}: mount: {e:?}"))?;
         }
         Ok(v)
     }
+}
+
+/// `volume`, mounted on `device`, with the map Forge built over it
+/// (`crate::placed`).
+#[cfg(feature = "services")]
+fn over<B: Backend>(device: &'static str, volume: B) -> crate::placed::Over<B> {
+    crate::placed::Over::new(device, volume)
+}
+
+#[cfg(not(feature = "services"))]
+fn over<B: Backend>(_device: &'static str, volume: B) -> B {
+    volume
 }
 
 #[cfg(test)]

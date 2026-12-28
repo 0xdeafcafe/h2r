@@ -17,14 +17,14 @@ import { EXTRA_INFO, EXTRA_KINDS, FOLDER_HANDLES, extraCode, fileOf, folderFiles
 import type { ImportStep } from "./installState";
 import { dataRoot } from "./dataRoot";
 import { loadForge, saveForge, type ForgeFiles } from "./forgeKeep";
-import { ForgeMaker } from "./forgeMaker";
+import { BuiltFiles, ForgeMaker } from "./forgeMaker";
 import { SideWorker } from "./side";
 import { keeps, type Kept } from "./gameKeep";
 import { cachedLift, entryName, opfsStore } from "./liftCache";
 import { functionImports, functionTable, liftStage, outcomeName, quitOf, runnable, runtimeWasmUrl, sizeOf, trapReason, type GameReply, type GameRequest } from "./liftedRun";
 import { liveNet } from "./liveNet";
 import { frameClock } from "./workerFrames";
-import { FORGE_MAP, PLAY_MAP, pageLink, playOptions } from "./studioPlay";
+import { PLAY_MAP, pageLink, playOptions } from "./studioPlay";
 import { measured, PHASES, StepStats, TRIPS } from "./stepStats";
 import { PRESENTED, runFrame, type FrameResult, type FrameRuntime } from "./workerPace";
 import { TUBE_PIXELS, tubeCrop } from "./viewSwap";
@@ -121,6 +121,8 @@ interface Runtime {
   /** What Forge asks next (./forgeMaker.ts), its length; and an answer, with the file `handle`. */
   h2rt_forge_ask?(): number;
   h2rt_forge_answer?(ptr: number, len: number, handle: number): number;
+  /** Whether the game may still read the file `handle` of an answer: nonzero while it may. */
+  h2rt_forge_keeps?(handle: number): number;
   /** Feature `services`: the samples waiting, interleaved stereo at 48 kHz, into `max` floats at `out`; how many. */
   h2rt_audio_take?(out: number, max: number): number;
 }
@@ -158,8 +160,8 @@ let extras: ExtraFiles | undefined;
 let folderByHandle = new Map<number, File>();
 /** The level Studio hands over, when it is not the disc's own (./studioPlay.ts). */
 let playMap: Blob | null = null;
-/** The built map the runtime reads now (`forge`). */
-let forgeMap: Blob | null = null;
+/** What Forge and Firefight built, while the runtime reads it (`forge`). */
+const built = new BuiltFiles((handle) => (rt?.h2rt_forge_keeps?.(handle) ?? 0) !== 0);
 /** The page's own agent link, for a game Studio plays. */
 let studio: ReturnType<typeof pageLink> | null = null;
 /** Where the samples go: an AudioWorklet's port (./gameSound.ts). */
@@ -237,7 +239,8 @@ const data = dataRoot((ptr, len) => bytesAt(rt!.memory, ptr, len), failure);
 /** The file the runtime names `handle`. */
 function fileAt(handle: number): Blob | null {
   if (handle === PLAY_MAP) return playMap;
-  if (handle === FORGE_MAP) return forgeMap;
+  const made = built.get(handle);
+  if (made) return made;
   return (handle >= FOLDER_HANDLES ? folderByHandle.get(handle) : fileOf(handle, disc, extras)) ?? null;
 }
 
@@ -388,12 +391,13 @@ function forge(m: Runtime, maker: ForgeMaker) {
   if (!m.h2rt_forge_ask || !m.h2rt_forge_answer) return;
   while (m.h2rt_forge_ask() !== 0) maker.ask(decoder.decode(result(m)));
   for (const { text, file } of maker.take()) {
-    forgeMap = file;
     let code = 0;
-    withBytes(m, encoder.encode(text), (ptr, len) => { code = m.h2rt_forge_answer!(ptr, len, FORGE_MAP); });
-    forgeMap = null;
+    const handle = file ? built.hold(file) : 0;
+    withBytes(m, encoder.encode(text), (ptr, len) => { code = m.h2rt_forge_answer!(ptr, len, handle); });
     if (code !== 0) log(decoder.decode(result(m)));
+    built.tidy();
   }
+  built.tidy();
 }
 
 async function start(q: Extract<GameRequest, { op: "start" }>) {

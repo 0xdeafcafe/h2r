@@ -1,10 +1,12 @@
 // What Forge and Firefight ask of the page while the game runs
 // (docs/apps/web-runtime/web-forge.md, "The build"): a map's hash, a built
-// map and Firefight's kits, made over the disc in a worker of its own (side.ts,
-// crates/apps/h2-web/src/forge_maps.rs), one ask at a time. The game worker
-// hands the runtime each answer between two steps.
+// map, Firefight's kits and what a session in Forge builds, made over the disc
+// in a worker of its own (side.ts, crates/apps/h2-web/src/forge_maps.rs), one
+// ask at a time. The game worker hands the runtime each answer between two
+// steps.
 
 import type { DiscFile, ForgeMade, Heard } from "./protocol";
+import { FORGE_FILES_FROM, FORGE_FILES_HELD } from "./studioPlay";
 
 /** An answer for `h2rt_forge_answer`, and the file it reads. */
 export interface ForgeAnswer { text: string; file: Blob | null }
@@ -15,9 +17,41 @@ export interface ForgeWorker {
   stop(): void;
 }
 
-type Ask = { kind: "hash"; map: string } | { kind: "build"; id: string; document: string } | { kind: "kits"; maps: string[] };
+type Ask = { kind: "hash"; map: string } | { kind: "build"; id: string; document: string } | { kind: "kits"; maps: string[] }
+  // A build of the session that is played: the game names it by its number.
+  | { kind: "job"; job: number; work: unknown };
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const step = (at: Heard) => `${at.doing}${at.of > 1 ? ` (${at.done + 1} of ${at.of})` : ""}`;
+
+/** The files that came with answers, each under a handle of its own while the
+ * runtime reads it: a map the session built is read for as long as it is
+ * played, the rest only while its answer is taken. */
+export class BuiltFiles {
+  private readonly files = new Map<number, Blob>();
+
+  /** `keeps`: whether the runtime still reads the file under a handle. */
+  constructor(private readonly keeps: (handle: number) => boolean) {}
+
+  get(handle: number): Blob | undefined {
+    return this.files.get(handle);
+  }
+
+  /** `file`'s handle. */
+  hold(file: Blob): number {
+    for (let handle = FORGE_FILES_FROM; handle < FORGE_FILES_FROM + FORGE_FILES_HELD; handle++) {
+      if (this.files.has(handle)) continue;
+      this.files.set(handle, file);
+      return handle;
+    }
+    throw new Error("the game is still reading every map Forge built");
+  }
+
+  /** Lets go of what the runtime has finished with. */
+  tidy() {
+    for (const handle of this.files.keys()) if (!this.keeps(handle)) this.files.delete(handle);
+  }
+}
 
 export class ForgeMaker {
   private readonly answers: ForgeAnswer[] = [];
@@ -57,19 +91,31 @@ export class ForgeMaker {
     try {
       this.worker ??= this.start();
       this.maps ??= await this.mapsOf(this.worker);
-      const heard = ask.kind === "build"
-        ? (at: Heard) => this.put({ kind: "says", id: ask.id, doing: `${at.doing}${at.of > 1 ? ` (${at.done + 1} of ${at.of})` : ""}` })
-        : ask.kind === "kits"
-          // The lobby says it is preparing them; how far it is goes in the log.
-          ? (at: Heard) => this.log(`Firefight: ${at.doing}${at.of > 1 ? ` (${at.done + 1} of ${at.of})` : ""}`)
-          : undefined;
-      const { answer, file } = await this.worker.ask<ForgeMade>({ op: "forge.make", files: this.maps, ask: text }, heard);
+      const { answer, file } = await this.worker.ask<ForgeMade>({ op: "forge.make", files: this.maps, ask: text }, (at) => this.heard(ask, at));
       this.put(answer, file);
     } catch (e) {
-      this.log(ask.kind === "kits" ? `Firefight: the maps were not made: ${said(e)}` : `Forge: ${ask.kind === "hash" ? ask.map : "a map"} was not read: ${said(e)}`);
+      this.log(ask.kind === "kits" ? `Firefight: the maps were not made: ${said(e)}` : `Forge: ${ask.kind === "hash" ? ask.map : "a map"} was not ${ask.kind === "hash" ? "read" : "built"}: ${said(e)}`);
       // A worker that ended is started again for the next one.
       this.stop();
-      this.put(ask.kind === "kits" ? { kind: "kits", kits: [], failures: [`The maps could not be made: ${said(e)}`] } : ask.kind === "hash" ? { kind: "hash", map: ask.map, hash: null } : { kind: "failed", id: ask.id, code: "variant_build", sentence: `The map could not be built: ${said(e)}` });
+      this.put(this.failed(ask, said(e)));
+    }
+  }
+
+  /** How far the worker is with `ask`, for who asked. */
+  private heard(ask: Ask, at: Heard) {
+    if (ask.kind === "build") this.put({ kind: "says", id: ask.id, doing: step(at) });
+    else if (ask.kind === "job") this.put({ kind: "doing", job: ask.job, doing: step(at) });
+    // The lobby says it is preparing them; how far it is goes in the log.
+    else if (ask.kind === "kits") this.log(`Firefight: ${step(at)}`);
+  }
+
+  /** The answer to an `ask` the worker could not do. */
+  private failed(ask: Ask, why: string) {
+    switch (ask.kind) {
+      case "kits": return { kind: "kits", kits: [], failures: [`The maps could not be made: ${why}`] };
+      case "hash": return { kind: "hash", map: ask.map, hash: null };
+      case "job": return { kind: "notMade", job: ask.job, sentence: `It could not be built: ${why}` };
+      case "build": return { kind: "failed", id: ask.id, code: "variant_build", sentence: `The map could not be built: ${why}` };
     }
   }
 

@@ -180,7 +180,7 @@ pub fn reload_keys<M: Gm>(m: &M, source: &str) -> Result<RetiredReloadKeys, Stri
 }
 
 /// A temporary multiplayer source can only be swapped from the menu.
-pub(crate) fn round_keys<M: Gm>(m: &M, source: &str) -> Result<RetiredReloadKeys, String> {
+pub fn round_keys<M: Gm>(m: &M, source: &str) -> Result<RetiredReloadKeys, String> {
     if m.u32(CURRENT) != Some(2) || m.u32(STATE) != Some(0) {
         return Err("waiting for the main menu and an idle map copier".into());
     }

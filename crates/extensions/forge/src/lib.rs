@@ -9,6 +9,7 @@ mod budget;
 pub mod camera;
 pub mod ext;
 pub mod files;
+pub mod jobs;
 #[cfg(test)]
 mod file_tests;
 pub mod kit;
