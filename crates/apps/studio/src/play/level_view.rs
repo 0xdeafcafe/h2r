@@ -1229,7 +1229,7 @@ impl Play {
         }
         view.step(app, self.world_size, || launch::find_h2(named.as_deref()), now);
         // The running game has the creatures of its own copy.
-        let by_game = self.picture_shown(app) && !self.upkeep.renderer_stays() && !app.run_takes_the_world();
+        let by_game = self.picture_shown(app) && !app.areas.rendered.needs_drawing() && !self.upkeep.renderer_stays() && !app.run_takes_the_world();
         view.run_seen = !by_game;
         app.creatures.drawn = !by_game && view.shows(app.session.world_rev());
         // Where the game draws the World, the plants are as its last build

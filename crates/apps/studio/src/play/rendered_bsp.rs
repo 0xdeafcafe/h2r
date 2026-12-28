@@ -38,8 +38,17 @@ impl Play {
             .then(|| app.pairing.view.drawn().map(|p| p.eye))
             .flatten();
         let live = Live { on_level, bsp, refusal, held: app.pairing.held, eye };
+        let frame = app.pairing.picture.as_ref().and_then(|p| Some((p.serial(), p.frame()?.rev)));
+        let landed = live.held && app.areas.rendered.switch.is_some_and(|s| Some(s.to()) == live.bsp);
         app.rendered_bsp_tick(live, now);
         let r = &mut app.areas.rendered;
+        if landed {
+            r.awaiting_frame = frame;
+            self.handover = Default::default();
+        } else if frame != r.awaiting_frame {
+            r.awaiting_frame = None;
+        }
+        if !r.live.held || !app.pairing.held { return; }
         let Some(Switch::Queued { to, why }) = r.switch else {
             return;
         };

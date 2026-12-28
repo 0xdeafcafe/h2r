@@ -118,27 +118,17 @@ pub(super) fn level_details_row(ui: &Ui, app: &mut App) {
     }
 }
 
-/// Loading and camera-switch notices over the World's top-left corner.
+/// The drawing stays visible on failure. Only an explicit retry resends.
 pub(crate) fn rendered_note(ui: &Ui, app: &mut App, [x, y, _w, _h]: [f32; 4]) {
-    let r = &app.areas.rendered;
-    let loading = r.switch.map(|s| r.name_of(s.to()));
-    let offer = r.offer.filter(|_| loading.is_none());
-    if loading.is_none() && offer.is_none() {
-        return;
-    }
+    let Some((_, detail)) = &app.areas.rendered.failed else { return };
     let back = ui.cursor_screen_pos();
     let pad = crate::ui::kit::tokens::density::space().item_spacing[0];
     ui.set_cursor_screen_pos([x + pad, y + pad]);
-    match (loading, offer) {
-        (Some(name), _) => crate::ui::kit::words::readout(ui, &format!("Loading {name}…"), None),
-        (None, Some(index)) => {
-            let name = r.name_of(index);
-            if crate::ui::kit::button::ghost(ui, &format!("Render {name}"), "world-render-bsp") {
-                app.dispatch(Action::Area(AreaAction::Render(index)));
-            }
-            tips::says(ui, format!("The camera is in {name}; the game renders another BSP"));
-        }
-        (None, None) => {}
+    crate::ui::kit::words::readout(ui, "The game could not show this part of the level.", None);
+    tips::says(ui, detail.as_str());
+    crate::ui::kit::bar::next(ui);
+    if Button::new("world-bsp-retry", "Try again", "Ask the held game to switch again").show(ui) {
+        app.areas.rendered.failed = None;
     }
     ui.set_cursor_screen_pos(back);
 }

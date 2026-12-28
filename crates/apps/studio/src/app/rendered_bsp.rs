@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
 use map::TagId;
 
 use super::App;
@@ -13,8 +14,6 @@ pub use list::ScenarioBsp;
 
 /// How long a switch may take to show in the game's status.
 pub const SWITCH_WAIT: Duration = Duration::from_secs(60);
-/// The least time between two of the camera's own switches.
-const FOLLOW_GAP: Duration = Duration::from_secs(2);
 
 /// Who asked for a switch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,18 +87,13 @@ pub struct RenderedBsp {
     pub switch: Option<Switch>,
     /// In a held game, switch to the BSP the editor camera goes into.
     pub follow: bool,
-    /// Another BSP holds the camera while the game plays: the World
-    /// offers to render it.
-    pub offer: Option<u16>,
-    /// The camera's last own switch, and a BSP it failed to switch to,
-    /// so it neither repeats nor retries.
-    followed: Option<Instant>,
-    failed: Option<u16>,
+    pub failed: Option<(u16, String)>,
+    pub awaiting_frame: Option<(u64, u64)>,
 }
 
 impl Default for RenderedBsp {
     fn default() -> Self {
-        Self { current: None, why: None, pinned: None, tracking: Default::default(), list: None, live: Live::default(), switch: None, follow: true, offer: None, followed: None, failed: None }
+        Self { current: None, why: None, pinned: None, tracking: Default::default(), list: None, live: Live::default(), switch: None, follow: true, awaiting_frame: None, failed: None }
     }
 }
 
@@ -241,87 +235,80 @@ impl App {
         true
     }
 
-    /// The Play pump's frame: the game's read-back is in `live`. A
-    /// switch the status shows is done (a pick frames the camera); one
-    /// that never shows fails; and the camera in another BSP's bounds
-    /// switches a held game or makes the World's offer.
+    /// A later pick supersedes a queued switch. A sent switch must finish
+    /// before the next one is sent, even when the eye returns to its start.
     pub(crate) fn rendered_bsp_tick(&mut self, live: Live, now: Instant) {
         self.scenario_bsps();
         self.areas.rendered.live = live;
         self.update_bsp();
-        let r = &mut self.areas.rendered;
-        if !r.live.on_level {
-            // The game left the level (or was never on it): nothing waits.
-            r.switch = None;
-            r.offer = None;
-            return;
-        }
-        if let Some(done) = r.landed() {
-            let name = r.name_of(done.to());
-            if done.why() == Why::Picked {
-                self.frame_bsp(done.to());
-                self.info(format!("The game renders {name}"));
-            }
-            return;
-        }
-        if let Some(Switch::Loading { to, why, since }) = r.switch
-            && now.saturating_duration_since(since) >= SWITCH_WAIT
-        {
-            r.switch = None;
-            if why == Why::Camera {
-                r.failed = Some(to);
-            }
-            let name = r.name_of(to);
-            self.error(format!(
-                "Rendered BSP: the game did not switch to {name} within {} s (its switch point did not come)",
-                SWITCH_WAIT.as_secs()
-            ));
-            return;
-        }
-        if r.switch.is_some() {
-            return;
-        }
-        let (Some(rendered), Some(eye)) = (r.live.bsp, r.live.eye) else {
-            r.offer = None;
-            return;
-        };
-        let into = self.session.collision().and_then(|c| c.locate(eye, Some(usize::from(rendered))))
-            .and_then(|at| u16::try_from(at.bsp).ok());
-        let r = &mut self.areas.rendered;
-        let into = into.filter(|&i| i != rendered && r.failed != Some(i));
-        if into.is_none() {
-            r.failed = None;
-        }
-        let auto = r.follow && r.live.held && r.live.refusal.is_none();
-        match into {
-            Some(i) if auto => {
-                r.offer = None;
-                if r.followed.is_none_or(|at| now.saturating_duration_since(at) >= FOLLOW_GAP) {
-                    r.followed = Some(now);
-                    r.switch = Some(Switch::Queued { to: i, why: Why::Camera });
-                }
-            }
-            other => r.offer = other,
-        }
+        self.areas.rendered.sync_game(now);
     }
 
-    /// The game refused or failed the switch (`sim.bsp.switch`'s error).
     pub(crate) fn rendered_bsp_refused(&mut self, to: u16, why: &str) {
         let r = &mut self.areas.rendered;
         if r.switch.is_some_and(|s| s.to() == to) {
-            if r.switch.is_some_and(|s| s.why() == Why::Camera) {
-                r.failed = Some(to);
-            }
+            r.failed = Some((to, why.to_owned()));
             r.switch = None;
         }
-        let name = r.name_of(to);
-        self.error(format!("Rendered BSP: the game refused {name}: {why}"));
+    }
+}
+
+impl RenderedBsp {
+    pub fn needs_drawing(&self) -> bool {
+        self.live.held && self.live.on_level && (self.switch.is_some()
+            || self.awaiting_frame.is_some() || self.current.is_some() && self.current != self.shown())
+    }
+
+    fn sync_game(&mut self, now: Instant) {
+        if !self.live.on_level || !self.live.held {
+            self.switch = None;
+            self.failed = None;
+            self.awaiting_frame = None;
+            return;
+        }
+        self.landed();
+        if let Some(Switch::Loading { to, since, .. }) = self.switch {
+            if now.saturating_duration_since(since) < SWITCH_WAIT { return; }
+            self.switch = None;
+            self.failed = Some((to, "The game took more than a minute".into()));
+        }
+        self.switch = None;
+        if self.failed.as_ref().is_some_and(|(to, _)| Some(*to) != self.current || self.current == self.shown()) {
+            self.failed = None;
+        }
+        if self.failed.is_none() && self.live.refusal.is_none()
+            && let (Some(to), Some(from), Some(why)) = (self.current, self.shown(), self.why)
+            && to != from
+        {
+            self.switch = Some(Switch::Queued { to, why });
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_held_game_switches_and_timeout_needs_a_retry() {
+        let mut r = RenderedBsp { current: Some(2), why: Some(Why::Selected), ..Default::default() };
+        r.live = Live { on_level: true, bsp: Some(0), ..Default::default() };
+        let now = Instant::now();
+        r.sync_game(now);
+        assert!(r.switch.is_none() && !r.needs_drawing());
+        r.live.held = true;
+        r.sync_game(now);
+        assert!(r.switch.is_some() && r.needs_drawing());
+        r.switch = Some(Switch::Loading { to: 2, why: Why::Selected, since: now });
+        r.sync_game(now + SWITCH_WAIT);
+        assert!(r.failed.is_some() && r.switch.is_none() && r.needs_drawing());
+        r.failed = None;
+        r.sync_game(now + SWITCH_WAIT);
+        assert!(r.switch.is_some());
+        r.live.held = false;
+        r.sync_game(now + SWITCH_WAIT);
+        assert!(r.switch.is_none());
+    }
 
     fn bsp(index: u16, lo: f32, hi: f32) -> ScenarioBsp {
         ScenarioBsp { index, tag: TagId(0xe000_0000 + u32::from(index)), name: format!("bsp_0{index}"), bounds: Some(([lo, 0.0, 0.0], [hi, 10.0, 10.0])) }
