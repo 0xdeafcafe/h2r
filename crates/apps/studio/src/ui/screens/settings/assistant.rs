@@ -329,9 +329,7 @@ impl Assistant {
             "Only the open draft"
         };
         Property { id: "settings-scope", tip, fixed: true, ..Property::default() }.form(ui, |w, _| {
-            field::Boxed { tip, width: w, icon: Some(Icon::Lock), ..Default::default() }.show(ui, |room| {
-                field::Shown::new("settings-scope-value", tip, scope, room).show(ui);
-            });
+            field::Boxed { tip, width: w, icon: Some(Icon::Lock), ..Default::default() }.says(ui, "settings-scope-value", scope);
         });
     }
 

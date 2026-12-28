@@ -88,7 +88,7 @@ impl Property<'_> {
     /// cursor. The mark is dragged by the name.
     pub(crate) fn lead(&self, ui: &Ui, w: f32, hit: &mut RowHit) -> Touch {
         let [x, y] = ui.cursor_screen_pos();
-        self.bar(x, y, size::form_row());
+        self.bar(x, y, row_height());
         ui.set_cursor_screen_pos([x + LEAD, y]);
         let on = self.name(ui, x + LEAD, (w - LEAD).max(1.0), size::form_row(), false, hit);
         if self.change != Change::None {
@@ -245,8 +245,8 @@ impl Property<'_> {
         let row = ui.get_id(self.id).raw();
         row_light(ui, row, [x, y], x + avail);
         let name = if on_page() {
-            self.bar(x, y, size::form_row());
-            let on = self.name(ui, x, label_w, size::form_row(), true, &mut hit);
+            self.bar(x, y, row_height());
+            let on = self.name(ui, x, label_w, row_height(), true, &mut hit);
             if self.change != Change::None {
                 self.carry_value(ui, &on);
             }
@@ -254,11 +254,11 @@ impl Property<'_> {
         } else {
             self.lead(ui, label_w - space::icon(), &mut hit)
         };
-        let inset = size::form_field();
+        let inset = (row_height() - size::field()) * 0.5;
         ui.set_cursor_screen_pos([x + label_w, y + inset]);
         let room = avail - label_w;
         ui.group(|| field(w, &name));
-        let foot = (ui.item_rect_max()[1] + inset).max(y + size::form_row());
+        let foot = (ui.item_rect_max()[1] + inset).max(y + row_height());
         let _ = crate::paint_probe::pose::anchor(self.id, self.tip.name, [y, foot], None);
         audit_form_row(ui, self.tip.name, [x, y, x + avail, foot], label_w - space::icon());
         let note_room = room - w - space::WORD;
@@ -283,6 +283,11 @@ fn audit_form_row(ui: &Ui, label: &str, area: [f32; 4], label_width: f32) {
 
 const PROPERTY_TRAIL: f32 = size::MARKER + 2.0 * space::FIELD;
 const MARK_HIT_PAD: f32 = 2.0;
+
+/// A page's rows stand a little further apart than a tag's, which are many.
+fn row_height() -> f32 {
+    if on_page() { PAGE_ROW } else { size::form_row() }
+}
 
 fn form_columns(avail: f32, depth: usize) -> (f32, f32) {
     if on_page() {
@@ -573,6 +578,11 @@ pub(crate) fn page(ui: &Ui, id: &str, body: impl FnOnce()) {
 /// Where a page's fields start, from the left of its rows: the name's room
 /// and the space after it.
 pub(crate) const PAGE_FIELD: f32 = 160.0;
+const PAGE_ROW: f32 = 24.0;
+/// The room over and under the rows of a page's section.
+const PAGE_GROUP: f32 = 6.0;
+/// The room beside a page's bands.
+const PAGE_BAND: f32 = 4.0;
 
 /// A tag's form in the window being drawn, which scrolls it: `body` draws
 /// its sections and rows. Once a section's own header has scrolled off, it
@@ -800,7 +810,10 @@ fn section_with(
     tools: impl FnOnce(),
     body: impl FnOnce(),
 ) {
-    let [x, y] = ui.cursor_screen_pos();
+    let [left, y] = ui.cursor_screen_pos();
+    let page = on_page() && entry.is_none();
+    let beside = if page { PAGE_BAND } else { 0.0 };
+    let x = left + beside;
     let Head { id, words, note, tools_w, .. } = *head;
     let empty = entry == Some("");
     let state = (!empty).then_some(*open);
@@ -808,7 +821,7 @@ fn section_with(
         *open = want;
     }
     let deep = depth();
-    let w = if entry.is_some() { ui.content_region_avail()[0].max(1.0) } else { section_width(ui) };
+    let w = if entry.is_some() { ui.content_region_avail()[0].max(1.0) } else { (section_width(ui) - 2.0 * beside).max(1.0) };
     let outer = || FORMS.with(|f| f.borrow().sections.iter().rev().find(|s| s.depth < deep).map(|s| s.ink));
     let ink = head.ink.unwrap_or_else(|| rail_in(outer()));
     let dl = theme::paint();
@@ -817,6 +830,9 @@ fn section_with(
     } else {
         Tip::new(words, "Folds and opens the section").key(Bound::Focused("Space")).note(note)
     };
+    if page {
+        ui.set_cursor_screen_pos([x, y]);
+    }
     let on = tight(ui, || touch(ui, &label(words, id), [(w - tools_w).max(1.0), size::BLOCK], &tip));
     section_face(&dl, [x, y], [x + w, y + size::BLOCK], &on);
     crate::paint_probe::structure("band", words, [x, y, x + w, y + size::BLOCK], &[]);
@@ -847,7 +863,8 @@ fn section_with(
         ui.set_cursor_screen_pos([x + w - tools_w, mid(y, size::BLOCK, size::field())]);
         tools();
     }
-    end_at(ui, [x, y + size::BLOCK + if *open { space::GROUP } else { 0.0 }]);
+    let over = if page { PAGE_GROUP } else { space::GROUP };
+    end_at(ui, [left, y + size::BLOCK + if *open { over } else { 0.0 }]);
     let at = FORMS.with(|f| {
         let mut f = f.borrow_mut();
         let words = match entry {
@@ -859,10 +876,14 @@ fn section_with(
     });
     if *open {
         FORMS.with(|f| f.borrow_mut().depth += 1);
-        let rail = if railed { RAIL } else { 0.0 };
-        ui.indent_by(rail);
+        // Told to indent by nothing, ImGui indents by its own step.
+        if railed {
+            ui.indent_by(RAIL);
+        }
         body();
-        ui.unindent_by(rail);
+        if railed {
+            ui.unindent_by(RAIL);
+        }
         FORMS.with(|f| f.borrow_mut().depth = deep);
         let foot = ui.cursor_screen_pos()[1];
         if railed {
@@ -876,10 +897,10 @@ fn section_with(
                 s.foot = foot;
             }
         });
-        end_at(ui, [x, foot + space::edge()]);
+        end_at(ui, [left, foot + if page { PAGE_GROUP } else { space::edge() }]);
         crate::paint_probe::form_group(words, [x, y, x + w, foot], y + size::BLOCK, ui.cursor_screen_pos()[1]);
     } else if !railed {
-        end_at(ui, [x, y + size::BLOCK]);
+        end_at(ui, [left, y + size::BLOCK]);
     }
 }
 

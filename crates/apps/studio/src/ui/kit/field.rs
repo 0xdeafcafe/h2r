@@ -244,6 +244,11 @@ impl Boxed<'_> {
         super::bar::stand(ui, size::field(), || self.draw(ui, draw))
     }
 
+    /// The box round words that nothing here changes.
+    pub(crate) fn says(&self, ui: &Ui, id: &str, words: &str) {
+        self.show(ui, |room| Shown { lead: VALUE_PAD, ..Shown::new(id, self.tip, words, room) }.show(ui));
+    }
+
     fn draw<T>(&self, ui: &Ui, draw: impl FnOnce(f32) -> T) -> T {
         let [x, y] = ui.cursor_screen_pos();
         let max = [x + self.width, y + size::field()];
@@ -1501,7 +1506,9 @@ impl<'a> Shown<'a> {
         }
         PLAIN.set(!self.pressed);
         let ink = if well.disabled { t::DISABLED } else { self.ink };
-        text(ui, &dl, x, on.min[1], height, on.max[0] - VALUE_PAD - x, ink, self.words);
+        // Words with no box round them have nothing to keep clear of.
+        let end = if self.pressed { on.max[0] - VALUE_PAD } else { on.max[0] };
+        text(ui, &dl, x, on.min[1], height, end - x, ink, self.words);
         if self.pressed {
             well.finish(ui, &dl, on.min, on.max, FieldBorder::Value(self.change), on.focused || on.held);
         } else {

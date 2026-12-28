@@ -220,10 +220,13 @@ fn check_rows(drawn: &[Drawn]) -> Vec<String> {
         // columns for their depth before checking the shared left edge.
         let base = RowGrid::at(0.0, 100.0, grid.level, 0.0);
         let nested = RowGrid::at(0.0, 100.0, here.level, 0.0);
+        // One with no picture has its name where the picture would be.
+        let bare = |g: &RowGrid| (g.name - g.icon).abs() < 0.5;
+        let named = if bare(grid) || bare(&here) { here.name } else { grid.name - base.name + nested.name };
         for (column, expected, actual) in [
             ("arrow", grid.arrow - base.arrow + nested.arrow, here.arrow),
             ("icon", grid.icon - base.icon + nested.icon, here.icon),
-            ("name", grid.name - base.name + nested.name, here.name),
+            ("name", named, here.name),
             ("value", grid.value, here.value),
             ("action", grid.action, here.action),
             ("right edge", grid.end, here.end),
@@ -412,7 +415,8 @@ mod tests {
                     assert_eq!(grids[0].icon, edge + super::super::row::row_inset());
                     assert_eq!(grids[1].arrow, grids[0].icon);
                     assert_eq!(grids[3].arrow, grids[1].icon);
-                    assert_eq!(grids[3].name, grids[4].name);
+                    assert_eq!(grids[3].name, grids[3].icon, "with no picture its name starts where one would");
+                    assert_eq!(grids[4].name, grids[4].icon + size::ICON + super::super::tokens::space::icon());
                     assert_eq!(grids[1].end - grids[1].action, size::row());
                     assert!(check_rows(&h.controls).is_empty());
                     assert!(crate::probe::says("grid-rows", "you see 150 units"));

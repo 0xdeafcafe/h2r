@@ -354,6 +354,9 @@ impl<'a> Row<'a> {
             grid.name += wide - size::ICON;
         } else if plain {
             grid.name = x + space::edge();
+        } else if !self.list && self.icon.is_none() && !self.picture_slot && self.swatch.is_none() && self.tick.is_none() {
+            // A branch with no picture: its name starts where one would.
+            grid.name = grid.icon;
         }
         let trail = self.trail.is_some() && grid.end > grid.action;
         let item = self.label.map_or_else(|| std::borrow::Cow::Owned(label(self.words, self.id)), std::borrow::Cow::Borrowed);
