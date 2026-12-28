@@ -2,7 +2,7 @@ use anyhow::{Context, Result, ensure};
 use dear_imgui_rs::Key;
 use serde_json::json;
 
-use super::{Walk, local_row};
+use super::Walk;
 use crate::app::menus::View;
 use crate::app::ui_flow::{Graph, To};
 
@@ -37,6 +37,7 @@ fn flow(w: &mut Walk<'_>) -> Result<()> {
     w.key(Key::Enter)?;
     let (n, _) = edge(&w.app.ui_flow())?;
     w.click(&format!("###flow-goes-{n}"))?;
+    w.reveal("##menu-flow-side", "###flow-send-side")?;
     w.gameplay_park()
 }
 
@@ -66,8 +67,15 @@ fn main_menu_route() -> Result<()> {
             w.gameplay_park()
         });
         w.step("picture", |w| {
-            let (field, edit) = local_row(w.gameplay_rect("###flow-to")?);
-            w.compare(&original, field, edit, true)
+            let [l, t, value, b] = w.gameplay_rect("###flow-to-name")?;
+            let pane =
+                w.h.scene
+                    .windows
+                    .iter()
+                    .find(|win| win.name.contains("##menu-flow-side"))
+                    .context("No Flow properties pane")?;
+            let r = pane.inner[2] - 4.0;
+            w.compare(&original, [l, t, r, b], [value, t, r, b], true)
         });
         w.step("undo", |w| {
             w.shortcut(Key::Z, false)?;

@@ -202,7 +202,7 @@ fn campaign_missions_from_disc() -> Result<()> {
         w.step("game", |w| {
             let (_, path) = w.app.game_setup.campaign.source.as_ref().context("no saved campaign")?;
             w.gameplay_package("Campaigns", path, "The campaign lists Outskirts first and Cairo Station second. Start it and verify the first level.", json!([
-                ["packages.list", {}], ["game.menu", {}], ["session.info", {}], ["campaign.route", {}]
+                ["packages.list", {}], ["game.menu", {}], ["session.status", {}], ["campaign.route", {}]
             ]))
         });
         Ok(())

@@ -770,11 +770,15 @@ impl FlowView {
     fn send_list(&mut self, cx: &mut Cx<'_, '_>, link: usize) {
         let ui = cx.ui;
         let opening = ui.is_window_appearing();
-        if opening {
-            ui.set_keyboard_focus_here();
-        }
-        field::search(ui, "menu-flow-to", Tip::new("Find a screen", "Shows only the screens with these words"), "A screen, or the title of a new one", &mut self.typed, LIST_W);
-        let enter = !opening && enter(ui);
+        let search = field::Search {
+            id: "menu-flow-to",
+            tip: Tip::new("Find a screen", "Return chooses the first matching destination").key(Bound::Focused("Return")),
+            hint: "A screen, or the title of a new one",
+            width: LIST_W,
+            count: "",
+        };
+        search.input(ui, &mut self.typed, &mut false, opening, dear_imgui_rs::InputTextFlags::empty());
+        let enter = !opening && field::returned(ui);
         let title = self.typed.trim().to_owned();
         let words = title.to_lowercase();
         let (mut to, mut new) = (None, false);

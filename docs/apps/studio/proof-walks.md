@@ -84,6 +84,16 @@ repository root, with `H2_DISC` set if the ISO is elsewhere, run
 scripts/agent-build cargo xtask test --lib --disc --no-ledger -p studio -E 'test(=headless::walks::geometry::coagulation_base_wall)'
 ```
 
+The gameplay walks live under `headless/walks/gameplay/`. Select them with
+`-E 'test(headless::walks::gameplay)'`. The three HUD walks and the Sandbox
+mixer need an extracted tag store with Lockout and the imported Halo and
+Halo 3 sandbox sources. Set `H2_TAGS` to that store. Each walk keeps its
+personal HUD design beside an isolated view of the store.
+
+Playlists uses the offline Live fixture for admin access. The walk opens
+and saves through the editor, then reopens the file from the command pane's
+`doc.open` form in a fresh Studio.
+
 ## Rules and limits
 
 `picture.rs` measures labels and checks layout, overlaps, overlay text and
@@ -113,6 +123,13 @@ It holds `packages/scratch/` and `check.json` with the viewpoint, expected
 result and ordered `h2 agent` calls. Load the patched map by ID. Check that
 gameplay is on the basename returned by `maps.load` before capturing the
 wall, picking its material and tracing collision. Reset the camera afterwards.
+
+Each gameplay walk writes a `game/check.json` with its launch instructions
+and runtime checks. The HUD walks supply the local design file. The other
+gameplay walks supply the saved package. Use the same disc. Check physical
+controller input, final HUDs and prompts, menu destinations, the rules
+script in a match, campaign launches and the playlist on an isolated Live
+service in their respective runtime.
 
 ## Related
 

@@ -17,7 +17,7 @@ const DESIGN: &str = "studio-huds.json";
 
 /// The imported tag data is a read source. Only the test's own tag root
 /// contains the writable personal design, separately for each walk.
-fn tag_view(root: &Path) -> Result<()> {
+pub(super) fn tag_view(root: &Path) -> Result<()> {
     let source = std::env::var_os("H2_TAGS").map(std::path::PathBuf::from)
         .unwrap_or_else(|| "tags".into()).canonicalize()
         .context("Set H2_TAGS to the extracted store with Lockout and the imported Halo and Halo 3 sandboxes")?;
@@ -70,10 +70,22 @@ fn editable_piece(w: &Walk<'_>, game: usize) -> Result<(WidgetKey, String)> {
         .filter_map(|widget| {
             let key = widget.key;
             let item = format!("###sandbox-hud-design-bitmap:{}", key.index);
-            let [x, y, right, bottom] = w.gameplay_rect(&item).ok()?;
+            let ([x, y, right, bottom], [cx, cy]) = w.h.scene.find(&item).ok()?;
+            let parts =
+                w.h.scene
+                    .items
+                    .iter()
+                    .filter(|widget| widget.label.contains("###sandbox-hud-design-"));
+            let covered = parts
+                .take_while(|widget| !widget.label.ends_with(&item))
+                .any(|widget| {
+                    let [l, t, r, b] = widget.rect;
+                    (l..r).contains(&cx) && (t..b).contains(&cy)
+                });
             let width = right - x;
             let height = bottom - y;
-            (x > l + 15.
+            (!covered
+                && x > l + 15.
                 && y > t + 15.
                 && right < r - 54.
                 && bottom < b - 20.

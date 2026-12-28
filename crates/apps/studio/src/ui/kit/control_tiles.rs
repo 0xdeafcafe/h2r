@@ -140,7 +140,7 @@ impl Board<'_> {
     /// The table and the grid walk in visual order, independent of the
     /// order the font stores its code points in.
     fn moved(&self, columns: usize, dx: isize, dy: isize) -> Action {
-        let i = self.order.iter().position(|u| *u == self.unit).unwrap_or(0);
+                            let i = self.order.iter().position(|u| *u == unit).unwrap_or(0);
         let dest = |n: usize, d: isize, end: usize| n.saturating_add_signed(d).min(end - 1);
         let (set, row) = if self.compare {
             (dest(self.set, dx, self.sets.len()), dest(i, dy, self.order.len()))
