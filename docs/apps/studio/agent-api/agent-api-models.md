@@ -802,6 +802,14 @@ permutation from the profile instead of by probability, and the network
 carrying the choice. Until that lands the methods stay planned; the
 editor side is small once the profile document exists.
 
+### Vehicle compilation
+
+`asset.compile {"asset":"fixture_vehicle"}` reads the named vehicle document
+from the active package and compiles its GLB into the open level in one
+undo step. The result lists the tags it makes, the slots and addresses it
+borrows, and the static checks. A refusal names the field or mark and the
+edit that mends it. See [Vehicle compiler](../../../tools/asset-compile/vehicle.md).
+
 ### Tests
 
 `model.*` runs its examples in `every_method_in_methods_has_a_test` on

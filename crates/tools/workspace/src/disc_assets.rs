@@ -82,6 +82,28 @@ impl Assets for OfDisc {
         Ok(Box::new(self.tags(map)?))
     }
 
+    fn donor_map(&mut self, keys: &[TagKey]) -> Result<Option<(TagKey, String)>, String> {
+        let mut maps = Vec::new();
+        let entries = hostfs::read_dir(&self.0).map_err(|e| format!("listing disc maps: {e}"))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| format!("listing disc maps: {e}"))?;
+            if let Some(stem) = entry.file_name().to_str().and_then(|n| n.strip_suffix(".map")) {
+                maps.push(stem.to_owned());
+            }
+        }
+        maps.sort();
+        crate::assets::find_donor(keys, maps, |name, candidates| {
+            let map = Map::from_reader(self.file(name)?).map_err(|e| format!("reading disc map {name}: {e}"))?;
+            Ok(candidates.iter().enumerate().find_map(|(i, key)| {
+                map.tags().iter().find_map(|tag| {
+                    let name = tag.name.as_ref()?;
+                    (tag.group == key.group && name.eq_ignore_ascii_case(&key.path))
+                        .then(|| (i, TagKey::new(tag.group, name.clone())))
+                })
+            }))
+        })
+    }
+
     fn shared(&mut self, key: &TagKey, _map: &str, (file, offset, len): SharedPlace) -> Result<Vec<u8>, String> {
         let named = SHARED.iter().find(|(_, f)| *f == file);
         let (name, _) = named.ok_or_else(|| format!("{}: its pixels are in the level's own file", key_text(key)))?;

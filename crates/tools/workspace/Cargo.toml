@@ -84,6 +84,7 @@ vfs.workspace = true
 # The `model` builder: the primitive YAML's mesh, the atlas and the tags a
 # look is built into; the content stage (`stage`) is its map build.
 content-kit = { path = "../content-kit" }
+asset-compile = { path = "../asset-compile" }
 # A `model` item that is a mesh file brought in (`structure_import::model`),
 # and a mesh of a sky's own.
 structure-import = { path = "../structure-import" }
@@ -116,6 +117,10 @@ vr-grip.workspace = true
 live-proto.workspace = true
 
 [dev-dependencies]
+asset-compile = { path = "../asset-compile", features = ["fixture"] }
+asset-flow = { path = "../asset-flow" }
+h1-contract.workspace = true
+h1-sim = { path = "../../games/h1-sim" }
 tag-defs-data.workspace = true
 # The games' manifests, registered as the composition roots do, for the
 # dual wield tests (`sandbox_dual_wield_tests`).

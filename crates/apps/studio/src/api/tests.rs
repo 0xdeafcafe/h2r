@@ -43,6 +43,7 @@ mod ai_tests;
 mod asset_maker_tests;
 mod markers_tests;
 mod assets_tests;
+mod asset_compile_tests;
 mod nodes_tests;
 mod chain_tests;
 mod layout_tests;
@@ -2752,6 +2753,11 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                 assert_eq!(e.data.unwrap()["lane"], lane);
             }
             (Some(_), Ok(v)) => panic!("{} is planned but answered {v}", d.name),
+            (None, Err(e)) if d.name == super::asset_compile::NAME && e.code == code::REFUSED => {
+                let report = e.data.unwrap();
+                assert_eq!(report["made"], json!([]));
+                assert_eq!(report["refused"][0]["field"], "level");
+            }
             // Only macOS and Linux have the per-thread sampler.
             #[cfg(not(any(target_os = "macos", target_os = "linux")))]
             (None, result) if d.name == m::STUDIO_THREADS => {

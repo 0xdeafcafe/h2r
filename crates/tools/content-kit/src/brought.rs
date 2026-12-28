@@ -413,7 +413,14 @@ fn into_bone(t: &Transform) -> Transform {
 /// The tags' shapes of `model`: what is drawn, what shots hit and what it
 /// bumps by.
 pub fn shapes(model: &Brought) -> Result<Shapes> {
+    shapes_with_hull(model, &[])
+}
+
+fn shapes_with_hull(model: &Brought, excluded_hull_parts: &[&str]) -> Result<Shapes> {
     model.check()?;
+    for name in excluded_hull_parts {
+        ensure!(model.parts.iter().any(|p| p.name == *name), "{name}: no such part to exclude from the solid hull");
+    }
     let mut notes = Vec::new();
     let (mut drawn, mut of) = (Vec::new(), Vec::new());
     for (i, part) in model.parts.iter().enumerate() {
@@ -434,7 +441,9 @@ pub fn shapes(model: &Brought) -> Result<Shapes> {
 
     let places = model.places();
     let (mut shots, mut bumps) = (Vec::new(), Vec::new());
+    let solid_parts = model.parts.iter().filter(|p| !excluded_hull_parts.contains(&p.name.as_str())).count();
     for part in &model.parts {
+        let solid = !excluded_hull_parts.contains(&part.name.as_str());
         // A face follows the bone that moves its first corner most.
         let mut by_bone: BTreeMap<usize, (Vec<[u32; 3]>, Vec<u16>)> = BTreeMap::new();
         for f in &part.faces {
@@ -448,13 +457,15 @@ pub fn shapes(model: &Brought) -> Result<Shapes> {
             let back = into_bone(&places[bone]);
             let points: Vec<[f32; 3]> = part.vertices.iter().map(|v| back.point(v.position)).collect();
             let polygons = from_render(&points, &faces, &paints, &FromRender::default());
-            let whole = closed(&polygons);
+            let whole = solid && closed(&polygons);
             let used: Vec<[f32; 3]> = faces.iter().flatten().map(|i| points[*i as usize]).collect();
             let simple = round(&used);
             let built = compile(polygons, model.paints.len());
-            let cells = built.as_ref().filter(|(_, lost)| whole && *lost == 0).map(|(bsp, _)| physics::solid_cells(bsp));
-            let pieces = cells.filter(|c| !c.is_empty() && c.len() <= MAX_PIECES / model.parts.len().max(1)).or_else(|| simple.clone().map(|h| vec![h]));
-            bumps.extend(pieces.unwrap_or_default().iter().map(|h| h.transformed(&places[bone])));
+            if solid {
+                let cells = built.as_ref().filter(|(_, lost)| whole && *lost == 0).map(|(bsp, _)| physics::solid_cells(bsp));
+                let pieces = cells.filter(|c| !c.is_empty() && c.len() <= MAX_PIECES / solid_parts).or_else(|| simple.clone().map(|h| vec![h]));
+                bumps.extend(pieces.unwrap_or_default().iter().map(|h| h.transformed(&places[bone])));
+            }
             match (built, &simple) {
                 (Some((bsp, lost)), _) => {
                     if lost > 0 {
@@ -549,7 +560,49 @@ pub fn paths(model: &Brought, path: &str) -> Vec<(FourCC, String)> {
 /// is the graph of the skeleton its bones are of, when they are a game
 /// model's.
 pub fn install(set: &mut TagSet, shading: &Shading, path: &str, model: &Brought, animation: Option<TagId>) -> Result<(Added, Vec<String>)> {
-    let shapes = shapes(model)?;
+    install_rigged(set, shading, path, model, animation, &[], &[])
+}
+
+/// A marker in the space of one of the model's bones. Markers with the
+/// same name go in one group available in every permutation.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RigMarker {
+    pub name: String,
+    pub node: usize,
+    pub translation: [f32; 3],
+    pub rotation: [f32; 4],
+}
+
+/// Adds a brought model with its rig's markers. Parts with their own
+/// ground contacts stay in the render and shot tags and out of the solid
+/// physics hull.
+pub fn install_rigged(
+    set: &mut TagSet,
+    shading: &Shading,
+    path: &str,
+    model: &Brought,
+    animation: Option<TagId>,
+    markers: &[RigMarker],
+    excluded_hull_parts: &[&str],
+) -> Result<(Added, Vec<String>)> {
+    let mut shapes = shapes_with_hull(model, excluded_hull_parts)?;
+    let mut groups_by_name = BTreeMap::<&str, Vec<src::MarkerInstance>>::new();
+    for marker in markers {
+        ensure!(marker.node < model.bones.len(), "{}: its marker's bone is missing", marker.name);
+        ensure!(!marker.name.is_empty(), "a marker has no name");
+        ensure!(marker.translation.iter().chain(&marker.rotation).all(|c| c.is_finite()), "{}: its marker pose needs finite numbers", marker.name);
+        groups_by_name.entry(&marker.name).or_default().push(src::MarkerInstance {
+            region: -1,
+            permutation: -1,
+            node: marker.node as i8,
+            translation: marker.translation,
+            rotation: marker.rotation,
+        });
+    }
+    shapes.render.markers = groups_by_name.into_iter().map(|(name, instances)| src::Marker {
+        name: name.to_owned(),
+        instances,
+    }).collect();
     groups(set);
     set.add_group(FourCC(*b"coll"), None, None);
     for (group, path) in paths(model, path) {

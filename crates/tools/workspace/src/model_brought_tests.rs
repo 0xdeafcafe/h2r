@@ -91,3 +91,92 @@ fn bones_the_map_does_not_have_are_refused() {
     let why = build_map(&fixture(0), &[p], &court()).unwrap_err().to_string();
     assert!(why.contains(r"hlmt:mine\nobody"), "{why}");
 }
+
+#[test]
+fn a_vehicle_model_item_requires_a_vehicle_document_in_its_mesh() {
+    let at = r"vehi:objects\vehicles\test\test";
+    let glb = kept(&plain());
+    let p = package(&[("assets/test.glb", at, &glb)]);
+    let key = crate::added_tag(&p.package.manifest.items[0]).unwrap();
+    assert_eq!(key.group, FourCC(*b"vehi"));
+    assert_eq!(key.path, r"objects\vehicles\test\test");
+    let found = check_package(&p);
+    assert_eq!(found.len(), 1);
+    assert!(found[0].what.contains("GLB has no vehicle document"), "{found:?}");
+}
+
+#[test]
+fn vehicle_documents_travel_with_the_mesh_and_use_the_same_donor_in_both_builds() {
+    let take: Take = serde_json::from_value(serde_json::json!({
+        "up": "z",
+        "scale": 1.0,
+        "vehicle": {
+            "format": 1,
+            "name": "test",
+            "kind": "vehicle",
+            "start": {"from": "vehi:fixtures\\donor"}
+        }
+    })).unwrap();
+    let glb = kept(&take);
+    assert_eq!(structure_import::model::read(&glb).unwrap().take, take);
+    let path = r"objects\vehicles\test\test";
+    let p = package(&[("assets/test.glb", &format!("vehi:{path}"), &glb)]);
+    assert_eq!(check_package(&p), vec![]);
+    let base = fixture(0);
+    let preview = crate::brought::build(crate::base::Base::Bytes(&base), &[crate::brought::Mesh { path, glb: &glb }]).unwrap_err();
+    let saved = build_map(&base, &[p], &court()).unwrap_err().to_string();
+    assert!(preview.contains(r"fixtures\donor"), "{preview}");
+    assert!(saved.contains(&preview), "{saved}");
+}
+
+#[test]
+fn both_vehicle_builds_find_a_missing_donor_in_the_local_tag_tree() {
+    use tags::repo::store::Manifest;
+    use tags::repo::{Body, LooseTag, Node, TagKey, TagRepo, Tree};
+
+    let root = std::env::temp_dir().join(format!("workspace-vehicle-donor-{}", std::process::id()));
+    let mut repo = TagRepo::create(&root).unwrap();
+    let donor = TagKey::new(FourCC(*b"vehi"), r"fixtures\donor");
+    // A donor header with the right controller and no model. Reaching the
+    // model check proves the vehicle was taken from the tree.
+    let mut bytes = vec![0; 0x300];
+    bytes[0x1f0] = 1;
+    let node = Node { bytes, count: 1, size: 0x300, align: 4, fields: Default::default() };
+    let tag = LooseTag { key: donor.clone(), body: Body::Tree(Tree { nodes: vec![node], ..Tree::default() }) };
+    repo.put(&tag).unwrap();
+    let manifest = Manifest { map: "fixture".into(), name: "fixture".into(), tags: vec![(donor, None)], ..Manifest::default() };
+    repo.put_manifest(&manifest, b"header").unwrap();
+
+    let take: Take = serde_json::from_value(serde_json::json!({
+        "up": "z",
+        "scale": 1.0,
+        "vehicle": {
+            "format": 1,
+            "name": "test",
+            "kind": "vehicle",
+            "start": {"from": "vehi:fixtures\\donor"}
+        }
+    })).unwrap();
+    let glb = kept(&take);
+    let path = r"objects\vehicles\test\test";
+    let base = fixture(0);
+    let preview = crate::brought::build_reported(
+        crate::base::Base::Bytes(&base),
+        &[crate::brought::Mesh { path, glb: &glb }],
+        Some(&root),
+    );
+    let p = package(&[("assets/test.glb", &format!("vehi:{path}"), &glb)]);
+    let saved = crate::build_map_streamed(
+        (&base).into(),
+        &[p],
+        &court(),
+        None,
+        Some(&mut crate::assets::Takes(root.clone())),
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+    let preview = preview.unwrap_err();
+    assert_eq!(preview.field, "start");
+    assert!(preview.why.contains("no readable model"), "{preview}");
+    let saved = saved.err().expect("the donor has no readable model").to_string();
+    assert!(saved.contains(&preview.to_string()), "{saved}");
+}

@@ -406,13 +406,16 @@ fn overlap(a: &Maps, b: &Maps) -> bool {
 }
 
 /// The tag a `tag`, `bitmap`, `model` or `sound` item adds (a `model`'s is
-/// its `hlmt`, a `sound`'s its `snd!`), from the manifest alone. A `bitmap`
+/// its `hlmt` or `vehi`, a `sound`'s its `snd!`), from the manifest alone. A `bitmap`
 /// painted over one the map has adds none ([`painted_tag`]).
 pub fn added_tag(item: &content::package::Item) -> Option<tags::repo::TagKey> {
     let path = item.tag.as_deref()?.replace('/', "\\");
     let group = match item.kind {
         Kind::Bitmap if item.like.is_some() => return None,
         Kind::Bitmap => map::FourCC(*b"bitm"),
+        Kind::Model if path.starts_with("vehi:") => {
+            return Some(tags::repo::TagKey::new(map::FourCC(*b"vehi"), path[5..].to_owned()));
+        }
         Kind::Model => map::FourCC(*b"hlmt"),
         Kind::Sound => map::FourCC(*b"snd!"),
         Kind::Tag => crate::tagitem::group_of_source(item.source.as_deref()?).ok()?,
