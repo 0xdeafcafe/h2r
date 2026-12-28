@@ -138,6 +138,38 @@ enum How {
     Right,
 }
 
+/// Nothing a page starts leaves its own folder: every folder of the user's is
+/// in `room`, no program can be started, and no file, notice, secret or
+/// clipboard of the machine is reached. A press on Install or on Show in
+/// Finder is safe on the machine of whoever runs this.
+fn alone(room: &Path) {
+    let none = room.join("nothing-here");
+    let home = room.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    // SAFETY: the tests take turns (`ONE_CONTEXT`), and nextest gives each a process.
+    unsafe {
+        for name in ["PATH", "SHELL"] {
+            std::env::set_var(name, &none);
+        }
+        for name in ["HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "H2_CACHE_ROOT", "H2_CONFIG_ROOT"] {
+            std::env::set_var(name, &home);
+        }
+    }
+    host_shell::keep_apart();
+    // The device builds look in Homebrew's folders whatever the PATH is.
+    #[cfg(target_os = "macos")]
+    {
+        let mut most = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        // SAFETY: reads and lowers a limit of this process alone.
+        unsafe {
+            assert_eq!(libc::getrlimit(libc::RLIMIT_NPROC, &mut most), 0);
+            most.rlim_cur = 0;
+            assert_eq!(libc::setrlimit(libc::RLIMIT_NPROC, &most), 0);
+        }
+        assert!(std::process::Command::new("/usr/bin/true").spawn().is_err(), "a page could start a program: nothing is pressed");
+    }
+}
+
 struct Hand<'p> {
     page: &'p Page,
     room: Room,
@@ -218,9 +250,7 @@ impl<'p> Hand<'p> {
     fn on(page: &'p Page) -> Result<Self> {
         let room = Room::new(page.name);
         room.clear();
-        // Nothing a page starts finds a program to run.
-        // SAFETY: the tests take turns (`ONE_CONTEXT`), and nextest gives each a process.
-        unsafe { std::env::set_var("PATH", "") };
+        alone(&room.0);
         let mut hand = Self {
             page,
             room,

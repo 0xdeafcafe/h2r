@@ -4,10 +4,14 @@
 use std::path::Path;
 
 use scenario_edit::{BlockKind, fixture};
+use tags::registry::Registry;
+use tags::repo::TagKey;
 
 use crate::app::dialogs::DialogError;
+use crate::app::graph::Address;
+use crate::app::shell::Dest;
 use crate::app::shell_tests::level_app;
-use crate::app::tag_tests::weap_id;
+use crate::app::tag_tests::{app_with_registry, weap_id};
 use crate::app::terrain::sheet::Recipe;
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, Doc};
@@ -115,6 +119,42 @@ fn weapon(app: &mut App) -> Result<(), String> {
     Ok(())
 }
 
+/// An invented level opened over every layout the build knows, for the pages
+/// of its tags.
+fn tags_of(room: &Path, bytes: Vec<u8>) -> App {
+    let mut app = app_with_registry(room, bytes, Registry::builtin()).0;
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.audition.headless = true;
+    app
+}
+
+/// A floor, its shader and the picture on it.
+fn textures(room: &Path) -> App {
+    tags_of(room, fixture::fixture_with_textured_bsp())
+}
+
+/// A line of dialogue with a mouth.
+fn spoken(room: &Path) -> App {
+    tags_of(room, crate::api::sound::tests::spoken_map())
+}
+
+/// Two effects.
+fn effects(room: &Path) -> App {
+    tags_of(room, crate::api::effect::tests::burst_map())
+}
+
+/// A stickman with a model, its looks and an animation graph, and a gun.
+fn stickman(room: &Path) -> App {
+    tags_of(room, crate::api::anim::tests::anim_map_parts(true, true, &["gun"], &|_, _| ()))
+}
+
+/// The first tag of `group` in front, on `lens`.
+fn first(app: &mut App, group: &[u8; 4], lens: &str) -> Result<(), String> {
+    let found = app.shown_tags().tags().iter().find(|t| t.group.0 == *group).map(|t| TagKey::new(t.group, t.name.as_str()));
+    let key = found.ok_or_else(|| format!("the invented level has no {}", String::from_utf8_lossy(group)))?;
+    app.go(Dest::Hop { address: Address::tag(&key), lens: lens.to_owned() })
+}
+
 /// One test a page, so that nextest runs them side by side.
 macro_rules! pages {
     ($($test:ident: $name:literal, $title:literal, $app:expr, $go:expr, $beside:expr;)*) => {
@@ -134,6 +174,10 @@ macro_rules! pages {
 
 const SELECT: Option<Go> = Some(Go::With(WorldTool::Select));
 const SHORTCUTS: Option<Go> = Some(Go::To("shortcuts"));
+/// The bar round a tag is pressed once, on the form of it.
+const SHADER_FORM: Option<Go> = Some(Go::Do(|app| first(app, b"shad", "data")));
+const SOUND_FORM: Option<Go> = Some(Go::Do(|app| first(app, b"snd!", "data")));
+const GRAPH_FORM: Option<Go> = Some(Go::Do(|app| first(app, b"jmad", "data")));
 
 /// The bars round every page: the menus, the toolbar, the tabs and the foot.
 #[test]
@@ -168,6 +212,18 @@ pages! {
     cinematics: "cinematics", "Cinematics", level, Go::To("cinematics"), SHORTCUTS;
     skybox: "skybox", "Skybox", level, Go::To("sky"), SHORTCUTS;
     tag: "tag", "A tag's values", level_app, Go::Do(weapon), SHORTCUTS;
+    tag_form: "tag-form", "Every field of a tag", textures, Go::Do(|app| first(app, b"shad", "data")), SHORTCUTS;
+    tag_bytes: "tag-bytes", "A tag in its bytes", textures, Go::Do(|app| first(app, b"shad", "bytes")), SHADER_FORM;
+    tag_changes: "tag-changes", "What is changed in a tag", textures, Go::Do(|app| first(app, b"shad", "changes")), SHADER_FORM;
+    tag_material: "tag-material", "Material", textures, Go::Do(|app| first(app, b"shad", "primary")), SHADER_FORM;
+    tag_picture: "tag-picture", "Picture", textures, Go::Do(|app| first(app, b"bitm", "primary")), SHADER_FORM;
+    tag_sound: "tag-sound", "Sound", spoken, Go::Do(|app| first(app, b"snd!", "primary")), SOUND_FORM;
+    tag_lips: "tag-lips", "Lips", spoken, Go::Do(|app| first(app, b"snd!", "mouth")), SOUND_FORM;
+    tag_face: "tag-face", "My face", spoken, Go::Do(|app| first(app, b"snd!", "face")), SOUND_FORM;
+    tag_effect: "tag-effect", "Effect", effects, Go::Do(|app| first(app, b"effe", "primary")), Some(Go::Do(|app| first(app, b"effe", "data")));
+    tag_model: "tag-model", "Model", stickman, Go::Do(|app| first(app, b"mode", "primary")), GRAPH_FORM;
+    tag_setup: "tag-setup", "A model and its looks", stickman, Go::Do(|app| first(app, b"hlmt", "primary")), GRAPH_FORM;
+    tag_animation: "tag-animation", "Animation", stickman, Go::Do(|app| first(app, b"jmad", "primary")), GRAPH_FORM;
     home: "home", "Home", empty, Go::To("home"), SHORTCUTS;
     getting_ready: "getting-ready", "Getting ready", empty, Go::To("getting-ready"), SHORTCUTS;
     guide: "guide", "Guide", empty, Go::To("guide"), SHORTCUTS;
@@ -197,6 +253,7 @@ pages! {
     rules: "rules", "Game type rules", level, Go::Do(|app| { app.rules.open_starter("slayer")?; app.open_page("rules") }), SHORTCUTS;
     skulls: "skulls", "Skulls", empty, Go::To("skulls"), SHORTCUTS;
     campaigns: "campaigns", "Campaigns", empty, Go::To("campaigns"), SHORTCUTS;
+    playlists: "playlists", "Playlists", empty, Go::To("playlists"), SHORTCUTS;
     game_content: "game-content", "Game types", empty, Go::To("game-content"), SHORTCUTS;
     menus: "menus", "Menus", empty, Go::To("ui"), SHORTCUTS;
     hud: "hud", "HUD", level, Go::To("hud"), SHORTCUTS;
