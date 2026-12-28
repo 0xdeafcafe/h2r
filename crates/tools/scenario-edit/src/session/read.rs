@@ -286,6 +286,12 @@ pub fn read_map_offering(
         derived: false,
         imported: false,
     };
+    // Multiple structures must be ready together before a held game can
+    // change structures. Do the decode on the opening worker.
+    #[cfg(feature = "native-preview")]
+    if options.build_scenes && doc.collision.bsps.len() > 1 {
+        doc.native_art();
+    }
     Ok(ReadMap {
         doc,
         camera,

@@ -260,10 +260,7 @@ pub mod rays;
 pub mod recordings;
 pub mod rig;
 /// The structures of the level.
-pub mod rendered_bsp {
-    mod list;
-    pub use list::ScenarioBsp;
-}
+pub mod rendered_bsp;
 pub mod rules_edit;
 pub mod script_edit;
 pub mod scripts;
@@ -432,8 +429,6 @@ pub(crate) mod script_files;
 pub(crate) mod screen_kit;
 #[path = "browser/side_reads.rs"]
 pub mod side_reads;
-#[path = "browser/structures.rs"]
-mod structures;
 #[path = "browser/tables.rs"]
 mod tables;
 #[path = "browser/ui_page.rs"]
@@ -736,7 +731,6 @@ pub struct App {
     pub cinematics: CinematicsTool,
     pub cinematic_drafts: cinematic_drafts::Drafts,
     pub(crate) piece_models: piece_models::PieceModels,
-    structures: structures::Structures,
     /// How far the level's own surfaces are read for its picture.
     level_art: level_art::LevelArt,
     /// How far its objects are.
@@ -927,7 +921,6 @@ impl App {
             env_tab: Default::default(),
             encounters: Default::default(),
             creatures: Default::default(),
-            structures: Default::default(),
             level_art: Default::default(),
             level_objects: Default::default(),
             level_scenery: Default::default(),

@@ -80,10 +80,8 @@ pub enum AreaAction {
     /// Switch the paired game's rendered BSP to this index of the
     /// scenario's structure BSP block, then frame the camera on it
     /// (`super::rendered_bsp`). Selection is left alone.
-    #[cfg(feature = "native")]
     Render(u16),
     /// Whether a held game follows the editor camera into another BSP.
-    #[cfg(feature = "native")]
     Follow(bool),
 }
 
@@ -103,7 +101,6 @@ pub struct BspAreas {
     pub selected: Option<Target>,
     /// The BSP the paired game renders, and the switch to another; kept
     /// across World revisions.
-    #[cfg(feature = "native")]
     pub rendered: super::rendered_bsp::RenderedBsp,
     /// The `World rev` the state below is for.
     rev: Option<u64>,
@@ -180,11 +177,9 @@ impl BspAreas {
     pub(super) fn sync(&mut self, session: &Session) {
         let rev = Some(session.world_rev());
         if self.rev != rev {
-            #[cfg(feature = "native")]
             let rendered = std::mem::take(&mut self.rendered);
             *self = BspAreas {
                 rev,
-                #[cfg(feature = "native")]
                 rendered,
                 ..BspAreas::default()
             };
@@ -261,10 +256,11 @@ impl App {
     pub(super) fn run_area(&mut self, a: AreaAction) {
         self.areas.sync(&self.session);
         match a {
-            #[cfg(feature = "native")]
             AreaAction::Render(index) => self.render_bsp(index, super::rendered_bsp::Why::Picked),
-            #[cfg(feature = "native")]
-            AreaAction::Follow(on) => self.areas.rendered.follow = on,
+            AreaAction::Follow(on) => {
+                self.areas.rendered.follow = on;
+                self.update_bsp();
+            }
             AreaAction::Mode(mode) => {
                 self.areas.mode = mode;
                 self.areas.hover = None;
@@ -375,6 +371,6 @@ mod tests {
 impl App {
     /// Resolve a point without changing the selection or the camera.
     pub fn bsp_at(&self, point: [f32; 3]) -> Option<u16> {
-        u16::try_from(self.session.collision()?.locate(point, None)?.bsp).ok()
+        u16::try_from(self.session.collision()?.locate(point, self.bsp_now().map(usize::from))?.bsp).ok()
     }
 }

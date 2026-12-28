@@ -265,6 +265,7 @@ impl World {
         place::coming(cx, self.carried.take());
         let now = self.at(tool);
         self.hands[now].frame(cx);
+        cx.app.update_bsp();
         cx.studio.viewport.tools.measure.show();
     }
 

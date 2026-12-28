@@ -65,16 +65,16 @@ impl Provider for Areas {
             ),
             def(
                 m::AREA_RENDERED,
-                "Which structure BSP the paired game renders, read back from the game's own status (`at.bsp`, its active BSP), not ick's guess: the scenario's BSPs in the game's order, the switch under way, the World toolbar's label (`Rendered BSP: bsp_02`, `Loading bsp_03…`), whether a held game follows the editor camera into another BSP, and the BSP the World offers to render while the game plays",
-                "{}",
-                r#"{"label":"string (the World toolbar's)","status":"string (the menu's line)","rendered":"integer|null (the game's active BSP, read back; null with no game on the level)","loading":"integer|null (the BSP a switch waits for)","on_level":"boolean (a game runs the open level)","refusal":"string|null (why a switch can't be sent now)","held":"boolean","follow":"boolean","offer":"integer|null","bsps":"[{index,tag,name,rendered,loading,bounds:{min,max}|null}]"}"#,
+                "Read Studio's current structure, the game's separate read-back and optionally locate a point",
+                r#"{"at?":{"point":"[x,y,z]"}}"#,
+                r#"{"current":"integer|null","why":"game|cinematic|selected|camera|picked|null","follow":"boolean","at":"integer|null","rendered":"integer|null","loading":"integer|null","bsps":"array"}"#,
                 "{}",
             ),
             def(
                 m::AREA_RENDER,
-                "Switch the BSP the paired game renders, as the World toolbar's Rendered BSP menu does: `bsp` is an index of the scenario's structure BSP block or a BSP's name (`bsp_03`). The game's own `switch_bsp` path stores the request (`sim.bsp.switch {bsp, queue: true}`), so its simulation, lighting and objects follow; once its status reads the BSP the camera frames it. Answered at once with `queued` (watch `area.rendered`'s `loading` and `rendered`). With no game on the level the camera frames the BSP and `refusal` says why nothing switched. `follow` sets whether a held game follows the editor camera. REFUSED for a BSP the level does not have",
-                r#"{"bsp?":"integer|string","follow?":"boolean"}"#,
-                r#"{"queued":"boolean (a switch went to the game)","framed":"boolean (the camera went to the BSP's bounds now)","label":"string","rendered":"integer|null","loading":"integer|null","refusal":"string|null","follow":"boolean"}"#,
+                "Pick and frame a structure by index or name, or resume following. Only a held game can switch.",
+                r#"{"bsp?":"integer|string","follow?":"boolean","at?":{"point":"[x,y,z]"}}"#,
+                r#"{"current":"integer|null","why":"string|null","at":"integer|null","queued":"boolean","framed":"boolean","rendered":"integer|null","loading":"integer|null","follow":"boolean"}"#,
                 r#"{"bsp":0}"#,
             ),
         ]
@@ -87,7 +87,7 @@ impl Provider for Areas {
             m::AREA_SELECT => select(app, &p),
             m::AREA_MODE => mode(app, &p),
             m::AREA_HOVER => hover(app, &p),
-            m::AREA_RENDERED => Ok(rendered(app)),
+            m::AREA_RENDERED => point(&p).map(|at| rendered(app, at)),
             m::AREA_RENDER => render(app, &p),
             _ => return None,
         })
@@ -212,7 +212,16 @@ fn hover(app: &mut App, p: &P) -> Reply {
     }))
 }
 
-fn rendered(app: &mut App) -> Value {
+fn point(p: &P) -> Result<Option<[f32; 3]>, agent_proto::RpcError> {
+    match p.get("at") {
+        Some(at) if at.is_object() => P(at).vec3("point").map(Some),
+        Some(_) => p.opt_vec3("at"),
+        None => p.opt_vec3("point"),
+    }
+}
+
+fn rendered(app: &mut App, point: Option<[f32; 3]>) -> Value {
+    app.update_bsp();
     let list = app.scenario_bsps();
     let r = &app.areas.rendered;
     let (shown, loading) = (r.shown(), r.switch.map(|s| s.to()));
@@ -238,7 +247,9 @@ fn rendered(app: &mut App) -> Value {
         "refusal": r.refusal(),
         "held": r.live.held,
         "follow": r.follow,
-        "offer": r.offer,
+        "current": r.current,
+        "why": r.why.map(|why| why.name()),
+        "at": point.and_then(|p| app.bsp_at(p)),
         "bsps": bsps,
     })
 }
@@ -246,6 +257,11 @@ fn rendered(app: &mut App) -> Value {
 fn render(app: &mut App, p: &P) -> Reply {
     if !app.session.is_open() {
         return Err(err(code::NO_DOCUMENT, "no map is open"));
+    }
+    let at = point(p)?;
+    app.update_bsp();
+    if p.get("bsp").is_some() && app.areas.rendered.live.on_level && !app.areas.rendered.live.held {
+        return Err(err(code::REFUSED, "Stop playing before choosing a structure"));
     }
     if let Some(on) = p.get("follow") {
         let on = on.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "follow: a boolean"))?;
@@ -267,9 +283,9 @@ fn render(app: &mut App, p: &P) -> Reply {
         let before = app.session.camera().target;
         app.perform(Action::Area(AreaAction::Render(index)), false).map_err(refused)?;
         queued = app.areas.rendered.switch.is_some_and(|s| s.to() == index);
-        framed = !queued && app.session.camera().target != before;
+        framed = app.session.camera().target != before;
     }
-    let mut out = rendered(app);
+    let mut out = rendered(app, at);
     out["queued"] = json!(queued);
     out["framed"] = json!(framed);
     Ok(out)

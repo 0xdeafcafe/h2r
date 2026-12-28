@@ -1,24 +1,5 @@
-//! The rendered BSP (docs/apps/studio/bsp-editing.md, "The rendered BSP"):
-//! which of the level's structure BSPs the paired game draws, and the
-//! switch to another. The game holds one structure BSP at a time (its
-//! active BSP, changed in retail by switch volumes and the scripts'
-//! `switch_bsp`); Studio's own drawing holds them all. Area selection
-//! ([`super::bsp_areas`]) only picks what Studio edits and frames.
-//!
-//! ```text
-//!  pick bsp_03 ──> Queued ──(Play pump: sim.bsp.switch {bsp, queue})──> Loading
-//!                                                                         │
-//!         the game's status reads at.bsp == 3 <───────────────────────────┘
-//!                 │
-//!                 └──> frame the camera on bsp_03 (a pick, not the camera's own switch)
-//! ```
-//!
-//! What the game renders is its status's `at.bsp`, read back every poll
-//! (`Play::pump_rendered_bsp`), never Studio's guess. In a held game the
-//! editor camera crossing into another BSP's bounds switches it
-//! (see `LevelCollision::locate`); while the game plays, its own switch volumes do, and
-//! the World offers the switch instead.
-
+//! The current structure and the paired game's separate read-back.
+//! See docs/apps/studio/bsp-editing.md, "The rendered BSP".
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -27,6 +8,7 @@ use map::TagId;
 use super::App;
 
 mod list;
+mod follow;
 pub use list::ScenarioBsp;
 
 /// How long a switch may take to show in the game's status.
@@ -42,6 +24,18 @@ pub enum Why {
     Picked,
     /// The editor camera went into the BSP's bounds: it stays where it is.
     Camera,
+    Game,
+    Cinematic,
+    Selected,
+}
+
+impl Why {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Picked => "picked", Self::Camera => "camera", Self::Game => "game",
+            Self::Cinematic => "cinematic", Self::Selected => "selected",
+        }
+    }
 }
 
 /// A switch on its way.
@@ -86,6 +80,10 @@ pub struct Live {
 /// the list is keyed by its own revision.
 pub struct RenderedBsp {
     list: Option<(u64, Arc<Vec<ScenarioBsp>>)>,
+    pub current: Option<u16>,
+    pub why: Option<Why>,
+    pub pinned: Option<u16>,
+    tracking: follow::Follow,
     pub live: Live,
     pub switch: Option<Switch>,
     /// In a held game, switch to the BSP the editor camera goes into.
@@ -101,7 +99,7 @@ pub struct RenderedBsp {
 
 impl Default for RenderedBsp {
     fn default() -> Self {
-        Self { list: None, live: Live::default(), switch: None, follow: true, offer: None, followed: None, failed: None }
+        Self { current: None, why: None, pinned: None, tracking: Default::default(), list: None, live: Live::default(), switch: None, follow: true, offer: None, followed: None, failed: None }
     }
 }
 
@@ -175,45 +173,29 @@ impl App {
         {
             return list.clone();
         }
-        let list = Arc::new(self.read_scenario_bsps());
+        self.areas.rendered = RenderedBsp::default();
+        let list = Arc::new(self.read_structures());
         self.areas.rendered.list = Some((rev, list.clone()));
         list
     }
 
-    fn read_scenario_bsps(&mut self) -> Vec<ScenarioBsp> {
-        if self.loaded_halo1().is_some() {
-            return Vec::new();
-        }
-        let Some(source) = self.session.source().cloned() else {
-            return Vec::new();
-        };
-        let Ok(mut map) = source.open() else {
-            return Vec::new();
-        };
-        let Ok(tags) = scenario_edit::geometry::scenario_bsps(&mut map) else {
-            return Vec::new();
-        };
-        let named: Vec<(TagId, String)> = tags
-            .iter()
-            .map(|&tag| {
-                let name = map.tag(tag).ok().and_then(|t| t.name.clone()).unwrap_or_else(|| format!("{:08x}", tag.0));
-                (tag, geometry_edit::areas::short_name(&name).to_owned())
+    fn read_structures(&self) -> Vec<ScenarioBsp> {
+        let Some(scenario) = self.session.scenario() else { return Vec::new() };
+        let bounds_of = |n: usize| {
+            let surfaces = self.session.collision()?.surfaces.iter().filter(|s| s.bsp == n);
+            surfaces.flat_map(|s| &s.ring).fold(None, |all: Option<([f32; 3], [f32; 3])>, p| {
+                let (min, max) = all.unwrap_or((*p, *p));
+                Some((std::array::from_fn(|k| min[k].min(p[k])), std::array::from_fn(|k| max[k].max(p[k]))))
             })
-            .collect();
-        let geoms = if named.len() > 1 { self.areas.geoms(&self.session) } else { Arc::default() };
-        named
-            .into_iter()
-            .enumerate()
-            .map(|(i, (tag, name))| {
-                let bounds = geoms.iter().filter(|g| g.target.tag == tag && g.min[0] <= g.max[0]).fold(None, |acc: Option<([f32; 3], [f32; 3])>, g| {
-                    Some(match acc {
-                        None => (g.min, g.max),
-                        Some((lo, hi)) => (std::array::from_fn(|k| lo[k].min(g.min[k])), std::array::from_fn(|k| hi[k].max(g.max[k]))),
-                    })
-                });
-                ScenarioBsp { index: i as u16, tag, name, bounds }
-            })
-            .collect()
+        };
+        let tags = scenario.structure_bsps().unwrap_or_default();
+        let multi = tags.len() > 1;
+        let listed = tags.into_iter().enumerate().filter_map(|(n, tag)| {
+            let name = scenario.tag_name(tag).map_or_else(|| format!("{:08x}", tag.0), str::to_owned);
+            let name = geometry_edit::areas::short_name(&name).to_owned();
+            Some(ScenarioBsp { index: u16::try_from(n).ok()?, tag, name, bounds: if multi { bounds_of(n) } else { None } })
+        });
+        listed.collect()
     }
 
     /// Render BSP `index` in the paired game (`AreaAction::Render`): the
@@ -226,23 +208,22 @@ impl App {
             self.error(format!("Rendered BSP: the level has {} structure BSPs; there is no BSP {index}", list.len()));
             return;
         };
-        let name = bsp.name.clone();
+        let index = bsp.index;
+        if why == Why::Picked {
+            if self.areas.rendered.live.on_level && !self.areas.rendered.live.held {
+                return;
+            }
+            self.frame_bsp(index);
+            let r = &mut self.areas.rendered;
+            r.pinned = Some(index);
+            r.follow = false;
+            r.current = Some(index);
+            r.why = Some(why);
+        }
         let r = &mut self.areas.rendered;
-        r.offer = None;
-        if r.shown() == Some(index) && r.switch.is_none() {
-            if why == Why::Picked {
-                self.frame_bsp(index);
-            }
-            return;
+        if r.live.held && r.refusal().is_none() && r.shown() != Some(index) && r.switch.is_none() {
+            r.switch = Some(Switch::Queued { to: index, why });
         }
-        if let Some(why_not) = r.refusal() {
-            if why == Why::Picked {
-                self.frame_bsp(index);
-                self.info(format!("Framed {name}; the game can't switch to it: {why_not}"));
-            }
-            return;
-        }
-        r.switch = Some(Switch::Queued { to: index, why });
     }
 
     /// Bring the camera round to a BSP's bounds. Returns whether it had
@@ -265,7 +246,9 @@ impl App {
     /// that never shows fails; and the camera in another BSP's bounds
     /// switches a held game or makes the World's offer.
     pub(crate) fn rendered_bsp_tick(&mut self, live: Live, now: Instant) {
+        self.scenario_bsps();
         self.areas.rendered.live = live;
+        self.update_bsp();
         let r = &mut self.areas.rendered;
         if !r.live.on_level {
             // The game left the level (or was never on it): nothing waits.
