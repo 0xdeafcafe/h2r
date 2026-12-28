@@ -181,11 +181,21 @@ once, holding Shift to add or Cmd to toggle. **Mirror** reflects the selected
 placement’s direction across the world X axis, leaving its position alone.
 
 Name and kind, then what it is, where it is, when it comes back, which game
-types have it, and its state in the running game with **Put it back**. Many
+types have it and, for linked placements, its state in the running game. Many
 picked at once show the values they share. The rest say "differ" and a typed
 value goes to all. For a placement with a script name, edit **Name** and
 press Return. The placement band’s menu frames, deletes, drops, turns or steers
-the selection and steps between placements of one kind.
+the selection and steps between placements of one kind. Right-click its
+heading to open the same menu.
+
+For a respawning item, **Gives** opens, finds or clears its collection.
+**Counts as** chooses which game settings affect it. **Turn** shows the
+heading in degrees. Pitch and roll appear when either is non-zero, and
+in **Every field**. **On the ground** shares the placement tool’s gravity
+setting. Turning it on drops the selection. **Counting from** controls
+what starts the timer. The game stream does not identify a multiplayer
+spawn by its collection, so its inspector cannot infer the live vehicle
+from a matching model.
 
 **Copy** puts the properties on the clipboard as text. **Paste** offers
 the copied values one at a time for placements of the same kind in this
@@ -196,15 +206,15 @@ file name, including fields in the closed **Every field** group. The Camera
 tool draws the level's camera handles. The Cinematics overlay of shot points
 and direction lines stays off the World picture unless a package cinematic is on display. A trigger volume has its box and what uses it.
 
-The Volume tool offers **Add trigger** when nothing is selected. **Box**
+The Volume tool offers **Add trigger** when nothing is selected. Choose **Trigger** or **Kill** in the kind or Add menu to put a box where the camera looks. Drawing on the ground creates a trigger. **Box**
 moves the whole volume. **Faces** puts a square at each face centre. Drag one or choose a side,
 enter a signed distance and press **Move face**. Positive goes outwards.
 **Keep opposite** holds the far side still. Untick it to grow or shrink
 both sides equally. Each length stops at 0.01 units. **Isolate** hides other
 trigger outlines. With Volume in hand, `volume.select {"index":0,"focus":true,"face":1}`
-picks the front face. Sides 0 to 5 are back, front, right, left, bottom and top.
+picks the far face. Sides 0 to 5 are near, far, right, left, bottom and top.
 
-**Used by** opens the matching trigger, condition or action in the open
+**Open event** in **Used by** opens the matching trigger, condition or action in the open
 events script. **Other uses** lists kill and structure links by volume index,
 including both BSPs of a switch. **Checks** follows the links. A sound action
 can use a named area as its source. **Sound** opens placed sound scenery,
@@ -304,8 +314,7 @@ Code: `crates/apps/studio/src/viewport/measure_tool.rs`.
 
 ### Place
 
-The Library turns to **Pieces**: palettes that fold, a picture for each thing,
-and the
+The Library turns to **Pieces**. Pick a palette for its pictures or list, sort by name, or browse the
 [structures of the player's own pack](../structure-pack.md#in-studios-library),
 which are dragged onto the level. A press takes a piece in hand, a drag
 carries it, and a right click keeps it as a favourite. In the level the piece
@@ -317,6 +326,9 @@ is seen where it will be before it is put down
 | **One** | Each press puts one down |
 | **Along a path** | Takes the Path tool with the piece as what it lays |
 | **Scatter** | A drag draws a box or a circle. Every point shows its piece, and **Place n** in the pane puts them down as one step of Undo |
+
+Hold Place or right-click **Any way round** for the other placement options.
+The list menu beside **New path** switches between One, Along a path and Scatter.
 
 **Level → Paths** lists the draft and the placed recipes. Pick one to
 work on it and double-click to frame it. The Path pane groups the length,

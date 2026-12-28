@@ -363,7 +363,7 @@ impl Tree<'_> {
         let position = scenario_edit::layout::block(kind).role(scenario_edit::Role::Position);
         let filter = self.finding() || app.bsp_only() && position.is_some();
         let items = kind == BlockKind::NetgameEquipment;
-        let names = (items && (self.finding() || self.level.open.contains(key))).then(|| items::names(app, scenario));
+        let names = (items::named(kind) && (self.finding() || self.level.open.contains(key))).then(|| items::names(app, scenario, kind));
         let item_name = |i: usize| names.as_ref()?.get(i).map(String::as_str);
         let query = self.find.to_lowercase();
         let found: Vec<usize> = if filter {
@@ -401,7 +401,7 @@ impl Tree<'_> {
             folds.sort_by_key(|(_, rows)| items::Kind::of(scenario, rows[0]));
         }
         let limit = if items { 4 } else { FEW };
-        if !self.finding() && folds.iter().skip(limit).any(|(_, rows)| {
+        if !self.finding() && self.level.to.is_some() && folds.iter().skip(limit).any(|(_, rows)| {
             rows.iter().any(|&i| self.level.to.as_deref() == Some(address((kind, i)).as_str()))
         }) {
             self.level.whole.insert(key.to_owned());
@@ -460,7 +460,7 @@ impl Tree<'_> {
         let id = address(entry);
         let named = Named::Object(entry);
         let editable = kind == BlockKind::DeviceGroups || scenario_edit::layout::block(kind).field("name index").is_some();
-        let own = || app.session.scenario().and_then(|s| tag_api::placement_name(s, kind, i)).unwrap_or_default();
+        let own = || item.or_else(|| app.session.scenario().and_then(|s| tag_api::placement_name(s, kind, i))).unwrap_or_default();
         if editable && self.name_row(named, &id) {
             return;
         }
@@ -1355,11 +1355,10 @@ impl Level {
         if find.is_empty() {
             let open = self.open.contains("level-root");
             let name = cx.app.session.map_name().unwrap_or("This level");
-            let hit = {
-                words::gap_after_item(ui, space::GROUP);
+            let hit = crate::ui::screens::parts::inset(ui, Pad { top: space::GROUP, ..Pad::default() }, |_| {
                 let _bold = words::push_bold(ui);
                 Row::new("level-root", name).icon(Icon::Level).tree(0, Some(open)).does("The level that is open").show(ui)
-            };
+            });
             if let Some(next) = hit.fold.or_else(|| hit.clicked.then_some(!open)) {
                 self.fold("level-root", next);
             }

@@ -480,9 +480,9 @@ fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
     let kinds: [(BlockKind, &str, &[&str]); 5] = [
         (NetgameFlags, "flag", &["placed-position-0", "placed-facing", "placed-type", "placed-team", "placed-identifier", "placed-group", "placed-free"]),
         (StartingLocations, "spawn", &["placed-position-0", "placed-facing", "placed-team"]),
-        (Weapons, "weapon", &["placed-position-0", "placed-rotation-0", "placed-palette-index", "placed-scale"]),
+        (Weapons, "weapon", &["placed-position-0", "placed-rotation-2", "placed-palette-index", "placed-scale"]),
         (Scenery, "scenery", &["placed-position-0", "placed-rotation-0", "placed-palette-index"]),
-        (NetgameEquipment, "item", &["placed-position-0", "placed-orientation-0", "placed-item"]),
+        (NetgameEquipment, "item", &["placed-position-0", "placed-orientation-2", "placed-item", "placed-type", "placed-ground", "placed-respawn-mode"]),
     ];
     for (kind, name, rows) in kinds {
         app.dispatch(Action::Select(Some((kind, 0))));

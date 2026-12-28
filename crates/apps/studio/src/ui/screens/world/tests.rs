@@ -937,6 +937,34 @@ fn position(app: &App, kind: BlockKind, index: usize) -> [f32; 3] {
 }
 
 #[test]
+fn an_item_shares_its_display_name_and_has_one_heading_when_level() {
+    world("world-item-fields", |h, app| {
+        let block = BlockKind::NetgameEquipment;
+        app.dispatch(Action::Select(Some((block, 0))));
+        app.dispatch(Action::SetField { block, index: 0, field: "orientation".into(), value: scenario_edit::Value::Vec3([1.0, 0.0, 0.0]), merge: None });
+        frames(h, app, 4);
+        let y = |id| h.scene.find(&format!("{PROPERTIES}>{id}")).unwrap().0[1];
+        assert!(y("##properties-copy") < y("##placed-search"));
+        assert!(y("##placed-search") < y("##placed-name"));
+        assert!(y("###placed-item") < y("###placed-type"));
+        assert!(y("##placed-orientation-2") < y("##placed-ground"));
+        assert!(y("##placed-respawn-time") < y("###placed-respawn-mode"));
+        assert!(y("###placed-respawn-mode") < y("##placed-abandon-limit"));
+        assert!(h.scene.find("##placed-orientation-1").is_err());
+        assert!(h.scene.find("###placed-go").is_err());
+        let before = parts::called(app, block, 0);
+        assert_eq!(before.1, "Weapon that comes back");
+        assert!(!before.0.contains('#'));
+        press(h, app, "pane-world-properties>##placed-name");
+        h.step(app, &Step::Type("courtyard_weapon".into())).unwrap();
+        h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
+        frames(h, app, 3);
+        assert_eq!(parts::selected(app).unwrap().0, "courtyard_weapon");
+        assert_eq!(items::names(app, app.session.scenario().unwrap(), block)[0], "courtyard_weapon");
+    });
+}
+
+#[test]
 fn a_placement_shows_its_own_rows_and_its_mark_puts_a_value_back() {
     world("world-placed", |h, app| {
         app.dispatch(Action::Select(Some((BlockKind::NetgameFlags, 0))));

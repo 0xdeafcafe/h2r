@@ -30,7 +30,7 @@ use crate::ui::issue_marks;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::button::{self, Button, Tool};
 use crate::ui::kit::flags::{self, Flag};
-use crate::ui::kit::field::{Change, Combo, DIFFER, Number, Shown, TextField};
+use crate::ui::kit::field::{Change, Combo, DIFFER, Number, Shown, TagField, TagHit, TextField};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -38,7 +38,7 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::layout::{self, Area, Len, Stick};
 #[cfg(feature = "native")]
 use crate::ui::screens::world::other_games;
-use crate::ui::screens::world::{land, parts};
+use crate::ui::screens::world::{items, land, parts};
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
 use crate::viewport::modal::Kind as Run;
@@ -59,6 +59,7 @@ fn part(kind: BlockKind, f: &FieldDef) -> Part {
     match (f.role, f.name) {
         (Role::Position | Role::Rotation | Role::Facing | Role::Scale, _) => Part::Place,
         (Role::PaletteIndex, _) | (_, "name index" | "team" | "item") => Part::What,
+        (_, "type") if kind == BlockKind::NetgameEquipment => Part::What,
         (_, "type" | "identifier" | "flags") if kind == BlockKind::NetgameFlags => Part::What,
         (_, "respawn time" | "abandon limit" | "respawn mode") => Part::Back,
         _ if f.ty == FieldType::TagRef => Part::What,
@@ -75,6 +76,7 @@ fn name(kind: BlockKind, f: &FieldDef, flag: Option<i64>) -> String {
         (_, "respawn time") => "After",
         (_, "respawn mode") => "Counting from",
         (_, "abandon limit") => "Left alone",
+        (_, "type") if kind == BlockKind::NetgameEquipment => "Counts as",
         (_, "item") if kind == BlockKind::NetgameEquipment => "Gives",
         (_, "power group") => "Power",
         (_, "position group") => "Opens with",
@@ -93,7 +95,9 @@ fn does(kind: BlockKind, f: &FieldDef, flag: Option<i64>) -> String {
         (Role::Rotation, _) => "How far it rolls, pitches and turns, in degrees",
         (Role::Facing, _) => "Which way it faces: degrees from X towards Y",
         (Role::Scale, _) => "How big it is, against how it was made",
-        (_, "respawn time") => "How long after it is taken it comes back. 0 is what its collection says",
+        (_, "type") if kind == BlockKind::NetgameEquipment => "Which settings of the game type apply to this item",
+        (_, "respawn time") => "How long until it comes back. 0 uses the time in its collection",
+        (_, "respawn mode") => "What starts the countdown until it comes back",
         (_, "abandon limit") => "How long it lies away from its place before it goes back",
         (_, "power group" | "position group") => "The machine group that works it: one switch can work several things",
         (_, "name index") => "What the level's scripts call it",
@@ -186,6 +190,8 @@ struct Asked {
     say: Option<String>,
     /// **Steer in 3D** was pressed.
     steer: bool,
+    rename: Option<String>,
+    ground: Option<bool>,
 }
 
 struct Sheet<'a> {
@@ -196,6 +202,8 @@ struct Sheet<'a> {
     kind: BlockKind,
     index: usize,
     asked: Asked,
+    raw: bool,
+    item_find: String,
 }
 
 /// The values a field picks from, each with its words.
@@ -234,6 +242,7 @@ impl Sheet<'_> {
             (_, Value::Int(x)) if said::is_byte_angle(f) => format!("{:.1}", said::byte_degrees(f, x)),
             (_, Value::Int(x)) => match self.choices(f).into_iter().find(|(v, _)| *v == x) {
                 Some((_, words)) => words,
+                None if !self.raw && f.name == "respawn mode" => "Never".to_owned(),
                 None => x.to_string(),
             },
         }
@@ -305,6 +314,8 @@ impl Sheet<'_> {
                 none.chain(palette.iter().enumerate().map(|(i, r)| (i as i64, self.tag_words(*r)))).collect()
             }
             "team" => said::team_choices(self.kind).into_iter().map(|team| (team, said::team_name(team))).collect(),
+            "type" if !self.raw && self.kind == BlockKind::NetgameEquipment => named(&items::CLASSES),
+            "respawn mode" if !self.raw => named(&["When it is taken", "When it is left", "Never"]),
             "type" if flags => said::FLAG_TYPES.map(|ty| (ty, said::flag_type_label(ty))).collect(),
             "flags" if flags => said::FLAG_RULES.map(|v| (v, said::flag_rules_label(v))).collect(),
             "power group" | "position group" => {
@@ -333,8 +344,10 @@ impl Sheet<'_> {
         let Some(&first) = values.first() else { return };
         let differ = values.iter().any(|v| *v != first);
         let flag = (self.kind == BlockKind::NetgameFlags).then(|| self.scenario.get(self.kind, self.index, "type").ok().and_then(Value::as_int)).flatten();
-        let id = format!("placed-{}", f.name.replace(' ', "-"));
-        let (name, help) = (name(self.kind, f, flag), does(self.kind, f, flag));
+        let prefix = if self.raw { "placed-raw" } else { "placed" };
+        let id = format!("{prefix}-{}", f.name.replace(' ', "-"));
+        let name = if self.raw { said::label(self.kind, f, flag) } else { name(self.kind, f, flag) };
+        let help = does(self.kind, f, flag);
         let tip = Tip::new(&name, &help);
         if f.name == "name index" {
             let called = |(k, i)| tag_api::placement_name(self.scenario, k, i);
@@ -395,7 +408,18 @@ impl Sheet<'_> {
         let ui = self.ui;
         let number = |step: f32, decimals: usize| Number::new(look.id, look.tip, look.w).step(step, decimals).unit(unit(f)).change(look.change).differs(look.differ);
         match (f.role, first) {
+            (Role::Rotation, Value::Vec3(v)) if !self.raw && items::named(self.kind)
+                && values.iter().all(|value| value.as_vec3().is_some_and(|p| p[1] == 0.0 && p[2] == 0.0)) =>
+            {
+                let mut yaw = v[0].to_degrees().rem_euclid(360.0);
+                if Number::new(&format!("{}-2", look.id), look.tip, look.w).step(0.5, 0).unit("°")
+                    .change(look.change).differs(look.differ).show_meter(ui, &mut yaw, Some([0.0, 360.0]))
+                {
+                    self.asked.edits.push((f.name, FieldEdit::Component(0, yaw.to_radians()), f.name));
+                }
+            }
             (_, Value::Vec3(v)) => self.axes(f, v, values, look),
+            (_, Value::Tag(r)) if self.kind == BlockKind::NetgameEquipment && !self.raw => self.item(f, look, r),
             (_, Value::Tag(r)) => {
                 let tags = self.tags();
                 let words: Vec<&str> = std::iter::once("None").chain(tags.iter().map(|(_, words)| words.as_str())).collect();
@@ -459,7 +483,8 @@ impl Sheet<'_> {
                 let choices = self.choices(f);
                 if choices.is_empty() {
                     let mut to = x as f32;
-                    if number(0.05, 0).show(ui, &mut to) {
+                    let meter = matches!(f.name, "respawn time" | "abandon limit").then_some([0.0, 120.0]);
+                    if number(if meter.is_some() { 1.0 } else { 0.05 }, 0).show_meter(ui, &mut to, meter) {
                         let (least, most) = match f.ty {
                             FieldType::U8 => (0.0, 255.0),
                             FieldType::I16 => (-32768.0, 32767.0),
@@ -475,6 +500,67 @@ impl Sheet<'_> {
                     self.set(f, Value::Int(choices[n].0));
                 }
             }
+        }
+    }
+
+    fn item(&mut self, f: &'static FieldDef, look: &Look<'_>, r: TagRef) {
+        let ui = self.ui;
+        let path = self.scenario.tag_name(r.id);
+        let class = crate::app::kinds::group_id(r.group);
+        let takes: Vec<_> = ITEM_GROUPS.iter().filter_map(|g| std::str::from_utf8(g).ok()).collect();
+        let field = TagField {
+            id: look.id, tip: look.tip, icon: items::Kind::of(self.scenario, self.index).icon(),
+            path: if r.is_none() && !look.differ { "" } else { look.words }, class: &class,
+            missing: !r.is_none() && path.is_none() && !look.differ, takes: &takes,
+            width: look.w, change: look.change, off: None,
+        };
+        let list = "##placed-item-list";
+        match field.show(ui) {
+            Some(TagHit::Open) if !look.differ => self.open(r.id),
+            Some(TagHit::Clear) => self.set(f, Value::Tag(TagRef::NONE)),
+            Some(TagHit::Pick) => {
+                self.item_find.clear();
+                menu::open_below(ui, list, false);
+            }
+            Some(TagHit::Drop(path)) => {
+                let mut matches = self.tags().into_iter().filter(|(tag, _)| {
+                    self.scenario.tag_name(tag.id).is_some_and(|p| p.eq_ignore_ascii_case(&path))
+                });
+                match (matches.next(), matches.next()) {
+                    (Some((tag, _)), None) => self.set(f, Value::Tag(tag)),
+                    _ => self.asked.say = Some("Choose the item from this level with Find".to_owned()),
+                }
+            }
+            _ => {}
+        }
+        let Some(_menu) = menu::popup(ui, list) else { return };
+        if ui.is_window_appearing() {
+            ui.set_keyboard_focus_here();
+        }
+        let width = size::DIALOG_PREVIEW;
+        crate::ui::kit::field::search(ui, "placed-item-find", Tip::new("Find", "Finds a collection or item by name"), "Find", &mut self.item_find, width);
+        let query = self.item_find.trim().to_lowercase();
+        let tags: Vec<_> = self.tags().into_iter().filter(|(tag, name)| {
+            name.to_lowercase().contains(&query) || self.scenario.tag_name(tag.id).is_some_and(|p| p.to_lowercase().contains(&query))
+        }).collect();
+        let height = size::dialog_row() * tags.len().clamp(1, 14) as f32;
+        let mut picked = None;
+        Area::here(ui, [width, height]).scroll(ui, "##placed-item-choices", |col| col.put(|_| {
+            if tags.is_empty() {
+                menu::group(ui, "None by that name");
+            }
+            for (tag, name) in tags {
+                let path = self.scenario.tag_name(tag.id).unwrap_or_default();
+                if MenuRow::new(&format!("placed-item-{:x}", tag.id.0), &name).icon(class::icon(tag.group))
+                    .does(path).check(tag == r && !look.differ).show(ui)
+                {
+                    picked = Some(tag);
+                }
+            }
+        }));
+        if let Some(tag) = picked {
+            ui.close_current_popup();
+            self.set(f, Value::Tag(tag));
         }
     }
 
@@ -537,7 +623,8 @@ impl Sheet<'_> {
         let Some(sets) = self.all.iter().map(|e| slots(*e)).collect::<Option<Vec<_>>>() else { return false };
         let Some(&first) = sets.first() else { return false };
         let differ = sets.iter().any(|s| *s != first);
-        let list: Vec<Flag<'_>> = games::ENGINES.iter().map(|(bit, name)| flag(*bit as u32, *name, if matches!(*bit, 1 | 9) { "Capture the Flag and Assault go together" } else { "Includes this placement in the game type" })).collect();
+        let mut list: Vec<Flag<'_>> = games::ENGINES.iter().map(|(bit, name)| flag(*bit as u32, *name, if matches!(*bit, 1 | 9) { "Capture the Flag and Assault go together" } else { "Includes this placement in the game type" })).collect();
+        list.sort_by_key(|flag| flag.bit);
         let before = first.engines().into_iter().fold(0u32, |bits, e| bits | 1 << e);
         let note = if differ { DIFFER.to_owned() } else { format!("{} of {}", before.count_ones(), list.len()) };
         form::band(ui, "placed-games-band", "Game types", &note, open);
@@ -602,6 +689,9 @@ impl Sheet<'_> {
     fn tools(&mut self) {
         use crate::app::shortcuts::Command;
         let ui = self.ui;
+        if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
+            menu::open_here(ui, "##placement-actions");
+        }
         if Tool::new("placed-tools", Icon::More, "Placement", "Go to, move or delete the selection").side(size::field()).show(ui) {
             menu::open_below(ui, "##placement-actions", false);
         }
@@ -677,8 +767,11 @@ pub(super) fn halves(w: f32, n: usize) -> f32 {
 }
 
 /// What the pane is called for the selection, and what it is.
-fn head(scenario: &Scenario, all: &[(BlockKind, usize)]) -> (String, String) {
+fn head(app: &App, scenario: &Scenario, all: &[(BlockKind, usize)]) -> (String, String) {
     if let &[(kind, index)] = all {
+        if items::named(kind) {
+            return parts::called(app, kind, index);
+        }
         let label = scenario.block(kind).def.label;
         return (said::title(scenario, kind, index).name, format!("{label} {index}"));
     }
@@ -692,6 +785,7 @@ fn head(scenario: &Scenario, all: &[(BlockKind, usize)]) -> (String, String) {
 pub(super) struct Placed {
     open: [bool; 8],
     pub(super) find: String,
+    item_find: String,
     steps: Steps,
 }
 
@@ -699,7 +793,7 @@ impl Default for Placed {
     fn default() -> Self {
         let mut open = [true; 8];
         open[3] = false;
-        Self { open, find: String::new(), steps: Steps::default() }
+        Self { open, find: String::new(), item_find: String::new(), steps: Steps::default() }
     }
 }
 
@@ -708,8 +802,8 @@ impl Placed {
         let all = app.session.selection();
         let mut out = super::Snapshot::default();
         let (Some(&(kind, index)), Some(scenario)) = (all.first(), app.session.scenario()) else { return out };
-        let sheet = Sheet { ui, app, scenario, all: &all, kind, index, asked: Asked::default() };
-        let (title, note) = head(scenario, &all);
+        let sheet = Sheet { ui, app, scenario, all: &all, kind, index, raw: false, item_find: String::new(), asked: Asked::default() };
+        let (title, note) = head(app, scenario, &all);
         out.add("Name", title);
         out.add("Kind", note);
         for f in app.session.shared_fields() {
@@ -742,8 +836,9 @@ impl Placed {
         Area::here(ui, room).scroll(ui, "##world-properties-placed", |col| col.put(|_| {
             let app = &*cx.app;
             let Some(scenario) = app.session.scenario() else { return };
-            let mut sheet = Sheet { ui, app, scenario, all: &all, kind, index, asked: std::mem::take(&mut asked) };
+            let mut sheet = Sheet { ui, app, scenario, all: &all, kind, index, raw: false, item_find: std::mem::take(&mut self.item_find), asked: std::mem::take(&mut asked) };
             self.sheet(&mut sheet);
+            self.item_find = sheet.item_find;
             asked = sheet.asked;
             edited = !asked.edits.is_empty() || !asked.actions.is_empty();
             if self.find.trim().is_empty() && let [(BlockKind::NetgameFlags, index)] = all.as_slice() {
@@ -764,6 +859,24 @@ impl Placed {
                 }
             }
         }));
+        if let Some(name) = asked.rename
+            && let Some(id) = cx.app.session.scenario().and_then(|s| s.block(kind).placement_id(index))
+        {
+            let world = cx.app.session.world_rev();
+            let names = &mut cx.app.world.spawn_names;
+            names.retain(|(rev, _), _| *rev == world);
+            if name.is_empty() {
+                names.remove(&(world, id));
+            } else {
+                names.insert((world, id), name);
+            }
+        }
+        if let Some(ground) = asked.ground {
+            cx.app.tool_options.gravity = ground;
+            if ground {
+                cx.actions.push(crate::ui::snap_to_ground_action(cx.app));
+            }
+        }
         if let Some(why) = asked.say {
             cx.app.info(why);
         }
@@ -782,16 +895,71 @@ impl Placed {
         self.steps.settle(cx, edited);
     }
 
+    fn identity(sheet: &mut Sheet<'_>, query: &str) -> bool {
+        let &[(block, index)] = sheet.all else { return false };
+        let ui = sheet.ui;
+        let item = block == BlockKind::NetgameEquipment;
+        let (name, note) = head(sheet.app, sheet.scenario, sheet.all);
+        let mut found = false;
+        if "name".contains(query) || name.to_lowercase().contains(query) {
+            found = true;
+            let tip = Tip::new("Name", if item {
+                "Display name while this level is open. Clear it to use the automatic name"
+            } else {
+                "The placement's name in Level"
+            });
+            if item || block == BlockKind::DeviceGroups || sheet.scenario.block(block).def.field("name index").is_some() {
+                let mut own = if items::named(block) { name.clone() } else { tag_api::placement_name(sheet.scenario, block, index).unwrap_or_default().to_owned() };
+                let _entry = ui.push_id(&format!("{}-{}-{index}", sheet.app.session.world_rev(), block.name()));
+                Property { id: "placed-name", tip, fixed: true, ..Default::default() }.show(ui, |w, _| {
+                    if TextField::new("placed-name", tip, &name, w).on_return().select_all().show(ui, &mut own) {
+                        let new = own.trim();
+                        if item {
+                            sheet.asked.rename = Some(new.to_owned());
+                        } else {
+                            sheet.asked.actions.push(Action::NameObject { block, index, name: (!new.is_empty()).then(|| new.to_owned()) });
+                        }
+                    }
+                });
+            } else {
+                shown(ui, "placed-name", tip, &name);
+            }
+        }
+        if "kind".contains(query) || note.to_lowercase().contains(query) {
+            shown(ui, "placed-kind", Tip::new("Kind", "The kind of placement"), &note);
+            found = true;
+        }
+        found
+    }
+
+    fn ground(sheet: &mut Sheet<'_>) {
+        let tip = Tip::new("On the ground", "Drop the selection now and rest new or nudged placements on the ground");
+        let mut on = sheet.app.tool_options.gravity;
+        let ui = sheet.ui;
+        land::property(ui, "placed-ground", tip, None, |_| {
+            if button::tick(ui, "placed-ground", &tip, &mut on, None) {
+                sheet.asked.ground = Some(on);
+            }
+        });
+    }
+
     fn sheet(&mut self, sheet: &mut Sheet<'_>) {
         let ui = sheet.ui;
         let fields = sheet.app.session.shared_fields();
         let kind = sheet.kind;
         let query = self.find.trim().to_lowercase();
         let multiplayer = sheet.app.session.cache_type() == Some(map::CacheType::Multiplayer);
+        let single_kind = sheet.all.iter().all(|(k, _)| *k == kind);
+        let item = kind == BlockKind::NetgameEquipment && single_kind;
+        let named = items::named(kind) && single_kind;
+        let mut found = Self::identity(sheet, &query);
         if !query.is_empty() {
-            let mut found = false;
+            if named && "on the ground".contains(query.as_str()) {
+                Self::ground(sheet);
+                found = true;
+            }
             for &f in &fields {
-                if SLOTS.contains(&f.name) {
+                if SLOTS.contains(&f.name) || (sheet.all.len() == 1 && f.name == "name index") {
                     continue;
                 }
                 if f.name.contains(query.as_str()) || name(kind, f, None).to_lowercase().contains(query.as_str()) {
@@ -808,26 +976,19 @@ impl Placed {
             return;
         }
         let of = |which: Part| fields.iter().copied().filter(move |f| part(kind, f) == which).collect::<Vec<_>>();
-        let (what, place, back, more) = (of(Part::What), of(Part::Place), of(Part::Back), of(Part::More));
-        let (name, note) = head(sheet.scenario, sheet.all);
-        if let &[(block, index)] = sheet.all {
-            let tip = Tip::new("Name", "The placement's name in Level");
-            if block == BlockKind::DeviceGroups || sheet.scenario.block(kind).def.field("name index").is_some() {
-                let mut own = tag_api::placement_name(sheet.scenario, block, index).unwrap_or_default().to_owned();
-                let _entry = ui.push_id(&format!("{}-{}-{index}", sheet.app.session.world_rev(), block.name()));
-                Property { id: "placed-name", tip, fixed: true, ..Default::default() }.show(ui, |w, _| {
-                    if TextField::new("placed-name", tip, &name, w).on_return().select_all().show(ui, &mut own) {
-                        let name = own.trim();
-                        sheet.asked.actions.push(Action::NameObject { block, index, name: (!name.is_empty()).then(|| name.to_owned()) });
-                    }
-                });
-            } else {
-                shown(ui, "placed-name", tip, &name);
-            }
-            shown(ui, "placed-kind", Tip::new("Kind", "The kind of placement and its number in the level"), &note);
+        let (mut what, place, mut back, more) = (of(Part::What), of(Part::Place), of(Part::Back), of(Part::More));
+        if item {
+            what.sort_by_key(|f| f.name != "item");
+            back.sort_by_key(|f| match f.name { "respawn time" => 0, "respawn mode" => 1, _ => 2 });
         }
-        let (title, count) = if sheet.all.len() == 1 { (sheet.scenario.block(kind).def.label, "") } else { (name.as_str(), note.as_str()) };
-        form::band_with(ui, "placed", title, count, &mut self.open[0], size::field(), || sheet.tools());
+        let (title, count) = if sheet.all.len() > 1 {
+            head(sheet.app, sheet.scenario, sheet.all)
+        } else if named {
+            (items::title(kind, sheet.scenario, sheet.index).to_owned(), String::new())
+        } else {
+            (sheet.scenario.block(kind).def.label.to_owned(), String::new())
+        };
+        form::band_with(ui, "placed", &title, &count, &mut self.open[0], size::field(), || sheet.tools());
         if self.open[0] {
             for field in what {
                 if sheet.all.len() != 1 || field.name != "name index" {
@@ -848,6 +1009,9 @@ impl Placed {
             form::band(ui, "placed-place", "Place", "", &mut self.open[1]);
             if self.open[1] {
                 place.into_iter().for_each(|f| sheet.row(f));
+                if named {
+                    Self::ground(sheet);
+                }
             }
         }
         if !back.is_empty() {
@@ -860,10 +1024,11 @@ impl Placed {
         let raw_slots = multiplayer && slots && !sheet.games(&mut self.open[7]);
         #[cfg(feature = "native")]
         self.in_the_game(ui, sheet.app);
-        let rest: Vec<_> = more.into_iter().filter(|f| raw_slots || !SLOTS.contains(&f.name)).collect();
+        let rest: Vec<_> = if named { fields } else { more.into_iter().filter(|f| raw_slots || !SLOTS.contains(&f.name)).collect() };
         if !rest.is_empty() {
             form::band(ui, "placed-more", "Every field", &rest.len().to_string(), &mut self.open[3]);
             if self.open[3] {
+                sheet.raw = named;
                 rest.into_iter().for_each(|f| sheet.row(f));
             }
         }
@@ -872,12 +1037,29 @@ impl Placed {
     /// What it is doing in the running game.
     #[cfg(feature = "native")]
     fn in_the_game(&mut self, ui: &Ui, app: &App) {
-        let Some(object) = live_object::selected(app) else { return };
+        let Some(object) = live_object::selected(app) else {
+            if matches!(app.session.selection().as_slice(), [(BlockKind::NetgameEquipment, _)])
+                && crate::play::select::matching(app) && super::super::view::in_play(app)
+            {
+                form::band(ui, "placed-live", "In the game", "running", &mut self.open[5]);
+                if self.open[5] {
+                    parts::lines(ui, Icon::Info, t::DIM, "The game does not report which object came from this spawn.");
+                }
+            }
+            return;
+        };
         form::band(ui, "placed-live", "In the game", if object.stale { "stopped" } else { "running" }, &mut self.open[5]);
         if !self.open[5] {
             return;
         }
         live_rows(ui, &object);
+        if let Some(at) = object.position
+            && let Some(entry) = app.session.selected()
+            && let Some(marker) = app.session.markers().iter().find(|m| (m.block, m.index) == entry)
+        {
+            let moved = (0..3).map(|k| (at[k] - marker.position[k]).powi(2)).sum::<f32>().sqrt();
+            shown(ui, "placed-live-moved", Tip::new("Moved", "Distance from its place in the level"), &format!("{moved:.1} units"));
+        }
     }
 }
 
@@ -917,7 +1099,7 @@ mod tests {
         }
         let f = |kind, field| block(kind).field(field).unwrap();
         assert_eq!(part(BlockKind::NetgameFlags, f(BlockKind::NetgameFlags, "type")), Part::What);
-        assert_eq!(part(BlockKind::NetgameEquipment, f(BlockKind::NetgameEquipment, "type")), Part::More);
+        assert_eq!(part(BlockKind::NetgameEquipment, f(BlockKind::NetgameEquipment, "type")), Part::What);
         assert_eq!(part(BlockKind::NetgameEquipment, f(BlockKind::NetgameEquipment, "respawn time")), Part::Back);
         assert_eq!(part(BlockKind::Scenery, f(BlockKind::Scenery, "rotation")), Part::Place);
     }

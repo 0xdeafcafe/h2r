@@ -1,7 +1,7 @@
 //! How Level, Properties and the picture describe multiplayer spawns.
 //! A collection is a tag shared by several placements. Its path alone
 //! cannot identify an individual placement.
-use scenario_edit::{Scenario, Value};
+use scenario_edit::{BlockKind, Scenario, Value};
 use scenario_edit::BlockKind::{NetgameEquipment as Items, NetgameFlags as Flags};
 use crate::app::{App, tag_api};
 use crate::ui::kit::icon::Icon;
@@ -46,6 +46,19 @@ impl Kind {
     }
 }
 
+pub(super) fn named(kind: BlockKind) -> bool {
+    matches!(kind, Items | BlockKind::Weapons | BlockKind::Vehicles | BlockKind::Equipment)
+}
+
+pub(super) fn title(kind: BlockKind, scenario: &Scenario, index: usize) -> &'static str {
+    match kind {
+        Items => Kind::of(scenario, index).title(),
+        BlockKind::Vehicles => "Vehicle",
+        BlockKind::Weapons => "Weapon",
+        _ => "Equipment",
+    }
+}
+
 fn base(s: &Scenario, i: usize) -> Option<(i64, [f32; 3])> {
     let get = |field: &str| s.get(Flags, i, field).ok();
     // Only CTF flag spawns and returns identify a team's base.
@@ -71,26 +84,26 @@ fn side(at: [f32; 3], bases: &[(i64, [f32; 3])]) -> Option<&'static str> {
 }
 
 /// Number repeated pieces on a side only when the side alone is ambiguous.
-pub(super) fn names(app: &App, s: &Scenario) -> Vec<String> {
+pub(super) fn names(app: &App, s: &Scenario, kind: BlockKind) -> Vec<String> {
     use std::collections::BTreeMap;
     let bases: Vec<_> = (0..s.block(Flags).len()).filter_map(|i| base(s, i)).collect();
-    let items = s.block(Items);
+    let items = s.block(kind);
     let mut totals = BTreeMap::new();
     let mut entries = Vec::with_capacity(items.len());
     for i in 0..items.len() {
-        let piece = s.object_tag(Items, i).and_then(|r| s.tag_name(r.id)).and_then(tag_api::path_leaf)
-            .map(str::to_owned).unwrap_or_else(|| Kind::of(s, i).title().to_lowercase());
-        let team = s.get(Items, i, "position").ok().and_then(Value::as_vec3).and_then(|p| side(p, &bases));
+        let piece = s.object_tag(kind, i).and_then(|r| s.tag_name(r.id)).and_then(tag_api::path_leaf)
+            .map(str::to_owned).unwrap_or_else(|| title(kind, s, i).to_lowercase());
+        let team = s.get(kind, i, "position").ok().and_then(Value::as_vec3).and_then(|p| side(p, &bases));
         let key = (team, piece);
         let number = totals.entry(key.clone()).or_insert(0);
         *number += 1;
         entries.push((key, *number));
     }
     entries.into_iter().enumerate().map(|(i, (key, n))| {
-        if let Some(name) = tag_api::placement_name(s, Items, i) {
+        if let Some(name) = tag_api::placement_name(s, kind, i) {
             return name.to_owned();
         }
-        if let Some(id) = items.placement_id(i)
+        if kind == Items && let Some(id) = items.placement_id(i)
             && let Some(name) = app.world.spawn_names.get(&(app.session.world_rev(), id))
         {
             return name.clone();

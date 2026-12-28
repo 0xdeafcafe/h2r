@@ -105,10 +105,10 @@ pub(super) fn placement_tools(cx: &mut Cx<'_, '_>, boxing: &mut bool) {
 pub(super) fn called(app: &App, kind: BlockKind, index: usize) -> (String, String) {
     let label = scenario_edit::layout::block(kind).label;
     let Some(scenario) = app.session.scenario() else { return (label.to_owned(), format!("#{index}")) };
-    if kind == BlockKind::NetgameEquipment {
-        let title = super::items::Kind::of(scenario, index).title();
-        let name = super::items::names(app, scenario).get(index).cloned().unwrap_or_else(|| title.to_lowercase());
-        return (name, format!("{title} that comes back"));
+    if super::items::named(kind) {
+        let title = super::items::title(kind, scenario, index);
+        let name = super::items::names(app, scenario, kind).get(index).cloned().unwrap_or_else(|| title.to_lowercase());
+        return (name, if kind == BlockKind::NetgameEquipment { format!("{title} that comes back") } else { title.to_owned() });
     }
     let (ty, _) = outliner::instance_columns(scenario, kind, index);
     let ty = (ty != "\u{2014}").then_some(ty);
