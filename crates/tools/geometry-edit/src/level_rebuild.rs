@@ -277,6 +277,9 @@ pub fn follow(
     Ok(Some((0..k).flat_map(|i| std::iter::once(out[i]).chain(inserts[i].iter().copied())).collect()))
 }
 
+/// Why an edit that folds a face over another is refused.
+const OVERLAP: &str = "it would lay one face over another on the same plane: use a smaller number, or pick fewer faces";
+
 impl StructureLevel {
     /// The level rebuilt after `sections` changed, with the portals and
     /// pathfinding that follow it. The error is the refusal's reason.
@@ -286,7 +289,11 @@ impl StructureLevel {
             .level
             .level
             .rebuild(sections, &planes, &Options::default())
-            .map_err(|e| format!("the collision compiler refuses the stroke: {e}"))?;
+            .map_err(|e| match e {
+                // It names polygons nobody can look up.
+                collision_build::Error::Overlap { .. } => OVERLAP.to_owned(),
+                e => format!("the collision compiler refuses the stroke: {e}"),
+            })?;
         let before: Vec<Tri> = sections.iter().flat_map(|s| s.before.iter().copied()).collect();
         let after: Vec<Tri> = sections.iter().flat_map(|s| s.after.iter().copied()).collect();
         let (mut gone, mut made) = (Vec::new(), Vec::new());

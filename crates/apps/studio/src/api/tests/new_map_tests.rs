@@ -97,7 +97,14 @@ fn map_new_names_why_it_cannot_start() {
     assert_eq!(code_of(api.call(&mut app, m::MAP_NEW, json!({"name": "9 lives"}))), code::REFUSED);
     assert_eq!(code_of(api.call(&mut app, m::MAP_NEW, json!({}))), code::INVALID_PARAMS);
     assert!(app.new_map_running().is_none());
-    assert!(!t.path("data").join("maps").join("yard").exists(), "nothing written");
+    let yard = t.path("data").join("maps").join("yard");
+    assert!(!yard.exists(), "nothing written");
+    // A name that is taken is said at once, not after the build.
+    std::fs::create_dir_all(&yard).unwrap();
+    let taken = api.call(&mut app, m::MAP_NEW, json!({"name": "Yard"})).unwrap_err();
+    assert_eq!(taken.code, code::REFUSED);
+    assert!(taken.message.contains("a level called yard already exists"), "{}", taken.message);
+    assert!(app.new_map_running().is_none());
 }
 
 #[test]

@@ -200,6 +200,37 @@ fn a_cut_under_the_portal_is_refused_and_changes_nothing() {
     assert!(s.level_change(structure()).is_none());
 }
 
+/// `t` as the three triangles round its middle, that lifted by `up`.
+fn divided(t: &Tri, up: f32) -> [Tri; 3] {
+    let [a, b, c] = t.points;
+    let mut mid: [f32; 3] = std::array::from_fn(|k| (a[k] + b[k] + c[k]) / 3.0);
+    mid[2] += up;
+    [[a, b, mid], [b, c, mid], [c, a, mid]].map(|points| Tri { points, material: t.material })
+}
+
+/// A loop cut goes round a whole level. The collision under it has nothing
+/// to follow, and a pull after it rebuilds what it pulled alone.
+#[test]
+fn dividing_faces_leaves_the_level_as_it_is() {
+    let src = map_bytes();
+    let level = read(&mut open(&src), structure()).unwrap();
+    let before = triangles(&session(&src));
+    let edit = |up: f32| {
+        let after = before.iter().enumerate().flat_map(|(i, t)| divided(t, if i == 0 { up } else { 0.0 })).collect();
+        SectionEdit { cluster: 0, before: before.clone(), after }
+    };
+    let cut = level.rebuild(&[edit(0.0)]).unwrap();
+    assert_eq!((cut.rebuilt.removed, cut.rebuilt.added), (0, 0));
+    assert_eq!(cut.rebuilt.level, level.level.level);
+    assert_eq!(cut.portals, vec![portal_points()]);
+
+    let (gone, made) = edit(0.5).changes();
+    assert_eq!((gone, made.len()), (vec![before[0]], 3), "only the one that was lifted");
+    let pulled = level.rebuild(&[edit(0.5)]).unwrap();
+    assert!(pulled.rebuilt.removed >= 1 && pulled.rebuilt.added >= 3);
+    assert!(verify::check(&pulled.rebuilt.level.bsp, 1).is_empty());
+}
+
 #[test]
 fn a_later_move_keeps_the_sculpted_level_in_step() {
     let src = map_bytes();

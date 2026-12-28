@@ -314,6 +314,10 @@ A cluster's level is rebuilt from every edited cluster of its structure
 (`collision_build::rebuild`, `Level::rebuild`), on the stroke and on every
 later edit of that structure:
 
+0. A triangle that was only divided is not a changed one: its pieces lie on
+   it, face its way, have its material and add up to its area
+   (`SectionEdit::changes`). So a loop cut round a whole level leaves the
+   collision and the portals as they are.
 1. Collision surfaces that are not on the render triangles stay.
    Surfaces on a changed triangle go; the changed triangles' new faces
    come in (`from_render`), with the attributes of the old surfaces of

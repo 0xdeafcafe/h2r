@@ -32,7 +32,8 @@ way to stand in a level: change a whole structure, or put
 offered last and the steps for Undo. Reading a style, making an offer,
 changing the building and looking for what fits all run on a thread of their
 own, one at a time (`building/work.rs`), so the window goes on. The status
-bar shows how far it is.
+bar shows how far it is. **Stop** frees the tool at once; the level that is
+being read off the disc is read to its end and kept for the next time.
 
 | Call | Does |
 |---|---|

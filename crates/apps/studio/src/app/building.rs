@@ -946,9 +946,10 @@ impl App {
     }
 
     /// Ends the offer or the read under way: what it made is gone. False when
-    /// nothing ran.
+    /// nothing ran. The tool is free at once: a level being read off the disc
+    /// takes many seconds, and nobody waits for the rest of it.
     pub(crate) fn building_stop(&mut self) -> bool {
-        let Some(work) = &self.building.work else { return false };
+        let Some(work) = self.building.work.take() else { return false };
         work.stop();
         true
     }
@@ -962,7 +963,6 @@ impl App {
         let (base, steps, turn, ready) = (card.made.base, card.made.steps.clone(), card.turn, ready.clone());
         if is_offering {
             self.building_stop();
-            self.building.work = None;
         }
         let is_in_hand = |(of, _): &&(Arc<InHand>, f32)| self.building.hand().is_some_and(|now| Arc::ptr_eq(now, of));
         if let Some((_, had)) = self.building.offer.shape.iter().find(is_in_hand) {

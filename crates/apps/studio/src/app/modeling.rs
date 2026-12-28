@@ -245,6 +245,12 @@ impl App {
             self.modeling.level_collision_rev += 1;
             self.modeling.for_rev = rev;
             self.modeling.own_saved.clear();
+            // The tool was open on the level that went. It would say it is
+            // open with nothing in it, and never open the next one.
+            if self.bsp.whole.is_some() {
+                self.whole_paint_end();
+                (self.bsp.whole, self.bsp.health) = (None, None);
+            }
         }
         // One made of a file is written in that ([`own`]).
         let own = self.own_modes();

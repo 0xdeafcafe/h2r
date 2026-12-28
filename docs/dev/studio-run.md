@@ -62,7 +62,7 @@ One thing a line, `#` starts a remark. Files run in the order of their names.
 | `needs N` | stands on feature N: not run if that failed, its calls done again after a reset |
 | `optional` | the feature runs only with `--all` |
 | `c METHOD PARAMS`, `g METHOD PARAMS` | a call to ick, to the game |
-| `limit SECONDS` | for the next call (15 without it) |
+| `limit SECONDS` | for the next call (15 without it). A call refused because something is still being read or made ("ask again in a little") is asked again until then |
 | `set NAME PATH`, `set NAME = VALUE` | keep a value, used as `$NAME` |
 | `want PATH OP VALUE` | `==` `!=` `>=` `<=` `>` `<` `~` (near) `has` `hasnt`; the path alone means there and not empty |
 | `want refused WORDS` | the call must be refused, in these words |
@@ -76,7 +76,9 @@ One thing a line, `#` starts a remark. Files run in the order of their names.
 Paths are `.a.b`, `[0]`, `[-1]`, `[key=value]`, `[key~words]`, `.#` (how many)
 and `.` (the whole answer). `$O`, `$DATA`, `$DISC`, `$H2_DISC`, `$AREA` and
 `$GAME` (the game's socket) are always there. The lines before the first
-`feature` are done again after every reset.
+`feature` are done again after every reset, with `map.new` putting its level in
+the place of the first one. When one of them does not work then, each failure
+after it says so: it may be of a level that is not there.
 
 ## Interfaces
 

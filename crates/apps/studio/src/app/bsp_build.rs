@@ -618,6 +618,7 @@ impl App {
     /// stands until the surface changes. While a drag or a try runs only
     /// the opened edges are new: the rest follows when it is kept.
     pub fn whole_health(&mut self) -> Option<Arc<Health>> {
+        self.sync_modeling();
         let w = self.bsp.whole.as_ref()?;
         let tag = w.tag;
         let g = &self.modeling.session;

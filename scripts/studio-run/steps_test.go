@@ -159,3 +159,24 @@ func TestAPlaceMayBeNamedByAPathWithBrackets(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestALevelMadeOnceMoreTakesTheFirstOnesPlace(t *testing.T) {
+	if got := onceMore("map.new", `{"name":"run-ground"}`); got != `{"name":"run-ground","replace":true}` {
+		t.Fatal(got)
+	}
+	if got := onceMore("doc.open", `{"map":"lockout"}`); got != `{"map":"lockout"}` {
+		t.Fatal(got)
+	}
+}
+
+func TestWorkUnderWayIsWaitedFor(t *testing.T) {
+	for said, waits := range map[string]bool{
+		"the ground is still opening, 3 of 5 steps done":                                     true,
+		"the Building tool is at work (Making buildings, 48 of 1500): ask again in a little": true,
+		"Open a level first": false,
+	} {
+		if stillReading.MatchString(said) != waits {
+			t.Errorf("%q: want %v", said, waits)
+		}
+	}
+}

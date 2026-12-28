@@ -78,16 +78,32 @@ impl Ready {
     /// ([`crate::ready`]), and off the disc where a level was not; `fresh` for
     /// off the disc whatever was kept.
     pub fn open(cache: &Path, source: &MapSource, style: &Style, fresh: bool) -> Result<Ready> {
+        let ready = Ready::open_while(cache, source, style, fresh, &mut |_, _| true)?;
+        ready.context("nothing was read")
+    }
+
+    /// The same for somebody who waits: `next` hears before each level how
+    /// many of how many are read, and ends it with false. `None` then.
+    pub fn open_while(
+        cache: &Path,
+        source: &MapSource,
+        style: &Style,
+        fresh: bool,
+        next: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<Option<Ready>> {
         let dir = cache.join(FOLDER);
         let mut stock = Stock::default();
-        for level in &style.levels {
+        for (n, level) in style.levels.iter().enumerate() {
+            if !next(n, style.levels.len()) {
+                return Ok(None);
+            }
             let what = || format!("reading {level}");
             stock.add(ready::whole(source, level, &dir, fresh).with_context(what)?);
         }
         if stock.sources.is_empty() {
             bail!("{} has no whole structures to build from", style.name);
         }
-        Ok(Ready::of(style, stock))
+        Ok(Some(Ready::of(style, stock)))
     }
 
     pub fn of(style: &Style, stock: Stock) -> Ready {
