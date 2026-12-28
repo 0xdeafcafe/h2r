@@ -520,6 +520,48 @@ meanwhile is taken over as it is, in every step of Undo.
 `structure.place` makes the same changes through the API, and its change is one
 step of Undo when the map is open.
 
+## In the browser
+
+The browser's Studio has the same shelf, the same Properties and the same
+moving by hand. It cuts the pack a level at a time, when the person presses
+that level in the Library under **Structures of your disc**.
+
+```text
+ Library: a level is pressed ─► worker of its own: h2w_structures_cut ─► that level's part of the pack
+                                                                           │
+   IndexedDB "h2studio-from-your-disc", store "structures" ◄───────────────┤ all of it, by structures_key
+   Studio's files, /data/packages/disc-structures ◄────────────────────────┘ all but the textures
+
+ a change settles ─► the page adds the textures of the levels used ─► the map's build, in its worker
+```
+
+| Part | Where |
+|---|---|
+| Cutting one level, and the list of those that are there | `crates/tools/level-read/src/pack_levels.rs` (`cut_level`, `gather`) |
+| The worker's half | `crates/apps/h2-web/src/structures.rs` |
+| The page's half: the worker, what is kept, Stop | `web/src/halo2/studio/structures.ts` |
+| The pack as Studio sees it | `crates/apps/studio/src/app/browser/structure_cuts.rs` |
+| The list of the levels | `crates/apps/studio/src/ui/screens/world/structure_cuts.rs` |
+| The map built with them | `App::start_place_structures` in `crates/apps/studio/src/app/browser/made_maps.rs` |
+
+- Nothing is cut or kept until a level is pressed. One cut runs at a time, and
+  **Stop** ends it with nothing kept.
+- What is kept is marked "built from your disc" and each file has the
+  [mark](#built-from-your-disc). It goes by the map's bytes, the recipes and
+  the cutter, so another disc's levels are cut again. It is in no download and
+  in no request.
+- A level that was kept is there again when the disc is opened. With another
+  disc open the shelf is emptied.
+- The lists, shapes and pictures of all the levels together take an eighth of
+  Studio's memory at the most (`structures_too_big`). One that does not fit is
+  refused with both sizes.
+- A shape is read a frame at a time, as the page has no thread for it.
+- A map is built again only while it has no edits that are not saved, as on a
+  computer. A map changed while it is built is not written: it is built once
+  more with what changed. **Stop** leaves it as it was, and **Try again** in
+  Properties builds it.
+- Not measured: how long a level takes to cut, and how much of it is kept.
+
 ## In a level
 
 A map made by New map keeps which structures stand in it and where. Its own

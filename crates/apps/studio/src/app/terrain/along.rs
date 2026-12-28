@@ -80,7 +80,6 @@ pub(in crate::app) fn turned(across: &Across<'_>, degrees: f32) -> f32 {
 }
 
 /// `at` on the other half, on the ground there.
-#[cfg(feature = "native")]
 pub(in crate::app) fn stood(across: &Across<'_>, at: [f32; 3]) -> [f32; 3] {
     let [x, y] = over(across, [at[0], at[1]]);
     [x, y, fine(at[2] + lift(across, [at[0], at[1]]))]
@@ -127,7 +126,6 @@ impl App {
     /// Does what the mirrors asked for since. The caller of one that was just
     /// made has what went along.
     pub(crate) fn terrain_along(&mut self) -> Went {
-        #[cfg(feature = "native")]
         self.terrain_see_brought();
         let mut went = Went::default();
         while !self.terrain.busy() {
@@ -142,7 +140,6 @@ impl App {
 
     /// Notes where the things of the standing structures are, for the next
     /// mirror to leave them to those.
-    #[cfg(feature = "native")]
     fn terrain_see_brought(&mut self) {
         if !self.structures_brought().eq(self.terrain.brought.iter().copied()) {
             self.terrain.brought = self.structures_brought().collect();
@@ -163,18 +160,16 @@ impl App {
         let mut went = Went::default();
         let mut others = Others { waters: self.waters_over(&across, first, &mut went), ..Others::default() };
         others.sheets = self.sheets_over(&across, first, &mut went);
+        others.structures = self.structures_over(&across, first, &mut went);
         #[cfg(feature = "native")]
         {
-            others.structures = self.structures_over(&across, first, &mut went);
             others.brushes = self.brushes_over(&across, &mut went);
         }
 
         // With what the ground carried along before the level's own step.
         let after = of_ground.unwrap_or(step - 1);
         let placed: Vec<u64> = self.session.steps(true, 0).map(|(n, _)| n).take_while(|n| *n > after).filter(|n| *n <= step).collect();
-        let mut steps: Vec<u64> = [of_ground, others.waters, others.sheets].into_iter().flatten().chain(placed).collect();
-        #[cfg(feature = "native")]
-        steps.extend(others.structures);
+        let mut steps: Vec<u64> = [of_ground, others.waters, others.sheets].into_iter().flatten().chain(placed).chain(others.structures).collect();
         if steps.len() > 1 {
             steps.sort_unstable();
             self.together.keep(Group { steps, label: "Mirror".into() });
@@ -203,22 +198,20 @@ impl App {
     fn along_back(&mut self, others: &Others) {
         let mut stays: Vec<&str> = Vec::new();
         #[cfg(feature = "native")]
+        if let Some(after) = &others.brushes
+            && self.terrain_see_plates().is_ok()
+            && self.blockout.doc() == Some(&**after)
+            && let Err(why) = self.blockout.step(&self.tool_store(), true)
         {
-            if let Some(after) = &others.brushes
-                && self.terrain_see_plates().is_ok()
-                && self.blockout.doc() == Some(&**after)
-                && let Err(why) = self.blockout.step(&self.tool_store(), true)
-            {
-                self.error(why);
-            }
-            if let Some(n) = others.structures {
-                match last(self.structures_steps(true).map(|(n, _)| n), n) {
-                    Some(true) => {
-                        self.structures_step(true);
-                    }
-                    Some(false) => stays.push("the buildings"),
-                    None => {}
+            self.error(why);
+        }
+        if let Some(n) = others.structures {
+            match last(self.structures_steps(true).map(|(n, _)| n), n) {
+                Some(true) => {
+                    self.structures_step(true);
                 }
+                Some(false) => stays.push("the buildings"),
+                None => {}
             }
         }
         if let Some(n) = others.sheets {

@@ -53,6 +53,13 @@ export type Request = Base &
      * minutes and says how far it is (`Heard`), so it has a worker of its
      * own (side.ts). */
     | { op: "buildings.cut"; files: DiscFile[]; level: string }
+    /** What the structures of `level` are kept under, a string, by the map
+     * they are cut from: the first of `files`. */
+    | { op: "structures.key"; files: DiscFile[]; level: string }
+    /** Cut the ready-made structures of `level` out of `files`
+     * (`StructuresCut`). It says how far it is (`Heard`) and has a worker of
+     * its own (side.ts). */
+    | { op: "structures.cut"; files: DiscFile[]; level: string }
     /** Build a map of the visitor's own (`MapBuilt`). `files` are every map of
      * the disc by its name in small letters, and Studio's own files by their
      * path under `/data/`; `ask` is what to build
@@ -132,6 +139,11 @@ export interface DiscFile { name: string; file: File; inside?: string }
 /** What `buildings.cut` answers: the buildings (building-chunks,
  * `Stock::to_bytes`), transferred, their size and how many there are. */
 export interface BuildingsCut { bytes: number; buildings: number; stock: ArrayBuffer }
+
+/** What `structures.cut` answers: how many structures there are, and the files
+ * of the pack by their path in it. `bytes` has them one after another,
+ * transferred. */
+export interface StructuresCut { structures: number; files: { path: string; len: number }[]; bytes: ArrayBuffer }
 
 /** What `map.build` answers: the map's name, what there is to say of it, which
  * of Studio's files are new or changed, and which are gone. `bytes` has the

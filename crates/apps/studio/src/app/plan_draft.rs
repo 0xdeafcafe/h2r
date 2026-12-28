@@ -28,16 +28,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use agent_proto::RpcError;
+use hostfs as fs;
 use plan_gen::Plan;
 use plan_gen::sketch::{self, Calibration, Transform};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use studio_proto::code;
 
 use super::App;
 use super::blockout_plan::Plans;
+#[cfg(feature = "native")]
 use super::review::Target;
-use crate::api::err;
+use super::plan_refused::{code, err};
 
 /// The sketch's picture beside the package's `blockout.yaml`.
 pub const SKETCH_PNG: &str = "sketch.png";
@@ -497,11 +498,11 @@ impl App {
     ) -> Result<(), RpcError> {
         let (png, rgba, size, digest, staged) = match image {
             Some(path) => {
-                let meta = std::fs::metadata(path).map_err(|e| invalid(format!("image: {}: {e}", path.display())))?;
+                let meta = fs::metadata(path).map_err(|e| invalid(format!("image: {}: {e}", path.display())))?;
                 if meta.len() > MAX_FILE_BYTES {
                     return Err(invalid(format!("image: {} is {} bytes; at most {MAX_FILE_BYTES}", path.display(), meta.len())));
                 }
-                let bytes = std::fs::read(path).map_err(|e| invalid(format!("image: {}: {e}", path.display())))?;
+                let bytes = fs::read(path).map_err(|e| invalid(format!("image: {}: {e}", path.display())))?;
                 let (size, rgba) = decode(&bytes).map_err(invalid)?;
                 // A calibration that does not hold stages nothing.
                 calibration.transform(size).map_err(|e| invalid(e.to_string()))?;
@@ -510,9 +511,9 @@ impl App {
                 let d = &self.plan.drafts[index];
                 let staged = self.plan_scratch(&d.map).join(format!("draft-{}-{}.png", d.id, &digest[..12]));
                 if let Some(dir) = staged.parent() {
-                    std::fs::create_dir_all(dir).map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
+                    fs::create_dir_all(dir).map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
                 }
-                std::fs::write(&staged, &png).map_err(|e| err(code::FAILED, format!("{}: {e}", staged.display())))?;
+                fs::write(&staged, &png).map_err(|e| err(code::FAILED, format!("{}: {e}", staged.display())))?;
                 (png, Arc::new(rgba), size, digest, staged)
             }
             None => {
@@ -543,9 +544,9 @@ impl App {
         let png = sheet(&u.rgba, &u.transform, grid).map_err(invalid)?;
         let path = self.plan_scratch(&d.map).join(format!("draft-{}-sheet-{}.png", d.id, &u.digest[..12]));
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
+            fs::create_dir_all(dir).map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
         }
-        std::fs::write(&path, &png).map_err(|e| err(code::FAILED, format!("{}: {e}", path.display())))?;
+        fs::write(&path, &png).map_err(|e| err(code::FAILED, format!("{}: {e}", path.display())))?;
         let out = json!({
             "draft": d.id,
             "sheet": path.display().to_string(),
@@ -562,6 +563,7 @@ impl App {
     /// A `plan_read` review's target from its params, `{draft, digest?}`:
     /// the draft's package and its digest now, pinned. A digest given must
     /// be the draft's now.
+    #[cfg(feature = "native")]
     pub fn plan_read_target(&self, target: Option<&Value>) -> Result<Target, String> {
         let t = target.ok_or("target is required: {draft, digest?}")?;
         let id = t.get("draft").and_then(Value::as_u64).ok_or("target: draft is the draft's id (plan.draft answers it)")?;

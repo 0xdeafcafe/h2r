@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use hostfs::PathExt as _;
 use starter_map::placed::Placements;
 
 use super::StructureError::{self, Failed, Invalid, Refused};
@@ -23,6 +24,14 @@ impl App {
             return Err(Invalid(format!("map: {name:?} is not a package name")));
         }
         Ok(content::store::maps_dir(&self.data_root()).join(name))
+    }
+
+    /// The open package when New map made it (its directory has a
+    /// `report.json`).
+    pub fn structure_package(&self) -> Option<String> {
+        let name = self.opened_package()?;
+        let dir = self.structure_package_dir(name).ok()?;
+        dir.join("report.json").fs_is_file().then(|| name.to_owned())
     }
 
     /// The report and the kind of package `name`, which New map made.

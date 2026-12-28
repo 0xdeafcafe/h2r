@@ -62,7 +62,7 @@ impl Pack {
     /// When its list was written, and how large that is: both change when it
     /// is built again. None when the player has built none.
     pub fn written(data_root: &Path) -> Option<(SystemTime, u64)> {
-        let list = std::fs::metadata(data_root.join(FOLDER).join(INDEX)).ok()?;
+        let list = hostfs::metadata(data_root.join(FOLDER).join(INDEX)).ok()?;
         let at = list.modified().unwrap_or(SystemTime::UNIX_EPOCH);
         list.is_file().then_some((at, list.len()))
     }

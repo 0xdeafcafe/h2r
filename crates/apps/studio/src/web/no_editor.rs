@@ -18,7 +18,7 @@ use ::workspace::xbox::Check;
 use super::files::Files;
 use super::made::Built;
 use super::restart::Workspace;
-use super::shell::{Cut, Tone, Unsaved};
+use super::shell::{Cut, Structures, Tone, Unsaved};
 use super::start::{Lay, Start};
 
 /// The GPU, which nothing here uses.
@@ -177,6 +177,17 @@ impl Editor {
     pub fn building_cut(&mut self, level: &str, got: Result<Cut, String>) {
         self.said.push(match got {
             Ok(cut) => (Tone::Info, format!("{level}: {} bytes", cut.bytes.len())),
+            Err(why) => (Tone::Bad, format!("{level}: {why}")),
+        });
+    }
+
+    pub fn structures_cutting(&mut self, level: &str, doing: String, done: usize, of: usize) {
+        self.said.push((Tone::Info, format!("{level}: {doing}, {done} of {of}")));
+    }
+
+    pub fn structures_cut(&mut self, level: &str, got: Result<Structures, String>) {
+        self.said.push(match got {
+            Ok(cut) => (Tone::Info, format!("{level}: {} files", cut.files.len())),
             Err(why) => (Tone::Bad, format!("{level}: {why}")),
         });
     }

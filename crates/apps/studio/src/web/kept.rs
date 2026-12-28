@@ -12,6 +12,11 @@ use hostfs::portable as fs;
 
 use super::files::{DATA, Files, data_file};
 
+/// The structures cut out of the visitor's disc: the page keeps them itself,
+/// marked as built from it (docs/apps/studio/structure-pack.md, "In the
+/// browser").
+pub(crate) const STRUCTURES: &str = "/data/packages/disc-structures";
+
 /// A file of ours by its path, and its bytes; none for one that is gone.
 pub type Changed = (String, Option<Vec<u8>>);
 
@@ -32,11 +37,19 @@ fn sum(bytes: &[u8]) -> u64 {
 
 /// Every file under `folder`, by its path.
 pub(crate) fn walk(folder: &Path, out: &mut Vec<(String, Vec<u8>)>) -> io::Result<()> {
+    walk_but(folder, None, out)
+}
+
+/// [`walk`], without what the folder `skipped` has.
+fn walk_but(folder: &Path, skipped: Option<&Path>, out: &mut Vec<(String, Vec<u8>)>) -> io::Result<()> {
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         let path = entry.path();
+        if skipped == Some(path.as_path()) {
+            continue;
+        }
         if entry.file_type()?.is_dir() {
-            walk(&path, out)?;
+            walk_but(&path, skipped, out)?;
         } else {
             out.push((hostfs::slash_path(&path), fs::read(&path)?));
         }
@@ -72,7 +85,7 @@ impl Kept {
         }
         self.seen = now;
         let mut all = Vec::new();
-        let read = files.in_written(|| if fs::exists(DATA)? { walk(Path::new(DATA), &mut all) } else { Ok(()) });
+        let read = files.in_written(|| if fs::exists(DATA)? { walk_but(Path::new(DATA), Some(Path::new(STRUCTURES)), &mut all) } else { Ok(()) });
         if read.is_err() {
             // Half a list would take the rest for gone.
             return Vec::new();
@@ -114,6 +127,19 @@ mod tests {
         assert!(kept.changed(&files).is_empty(), "written again as it was");
         files.in_written(|| fs::remove_file("/data/packages/a/one").unwrap());
         assert_eq!(kept.changed(&files), [("/data/packages/a/one".to_owned(), None)]);
+    }
+
+    #[test]
+    fn structures_cut_out_of_the_disc_are_not_handed_over() {
+        assert_eq!(STRUCTURES, format!("{DATA}/{}", structure_pack::pack::FOLDER));
+        let files = Files::new();
+        let mut kept = Kept::default();
+        files.in_written(|| {
+            fs::create_dir_all(STRUCTURES).unwrap();
+            fs::write(format!("{STRUCTURES}/structures.h2s"), "disc").unwrap();
+            fs::write("/data/packages/mine", "1").unwrap();
+        });
+        assert_eq!(kept.changed(&files), [("/data/packages/mine".to_owned(), Some(b"1".to_vec()))]);
     }
 
     #[test]

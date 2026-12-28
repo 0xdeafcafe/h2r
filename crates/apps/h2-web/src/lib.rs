@@ -26,6 +26,8 @@
 //!
 //! The buildings a level has (`buildings`, feature `buildings`, on by
 //! default) are cut out of it for Studio's Building tool.
+//! The ready-made structures of a level (`structures`, feature `maps`) are cut
+//! the same way for its Library.
 //!
 //! A map of the visitor's own (`made_maps`, feature `maps`, on by default) is
 //! built over the disc for Studio's New scenario, and built again as it is
@@ -68,6 +70,8 @@ pub mod report;
 #[cfg(feature = "scenario")]
 pub mod scenario;
 pub mod tag_lists;
+#[cfg(all(target_arch = "wasm32", feature = "module", feature = "maps"))]
+mod structures;
 #[cfg(feature = "maps")]
 pub mod xbox;
 

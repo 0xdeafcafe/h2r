@@ -151,17 +151,18 @@ impl Hand for Place {
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        #[cfg(feature = "native")]
-        {
-            if super::structures::inspecting(cx) || cx.app.world.browse_structures {
-                let now = way(cx.app);
-                parts::snap(cx);
-                bar::gap(ui);
+        if super::structures::inspecting(cx) || cx.app.world.browse_structures {
+            #[cfg(feature = "native")]
+            let now = way(cx.app);
+            parts::snap(cx);
+            bar::gap(ui);
+            #[cfg(feature = "native")]
+            {
                 ways(cx, now);
                 bar::gap(ui);
-                super::structures::show_joins(cx);
-                return;
             }
+            super::structures::show_joins(cx);
+            return;
         }
         parts::snap(cx);
         bar::gap(ui);
@@ -211,10 +212,11 @@ impl Hand for Place {
     }
 
     fn status(&self, app: &App) -> Status {
-        #[cfg(feature = "native")]
-        let hint = if let Some(status) = super::structures::status(app) {
+        if let Some(status) = super::structures::status(app) {
             return status;
-        } else if app.place_scatters() {
+        }
+        #[cfg(feature = "native")]
+        let hint = if app.place_scatters() {
             if app.place_tools.scatter.region.is_some() {
                 "Drag again to change the scatter area."
             } else {

@@ -68,14 +68,22 @@ pub enum Ask {
     Cut(String),
     /// End the cut that runs.
     StopCut,
+    /// The ready-made structures of this level of the disc, kept from before
+    /// or cut now.
+    Structures(String),
+    /// Those of these levels that the browser kept.
+    KeptStructures(Vec<String>),
+    /// End the cut of structures that runs.
+    StopStructures,
     /// The list of every map's tags: those this browser has when it has all,
     /// or with `read` the rest read too.
     Lists { read: bool },
     /// End that reading.
     StopLists,
     /// Build a map of the visitor's own out of the disc
-    /// (`h2_web::made_maps::Ask`, as JSON), or the package `own` again.
-    Build { ask: String, own: Option<Own>, mesh: Option<(String, Vec<u8>)> },
+    /// (`h2_web::made_maps::Ask`, as JSON), or the package `own` again. The
+    /// ready-made structures of the levels `structures` go with it.
+    Build { ask: String, own: Option<Own>, mesh: Option<(String, Vec<u8>)>, structures: Vec<String> },
     /// End that build.
     StopBuild,
     /// Build a package on levels of the disc (`h2_web::package_build::Ask`, as

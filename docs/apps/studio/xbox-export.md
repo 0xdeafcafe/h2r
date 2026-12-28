@@ -205,8 +205,15 @@ the window: "about 1064 MB of memory" ─► Make the file
   **Stop** ends the worker and releases its memory.
 - The file is made of the visitor's own disc and is sent nowhere. One with
   something built from the disc in it says so in the window and in its words.
-- There is no check in Problems: it would lay the level out again at every
-  change. The agent API's calls and **Preview as** are `h2studio`'s.
+- **Check after each save** in the window has the same work done by itself, two
+  seconds after a save (`app/browser/xbox_watch.rs`). It is off until it is
+  ticked, and when the page is opened again. It waits for a map that is being
+  built and for a file that was asked for, says in the status bar whether the
+  level fits, and lists its rows when the window is opened. An edit lets go of
+  what it found. A check that fails turns it off, as it would fail after every
+  save.
+- There is no check of edits that are not saved, and none in Problems. The
+  agent API's calls and **Preview as** are `h2studio`'s.
 
 ## Onto a console
 

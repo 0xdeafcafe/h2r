@@ -84,7 +84,7 @@ impl ReadOnly for Blocks {
 
 /// Runs `job` with the disc whose `files` (a JSON list of `{name, handle,
 /// inside?}`) a level is read from: its map and the shared caches.
-fn with_disc<T>(files: &str, job: impl FnOnce(&MapSource) -> Result<T, String>) -> Result<T, String> {
+pub(super) fn with_disc<T>(files: &str, job: impl FnOnce(&MapSource) -> Result<T, String>) -> Result<T, String> {
     let files: Vec<LevelFile> = serde_json::from_str(files).map_err(|e| e.to_string())?;
     let mut disc = Overlay::new(Arc::new(MemFs::new()));
     for f in files {

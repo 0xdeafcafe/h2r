@@ -19,7 +19,8 @@ use map::TagId;
 use scenario_edit::geometry::Camera;
 
 use super::App;
-use super::extract::model::pieces::{self, Parts};
+#[cfg(feature = "native")]
+use super::extract::model::pieces;
 use super::mesh_model::Reading;
 use super::model_view::raster::Canvas;
 use super::model_view::{BACKGROUND, Orbit, Preset, project};
@@ -175,6 +176,7 @@ pub(crate) struct Inks {
 
 /// How the asset stage shows its model over the ground.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "native"), allow(dead_code, reason = "the page has no asset stage"))]
 pub(crate) enum Surface {
     #[default]
     Opaque,
@@ -213,6 +215,7 @@ impl Default for Body {
 
 impl Body {
     /// A piece to each part of `scene`, where it is.
+    #[cfg(feature = "native")]
     pub(crate) fn of_scene(scene: &Scene, of_the_disc: bool) -> Self {
         let materials = Arc::new(scene.materials.clone());
         let piece = |m: &Mesh| Piece { name: m.name.clone(), mesh: Arc::new(m.clone()), materials: materials.clone(), of_the_disc, drawn: None, at: [0.0; 3], turn: 0.0, size: 1.0 };
@@ -494,6 +497,22 @@ fn joined(meshes: &[Arc<Mesh>]) -> Mesh {
     all
 }
 
+/// The parts of one model.
+#[derive(Clone, Debug)]
+pub(crate) struct Parts {
+    /// A mesh a region that draws something, called what the region is.
+    pub meshes: Vec<Arc<Mesh>>,
+    /// What [`Triangle::material`] counts in.
+    pub materials: Arc<Vec<Material>>,
+}
+
+/// Why no piece is taken of the game's models, if none is.
+#[cfg(feature = "native")]
+pub(crate) const TAKE_OFF: Option<&str> = None;
+#[cfg(not(feature = "native"))]
+pub(crate) const TAKE_OFF: Option<&str> =
+    Some("Not in the browser: the parts of the game's models are read by Extract. Draw one, add a box, or start from a whole model in the game");
+
 /// A model of the game that pieces are taken from.
 #[derive(Clone, Debug)]
 pub(crate) struct Pieces {
@@ -514,7 +533,14 @@ impl Pieces {
 const FROM: &str = "what you built";
 
 impl App {
+    /// None, as [`TAKE_OFF`] rests the button.
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn pieces_of(&self, _: TagId) -> Result<Pieces, String> {
+        Err(TAKE_OFF.unwrap_or_default().to_owned())
+    }
+
     /// The parts of the model of `from`, an object or a model.
+    #[cfg(feature = "native")]
     pub(crate) fn pieces_of(&self, from: TagId) -> Result<Pieces, String> {
         let doc = self.shown_tags();
         let name = &doc.tag(from).ok_or("no such tag")?.name;
@@ -536,7 +562,7 @@ impl App {
         let said = |e: ::structure_import::Error| e.to_string();
         let mut glb = glb::write(&body.scene()).map_err(said)?;
         if body.of_the_disc() {
-            glb = super::disc_mark::marked_glb(&glb)?;
+            glb = ::content::disc_mark::seal_glb(&glb).ok_or("the mesh can't be marked as built from your disc")?;
         }
         self.mesh_reading(FROM, file::keep_bytes(&glb, "glb", None, &Take::default()).map_err(said)?)
     }

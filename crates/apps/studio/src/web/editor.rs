@@ -17,7 +17,7 @@ use ::workspace::xbox::Check;
 use super::files::Files;
 use super::made::Built;
 use super::restart::Workspace;
-use super::shell::{Cut, Tone, Unsaved};
+use super::shell::{Cut, Structures, Tone, Unsaved};
 use super::start::{Lay, Start};
 use crate::app::environment::level_docs;
 use crate::app::game_setup::{Saved as Setup, SetupAction};
@@ -316,6 +316,16 @@ impl Editor {
     pub fn building_cut(&mut self, level: &str, got: Result<Cut, String>) {
         let got = got.as_ref().map(|cut| (&cut.bytes[..], cut.kept, cut.unkept.clone()));
         self.app.building_cut(level, got.map_err(Clone::clone));
+    }
+
+    /// How far the cut of a level's ready-made structures is.
+    pub fn structures_cutting(&mut self, level: &str, doing: String, done: usize, of: usize) {
+        self.app.structures_cutting(level, doing, done, of);
+    }
+
+    /// The ready-made structures of a level, or why there are none.
+    pub fn structures_cut(&mut self, level: &str, got: Result<Structures, String>) {
+        self.app.structures_cut(level, got);
     }
 
     /// The map `file` is next of those whose tags are listed.
@@ -921,6 +931,8 @@ impl Editor {
         self.app.poll_building();
         self.app.poll_every_map();
         self.app.poll_new_map();
+        self.app.poll_structure_cuts();
+        self.app.poll_structures();
         self.app.poll_blockout();
         self.app.poll_package_build();
         self.app.poll_xbox();

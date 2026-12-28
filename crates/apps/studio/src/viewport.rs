@@ -106,7 +106,6 @@ pub(crate) mod sculpt;
 mod sky_tool;
 #[cfg(feature = "native")]
 mod spots_overlay;
-#[cfg(feature = "native")]
 mod structures;
 #[cfg(feature = "native")]
 mod world_pick;
@@ -826,7 +825,6 @@ impl ViewportView {
             // and handles stay (`world_marks`).
             self.picture_marks.set_game_draws(by_game);
             let focus = self.focus(stage, ui.frame_count());
-            #[cfg(feature = "native")]
             let focus = picture_marks::Focus {
                 surface_outline: self.tools.structure_hover.is_some()
                     || stage.live().is_some_and(|live| live.picked().is_some() || live.hovering()),

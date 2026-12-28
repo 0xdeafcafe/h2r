@@ -14,12 +14,14 @@ use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
 use super::{
     GizmoSurface, Gpu, Over, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool, camera_tool, camera_track, cinematics, creatures, daylight, encounters, event_tool,
-    fog_tool, game_setup, ghost, light_tool, measure_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, pool_tool, sculpt, sky_tool, terrain_tool, water_tool,
+    fog_tool, game_setup, ghost, light_tool, measure_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, pool_tool, sculpt, sky_tool, structures, terrain_tool, water_tool,
 };
 
 /// What the tools keep between frames.
 #[derive(Default)]
 pub(crate) struct ToolView {
+    /// The picture under the block-out's plan.
+    underlay: blockout::UnderlayTexture,
     /// The whole BSP's pointer, keys and overlay (viewport/bsp_whole.rs).
     pub(crate) whole: bsp_whole::WholeInput,
     /// The sculpt brush over the part opened by itself.
@@ -27,6 +29,9 @@ pub(crate) struct ToolView {
     /// Edit mode's pointer, hover and gizmo drag.
     pub(super) mesh: mesh_tool::MeshInput,
     pub(super) area_outlines: bsp_area::AreaOutlines,
+    /// The ready-made structure under the pointer ([`structures`]).
+    pub(super) structure_hover: Option<u32>,
+    structure_outlines: bsp_area::Outlines,
     daylight: daylight::Daylight,
     /// The sun and moon handles stay away: the picture's screen has bars of its
     /// own.
@@ -94,6 +99,7 @@ impl ToolView {
         blockout::world(desk, marks);
         bsp_area::world(desk, frame, marks);
         mesh_tool::world(desk, &self.mesh, marks);
+        structures::world(desk, marks);
         encounters::world(desk, marks);
         self.creature.world(desk, marks);
         self.event.world(desk, marks);
@@ -151,7 +157,8 @@ impl ViewportView {
         // The hovered and the selected BSP area, in the geometry mode.
         self.area_overlay(ui, &stage.desk(), camera, origin, size, by_game);
         // Block-out mode: the grid, the gauges and the Draft preview.
-        blockout::overlay(ui, &stage.desk(), camera, origin, size, None, by_game);
+        let underlay = self.tools.underlay.sync(gpu, &stage.desk());
+        blockout::overlay(ui, &stage.desk(), camera, origin, size, underlay, by_game);
         // The Water tool's outlines and handles.
         water_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         pool_tool::overlay(ui, stage, camera, origin, size);
@@ -177,17 +184,43 @@ impl ViewportView {
         (over_actor || over_brush || over_whole || over_day, using_brush || using_whole || using_day)
     }
 
+    /// The ready-made structure a plain click along `ray` would pick, in the
+    /// objects mode with no tool armed.
     pub(super) fn hover_rest(
         &mut self,
-        _stage: &mut dyn Stage,
-        _ray: &geometry::Ray,
-        _linked: &BTreeSet<(BlockKind, usize)>,
+        stage: &mut dyn Stage,
+        ray: &geometry::Ray,
+        linked: &BTreeSet<(BlockKind, usize)>,
         _uv: [f32; 2],
-        _free: bool,
+        free: bool,
     ) {
+        let desk = stage.desk();
+        let selects = free
+            && !desk.session.stood().is_empty()
+            && objects(&desk)
+            && !bsp_area::bsp_tab(&desk)
+            && !self.tool_armed()
+            && !stage.forge_armed()
+            && !editing_mesh(&desk);
+        let mut actions = Vec::new();
+        if selects {
+            super::pick_click(&desk, stage.live(), ray, false, 0, linked, Some(self.picture_marks.projected()), &mut actions);
+        }
+        let structure = match actions.as_slice() {
+            [StageAction::SelectStructure(id)] => *id,
+            _ => None,
+        };
+        if self.tools.structure_hover != structure {
+            self.tools.structure_hover = structure;
+            crate::perf::keep_drawing("structure hover");
+        }
     }
 
-    pub(super) fn hover_marks(&self, _ui: &Ui, _stage: &mut dyn Stage, _over: &Over<'_>, _uv: [f32; 2], _live: bool) {}
+    pub(super) fn hover_marks(&mut self, ui: &Ui, stage: &mut dyn Stage, over: &Over<'_>, _uv: [f32; 2], live: bool) {
+        let depth = Some(self.picture_marks.depth());
+        let structure = self.tools.structure_hover.filter(|_| live);
+        structures::outlines(&mut self.tools.structure_outlines, ui, &stage.desk(), over, structure, depth);
+    }
 
     pub(super) fn tool_takes(&mut self, ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Press, free: bool, size: [f32; 2]) -> bool {
         // The Path tool, except from a tool armed for one click

@@ -16,7 +16,7 @@ use super::{Bench, Desk, free};
 use crate::app::App;
 use crate::app::frame::plural;
 use crate::app::map_pack::Picture;
-use crate::app::model_build::{Body, Drawn, Inks, Pieces, SIZES, TALL, on_level, outline_refusal};
+use crate::app::model_build::{Body, Drawn, Inks, Pieces, SIZES, TAKE_OFF, TALL, on_level, outline_refusal};
 use crate::app::model_view::Orbit;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::field::{Change, Number, Vector};
@@ -190,7 +190,7 @@ impl Build {
         if body.drawing.is_some() {
             over.hint(ui, "Click to put corners down. Return, or a click on the first one, closes it");
         } else if body.pieces().is_empty() {
-            over.hint(ui, "Take a piece of a game model at the right, or draw one");
+            over.hint(ui, if TAKE_OFF.is_none() { "Take a piece of a game model at the right, or draw one" } else { "Draw a piece, or add a box, at the right" });
         }
         if let (Some(n), Some((lo, hi))) = (body.picked(), body.bounds()) {
             let long = [0, 1, 2].map(|i| structure_import::model::length(hi[i] - lo[i])).join(" by ");
@@ -332,21 +332,24 @@ impl Build {
             body.pick(pick);
         }
         if body.pieces().is_empty() {
-            words_in(ui, "None yet. Take a part of any model on the level, with its pictures, or draw one of your own.");
+            words_in(ui, match TAKE_OFF {
+                None => "None yet. Take a part of any model on the level, with its pictures, or draw one of your own.",
+                Some(_) => "None yet. Draw one, or add a box.",
+            });
         }
     }
 
     /// Where the pieces come from: the models of the game, and then drawing.
     fn sources(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, body: &mut Body) {
         let ui = cx.ui;
-        let first = if body.pieces().is_empty() { Tone::Primary } else { Tone::default() };
+        let first = if body.pieces().is_empty() && TAKE_OFF.is_none() { Tone::Primary } else { Tone::default() };
         let outline = if let Some(round) = &body.drawing {
             Button::new("build-close", "Close it", "Joins the last corner to the first and pulls the outline up").key(Bound::Own("Return")).off(outline_refusal(round))
         } else {
             Button::new("build-draw", "Draw one", "Click corners on the ground, and pull the outline up").icon(Icon::Extrude)
         };
         actions(ui, space::ICON, [
-            Button::new("build-take", "Take a piece", "Lists the models of the level, to take parts of one").icon(Icon::Search).tone(first),
+            Button::new("build-take", "Take a piece", "Lists the models of the level, to take parts of one").icon(Icon::Search).tone(first).off(TAKE_OFF),
             outline,
             Button::new("build-box", "Add a box", "Puts a box one unit across in the middle").icon(Icon::Crate),
         ], |n| {

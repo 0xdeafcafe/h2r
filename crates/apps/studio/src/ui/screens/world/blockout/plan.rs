@@ -6,6 +6,7 @@ use plan_gen::Section;
 
 use crate::app::plan_draft::{Lineage, Status, status};
 use crate::app::plan_marks::{Bench, Op, Row as Mark, kind_name};
+#[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::Level;
@@ -18,6 +19,10 @@ use crate::ui::shell::Cx;
 
 /// What a press in the picture draws, in the order of the list.
 const DRAWS: [(&str, Option<Section>); 4] = [("Nothing", None), ("Regions", Some(Section::Regions)), ("Paths", Some(Section::Paths)), ("Points", Some(Section::Points))];
+
+/// Whose the picture is that the page's picker was opened for.
+#[cfg(not(feature = "native"))]
+const SKETCH: &str = "blockout-sketch";
 
 #[derive(Default)]
 pub(super) struct Plan {
@@ -130,7 +135,10 @@ impl Plan {
             None => "Over no sketch. A picture of the level from above can be laid under the plan".to_owned(),
         };
         land::say(ui, Level::Info, &words);
+        #[cfg(feature = "native")]
         let none = (!cx.studio.dialogs).then_some("Files cannot be picked here");
+        #[cfg(not(feature = "native"))]
+        let none = None;
         let (mut bring, mut size) = (false, false);
         land::action_row(ui, |w, buttons| {
             let half = land::half(w);
@@ -138,6 +146,17 @@ impl Plan {
             let off = b.sketch.is_none().then_some("Bring in a sketch first");
             size = buttons.show(Button::new("plan-scale", "Set its size", "Press two points of it that are a known length apart").width(half).off(off));
         });
+        #[cfg(not(feature = "native"))]
+        {
+            if bring {
+                cx.app.ask_picture(SKETCH);
+            }
+            if let Some(file) = cx.app.picked_picture(SKETCH) {
+                let done = cx.app.plan_import_sketch(&file);
+                self.told(done);
+            }
+        }
+        #[cfg(feature = "native")]
         if bring && let Some(file) = FileDialog::new().set_title("Choose a sketch").add_filter("PNG or JPEG", &["png", "jpg", "jpeg"]).pick_file() {
             let done = cx.app.plan_import_sketch(&file);
             self.told(done);

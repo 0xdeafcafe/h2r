@@ -70,7 +70,7 @@ pub(super) fn hint(app: &App) -> Option<String> {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use crate::app::structure_shelf::Seam;

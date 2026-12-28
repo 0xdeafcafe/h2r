@@ -22,6 +22,9 @@
 //! Pages and base maps that do not fit theirs are read smaller; a level
 //! whose structures do not fit is left as its shape in grey, and says so. What
 //! does not fit of the materials stays a sketch.
+//!
+//! What is painted on the level's pictures is laid over the disc's as they are
+//! read, so when a stroke ends the art is read again with it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::mem::take;
@@ -41,6 +44,7 @@ use scenario_edit::native_view::sketch::{Shape, bytes_within, image_within, side
 
 use super::App;
 use super::art_reads::{Got, READING, is_reading};
+use super::model_view::Painting;
 use crate::viewport::edit_picture::{Art, Surface};
 
 /// The most the structures' vertices and indices take. There are three of
@@ -107,6 +111,11 @@ struct Dressing {
 
 struct Reading {
     step: Step,
+    /// What is painted on the level's pictures.
+    painting: Painting,
+    /// The level is on show, and is read again because of the paint: what is
+    /// there stays until all the base maps are in.
+    again: bool,
     /// The structures; the one whose materials are read is the first.
     shapes: Vec<Shape>,
     surface: Arc<[Surface; 2]>,
@@ -136,9 +145,11 @@ struct Reading {
 }
 
 impl Reading {
-    fn new() -> Self {
+    fn new(painting: Painting, again: bool) -> Self {
         Self {
             step: Step::Structures,
+            painting,
+            again,
             shapes: Vec::new(),
             surface: Arc::default(),
             pages: Vec::new(),
@@ -183,6 +194,9 @@ pub(super) struct LevelArt {
     /// opened.
     of: (u64, u64),
     work: Option<Work>,
+    /// What was painted on its pictures when they were read
+    /// ([`App::painted_now`]).
+    painted: Vec<(TagId, u64)>,
     /// What its objects need of it, until they take it.
     floors: Option<Floors>,
     /// Some of it is in the live light.
@@ -249,11 +263,12 @@ impl Reading {
         // A place is another level's when the level is.
         let place = |kind: &'static str, n: usize| (kind, app.level << 24 | n as u64);
         let disc = app.disc();
+        let painting = &self.painting;
         match self.step {
             Step::Structures => {
                 let index = self.shapes.len();
                 let (count, shape) = disc.read(place("level art structure", index), || {
-                    let (mut map, mut files) = app.shown_map()?.open_native()?;
+                    let (mut map, mut files) = app.shown_map()?.with_painting(painting.clone()).open_native()?;
                     let count = load::scenario_bsps(&mut map).map_err(|e| e.to_string())?.len();
                     if count == 0 {
                         return Err("it has no structure".to_owned());
@@ -275,7 +290,7 @@ impl Reading {
             Step::Headers => {
                 let bitmaps: BTreeSet<u32> = self.shapes.iter().flat_map(Shape::base_bitmaps).map(|id| id.0).collect();
                 self.headers = disc.read(place("level art headers", 0), || {
-                    let (mut map, _) = app.shown_map()?.open_native()?;
+                    let (mut map, _) = app.shown_map()?.with_painting(painting.clone()).open_native()?;
                     let header = |id: u32| Some((TagId(id), tags::Image::read(&mut map, TagId(id), 0).ok()?));
                     Ok(bitmaps.into_iter().filter_map(header).collect())
                 })?;
@@ -286,7 +301,7 @@ impl Reading {
                 let run = run_of(self.pages.iter().rev().map(|(_, _, size)| *size)).min(self.pages.len());
                 let first = self.pages.len() - run;
                 let read = disc.read(place("level art pages", first), || {
-                    let mut files = app.shown_raw_files()?;
+                    let mut files = app.shown_map()?.with_painting(painting.clone()).painted_files()?;
                     let page = |(shape, key, _): &(usize, LightmapKey, usize)| {
                         Some((*shape, *key, self.shapes[*shape].page_within(&mut files, *key, self.page_side)?))
                     };
@@ -299,6 +314,10 @@ impl Reading {
                 if !self.pages.is_empty() {
                     return Ok(Came::More);
                 }
+                if self.again && !self.headers.is_empty() {
+                    self.start_pictures(side_that_fits(self.headers.values(), &PICTURE_SIDES, PICTURES));
+                    return Ok(Came::More);
+                }
                 self.start_pictures(SMALL);
                 Ok(if self.headers.is_empty() { Came::Last } else { Came::Picture })
             }
@@ -307,7 +326,7 @@ impl Reading {
                 let run = run_of(self.left.iter().rev().map(size)).min(self.left.len());
                 let first = self.left.len() - run;
                 let read = disc.read(place("level art pictures", (side as usize) << 13 | first), || {
-                    let mut files = app.shown_raw_files()?;
+                    let mut files = app.shown_map()?.with_painting(painting.clone()).painted_files()?;
                     let picture = |id: &TagId| Some((*id, image_within(self.headers.get(id)?, &mut files, side)?));
                     Ok(self.left[first..].iter().filter_map(picture).collect::<Vec<_>>())
                 })?;
@@ -341,9 +360,10 @@ impl Reading {
         let Some(shape) = self.shapes.first() else { return Ok(Came::Done) };
         let place = |kind: &'static str, n: usize| (kind, app.level << 24 | (index << 12 | n) as u64);
         let disc = app.disc();
+        let painting = &self.painting;
         let Some(dressing) = &mut self.dressing else {
             let (whole, left) = disc.read(place("level materials", 0), || {
-                let (mut map, mut files) = app.shown_map()?.open_native()?;
+                let (mut map, mut files) = app.shown_map()?.with_painting(painting.clone()).open_native()?;
                 let whole = Shape::whole(&mut map, &mut files, shape)?;
                 let needs = whole.needs(&mut map);
                 // As pixels, and as the blocks they came in.
@@ -362,7 +382,7 @@ impl Reading {
         let Some(next) = dressing.left.last() else {
             if let Some(live) = &dressing.live {
                 let lights = disc.read(place("level live light", 0), || {
-                    let (mut map, mut files) = app.shown_map()?.open_native()?;
+                    let (mut map, mut files) = app.shown_map()?.with_painting(painting.clone()).open_native()?;
                     Ok(live.light(&mut map, &mut files, palette))
                 });
                 if let Err(why) = &lights
@@ -393,7 +413,7 @@ impl Reading {
             let bitmaps: BTreeSet<u32> = next.iter().flat_map(|need| &need.bitmaps).map(|id| id.0).collect();
             let bitmaps: Vec<TagId> = bitmaps.into_iter().map(TagId).collect();
             let stages = disc.read(place("level material pictures", n), || {
-                let (mut map, mut files) = app.shown_map()?.open_native()?;
+                let (mut map, mut files) = app.shown_map()?.with_painting(painting.clone()).open_native()?;
                 Ok(decode(&mut map, &mut files, &bitmaps, palette))
             });
             match stages {
@@ -411,7 +431,7 @@ impl Reading {
         // goes with the run, and the bitmaps are decoded again.
         let live = dressing.live.as_ref();
         let read = disc.read(place("level material programs", n), || {
-            let (mut map, mut files) = app.shown_map()?.open_native()?;
+            let (mut map, mut files) = app.shown_map()?.with_painting(painting.clone()).open_native()?;
             let lit = live.map(|live| live.programs(&mut map, &mut files, &materials, palette, Arc::clone(&stages)));
             Ok((shape.dressed(&mut map, &mut files, &materials, palette, stages, &self.images), lit))
         });
@@ -504,14 +524,29 @@ impl Reading {
     }
 }
 
+/// Whether `art`, all of it read, is to be read again for what is `painted`
+/// on its pictures.
+fn paint_shows(art: &LevelArt, painted: &[(TagId, u64)], painting: bool) -> bool {
+    matches!(art.work, Some(Work::Done)) && !painting && art.painted != painted
+}
+
 impl App {
     /// As much of the level's art as a frame has room for, and the picture to
     /// draw of it when there is a new one. Called in the frames that draw the
     /// level.
     pub(crate) fn read_level_art(&mut self, ctx: Option<&gfx::GfxContext>) -> Option<Art> {
         let of = (self.level, self.session.world_rev());
-        if self.level_art.of != of || self.level_art.work.is_none() {
-            self.level_art = LevelArt { of, work: Some(Work::Reading(Box::new(Reading::new()))), ..LevelArt::default() };
+        let painted = self.painted_now();
+        let another = self.level_art.of != of || self.level_art.work.is_none();
+        if another {
+            self.level_art = LevelArt { of, ..Default::default() };
+        }
+        // A stroke shows once it ends, and once what is read is in.
+        let repainted = paint_shows(&self.level_art, &painted, self.is_painting());
+        if another || repainted {
+            let painting = self.all_painting();
+            self.level_art.work = Some(Work::Reading(Box::new(Reading::new(painting, repainted))));
+            self.level_art.painted = painted;
         }
         let mut reading = match take(&mut self.level_art.work) {
             Some(Work::Reading(reading)) => reading,
@@ -526,7 +561,7 @@ impl App {
             Ok(Came::Picture) => {
                 let loads = reading.picture();
                 // The first picture has no colours yet.
-                if matches!(reading.step, Step::Pictures(side) if side != SMALL) {
+                if !reading.again && matches!(reading.step, Step::Pictures(side) if side != SMALL) {
                     self.level_art.floors = Some(reading.floors(&loads));
                 }
                 let art = reading.art(loads);
@@ -534,7 +569,9 @@ impl App {
             }
             Ok(Came::Last) => {
                 let loads = reading.picture();
-                self.level_art.floors = Some(reading.floors(&loads));
+                if !reading.again {
+                    self.level_art.floors = Some(reading.floors(&loads));
+                }
                 (Work::Done, Some(reading.art(loads)))
             }
             Ok(Came::Dressed(loads)) => (Work::Reading(reading), Some(Art::Dressed(loads))),
@@ -542,6 +579,8 @@ impl App {
                 self.level_art.live = true;
                 (Work::Reading(reading), Some(Art::Live(load)))
             }
+            // What is left out was said when it was read first.
+            Ok(Came::Done) if reading.again => (Work::Done, None),
             Ok(Came::Done) => {
                 reading.left_out.iter().for_each(|why| self.info(why.clone()));
                 self.level_art.not_live = reading.not_live.take();
@@ -554,6 +593,11 @@ impl App {
                 (Work::Done, None)
             }
             Err(why) if is_reading(&why) => (Work::Reading(reading), None),
+            // The picture there is stays.
+            Err(why) if reading.again => {
+                self.error(format!("The World does not show the paint: {why}"));
+                (Work::Done, None)
+            }
             Err(why) => {
                 self.error(format!("The level is shown in grey: {why}"));
                 (Work::Not(why), None)
@@ -618,7 +662,7 @@ impl App {
         match &self.level_art.work {
             Some(Work::Done) => None,
             Some(Work::Not(why)) => Some(format!("The level is shown in grey: {why}")),
-            Some(Work::Reading(reading)) if matches!(reading.step, Step::Pictures(_) | Step::Materials(_)) => None,
+            Some(Work::Reading(reading)) if reading.again || matches!(reading.step, Step::Pictures(_) | Step::Materials(_)) => None,
             _ => Some("The level's surfaces are being read from the disc".to_owned()),
         }
     }
@@ -627,6 +671,24 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stroke is shown when it ends, once, and so is its undo; a level that
+    /// is still being read, or that has no art, is not read again.
+    #[test]
+    fn the_level_is_read_again_for_paint_that_ended() {
+        let stroke = [(TagId(7), 1)];
+        let mut art = LevelArt { work: Some(Work::Done), ..Default::default() };
+        assert!(!paint_shows(&art, &[], false));
+        assert!(!paint_shows(&art, &stroke, true));
+        assert!(paint_shows(&art, &stroke, false));
+        art.painted = stroke.to_vec();
+        assert!(!paint_shows(&art, &stroke, false));
+        assert!(paint_shows(&art, &[], false));
+        art.work = Some(Work::Not(String::new()));
+        assert!(!paint_shows(&art, &[], false));
+        art.work = Some(Work::Reading(Box::new(Reading::new(Painting::default(), true))));
+        assert!(!paint_shows(&art, &[], false));
+    }
 
     /// The first materials go first, and a run holds each bitmap once and no
     /// more than fits.

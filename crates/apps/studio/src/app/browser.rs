@@ -44,7 +44,11 @@ pub mod blockout;
 pub mod blockout_bench;
 #[path = "browser/blockout_live.rs"]
 pub mod blockout_live;
+pub mod blockout_plan;
 pub mod blockout_tools;
+pub mod plan_draft;
+pub mod plan_marks;
+mod plan_refused;
 pub mod byte_map;
 pub mod bsp_areas;
 pub mod bsp_build;
@@ -176,6 +180,7 @@ pub mod lsnd;
 /// A package's own picture.
 pub mod map_cards {
     mod file_picture;
+    pub(super) use file_picture::file_picture;
     pub use file_picture::package_picture;
 }
 pub mod map_tags;
@@ -185,6 +190,7 @@ pub mod material;
 pub(crate) mod mesh_model;
 pub mod mesh_tool;
 pub mod mixes;
+pub(crate) mod model_build;
 pub mod model_damage;
 pub mod model_view;
 pub mod modeling;
@@ -305,6 +311,12 @@ pub mod string_drafts;
 pub mod string_ids;
 #[path = "browser/strings.rs"]
 mod strings;
+/// The ready-made structures that stand in the open map, the pack they are of,
+/// and the levels it is cut from.
+pub(crate) mod standing;
+#[path = "browser/structure_cuts.rs"]
+pub(crate) mod structure_cuts;
+pub(crate) mod structure_shelf;
 /// Why a building's call came to nothing.
 pub mod structure {
     mod error;
@@ -510,6 +522,8 @@ pub enum Action {
     SelectSurface(Option<usize>),
     SelectNav(Option<NavPick>),
     SelectStructure(Option<u32>),
+    /// Moves a ready-made structure, or what else its pane does.
+    Stand(standing::StandAction),
     FocusSelected,
     FrameAll,
     GestureSet { position: [f32; 3], ypr: [f32; 3] },
@@ -570,8 +584,8 @@ pub enum Action {
     Cinematic(CinematicAction),
     GameSetup(game_setup::SetupAction),
     /// Build a new map from a starter (`starter_map::TEMPLATES`).
-    /// `replace` is never on here: a page has room for one map of each name.
-    /// Nor is `bring`: a page has no pack of structures.
+    /// With `replace` the one of its name is deleted once it is built.
+    /// `bring` is never on here: the bases come from the native pack.
     NewMap { title: String, kind: starter_map::Kind, template: &'static str, modes: Option<Vec<starter_map::Mode>>, replace: bool, bring: bool, saves_to: Option<String> },
     SaveRules,
     /// Open other playlists.
@@ -698,6 +712,8 @@ impl std::fmt::Display for Refused {
 /// The documents the World's tools change, each with steps of its own.
 #[derive(Clone, Copy, Debug)]
 enum Steps {
+    /// The marks of the block-out's plan, while they are drawn.
+    Plan,
     /// The shapes of the block-out, while it is worked on.
     Blockout,
     /// The map's timeline with the documents of the Water tool in it.
@@ -732,8 +748,16 @@ pub struct App {
     /// Ground and Paint.
     pub terrain: terrain::TerrainTool,
     pub(crate) building: building::BuildingTool,
+    /// The pack of structures, as the Library lists it.
+    pub(crate) structure_shelf: structure_shelf::StructureShelf,
+    /// The levels it is cut from, and the one that is being cut.
+    pub(crate) structure_cuts: structure_cuts::StructureCuts,
+    /// The structures that stand in the open map.
+    pub(crate) standing: standing::Standing,
     /// Block-out: the plain shapes of a level made here.
     pub blockout: blockout::Blockout,
+    /// The marks its brushes may be made from.
+    pub plan: blockout_plan::Plans,
     /// Water.
     pub water: water::Water,
     /// Light.
@@ -949,7 +973,11 @@ impl App {
             world: Default::default(),
             terrain: Default::default(),
             building: Default::default(),
+            structure_shelf: Default::default(),
+            structure_cuts: Default::default(),
+            standing: Default::default(),
             blockout: Default::default(),
+            plan: Default::default(),
             water: Default::default(),
             lighting_tool: Default::default(),
             fog: Default::default(),
@@ -1267,6 +1295,9 @@ impl App {
             _ => return None,
         }
         let mut chain = Vec::new();
+        if self.plan_takes_undo() {
+            chain.push(Steps::Plan);
+        }
         if self.blockout.takes_undo() {
             chain.push(Steps::Blockout);
         }
@@ -1287,6 +1318,7 @@ impl App {
         }
         let (map_undo, map_redo) = self.map_can();
         chain.into_iter().find(|steps| match steps {
+            Steps::Plan => self.plan_can_step(undo),
             Steps::Blockout => if undo { self.blockout.can_undo() } else { self.blockout.can_redo() },
             Steps::Water => if undo { map_undo } else { map_redo },
             Steps::Ground => if undo { self.terrain.can_undo() } else { self.terrain.can_redo() },
@@ -1298,6 +1330,7 @@ impl App {
 
     fn tool_step(&mut self, steps: Steps, undo: bool) {
         match steps {
+            Steps::Plan => self.plan_undo_redo(undo),
             Steps::Blockout => self.blockout_undo_redo(undo),
             Steps::Water => {
                 self.map_step(undo);
@@ -1481,7 +1514,11 @@ impl App {
             }
             Action::GestureScale(scale) => self.gesture(|s| s.gesture_scale(scale)),
             Action::VolumeGesture(frame) => self.gesture(|s| s.volume_gesture(&frame)),
-            Action::EndGesture => self.session.end_gesture(),
+            Action::EndGesture => {
+                self.session.end_gesture();
+                self.take_moved_structure();
+            }
+            Action::Stand(action) => self.run_stand(action),
             Action::SetArea { index, area, merge } => self.set_area(index, area, merge),
             Action::SealEdit => self.session.seal(),
             Action::SetField { block, index, field, value, merge } => self.set_field(block, index, &field, value, merge),
@@ -1574,7 +1611,7 @@ impl App {
             Action::Creature(action) => self.run_creature(action),
             Action::Event(action) => self.run_event(action),
             Action::GameSetup(action) => self.run_game_setup(action),
-            Action::NewMap { title, kind, template, modes, saves_to, .. } => self.run_new_map(&title, kind, template, modes, saves_to),
+            Action::NewMap { title, kind, template, modes, replace, saves_to, .. } => self.run_new_map(&title, kind, template, modes, replace, saves_to),
             Action::SaveRules => self.save_rules(),
             Action::OpenPlaylists(from) => self.playlists_from(from),
             Action::EditPlaylist(edit) => self.edit_playlist(edit),
@@ -1720,6 +1757,11 @@ impl App {
         Ok(said)
     }
 
+    /// The browser has no Forge mode, which hides what stands in a level.
+    pub(crate) fn forge_mode_on(&self) -> bool {
+        false
+    }
+
     pub(crate) fn desk(&self) -> Desk<'_> {
         Desk {
             session: &self.session,
@@ -1729,6 +1771,7 @@ impl App {
             terrain: &self.terrain,
             building: &self.building,
             blockout: &self.blockout,
+            plan: &self.plan,
             water: &self.water,
             areas: &self.areas,
             bsp: &self.bsp,
@@ -1736,6 +1779,7 @@ impl App {
             surgery: &self.surgery,
             lighting_tool: &self.lighting_tool,
             path_tool: &self.path_tool,
+            standing: &self.standing,
             encounters: &self.encounters,
             cinematics: &self.cinematics,
             creatures: &self.creatures,
@@ -1765,6 +1809,7 @@ impl App {
             terrain: &mut self.terrain,
             building: &mut self.building,
             blockout: &mut self.blockout,
+            plan: &mut self.plan,
             water: &mut self.water,
             water_next,
             areas: &mut self.areas,
@@ -1773,6 +1818,7 @@ impl App {
             surgery: &self.surgery,
             lighting_tool: &mut self.lighting_tool,
             path_tool: &mut self.path_tool,
+            standing: &self.standing,
             encounters: &self.encounters,
             cinematics: &self.cinematics,
             creatures: &self.creatures,

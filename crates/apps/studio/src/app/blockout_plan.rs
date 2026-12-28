@@ -23,14 +23,14 @@ use std::path::PathBuf;
 
 use agent_proto::RpcError;
 use blockout_build::{Document, Starter};
+use hostfs as fs;
 use plan_gen::sketch::Record;
 use plan_gen::{Options, Plan, Proposal, Receipt, Section, Status};
 use serde_json::{Value, json};
-use studio_proto::code;
 
 use super::App;
 use super::plan_draft::{Draft, Lineage, RECEIPT_FILE, SKETCH_FILE, SKETCH_PNG};
-use crate::api::err;
+use super::plan_refused::{code, err};
 
 /// The plan's file beside the package's `blockout.yaml`.
 pub const PLAN_FILE: &str = "plan.yaml";
@@ -266,7 +266,7 @@ impl App {
             return Ok(());
         };
         let text = |p: &std::path::Path| -> Result<Option<String>, String> {
-            match std::fs::read_to_string(p) {
+            match fs::read_to_string(p) {
                 Ok(t) => Ok(Some(t)),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
                 Err(e) => Err(format!("{}: {e}", p.display())),
@@ -320,7 +320,7 @@ impl App {
     /// Makes `plan` the package's plan and writes it.
     pub fn plan_set(&mut self, plan: Plan) -> Result<PathBuf, RpcError> {
         let path = self.plan_path().ok_or_else(|| err(code::NO_DOCUMENT, "no block-out document is open"))?;
-        std::fs::write(&path, plan.to_yaml()).map_err(|e| err(code::FAILED, format!("{}: {e}", path.display())))?;
+        fs::write(&path, plan.to_yaml()).map_err(|e| err(code::FAILED, format!("{}: {e}", path.display())))?;
         self.plan.plan = Some(plan);
         self.plan.show = true;
         Ok(path)

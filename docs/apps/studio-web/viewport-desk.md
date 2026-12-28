@@ -136,9 +136,8 @@ What each waits for:
 | keys | the browser's `Studio::keys` runs the rows of `shortcuts::TABLE` for the tabs, the chain, search, the clipboard and the level; the nudge keys and the number keys of the lenses are in `ui.rs` |
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
 | Path: a piece's own length | the model of the piece: each starts as 1 unit long, and the pane's **Length** sets it |
-| World: a block-out's plan, its cards of the visual bible, and Play here | the generator's process, the bible's files and a running game. Block-out itself is [the native mode](../studio/blockout.md#in-the-browser) |
-| World: a structure of the game stood in the level, and a building moved by hand | the pack that `h2 structures pack` cuts, and `app::standing`, which follows it. The Building tool stands a building in [a map made here](web-editor.md#a-map-made-here), and takes it out |
-| Geometry: painting a texture, "In the game", new light | the Picture editor's documents, a running game, and a bake ([Limits](web-editor.md#limits)) |
+| World: a block-out's cards of the visual bible, and Play here | the bible's files and a running game. Block-out itself and its plan are [the native mode](../studio/blockout.md#in-the-browser) |
+| Geometry: "In the game", new light | a running game, and a bake ([Limits](web-editor.md#limits)) |
 | Event: **Try this event** | a running game |
 | Squad: "In the game", **Ask Agent** | a running game, and an agent |
 | Ground: its build into a level of the disc | only [a map made here](web-editor.md#a-map-made-here) is built again. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
@@ -155,7 +154,7 @@ What each waits for:
 | Properties: the level's name | the level cards |
 | Cinematic: played in the game, a look through a shot there, a take | a running game |
 | Lips: a new line, and the mouth drawn from one | a voice, which is a program on the computer |
-| Model: one put together of pieces | the native `app::extract`, which reads the pieces out of the game's models |
+| Model: parts of the game's models in one put together | the native `app::extract`, which reads them. Boxes and drawn outlines are put together as in `h2studio` |
 | Preview: Drive, Fire and live Damage | The browser has no running game. The controls are disabled with an explanation beside the still (`ui/screens/tag/browser.rs`) |
 
 ### Geometry in a page
@@ -379,6 +378,7 @@ The module's memory does not grow, hence the limits. The decoded copies go once 
 
 - **The hour.** The lightmap holds the light the level came with. With a sky of its own or another time of day, the art is drawn in its plain colours, and `Viewport::set_based_surface` lays the light of the hour over it.
 - **Edits.** An area with edits is left out of the art (`Viewport::leave_native_sections`) and drawn in grey as it is. Edits of tags made after the art was read do not show in it.
+- **Paint.** Paint in Geometry (P) paints the texture under the pointer, as natively, into the same document the [Picture page](../studio/design/picture.md) has: it is undone there, and Save into the package writes it. The first drag on a texture waits for it to be read. When a stroke ends, or is undone, the art is read again with the paint laid over the disc's pictures (`ShownMap::with_painting`), so it goes through the materials too. The picture there is stays until the base maps are in, then the materials come back some at a time. A stroke made meanwhile shows after that. While the pointer is down the level does not change.
 - **The light button**, and Z with nothing to keep to an axis: the light, or the plain colours (`LevelLook::view`, Game or Flat).
 
 ### The level's materials

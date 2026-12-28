@@ -23,15 +23,15 @@
 use std::path::Path;
 
 use agent_proto::RpcError;
+use hostfs as fs;
 use plan_gen::sketch::{Calibration, Scale};
 use plan_gen::{Mark, Plan, Section};
-use studio_proto::code;
 
 use super::App;
 use super::blockout_plan::Plans;
 use super::graph::Address;
 use super::plan_draft::{Lineage, Status, decode, status};
-use crate::api::err;
+use super::plan_refused::{code, err};
 use crate::viewport::desk::DeskMut;
 
 /// The address kind of a package's Plan bench.
@@ -577,7 +577,13 @@ impl App {
         self.plan_open_bench();
     }
 
+    /// The browser has the plan in the Block-out pane alone, which is there
+    /// already.
+    #[cfg(not(feature = "native"))]
+    pub fn plan_open_bench(&mut self) {}
+
     /// Brings the open block-out's Plan bench forward.
+    #[cfg(feature = "native")]
     pub fn plan_open_bench(&mut self) {
         use super::frame::{Link, Scope};
         let Some(map) = self.blockout.map().map(str::to_owned) else { return };
@@ -595,8 +601,19 @@ impl App {
     /// the Plan tool on or the Plan bench in front, and a draft to step.
     pub fn plan_takes_undo(&self) -> bool {
         let Some(map) = self.blockout.map().filter(|_| self.blockout.on) else { return false };
+        #[cfg(feature = "native")]
         let front = self.frame.chain.current().is_some_and(|l| l.address == address(map));
+        #[cfg(not(feature = "native"))]
+        let front = false;
         (self.plan.tool.active() || front) && self.plan.draft_of(map).is_some()
+    }
+
+    /// Whether the open block-out's draft has a step to take back, or to
+    /// make again.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn plan_can_step(&self, undo: bool) -> bool {
+        let draft = self.blockout.map().and_then(|map| self.plan.draft_of(map));
+        draft.is_some_and(|d| !(if undo { &d.undo } else { &d.redo }).is_empty())
     }
 
     /// One step of the open block-out's draft marks, by hand.
@@ -619,7 +636,7 @@ impl App {
     /// Imports the picture at `path` as the open block-out's sketch, at
     /// [`first_calibration`]: drawn by hand.
     pub fn plan_import_sketch(&mut self, path: &Path) -> Result<(), String> {
-        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let (size, _) = decode(&bytes)?;
         let cal = first_calibration(size)?;
         let i = self.plan_draft_index(None).map_err(|e| e.message)?;

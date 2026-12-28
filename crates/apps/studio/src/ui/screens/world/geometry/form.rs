@@ -21,7 +21,6 @@ use crate::app::flat_picture::shrink;
 use crate::app::geometry_kind::CollisionView;
 use crate::app::map_pack::Picture;
 use crate::app::mesh_tool::ToolKey;
-#[cfg(feature = "native")]
 use crate::app::textures::BitmapAction;
 use crate::app::{Action, App};
 use crate::ui::kit::words::{self, thousands};
@@ -29,9 +28,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone, Tool};
 use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::{self, Level};
-#[cfg(feature = "native")]
-use crate::ui::kit::field::{self, Number};
-use crate::ui::kit::field::{Change, Combo, Limit, PaletteActions, TagField, TagHit, Vector};
+use crate::ui::kit::field::{self, Change, Combo, Limit, Number, PaletteActions, TagField, TagHit, Vector};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -994,13 +991,7 @@ fn shape(cx: &mut Cx<'_, '_>, some: bool) {
     }
 }
 
-#[cfg(not(feature = "native"))]
-fn paint(cx: &mut Cx<'_, '_>) {
-    long(cx.ui, Level::Info, crate::app::bsp_whole::NO_PAINT);
-}
-
 /// The brush that paints the texture under the pointer.
-#[cfg(feature = "native")]
 fn paint(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let mut tools = cx.app.bsp.whole_tools.clone();

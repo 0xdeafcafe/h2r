@@ -151,6 +151,7 @@ pub mod blockout_live;
 pub mod blockout_plan;
 pub mod plan_draft;
 pub mod plan_marks;
+mod plan_refused;
 pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod rendered_bsp;

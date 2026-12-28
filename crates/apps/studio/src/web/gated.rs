@@ -49,9 +49,9 @@ pub const GATED: &[Gated] = &[
         instead: "the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it",
     },
     Gated {
-        name: "A model put together of pieces",
-        why: "the pieces are read by Extract, which writes files on the computer",
-        instead: "Bring in a model takes one from a file, and a thing can start from one in the game",
+        name: "Parts of the game's own models in a model you put together",
+        why: "Extract reads them, and it is not made for the page yet",
+        instead: "Build it here puts boxes and outlines you draw together, and a thing can start from a whole model in the game",
     },
     Gated {
         name: "New baked light in a level",
@@ -59,24 +59,14 @@ pub const GATED: &[Gated] = &[
         instead: "a map made here has the light of its sun and its sky when it is built, and Light moves and adds the level's own lights",
     },
     Gated {
-        name: "A plan drawn for a block-out, and a block-out that follows you as you draw while you walk it",
-        why: "a plan is made into shapes by a program that runs beside Studio, and the game in the page takes edits only as it starts",
-        instead: "Tools > Block-out draws the shapes themselves, Build puts them in the level, and Play walks it",
-    },
-    Gated {
-        name: "A structure of the game stood in a level, and a building moved by hand",
-        why: "the structures come from a pack that a program on the computer cuts",
-        instead: "Building makes one, stands it in a map made with File > New, stands it elsewhere and takes it out again",
+        name: "A block-out that follows you as you draw while you walk it",
+        why: "the game in the page takes edits only as it starts",
+        instead: "Build in Tools > Block-out puts the shapes in the level, and Play walks it",
     },
     Gated {
         name: "Other clouds for a level the game gives some",
-        why: "a level has one set of clouds, and those are in the game's own package, which h2studio changes",
+        why: "the game turns a package off that adds clouds to a level that has some, and the page draws those levels' painted clouds in their place, so a change would not show",
         instead: "the World shows them. Any other level takes clouds of its own, and Build in the Skybox makes the level with them",
-    },
-    Gated {
-        name: "Painting a texture on the level",
-        why: "the page draws the level with the disc's pictures, so paint on it would not show",
-        instead: "the Picture page paints any of its textures. Geometry works on the whole level, or on one part of a large one, and puts any of the level's materials on a face",
     },
     Gated {
         name: "Painting with things, and new ground in a level of the disc",
@@ -120,7 +110,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "The values of every level's tags searched",
-        why: "the search reads all of every map, more than the page can hold",
+        why: "the search opens one level after another, which would hold the page up, and it is not made for a worker yet",
         instead: "All levels in the Library lists every level's tags, opens a level that has the one you want or brings it into yours, and the search looks through the open level's values",
     },
     Gated {
@@ -129,19 +119,14 @@ pub const GATED: &[Gated] = &[
         instead: "Play starts the open level with the package's changes. The package's page builds its levels for you to download, and exports it as a file h2studio opens",
     },
     Gated {
-        name: "A new map in the place of another of its name",
-        why: "h2studio keeps the one that made way, and a page has room for one of each name",
-        instead: "New level takes another name, or the name of one that was deleted on Home",
-    },
-    Gated {
         name: "Saving over the source",
         why: "a page cannot write the visitor's files",
         instead: "File > Save patched copy downloads <map>.edited.map",
     },
     Gated {
-        name: "The check for the original Xbox as you change a level",
-        why: "it lays the whole level out again each time, which takes some four times the level's size in memory",
-        instead: "File > Export map for the original Xbox does it when you ask, and lists the same things before you save the file",
+        name: "The check for the original Xbox before you save",
+        why: "it is made from what is saved, and lays the whole level out again each time, in some four times the level's size of memory",
+        instead: "Check after each save, in File > Export map for the original Xbox, does it in the background and lists the same things",
     },
     Gated {
         name: "Bots, Forge, and a game that runs elsewhere",

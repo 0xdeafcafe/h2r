@@ -699,7 +699,6 @@ pub struct ModelView {
     /// (`app::mesh_model`).
     pub(crate) mesh: Option<(TagId, crate::app::mesh_model::Reading)>,
     /// What is put together, and the thing it is for (`app::model_build`).
-    #[cfg(feature = "native")]
     pub(crate) build: Option<(TagId, crate::app::model_build::Body)>,
     /// The thing the page's picker was opened to find one for.
     #[cfg(not(feature = "native"))]

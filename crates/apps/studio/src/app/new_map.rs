@@ -643,6 +643,8 @@ impl Running {
 impl App {
     pub(crate) const TAG_FORM: bool = true;
     pub(crate) const REPLACE_LEVEL: bool = true;
+    /// What becomes of the level that is replaced.
+    pub(crate) const REPLACE_TIP: &str = "Keeps the old level aside. File > Bring back the replaced map swaps the two.";
 
     /// Why a new level from `template` cannot have its source's bases and
     /// weapons, if it cannot.

@@ -88,6 +88,8 @@ web = [
     "dep:content", "dep:workspace", "dep:level-packs", "dep:ground-edit",
     # The plain shapes a level made here is drawn with first.
     "dep:blockout-build", "dep:forge-shapes", "dep:content-kit",
+    # The marks those shapes may be made from.
+    "dep:plan-gen", "dep:sha2", "dep:png",
     # Buildings made of a disc's own structures.
     "dep:level-read", "dep:building-chunks", "dep:building-kit", "dep:building-rooms", "dep:structure-pack",
     # The water, the sky and the light a level has of its own.

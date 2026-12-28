@@ -39,6 +39,16 @@ const CUT: [f32; 2] = [92.0, 48.0];
 const SOURCE: [f32; 2] = [128.0, 68.0];
 const STYLE_WIDTH: f32 = 204.0;
 const MATCH_HEIGHT: f32 = 140.0;
+/// Where the pack is, and how it is made: a browser cuts it a level at a time
+/// ([`super::structure_cuts`]).
+#[cfg(feature = "native")]
+const KEPT: [&str; 2] = ["Stays on this computer", "Built from your disc. Kept on this computer."];
+#[cfg(not(feature = "native"))]
+const KEPT: [&str; 2] = ["Stays in this browser", "Built from your disc. Kept in this browser, and never sent or shared."];
+#[cfg(feature = "native")]
+const UNREAD: &str = "Cannot read this cut. Rebuild the pack from your disc.";
+#[cfg(not(feature = "native"))]
+const UNREAD: &str = "Cannot read this cut. Cut its level from your disc again.";
 
 #[derive(Default)]
 pub(super) struct Shelf {
@@ -53,6 +63,9 @@ pub(super) struct Shelf {
     sort: Option<(usize, bool)>,
     opening: usize,
     picture_frame: Option<usize>,
+    /// The list of the levels they are cut from is folded.
+    #[cfg(not(feature = "native"))]
+    cuts_shut: bool,
 }
 
 fn style(s: &Summary) -> usize {
@@ -115,9 +128,14 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, shelf: &mut Shelf, find: &str, alone: bo
     Rows::default().within(ui, || {
         match cx.app.structure_shelf() {
             Ok(Some(pack)) => groups(cx, &pack, shelf, find, alone),
+            #[cfg(feature = "native")]
             Ok(None) => none(ui, find, alone, "no pack", "Bases, towers and bridges cut from your own disc. Run h2 structures pack to build them"),
+            #[cfg(not(feature = "native"))]
+            Ok(None) => {}
             Err(why) => none(ui, find, alone, "not read", &why),
         }
+        #[cfg(not(feature = "native"))]
+        super::structure_cuts::draw(cx, &mut shelf.cuts_shut, find, alone);
         if alone && Row::new("structures-back", "Back to pieces").list().link().pitch(density::MESSAGE_ROW)
             .does("Return to the other pieces in the Library").show(ui).clicked
         {
@@ -446,7 +464,7 @@ pub(super) fn inspect(cx: &mut Cx<'_, '_>) {
             let when = if cx.app.structures_unsaved() { "When saved" } else { "Automatic" };
             fact(ui, "source-build", Icon::Clock, "Build after drop", when, "Builds once edits are saved and the structure is at rest");
             fact(ui, "source-light", Icon::Light, "Light", "Flat until baked", "Bake the lighting to light the cut");
-            fact(ui, "source-local", Icon::Lock, "Stays on this computer", "", "Built from your disc. Kept on this computer.");
+            fact(ui, "source-local", Icon::Lock, KEPT[0], "", KEPT[1]);
         }
     });
 }
@@ -497,7 +515,7 @@ fn openings(cx: &mut Cx<'_, '_>, pack: &Pack, s: &Summary) {
     if !band(cx, "structure-joins", "Joins to", &note) || s.joints == 0 { return; }
     let ends = match cx.app.structure_shelf.ends.get(key) {
         None => return land::say(ui, Level::Info, "Reading openings…"),
-        Some(None) => return land::say(ui, Level::Warning, "Cannot read this cut. Rebuild the pack from your disc."),
+        Some(None) => return land::say(ui, Level::Warning, UNREAD),
         Some(Some(ends)) => ends,
     };
     let index = &mut cx.studio.pieces.structures.opening;
@@ -546,7 +564,7 @@ fn matching(cx: &mut Cx<'_, '_>) {
     let shelf = &mut cx.studio.pieces.structures;
     let ends = match cx.app.structure_shelf.ends.get(key) {
         None => return says(ui, Level::Info, "Reading openings…"),
-        Some(None) => return says(ui, Level::Warning, "Cannot read this cut. Rebuild the pack from your disc."),
+        Some(None) => return says(ui, Level::Warning, UNREAD),
         Some(Some(ends)) => ends,
     };
     let Some(end) = ends.get(shelf.opening) else { return };

@@ -268,7 +268,6 @@ impl App {
 
     /// Why the ground cannot follow the buildings from where they stand in
     /// `from` to where they do in `to` yet: it opens, or is being changed.
-    #[cfg(feature = "native")]
     pub(in crate::app) fn buildings_wait(&mut self, from: &Placements, to: &Placements) -> Option<String> {
         let stand = |all: &Placements| -> Vec<(u32, Stand)> {
             all.placed.iter().filter(|p| all.building(&p.key).is_some()).map(|p| (p.id, p.stand())).collect()
@@ -283,7 +282,6 @@ impl App {
     /// Buildings were moved, taken away or put back by hand or by
     /// `structure.place`: the ground lets go of them, and meets those that
     /// stand elsewhere now. Whether it did anything.
-    #[cfg(feature = "native")]
     pub(in crate::app) fn buildings_moved(&mut self, from: &Placements, to: &Placements) -> bool {
         if !matches!(self.ground_there(), Ok(true)) {
             return false;
@@ -307,8 +305,36 @@ impl App {
         self.ground_does("Move a building", ops)
     }
 
+    /// The building in hand was moved or taken away as a structure is, with
+    /// the arrow tools or `structure.place`: the ghost goes with it, and one
+    /// that is gone is no longer the map's.
+    pub(super) fn follow_standing(&mut self) {
+        if self.building.is_busy() {
+            return;
+        }
+        let Some(id) = self.building.names.stands else {
+            self.building.seen = None;
+            return;
+        };
+        let now = self.standing.get(id).map(|p| p.stand());
+        let was = self.building.seen.filter(|(of, _)| *of == id).map(|(_, at)| at);
+        self.building.seen = now.map(|at| (id, at));
+        let (Some(was), true) = (was, was != now) else { return };
+        let tool = &mut self.building;
+        match now {
+            Some(at) => {
+                if tool.ghost == Some(was) {
+                    tool.ghost = Some(at);
+                }
+                if let Some((_, stood)) = &mut tool.stood {
+                    *stood = at;
+                }
+            }
+            None => (tool.names.stands, tool.stood) = (None, None),
+        }
+    }
+
     /// The ground made to meet the kept building `p` where it stands.
-    #[cfg(feature = "native")]
     fn meets_again(&mut self, p: &structure_pack::Placed) -> Vec<Op> {
         match placed::building(&self.data_root(), &p.key) {
             Ok(packed) => meet(p.id, &p.stand(), &packed.rims, &[]),

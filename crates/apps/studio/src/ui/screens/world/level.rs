@@ -25,7 +25,6 @@ use crate::app::pools;
 use crate::app::shell::Page;
 use crate::app::sky_list::{SkyAction, SkyTab};
 use crate::app::shortcuts::Command;
-#[cfg(feature = "native")]
 use crate::app::standing::{Stage, StandAction};
 use crate::app::world_tool::{self, WorldTool};
 use crate::app::{Action, App, Doc, EncounterAction, tag_api};
@@ -797,7 +796,6 @@ impl Tree<'_> {
     }
 
     /// The ready-made structures, under the row of the level's own.
-    #[cfg(feature = "native")]
     fn structures(&mut self, app: &App, actions: &mut Vec<Action>) {
         let ui = self.ui;
         let picked = app.session.selected_stood().map(|s| s.id);
@@ -1482,7 +1480,6 @@ impl Tree<'_> {
 }
 
 /// The right-click menu of a ready-made structure.
-#[cfg(feature = "native")]
 fn structure_rows(ui: &Ui, actions: &mut Vec<Action>, id: u32) {
     if MenuRow::new("structure-go", "Go to it").icon(Icon::Target).does("Brings it to the middle of the picture").key(Bound::Shell(Command::Frame)).show(ui) {
         actions.extend([Action::SelectStructure(Some(id)), Action::FocusSelected]);
@@ -1879,7 +1876,6 @@ impl Level {
         }
         if structure {
             tree.rooms(app, parts.as_deref(), cx.actions);
-            #[cfg(feature = "native")]
             tree.structures(app, cx.actions);
             tree.materials(parts.as_deref());
             tree.textures(app);

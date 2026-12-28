@@ -68,6 +68,14 @@ impl ShownMap {
         Ok((map, files))
     }
 
+    /// The files its raw pointers select, with what is painted on its
+    /// pictures.
+    pub(crate) fn painted_files(self) -> Result<assets::ResourceFiles, String> {
+        let mut files = self.files()?;
+        self.painting.lay(&mut files)?;
+        Ok(files)
+    }
+
     fn files(&self) -> Result<assets::ResourceFiles, String> {
         let mut files = assets::ResourceFiles::new();
         for (which, path) in &self.files {

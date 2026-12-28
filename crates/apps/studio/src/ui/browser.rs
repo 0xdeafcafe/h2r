@@ -106,6 +106,8 @@ pub(crate) struct Studio {
     /// The level's picture. The native build's is the game's.
     pub(crate) picture: EditPicture,
     map_list: map_list::MapListUi,
+    /// The Library's list of pieces (`screens::world::pieces`).
+    pieces: screens::world::pieces::Pieces,
     level_export: xbox_dialog::ExportUi,
     /// The tools of the part of a level opened by itself.
     modeling: modeling::ModelingPanel,
@@ -150,6 +152,7 @@ impl Studio {
             viewport: ViewportView::new(),
             picture: EditPicture::default(),
             map_list: Default::default(),
+            pieces: Default::default(),
             level_export: Default::default(),
             modeling: Default::default(),
             library: Default::default(),
@@ -561,10 +564,12 @@ impl Studio {
                     let done = |pick: Pick| if command == Command::Delete { CreatureAction::Remove(pick) } else { CreatureAction::Copy(pick.flock()) };
                     actions.extend(pick.map(done).map(Action::Creature));
                 }
-                Command::Duplicate if app.session.selected().is_some() => actions.push(Action::Duplicate),
+                Command::Duplicate if app.session.selected().is_some() || app.session.selected_stood().is_some() => actions.push(Action::Duplicate),
                 Command::Delete => match app.desk().encounter_in_hand() {
                     Some(target) => actions.push(Action::Encounter(EncounterAction::Remove(target))),
-                    None if app.session.selected().is_some() || app.session.selected_volume().is_some() => actions.push(Action::Delete),
+                    None if app.session.selected().is_some() || app.session.selected_volume().is_some() || app.session.selected_stood().is_some() => {
+                        actions.push(Action::Delete);
+                    }
                     // Path and Water take the key over the picture.
                     None => {}
                 },
