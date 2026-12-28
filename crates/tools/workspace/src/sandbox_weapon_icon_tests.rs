@@ -1,9 +1,9 @@
 //! The panel picture of a foreign weapon, on invented images
 //! (`crate::sandbox_weapon_icon`). No game data.
 
-use crate::sandbox_weapon_icon::{CUT_DEPTH, Found, Rect, find, repaint, weapon_of};
+use crate::sandbox_weapon_icon::{CUT_DEPTH, Found, Rect, find, panel, panel_linked, repaint, rgba_lod, weapon_of};
 use tags::model_loose::{LooseModel, LooseTri};
-use weapon_glyph::draw::Icon;
+use weapon_glyph::draw::{Icon, Tri, Weapon};
 
 const W: usize = 40;
 const H: usize = 16;
@@ -14,7 +14,7 @@ const PANEL_A: u8 = 191;
 /// row, the bottom row and the left column (with a corner cut that
 /// reaches the border), alpha 191 inside; and a picture of blue levels
 /// 0, 16, 31, 251 in the box x 12..28, y 5..11.
-fn panel() -> Vec<u8> {
+fn baked_panel() -> Vec<u8> {
     let mut px = vec![0u8; W * H * 4];
     for y in 0..H {
         for x in 0..W {
@@ -48,7 +48,7 @@ fn found(px: &[u8]) -> Found {
 
 #[test]
 fn the_picture_is_the_lit_part_inside_the_frame() {
-    let f = found(&panel());
+    let f = found(&baked_panel());
     assert_eq!(f.rect, Rect { x0: 12, y0: 5, x1: 28, y1: 11 });
     assert_eq!(f.frame, FRAME);
     assert_eq!(f.pixels.len(), 16 * 6);
@@ -56,7 +56,7 @@ fn the_picture_is_the_lit_part_inside_the_frame() {
 
 #[test]
 fn the_frame_and_its_anti_aliased_corner_are_not_the_picture() {
-    let mut px = panel();
+    let mut px = baked_panel();
     // A diagonal of half-lit pixels from the left edge, as a corner cut has.
     for k in 0..5 {
         let i = ((10 + k) * W + k) * 4;
@@ -80,7 +80,7 @@ fn a_picture_only_image_has_no_frame_colour() {
 
 #[test]
 fn an_image_with_no_picture_finds_none() {
-    let mut px = panel();
+    let mut px = baked_panel();
     for y in 5..11 {
         for x in 12..28 {
             px[(y * W + x) * 4 + 2] = 0;
@@ -96,7 +96,7 @@ fn solid(w: usize, h: usize, cut: f32) -> Icon {
 
 #[test]
 fn repaint_erases_the_old_picture_and_paints_the_new_in_the_donors_levels() {
-    let mut px = panel();
+    let mut px = baked_panel();
     let f = found(&px);
     let before = px.clone();
     repaint(&mut px, W, &f, &solid(10, 4, 0.0)).unwrap();
@@ -126,7 +126,7 @@ fn repaint_erases_the_old_picture_and_paints_the_new_in_the_donors_levels() {
 
 #[test]
 fn a_cut_line_is_the_nearest_level_to_half_the_solid() {
-    let mut px = panel();
+    let mut px = baked_panel();
     let f = found(&px);
     repaint(&mut px, W, &f, &solid(16, 6, 1.0)).unwrap();
     // 251 * (1 - CUT_DEPTH) = 125.5: the donor has 0, 16, 31 and 251, so the
@@ -137,7 +137,7 @@ fn a_cut_line_is_the_nearest_level_to_half_the_solid() {
 
 #[test]
 fn a_picture_that_does_not_fit_its_box_is_an_error() {
-    let mut px = panel();
+    let mut px = baked_panel();
     let f = found(&px);
     let err = repaint(&mut px, W, &f, &solid(17, 6, 0.0)).unwrap_err();
     assert!(err.contains("17x6") && err.contains("16x6"), "{err}");
@@ -145,7 +145,7 @@ fn a_picture_that_does_not_fit_its_box_is_an_error() {
 
 #[test]
 fn partial_cover_picks_a_lower_level() {
-    let mut px = panel();
+    let mut px = baked_panel();
     let f = found(&px);
     let mut icon = solid(16, 6, 0.0);
     icon.cover[0] = 0.0;
@@ -316,4 +316,158 @@ mod source {
         let err = Sandbox::parse("z.sandbox.yaml", &text.replace("\\n", "\n")).unwrap_err().to_string();
         assert!(err.contains("weapon_icon"), "{err}");
     }
+}
+
+fn model() -> Weapon {
+    let a = [0.0, 0.0, 0.0];
+    let b = [2.0, 0.0, 0.0];
+    let c = [2.0, 0.0, 1.0];
+    let d = [0.0, 0.0, 1.0];
+    Weapon {
+        label: "test model".into(),
+        tris: [[a, b, c], [a, c, d]]
+            .into_iter()
+            .map(|p| Tri { p, n: [[0.0, -1.0, 0.0]; 3], id: 1 })
+            .collect(),
+        markers: vec![("fire".into(), c), ("right hand".into(), a)],
+    }
+}
+
+fn blank_frame(divider: usize) -> Vec<u8> {
+    let mut px = vec![0; W * H * 4];
+    for y in 0..H {
+        for x in 0..W {
+            let frame = x == 0 || x == divider || x == W - 1 || y == 0 || y == H - 1;
+            let p = if frame { [0, 0, FRAME, 254] } else { [0, (200 - 8 * y) as u8, 0, (170 + y) as u8] };
+            px[(y * W + x) * 4..][..4].copy_from_slice(&p);
+        }
+    }
+    px
+}
+
+#[test]
+fn a_blank_framed_panel_fits_a_model_beside_its_own_divider() {
+    for divider in [9, 21] {
+        let before = blank_frame(divider);
+        let mut px = before.clone();
+        let size = panel(&mut px, W, H, &model()).unwrap();
+        let icon = found(&px);
+        assert!(icon.rect.x0 > divider && icon.rect.x1 < W - 1);
+        assert_eq!((icon.rect.width(), icon.rect.height()), size);
+        assert_eq!(size.0, size.1 * 2);
+        for (i, (old, new)) in before.chunks_exact(4).zip(px.chunks_exact(4)).enumerate() {
+            assert_eq!(old[..2], new[..2]);
+            if old != new {
+                assert!(i % W > divider);
+                assert_eq!(old[2], 0);
+                assert_eq!(new[3], old[3].saturating_add((f32::from(new[2]) / 4.0).round() as u8));
+            }
+        }
+        assert!(icon.pixels.iter().any(|&i| px[i * 4 + 2] == 251));
+    }
+}
+
+#[test]
+fn equal_blue_on_the_frame_and_picture_stays_in_its_own_component() {
+    let mut px = baked_panel();
+    px[(5 * W + 12) * 4 + 2] = FRAME;
+    let f = found(&px);
+    assert_eq!(f.pixels.len(), 16 * 6);
+    assert!(f.pixels.contains(&(5 * W + 12)));
+}
+
+#[test]
+fn each_baked_image_is_drawn_to_its_own_box() {
+    let mut first = baked_panel();
+    assert_eq!(panel(&mut first, W, H, &model()).unwrap(), (12, 6));
+    let mut second = vec![0; W * H * 4];
+    for y in 4..8 {
+        for x in 10..27 {
+            second[(y * W + x) * 4..][..4].copy_from_slice(&[0, 0, 125, 177]);
+        }
+    }
+    assert_eq!(panel(&mut second, W, H, &model()).unwrap(), (8, 4));
+    let icon = found(&second);
+    assert_eq!(icon.rect, Rect { x0: 14, y0: 4, x1: 22, y1: 8 });
+    assert!(icon.pixels.iter().all(|&i| second[i * 4 + 3] <= 177));
+}
+
+#[test]
+fn a_blank_linked_layer_uses_the_same_placement_and_its_own_ramp() {
+    let mut images = [(W, H, vec![0; W * H * 4]), (W, H, blank_frame(19))];
+    let size = panel_linked(&mut images, &model()).unwrap();
+    let (overlay, frame) = (&images[0].2, &images[1].2);
+    let dark = found(overlay);
+    let bright = found(frame);
+    assert_eq!(dark.pixels, bright.pixels);
+    assert_eq!((dark.rect.width(), dark.rect.height()), size);
+    assert!(dark.pixels.iter().any(|&i| overlay[i * 4 + 2..][..2] == [125, 177]));
+    assert!(bright.pixels.iter().any(|&i| frame[i * 4 + 2] == 251));
+}
+
+#[test]
+fn a_bad_linked_image_leaves_the_group_intact() {
+    let mut images = [(W, H, blank_frame(19)), (W - 1, H, vec![0; (W - 1) * H * 4])];
+    let original = images.clone();
+    assert!(panel_linked(&mut images, &model()).unwrap_err().contains("image 1"));
+    assert_eq!(images, original);
+}
+
+#[test]
+fn unrecognised_or_malformed_images_are_left_intact() {
+    let mut px = vec![255; W * H * 4];
+    let before = px.clone();
+    assert!(panel(&mut px, W, H, &model()).unwrap_err().contains("no clear icon area"));
+    assert!(panel(&mut px, usize::MAX, H, &model()).unwrap_err().contains("dimensions"));
+    assert_eq!(px, before);
+    let mut invisible = vec![255, 0, 200, 0].repeat(W * H);
+    assert!(panel(&mut invisible, W, H, &model()).unwrap_err().contains("linked panel"));
+    assert_eq!(find(&invisible, W, H), None);
+}
+
+#[test]
+fn written_lod_roundtrips_with_colour_and_alpha_after_a_format_change() {
+    use map::FourCC;
+    use tags::defs::{RawVal, Target, Val, default_record};
+    use tags::repo::TagKey;
+
+    use crate::edit::def_of;
+    use crate::sandbox_health_meter::{image_rgba, int, put};
+
+    let key = TagKey::new(FourCC(*b"bitm"), "panel");
+    let def = def_of(key.group).unwrap();
+    let mut bitmap = default_record(def);
+    let mut image = default_record(def.child("images").unwrap());
+    let mut sequence = default_record(def.child("sequences").unwrap());
+    for (name, value) in [("width", W as i64), ("height", H as i64), ("format", 9), ("flags", 0x288),
+        ("mip_count", 2), ("lod_1_size", 128), ("lod_2_size", 256), ("reduced_image_size", 20)]
+    {
+        put(&mut image, name, value).unwrap();
+    }
+    put(&mut sequence, "first_image", 0).unwrap();
+    put(&mut sequence, "image_count", 1).unwrap();
+    let registration = Val::List(vec![Val::Int(17), Val::Int(-2)]);
+    image.set("registration_pixel", registration.clone()).unwrap();
+
+    let mut rgba = blank_frame(20);
+    panel(&mut rgba, W, H, &model()).unwrap();
+    let (res, pixels) = rgba_lod(&mut image, &key, &rgba).unwrap();
+    assert_eq!(image.get("registration_pixel"), Some(&registration));
+    assert_eq!(image.get("own_tag"), Some(&Val::Datum(Target::Key(key))));
+    assert_eq!(int(&image, "format"), Some(11));
+    assert_eq!(int(&image, "flags"), Some(0x290));
+    assert_eq!(int(&image, "mip_count"), Some(0));
+    assert_eq!(int(&image, "lod_1_size"), Some(0));
+    assert_eq!(int(&image, "lod_2_size"), Some(0));
+    assert_eq!(int(&image, "reduced_image_size"), Some(0));
+    assert_eq!(image.get("lod_1"), Some(&Val::Raw(RawVal::Word(u32::MAX))));
+    bitmap.set("images", Val::Block(vec![image])).unwrap();
+    bitmap.set("sequences", Val::Block(vec![sequence])).unwrap();
+    assert_eq!(
+        image_rgba(&bitmap, 0, &mut |raw| {
+            assert_eq!(raw, &res);
+            Ok(pixels.clone())
+        }).unwrap(),
+        (W, H, rgba),
+    );
 }
