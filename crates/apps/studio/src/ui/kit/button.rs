@@ -71,6 +71,12 @@ impl<'a> Button<'a> {
         Self { id, words, does, ..Self::default() }
     }
 
+    /// Keep a command's existing ImGui label when giving it visible text.
+    pub(crate) fn item_label(mut self, label: &'a str) -> Self {
+        self.item_label = Some(label);
+        self
+    }
+
     /// A labelled command that keeps its exact ImGui hash, including names
     /// with either a `##` or `###` suffix.
     pub(crate) fn from_label(item_label: &'a str, kind: ButtonKind) -> Self {
