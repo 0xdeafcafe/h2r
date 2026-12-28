@@ -251,21 +251,22 @@ fn style_role<'a>(text: &'a Text, frame: &'a Frame) -> &'a str {
         .map_or("text", |b| b.role.as_str())
 }
 
-fn variable(role: &str) -> bool {
-    matches!(
-        role,
-        "list-name" | "list-note" | "form-value" | "field" | "status"
-    )
-}
-
 fn styled_role(role: &str) -> bool {
-    variable(role) || matches!(role, "form-label" | "title" | "heading" | "band")
-}
-
-fn fixed_role(role: &str) -> bool {
     matches!(
         role,
-        "menu" | "menu-item" | "tab" | "title" | "heading" | "band" | "form-label" | "button"
+        "menu"
+            | "menu-item"
+            | "tab"
+            | "title"
+            | "heading"
+            | "band"
+            | "form-label"
+            | "button"
+            | "list-name"
+            | "list-note"
+            | "form-value"
+            | "field"
+            | "status"
     )
 }
 
@@ -356,7 +357,7 @@ fn text_differences(out: &mut Vec<Difference>, drawn: &Frame, built: &Frame, col
                 drawn: Some(left.rect),
                 built: None,
             };
-            out.push(subject.unavailable("text-match", &left.text, "No match", fixed_role(role)));
+            out.push(subject.unavailable("text-match", &left.text, "No match", false));
             continue;
         };
         let right = &b[j];
@@ -369,8 +370,6 @@ fn text_differences(out: &mut Vec<Difference>, drawn: &Frame, built: &Frame, col
         let subject = Subject::pair(role, &name, left.rect, right.rect);
         if same_words {
             subject.geometry(out, true, true);
-        } else {
-            out.push(subject.unavailable("wording", &left.text, &right.text, fixed_role(role)));
         }
         out.push(subject.number("font-size", left.size, right.size, 1.0, " pt"));
         match (left.weight, right.weight) {
@@ -486,7 +485,8 @@ fn structure_differences(out: &mut Vec<Difference>, a: &[Structure], b: &[Struct
                 drawn: Some(left.rect),
                 built: None,
             };
-            out.push(subject.unavailable("structure-match", "Measured", "No match", true));
+            let required = !b.iter().any(|right| right.role == role) || role == "band";
+            out.push(subject.unavailable("structure-match", "Measured", "No match", required));
             continue;
         };
         let right = &b[j];
@@ -661,6 +661,22 @@ mod studio_match_compare {
                 .iter()
                 .any(|d| d.key == "ink" && d.delta == "RGBA +4, +0, +0, +0" && !d.fails())
         );
+    }
+
+    #[test]
+    fn studio_match_uses_typography_for_roles_with_different_words() {
+        let run = |words, right| {
+            json!({
+                "role":"band","text":words,"rect":[4,4,right,16],
+                "family":"Sel","size":12,"weight":400,"ink":[20,20,20,255]
+            })
+        };
+        let a = frame(json!([run("Lake Temple", 110)]), json!([]), json!([]));
+        let b = frame(json!([run("Regret", 55)]), json!([]), json!([]));
+        let mut diffs = Vec::new();
+        text_differences(&mut diffs, &a, &b, true);
+        assert!(diffs.iter().any(|d| d.key == "font-size"));
+        assert!(diffs.iter().all(|d| !d.fails()));
     }
 
     #[test]

@@ -1,15 +1,30 @@
 //! Where what was made is kept: a package and a tag path, checked before
 //! Keep is offered.
 
+use dear_imgui_rs::Ui;
+
+use super::KEEP_KEY;
 use crate::app::App;
 use crate::app::new_asset::{Made, Target};
+use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::form::Property;
-use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
 use crate::ui::kit::layout::{self, Pad};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::space;
 use crate::ui::shell::Cx;
+
+/// The Keep action shared by the Like and Code routes.
+pub(super) fn button(ui: &Ui, does: &str, off: Option<&str>) -> bool {
+    let button = Button::new("maker-keep", "Keep it", does)
+        .tone(Tone::Primary).key(Bound::Panel(KEEP_KEY)).off(off);
+    layout::column(ui, |column| {
+        column.inset(Pad::sides(space::edge(), space::icon()), |inset| {
+            inset.put(|width| button.width(button.natural(ui).min(width)).show(ui))
+        })
+    })
+}
 
 /// The package it goes to: the one picked, else where saves go.
 fn package(app: &App) -> String {
@@ -69,8 +84,8 @@ pub(super) fn rows(cx: &mut Cx<'_, '_>, usual: &str) {
 pub(super) fn words(cx: &Cx<'_, '_>, level: Level, words: &str) {
     let ui = cx.ui;
     layout::column_wide(ui, cx.room[0], |column| {
-        column.inset(Pad::sides(space::EDGE, space::GROUP), |body| {
-            body.put(|width| feedback::explain(ui, level, words, width));
+        column.inset(Pad::sides(space::edge(), space::icon()), |inset| {
+            inset.put(|width| feedback::explain(ui, level, words, width));
         });
     });
 }

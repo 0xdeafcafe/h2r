@@ -30,6 +30,7 @@ use crate::ui::interact;
 use crate::ui::kit::card::{Shot, Shown};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Stick};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::map_list::MapListUi;
@@ -37,7 +38,7 @@ use crate::ui::shell::{Cell, Cx, Pane, Place, Screen, Status};
 use crate::viewport::Gpu;
 
 const LIST: &str = "list";
-const LIST_W: f32 = 332.0;
+const LIST_W: f32 = size::RIGHT.0;
 
 /// The keys, as `app::shortcuts` names them.
 const KEEP_KEY: &str = "Keep what waits, or save what is not saved";
@@ -243,35 +244,40 @@ impl History {
             }
             return;
         }
-        let [w, h] = cx.room;
-        let [x, y] = ui.cursor_screen_pos();
-        let width = w.min(size::EMPTY_WIDTH);
+        let outer = Area::here(ui, cx.room);
+        let width = outer.width().min(size::EMPTY_WIDTH);
         let card = Shot::height(width);
         let help = size::BAND * 6.0;
-        let mut room = cx.room;
-        if h >= card + help {
+        let area = if outer.height() >= card + space::edge() + help {
+            let centre = outer.stick(Stick::Centre, [outer.width(), card + space::edge() + help]);
             let title = cx.app.doc_title(Doc::Map);
             let picture = cx.app.loaded_map().and_then(|map| cx.app.test_level_picture(map)).and_then(|p| {
                 Some((self.pictures.picture(cx.gpu, "history-level", &p)?, [p.width, p.height]))
             });
-            let top = y + (h - card - help) * 0.5;
-            ui.set_cursor_screen_pos([x + (w - width) * 0.5, top]);
-            let level = Shot {
-                id: "history-level", tip: Tip::new(&title, "Return to the level editor"),
-                picture, icon: Icon::Level, note: "Open in World", off: None,
-            };
-            if level.show(ui, width).clicked {
-                cx.actions.push(Action::Go(Dest::Level));
+            let mut dock = Dock::new(ui, centre);
+            dock.gap(space::edge()).top(card, |top| {
+                top.stick(Stick::Centre, [width, card]).draw(ui, |area| {
+                    let level = Shot {
+                        id: "history-level", tip: Tip::new(&title, "Return to the level editor"),
+                        picture, icon: Icon::Level, note: "Open in World", off: None,
+                    };
+                    if level.show(ui, area.width()).clicked {
+                        cx.actions.push(Action::Go(Dest::Level));
+                    }
+                });
+            });
+            dock.rest()
+        } else {
+            outer
+        };
+        area.draw(ui, |area| {
+            let act = ("Make a save point…", "Name this moment so you can return to it", Bound::Panel(POINT_KEY));
+            if feedback::empty_keyed(ui, "history-first", Icon::Clock, "Before your first edit",
+                "Make a save point to return to this version. Edits appear here automatically.", Some(act), area.size())
+            {
+                self.asks.push(Ask::Point(String::new()));
             }
-            ui.set_cursor_screen_pos([x, top + card + space::EDGE]);
-            room[1] = help - space::EDGE;
-        }
-        let act = ("Make a save point…", "Name this moment so you can return to it", Bound::Panel(POINT_KEY));
-        if feedback::empty_keyed(ui, "history-first", Icon::Clock, "Before your first edit",
-            "Make a save point to return to this version. Edits appear here automatically.", Some(act), room)
-        {
-            self.asks.push(Ask::Point(String::new()));
-        }
+        });
     }
 }
 

@@ -23,6 +23,8 @@ mod send;
 #[cfg(feature = "native")]
 mod share;
 
+use std::collections::BTreeSet;
+
 pub(in crate::ui::screens) use beside::Beside;
 use dear_imgui_rs::{FocusedFlags, Key};
 use serde_json::{Value, json};
@@ -39,10 +41,10 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::bar;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 #[cfg(not(feature = "native"))]
@@ -50,7 +52,7 @@ use browser::{send, share};
 
 const EXPORT: &str = "##package-export-list";
 const MORE: &str = "##package-more-list";
-const FIND_W: f32 = 200.0;
+const FIND_W: f32 = size::LEVEL_CARD;
 /// How many of its problems the page lists.
 const PROBLEMS: usize = 6;
 /// Why the browser has no folder of it to give.
@@ -83,6 +85,7 @@ pub(in crate::ui) struct Package {
     send: send::Send,
     /// What the last frame found of sharing it.
     check: Option<share::Check>,
+    sharing_shut: BTreeSet<&'static str>,
 }
 
 impl Package {
@@ -100,11 +103,6 @@ impl Package {
         let local = read["editable"] == true;
         let unsorted = id == SCRATCH;
         let built_in = (!local).then_some("It comes with the game");
-        let saved = (cx.app.unsaved_count() == 0).then_some("Everything is saved");
-        if Tool::new("package-save", Icon::Save, "Save", "Saves every open edit into the package you are working on").off(saved).show(ui) {
-            cx.actions.push(Action::SaveAll);
-        }
-        bar::next(ui);
         let target = read["target"] == true;
         let work = Tool::new("package-target", Icon::Pin, "Work on it", "What you save from here on goes in this package");
         if work.on(target).off(built_in).show(ui) && !target {
@@ -132,10 +130,16 @@ impl Package {
         }
         self.export(cx, read);
         bar::gap(ui);
-        if Tool::new("package-more", Icon::More, "More", "Checks it and builds it").more().show(ui) {
+        if Tool::new("package-more", Icon::More, "More", "Saves, checks and builds it").more().show(ui) {
             menu::open_below(ui, MORE, false);
         }
         if let Some(_list) = menu::popup(ui, MORE) {
+            let saved = (cx.app.unsaved_count() == 0).then_some("Everything is saved");
+            if MenuRow::new("package-save", "Save").icon(Icon::Save)
+                .does("Saves every open edit into the package you are working on").off(saved).show(ui)
+            {
+                cx.actions.push(Action::SaveAll);
+            }
             if MenuRow::new("package-check", "Check it").icon(Icon::Done).does("Looks for anything in it that would not build").show(ui) {
                 command(cx, m::PACKAGE_CHECK, json!({"id": id}));
             }
@@ -199,17 +203,14 @@ fn problems(cx: &Cx<'_, '_>, read: &Value) {
     if all.is_empty() {
         return;
     }
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    let mut at = y + space::EDGE;
     let more = all.len().saturating_sub(PROBLEMS);
     let rest = format!("and {more} more. Check it lists every one");
-    for words in all.iter().take(PROBLEMS).copied().chain((more > 0).then_some(rest.as_str())) {
-        ui.set_cursor_screen_pos([x + space::EDGE, at]);
-        feedback::explain(ui, Level::Warning, words, w);
-        at = ui.cursor_screen_pos()[1] + space::ICON;
-    }
-    end_at(ui, [x, at + space::ICON]);
+    layout::column(ui, |column| column.inset(Pad::all(space::edge()), |column| {
+        column.gap(space::icon());
+        for words in all.iter().take(PROBLEMS).copied().chain((more > 0).then_some(rest.as_str())) {
+            column.put(|width| feedback::explain(ui, Level::Warning, words, width));
+        }
+    }));
 }
 
 impl Screen for Package {
@@ -258,9 +259,9 @@ impl Screen for Package {
             room = left;
         }
         self.cards.find.clone_from(&cx.app.changes_page.find);
-        scroll(ui, "##package-items", room, || {
-            problems(cx, &read);
-            self.cards.draw(cx, &read);
+        Area::here(ui, room).scroll(ui, "##package-items", |column| {
+            column.put(|_| problems(cx, &read));
+            column.put(|_| self.cards.draw(cx, &read));
             // One in a folded group, or gone by now, holds the view no longer.
             cx.app.package_document.reveal_item = false;
         });
@@ -272,13 +273,17 @@ impl Screen for Package {
         }
         let mut panes = self.changes.own_panes(app);
         let editable = app.package_document.read.as_ref().is_some_and(|r| r["editable"] == true);
-        if editable && app.changes_page.view == View::Sharing {
-            panes.push(Pane::new("share-items", "Changes", Icon::List, Place::Foot).size(208.0));
-            panes.push(Pane::new("sharing", "Sharing", Icon::Upload, Place::Right));
-            return panes;
-        }
+        let sharing = editable && app.changes_page.view == View::Sharing;
         let picked = editable && app.changes_page.view != View::Files && app.changes_page.lead().is_some();
-        panes.push(Pane::new("about", if picked { "Selected change" } else { "About" }, Icon::Info, Place::Right));
+        if sharing {
+            panes.push(Pane::new("share-items", "Changes", Icon::List, Place::Foot));
+            panes.push(Pane::new("sharing", "Sharing", Icon::Upload, Place::Right));
+        } else {
+            panes.push(Pane::new("about", if picked { "Selected change" } else { "About" }, Icon::Info, Place::Right));
+        }
+        if sharing || picked {
+            panes.push(Pane::new("package-details", "About", Icon::Info, Place::Right));
+        }
         if editable {
             #[cfg(feature = "native")]
             panes.push(Pane::new("ai-notes", "AI notes", Icon::Chat, Place::Right));
@@ -309,7 +314,7 @@ impl Screen for Package {
             return;
         }
         match id {
-            "about" => self.about.draw(cx, &mut self.cards.pictures, &read),
+            "about" | "package-details" => self.about.draw(cx, &mut self.cards.pictures, &read),
             #[cfg(feature = "native")]
             "ai-notes" => self.notes.draw(cx, read["id"].as_str().unwrap_or_default()),
             "share-items" => {
@@ -319,7 +324,7 @@ impl Screen for Package {
             }
             "sharing" => {
                 if let Some(check) = &self.check {
-                    share::draw(cx, check);
+                    share::draw(cx, check, &mut self.sharing_shut);
                 }
             }
             _ => {}

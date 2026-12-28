@@ -5,10 +5,11 @@ use dear_imgui_rs::Key;
 use serde_json::json;
 use studio_proto::method as m;
 
-use super::{COMMIT_KEY, MESSAGE_KEY, below, edit, staged};
+use super::{COMMIT_KEY, MESSAGE_KEY, edit, staged};
 use crate::app::App;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::field::TextField;
+use crate::ui::kit::layout::{self, Pad};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::scroll;
@@ -52,22 +53,22 @@ impl Next {
             fact(ui, "versions-on", "Branch", "The branch the commit goes on", branch);
             fact(ui, "versions-last", "After", "The last commit, which this one comes after", &last);
             fact(ui, "versions-in", "Files", "How many files are in it", &staged(&status).to_string());
-            below(ui);
-            let w = ui.content_region_avail()[0] - 2.0 * space::edge();
-            let x = ui.cursor_screen_pos()[0] + space::edge();
-            let y = ui.cursor_screen_pos()[1];
-            ui.set_cursor_screen_pos([x, y]);
-            let tip = Tip::new("Message", "What changed and why, kept with the commit").key(Bound::Panel(MESSAGE_KEY));
-            if std::mem::take(&mut self.write) {
-                ui.set_keyboard_focus_here();
-            }
-            TextField::new("versions-message", tip, "What changed", w).show(ui, &mut self.message);
-            crate::ui::interact::cancelled_edit(ui);
-            let entered = cx.focused && ui.io().want_text_input() && (ui.io().key_super() || ui.io().key_ctrl()) && ui.is_key_pressed_with_repeat(Key::Enter, false);
-            below(ui);
-            ui.set_cursor_screen_pos([x, ui.cursor_screen_pos()[1]]);
-            let button = Button::new("versions-commit", "Commit", "Keeps the files that are in it in the project's history, under the message");
-            if button.tone(Tone::Primary).key(Bound::Panel(COMMIT_KEY)).off(self.off(cx.app)).show(ui) || entered {
+            let pressed = layout::column(ui, |column| column.inset(Pad::all(space::edge()), |column| {
+                column.gap(space::edge());
+                let entered = column.put(|width| {
+                    let tip = Tip::new("Message", "What changed and why, kept with the commit").key(Bound::Panel(MESSAGE_KEY));
+                    if std::mem::take(&mut self.write) {
+                        ui.set_keyboard_focus_here();
+                    }
+                    TextField::new("versions-message", tip, "What changed", width).show(ui, &mut self.message);
+                    crate::ui::interact::cancelled_edit(ui);
+                    cx.focused && ui.io().want_text_input() && (ui.io().key_super() || ui.io().key_ctrl())
+                        && ui.is_key_pressed_with_repeat(Key::Enter, false)
+                });
+                let button = Button::new("versions-commit", "Commit", "Keeps the files that are in it in the project's history, under the message");
+                column.put(|_| button.tone(Tone::Primary).key(Bound::Panel(COMMIT_KEY)).off(self.off(cx.app)).show(ui)) || entered
+            }));
+            if pressed {
                 self.go(cx);
             }
         });

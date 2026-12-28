@@ -314,10 +314,14 @@ pub(super) fn call(
         std::mem::swap(&mut h.studio.play.play, l);
     }
     let posed = pose.is_some();
+    let _picker = pose.as_ref().is_some_and(|pose| pose.wants_colour())
+        .then(crate::ui::kit::colour::CapturePicker::start);
     let pose = (posed || paint).then(|| {
         let pose = pose.unwrap_or_default();
         h.studio.title_lights(pose.lights);
-        crate::probe::pose::Capture::start(pose)
+        let capture = crate::probe::pose::Capture::start(pose);
+        capture.prepare(app);
+        capture
     });
     let paint = paint.then(crate::paint_probe::Capture::start);
     let drawn = (|| -> Result<Option<Value>, RpcError> {

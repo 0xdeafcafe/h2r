@@ -12,11 +12,13 @@ use crate::ui::kit::button::{Button, check};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Shown;
 use crate::ui::kit::form::{self, Property};
+use crate::ui::kit::layout::Area;
+#[cfg(feature = "native")]
+use crate::ui::kit::layout::Pad;
 use crate::ui::kit::tabs;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 mod sections;
@@ -25,11 +27,18 @@ use sections::{Part, Sections};
 #[cfg(feature = "native")]
 mod assistant;
 
+/// Align freestanding content with the page's fields at the regular width.
+#[cfg(feature = "native")]
+fn field_inset(width: f32) -> Pad {
+    Pad { left: form::PAGE_FIELD.min((width - crate::ui::kit::tokens::size::FORM_W).max(0.0)), ..Pad::default() }
+}
+
 const ASK: (&str, &str) = ("Allow notifications", "Asks this browser, or the system, to let ick show them");
 
 pub(super) struct Settings {
     sections: Sections,
     general: bool,
+    appearance: bool,
     pictures: bool,
     notices: bool,
     #[cfg(feature = "native")]
@@ -40,7 +49,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             sections: Sections::default(),
-            general: true,
+            general: false,
+            appearance: true,
             pictures: true,
             notices: true,
             #[cfg(feature = "native")]
@@ -61,24 +71,6 @@ fn appearance(ui: &Ui, app: &mut App) {
             app.error(format!("The theme was not kept: {why}"));
         }
     });
-}
-
-/// Whether notices can be seen here, and the button that asks for them.
-fn stands(ui: &Ui, app: &App) {
-    let (words, ask) = app.notices_stand();
-    let [x, y] = ui.cursor_screen_pos();
-    let w = (ui.content_region_avail()[0] - form::PAGE_FIELD).clamp(40.0, size::FORM_W);
-    ui.set_cursor_screen_pos([x + form::PAGE_FIELD, y]);
-    ui.group(|| feedback::explain(ui, Level::Info, words, w));
-    let mut foot = ui.item_rect_max()[1] + space::ICON;
-    if ask {
-        ui.set_cursor_screen_pos([x + form::PAGE_FIELD, foot]);
-        if Button::new("settings-ask", ASK.0, ASK.1).show(ui) {
-            host_shell::notice::ask();
-        }
-        foot += size::BUTTON + space::ICON;
-    }
-    end_at(ui, [x, foot]);
 }
 
 /// A tick that is `on`, with what it does beside it: where it is turned to.
@@ -103,9 +95,14 @@ fn notice(ui: &Ui, app: &App, kind: Kind) -> Option<bool> {
 fn in_a_copy(ui: &Ui, app: &mut App) {
     use crate::app::assistants::WorksIn;
     let tip = Tip::new("Changes", "Where assistants make level edits");
+    let summary = if app.assistants.works_in() == WorksIn::Copy {
+        "Edits go to Review. Accept puts them in your level."
+    } else {
+        "Edits go into the open draft. Undo takes them back."
+    };
     let mut on = app.assistants.works_in() == WorksIn::Copy;
     let off = app.agent_edits.open().is_some().then_some("Finish the open Agent request before changing the scope");
-    Property { id: "settings-assistant-copy", tip, ..Property::default() }.form(ui, |_, _| {
+    Property { id: "settings-assistant-copy", tip, note: summary, ..Property::default() }.form(ui, |_, _| {
         let tip = Tip::new("Work in a copy", "Bring the changes to Review as one set. Only Accept puts them in your level")
             .note("Off, edits go to the open draft and Undo takes them back");
         if check(ui, "settings-assistant-copy-on", &tip, &mut on, false, off)
@@ -142,9 +139,10 @@ impl Screen for Settings {
         if cx.focused && crate::ui::interact::page_escape(ui) {
             cx.app.close_tool_page(LinkPage::Settings);
         }
+        Area::here(ui, cx.room).paint(t::PANE);
         let mut turned = None;
         form::page(ui, "settings", || {
-            self.general |= self.sections.mark(ui, Part::General) || self.sections.aims_at(Part::Appearance);
+            self.general |= self.sections.mark(ui, Part::General);
             form::section(ui, "settings-general", "General", "", &mut self.general, || {
                 #[cfg(feature = "native")]
                 if let Some(on) = switch(
@@ -173,7 +171,9 @@ impl Screen for Settings {
                 {
                     cx.app.dispatch(crate::app::Action::SetAllowUnverifiedGeometry(on));
                 }
-                self.sections.mark(ui, Part::Appearance);
+            });
+            self.appearance |= self.sections.mark(ui, Part::Appearance);
+            form::section(ui, "settings-appearance", "Appearance", "", &mut self.appearance, || {
                 appearance(ui, cx.app);
                 let tip = Tip::new("Motion", "Change Reduce Motion in your system's accessibility settings");
                 let motion = if host_shell::look().reduced_motion { "Reduced motion" } else { "Full motion" };
@@ -192,8 +192,19 @@ impl Screen for Settings {
                 });
             }
             self.notices |= self.sections.mark(ui, Part::Notices);
-            form::section(ui, "settings-notices", "Notifications", "", &mut self.notices, || {
-                stands(ui, cx.app);
+            let (standing, ask) = cx.app.notices_stand();
+            let button = Button::new("settings-ask", ASK.0, ASK.1);
+            form::Head {
+                id: "settings-notices",
+                words: "Notifications",
+                note: standing,
+                tools_w: if ask { button.natural(ui) + space::icon() } else { 0.0 },
+                ..Default::default()
+            }.show(ui, &mut self.notices, |_| (), || {
+                if button.show(ui) {
+                    host_shell::notice::ask();
+                }
+            }, || {
                 for kind in KINDS {
                     if let Some(on) = notice(ui, cx.app, *kind) {
                         turned = Some((*kind, on));

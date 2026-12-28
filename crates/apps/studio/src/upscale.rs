@@ -152,6 +152,9 @@ impl Upscale {
     pub fn excluded(&self, tag: &str) -> bool {
         self.selection.excluded.contains(&tag_key(tag))
     }
+    pub fn excluded_pictures(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.selection.excluded.iter().map(String::as_str)
+    }
     fn save(&mut self, selection: Selection) -> Result<(), String> {
         selection.write(&self.root).map_err(|e| e.to_string())?;
         self.selection = selection;
