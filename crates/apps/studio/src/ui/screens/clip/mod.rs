@@ -39,6 +39,7 @@ use crate::ui::kit::button::{Tool, check as check_box};
 use crate::ui::kit::field::{Combo, Shown as FieldValue};
 use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Len};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::{bar, feedback, run, tabs};
@@ -53,7 +54,7 @@ const PROPERTIES: &str = "properties";
 const ALSO_PLAYS: &str = "also-plays";
 const PREVIEW: &str = "graph-preview";
 
-const SHOW_W: f32 = 72.0;
+const SHOW_W: f32 = size::VALUE_ROW_NUMBER;
 
 /// Do `act` to what is picked. What came of it is in the status bar.
 fn act(app: &mut App, act: &Act) {
@@ -747,15 +748,21 @@ impl Screen for Clip {
                 if start::shows(cx.app, s) {
                     let ui = cx.ui;
                     let room = cx.room;
-                    let [x, y] = ui.cursor_screen_pos();
                     let preview = start::split(room);
+                    let area = Area::here(ui, room);
+                    let mut page = Dock::new(ui, area);
                     if preview > 0.0 {
-                        cx.room[0] = preview;
+                        page.left(Len::Is(preview), |left| {
+                            cx.room = left.size();
+                            self.view.draw(cx, s);
+                        });
+                    } else {
+                        area.draw(ui, |_| self.view.draw(cx, s));
                     }
-                    self.view.draw(cx, s);
-                    ui.set_cursor_screen_pos([x + preview, y]);
-                    cx.room = [room[0] - preview, room[1]];
-                    start::draw(cx, s, &mut self.clips);
+                    page.fill(|choices| {
+                        cx.room = choices.size();
+                        start::draw(cx, s, &mut self.clips);
+                    });
                     cx.room = room;
                 } else {
                     self.view.draw(cx, s);

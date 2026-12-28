@@ -19,9 +19,9 @@ use crate::ui::kit::tokens::{self as t, size};
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 
-const PICK_WIDTH: f32 = 88.0;
-pub(super) const PROPERTIES_HEIGHT: f32 = 496.0;
-pub(super) const LIST_HEIGHT: f32 = 204.0;
+const PICK_WIDTH: f32 = size::COMBO_MIN;
+pub(super) const PROPERTIES_HEIGHT: f32 = size::DIALOG_WIDTH;
+pub(super) const LIST_HEIGHT: f32 = size::FORM_LABEL_W;
 
 pub(super) const MODES: [(&str, &str); 3] = [
     ("Clip", "Edit a single clip"),
