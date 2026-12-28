@@ -20,7 +20,7 @@ use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::{bar, feedback, find, menu, tabs};
 
 const VIEWS: [(&str, &str); 6] = [
@@ -123,9 +123,13 @@ impl List {
         }
     }
 
-    pub(super) fn show(&mut self, s: &mut Shown<'_>, [w, h]: [f32; 2]) {
-        self.tools(s, w);
-        let room = [w, (h - size::PANE_TOOLS).max(1.0)];
+    pub(super) fn show(&mut self, s: &mut Shown<'_>, room: [f32; 2]) {
+        let mut pane = Dock::new(s.ui, Area::here(s.ui, room));
+        pane.top(size::PANE_TOOLS, |area| self.tools(s, area.width()));
+        pane.fill(|body| self.body(s, body));
+    }
+
+    fn body(&mut self, s: &mut Shown<'_>, body: Area) {
         let mut all = entries(self.view, s);
         if matches!(self.view, SQUADS | AREAS | GAME) {
             all.retain(|entry| entry.target.is_none_or(|t| super::visible(s.app, t)));
@@ -143,10 +147,10 @@ impl List {
             all.retain(|e| find::fits(&e.cells.join(" "), typed).is_some());
         }
         self.naming.take_if(|draft| !all.iter().any(|entry| entry.target == Some(draft.of)));
-        if all.is_empty() && self.empty(s, searched, room) {
+        if all.is_empty() && self.empty(s, searched, body.size()) {
             return;
         }
-        self.rows(s, all, room);
+        self.rows(s, all, body);
     }
 
     fn tools(&mut self, s: &mut Shown<'_>, w: f32) {
@@ -154,6 +158,15 @@ impl List {
         bar::pane_bar(ui, "squads-tools", w, SEARCH_W, |end, _| match end {
             bar::End::Left => {
                 let e = &s.state.now;
+                if self.view == GAME {
+                    let live = s.app.encounters.live.is_on();
+                    let off = s.no_game.filter(|_| !live);
+                    let does = "Shows who is alive in the running game, where they are and what they do";
+                    if Tool::new("squad-live", Icon::Show, "In the game", does).switch(live).off(off).show(ui) {
+                        s.acts.push(Do::Live(!live));
+                    }
+                    bar::next(ui);
+                }
                 if self.view == AREAS {
                     if Tool::new("squads-add-zone", Icon::Layers, "Add a zone", "Adds a zone with one area, for firing points").off(s.full).show(ui) {
                         let name = fresh_name("zone", e.zones.iter().map(|z| z.name()));
@@ -261,15 +274,16 @@ impl List {
         true
     }
 
-    fn rows(&mut self, s: &mut Shown<'_>, mut all: Vec<Entry>, [w, h]: [f32; 2]) {
+    fn rows(&mut self, s: &mut Shown<'_>, mut all: Vec<Entry>, body: Area) {
         let ui = s.ui;
+        let mut table = Dock::new(ui, body);
         let mut columns = columns(self.view).to_vec();
         if self.view == SQUADS && s.app.areas.rendered.cached().is_some_and(|l| l.len() > 1) {
             columns.push(col("BSP", size::LABEL_W));
         }
         let columns = columns.as_slice();
         self.sorted = self.sorted.filter(|(by, _)| *by < columns.len());
-        if let Some(by) = row::table_head(ui, "squads-by", columns, self.sorted) {
+        if let Some(by) = table.top(size::BAND, |_| row::table_head(ui, "squads-by", columns, self.sorted)).flatten() {
             // A third press gives the map's order back.
             self.sorted = match self.sorted {
                 Some((was, true)) if was == by => Some((by, false)),
@@ -281,7 +295,7 @@ impl List {
             sort(&mut all, by, down);
         }
         let view = if self.view == AREAS { "areas".to_owned() } else { VIEWS[self.view].0.to_lowercase().replace(' ', "-") };
-        scroll(ui, "##squad-rows", [w, (h - size::BAND).max(1.0)], || {
+        table.rest().scroll(ui, "##squad-rows", |col| col.put(|w| {
             for entry in &all {
                 let id = format!("{view}-{}", entry.n);
                 if let Some(target) = entry.target
@@ -345,7 +359,7 @@ impl List {
                     s.acts.extend(named_squad(&s.state.now, name.trim()));
                 }
             }
-        });
+        }));
     }
 }
 
