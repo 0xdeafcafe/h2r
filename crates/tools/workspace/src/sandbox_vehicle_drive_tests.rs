@@ -920,3 +920,6 @@ fn the_physics_a_taken_vehicle_is_offered_are_its_roles_then_its_types() {
     assert_eq!(offered("buggy").unwrap(), k(b"vehi", r"v\warthog"), "it has no role");
     assert!(offered("ghost").unwrap_err().to_string().contains("no vehicle of its type"));
 }
+
+#[path = "sandbox_compiled_drive_tests.rs"]
+mod compiled;

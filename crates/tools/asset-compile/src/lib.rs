@@ -7,6 +7,9 @@ mod rig;
 mod seats;
 mod words;
 
+#[cfg(any(test, feature = "fixture"))]
+pub mod fixture;
+
 pub use donor::Donor;
 use std::collections::{BTreeMap, BTreeSet};
 

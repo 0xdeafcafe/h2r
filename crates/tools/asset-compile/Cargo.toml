@@ -15,7 +15,12 @@ asset-flow = { path = "../asset-flow" }
 content-kit = { path = "../content-kit" }
 map.workspace = true
 serde.workspace = true
+tags = { workspace = true, optional = true }
 thiserror.workspace = true
+
+[features]
+fixture = ["content-kit/fixture", "dep:tags"]
+
 
 [dev-dependencies]
 content-kit = { path = "../content-kit", features = ["fixture"] }

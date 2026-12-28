@@ -36,6 +36,22 @@ that every written axle marker puts its tyre within 2 cm of the plane.
 | `refused` | The field or mark, the reason and the edit that can mend it. A refusal adds no vehicle tags. |
 | Save | The bring patch points at one GLB containing the asset document. The package builder runs the same compiler when it installs the patch. |
 
+## Halo 1 movement
+
+| Input to the drive maker | Source in the compiled tags |
+|---|---|
+| Vehicle type and wheel circumference | Vehicle definition |
+| Wheel positions, radii, power and turning flags | Friction rows and render markers |
+| Lift positions and radii | Anti-gravity rows and render markers |
+| Mass and rigid bodies | New physics model |
+
+The Halo 1 maker consumes these fields through the sandbox's
+`vehicle.drive` facet. A sandbox drive subject comes from a `vehicle.*`
+role's main, precision or `also` entry. The level's bring patch adds the
+vehicle after the sandbox source runs, so a new package vehicle needs a
+registration path that supplies its tag and a drive subject before the
+maker runs. The sandbox also needs a Halo 1 drive donor of its type.
+
 ## Rules and limits
 
 | Field | Rule |
