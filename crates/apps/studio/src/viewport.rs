@@ -37,7 +37,7 @@ pub(crate) mod stage;
 pub(crate) mod terrain_tool;
 pub(crate) mod tools;
 mod volume_faces;
-pub(crate) use volume_faces::resize_face;
+pub(crate) use volume_faces::{FACE_NAMES, resize_face};
 mod used_marks;
 #[cfg(any(test, not(feature = "native")))]
 mod water_picture;
@@ -488,6 +488,7 @@ pub struct ViewportView {
     /// Each left click places this tag there (`tag:<class>:<path>`), until
     /// it is put away.
     pub placing_tag: Option<String>,
+    turning_piece: Option<tools::PieceDrag>,
     /// The ray under the pointer, wherever it is, as the last picture was
     /// drawn: what a thing carried over the picture lands on.
     pub(crate) under: Option<geometry::Ray>,
@@ -611,6 +612,7 @@ impl ViewportView {
             placing: None,
             placing_label: None,
             placing_tag: None,
+            turning_piece: None,
             under: None,
             placing_text: None,
             drawing_volume: false,
@@ -970,6 +972,11 @@ impl ViewportView {
             self.focus_at(stage, &ray, &linked, actions);
             return;
         }
+        if self.placing_tag.is_some() && !stage.forge_armed() && !press.cancel
+            && self.piece_input(ui, stage, &pointer, press, actions)
+        {
+            return;
+        }
         let press = Press { double, ..press };
         // The armed tool, or a pick (Ctrl/Cmd adds to or takes from the
         // selection).
@@ -1122,10 +1129,18 @@ impl ViewportView {
         let pad = self.pad(ui, stage, at, mode);
         self.piloted = pad.moves();
         let water_wheel = at.hovered && !at.using_gizmo && pool_tool::takes_wheel(ui, stage);
+        let building_wheel = at.hovered && !at.using_gizmo && !self.flying && self.tools.building.on
+            && io.mouse_wheel() != 0.0 && stage.desk().building.is_carried() && !stage.desk().building.is_busy()
+            && stage.desk().building.ghost().is_some();
+        if building_wheel && let Some(mut stand) = stage.desk().building.ghost() {
+            let step = if self.snap.angle { self.snap.angle_step } else { 5.0 };
+            stand.turn = (stand.turn + io.mouse_wheel() * step).rem_euclid(360.0);
+            stage.desk_mut().building.set_ghost(Some(stand));
+        }
         let input = camera::Input {
             dt: io.delta_time(),
             mouse: io.mouse_delta(),
-            wheel: if (at.hovered || self.flying) && !self.tools.ate_wheel() && !water_wheel {
+            wheel: if (at.hovered || self.flying) && !self.tools.ate_wheel() && !water_wheel && !building_wheel {
                 io.mouse_wheel()
             } else {
                 0.0

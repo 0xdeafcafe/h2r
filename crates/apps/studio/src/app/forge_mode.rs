@@ -110,6 +110,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         | Action::GestureScale(_)
         | Action::MovePlacement { .. }
         | Action::PlaceAt(..)
+        | Action::PlacePiece(..)
         | Action::PlaceLabelAt { .. }
         | Action::PlaceMapTextAt(_)
         | Action::Delete
@@ -125,6 +126,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         | Action::AddVolume { .. }
         | Action::NameVolume { .. }
         | Action::LinkBsp(_)
+        | Action::LinkKill(_)
         | Action::RemoveVolume(..) => HIDDEN[6].1,
         Action::BuildGround | Action::Encounter(_) | Action::Creature(_) => HIDDEN[4].1,
         Action::Script(_) | Action::Cinematic(_) => HIDDEN[3].1,
@@ -170,7 +172,7 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
     if method.starts_with("blockout.") && !BLOCKOUT_READS.contains(&method) {
         return Some(GEOMETRY);
     }
-    if matches!(method, "volume.set" | "volume.add" | "volume.link_bsp" | "volume.remove") {
+    if matches!(method, "volume.set" | "volume.add" | "volume.link_bsp" | "volume.link_kill" | "volume.remove") {
         return Some(HIDDEN[6].1);
     }
     if method == "model.bumps.make" {

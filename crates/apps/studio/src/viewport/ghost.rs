@@ -234,7 +234,7 @@ impl ViewportView {
             return actor.is_some();
         }
         if let (Some(Next { piece: Some(piece), .. }), Some(to)) = (&next, self.tools.ghost.landing) {
-            groups.insert(0, (piece.clone(), vec![Stand::turned(to.at, to.ypr, 1.0)]));
+            groups.insert(0, (piece.clone(), vec![Stand::turned(to.at, to.ypr, to.scale)]));
         }
         let draw: Draws<Standing> = |ghost, gpu, standing, camera| ghost.render(gpu.device, gpu.queue, standing, camera);
         let shown = &mut self.tools.ghost.shown;
@@ -328,6 +328,9 @@ impl ViewportView {
 
     /// Where the next one goes with the pointer where it is.
     fn landing(&self, ui: &Ui, stage: &dyn Stage, over: &Over<'_>, way: Way, free: bool) -> Option<Placed> {
+        if let Some(drag) = self.turning_piece {
+            return Some(drag.current);
+        }
         let mouse = ui.io().mouse_pos();
         let uv: [f32; 2] = std::array::from_fn(|k| (mouse[k] - over.origin[k]) / over.size[k].max(1.0));
         if !uv.iter().all(|c| (0.0..=1.0).contains(c)) {
@@ -339,14 +342,18 @@ impl ViewportView {
             Way::Press if free => {
                 // A copy: the press draws the same turn from the tool's own.
                 let mut options = *desk.tool_options;
-                let jitter = options.jitter();
                 let hit = self.level_hit(stage, &pointer)?;
-                Some(placing::resolve(&options, desk.session.world().0, desk.session.markers(), hit, jitter))
+                if self.placing_tag.is_some() {
+                    Some(options.piece(desk.session.world().0, desk.session.markers(), hit, ui.io().key_shift()))
+                } else {
+                    let jitter = options.jitter();
+                    Some(placing::resolve(&options, desk.session.world().0, desk.session.markers(), hit, jitter))
+                }
             }
             Way::Press => None,
             Way::Drop => {
                 let at = desk.session.surface_hit_visible(&pointer.ray, desk.layers)?;
-                Some(Placed { at, ypr: [0.0; 3], turned: false })
+                Some(Placed { at, ypr: [0.0; 3], turned: false, scale: 1.0 })
             }
         }
     }
@@ -414,7 +421,7 @@ mod tests {
         let mut marks = Marks::default();
         ghosts.world(&mut marks);
         assert!(marks.is_empty(), "nothing is in hand");
-        ghosts.landing = Some(Placed { at: [1.0, 2.0, 3.0], ypr: [std::f32::consts::FRAC_PI_2, 0.0, 0.0], turned: true });
+        ghosts.landing = Some(Placed { at: [1.0, 2.0, 3.0], ypr: [std::f32::consts::FRAC_PI_2, 0.0, 0.0], turned: true, scale: 1.0 });
         ghosts.world(&mut marks);
         let wires = marks.geometry().wires;
         let last = wires.iter().flat_map(|w| &w.segments).last().unwrap();

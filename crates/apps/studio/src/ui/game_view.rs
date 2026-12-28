@@ -219,7 +219,7 @@ impl GameViewUi {
                 let (origin, _) = view.corners();
                 let size = view.size();
                 let aspect = size[0] / size[1];
-                draw_picture(ui, texture, view, crop, warp.as_deref());
+                draw_picture(ui, texture, view, crop, warp.as_deref(), picture_tip(app, true));
                 let hovered = ui.is_item_hovered();
                 let mouse = ui.io().mouse_pos();
                 let uv = if hovered {
@@ -299,7 +299,7 @@ impl GameViewUi {
             .as_ref()
             .and_then(|(drawn, now, _, _)| crate::play::predict::warp(drawn, now, w as f32 / h.max(1) as f32, crop));
         view.draw(ui, |view| {
-            draw_picture(ui, texture, view, crop, warp.as_deref());
+            draw_picture(ui, texture, view, crop, warp.as_deref(), picture_tip(app, false));
             if app.pairing.input.captured() {
                 viewport.hide_surface();
                 return Some(size);
@@ -583,16 +583,45 @@ fn seen_from_now(app: &App, drawn: Option<agent_proto::picture::PictureCamera>, 
     Some((View::of_picture(&drawn)?, View::of_picture(&seen)?, pose, seen))
 }
 
+/// Only a press that would actually take the controls should offer to play.
+fn click_plays(app: &App) -> bool {
+    app.pairing.view.mode() == Mode::Player
+        && !app.pairing.input.captured()
+        && !app.pairing.inspect.on
+        && !palette_on_game(app)
+}
+
+pub(super) fn picture_tip(app: &App, feeds_game: bool) -> tips::Tip<'static> {
+    if app.pairing.input.captured() {
+        tips::Tip::new("Game", "Escape gives ick the mouse and keys back")
+    } else if app.pairing.inspect.on {
+        tips::Tip::new("Inspect", "Click to inspect what is under the pointer")
+    } else if feeds_game && click_plays(app) {
+        let help = match app.pairing.link.as_deref() {
+            Some(link) if link.own.is_some() && link.can_stop => {
+                "Click the picture to play. Esc gives ick the keys. F6 switches Edit and Play. Shift F5 stops."
+            }
+            Some(link) if link.paired && !link.lab_read_only && link.own.is_none() => {
+                "Click the picture to play. Esc gives ick the keys. F6 pauses or resumes."
+            }
+            _ => "Click the picture to play. Esc gives ick the keys.",
+        };
+        tips::Tip::new("Game", help)
+    } else {
+        tips::Tip::new("World", "Use the selected tool in the picture")
+    }
+}
+
 /// The game's picture filling `size` at `origin`: the frame's part `uv`
 /// (`pane_size::cover`), as one item the pointer hovers. With a `warp`
 /// (`play::predict::warp`) the pane is drawn as a grid of cells, each
 /// sampling the frame where the camera now sees it; a cell the frame
 /// cannot show is left dark.
-pub(super) fn draw_picture(ui: &Ui, texture: TextureId, area: Area, uv: [f32; 4], warp: Option<&[Option<[f32; 2]>]>) {
+pub(super) fn draw_picture(ui: &Ui, texture: TextureId, area: Area, uv: [f32; 4], warp: Option<&[Option<[f32; 2]>]>, tip: tips::Tip<'_>) {
     use crate::play::predict::GRID;
     let size = area.size();
     let (origin, end) = area.corners();
-    touch::aside(ui, || touch::touch(ui, "##game-view-picture", size, &tips::Tip::new("Game", "Click to play it from here. Escape gives the mouse and keys back")));
+    touch::aside(ui, || touch::touch(ui, "##game-view-picture", size, &tip));
     let Some(grid) = warp.filter(|g| g.len() == (GRID + 1) * (GRID + 1)) else {
         picture::part(ui, texture, [origin, end], [[uv[0], uv[1]], [uv[2], uv[3]]], theme::IMAGE);
         return;
@@ -693,7 +722,7 @@ fn input_with_camera(ui: &Ui, app: &mut App, hovered: bool, origin: [f32; 2], si
         }
         return true;
     }
-    let player = app.pairing.view.mode() == Mode::Player && !palette_on_game(app);
+    let player = click_plays(app);
     let input = &mut app.pairing.input;
     if input.captured() {
         let frame = sample(ui);
@@ -786,9 +815,8 @@ fn edit(
         }
         if hovered {
             match app.pairing.view.mode() {
-                Mode::Player => tips::says(ui, "Choose Free cam to edit the level"),
                 Mode::Editor => tips::says(ui, "Waiting for Free cam"),
-                Mode::Free => {}
+                Mode::Player | Mode::Free => {}
             }
         }
         return false;

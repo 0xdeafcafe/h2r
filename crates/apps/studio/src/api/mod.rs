@@ -1204,6 +1204,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"kill":true,"center":[0,0,2]}"#,
     ),
     def(
+        m::VOLUME_LINK_KILL,
+        "Make an existing trigger volume kill on entry in one undo step. Returns the new kill trigger index",
+        r#"{"volume":"integer"}"#,
+        r#"{"index":"integer"}"#,
+        r#"{"volume":0}"#,
+    ),
+    def(
         m::VOLUME_LINK_BSP,
         "Link a source BSP to a destination BSP through an existing world-space trigger volume, as one undo step",
         r#"{"volume":"integer","from":"integer","to":"integer"}"#,

@@ -54,6 +54,32 @@ pub(super) struct Library {
     picked: Option<String>,
     /// The piece whose place a press takes.
     swaps: Option<String>,
+    hover: Option<Hover>,
+}
+
+struct Hover {
+    cut: sky_edit::GameCut,
+    since: f64,
+    asked: bool,
+    frame: Option<(u64, std::sync::Arc<crate::app::map_pack::Picture>)>,
+}
+
+impl Hover {
+    fn draw(&mut self, app: &App, now: f64) -> Option<&std::sync::Arc<crate::app::map_pack::Picture>> {
+        let age = now - self.since - 0.35;
+        if age < 0.0 {
+            crate::perf::keep_drawing("sky piece preview");
+            return None;
+        }
+        let looked = app.sky_looked(&self.cut.map)?.as_ref().ok()?;
+        let frame = (age * 15.0) as u64;
+        if self.frame.as_ref().is_none_or(|(n, _)| *n != frame) {
+            let angle = 35.0 * (frame as f32 * 0.1).sin();
+            self.frame = Some((frame, std::sync::Arc::new(looked.turned(&self.cut, angle)?)));
+        }
+        crate::perf::keep_drawing("sky piece preview");
+        self.frame.as_ref().map(|(_, picture)| picture)
+    }
 }
 
 /// What was asked of a card.
@@ -171,6 +197,7 @@ impl Library {
             .filter(|(n, map)| fits(&cx.app.sky_shelf.pieces[*n], map, self.kind, &self.typed))
             .collect();
         if found.is_empty() {
+            self.hover = None;
             let (words, hint) = if cx.app.sky_shelf.is_reading() {
                 ("None yet", "The levels of the disc are being read")
             } else {
@@ -183,6 +210,7 @@ impl Library {
         let place = cx.app.sky_picked().lead().and_then(Item::layer);
         let place = place.is_some_and(|id| matches!(cx.app.level_sky().and_then(|s| s.layer(id)).map(|l| &l.kind), Some(Kind::Piece(_))));
         let mut asked = None;
+        let mut hovered = None;
         tiles(ui, width, SMALL, space::WORD, found.len(), |at, tile| {
             let (a, b) = tile.corners();
             if !ui.is_rect_visible_min_max(a, b) {
@@ -190,13 +218,17 @@ impl Library {
             }
             let (n, map) = &found[at];
             let piece = cx.app.sky_shelf.pieces[*n].clone();
-            let picture = piece.tile.as_ref().and_then(|tile| cx.studio.map_list.picture(cx.gpu, &format!("sky-tile-{n}#"), tile));
+            let moving = self.hover.as_mut().filter(|h| h.cut == piece.entry.cut)
+                .and_then(|h| h.draw(cx.app, ui.time()));
+            let picture = moving.or(piece.tile.as_ref()).and_then(|tile| cx.studio.map_list.picture(cx.gpu, &format!("sky-tile-{n}#"), tile));
             let name = piece_name(&piece.entry);
             let faces = piece.entry.triangles;
+            let sizes = crate::app::sky_shelf::picture_sizes(&piece.pictures);
+            let detail = if sizes.is_empty() { String::new() } else { format!(", {sizes}") };
             let does = format!(
-                "{}, from {map}. {faces} {}. {}",
+                "{}, from {map}. {faces} {}{detail}. {}",
                 sort_name(piece.entry.sort),
-                if faces == 1 { "triangle" } else { "triangles" },
+                if faces == 1 { "face" } else { "faces" },
                 if self.swaps.is_some() { "A press puts it in the place of the one that is picked" } else { "Drag it into the picture, or double click to put it where it stands in its own sky" }
             );
             let id = format!("sky-piece-{n}");
@@ -204,6 +236,9 @@ impl Library {
             let tip = Tip::new(&name, &does).picture(picture);
             let on = Card { id: &id, tip, note: map, picture, icon: Icon::Mesh, selected: self.picked.as_ref() == Some(&key), off: None }.small(ui, tile.width(), "");
             drag::carry(ui, &on, || Carried { what: Cargo::Entry { of: SHELF.into(), key: key.clone() }, name: name.clone(), icon: Icon::Mesh, picture, count: 1 });
+            if on.hovered && !drag::carrying() && !cx.app.sky_screen.window {
+                hovered = Some(piece.entry.cut.clone());
+            }
             let new = || New::Game(piece.entry.cut.clone());
             if on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && self.swaps.is_none() {
                 asked = Some(Ask::Add(new()));
@@ -225,6 +260,22 @@ impl Library {
                 }
             }
         });
+        match hovered {
+            Some(cut) => {
+                if self.hover.as_ref().is_none_or(|h| h.cut != cut) {
+                    self.hover = Some(Hover { cut, since: ui.time(), asked: false, frame: None });
+                    crate::perf::keep_drawing("sky piece preview");
+                }
+                if let Some(h) = &mut self.hover
+                    && !h.asked && ui.time() - h.since >= 0.35
+                {
+                    h.asked = true;
+                    let done = cx.app.sky_look_into(&h.cut.map);
+                    told(cx.app, done);
+                }
+            }
+            None => self.hover = None,
+        }
         asked
     }
 
@@ -285,7 +336,7 @@ mod tests {
     fn piece(name: &str, sort: Sort) -> Shelved {
         let cut = GameCut { map: "yard".into(), model: "sky".into(), section: 0, part: 0, bit: None, shader: name.into() };
         let entry = skybox::Entry { cut, name: name.into(), sort, triangles: 2, bits: 1, size: [1.0; 3], at: [0.0; 3], adds: false, moves: false, picture: None };
-        Shelved { entry, tile: None }
+        Shelved { entry, tile: None, pictures: Vec::new() }
     }
 
     #[test]

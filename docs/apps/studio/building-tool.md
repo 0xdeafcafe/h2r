@@ -71,7 +71,11 @@ calls.
 
 **Place** builds it into the map. Once it stands there the button is
 **Update**. In More tools, **Place another** gives one more to put down.
-**Show 12 more** on Shape asks for variations on the building in hand.
+**Seed** on Shape sets the starting number for **Show 12 more**. The next
+offer uses that number and the building in hand. While carrying it over
+the picture, the wheel turns it by the angle step, or five degrees with
+angle snapping off. The status bar shows the face count against the
+level limit and opens the outline at the building's open edges.
 
 A building moved, turned or removed with the other tools takes its ghost with
 it, so **Update** changes it where it stands.

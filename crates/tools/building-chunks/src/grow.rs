@@ -40,7 +40,7 @@ const LEAST: f32 = 3.0;
 const HOPELESS: f32 = 0.3;
 const LARGER: f32 = 1.6;
 /// The most triangles: a level's collision numbers its faces in 15 bits.
-pub(crate) const FACES: usize = 0x7fff;
+pub const FACES: usize = 0x7fff;
 /// A mirror image may meet what it mirrors in creases along this share.
 const CREASED: f32 = 0.08;
 /// The share of a cut whose material may change where structures of one

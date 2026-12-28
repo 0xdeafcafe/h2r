@@ -35,7 +35,7 @@ pub(super) enum Ask {
 
 pub(super) enum Told {
     Pieces(Vec<Entry>),
-    Tile(GameCut, Picture),
+    Tile(GameCut, Picture, Vec<[u32; 2]>),
     /// A map is read, or was not for this reason.
     Read(String, Result<(), String>),
     Looked(String, Option<u8>, Result<Box<Looked>, String>),
@@ -104,7 +104,10 @@ impl Worker {
             // The pictures of this map are not needed again.
             self.skies.forget();
             let cuts = std::mem::take(&mut self.tiles).into_iter().zip(drawn);
-            return cuts.filter_map(|(cut, shown)| Some(Told::Tile(cut, tile_of(&shown.ok()?)?))).collect();
+            return cuts.filter_map(|(cut, shown)| {
+                let shown = shown.ok()?;
+                Some(Told::Tile(cut, tile_of(&shown)?, super::dimensions(&shown, 0)))
+            }).collect();
         }
         let Some(map) = self.maps.front() else { return Vec::new() };
         let read = self.skies.library(map);
@@ -173,10 +176,11 @@ impl State {
     /// Puts away something that was read.
     fn take_in(&mut self, said: Told) {
         match said {
-            Told::Pieces(entries) => self.pieces.extend(entries.into_iter().map(|entry| Shelved { entry, tile: None })),
-            Told::Tile(cut, tile) => {
+            Told::Pieces(entries) => self.pieces.extend(entries.into_iter().map(|entry| Shelved { entry, tile: None, pictures: Vec::new() })),
+            Told::Tile(cut, tile, sizes) => {
                 if let Some(piece) = self.pieces.iter_mut().find(|p| p.entry.cut == cut) {
                     piece.tile = Some(Arc::new(tile));
+                    piece.pictures = sizes;
                 }
             }
             Told::Read(map, done) => {

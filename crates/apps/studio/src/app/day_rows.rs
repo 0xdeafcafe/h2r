@@ -449,7 +449,11 @@ impl Days {
     /// The parts of the sky: the horizon, what is in it with the nearest at
     /// the top, and what else has keys, or all of that. `air` has its own row.
     fn sky(&self, sky: &Sky, view: &View, air: Option<&str>) -> Vec<DayRow> {
-        let mut parts: Vec<(&str, bool)> = vec![("sky", false), ("light", false), ("wind", false)];
+        let mut parts: Vec<(&str, bool)> = vec![("sky", false)];
+        if air != Some("sun") {
+            parts.push(("sun", false));
+        }
+        parts.extend([("light", false), ("wind", false)]);
         parts.extend(sky.layers.iter().rev().map(|layer| (&*layer.id, true)));
         for dial in self.dials[0].iter().filter(|d| view.all || !d.keys.is_empty()) {
             let Some((part, _)) = dial.name.rsplit_once('.') else { continue };

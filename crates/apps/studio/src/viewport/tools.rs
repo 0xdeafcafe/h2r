@@ -19,7 +19,16 @@ use scenario_edit::{BlockKind, geometry};
 
 use super::{GizmoSurface, StageAction, ViewportView, pick_click, snap_to_grid};
 use super::stage::Stage;
-use crate::app::interact::{Payload, Target};
+use super::placing::Placed;
+
+/// A press fixes the landing point. Only the turn changes until release.
+#[derive(Clone, Copy)]
+pub(super) struct PieceDrag {
+    world: u64,
+    x: f32,
+    start: Placed,
+    pub(super) current: Placed,
+}
 
 /// Where a picture's cursor points: the camera the picture was drawn
 /// from (its yaw faces a new ground label) and the ray under the cursor.
@@ -131,6 +140,7 @@ impl ViewportView {
         self.placing = None;
         self.placing_label = None;
         self.placing_tag = None;
+        self.turning_piece = None;
         self.placing_text = None;
         self.drawing_volume = false;
         self.volume_from = None;
@@ -172,7 +182,7 @@ impl ViewportView {
             return Some("Drag on the level to draw a trigger volume · Esc cancels".into());
         }
         if self.placing_tag.is_some() {
-            return Some("Click the level to place it · Esc cancels".into());
+            return Some("Click places one. Drag turns it. Shift click keeps its height. Esc puts the tool away.".into());
         }
         match (self.placing, self.placing_label) {
             (Some((kind, _)), _) => Some(format!("Click the level to place {} · Esc cancels", scenario_edit::layout::block(kind).label.to_lowercase())),
@@ -207,6 +217,42 @@ impl ViewportView {
         super::placing::place_actions(kind, like, self.placed_at(stage, hit))
     }
 
+    pub(super) fn piece_input(&mut self, ui: &dear_imgui_rs::Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Press, actions: &mut Vec<StageAction>) -> bool {
+        use dear_imgui_rs::MouseButton;
+        let x = ui.io().mouse_pos()[0];
+        let world = stage.desk().session.world_rev();
+        if press.pressed {
+            let Some(hit) = self.level_hit(stage, pointer) else {
+                stage.desk_mut().error("Place it on the level: nothing is under the cursor");
+                return true;
+            };
+            let desk = stage.desk_mut();
+            let start = desk.tool_options.piece(desk.session.world().0, desk.session.markers(), hit, ui.io().key_shift());
+            self.turning_piece = Some(PieceDrag { world, x, start, current: start });
+        }
+        let Some(mut drag) = self.turning_piece.take() else { return false };
+        if drag.world != world || !x.is_finite() {
+            return true;
+        }
+        let delta = x - drag.x;
+        drag.current = drag.start;
+        if delta.abs() >= 3.0 {
+            let mut degrees = delta;
+            if self.snap.angle && self.snap.angle_step > 0.0 {
+                degrees = (degrees / self.snap.angle_step).round() * self.snap.angle_step;
+            }
+            drag.current.turn_by(degrees, stage.desk().tool_options.snap_normal);
+        }
+        if press.released {
+            if let Some(asset) = self.placing_tag.clone() {
+                actions.push(StageAction::PlacePiece(asset, drag.current));
+            }
+        } else if ui.is_mouse_down(MouseButton::Left) {
+            self.turning_piece = Some(drag);
+        }
+        true
+    }
+
     /// One of the tag `asset` where the cursor meets the level: as a drop of
     /// it there, turned as a new entry is. It stays armed.
     fn place_tag(&self, stage: &mut dyn Stage, asset: String, pointer: &Pointer, actions: &mut Vec<StageAction>) {
@@ -214,9 +260,9 @@ impl ViewportView {
             stage.desk_mut().error("Place it on the level: nothing is under the cursor");
             return;
         };
-        let placed = self.placed_at(stage, hit);
-        actions.push(StageAction::Drop { payload: Payload::Tag(asset), target: Target::Viewport { at: placed.at } });
-        actions.extend(super::placing::turn_actions(placed));
+        let desk = stage.desk_mut();
+        let placed = desk.tool_options.piece(desk.session.world().0, desk.session.markers(), hit, false);
+        actions.push(StageAction::PlacePiece(asset, placed));
     }
 
     /// Where the tool options rest a new entry that met the level at `hit`,

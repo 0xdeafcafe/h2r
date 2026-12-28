@@ -75,12 +75,21 @@ fn tool_options_read_set_and_refuse_a_bad_value_whole() {
     );
     assert_eq!((o["nudge"].as_f64(), o["angle_nudge"].as_f64(), o["max_slope"].as_f64()), (Some(0.5), Some(15.0), Some(30.0)));
     assert_eq!(o["random"], json!({"yaw": false, "pitch": false, "roll": true}));
+    let o = call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"lean": 0.5, "sink": 0.25, "piece_size": [0.75, 1.25]}));
+    assert_eq!(o["lean"], 0.5);
+    assert_eq!(o["sink"], 0.25);
+    assert_eq!(o["piece_size"], json!([0.75, 1.25]));
     let set = app.tool_options;
     assert!(set.gravity && set.snap_markers && set.snap_normal && !set.readout);
 
     // A bad param changes nothing, even beside good ones.
     for bad in [
         json!({"nudge": 0}),
+        json!({"lean": 1.1}),
+        json!({"lean": 0, "snap_normal": true}),
+        json!({"sink": -0.5}),
+        json!({"piece_size": [1.5, 0.5]}),
+        json!({"piece_size": [1]}),
         json!({"max_slope": 91}),
         json!({"gravity": "yes"}),
         json!({"random": {"yaw": 1}}),
@@ -181,6 +190,35 @@ fn drop_rests_the_selection_on_the_surface_below_it() {
     // Nothing below: refused.
     app.session.set_world_for_tests(flat(20.0));
     assert_eq!(code_of(api.call(&mut app, m::TOOL_DROP, Value::Null)), code::REFUSED);
+}
+
+#[test]
+fn library_piece_turn_and_height_are_part_of_the_add() {
+    let t = Temp::new("tool-library");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let block = BlockKind::Weapons;
+    let count = |app: &App| app.session.scenario().unwrap().block(block).len();
+    let before = count(&app);
+    let id = app.session.scenario().unwrap().block(block).palette[0].id;
+    app.sync_tags();
+    let tag = app.tags.tags().iter().find(|t| t.id == id).map(|t| format!("tag:weap:{}", t.name)).unwrap();
+    call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"gravity": true, "sink": 0.25, "piece_size": [1.25, 1.25]}));
+    let r = call(&mut api, &mut app, m::TOOL_PLACE, json!({"tag": tag, "at": [0,0,3], "turn": 45}));
+    assert!(near(vec3(&r["position"]), [0.0, 0.0, -0.25]));
+    assert_eq!(count(&app), before + 1);
+    let check = |app: &App| {
+        let marker = app.session.markers().iter().find(|m| m.block == block && m.index == before).unwrap();
+        assert_eq!(marker.scale, 1.25);
+        assert!(near(marker.position, [0.0, 0.0, -0.25]));
+        assert!(near(marker.axes[0], [0.707107, 0.707107, 0.0]));
+    };
+    check(&app);
+    app.dispatch(Action::Undo);
+    assert_eq!(count(&app), before);
+    app.dispatch(Action::Redo);
+    check(&app);
+    let r = call(&mut api, &mut app, m::TOOL_PLACE, json!({"tag": tag, "at": [1,2,3], "keep_height": true}));
+    assert!(near(vec3(&r["position"]), [1.0, 2.0, 3.0]));
 }
 
 #[test]

@@ -249,9 +249,12 @@ impl Volume {
         }
         let list = structures(cx.app);
         if !holders.iter().any(|holder| matches!(holder, Holder::Kill(_))) {
-            let tip = Tip::new("Kills on entry", "A kill volume can be made from the Level tree");
+            let tip = Tip::new("Kills on entry", "Kill players and objects that enter this box");
+            let off = cx.app.session.volume_add_refusal(VolumeKind::Kill);
             land::property(ui, "volume-kills", tip, None, |_| {
-                button::tick(ui, "volume-kills", &tip, &mut false, Some(tip.does));
+                if button::tick(ui, "volume-kills", &tip, &mut false, off.as_deref()) {
+                    cx.actions.push(Action::LinkKill(index));
+                }
             });
         }
         if !holders.iter().any(|holder| matches!(holder, Holder::BspSwitch { .. })) && (!in_world || list.len() < 2) {
@@ -282,13 +285,17 @@ impl Volume {
         if in_world && list.len() > 1 {
             self.link(cx, index, &list);
         }
-        for (id, name, why) in [
-            ("volume-sound", "Sound", "Sound regions are edited with the Sound tool"),
-            ("volume-fog", "Fog", "Mist regions are edited with the Fog tool"),
+        for (id, name, tool, why) in [
+            ("volume-sound", "Sound", WorldTool::Sound, "Open Sound to edit sound regions separately from this trigger"),
+            ("volume-fog", "Fog", WorldTool::Fog, "Open Fog to edit mist separately from this trigger"),
         ] {
-            let tip = Tip::new(name, why);
-            land::property(ui, id, tip, None, |w| {
-                Shown { off: Some(why), ..Shown::new(id, tip, "None", w) }.show(ui);
+            let off = cx.app.world_tool_off(tool);
+            land::property(ui, id, Tip::new(name, why), None, |w| {
+                if Button::new(id, "Open tool", why).width(w).off(off.as_deref()).show(ui)
+                    && let Err(why) = cx.app.take_world_tool(tool)
+                {
+                    cx.app.info(why);
+                }
             });
         }
     }
@@ -330,6 +337,24 @@ impl Volume {
 }
 
 /// What uses the named volume, in the event and in each of its actions.
+pub(in crate::ui::screens::world) fn volume_event_name(app: &mut App, index: usize) -> Option<String> {
+    use ::rules::events::{Kind, Resolver};
+    let name = app.session.volumes()?.triggers.get(index)?.name.clone()?;
+    let now = app.events_now();
+    if now.level.names.is_flag(&name) || now.level.names.find(&name)?.kind != Kind::Area {
+        return None;
+    }
+    let mut names = now.list.events.iter().filter_map(|event| {
+        let (trigger, actions) = event_uses(event, &name);
+        (trigger || !actions.is_empty()).then_some(event.name.as_str())
+    });
+    let first = names.next()?;
+    Some(match names.count() {
+        0 => first.to_owned(),
+        more => format!("{first} +{more}"),
+    })
+}
+
 fn event_uses(event: &::rules::events::Event, name: &str) -> (bool, Vec<usize>) {
     use ::rules::events::{Action as Does, Condition, Trigger};
     let at_trigger = matches!(&event.when, Trigger::Enters { area, .. } | Trigger::Leaves { area, .. } if area == name)

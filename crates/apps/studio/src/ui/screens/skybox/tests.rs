@@ -122,6 +122,25 @@ fn a_key_hides_what_is_picked_and_undo_shows_it_in_one_step() {
 }
 
 #[test]
+fn the_history_pane_walks_the_same_steps_as_the_sky_tool() {
+    page("sky-history", Some(SKY_WITH_MOON), |h, app| {
+        let id = moon(app);
+        app.sky_pick(vec![Item::Layer(id.clone())]);
+        frames(h, app, 2);
+        let before = app.level_sky().cloned();
+        key(h, app, Key::H);
+        let after = app.level_sky().cloned();
+        assert_ne!(before, after);
+        app.sky_screen.pane = Some("history");
+        frames(h, app, 3);
+        press(h, app, "###skybox-history-Undo-0");
+        assert_eq!(app.level_sky(), before.as_ref());
+        press(h, app, "###skybox-history-Redo-0");
+        assert_eq!(app.level_sky(), after.as_ref());
+    });
+}
+
+#[test]
 fn a_key_is_put_at_the_hour_and_a_full_stop_goes_a_quarter_on() {
     page("sky-key", Some(SKY_WITH_MOON), |h, app| {
         let id = moon(app);

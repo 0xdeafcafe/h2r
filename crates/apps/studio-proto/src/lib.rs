@@ -755,6 +755,7 @@ pub mod method {
     pub const VOLUME_SET: &str = "volume.set";
     pub const VOLUME_ADD: &str = "volume.add";
     pub const VOLUME_LINK_BSP: &str = "volume.link_bsp";
+    pub const VOLUME_LINK_KILL: &str = "volume.link_kill";
     pub const VOLUME_REMOVE: &str = "volume.remove";
     pub const NAMES_LIST: &str = "names.list";
     pub const NAMES_SET: &str = "names.set";

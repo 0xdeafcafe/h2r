@@ -88,6 +88,8 @@ pub(super) struct Open {
     typed: String,
     /// The level whose sky is taken apart.
     picked: Option<String>,
+    /// A double click can arrive before the first read of this level ends.
+    use_when_read: bool,
     /// The one of the maker's own that is picked.
     mine: Option<String>,
     /// The level the pointer is on, and the piece.
@@ -115,6 +117,7 @@ impl Default for Open {
             tab: ALL,
             typed: String::new(),
             picked: None,
+            use_when_read: false,
             mine: None,
             over: None,
             alone: None,
@@ -152,6 +155,7 @@ impl Open {
     fn pick(&mut self, map: &str) {
         if self.picked.as_deref() != Some(map) {
             self.picked = Some(map.to_owned());
+            self.use_when_read = false;
             (self.alone, self.trouble, self.name) = (None, None, None);
             self.without.clear();
         }
@@ -182,6 +186,7 @@ impl Open {
             .show(ui, &mut opened, |d| self.window(cx, d));
         (self.leave, cx.app.sky_screen.window) = (false, opened);
         if !opened {
+            self.use_when_read = false;
             self.over = None;
         }
     }
@@ -231,6 +236,14 @@ impl Open {
             } else if let Some(why) = &self.trouble {
                 d.error(why);
             }
+            if self.tab != MINE {
+                if does == Some(Does::Use) && looked.is_none() {
+                    self.use_when_read = true;
+                }
+                if looked.is_some() && std::mem::take(&mut self.use_when_read) {
+                    does = Some(Does::Use);
+                }
+            }
             (looked.and_then(Result::ok), does)
         });
         self.foot(cx, d, looked.as_deref(), does)
@@ -254,6 +267,7 @@ impl Open {
         let kind_tabs = |this: &mut Self, ui: &Ui| {
             if let Some(tab) = tabs::switch(ui, "skybox-open-kind", &words, this.tab) {
                 this.tab = tab;
+                this.use_when_read = false;
                 (this.trouble, this.name) = (None, None);
             }
         };
@@ -274,7 +288,9 @@ impl Open {
                     };
                     let used = if stacked { 0.0 } else { kinds + space::WORD };
                     let search = (width - room - used - 2.0 * space::WORD).clamp(1.0, size::FORM_LABEL_W);
-                    row.item(search, |ui| field::search(ui, "skybox-open-find", Tip::new(hint, does), hint, &mut self.typed, search));
+                    if row.item(search, |ui| field::search(ui, "skybox-open-find", Tip::new(hint, does), hint, &mut self.typed, search)) {
+                        self.use_when_read = false;
+                    }
                 });
             }
             bar::End::Right if room > 0.0 && self.tab != MINE => {
@@ -310,6 +326,8 @@ impl Open {
         let ui = cx.ui;
         let shown: Vec<&Place> = places.iter().filter(|p| fits(p, self.tab, &self.typed)).collect();
         if shown.is_empty() {
+            self.picked = None;
+            self.use_when_read = false;
             let (words, hint) = if places.is_empty() { ("No disc is open", "Open your copy of the game first") } else { ("No level is called that", "Take a letter out of the search, or look under All") };
             feedback::empty(ui, "skybox-open-empty", Icon::Level, words, hint, None, room);
             return None;
@@ -345,6 +363,7 @@ impl Open {
             if on.hovered {
                 self.over = Some(place.map.clone());
                 if ui.is_mouse_double_clicked(MouseButton::Left) {
+                    self.pick(&place.map);
                     does = Some(Does::Use);
                 }
             }
@@ -360,6 +379,7 @@ impl Open {
         let all = cx.app.sky_mine();
         let shown: Vec<_> = all.iter().filter(|(name, _)| name.to_lowercase().contains(&typed)).collect();
         if shown.is_empty() {
+            self.mine = None;
             let (words, hint) = if all.is_empty() { ("No sky is kept yet", "Add to my skies keeps one here, for any level") } else { ("No sky is called that", "Take a letter out of the search") };
             feedback::empty(ui, "skybox-open-empty", Icon::Sky, words, hint, None, ui.content_region_avail());
             return None;
@@ -428,7 +448,13 @@ impl Open {
         }
         let inset = area.pad(Pad::all(space::WORD));
         let ([x, _], [_, foot]) = inset.corners();
-        bar::facts(ui, [x, foot], inset.width(), &cx.app.name_of_map(&looked.map), "from outside");
+        let picked = self.alone.as_ref().and_then(|id| {
+            let at = looked.shown.scene.pieces.iter().position(|p| &p.id == id)?;
+            let sizes = crate::app::sky_shelf::dimensions(&looked.shown, at);
+            Some((pools::words(id), crate::app::sky_shelf::picture_sizes(&sizes)))
+        });
+        let (name, note) = picked.unwrap_or_else(|| (cx.app.name_of_map(&looked.map), "from outside".to_owned()));
+        bar::facts(ui, [x, foot], inset.width(), &name, &note);
     }
 
     fn parts(&mut self, cx: &mut Cx<'_, '_>, looked: &Looked) {
@@ -616,6 +642,17 @@ mod tests {
         assert!(!fits(&yard, CAMPAIGN, "") && fits(&pier, CAMPAIGN, "") && !fits(&pier, ALL, "yard"));
         let late = place("late", "Late", MapGroup::MapPack);
         assert!(fits(&late, MULTIPLAYER, ""), "a pack's are played against each other too");
+    }
+
+    #[test]
+    fn changing_levels_forgets_a_double_click_while_the_sky_is_loading() {
+        let mut open = Open::default();
+        open.pick("coagulation");
+        open.use_when_read = true;
+        open.pick("coagulation");
+        assert!(open.use_when_read);
+        open.pick("lockout");
+        assert!(!open.use_when_read);
     }
 
     #[test]

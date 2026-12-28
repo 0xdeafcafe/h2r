@@ -43,6 +43,7 @@ pub enum StageAction {
     // Adding.
     AddVolume { frame: Option<volumes::Frame>, kill: bool },
     PlaceAt(BlockKind, Option<usize>, [f32; 3]),
+    PlacePiece(String, super::placing::Placed),
     PlaceLabelAt { kind: LabelKind, at: [f32; 3], facing: f32, team: u8, phase: u16 },
     #[cfg(feature = "native")]
     PlaceMapTextAt([f32; 3]),
@@ -85,6 +86,7 @@ impl From<StageAction> for Action {
             S::Undo => Self::Undo,
             S::AddVolume { frame, kill } => Self::AddVolume { frame, kill },
             S::PlaceAt(block, like, at) => Self::PlaceAt(block, like, at),
+            S::PlacePiece(asset, placed) => Self::PlacePiece(asset, placed),
             S::PlaceLabelAt { kind, at, facing, team, phase } => Self::PlaceLabelAt { kind, at, facing, team, phase },
             #[cfg(feature = "native")]
             S::PlaceMapTextAt(at) => Self::PlaceMapTextAt(at),

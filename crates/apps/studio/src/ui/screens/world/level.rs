@@ -219,7 +219,7 @@ enum Did {
     Event(usize),
     Cinematic(String),
     Squad(usize),
-    Flock(usize),
+    Flock(crate::app::creatures::Pick, bool),
     Brush(String),
     Label(LabelKind),
     Copy(BlockKind, Option<usize>),
@@ -1051,17 +1051,62 @@ impl Tree<'_> {
             count: flocks.len(), found: found.len(), unread: false, shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
-        let picked = app.desk().creature_selected().map(|p| p.flock());
+        use crate::app::creatures::Pick;
+        let selection = app.desk().creature_selected();
+        let picked = selection.map(Pick::flock);
         for &i in self.few("level-flocks", &found) {
             let count = flocks[i].count[1].to_string();
             let hit = Row::new(&format!("level-flock-{i}"), &names[i]).note(&count)
                 .icon(Icon::Creature).tree(2, None).selected(picked == Some(i), self.focused)
                 .does("Shows the flock, its entries, exits and behaviour").show(self.ui);
             if hit.clicked || hit.opened {
-                self.did.push(Did::Flock(i));
+                self.did.push(Did::Flock(Pick::Flock(i), hit.opened));
+            }
+            if picked == Some(i) {
+                for (n, kind, icon, direction) in [
+                    (flocks[i].sources.len(), "Entry", Icon::Forward, "In"),
+                    (flocks[i].sinks.len(), "Exit", Icon::Target, "Out"),
+                ] {
+                    for j in 0..n {
+                        let pick = if direction == "In" { Pick::Source(i, j) } else { Pick::Sink(i, j) };
+                        let id = format!("level-flock-{i}-{}-{j}", pick.kind());
+                        let label = format!("{kind} {}", j + 1);
+                        let hit = Row::new(&id, &label).icon(icon).note(direction).tree(3, None)
+                            .selected(selection == Some(pick), self.focused)
+                            .does("Edit this place. Double click or press Return to frame it").show(self.ui);
+                        if hit.clicked || hit.opened {
+                            self.did.push(Did::Flock(pick, hit.opened));
+                        }
+                    }
+                }
             }
         }
         self.rest("level-flocks", found.len(), 2);
+    }
+
+    fn flock_areas(&mut self, app: &App) {
+        let Some(volumes) = app.session.volumes() else { return };
+        let used: BTreeSet<_> = app.session.flocks().iter()
+            .filter_map(|f| usize::try_from(f.area).ok())
+            .filter(|&i| i < volumes.triggers.len()).collect();
+        let found: Vec<_> = used.iter().copied().filter(|&i| {
+            !self.finding() || outliner::matches(self.find, "Areas", &volumes.caption(i), i)
+        }).collect();
+        let group = Group {
+            key: "level-flock-areas", icon: Icon::Volume, words: "Areas", does: "Trigger boxes the flocks stay in",
+            count: used.len(), found: found.len(), unread: false, shown: None,
+        };
+        let Some((true, _)) = self.group(&group) else { return };
+        for &i in self.few(group.key, &found) {
+            let hit = Row::new(&format!("level-flock-area-{i}"), &volumes.caption(i)).icon(Icon::Volume)
+                .tree(2, None).selected(app.session.selected_volume() == Some(i), self.focused)
+                .does("Open this area in Volume").show(self.ui);
+            if hit.clicked || hit.opened {
+                self.did.push(Did::Take(WorldTool::Volume));
+                self.did.push(Did::Link(links::End::Volume(i)));
+            }
+        }
+        self.rest(group.key, found.len(), 2);
     }
 
     fn squads(&mut self, app: &App) {
@@ -1650,6 +1695,7 @@ impl Level {
         tree.waters(app);
         if tool == WorldTool::Creature {
             tree.flocks(app);
+            tree.flock_areas(app);
         }
         if matches!(tool, WorldTool::Squad | WorldTool::Event) {
             tree.squads(app);
@@ -1893,11 +1939,15 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
                 }
             }
         }
-        Did::Flock(i) => {
+        Did::Flock(pick, frame) => {
             if take(app, WorldTool::Creature) {
-                let pick = crate::app::creatures::Pick::Flock(i);
                 cx.actions.push(Action::Creature(crate::app::CreatureAction::Select(Some(pick))));
-                cx.show_pane("flocks");
+                if frame {
+                    cx.actions.push(Action::Creature(crate::app::CreatureAction::Frame(pick)));
+                }
+                if matches!(pick, crate::app::creatures::Pick::Flock(_)) {
+                    cx.show_pane("flocks");
+                }
             }
         }
         Did::Event(i) => super::events::follow(cx, i, None),

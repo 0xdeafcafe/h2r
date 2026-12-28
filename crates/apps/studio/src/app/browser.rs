@@ -511,6 +511,7 @@ pub enum Action {
     NameObject { block: BlockKind, index: usize, name: Option<String> },
     NameVolume { index: usize, name: Option<String> },
     RemoveVolume(VolumeKind, usize),
+    LinkKill(usize),
     LinkBsp(BspSwitch),
     /// Let a full list of the level grow.
     SetAllowGrowth(bool),
@@ -522,6 +523,7 @@ pub enum Action {
     /// A new entry where the camera looks.
     Add(BlockKind),
     PlaceAt(BlockKind, Option<usize>, [f32; 3]),
+    PlacePiece(String, crate::viewport::placing::Placed),
     PlaceLabelAt { kind: LabelKind, at: [f32; 3], facing: f32, team: u8, phase: u16 },
     Delete,
     Duplicate,
@@ -1476,6 +1478,10 @@ impl App {
                 self.ok_or_log(result);
             }
             Action::RemoveVolume(kind, i) => self.remove_volume(kind, i),
+            Action::LinkKill(index) => {
+                let result = self.session.link_kill(index);
+                self.ok_or_log(result);
+            }
             Action::LinkBsp(link) => {
                 let r = self.session.link_bsp(link);
                 if self.ok_or_log(r).is_some() {
@@ -1502,6 +1508,7 @@ impl App {
             Action::DeleteEntry(kind, i) => self.delete_entry(kind, i),
             Action::DuplicateEntry(kind, i) => self.duplicate_entry(kind, i),
             Action::PlaceAt(kind, like, at) => self.place_at(kind, like, at),
+            Action::PlacePiece(asset, placed) => self.run_piece(asset, placed),
             Action::PlaceLabelAt { kind, at, facing, team, phase } => self.place_label_at(kind, at, facing, team, phase),
             Action::Delete => self.delete_picked(),
             Action::Duplicate => self.duplicate_picked(),

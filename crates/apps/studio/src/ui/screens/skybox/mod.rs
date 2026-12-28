@@ -43,6 +43,7 @@ pub(in crate::ui) use picture::borrowed_world_camera;
 const LAYERS: &str = "layers";
 const PICKED: &str = "picked";
 const SKY: &str = "sky";
+const HISTORY: &str = "history";
 const DAY: &str = "day";
 const PIECES: &str = "pieces";
 /// What an arrow turns, and with Shift, in degrees.
@@ -183,7 +184,8 @@ impl Skybox {
         if !day && !colours {
             for (key, by) in [(Key::LeftArrow, [by, 0.0]), (Key::RightArrow, [-by, 0.0]), (Key::UpArrow, [0.0, by]), (Key::DownArrow, [0.0, -by])] {
                 if ui.is_key_pressed(key) && !crate::ui::kit::keys::steering() {
-                    let done = app.sky_turn_by(Turns::Picked, by);
+                    let turns = if app.sky_sun_picked() { Turns::Sun } else { Turns::Picked };
+                    let done = app.sky_turn_by(turns, by);
                     told(app, done);
                 }
             }
@@ -224,6 +226,7 @@ impl Skybox {
         }
         if pressed(ui, Key::Escape) && !self.library.stop() {
             app.sky_pick(Vec::new());
+            app.pairing.environment.picked = Some(env::SkyPick::Sky);
         }
         if pressed(ui, Key::A) {
             cx.show_pane(PIECES);
@@ -248,7 +251,7 @@ impl Skybox {
         }
         if std::mem::take(&mut cx.app.sky_list.show) {
             cx.show_pane(LAYERS);
-            if cx.app.sky_picked().lead().is_some() {
+            if cx.app.sky_picked().lead().is_some() || cx.app.sky_sun_picked() {
                 cx.show_pane(PICKED);
             }
         }
@@ -323,6 +326,7 @@ impl Screen for Skybox {
             Pane::new(LAYERS, "In this sky", Icon::Layers, Place::Left).size(left),
             Pane::new(PICKED, "Picked", Icon::Settings, Place::Right).size(size::RIGHT.0),
             Pane::new(SKY, "Sky", Icon::Sky, Place::Right).size(size::RIGHT.0),
+            Pane::new(HISTORY, "History", Icon::Clock, Place::Right).size(size::RIGHT.0),
             Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size_when_front(size::SKYBOX_GROUND + size::SKYBOX_DAY + size::PANE_TITLE + size::FOOT_TAB + size::PANE_GAP),
             Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size_when_front(size::SKYBOX_SHELF + size::SKYBOX_DAY_COMPACT + size::FOOT_TAB + size::PANE_GAP),
         ]
@@ -357,6 +361,7 @@ impl Screen for Skybox {
             }
             PICKED => self.side.picked(cx, &mut self.library),
             SKY => self.side.sky(cx),
+            HISTORY => side::history(cx),
             DAY => {
                 let done = self.day.draw(cx, Whose::Sky);
                 told(cx.app, done);
@@ -380,6 +385,9 @@ impl Screen for Skybox {
             let of = sky.layers.len();
             let words = format!("{} of {of} shown, for this level only", of - hidden);
             cells.push(Cell { id: "sky-shown", words, does: "How much of the sky's list is in the sky. Press to show all of it", acts: hidden > 0 });
+        }
+        if app.sky_sun_picked() {
+            cells.push(Cell { id: "sky-hour", words: env::clock(app.sky_hour()), does: "The hour in the picture", acts: false });
         }
         let (words, does) = built(app.level_sky_built());
         #[cfg(not(feature = "native"))]
@@ -421,6 +429,9 @@ fn built(built: Built) -> (&'static str, &'static str) {
 
 impl Skybox {
     fn hint(&self, app: &App) -> String {
+        if app.sky_screen.window {
+            return "Pick a sky to take apart.".into();
+        }
         if let Some(hint) = self.library.hint() {
             return hint;
         }
@@ -437,6 +448,9 @@ impl Skybox {
             0 => {}
             1 => return "One piece of this sky is being read from your disc.".to_owned(),
             n => return format!("{n} pieces of this sky are being read from your disc."),
+        }
+        if app.sky_sun_picked() {
+            return "K adds a key. Drag a key to move it. Comma and full stop step by 15 minutes.".into();
         }
         match app.sky_screen.from {
             From::Level => "Click what is in the sky to pick it, and again for what is behind it. Drag nothing to look round.".to_owned(),

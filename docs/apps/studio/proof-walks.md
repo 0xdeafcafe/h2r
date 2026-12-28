@@ -39,13 +39,46 @@ numbers change. Both camera angles have picture checks.
 The placement walks in `headless/walks/placement.rs` use the World context
 menu and Shift+A to place scenery, weapons, vehicles, player starts and CTF
 markers on Coagulation. The flag walk also types a return goal in Properties.
+`turn_a_library_piece` picks scenery in the Library, types the slope, depth
+and size, drags to turn a piece and Shift clicks to keep the second one's
+height. It checks the original scenery entries through Undo, Redo and a
+fresh launch.
 Separate walks drag a trigger volume, place a squad and a firing position on
 Delta Approach, and save and reopen a Forge variant. `placement/path.rs` draws a path,
 changes its spaces, its pieces and one point, places it, and takes it away again.
 `placement/camera.rs` looks through a level camera, frames the level's picture,
-then moves and turns the camera from its fields and from the view. Each walk checks the
+then moves and turns the camera from its fields and from the view. The squad walk
+also types a facing for the second member and checks that the first
+member stays unchanged. Each walk checks the
 edited entries, picture, Undo and Redo, and the saved package after a fresh
 launch. Its `game/check.json` describes the in-game check.
+`resize_and_link_trigger` moves the near face by 0.75 units with the opposite
+face fixed and ticks **Kills on entry**. It checks each edit through Undo
+and Redo, then checks the saved box and the kill trigger on reopening.
+
+The `set_flock_population` walk chooses a creature from the disc, draws
+its area on Coagulation, picks its entry in Level, pauses and restarts the
+preview, and changes the maximum population. It checks the box and flock
+together through Undo and Redo and compares the reopened flock document.
+
+The `shape_a_building` walk uses a Ground starter. It turns a carried
+building, switches the three floor views and requests variations from
+a typed seed. It compares the recipe through a handle edit, Undo, Redo
+and reopening the saved building file.
+
+The `set_event_delay` walk starts an event script in World on Coagulation,
+adds a named event and edits **After**. It compares all event fields before
+and after Undo and Redo, then opens the saved script from Game types and
+checks the text and parsed events.
+
+`open_sky_pieces` cancels once, opens Coagulation's sky and leaves out
+one piece and its light. It sets the haze of a single imported piece
+and checks the resulting layers and their order
+through Undo, Redo and a fresh launch.
+
+`key_the_sun_in_skybox` switches from Clouds to Sun, presses the evening
+light sample, looks at the sun and keys it a quarter of an hour later.
+It compares the whole document after Undo, Redo and reopening the level.
 
 The motion walks each have their own test and data root:
 
@@ -217,6 +250,10 @@ a temporary data folder. Its tests use the landscape tools' controls, and `lands
 takes each tool of Ground in turn, new ground, weather and the water level.
 `landscape/lights.rs` puts down a point light and a spot, names one and changes its numbers.
 `landscape/rows.rs` changes each row of the Water pane and each limit of a paint layer.
+The local mist walk edits the edge, falloff, movement and lighting of one
+box, then paints, fills and clears it. It compares the whole fog document at
+each step of Undo and Redo and after reopening. The sky walk switches the
+clock on and off before setting the hour with the pointer and arrow keys.
 They check the ground recipe, placed things, water, sky, fog and lightmaps
 after reopening the level package. The ground, water, rocks and sky walks
 build the edited level through Studio before copying it into their game

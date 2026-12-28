@@ -197,6 +197,11 @@ pub struct History {
 }
 
 impl History {
+    /// A fresh press on a dial or a key starts another gesture even within MERGE.
+    pub(crate) fn begin_gesture(&mut self) {
+        self.at = None;
+    }
+
     /// Notes an edit whose state before is `step`, made at `now`. A change
     /// of the control the last step is of, soon after it, joins that step
     /// unless another step was made between them, here or anywhere `clock`
@@ -642,6 +647,17 @@ mod tests {
         let mut done: Vec<_> = h.steps.steps(true).map(|made| (made.step.clone(), made.number)).collect();
         done.reverse();
         done
+    }
+
+    #[test]
+    fn a_fresh_press_ends_the_previous_gesture_at_the_same_instant() {
+        let mut history = History::default();
+        let clock = AtomicU64::new(0);
+        let now = Instant::now();
+        history.note(dial("hour", None), &clock, now);
+        history.begin_gesture();
+        history.note(dial("hour", Some(18.0)), &clock, now);
+        assert_eq!(done(&history).len(), 2);
     }
 
     #[test]

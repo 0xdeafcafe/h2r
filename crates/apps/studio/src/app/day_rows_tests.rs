@@ -140,9 +140,9 @@ fn the_parts_of_a_sky_are_the_horizon_what_is_in_it_and_what_else_has_keys() {
     let days = Days::of(&sky, COLOURS);
     let mut view = View { sky: true, ..View::default() };
     let rows = days.sky(&sky, &view, None);
-    assert_eq!(rows.iter().map(part).collect::<Vec<_>>(), ["sky", "light", "wind", "near", "far", "sun"]);
-    assert!([0, 3, 4].iter().all(|&n: &usize| rows[n].washes.len() == 25), "each has its colour all day");
-    assert_eq!(rows[3].hours.len(), 2, "keys at one hour are one");
+    assert_eq!(rows.iter().map(part).collect::<Vec<_>>(), ["sky", "sun", "light", "wind", "near", "far"]);
+    assert!([0, 1, 4, 5].iter().all(|&n: &usize| rows[n].washes.len() == 25), "each has its colour all day");
+    assert_eq!(rows[4].hours.len(), 2, "keys at one hour are one");
     assert_eq!(first(&sky, "far"), ["far.strength", "far.tint"], "a first key is on what is seen of it");
     assert_eq!(first(&sky, "near"), ["near.strength", "near.tint"], "another is on what has them");
     assert_eq!(days.sky(&sky, &view, Some("sun")).len(), 5, "the air has a row of its own");

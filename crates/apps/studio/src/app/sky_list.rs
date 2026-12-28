@@ -294,7 +294,7 @@ impl App {
     pub fn sky_press(&mut self, item: &Item, press: Press) {
         let items = self.sky_items();
         self.sky_list.picked.press(item, press, &items);
-        // The sun is in no list, and is let go of.
+        // A layer press lets go of the sun.
         let on = if *item == Item::Volume { SkyPick::Clouds } else { SkyPick::Sky };
         self.pairing.environment.picked = Some(on);
     }
@@ -302,7 +302,20 @@ impl App {
     /// Picks `items` and nothing else, the first of them the one whose
     /// numbers show.
     pub fn sky_pick(&mut self, items: Vec<Item>) {
+        if !items.is_empty() && self.pairing.environment.picked == Some(SkyPick::Sun) {
+            self.pairing.environment.picked = Some(SkyPick::Sky);
+        }
         self.sky_list.picked.set(items);
+    }
+
+    pub fn sky_sun_picked(&self) -> bool {
+        self.sky_picked().lead().is_none() && self.pairing.environment.picked == Some(SkyPick::Sun)
+    }
+
+    /// The sun belongs to the day, so it has no layer to move in the list.
+    pub fn sky_pick_sun(&mut self) {
+        self.sky_pick(Vec::new());
+        self.pairing.environment.picked = Some(SkyPick::Sun);
     }
 
     /// Picks the level's clouds in the Sky tool, which has their numbers.

@@ -97,6 +97,7 @@ With the Squad tool in hand (`viewport/encounters.rs`):
 |---|---|
 | On a member or a firing point, within 9 px | picks it, members first |
 | A drag of one, from 4 points on | moves it over the level, as one undo step. Off the level it stays where it was last. Escape puts it back |
+| Pick a member | The picture shows its squad, member, character, weapon and facing in degrees. Edit **Faces** to turn just this member |
 | On the ground, with **New squad** | a squad with one member there, facing away from the camera, as one undo step. The next press adds to it |
 | On the ground, with **Member** | one more in the picked squad |
 | On the ground, with **Firing point** | one more point in the picked area |

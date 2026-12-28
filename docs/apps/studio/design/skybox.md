@@ -54,10 +54,16 @@ and its hour are the same ones: a layer added there is in the list here.
 | Foot: expanded day, pieces and compact day | 356, 300 |
 | The other picture, in the corner | 252 by 168. Left out where the picture is less than 2.2 times as wide or 1.6 times as high |
 
-Picked pieces have a square preview beside their source and actions. **Paint**
+Picked pieces have a square preview beside their source and actions.
+The source note includes the library name when available and the picture
+dimensions. For a piece drawn over the sky without additive blending,
+**clear edge** means a border pixel is fully transparent. **Paint**
 opens the picture and definition fields. The preview's menu holds keying,
-visibility and order. Clicking the sun from the level shows its time, position
-and colour in the right pane.
+visibility and order. Pick the Sun row, its track in The day or the sun in the picture to see
+its time, position and colour on the right. F looks at it, the arrows turn
+it and K keys its values at the current hour. The Sun row sits above Behind
+it all and stays out of layer ordering. `skybox.select` takes `sun: true`
+on its own and `skybox.list` reports the selection in `sun`.
 
 ## What a piece is
 
@@ -121,6 +127,10 @@ says **left out** until the level's package has them.
 
 A sky has its clouds once: the Clouds layers of its document. Their cover,
 height, colour, shape and wind are the numbers of both kinds a game draws.
+With Sun picked, **Layer** chooses the cloud sheet on the left. **Speed**
+shows metres per second (3.048 metres to a world unit). **Drifts towards**
+changes the wind direction shared by all sheets. **Edit clouds** picks the
+sheet and opens its settings on the right.
 
 ```text
  the Clouds layers of the sky
@@ -173,7 +183,7 @@ of the package and an **Add a mesh** card, which takes a `.glb`.
 
 | Gesture | Does |
 |---|---|
-| Hover a picture | Says its level, its size and its triangles |
+| Hover a picture | Shows its level, face count and source picture sizes. Once the source sky is ready the card turns around the piece |
 | Drag into the picture | Stands it where it is dropped, at the distance and size it has in its own sky |
 | Double click | Adds it where it stands in its own sky |
 | Right click | **Add**, **Use for what is picked**, and the sky it is from |
@@ -371,8 +381,11 @@ with its clouds, and fog in one step of Undo (`App::look_give`).
 
 ⌘O or the open button over the list opens a window with every level by its
 picture under **All**, **Multiplayer** and **Campaign**, and the maker's own
-under **Mine**. A press on one shows its sky from outside, and the page's
-large picture has it over the level's place until the window closes. Its sky
+under **Mine**. A press on one shows its sky from outside. Hovering over
+a level previews its sky in the large picture. A double click uses the sky
+as soon as the read finishes. Changing the search, tab or selection or
+closing the window cancels that request. An empty search result clears
+the selection. Its sky
 model comes in as pieces, each part one, at their own places, over what colour
 the level clears to. Any of the pieces may be left out, and its light and its
 fog are each ticked to come or not. A row dragged out of the window puts only
@@ -453,6 +466,11 @@ A level made here is baked under its own sky and needs none of this.
 | Building | The last picture stays |
 | Changed since the build | A dot on **Build** |
 
+The **History** pane lists the Sky tool's Undo and Redo steps, including
+changes to the level's sky tags. The nearest change comes first. Press a
+row to go back or forward through that change. The list shares its order
+with the toolbar (`app/step_words.rs`, `app/map_undo.rs`).
+
 ## Calls
 
 `skybox.library`, `skybox.open`, `skybox.pieces`, `skybox.add`,
@@ -502,8 +520,6 @@ The disc's worker sends the page the parts of a level that a sky needs
 | Groups of layers, and a lock | The document has neither |
 | Painting on the sky | A painted layer is made of numbers. A picture of the maker's own is painted on the [Picture](picture.md) page |
 | A softness for the shadows, and the wind's sound | The level's sky document has no number for either |
-| A list of the steps of Undo | The World's Sky tool and this screen share one history, and it has no names to show |
-| Pictures that turn in the Library | Each is drawn once, when its sky is read |
 | A picture of a sky of the maker's own in the window that opens one | Its pieces are listed by name |
 
 ## Not verified

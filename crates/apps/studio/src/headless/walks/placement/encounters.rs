@@ -125,6 +125,10 @@ fn place_squad_members() -> Result<()> {
                 w.app.encounters.placing == Some(Placing::Start),
                 "a new squad did not arm more members"
             );
+            w.click("tools-world>##squad-put-member")?;
+            ensure!(w.app.encounters.placing.is_none(), "Member stayed armed");
+            w.click("tools-world>##squad-put-member")?;
+            ensure!(w.app.encounters.placing == Some(Placing::Start));
             surface_click(w, floor.at[1])?;
             member(&w.app, squad, 1, floor.at[1])?;
             let e = read(&w.app)?;
@@ -132,6 +136,30 @@ fn place_squad_members() -> Result<()> {
                 e.squads.len() == squad + 1 && e.squads[squad].starts.len() == 2,
                 "second click did not extend the new squad"
             );
+            clear(w, floor)
+        });
+        let facing = |app: &App| -> Result<f32> {
+            let start = read(app)?.squads.get(squad).and_then(|q| q.starts.get(1)).context("missing second start")?;
+            Ok(encounters::start_facing(start)[0])
+        };
+        let old = facing(&w.app)?;
+        let degrees = if (old.to_degrees() - 116.0).abs() < 1.0 { 53.0_f32 } else { 116.0 };
+        w.step("face-member", |w| {
+            let first = read(&w.app)?.squads[squad].starts[0].clone();
+            surface_click(w, floor.at[1])?;
+            ensure!(w.app.desk().encounter_selected() == Some(Target::Start(squad, 1)));
+            w.reveal("##squad-form", "##start-facing-press")?;
+            w.click("##squad-form>##start-facing-press")?;
+            w.input(super::Step::Type(degrees.to_string()))?;
+            w.key(Key::Enter)?;
+            w.input(super::Step::Wait(3))?;
+            ensure!((facing(&w.app)? - degrees.to_radians()).abs() < 1e-5);
+            w.shortcut(Key::Z, false)?;
+            ensure!(facing(&w.app)? == old);
+            w.shortcut(Key::Z, true)?;
+            ensure!((facing(&w.app)? - degrees.to_radians()).abs() < 1e-5);
+            ensure!(read(&w.app)?.squads[squad].starts[0] == first, "another member changed");
+            member(&w.app, squad, 1, floor.at[1])?;
             clear(w, floor)
         });
         let edited = w.last.clone();
@@ -183,6 +211,7 @@ fn place_squad_members() -> Result<()> {
             floor.look(w)?;
             member(&w.app, squad, 0, floor.at[0])?;
             member(&w.app, squad, 1, floor.at[1])?;
+            ensure!((facing(&w.app)? - degrees.to_radians()).abs() < 1e-5);
             clear(w, floor)
         });
         w.step("retained-picture", |w| {

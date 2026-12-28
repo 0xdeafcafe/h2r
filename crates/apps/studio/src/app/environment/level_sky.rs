@@ -507,7 +507,8 @@ pub(super) fn run(app: &mut App, on: bool) -> Result<Option<Sent>, String> {
     let env = &app.pairing.environment;
     let hour = env.hour_now(timeline::host_clock::Instant::now()).clamp(0.0, sky_edit::day::HOURS);
     let clock = if on { Clock::Runs { from: hour, minutes: env.draft.period_minutes } } else { Clock::Still { hour } };
-    edit(app, &Op::Day { day: Day { clock, ..day } })
+    // Starting or stopping the clock is a button press, never part of a scrub.
+    edit_as(app, &[Op::Day { day: Day { clock, ..day } }], |_| None)
 }
 
 /// A day of `minutes`. A clock that stands takes it when it runs.
@@ -567,6 +568,12 @@ impl App {
     /// The sky the open level has of its own.
     pub fn level_sky(&self) -> Option<&Sky> {
         self.pairing.environment.own.sky.doc.as_ref()
+    }
+
+    /// Whether this level has a sky document that has reached its package.
+    pub(crate) fn level_sky_kept(&self) -> bool {
+        let sky = &self.pairing.environment.own.sky;
+        sky.doc.is_some() && !sky.waits() && sky.unread.is_none()
     }
 
     /// The sky's picture, light and air at `hour`; the hour it stands at with

@@ -201,6 +201,32 @@ impl Session {
         )
     }
 
+    /// Make the existing box lethal without replacing it or changing its users.
+    pub fn link_kill(&mut self, index: usize) -> Result<usize> {
+        let volumes = &self.scenario_or_closed()?.volumes;
+        if index >= volumes.triggers.len() {
+            return Err(Error::Declined(format!("no trigger volume {index}")));
+        }
+        let volume = i16::try_from(index)
+            .map_err(|_| Error::Declined("the trigger volume index exceeds 32767".into()))?;
+        if volumes.kills.contains(&volume) {
+            return Err(Error::Declined("this volume already kills on entry".into()));
+        }
+        if let Some(why) = self.volume_add_refusal(VolumeKind::Kill) {
+            return Err(Error::Declined(why));
+        }
+        let kill = volumes.kills.len();
+        self.apply(Command {
+            label: format!("kill on entry to {}", volumes.label(index)),
+            ops: vec![Op::VolumeAdd {
+                kind: VolumeKind::Kill,
+                entry: volumes::kill_entry(volume),
+            }],
+            merge: None,
+        })?;
+        Ok(kill)
+    }
+
     /// Link two structure BSPs through an existing world-space trigger as one undo step.
     pub fn link_bsp(&mut self, link: volumes::BspSwitch) -> Result<usize> {
         let scenario = self.scenario_or_closed()?;
@@ -405,6 +431,30 @@ mod tests {
         assert_eq!(ed.volumes().unwrap().kills, [1]);
         assert_eq!(ed.volumes().unwrap().triggers.len(), 2);
         assert!(!ed.is_dirty());
+    }
+
+    #[test]
+    fn kill_on_entry_keeps_the_existing_box_and_its_other_links() {
+        let mut ed = open(fixture::fixture_with_volumes_at_end(), "link-kill");
+        ed.set_allow_growth(false);
+        assert!(ed.link_kill(0).unwrap_err().to_string().contains(GROWTH_OFF));
+        ed.set_allow_growth(true);
+        assert!(ed.link_kill(2).is_err());
+        assert!(ed.link_kill(1).is_err());
+        let frame = ed.volumes().unwrap().triggers[0].frame;
+        let switches = ed.volumes().unwrap().switches.clone();
+        assert_eq!(ed.link_kill(0).unwrap(), 1);
+        assert_eq!(ed.volumes().unwrap().kills, [1, 0]);
+        assert!(ed.link_kill(0).is_err());
+        assert!(ed.undo());
+        assert_eq!(ed.volumes().unwrap().kills, [1]);
+        assert!(!ed.is_dirty());
+        assert!(ed.redo());
+        let after = ed.volumes().unwrap();
+        assert_eq!(after.kills, [1, 0]);
+        assert_eq!(after.triggers.len(), 2);
+        assert_eq!(after.triggers[0].frame, frame);
+        assert_eq!(after.switches, switches);
     }
 
     /// Make a kill volume adds a volume and a kill trigger naming it, and

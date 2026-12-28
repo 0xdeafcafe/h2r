@@ -735,9 +735,10 @@ pub enum Action {
         index: usize,
         name: Option<String>,
     },
-    /// Remove an entry of a volume block: a trigger volume or a kill
-    /// trigger.
+    /// Add a kill trigger naming an existing box.
+    LinkKill(usize),
     LinkBsp(scenario_edit::volumes::BspSwitch),
+    /// Remove a trigger volume or a kill trigger.
     RemoveVolume(scenario_edit::volumes::VolumeKind, usize),
     Navigate(NavAction),
     /// Open the Map workspace on the palette's tag or placement.
@@ -750,6 +751,7 @@ pub enum Action {
     /// Add a new placement where the cursor met the level: a copy of an
     /// entry, or the block's first palette item.
     PlaceAt(BlockKind, Option<usize>, [f32; 3]),
+    PlacePiece(String, crate::viewport::placing::Placed),
     /// Place a ground label at `at`: one netgame flag with its label, as
     /// one undo step (`app::ground`). The Scene tab's AI and objectives
     /// group and `scenario.add {block: "label"}` both come here.
@@ -2725,6 +2727,10 @@ impl App {
                 self.ok_or_log(r);
             }
             Action::AddVolume { frame, kill } => self.add_volume(frame, kill),
+            Action::LinkKill(index) => {
+                let result = self.session.link_kill(index);
+                self.ok_or_log(result);
+            }
             Action::LinkBsp(link) => {
                 let before = self.nav_location();
                 let result = self.session.link_bsp(link);
@@ -2755,6 +2761,7 @@ impl App {
             }
             Action::GoTo(selection) => self.go_to(selection),
             Action::PlaceAt(kind, like, at) => self.place_at(kind, like, at),
+            Action::PlacePiece(asset, placed) => self.run_piece(asset, placed),
             Action::PlaceLabelAt {
                 kind,
                 at,
