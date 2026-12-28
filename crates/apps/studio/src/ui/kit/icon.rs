@@ -401,7 +401,7 @@ mod tests {
     fn light_art_uses_dark_strokes_and_white_on_selection() {
         let _shot = theme::photograph(theme::Theme::Light);
         let source = "<path fill='#d0d0d0'/><path fill='#2d2d30'/>";
-        assert_eq!(theme::icon_art(source, false), "<path fill='#303038'/><path fill='#efeff2'/>");
+        assert_eq!(theme::icon_art(source, false), "<path fill='#1c1e22'/><path fill='#efeff2'/>");
         assert_eq!(theme::icon_art(source, true), "<path fill='#ffffff'/><path fill='#005191'/>");
         assert!(Sheet::rasterise([1.0; 2], 4096).is_some());
     }

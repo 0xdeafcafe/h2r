@@ -684,10 +684,14 @@ fn bar_with_labels(
             line(&dl, [a[0] - 1.0, a[1] - 1.0], [b[0] + 1.0, b[1] + 1.0], t::LINE);
         }
         let underline = letter.filter(|_| mnemonics).map(|(at, _)| at);
-        for (n, (byte, ch)) in words.char_indices().enumerate() {
-            let x = a[0] + space::word() + ui.calc_text_size(&words[..byte])[0] + n as f32 * HEAD_TRACKING;
+        // CalcTextSize rounds each prefix up to a point. Preserve the
+        // face's advances and the tracking until the device-pixel snap.
+        let mut font = ui.current_baked_font();
+        let mut x = a[0] + space::word();
+        for (byte, ch) in words.char_indices() {
             let glyph = &words[byte..byte + ch.len_utf8()];
             words_at(ui, &dl, [x, a[1]], HEAD_H, t::TEXT, glyph, (underline == Some(byte)).then_some(0));
+            x += font.char_advance(ch).unwrap_or_else(|| ui.calc_text_size(glyph)[0]) + HEAD_TRACKING;
         }
         super::touch::finish(ui, &dl, a, b, on.focused, false);
     }

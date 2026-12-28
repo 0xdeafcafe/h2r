@@ -40,16 +40,16 @@ palette! {
     0x6a6a70 => 0x50515a, 0x2d2d30, 3.0; // Hover outline
     0x4a4a52 => 0xd8dae1, 0xf1f1f1, 0.0; // Button hover
     0x007acc => 0x007acc, 0xffffff, 4.5; // Accent
-    0x1c97ea => 0x006db6, 0xffffff, 4.5; // Primary hover
+    0x1c97ea => 0x005da8, 0xffffff, 4.5; // Primary hover
     0x0061a3 => 0x00558f, 0xffffff, 4.5; // Primary press
-    0x55aaff => 0x005596, 0x2d2d30, 4.5; // Link and focus
+    0x55aaff => 0x0048b8, 0x2d2d30, 4.5; // Link and focus
     0x2a76c9 => 0x006cba, 0xffffff, 4.5; // Picked row
     0x307dd1 => 0x0063ae, 0xffffff, 4.5; // Picked hover
     0x2266b4 => 0x005491, 0xffffff, 4.5; // Picked press
     0xe6f1fd => 0xffffff, 0x2a76c9, 4.5; // Picked note
-    0xf1f1f1 => 0x101014, 0x2d2d30, 4.5; // Text
-    0xd0d0d0 => 0x303038, 0x2d2d30, 4.5; // Label and icon
-    0xa0a0a0 => 0x535660, 0x2d2d30, 4.5; // Secondary text
+    0xf1f1f1 => 0x0b0c0e, 0x2d2d30, 7.0; // Text
+    0xd0d0d0 => 0x1c1e22, 0x2d2d30, 7.0; // Label and icon
+    0xa0a0a0 => 0x41444a, 0x2d2d30, 4.5; // Secondary text
     0x7a7a7a => 0x62636b, 0x2d2d30, 4.5; // Disabled
     0xe8c15a => 0x795300, 0x2d2d30, 4.5; // Warning, keyframe
     0x7cc36e => 0x206329, 0x2d2d30, 4.5; // Success, place
@@ -278,6 +278,23 @@ pub(super) fn light(built: Colour) -> Colour {
 mod tests {
     use super::*;
     use crate::theme as t;
+
+    #[test]
+    fn light_text_and_actions_stand_apart_from_disabled_words() {
+        use crate::ui::kit::tokens as kit;
+        use super::super::tests::contrast;
+        let _shot = t::photograph(t::Theme::Light);
+        let [text, label, quiet, off, link] =
+            [kit::TEXT, kit::LABEL, kit::DIM, kit::DISABLED, kit::LINK].map(t::look_colour);
+        for ground in [kit::DOCUMENT, kit::PANE, kit::WINDOW, kit::FIELD, kit::POPUP, kit::BAND] {
+            let on = t::look_colour(ground);
+            assert!(contrast(text, on) >= 7.0 && contrast(label, on) >= 7.0);
+            assert!(contrast(quiet, on) >= 4.5 && contrast(link, on) >= 4.5);
+            assert!(contrast(quiet, on) > contrast(off, on));
+            assert!(contrast(link, on) > contrast(off, on));
+        }
+        assert!(link[2] - link[1] > 0.4 && link[1] > link[0]);
+    }
 
     #[test]
     fn type_glyphs_stand_out_on_chrome() {

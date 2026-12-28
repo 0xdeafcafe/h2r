@@ -131,7 +131,7 @@ impl SideWindow {
                 studio::theme::apply(ctx.style_mut());
                 *appearance = current;
             }
-            let ui = ctx.frame();
+            let ui = studio::theme::typography::frame(ctx, [frame.texture.width(), frame.texture.height()], frame.texture.format());
             {
                 let mut gpu = Gpu {
                     device,
@@ -164,7 +164,7 @@ impl SideWindow {
                     multiview_mask: None,
                 });
                 let consumer = renderer.renderer_consumer().map_err(imgui_err)?;
-                let pending = ctx.try_render(consumer).map_err(imgui_err)?;
+                let pending = studio::theme::typography::finish(ctx, consumer).map_err(imgui_err)?;
                 renderer
                     .render(pending, &mut pass, FramebufferExtent::from_texture(&frame.texture))
                     .map_err(imgui_err)?;

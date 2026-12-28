@@ -1241,7 +1241,10 @@ impl Win {
         studio::ui::rules_slot::begin();
         #[cfg(all(feature = "native", debug_assertions))]
         studio::theme::apply_live_look(main_ctx(&mut self.ctx)?.style_mut());
-        let ui = main_ctx(&mut self.ctx)?.frame();
+        let pixels = frame.as_ref().map_or([self.config.width, self.config.height], |f| {
+            [f.texture.width(), f.texture.height()]
+        });
+        let ui = studio::theme::typography::frame(main_ctx(&mut self.ctx)?, pixels, self.config.format);
         let mut gpu = Gpu {
             device: &self.device,
             queue: &self.queue,
@@ -1269,8 +1272,8 @@ impl Win {
             self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("h2studio window capture"),
                 size: wgpu::Extent3d {
-                    width: self.config.width,
-                    height: self.config.height,
+                    width: pixels[0],
+                    height: pixels[1],
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
@@ -1309,7 +1312,7 @@ impl Win {
                 multiview_mask: None,
             });
             let consumer = self.renderer.renderer_consumer().map_err(imgui_err)?;
-            let pending = main_ctx(&mut self.ctx)?.try_render(consumer).map_err(imgui_err)?;
+            let pending = studio::theme::typography::finish(main_ctx(&mut self.ctx)?, consumer).map_err(imgui_err)?;
             self.renderer
                 .render(
                     pending,

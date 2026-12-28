@@ -71,7 +71,16 @@ The grid is 4 points. Adjacent toolbar tools have 2 points between them, the fie
 | Title | 28, 36 light | Start only |
 | Code | 12, 18 JetBrains Mono | Scripts, bytes, console |
 
-Text is Selawik. Its "…" has one dot, so U+2026 comes from Inter.
+Inter Regular and SemiBold cover small text and headings. Selawik
+supplies the line metrics, fallback glyphs and the Semilight title.
+`theme.rs` sets each face's em size separately from the line height.
+
+`theme/typography.rs` uses the framebuffer scale for glyph density.
+Advances stay fractional. Studio aligns each glyph to device pixels
+after layout, so the linear sampler reads the centre of each texel.
+The font coverage follows the frame's appearance and target format.
+Switching appearance refreshes the glyphs in each window's atlas while
+keeping the font IDs and row heights.
 
 ## Colour
 
@@ -87,10 +96,10 @@ in local storage. System uses dark if the host reports no preference.
 |---|---|---|
 | Window, pane, document, popup | `2d2d30 252526 1e1e1e 1b1b1c` | `efeff2 f8f8fa ffffff fdfdfe` |
 | Field, its outline, decorative rule | `333337 434346 3f3f46` | `ffffff 787984 c9cad1` |
-| Text, label, quiet, off | `f1f1f1 d0d0d0 a0a0a0 7a7a7a` | `101014 303038 535660 62636b` |
+| Text, label, quiet, off | `f1f1f1 d0d0d0 a0a0a0 7a7a7a` | `0b0c0e 1c1e22 41444a 62636b` |
 | Active tool, focused pane and primary button | `007acc` | `007acc` |
 | Selected, selected elsewhere | `2a76c9 3f3f45` | `006cba cddff1` |
-| Focus and links, value fill | `55aaff 1f4a6b` | `005596 c9e5fa` |
+| Focus and links, value fill | `55aaff 1f4a6b` | `0048b8 c9e5fa` |
 | Changed, warning, good, bad | `4ea6ea e8c15a 7cc36e e8685c` | `005995 795300 206329 a32920` |
 | Playing, nothing open | `c45000 66206f` | `aa4200 66206f` |
 | Form rails | `3f7fb5 5c9a50 b98a3a 8a6fc0` | `236595 397030 83580c 674398` |
@@ -183,9 +192,9 @@ separate hover, press, focus or disabled face.
 |---|---|---|---|---|
 | `*` `body` `.app` | Bounds and ground | Border box, 1440 × 900, window, text, clipped | Viewport work area, same colours, adapts to size | `../shell/chrome.rs:60` |
 | `.a` `.r` `.c` `.sp` `.g4` `.g8` | Flow | Absolute, centred row, column, spare space, 4 and 8 gaps | Screen coordinates, same line, cursor advance, available width, 4 and 8 | `tokens.rs:236` |
-| `.d` `b` `.cap` `.el` | Words | Dim, weight 600, 11/14, ellipsis | Dim, Selawik Semibold, 11 on 14, fit to measured width | `touch.rs:279` |
-| `body` | Baseline in a centred row | 12 on 16, line top 2, 3, 4 in 20, 22, 24 | Text top 4, 5, 6 for a 12 point ImGui line. Baseline adds the active font ascent. Round the origin, not individual glyph advances | `../../theme.rs:2690` |
-| `.big` `.st1` `.code` | Face and line | Semibold 16/20, Light 28/36, Mono 12/18 | Selawik Semibold 16, Semilight 28, JetBrains Mono 12, lines 20, 36, 18 on the sheet | `page/sheet.rs:71` |
+| `.d` `b` `.cap` `.el` | Words | Dim, weight 600, 11/14, ellipsis | Dim, Inter SemiBold, 11 on 14, fit to measured width | `touch.rs:279` |
+| `body` | Baseline in a centred row | 12 on 16, line top 2, 3, 4 in 20, 22, 24 | Text top 4, 5, 6 for a 12 point ImGui line. Baseline adds the active font ascent. Snap glyph positions to device pixels after adding fractional advances | `../../theme/typography.rs` |
+| `.big` `.st1` `.code` | Face and line | Semibold 16/20, Light 28/36, Mono 12/18 | Inter SemiBold 16, Selawik Semilight 28, JetBrains Mono 12, lines 20, 36, 18 on the sheet | `page/sheet.rs:71` |
 | `.title` `.lights` | Height, padding, window controls | 28, left 12 right 4, gap 8, 12 circles 8 apart, dim, 37373b to 323236 | 28, host reserves its control area, 8 before the mark elsewhere, 4 at right, dim, same ramp | `../shell/chrome.rs:84` |
 | `.menu` | Bar, headings | 24, 4 inset, 323236 to 2f2f33, 20 high words with 8 each side and .01 em tracking | 24, 4, same ramp, 20, 8, .12 per letter | `menu.rs:528` |
 | `.menu.alt` `.menu .o` | Underline and open heading | Underline offset 2 with Alt, popup and 1 line | Alt or Option and keyboard navigation reveal marked letters. Open face 1b1b1c with 3f3f46 rule | `menu.rs:528` |

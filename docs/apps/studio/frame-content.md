@@ -33,8 +33,8 @@ and the panes at the foot and `RAISED` for controls.
 
 | Size | Value |
 |---|---|
-| Type | Inter: micro Medium 11 (chips, badges, key caps; `fonts.micro`), caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head and dialog title SemiBold 13, pane title SemiBold 15 (`Tags`, `Imports`, `fonts.pane_title`), title SemiBold 18 (a page's or a document's, one per region), hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
-| Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
+| Type | Inter Regular 11 for captions and badges, 12 for body text. Inter SemiBold 12 for strong text and pane titles, 16 for page titles. Selawik Semilight 28 for the large title. JetBrains Mono 12 for code, with a 16 pt line in the terminal. See [the kit](component-kit.md#type) |
+| Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 12 for body text. `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
 | Controls and rows | Heights are 26 comfortable, 24 on Tag data and 22 compact (`theme::control_h`, `theme::row_h`). With a gap the pitches are 30, 28 and 26 respectively. Flush lists use the row height. The global bar is 32 high (`BAR`), the viewport strip and bench head rows 34 (`STRIP_H`). Bar ends have 12 pt of padding |
 | Radius | Use the [corner roles](#corner-roles) in `theme.rs` |
 | Heads | Pages and panels have a 56 pt head and a 12 pt left inset |
