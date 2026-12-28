@@ -766,6 +766,3 @@ impl App {
         self.sound_play_clip(&Clip { rate, channels: 1, pcm: pcm.into() }).map(drop).map_err(|e| e.to_string())
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -8,13 +8,14 @@ next: sound = trim and mix a take; cinematic = put the line in a scene; packages
 ## What is where
 - *Lines*: The level's lines and the ones you made
 - *Set up*: The steps that get a voice ready
+- *Teach*: The lines a voice learns from, and how it sounds as it learns
 - *The new line*: Its words, and *Say it*
 - *This line*: Its name, what it replaces, subtitle and lips
 - *The takes*: Each try, to hear and keep
 - *Wave and Lips*: A line's sound, and the face that says it
 
 ## Things people do first
-1. *Get a voice ready*: Press `2` and work down the steps. Teaching needs ten minutes of their lines.
+1. *Get a voice ready*: Press `2` and work down the steps. To teach it, press `3`, tick ten minutes of their lines and press *Teach*.
 2. *Say a line*: Type it and press `Cmd+Enter`.
 3. *Compare*: `Left` and `Right` move between takes. `C` plays a real line, then yours.
 4. *Keep one*: Press `Enter`.
