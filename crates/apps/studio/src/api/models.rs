@@ -169,8 +169,8 @@ fn methods() -> Vec<MethodDef> {
                 ),
                 def(
                     m::MODEL_RENDER,
-                    "Draw an object or standalone render model offscreen by the game's renderer, with a choice of light and brightness, to a PNG (default: the cache directory's studio/model/; never into a Git checkout). The open map is drawn with its unsaved edits, plain or not, and notes says which of them can't be saved and so is left out. `view`: ground (the world model, orbited), third_person (on a player biped, at its right-hand marker; pose: hold poses the biped with its idle for the weapon's class and type) or first_person (the weap's first-person model and the player's hands, from the first-person camera; animation and frame sample its weapon graph, camera.yaw or pitch orbits the posed model). A view that cannot be drawn is REFUSED with data.reason (no_first_person, first_person_no_model, no_player_biped, hand_marker_missing, ...)",
-                    with_map(r#""tag":"string","backdrop?":"grid|plain|level (default: Studio's choice, first_person defaults to plain)","light?":"string (a name from view.object_light, any case)","brightness?":"number (25 to 400 percent, default: Studio's setting)","view?":"ground|third_person|first_person","variant?":"string","parts?":"{group: option} (ground view: the object with its child objects, each group of model.attachments set as given, e.g. {\"turret\":\"gauss\",\"wheels\":\"off\"}; {} draws the variant's own)","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","pose?":"rest|hold (third_person: rest, the default, or the biped at frame 0 of its graph's combat idle for the weapon's class and type, the weapon at the posed hand)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","lit?":"boolean (default true; false draws the base colours, with what shines by itself or reflects, as the owner sees it with the light off)","plain?":"boolean (default false: the game's renderer; true: the quick base-map renderer, with the same unsaved edits)","seconds?":"number (default 0: the time on the clock of what moves in its materials; swing in the answer says how long that takes to come round)","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
+                    "Draw an object or standalone render model offscreen by the game's renderer, with a choice of light and brightness, to a PNG (default: the cache directory's studio/model/; never into a Git checkout). The open map is drawn with its unsaved edits, plain or not, and notes says which of them can't be saved and so is left out. `view`: ground (the world model and its variant's attachments, orbited), third_person (on a player biped, at its right-hand marker; pose: hold poses the biped with its idle for the weapon's class and type) or first_person (the weap's first-person model and the player's hands, from the first-person camera; animation and frame sample its weapon graph, camera.yaw or pitch orbits the posed model). A view that cannot be drawn is REFUSED with data.reason (no_first_person, first_person_no_model, no_player_biped, hand_marker_missing, ...)",
+                    with_map(r#""tag":"string","backdrop?":"grid|plain|level (default: Studio's choice, first_person defaults to plain)","light?":"string (a name from view.object_light, any case)","brightness?":"number (25 to 400 percent, default: Studio's setting)","view?":"ground|third_person|first_person","variant?":"string","parts?":"{group: option} (ground view: overrides for the variant's groups in model.attachments, e.g. {\"turret\":\"gauss\",\"wheels\":\"off\"}; {} draws the variant's own)","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","pose?":"rest|hold (third_person: rest, the default, or the biped at frame 0 of its graph's combat idle for the weapon's class and type, the weapon at the posed hand)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","lit?":"boolean (default true; false draws the base colours, with what shines by itself or reflects, as the owner sees it with the light off)","plain?":"boolean (default false: the game's renderer; true: the quick base-map renderer, with the same unsaved edits)","seconds?":"number (default 0: the time on the clock of what moves in its materials; swing in the answer says how long that takes to come round)","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
                     r#"{"path":"string","width":"integer","height":"integer","view":"string","backdrop":"grid|plain|level","covered":"integer (model pixels)","pieces":"[{tag,name,mode,nodes,triangles,untextured,picked,deformation?}]","groups?":"[object] (with parts: as model.attachments, as drawn)","camera":"object","notes":"[string]","light":"string|null (the light it stands in)","brightness":"number|null (percent)","plain":"string|null (why it is the quick preview)","left_out":"[string] (what the game's renderer left out)","seconds":"number|null (the time in it)","swing":"number|null (seconds what moves in it takes to come round, null when nothing does)"}"#,
                     r#"{"tag":"pogo_unsc","map":"court","view":"ground","size":[64,48],"out":"$OUT/model.png"}"#,
                 ),
@@ -243,8 +243,8 @@ impl Models {
         let Drawn { mut map, mut files, .. } = self.open.as_mut().expect("ensure opened a map").read_drawn(app)?;
         let ctx = self.open().drawn();
         let object = find_tag(ctx, p.str("tag")?)?;
-        let piece = ground_piece(ctx, &mut map, &mut files, object, None)?;
-        crate::app::thing_pictures::thumbnail(&mut map, &mut files, &piece, false, size).map_err(failed)
+        let pieces = ground_pieces(ctx, &mut map, &mut files, object, None, &mut Vec::new())?;
+        crate::app::thing_pictures::thumbnail_assembly(&mut map, &mut files, &pieces, false, size).map_err(failed)
     }
 
     /// Opens the map `p` asks for, unless it is the one open. `pogo`
@@ -740,13 +740,20 @@ fn render_light(app: &mut App, p: &P<'_>, view: &str) -> Result<(Backdrop, (Ligh
     Ok((backdrop, (light, brightness)))
 }
 
-fn ground_piece(ctx: &Context, map: &mut AnyMap, files: &mut assets::ResourceFiles, object: TagId, variant: Option<&str>) -> Result<Piece, RpcError> {
-    let piece = if is_mode(ctx, object) {
-        preview::render_model(map, files, object)
+fn ground_pieces(
+    ctx: &Context,
+    map: &mut AnyMap,
+    files: &mut ResourceFiles,
+    object: TagId,
+    variant: Option<&str>,
+    notes: &mut Vec<String>,
+) -> Result<Vec<(Piece, Matrix)>, RpcError> {
+    let pieces = if is_mode(ctx, object) {
+        preview::render_model(map, files, object).map(|piece| vec![(piece, Matrix::IDENTITY)])
     } else {
-        preview::object(map, ctx, files, object, variant)
+        attach::object_at_rest(map, ctx, files, object, variant, notes)
     };
-    piece.map_err(|e| reason(code::REFUSED, "model_fails", e))
+    pieces.map_err(|e| reason(code::REFUSED, "model_fails", e))
 }
 
 /// What a render draws: the pieces placed, the camera, and notes.
@@ -935,9 +942,7 @@ impl Open {
                 groups = Some(set);
                 pieces
             }
-            "ground" => {
-                vec![(ground_piece(ctx, &mut map, &mut files, object, variant)?, identity)]
-            }
+            "ground" => ground_pieces(ctx, &mut map, &mut files, object, variant, &mut notes)?,
             "third_person" => {
                 let biped = match p.opt_str("biped")? {
                     Some(b) => find_tag(ctx, b)?,
@@ -1131,7 +1136,15 @@ impl Open {
                 pieces
             }
         };
-        let points = visible_points(&pieces, pose.as_deref());
+        let hilt = view == "ground" && pieces.first().is_some_and(|(piece, _)| {
+            ctx.catalog.get(piece.mode).and_then(|tag| tag.name.as_deref())
+                .is_some_and(|name| framing::sword_at_rest(name, piece))
+        });
+        if hilt {
+            notes.push(framing::SWORD_BLADE_MISSING.to_owned());
+        }
+        let fitted = cam.as_ref().is_none_or(|cam| !cam.has("target") && !cam.has("distance"));
+        let points = visible_points(&pieces, pose.as_deref(), hilt && fitted);
         let bounds = framing::bounds(&points).unwrap_or(([-0.5; 3], [0.5; 3]));
         let orbit_first_person = cam.as_ref().is_some_and(|c| {
             c.has("yaw") || c.has("pitch") || c.has("distance") || c.has("target") || c.has("node")
@@ -1187,14 +1200,15 @@ fn parse_backdrop(id: &str) -> Result<Backdrop, RpcError> {
     Backdrop::parse(id).ok_or_else(|| err(code::INVALID_PARAMS, "backdrop is grid, plain or level"))
 }
 
-fn visible_points(pieces: &[(Piece, Matrix)], poses: Option<&[Vec<Matrix>]>) -> Vec<[f32; 3]> {
+fn visible_points(pieces: &[(Piece, Matrix)], poses: Option<&[Vec<Matrix>]>, opaque_only: bool) -> Vec<[f32; 3]> {
+    let collect = if opaque_only { framing::visible_opaque } else { framing::visible };
     let mut points = Vec::new();
     for (n, (piece, place)) in pieces.iter().enumerate() {
         if let Some(nodes) = poses.and_then(|poses| poses.get(n)) {
-            framing::visible(piece, nodes, &mut points);
+            collect(piece, nodes, &mut points);
         } else {
             let rest = scenario_edit::native_view::rest_nodes(&piece.model.model, place);
-            framing::visible(piece, &rest, &mut points);
+            collect(piece, &rest, &mut points);
         }
     }
     points

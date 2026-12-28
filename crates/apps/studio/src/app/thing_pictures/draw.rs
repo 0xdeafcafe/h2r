@@ -3,11 +3,10 @@
 //! them while the level is played with.
 
 use scenario_edit::geometry::{cross, dot, normalize, sub};
-use scenario_edit::native_view::preview;
 use scenario_edit::scene::Image;
 
 use crate::app::map_pack::Picture;
-use crate::app::model_view::project;
+use crate::app::model_view::{framing, project};
 use crate::app::model_view::raster::Canvas;
 use crate::app::object_light::{diffuse_at, studio_light};
 use crate::app::pose::Angle;
@@ -20,8 +19,6 @@ pub(super) const LARGE: [u32; 2] = [336, 199];
 pub(super) const SQUARE: u32 = 64;
 /// Drawn this many times larger each way, and averaged down.
 const FINER: u32 = 2;
-/// How much of the picture's half-height a thing fills.
-const FILL: f32 = 0.92;
 /// Alpha under this is a hole.
 const CUT: u8 = 128;
 /// What has no picture of its own.
@@ -96,16 +93,12 @@ pub(super) struct Tri {
 
 /// The things' picture of `tris`, `out` large.
 pub(super) fn thing(tris: &[Tri], skins: &[Option<Skin>], out: [u32; 2]) -> Result<Picture, String> {
-    let corners = || tris.iter().flat_map(|t| t.at).filter(|p| p.iter().all(|v| v.is_finite()));
-    let end = |start: f32, pick: fn(f32, f32) -> f32| corners().fold([start; 3], |a, p| std::array::from_fn(|k| pick(a[k], p[k])));
-    let (low, high) = (end(f32::INFINITY, f32::min), end(f32::NEG_INFINITY, f32::max));
-    if low[0] > high[0] {
-        return Err("it has no triangles".into());
-    }
+    let points: Vec<_> = tris.iter().flat_map(|t| t.at).filter(|p| p.iter().all(|v| v.is_finite())).collect();
+    let bounds = framing::bounds(&points).ok_or("it has no triangles")?;
     let size = out.map(|s| s * FINER);
     let [w, h] = size.map(|s| s as f32);
     let (yaw, pitch) = Angle::ThreeQuarter.yaw_pitch();
-    let camera = preview::framing_fill((low, high), yaw, pitch, size, FILL);
+    let camera = framing::fit(bounds, &points, [yaw, pitch], size, 0.0);
     let light = studio_light(&camera);
     let mut canvas = Canvas::over(size, vec![0; (size[0] * size[1] * 4) as usize]);
     for tri in tris {

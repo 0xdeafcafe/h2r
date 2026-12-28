@@ -15,9 +15,11 @@ use tags::repo::TagKey;
 
 use crate::App;
 use crate::app::art_reads::is_reading;
+use crate::app::attach;
 use crate::app::edited_map::AnyMap;
 use crate::app::flat_picture::{bitmap_picture, shrink};
 use crate::app::map_pack::Picture;
+use crate::app::model_view::framing;
 use crate::app::object_picture::{Floor, ObjectPicture, Shot, Stood};
 use crate::app::tag_api;
 use crate::theme;
@@ -101,6 +103,9 @@ enum Media {
         _texture: wgpu::Texture,
         /// The picture's pixel size, the well's when drawn in one.
         size: [u32; 2],
+        camera: Camera,
+        bounds: framing::Bounds,
+        stood: Vec<Stood>,
     },
 }
 
@@ -122,11 +127,6 @@ pub(in crate::ui) struct Visual {
     /// shown in place of the plain one that was read.
     whole: ObjectPicture,
     lit: Option<TextureId>,
-}
-
-/// Where a model is seen from, all of it in a picture of `size`.
-fn seen(bounds: ([f32; 3], [f32; 3]), size: [u32; 2]) -> Camera {
-    crate::app::model_view::framing::fit(bounds, &[], crate::app::model_view::framing::angles(*b"mode", bounds), size, 0.0)
 }
 
 /// The picture's size outside a well (the library hover).
@@ -212,17 +212,30 @@ impl Visual {
     /// size of the plain one.
     fn light(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, thumbnail: bool) {
         self.lit = None;
-        let Some((_, Ok(Media::Model { size, .. }))) = self.current else { return };
-        // The renderer reads the shown map alone.
+        let Some((_, Ok(Media::Model { size, camera, bounds, stood, .. }))) = &self.current else { return };
+        // A picture from another map can use its quick preview. The full
+        // renderer reads only the shown map, including the child objects.
         let Some(id) = tag_api::find_tag(app.shown_tags(), &key_text(key)) else { return };
-        self.whole.follow(app, &[id], gpu.ctx);
-        let Some(bounds) = self.whole.bounds() else { return };
-        let shot = Shot { camera: seen(bounds, size), size, seconds: thumbnail.then_some(0.0), flat: !app.lit(), background: preview::WELL_BACKGROUND, floor: Floor::Under, backdrop: Some(app.model_view.backdrop) };
-        let stood = [Stood::alone(id)];
+        if stood.first().is_none_or(|model| model.object != id)
+            || app.shown_tags().tag(id).is_some_and(|tag| matches!(tag.access, crate::app::tag_doc::Access::None(_)))
+        {
+            return;
+        }
+        let objects: Vec<_> = stood.iter().map(|one| one.object).collect();
+        self.whole.follow(app, &objects, gpu.ctx);
+        let shot = Shot {
+            camera: *camera,
+            size: *size,
+            seconds: thumbnail.then_some(0.0),
+            flat: !app.lit(),
+            background: preview::WELL_BACKGROUND,
+            floor: Floor::Fitted(*bounds),
+            backdrop: Some(app.model_view.backdrop),
+        };
         self.lit = if thumbnail {
-            self.whole.draw_thumbnail(app, gpu, shot, &stood)
+            self.whole.draw_thumbnail(app, gpu, shot, stood)
         } else {
-            self.whole.draw(app, gpu, shot, &stood)
+            self.whole.draw(app, gpu, shot, stood)
         };
     }
 
@@ -374,7 +387,7 @@ pub(crate) fn no_preview(reason: &str) -> (&'static str, String) {
 /// What a preview is made of, as it is read from the map.
 enum Source {
     Image(Picture),
-    Model(Box<Piece>),
+    Model(TagId, Vec<(Piece, Matrix)>),
 }
 
 /// The preview of `key`, or why there is none. None while it is on its way
@@ -390,62 +403,60 @@ fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32
         if bitmap {
             return bitmap_picture(&mut map, &mut files, id, 0).map(Source::Image);
         }
-        piece_of(&mut map, &mut files, key.group, id).map(|piece| Source::Model(Box::new(piece)))
+        pieces_of(&mut map, &mut files, key.group, id).map(|pieces| Source::Model(id, pieces))
     });
     match source {
         Err(why) if is_reading(&why) => None,
         Err(why) => Some(Err(why)),
         Ok(Source::Image(picture)) => Some(Ok(Media::Image(Arc::new(shrink(&picture, 480))))),
-        Ok(Source::Model(piece)) => Some(model(&piece, gpu, size, lit)),
+        Ok(Source::Model(id, pieces)) => Some(model(id, key, &pieces, gpu, size, lit)),
     }
 }
 
-fn model(piece: &Piece, gpu: &mut Gpu<'_>, size: [u32; 2], lit: bool) -> Result<Media, String> {
-    let bounds = piece.bounds().ok_or("This model has no visible bounds")?;
-    let camera = seen(bounds, size);
-    let texture = preview::render(
-        gpu.device,
-        gpu.queue,
-        &[(piece, Matrix::IDENTITY)],
-        &camera,
-        size,
-        preview::WELL_BACKGROUND,
-        lit,
-    );
+fn model(id: TagId, key: &TagKey, pieces: &[(Piece, Matrix)], gpu: &mut Gpu<'_>, size: [u32; 2], lit: bool) -> Result<Media, String> {
+    let places: Vec<_> = pieces.iter().map(|(piece, place)| (piece, *place)).collect();
+    let mut points = Vec::new();
+    for (piece, place) in &places {
+        let nodes = scenario_edit::native_view::rest_nodes(&piece.model.model, place);
+        framing::visible(piece, &nodes, &mut points);
+    }
+    let bounds = framing::bounds(&points).ok_or("This model has no visible bounds")?;
+    let camera = framing::fit(bounds, &points, framing::angles(key.group.0, bounds), size, 0.0);
+    let texture = preview::render(gpu.device, gpu.queue, &places, &camera, size, preview::WELL_BACKGROUND, lit);
     let view = texture.create_view(&Default::default());
-    let id = gpu
+    let texture_id = gpu
         .renderer
         .register_external_texture(&view)
         .map_err(|e| e.to_string())?;
-    Ok(Media::Model {
-        id,
-        _texture: texture,
-        size,
-    })
+    let stood = places.into_iter().enumerate().map(|(n, (piece, place))| {
+        let mut stood = Stood::of(piece);
+        if n == 0 {
+            stood.object = id;
+        }
+        Stood { place, ..stood }
+    }).collect();
+    Ok(Media::Model { id: texture_id, _texture: texture, size, camera, bounds, stood })
 }
 
-/// The model piece a render model, a model tag or any object tag stands for.
-fn piece_of(
+/// An object with the children of its variant, or a render model drawn alone.
+fn pieces_of(
     map: &mut AnyMap,
     files: &mut ::assets::ResourceFiles,
     group: map::FourCC,
     id: TagId,
-) -> Result<Piece, String> {
+) -> Result<Vec<(Piece, Matrix)>, String> {
+    let alone = |piece| vec![(piece, Matrix::IDENTITY)];
     match &group.0 {
-        b"mode" => preview::render_model(map, files, id),
+        b"mode" => preview::render_model(map, files, id).map(alone),
         b"hlmt" => {
             let ctx = Context::read(map).map_err(|e| e.to_string())?;
-            let resolved = ctx
-                .resolve_model(id, StringId(0))
-                .map_err(|e| e.to_string())?;
-            let model = resolved
-                .render_model
-                .ok_or("This tag has no render model")?;
-            preview::render_model(map, files, model.id)
+            let resolved = ctx.resolve_model(id, StringId(0)).map_err(|e| e.to_string())?;
+            let model = resolved.render_model.ok_or("This tag has no render model")?;
+            preview::render_model(map, files, model.id).map(alone)
         }
         _ => {
             let ctx = Context::read(map).map_err(|e| e.to_string())?;
-            preview::object(map, &ctx, files, id, None)
+            attach::object_at_rest(map, &ctx, files, id, None, &mut Vec::new())
         }
     }
 }
