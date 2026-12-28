@@ -42,6 +42,8 @@ pub mod server;
 #[cfg(feature = "process")]
 pub mod state;
 #[cfg(feature = "process")]
+pub mod weather;
+#[cfg(feature = "process")]
 pub mod wire;
 
 /// The binary's file name, without the platform's suffix.

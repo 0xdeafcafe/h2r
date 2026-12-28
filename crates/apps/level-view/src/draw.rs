@@ -134,7 +134,8 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
         }
         let mist = wanted.mist.as_ref().filter(|_| wanted.look.dynamic);
         let moves = wanted.air.as_ref().is_some_and(|a| a.moves()) || mist.is_some_and(|m| m.moves());
-        let drifts = seen && wanted.look.fog && moves;
+        let falls = wanted.look.fog && level.weather_moves(&wanted);
+        let drifts = seen && (wanted.look.fog && moves || falls);
         if seen
             && (settling.due(now) || drifts && settling.moves_at(now))
             && let Some(new) = level.draw(&wanted)

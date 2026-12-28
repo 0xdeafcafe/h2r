@@ -23,6 +23,7 @@ default = ["process"]
 process = [
     "dep:agent-proto", "dep:agent-proto-render", "dep:background", "dep:canvas-fit", "dep:editor-core", "dep:level-picture", "dep:libc",
     "dep:mem-watch", "dep:serde", "dep:serde_json", "dep:sky-edit",
+    "dep:level-weather", "dep:weather-plates",
 ]
 
 # No game crate (`game-core`, `game-render`, `render-bridge`, `agent`,
@@ -63,6 +64,9 @@ serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 # The air and the mist of `level.air`.
 sky-edit = { path = "../../tools/sky-edit", optional = true }
+# The rain or snow of `level.dress`, and how its sheets move.
+level-weather = { path = "../../tools/level-weather", optional = true }
+weather-plates = { path = "../../platform/weather-plates", optional = true }
 
 # A level the tag store serves (`tags::repo::StoreFile`).
 tags.workspace = true
