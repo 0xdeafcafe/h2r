@@ -146,10 +146,12 @@ pub(super) fn found(row: &Value, shown: Option<&str>) -> Found {
             if menu.is_empty() { what.to_owned() } else { format!("{what}, {menu}") }
         }
         "object" if shown.is_some() => format!("object, {}", shown.unwrap_or_default()),
+        "item" => format!("item, {}", detail.split(" · ").next().unwrap_or("package")),
+        "level" => detail.split(" · ").nth(1).map_or_else(|| "level".to_owned(), |where_| format!("level, {where_}")),
         "method" => "API method".to_owned(),
         "help" => "shortcut".to_owned(),
         "recent" => "recent tab".to_owned(),
-        "guide" if !detail.is_empty() => format!("guide, {detail}"),
+        "guide" if !detail.is_empty() && detail != "Guide" => format!("guide, {detail}"),
         _ => what.to_owned(),
     };
     let mut found = Found::new(kind, icon, one_line(text(row, "label")), note);

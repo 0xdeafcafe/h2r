@@ -37,7 +37,7 @@ impl Kind {
     pub(crate) const ALL: [Kind; 10] =
         [Kind::Tag, Kind::Placed, Kind::File, Kind::Field, Kind::Command, Kind::Setting, Kind::Help, Kind::Recent, Kind::Agent, Kind::Method];
 
-    /// The first letter that narrows to it; the rest show with everything.
+    /// A prefix restricts the sources. The API shares the command prefix.
     pub(crate) const fn prefix(self) -> Option<char> {
         match self {
             Kind::Tag => Some('#'),
@@ -243,6 +243,8 @@ pub(crate) enum On {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CommandPane {
     pub typed: String,
+    /// While a search runs the labels still belong to this spelling.
+    pub answered: Option<String>,
     pub on: On,
     pub within: String,
     pub users: bool,
@@ -307,12 +309,12 @@ impl CommandPane {
         let bottom = y + room[1];
         let dl = theme::paint();
         fill(&dl, [x, y], [x + room[0], bottom], t::PANE);
-        let before = self.typed.clone();
         let typing = self.head(ui, room[0]) && super::touch::posed().is_none();
         let notice = self.none.is_some() && (found.is_empty() || found[0].kind == Kind::Agent);
         let top = y + HEAD_H + if notice { RESULT_H } else { 0.0 };
         let body = (bottom - top - FOOT_H).max(1.0);
         let mut reveal = self.on == On::First;
+        let mut page_scroll = 0.0;
         let mut at = match self.on { On::Result(n) if n < found.len() => n, _ => 0 };
         if typing && !found.is_empty() {
             claim(&[Key::UpArrow, Key::DownArrow, Key::PageUp, Key::PageDown, Key::Home, Key::End]);
@@ -326,10 +328,13 @@ impl CommandPane {
                 at = found.len() - 1;
                 reveal = true;
             } else if step != 0 || page != 0 {
-                at = moved(at, found.len(), step, page, ((body / RESULT_H) as usize).max(1));
+                let rows = ((body / RESULT_H) as usize).max(1);
+                at = moved(at, found.len(), step, page, rows);
+                if step == 0 { page_scroll = page as f32 * rows as f32 * RESULT_H; }
                 reveal = true;
             }
         }
+        if matches!(self.on, On::Result(n) if n != at) { self.wrong.clear(); }
         self.on = if found.is_empty() { On::First } else { On::Result(at) };
         let current = found.get(at);
         if typing && !self.shown_only && current.is_some_and(|f| f.inside) { claim(&[Key::Tab]); }
@@ -338,7 +343,7 @@ impl CommandPane {
         }
         let mut width = room[0];
         // No child, placeholder or divider when the picture is missing.
-        if current.is_some() && before == self.typed && width >= 480.0 {
+        if current.is_some() && width >= 480.0 {
             let picture = (room[0] * 0.34).min(body * 1.4).round();
             ui.set_cursor_screen_pos([x + width - picture, top]);
             if well(ui, at, [picture, body]) {
@@ -348,16 +353,25 @@ impl CommandPane {
         }
         let mut go = None;
         ui.set_cursor_screen_pos([x, top]);
+        if reveal && at == 0 {
+            // SAFETY: this is the next child on the current UI context.
+            // Reset before drawing, so a shorter reply never paints a blank frame.
+            unsafe { sys::igSetNextWindowScroll(sys::ImVec2_c { x: -1.0, y: 0.0 }); }
+        }
         scroll(ui, "##command-pane-list", [width, body], || {
             let [left, start] = ui.cursor_screen_pos();
             let wide = ui.content_region_avail()[0];
             let top = ui.scroll_y();
             if reveal {
                 let row = at as f32 * RESULT_H;
-                if row < top { ui.set_scroll_y(row); }
-                else if row + RESULT_H > top + body { ui.set_scroll_y(row + RESULT_H - body); }
+                let min = (row + RESULT_H - body).clamp(0.0, row);
+                let next = (top + page_scroll).clamp(min, row);
+                if next != top {
+                    ui.set_scroll_y(next);
+                    crate::perf::keep_drawing("command pane scroll");
+                }
             }
-            let words = asked(&self.typed).1.to_owned();
+            let words = asked(self.answered.as_deref().unwrap_or(&self.typed)).1.to_owned();
             for n in visible(found.len(), top, body) {
                 ui.set_cursor_screen_pos([left, start + n as f32 * RESULT_H]);
                 if let Some(how) = self.result(ui, n, &found[n], &words, wide) {
@@ -474,7 +488,8 @@ impl CommandPane {
         if let Some(_popup) = menu::context(ui, &id, &on) {
             for (i, how) in Go::ALL.into_iter().enumerate() {
                 let Some(words) = how.words(f) else { continue };
-                if MenuRow::new(&format!("command-pane-go-{i}"), &words).key(Bound::Own(how.keys())).off(how.off(f)).show(ui) {
+                let entry = label(&words, &format!("command-pane-go-{i}"));
+                if MenuRow::from_label(&entry).key(Bound::Own(how.keys())).off(how.off(f)).show(ui) {
                     self.type_on();
                     return Some(how);
                 }
@@ -522,7 +537,7 @@ mod tests {
     }
 
     #[test]
-    fn every_kind_has_a_letter_of_its_own() {
+    fn the_filter_letters_are_distinct() {
         let mut letters: Vec<char> = Kind::ALL.iter().filter_map(|k| k.prefix()).collect();
         letters.sort_unstable();
         letters.dedup();

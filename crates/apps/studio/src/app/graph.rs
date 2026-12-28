@@ -1246,7 +1246,7 @@ impl GraphState {
         if let Some(job) = &self.job {
             job.abandoned.store(true, Ordering::Release);
         }
-        *self = GraphState { revision: self.revision.wrapping_add(1), ..Default::default() };
+        *self = GraphState { revision: self.revision, ..Default::default() };
     }
 }
 
@@ -1350,6 +1350,7 @@ impl App {
 
     /// The tree changed: the Index is read again.
     pub fn invalidate_index(&mut self) {
+        self.graph.revision = self.graph.revision.wrapping_add(1);
         self.graph.reset();
         self.patch_state.forget();
     }

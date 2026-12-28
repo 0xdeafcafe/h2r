@@ -1992,6 +1992,32 @@ mod tests {
     }
 
     #[test]
+    fn command_pane_pages_and_reaches_the_last_row_without_laying_out_the_middle() {
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless() else { return };
+        let t = crate::app::map_cards_tests::Temp::new("command-paging");
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        h.frames(&mut app, 3).unwrap();
+        app.dialog_set("command-bar", true, &serde_json::json!({"query":"?"}), true).ok().unwrap();
+        let first = "###command-pane-0";
+        let last = "Ask the assistant###command-pane-";
+        h.command_frame(&mut app, first, true).unwrap();
+        assert!(h.scene.find("###command-pane-30").is_err());
+        assert!(h.scene.find(last).is_err());
+        for (key, target, visible) in [
+            (Key::End, last, true),
+            (Key::PageUp, last, false),
+            (Key::Home, first, true),
+            (Key::PageDown, "###command-pane-20", true),
+            (Key::Escape, "win:###palette", false),
+        ] {
+            h.step(&mut app, &Step::Key(key, 1)).unwrap();
+            h.command_frame(&mut app, target, visible).unwrap();
+        }
+    }
+
+    #[test]
     fn cmd_p_opens_the_same_pane_and_a_method_asks_for_its_arguments() {
         use dear_imgui_rs::Key;
 

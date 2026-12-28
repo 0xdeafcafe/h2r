@@ -34,7 +34,7 @@ the pane says **Nothing found** above that row.
 
 Every word must match. Capital changes and punctuation separate words.
 `command_search::Index` keeps lower-case spellings and initials, and
-uses the rarest adjacent byte pair to narrow the rows to check.
+uses the rarest single-letter or adjacent byte pair list to narrow the search.
 Among equally strong matches, recent use comes first, then the open
 context, shorter names and the kind. A vehicle beats its model on a tie.
 

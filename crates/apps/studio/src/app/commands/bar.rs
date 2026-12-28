@@ -357,7 +357,7 @@ pub(crate) struct Content {
     tags: u64,
     shape: u64,
     tree_revision: u64,
-    packages: (u64, u64),
+    packages: (bool, u64),
     within: Option<map::TagId>,
     field: Option<map::TagId>,
     unnamed: bool,
