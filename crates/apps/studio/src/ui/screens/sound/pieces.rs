@@ -1,11 +1,15 @@
 //! The arrangement on the disc. Rehearsal has its own clock in the Timeline
 //! dock: repeating a piece there never repeats it in the source arrangement.
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
+
+use dear_imgui_rs::TextureId;
 
 use map::TagId;
 use tags::repo::TagKey;
 use sound_edit::Looping;
-use crate::app::{App, lsnd, mixes::MixAction, tag_doc::Access};
+use crate::app::{App, lsnd, map_pack::Picture, mixes::MixAction, tag_doc::Access, tags_side::waveform_picture_in};
 use crate::ui::kit::graph::{Canvas, Dot, End, Hit as GraphHit, Node, View, Wire};
 use crate::ui::kit::{
     button::Button, icon::Icon, row::{Row, facts::kv}, timeline::{Clock, Clip, Hit, Item, Span, Timeline, Track, Wave, ink},
@@ -24,11 +28,12 @@ const PIECES: [&str; 7] = ["Start", "Loop", "End", "Into the other loop", "Other
 pub(super) struct Arrangement {
     view: View,
     track: Option<usize>,
+    thumbnails: Vec<Option<(u64, Arc<Picture>)>>,
 }
 
 impl Default for Arrangement {
     fn default() -> Self {
-        Self { view: View::walking(), track: None }
+        Self { view: View::walking(), track: None, thumbnails: Vec::new() }
     }
 }
 
@@ -136,6 +141,27 @@ fn lanes(m: &lsnd::Looping) -> Vec<(String, Vec<Pick>)> {
 }
 
 impl Arrangement {
+    fn thumbnail(&mut self, cx: &mut Cx<'_, '_>, n: usize, peaks: &[[f32; 2]], colour: [f32; 4]) -> Option<TextureId> {
+        let rgba = |ink| crate::theme::look_colour(ink).map(|v| (v * 255.0).round() as u8);
+        let back = rgba(crate::ui::kit::tokens::WELL);
+        let ink = rgba(colour);
+        let mut stamp = DefaultHasher::new();
+        back.hash(&mut stamp);
+        ink.hash(&mut stamp);
+        for pair in peaks {
+            pair.map(f32::to_bits).hash(&mut stamp);
+        }
+        let stamp = stamp.finish();
+        let tile = &mut self.thumbnails[n];
+        if tile.as_ref().is_none_or(|(was, _)| *was != stamp) {
+            let peaks: Vec<_> = peaks.iter().map(|pair| pair.map(|v| (v * 32768.0) as i16)).collect();
+            let [width, height] = [shader_edit::canvas::WIDTH as u32, shader_edit::canvas::PICTURE as u32];
+            *tile = Some((stamp, Arc::new(waveform_picture_in(&peaks, width, height, back, ink))));
+        }
+        let (_, picture) = tile.as_ref()?;
+        cx.studio.map_list.picture(cx.gpu, &format!("sound-loop-node/{n}"), picture)
+    }
+
     /// The main and alternate paths of the track in hand. A missing
     /// transition goes directly to the next assigned piece. Details have
     /// their own clock and sit apart from the two paths.
@@ -160,22 +186,34 @@ impl Arrangement {
                 ["Start", "Main loop", "End", "Into the other", "Other loop", "Back again", "End of the other"][p].to_owned()
             }
         }).collect();
+        let selected = *pick;
+        let measure = |piece: Pick, id: TagId| {
+            if piece == selected { chosen.or_else(|| waves.get(&id)) } else { waves.get(&id) }
+        };
         let notes: Vec<_> = pieces.iter().map(|&(piece, id)| {
-            let peak = if piece == *pick { chosen.or_else(|| waves.get(&id)) } else { waves.get(&id) };
-            match peak {
+            match measure(piece, id) {
                 Some(Ok((ms, _))) => format!("{:.1} s", ms * 0.001),
                 Some(Err(why)) => why.clone(),
                 None => String::new(),
             }
         }).collect();
         let dot = |colour| Dot { name: "", does: "A path through the loop", colour, joined: true, ..Dot::default() };
-        let nodes: Vec<_> = pieces.iter().enumerate().map(|(n, &((i, p), _))| {
+        if self.thumbnails.len() > pieces.len() {
+            cx.studio.map_list.forget(cx.gpu, "sound-loop-node/");
+        }
+        self.thumbnails.resize_with(pieces.len(), || None);
+        let nodes: Vec<_> = pieces.iter().enumerate().map(|(n, &(piece @ (i, p), sound))| {
             let detail = i == DETAIL;
             let colour = if !detail && p >= 3 { ink::THING } else { ink::SOUND };
             let at = if detail { [32.0 + (p % 3) as f32 * 288.0, 430.0 + (p / 3) as f32 * 112.0] } else { PLACES[p] };
+            let picture = match measure(piece, sound) {
+                Some(Ok((_, peaks))) => Some(self.thumbnail(cx, n, peaks, colour)),
+                Some(Err(_)) => None,
+                None => Some(None),
+            };
             Node {
                 id: n as u32, at, icon: Icon::Sound, name: &names[n],
-                does: "Pick this piece. Double click to hear it", picture: None, screen: false,
+                does: "Pick this piece. Double click to hear it", picture, screen: false,
                 takes: if detail { Vec::new() } else { vec![dot(colour)] },
                 gives: vec![Dot { name: &notes[n], ..dot(colour) }], wrong: None, off: false,
             }

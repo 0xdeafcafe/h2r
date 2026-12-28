@@ -499,13 +499,17 @@ impl MusicUi {
                     view.track(ui, app, id, track);
                 }
             });
-            if lsnd.details.iter().all(|detail| detail.sound == TagId::NULL) {
-                properties.put(|_| {
-                    if view.band(ui, 3, "music-details", "Now and then") {
+            properties.put(|_| {
+                if view.band(ui, 3, "music-details", "Now and then") {
+                    let count = lsnd.details.iter().filter(|detail| detail.sound != TagId::NULL).count();
+                    if count == 0 {
                         words::wrapped(ui, "This loop has no occasional sounds.");
+                    } else {
+                        let sounds = crate::app::frame::plural(count, "occasional sound", "occasional sounds");
+                        words::wrapped(ui, format!("{sounds} in the Sound list."));
                     }
-                });
-            }
+                }
+            });
             properties.put(|_| {
                 if view.band(ui, 2, "music-plan", "Rehearsal") {
                     view.rehearsal(ui, app, id);
