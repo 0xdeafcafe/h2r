@@ -101,8 +101,10 @@ func newRun(o *Options, files []*File) (*Run, error) {
 	if tags := filepath.Join(o.data, "tags"); o.tags != "" {
 		if _, err := os.Stat(tags); err != nil {
 			t := time.Now()
-			if out, err := exec.Command("cp", "-cR", o.tags, tags).CombinedOutput(); err != nil {
-				return nil, fmt.Errorf("copying the tags: %v: %s", err, out)
+			if clone(o.tags, tags) != nil {
+				if out, err := exec.Command("cp", "-cR", o.tags, tags).CombinedOutput(); err != nil {
+					return nil, fmt.Errorf("copying the tags: %v: %s", err, out)
+				}
 			}
 			fmt.Printf("tags copied in %s\n", seconds(time.Since(t)))
 		}
