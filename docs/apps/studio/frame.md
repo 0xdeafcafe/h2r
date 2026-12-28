@@ -78,7 +78,7 @@ Each kind of item has one place, and none is listed in two (a test in
 | Tool | Does |
 |---|---|
 | Back, Forward | step along the [chain](#the-chain). The arrow beside Back lists every place on it, the one you are at marked, and **Clear history** |
-| New | a new scenario; the arrow lists File > New |
+| New | the [New dialog](editor-scenario.md#new-maps) with Level selected. The arrow lists File > New |
 | Open | the level picker ([Opening a level](#opening-a-level)) |
 | Save, Save all | the document in front, or every one with unsaved work |
 | Undo, Redo | as the Edit menu, naming the edit |

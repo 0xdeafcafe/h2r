@@ -180,7 +180,7 @@ impl Studio {
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
         bring::draw(ui, app);
         self.open_picker.draw(ui,app,&mut actions);
-        new_map_dialog::modal(ui, app, &mut actions);
+        new_map_dialog::modal(ui, app, &mut actions, &mut self.map_list, gpu);
         xbox_dialog::modal(ui, app);
         package_dialogs::import_dialog(ui, app);
         package_dialogs::picker_dialog(ui, app, &mut actions);

@@ -592,6 +592,7 @@ pub enum Action {
         title: String,
         kind: starter_map::Kind,
         template: &'static str,
+        modes: Option<Vec<starter_map::Mode>>,
         /// In place of the map of its name (`app::replaced_map`).
         replace: bool,
     },
@@ -2565,10 +2566,15 @@ impl App {
             }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
-            Action::NewMap { title, kind, template, replace } => {
+            Action::NewMap { title, kind, template, replace, modes } => {
                 self.dialogs.land = true;
                 let built = starter_map::Template::named(template).map_err(|why| why.to_string())
-                    .and_then(|selected| self.start_new_map_with(&title, kind, replace, selected));
+                    .and_then(|mut selected| {
+                        if kind == starter_map::Kind::Multiplayer && let Some(modes) = modes {
+                            selected.multiplayer.modes = modes;
+                        }
+                        self.start_new_map_with(&title, kind, replace, selected)
+                    });
                 if let Err(e) = built {
                     self.dialogs.land = false;
                     self.error(format!("New map: {e}"));

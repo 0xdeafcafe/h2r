@@ -78,6 +78,7 @@ Every entry point opens one New tag flow (`App::open_new_tag`,
 
 | Entry point | Scope | Prefill |
 |---|---|---|
+| File > New > New... > Tag | All scenarios | the page in front, with any draft kept while switching kinds |
 | Library, **New tag** | All scenarios, or the open map | the selected tag's folder and type, else the type a `bipd:` search names |
 | Viewport **More > New scenario tag…** and its key | the open map | the page in front |
 | UI screens **New screen tag…** | Main menu | the page in front |

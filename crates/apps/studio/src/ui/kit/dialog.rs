@@ -271,6 +271,37 @@ impl Body<'_> {
         result
     }
 
+    /// A compact list of kinds beside a scrolling form. The body and its
+    /// footer keep the same owners for Return, Escape and first-field focus.
+    pub(crate) fn categories(&self, id: &str, choices: &[(&str,Icon,&str)], current: usize,
+        draw: impl FnOnce(usize)) -> usize {
+        let ui = self.ui;
+        let [x,y] = ui.cursor_screen_pos();
+        let width = self.width();
+        let left = (width * 0.24).clamp(100.0,170.0).min(width * 0.4);
+        let gap = size::dialog_column();
+        let height = (self.bounds.body_max - 2.0 * size::dialog_inset()).clamp(130.0,336.0);
+        let mut selected = current.min(choices.len().saturating_sub(1));
+        if !ui.is_any_item_active() && !ui.is_any_item_focused() {
+            selected = self.step(selected, choices.len());
+        }
+        super::touch::scroll(ui,&format!("##{id}-choices"),[left,height],|| {
+            super::touch::tight(ui,|| {
+                for (i,&(name,icon,does)) in choices.iter().enumerate() {
+                    let hit = Row::new(&format!("{id}-kind-{i}"),name).icon(icon).list()
+                        .selected(i==current,true).does(does).show(ui);
+                    if hit.clicked || hit.opened || hit.at.focused && (ui.is_key_pressed(Key::DownArrow) || ui.is_key_pressed(Key::UpArrow)) {
+                        selected = i;
+                    }
+                }
+            });
+        });
+        ui.set_cursor_screen_pos([x+left+gap,y]);
+        super::touch::scroll(ui,&format!("##{id}-form-{selected}"),[(width-left-gap).max(1.0),height],|| draw(selected));
+        end_at(ui,[x,y+height+space::edge()]);
+        selected
+    }
+
     pub(crate) fn width(&self) -> f32 {
         self.ui.content_region_avail()[0].max(1.0)
     }

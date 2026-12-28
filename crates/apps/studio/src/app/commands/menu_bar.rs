@@ -403,7 +403,7 @@ mod tests {
         assert_eq!(resolve("game-modes").as_deref(), Some("game-content"));
         assert_eq!(resolve("game-variants").as_deref(), Some("game-content"));
         assert_eq!(resolve("clips").as_deref(), Some("films"));
-        assert_eq!(resolve("NEW SCENARIO...").as_deref(), Some("new-map"));
+        assert_eq!(resolve("NEW...").as_deref(), Some("new-map"));
         assert_eq!(resolve("copy"), None);
     }
 

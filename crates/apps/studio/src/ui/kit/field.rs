@@ -651,7 +651,7 @@ fn area_input(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f32; 2
         .colour(StyleColor::Text, well.input_ink())
         .pair(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [VALUE_PAD, VALUE_PAD]);
     let typed = bare(|| ui.input_text_multiline(format!("##{id}"), value, [width, size[1]]).flags(flags)
-        .callback(CaretAt(caret)).callback_flags(InputTextCallback::ALWAYS).build());
+        .callback(InputTextCallback::ALWAYS, CaretAt(caret)).build());
     drop(look);
     tips::offer(ui, &tip, [x, y], max);
     well.finish(ui, &dl, [x, y], max, FieldBorder::Value(Change::None), item_focused(ui));

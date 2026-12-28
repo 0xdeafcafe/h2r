@@ -2142,7 +2142,7 @@ impl Studio {
 
         package_dialogs::picker_dialog(ui, app, actions);
         new_tag::modal(ui, app, actions);
-        new_map_dialog::modal(ui, app, actions);
+        new_map_dialog::modal(ui, app, actions, &mut self.map_list, gpu);
         xbox_dialog::modal(ui, app, &mut self.problems);
         bring::draw(ui, app);
         self.tag_action_dialogs(ui, app, actions);

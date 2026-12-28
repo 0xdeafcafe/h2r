@@ -10,7 +10,6 @@
 10 ui/console/terminal/paint.rs # terminal glyphs, selection and cursor
 2 ui/frame.rs # measured Bench heading fits an optional caption and anchors its lens tabs
 13 ui/music.rs # looping-sound timeline and its markers, with solo and mute targets aligned to its gutter
-2 ui/new_map_dialog.rs # starter grid and build actions in the modal under redesign
 1 ui/reference/article.rs # measured punctuation and link spacing within rich prose
 1 ui/screens/game_type/pick.rs # replace-script modal footer under redesign
 1 ui/screens/history/shown.rs # comparison cards on one horizontally scrolling strip

@@ -1070,6 +1070,9 @@ impl WebStudio {
         let typing = crate::ui::interact::text_active(ui);
         #[cfg(any(feature = "native", test))]
         let typing = io.want_text_input();
+        if !shift && ui.is_key_pressed(Key::N) {
+            self.editor.new_map();
+        }
         // With Shift it finds a name of the script in front.
         if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {
             if shift { self.requests.push(Request::PickFolder); } else { self.editor.open_dialog(); }
@@ -1113,7 +1116,7 @@ impl WebStudio {
         if MenuRow::new("Open map files...", "Open map files...").icon(Icon::Level).show(ui) {
             self.requests.push(Request::PickMap);
         }
-        if MenuRow::new("New scenario...", "New scenario...").icon(Icon::New).show(ui) {
+        if MenuRow::new("New scenario...", "New...").icon(Icon::New).key(Bound::Own("Ctrl+N")).show(ui) {
             self.editor.new_map();
         }
         if menu_item(ui, "New scenario from mesh...", None, false, self.editor.new_map_from_mesh_off()) {

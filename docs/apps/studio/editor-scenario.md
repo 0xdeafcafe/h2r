@@ -437,17 +437,21 @@ and saves one edit.
 
 ### New maps
 
-**File > New scenario…** (also **File > New > New scenario...**, Home's
-**New** and `shell.dialog {id: "new-map"}`) opens one dialog, built from
-the shared controls (`ui/new_map_dialog.rs`):
+**File > New > New...** (Cmd+N in the editor) opens the kit dialog in
+`ui/new_map_dialog.rs`. Choose Level, Tag, Picture, Sound, Voice, Game type,
+Cinematic or Package on the left. Tab moves to the form. Return runs its
+primary action and Escape cancels. Switching kinds keeps the fields of the
+level and tag. Picture, Voice and Cinematic continue in their own editors.
+The browser offers a camera track for Tag and leaves voice recording to the desktop.
 
-| Part | What it is |
+| Level field | What it does |
 |---|---|
-| **Name (required)** | The field starts empty with **Hill** in faint ink as an example. A refusal appears below the field. The footer shows where the map goes (`maps/<name>/`) |
-| **Replace** | Shown when a map has the name already, with what that one holds and that it is kept ([In place of another map](#in-place-of-another-map)). **Build map** is off until it is on, and reads **Replace and build** then |
-| **Kind** | **Multiplayer** or **Campaign**, with a line of what it makes |
-| **Starter** | one tile for each starter `map.templates` lists, under the same names (**Ground**, picked at first, **Empty**, **Courtyard**, **Weapon range**, **Incursion**), all on one row when the work area has the room, else rows of equal length; the one picked says what it is and what a map made from it holds for the kind picked. The name, the help lines and the tiles share the row's width. On a short window the body scrolls between the fixed head and foot |
-| **Build map** and **Cancel** | **Build map** is off until the name is a map name and the base map is there, and its tooltip says which |
+| Name | Sets the title. **Saves to** shows the derived package under `maps/<name>/`. |
+| Replace | On desktop, shows what another level of this name holds. [Replace and build](#in-place-of-another-map) keeps that level aside. |
+| Kind | Multiplayer or Campaign |
+| Start from | Search the starters from `map.templates` by name, description or source level. The source picture comes from that level's card when available. |
+| Made for | Pick at least one supported multiplayer game type. The starter supplies its own goals and equipment. |
+| Make | Checks the name, replacement, source level and game types before starting the build. |
 
 Studio builds Halo 2 maps as a derived package that opens ready to play
 (`[base] derived = true`) in `<data>/maps/<name>/`. **Carry on behind** dismisses the progress dialog while the build runs.

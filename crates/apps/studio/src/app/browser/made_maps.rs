@@ -165,7 +165,7 @@ impl App {
 
     /// File > New scenario: build a map called `title` from the starter
     /// `template`.
-    pub(crate) fn start_new_map(&mut self, title: &str, kind: Kind, template: &str) -> Result<(), String> {
+    pub(crate) fn start_new_map(&mut self, title: &str, kind: Kind, template: &str, modes: Option<Vec<starter_map::Mode>>) -> Result<(), String> {
         let starter = Template::named(template).map_err(|e| e.to_string())?;
         if let Some(why) = self.new_map_refusal_for(&starter, kind) {
             return Err(why);
@@ -178,7 +178,7 @@ impl App {
             return Err(format!("Your disc has a map called {name}: give yours another name"));
         }
         let title = title.trim();
-        let ask = serde_json::json!({ "new": { "title": title, "kind": kind.name(), "template": template, "replace": false } });
+        let ask = serde_json::json!({ "new": { "title": title, "kind": kind.name(), "template": template, "modes": modes, "replace": false } });
         self.start_build(title, None, &ask, None)
     }
 
@@ -303,8 +303,8 @@ impl App {
     }
 
     /// [`Self::start_new_map`], as the dialog asks for it.
-    pub(super) fn run_new_map(&mut self, title: &str, kind: Kind, template: &str) {
-        if let Err(why) = self.start_new_map(title, kind, template) {
+    pub(super) fn run_new_map(&mut self, title: &str, kind: Kind, template: &str, modes: Option<Vec<starter_map::Mode>>) {
+        if let Err(why) = self.start_new_map(title, kind, template, modes) {
             self.error(format!("New scenario: {why}"));
             self.made_maps.error = Some(why);
         }
@@ -435,4 +435,35 @@ impl App {
         self.info(format!("Deleted {name}"));
         Ok(())
     }
+}
+
+impl Running {
+    pub(crate) fn stop_action(&self) -> Option<fn(&mut App)> { Some(App::stop_new_map) }
+}
+
+impl App {
+    pub(crate) const TAG_FORM: bool = false;
+    pub(crate) const REPLACE_LEVEL: bool = false;
+
+    pub(crate) fn starter_picture(&self, _base:&str) -> Option<std::sync::Arc<super::map_pack::Picture>> { None }
+
+    pub(crate) fn replace_refusal(&self, _name:&str) -> Option<String> {
+        Some("Delete the existing level on Home or use another name".into())
+    }
+
+    pub(crate) fn new_voices(&self) -> Vec<(String,String)> { Vec::new() }
+
+    pub(crate) fn new_voice_edit(&mut self, _voice:&str) {
+        self.error("Voice recording needs the desktop editor".to_owned());
+    }
+
+    pub(crate) fn new_shots(&mut self) {
+        if let Err(why) = self.open_page("cinematics") { self.error(why); }
+    }
+
+    pub(crate) fn new_tag_from_form(&mut self, _form:NewMapForm) {
+        self.ask_camera_track();
+    }
+
+    pub(crate) fn forget_new_drafts(&mut self) {}
 }

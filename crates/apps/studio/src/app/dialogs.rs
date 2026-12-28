@@ -56,6 +56,8 @@ pub struct Dialogs {
     pub open_path: Option<std::path::PathBuf>,
     pub open_query: Option<String>,
     pub new_map: Option<NewMapForm>,
+    pub(crate) level_draft: Option<NewMapForm>,
+    pub(crate) tag_draft: Option<super::assets::NewTagDraft>,
     /// The build running was asked for by the dialog (or File > New scenario):
     /// the new map opens in block-out ([`App::land_new_map`]).
     pub land: bool,
@@ -175,12 +177,16 @@ impl App {
                 self.dialogs.queue(info.id, open);
             }
             ("new-map", true) => {
-                let mut form = self.dialogs.new_map.take().unwrap_or_default();
+                let mut form = self.dialogs.new_map.clone().unwrap_or_default();
                 form.built = false;
+                form.route = 0;
                 preset_new_map(&mut form, fields)?;
                 self.dialogs.new_map = Some(form);
             }
-            ("new-map", false) => self.dialogs.new_map = None,
+            ("new-map", false) => {
+                self.dialogs.new_map = None;
+                self.forget_new_drafts();
+            }
             ("bring", false) => self.patch_state.bring = None,
             ("bring", true) => {
                 let values = fields.as_object().ok_or_else(|| DialogError::Invalid("bring needs fields.tag".into()))?;
@@ -239,6 +245,7 @@ fn preset_new_map(form: &mut NewMapForm, fields: &Value) -> Result<(), DialogErr
             "name" => (form.title, form.there) = (text.to_owned(), Default::default()),
             "kind" => form.kind = Kind::parse(text).map_err(|e| DialogError::Invalid(e.to_string()))?,
             "starter" => {
+                form.modes = None;
                 form.template = starter_map::TEMPLATES
                     .iter()
                     .map(|(name, _)| *name)

@@ -172,7 +172,7 @@ keys still reach the window's shortcut handling.
 
 Where the page in front has a row of its own for a menu item's chord
 (`shortcuts::claims`), the key does what the page says: Cmd+N on Home opens
-the New list, and everywhere else New scenario. The item clicked always does
+the Home creation list. In the editor it opens New with Level selected. The item clicked always does
 what it says.
 
 | Picked | Page in front | Runs |
