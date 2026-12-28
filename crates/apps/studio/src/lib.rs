@@ -128,6 +128,8 @@ pub mod pads;
 pub mod perf;
 #[cfg(feature = "native")]
 pub mod play;
+#[cfg(feature = "native")]
+pub(crate) mod sandbox_library;
 #[cfg(all(feature = "web", not(any(feature = "native", test))))]
 #[path = "play/browser.rs"]
 #[allow(dead_code, unused_imports)]
