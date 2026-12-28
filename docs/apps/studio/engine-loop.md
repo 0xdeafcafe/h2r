@@ -165,7 +165,7 @@ With only the renderer rebuilt, the game still draws with the old code:
 [`view.compare_renderers`](level-view.md#the-same-picture-checked) gives how
 far the two pictures are apart, as numbers and a picture.
 
-**Rebuild the game** is on the toolbar after Restart, and in **Game** (⌘B),
+**Rebuild the game** is under **Your build** in the Game pane, and in **Game** (⌘B),
 while the last game's `h2` is in a cargo target directory
 (`ui::rebuild::offers`). It is **Stop build** while it builds.
 

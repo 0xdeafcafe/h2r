@@ -15,10 +15,11 @@ use device_play::machine::{Config, Machine as Does};
 use device_play::run::What;
 
 use super::App;
-use super::device_hub::Machine;
+use super::device_hub::{Machine, Walk};
 use crate::devices::{Ask, Board, Kind, Play, Run, Sends};
 use crate::play::launch;
 use crate::play::pair::Request;
+use crate::play::presence::PlayerMove;
 use crate::play::warm::PlayState;
 
 /// How long the game there may take to accept edits after it answers.
@@ -140,12 +141,42 @@ impl Machine for Reaches {
         if let Some(request) = self.edits.next(&now, &there, |id| board.run(id).is_some_and(|r| !r.failed())) {
             app.pairing.requests.push(request);
         }
+        if let Some(walk) = app.devices.walk.take() {
+            app.devices.walk = walked(app, board, &now, &there, walk);
+        }
         for (live, (_, socket)) in board.live.iter_mut().zip(&there) {
             live.edits = now.edits && socket.is_some() && *socket == now.with;
         }
         let runs = board.runs.iter().any(|r: &Run| !r.failed());
         self.beats(runs || !board.live.is_empty() || board.looks || board.set_up.is_some());
     }
+}
+
+/// Puts the player where the camera was, once the level that was sent to a
+/// device runs there and takes edits. The walk, while it is still waited for.
+fn walked(app: &mut App, board: &Board, now: &Now, there: &[(String, Option<PathBuf>)], mut walk: Walk) -> Option<Walk> {
+    if board.run(&walk.device).is_some_and(|run| !run.failed()) {
+        (walk.begun, walk.since) = (true, Instant::now());
+        return Some(walk);
+    }
+    // The run failed or was stopped, or the game there ended.
+    if walk.begun && board.live(&walk.device).is_none() {
+        return None;
+    }
+    if walk.since.elapsed() > TAKES_EDITS {
+        if walk.begun {
+            app.info("The level runs there, and you are at one of its own starts: the game did not take your place");
+        }
+        return None;
+    }
+    let socket = there.iter().find(|(id, _)| *id == walk.device).and_then(|(_, socket)| socket.as_ref());
+    if !walk.begun || !now.edits || socket.is_none() || socket != now.with.as_ref() {
+        return Some(walk);
+    }
+    // Nobody is in the level yet: it is asked again in a moment.
+    let Ok(to) = PlayerMove::capture(app, walk.at, true) else { return Some(walk) };
+    app.pairing.requests.push(Request::MovePlayer(to));
+    None
 }
 
 /// The socket of the game this app is connected to.

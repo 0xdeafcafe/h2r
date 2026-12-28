@@ -664,9 +664,19 @@ pub(crate) enum Split {
     Menu,
 }
 
-/// A command with a menu of its kind at its right: Play here. `lit` while
-/// what it starts is running.
-pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, lit: bool, off: Option<&str>) -> Option<Split> {
+/// How a [`split`] button stands besides being off.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Stands {
+    #[default]
+    Rests,
+    /// What it starts is on its way: it stays pressed in.
+    Coming,
+    /// What it starts is running.
+    Runs,
+}
+
+/// A command with a menu of its kind at its right: Play here.
+pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, stands: Stands, off: Option<&str>) -> Option<Split> {
     let words = tip.name;
     let h = size::TOOL;
     let pad = space::FIELD;
@@ -681,8 +691,8 @@ pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, lit: bool, off
     let dl = theme::paint();
     let disabled = off.is_some();
     let face = |on: &Touch, off: bool| {
-        let hot = tool_face(on, false, false, false, off);
-        if lit && hot == theme::FLAT_BUTTON { t::PLAY_ON } else { hot }
+        let hot = tool_face(on, false, stands == Stands::Coming, false, off);
+        if stands == Stands::Runs && hot == theme::FLAT_BUTTON { t::PLAY_ON } else { hot }
     };
     if main.id != 0 {
         fill(&dl, main.min, main.max, face(&main, disabled));
@@ -693,6 +703,9 @@ pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, lit: bool, off
     if more.id != 0 {
         fill(&dl, more.min, more.max, face(&more, false));
         icon::draw_at(ui, Icon::Down, [more.min[0], mid(more.min[1], h, BUTTON_ICON)], BUTTON_ICON, 1.0);
+    }
+    if stands == Stands::Coming && !disabled && main.id != 0 {
+        line(&dl, main.min, if more.id != 0 { more.max } else { main.max }, t::LINK);
     }
     if main.id != 0 {
         finish_button(ui, &dl, &main, disabled, false);

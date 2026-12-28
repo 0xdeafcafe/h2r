@@ -2561,6 +2561,9 @@ impl Play {
                 if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::StartMission(_) | Request::StartOwnForge | Request::StartXbox(_) | Request::Launch(_) | Request::LaunchSimulation { .. } | Request::RetryCheck { .. }) {
                     app.pairing.start_failure = Some(why.to_owned());
                 }
+                if matches!(r, Request::Launch(_)) {
+                    app.pairing.watch_next = false;
+                }
                 if matches!(r, Request::LaunchSimulation { .. }) {
                     app.sim_launch_finished();
                 }
@@ -2718,7 +2721,8 @@ impl Play {
                 Request::Launch(ref variant) | Request::LaunchSimulation { ref variant, .. } => {
                     app.pairing.hold_next = false;
                     app.pairing.start_failure = None;
-                    app.pairing.view.choose(camera::Mode::Player, None);
+                    let watched = std::mem::take(&mut app.pairing.watch_next);
+                    app.pairing.view.choose(if watched { camera::Mode::Editor } else { camera::Mode::Player }, None);
                     app.frame.world.asked = crate::app::world::Source::Game;
                     let started = self.prepare_launch(app, variant.as_deref(), None).and_then(|mut launch| {
                         if let Request::LaunchSimulation { bots, speed, .. } = r {

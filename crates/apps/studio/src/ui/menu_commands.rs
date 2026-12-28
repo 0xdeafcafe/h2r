@@ -4,14 +4,17 @@
 //! the command catalogue (`app::commands::catalogue`); requests from the
 //! socket are serviced on the window thread.
 use super::screens::playlists;
-use super::play::WalkPick;
 use super::{Studio, file_dialog, frame, interact, screens};
 use crate::app::asset_maker::MakeKind;
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
+use crate::app::device_hub::Walk;
+use crate::app::play_way::Way;
+use crate::app::world::GameAt;
 use crate::app::{Action, App, Doc, Surface};
-use crate::devices::Ask;
-use crate::play::pair::{GameStart, Request};
+use crate::devices::{self, Ask};
+use crate::play::pair::{self, GameStart, Request};
+use crate::play::warm::PlayState;
 
 /// Why `item` is off, or that it is not, where it is the device's that Play
 /// goes to. `None` for one that is this computer's.
@@ -19,7 +22,7 @@ fn device_off(item: WindowItem, app: &App) -> Option<Option<&'static str>> {
     let hub = &app.devices;
     hub.goes().device.as_ref()?;
     match item {
-        Play => Some(hub.goes_off()),
+        Play => Some(device_play_off(app)),
         Stop => hub.target_busy().then_some(None),
         Pause | Resume => {
             let live = hub.target_live()?;
@@ -33,6 +36,59 @@ fn device_off(item: WindowItem, app: &App) -> Option<Option<&'static str>> {
     }
 }
 
+/// Why a press of Play can't be for the device it goes to. What is on its way
+/// there already is no reason: the press was taken.
+fn device_play_off(app: &App) -> Option<&'static str> {
+    let device = app.devices.goes().device.as_deref()?;
+    let only = app.play_way().here_only().filter(|_| app.what_plays(device) == devices::Play::Front);
+    only.or_else(|| device_off_now(app, device))
+}
+
+/// Why nothing can be sent to `device` now.
+fn device_off_now(app: &App, device: &str) -> Option<&'static str> {
+    if app.devices.under_way(device).is_some() { None } else { app.devices.goes_off() }
+}
+
+/// The game that runs where Play goes is paused, and goes on from here.
+fn device_paused(app: &App) -> bool {
+    app.devices.target_live().is_some_and(|live| live.paused && live.steps_off.is_none())
+}
+
+/// A press of Play for `device`. Linking is a person's to do, so one that is
+/// not linked is shown on its page and nothing is sent.
+fn play_on_device(app: &mut App, device: String) {
+    if let Some(coming) = app.play_bar().coming {
+        return app.info(coming.line);
+    }
+    if app.devices.unlinked(&device) {
+        app.info(format!("Link {} first. Then Play plays on it", app.play_place()));
+        app.devices.picked = Some(device);
+        return screens::devices::open(app);
+    }
+    if device_paused(app) {
+        if let Err(why) = app.ask_device(&Ask::Resume { device }) {
+            app.error(why);
+        }
+        return;
+    }
+    let play = app.what_plays(&device);
+    let walks = play == devices::Play::Front && app.play_way() == Way::Walk;
+    match app.play_there(play) {
+        None => {}
+        Some(Err(why)) => app.error(why),
+        Some(Ok(_)) if walks => {
+            // The edits, and the walk, go to one game: the one that rests
+            // here behind the level lets go.
+            if app.pairing.held && app.pairing.play_state == PlayState::Idle {
+                app.pairing.requests.push(Request::EndGame);
+            }
+            let at = app.session.camera().eye();
+            app.devices.walk = Some(Walk { device, at, begun: false, since: std::time::Instant::now() });
+        }
+        Some(Ok(_)) => app.devices.walk = None,
+    }
+}
+
 /// Does `item` on the device Play goes to. Whether it was the device's.
 fn device_run(item: WindowItem, app: &mut App) -> bool {
     if device_off(item, app).is_none() {
@@ -41,15 +97,13 @@ fn device_run(item: WindowItem, app: &mut App) -> bool {
     let Some(device) = app.devices.goes().device.clone() else { return false };
     let ask = match item {
         Play => {
-            let play = app.what_plays(&device);
-            match app.play_there(play) {
-                None => return false,
-                Some(Ok(name)) => super::toast::push(format!("It is on its way to {name}")),
-                Some(Err(why)) => app.error(why),
-            }
+            play_on_device(app, device);
             return true;
         }
-        Stop => Ask::Stop { device },
+        Stop => {
+            app.devices.walk = None;
+            Ask::Stop { device }
+        }
         Pause => Ask::Pause { device },
         _ => Ask::Resume { device },
     };
@@ -60,6 +114,77 @@ fn device_run(item: WindowItem, app: &mut App) -> bool {
 }
 
 impl Studio {
+    /// The game here is paused, so a press of Play lets it go on.
+    pub(super) fn paused_here(&self, app: &App) -> bool {
+        let view = self.play.play.displayed_link(app);
+        view.paired && view.session_paused(self.play.play.rest(app))
+    }
+
+    /// A press of Play goes on with a game that is paused where Play goes.
+    pub(super) fn play_resumes(&self, app: &App) -> bool {
+        if app.devices.goes().device.is_some() { device_paused(app) } else { self.paused_here(app) }
+    }
+
+    /// Why Play is off here.
+    fn play_off(&self, app: &App) -> Option<&'static str> {
+        if self.paused_here(app) {
+            return Request::Play.refusal(&self.play.play.displayed_link(app));
+        }
+        self.start_off(app, app.play_way())
+    }
+
+    /// Why the level can't be started `way` on this computer.
+    fn start_off(&self, app: &App, way: Way) -> Option<&'static str> {
+        let view = self.play.play.displayed_link(app);
+        if way == Way::Walk {
+            return Request::Play.refusal(&view);
+        }
+        if app.session.map_name().is_none() {
+            return Some("Open a level first");
+        }
+        if view.game_never {
+            return Some(pair::GAME_NEVER);
+        }
+        if way != Way::Round && app.on_a_mission() {
+            return Some("It needs a multiplayer level");
+        }
+        let held = app.pairing.held && view.paired && matches!(app.game_at(), GameAt::Here);
+        (!view.can_play && !held).then_some("Wait until the live view of the level is ready")
+    }
+
+    /// Why the level can't be played `way` where Play goes, for its row.
+    pub(super) fn way_off(&self, app: &App, way: Way) -> Option<&'static str> {
+        if app.session.map_name().is_none() {
+            return Some("Open a level first");
+        }
+        let Some(device) = app.devices.goes().device.as_deref() else { return self.start_off(app, way) };
+        if !app.takes_levels() {
+            return Some("An Xbox takes the game as a whole, not one level");
+        }
+        way.here_only().or_else(|| device_off_now(app, device))
+    }
+
+    /// Plays the level the way that was picked for it, or goes on with the
+    /// game that is paused.
+    fn play_as_picked(&mut self, app: &mut App) {
+        if self.paused_here(app) {
+            return self.play.play.request(Request::Play);
+        }
+        self.start_as_picked(app);
+    }
+
+    /// Starts the level the way that was picked for it.
+    pub(super) fn start_as_picked(&mut self, app: &mut App) {
+        match app.play_way() {
+            Way::Walk => self.play.play_shortcut(app),
+            Way::Round => {
+                self.play.launch_chosen(app);
+            }
+            Way::Watch => self.play.launch_watched(app),
+            Way::Forge => self.play.launch_forge(app),
+        }
+    }
+
     /// The same preconditions drive drawing, socket requests and the
     /// second check when a queued command reaches the window thread.
     pub(super) fn item_off(&self, item: WindowItem, app: &App) -> Option<&'static str> {
@@ -88,7 +213,7 @@ impl Studio {
             ExportPlaylist if app.surface() != Surface::Playlists => Some("Switch to Playlists"),
             ExportPlaylist => (!app.hoppers.is_open()).then_some("Open a playlist first"),
             AimSelect => (!crate::play::Play::can_aim_select(app)).then_some("Wait for a live view of the open level"),
-            Play => Request::Play.refusal(&self.play.play.displayed_link(app)),
+            Play => self.play_off(app),
             PlayHere => self.play.walk_off(app),
             PlaySetup => app.session.map_name().is_none().then_some("Open a level first"),
             PlayHeadset => {
@@ -206,8 +331,8 @@ impl Studio {
                 app.blockout_toggle(!app.blockout.on);
             }
             Play | Stop | Pause | Resume if device_run(item, app) => {}
-            Play => self.play.play_shortcut(app),
-            PlayHere => self.play.walk_pick(app, WalkPick::Plain, None),
+            Play => self.play_as_picked(app),
+            PlayHere => self.play.walk_here(app, None),
             PlaySetup => {
                 let _ = app.dialog_set("play-setup", true, &serde_json::Value::Null, true);
             }

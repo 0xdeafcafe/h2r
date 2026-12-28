@@ -13,7 +13,6 @@ use dear_imgui_rs::{Io, Ui};
 use super::kit::icon::Icon;
 use super::kit::menu::MenuRow;
 use super::kit::tips::Bound;
-use super::play::WalkPick;
 use super::{Studio, interact, kit};
 use crate::app::commands::MenuCommand;
 use crate::app::commands::catalogue::{self, Bind, Def, Menu as Place, Run, SUBMENUS};
@@ -22,7 +21,6 @@ use crate::app::commands::catalogue::System as Std;
 use crate::app::commands::menu_bar::{ACCOUNT, WindowItem};
 use crate::app::rules_view::RulesViewCommand;
 use crate::app::shortcuts::{self, Chord, Command as K, Context, Typing};
-use crate::app::world::GameAt;
 use crate::app::{Action, App};
 
 #[cfg(target_os = "macos")]
@@ -48,70 +46,13 @@ mod appkit {
 }
 
 /// What a menu item runs: a command of the catalogue, the Rules spike's
-/// own Find and Select All, a launch option or a pane of the current page.
+/// own Find and Select All or a pane of the current page.
 #[derive(Clone, Copy)]
 pub(super) enum Entry {
     Def(&'static Def),
     RulesFind,
     RulesSelectAll,
     Pane { id: &'static str, words: &'static str },
-    Play(PlayOption),
-}
-
-/// The same launch options are available on the Play arrow, in Game
-/// and on the system menu. Their readiness follows the displayed link.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum PlayOption {
-    Superbounce,
-    Simulate,
-    Launch,
-    Forge,
-    WithoutPackage,
-}
-
-impl PlayOption {
-    fn words(self) -> (&'static str, &'static str, Option<Icon>) {
-        match self {
-            Self::Superbounce => ("walk-superbounce", "Play from here with Superbounce", None),
-            Self::Simulate => ("simulate", "Simulate", Some(Icon::Play)),
-            Self::Launch => ("launch", "Launch a round", Some(Icon::Flag)),
-            Self::Forge => ("launch-forge", "Launch in Forge", Some(Icon::Rules)),
-            Self::WithoutPackage => ("without-package", "Without the package", Some(Icon::Package)),
-        }
-    }
-
-    fn does(self, app: &App) -> String {
-        match self {
-            Self::Superbounce => "Walk with the assist, readout and guide on",
-            Self::Simulate => "Runs the level and leaves you the free camera",
-            Self::Launch => "Starts the mission or the round chosen beside Play",
-            Self::Forge => "Starts the level in Forge with the open map variant",
-            Self::WithoutPackage => {
-                if let Some(package) = app.play_package_front() {
-                    return format!("Starts the level without {} from the next start", package.name);
-                }
-                "Starts the level without its package"
-            }
-        }.to_owned()
-    }
-}
-
-/// What stands over [`play_options`] on the Play arrow.
-fn play_first() -> Vec<Row> {
-    ["play-from-here", "play-setup"].map(|id| item(Entry::Def(catalogue::get(id)))).into()
-}
-
-fn play_options() -> Vec<Row> {
-    use PlayOption::*;
-    let option = |pick| item(Entry::Play(pick));
-    vec![
-        option(Superbounce),
-        option(Simulate),
-        Row::Separator,
-        option(Launch),
-        option(Forge),
-        option(WithoutPackage),
-    ]
 }
 
 impl Entry {
@@ -307,7 +248,7 @@ const SOURCE_ONLY: &str = "Click into a script to use this command";
 fn keeps_key_in_window(entry: Entry) -> bool {
     match entry {
         Entry::RulesFind | Entry::RulesSelectAll => true,
-        Entry::Pane { .. } | Entry::Play(_) => false,
+        Entry::Pane { .. } => false,
         Entry::Def(d) => matches!(
             d.run,
             Run::Clip(_)
@@ -332,7 +273,7 @@ fn key_text(entry: Entry) -> String {
         Entry::Def(d) => d.shortcut(),
         Entry::RulesSelectAll => "Cmd+A".into(),
         Entry::RulesFind => shortcuts::text(K::Find),
-        Entry::Pane { .. } | Entry::Play(_) => String::new(),
+        Entry::Pane { .. } => String::new(),
     }
 }
 
@@ -357,7 +298,6 @@ fn entry_icon(entry: Entry) -> Option<Icon> {
         Entry::RulesSelectAll => Some(Icon::Marquee),
         // The command pane has the glass, and one pane is like another.
         Entry::RulesFind | Entry::Pane { .. } => None,
-        Entry::Play(option) => option.words().2,
     }
 }
 
@@ -373,7 +313,6 @@ fn group_icon(title: &str) -> Option<Icon> {
         "Layout" => Icon::Split,
         "Materials" => Icon::Material,
         "Theme" => Icon::Colour,
-        "Play options" => Icon::List,
         "Control" => Icon::Controller,
         "Live editing" => Icon::Paint,
         "Running game" => Icon::Level,
@@ -389,7 +328,6 @@ fn title(entry: Entry) -> String {
         Entry::RulesFind => "Find".to_owned(),
         Entry::RulesSelectAll => "Select All".to_owned(),
         Entry::Pane { words, .. } => words.to_owned(),
-        Entry::Play(option) => option.words().1.to_owned(),
     }
 }
 
@@ -442,7 +380,6 @@ fn state_of(app: &App, entry: Entry, window: impl Fn(WindowItem) -> (Option<&'st
             (why, pane.is_some_and(|pane| pane.rect.is_some()))
         }
         // The game link and the choice of campaign or round belong to the window.
-        Entry::Play(_) => (None, false),
     };
     State { enabled: why.is_none(), checked, title: shown_title(app, entry), why }
 }
@@ -534,9 +471,6 @@ fn rows(menu: Place) -> Vec<Row> {
             add(&mut rows, true, vec![Row::Submenu(group, group_rows)]);
         } else {
             add(&mut rows, false, group_rows);
-        }
-        if menu == Place::Game && group == "Run" {
-            add(&mut rows, true, vec![Row::Submenu("Play options", play_options())]);
         }
     }
     rows
@@ -688,51 +622,7 @@ impl Studio {
         if let Some(command) = code_command(entry) && let Some(edit) = kit::code::menu_edit(command, false) {
             return State { enabled: edit.off.is_none(), checked: false, title: title(entry), why: edit.off.map(str::to_owned) };
         }
-        if let Entry::Play(option) = entry {
-            return self.play_option_state(app, option);
-        }
         state_of(app, entry, |item| (self.item_off(item, app), self.item_checked(item, app)))
-    }
-
-    fn play_option_state(&mut self, app: &App, option: PlayOption) -> State {
-        let view = self.play.play.displayed_link(app);
-        let held = app.pairing.held && view.paired && matches!(app.game_at(), GameAt::Here);
-        let mut title = option.words().1.to_owned();
-        let mut checked = false;
-        let why = match option {
-            PlayOption::WithoutPackage => {
-                checked = app.play_package_front().is_some() && app.play_with().is_none();
-                app.play_package_front().is_none().then_some("This level has no active package")
-            }
-            _ if app.session.map_name().is_none() => Some("Open a level first"),
-            _ if view.game_never => Some(crate::play::pair::GAME_NEVER),
-            PlayOption::Superbounce | PlayOption::Simulate => self.play.walk_off(app),
-            PlayOption::Forge if self.play.campaign(app) => Some("Forge needs a multiplayer level"),
-            PlayOption::Launch | PlayOption::Forge => {
-                if option == PlayOption::Forge {
-                    title = format!("Launch in {}", crate::play::start::forge_label(app));
-                } else if self.play.campaign(app) {
-                    title = "Launch the mission".to_owned();
-                }
-                (!view.can_play && !held).then_some("Wait until the live view of the level is ready")
-            }
-        };
-        State { enabled: why.is_none(), checked, title, why: why.map(str::to_owned) }
-    }
-
-    fn pick_play_option(&mut self, app: &mut App, option: PlayOption) {
-        match option {
-            PlayOption::Superbounce => self.play.walk_pick(app, WalkPick::Superbounce, None),
-            PlayOption::Simulate => self.play.walk_pick(app, WalkPick::Simulate, None),
-            PlayOption::Launch => self.play.launch_chosen(app),
-            PlayOption::Forge => self.play.launch_forge(app),
-            PlayOption::WithoutPackage => {
-                let with = app.play_with().is_none();
-                if let Err(why) = app.set_play_with(with) {
-                    app.error(why);
-                }
-            }
-        }
     }
 
     /// What a row says on hover: why it is off, else what it does, for
@@ -750,9 +640,6 @@ impl Studio {
                 Code::Find => "Find text in the script",
             };
             return Some(edit.off.unwrap_or(does).to_owned());
-        }
-        if let Entry::Play(option) = entry {
-            return Some(option.does(app));
         }
         let Entry::Def(d) = entry else { return None };
         if let Some(view) = catalogue::reference_view(app, d) {
@@ -867,11 +754,6 @@ impl Studio {
         self.file_rows(ui, app, "Open", actions);
     }
 
-    pub(super) fn play_rows(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        self.draw_rows(ui, app, &play_first(), actions);
-        self.draw_rows(ui, app, &play_options(), actions);
-    }
-
     fn draw_rows(&mut self, ui: &Ui, app: &mut App, rows: &[Row], actions: &mut Vec<Action>) {
         for row in rows {
             match row {
@@ -884,7 +766,6 @@ impl Studio {
                 }
                 Row::Item(item) => {
                     if item.entry.id() == Some("play-headset") {
-                        self.play_on_row(ui, app);
                         self.bots_row(ui, app);
                     }
                     let state = self.native_state(app, item.entry);
@@ -892,17 +773,12 @@ impl Studio {
                     let (id, key) = match item.entry {
                         Entry::Def(d) => (d.id.to_owned(), bound(d)),
                         Entry::Pane { id, .. } => (format!("pane-{id}"), Bound::None),
-                        Entry::Play(option) => (option.words().0.to_owned(), Bound::None),
                         Entry::RulesFind => ("rules-find".to_owned(), Bound::Shell(K::Find)),
                         Entry::RulesSelectAll => ("rules-select-all".to_owned(), Bound::Own("Cmd+A")),
                     };
                     // The words change (Undo names its owner); the id stays.
                     let row = MenuRow::new(&id, &state.title).does(&does).key(key).off(state.why.as_deref());
-                    let mut row = if matches!(item.entry, Entry::Play(PlayOption::WithoutPackage)) {
-                        row.check(state.checked)
-                    } else {
-                        row.mark(state.checked)
-                    };
+                    let mut row = row.mark(state.checked);
                     if let Some(icon) = entry_icon(item.entry) {
                         row = row.icon(icon);
                     }
@@ -941,7 +817,6 @@ impl Studio {
                 }
             },
             Entry::Pane { id, .. } => self.shell.pick(id),
-            Entry::Play(option) => self.pick_play_option(app, option),
             // The system runs these itself.
             Entry::RulesFind | Entry::RulesSelectAll => {}
         }
@@ -1109,13 +984,10 @@ mod tests {
         }
         let mut twice = Vec::new();
         for menu in Place::ALL {
-            // Play on and Bots are drawn by the toolbar (`play_on_row`, `bots_row`).
-            let also: &[Icon] = if menu == Place::Game { &[Icon::Device, Icon::Bot] } else { &[] };
+            // Bots is drawn by the toolbar (`bots_row`).
+            let also: &[Icon] = if menu == Place::Game { &[Icon::Bot] } else { &[] };
             walk(menu.title(), &rows(menu), also, &mut twice);
         }
-        let mut play = play_first();
-        play.extend(play_options());
-        walk("Play", &play, &[Icon::Device, Icon::Hand, Icon::Vehicle, Icon::Refresh, Icon::Split], &mut twice);
         assert!(twice.is_empty(), "{twice:#?}");
     }
 

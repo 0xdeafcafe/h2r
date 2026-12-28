@@ -150,6 +150,24 @@ impl PendingEdit {
         "Saves this one, into the package it goes to"
     }
 
+    /// Where Save puts it, as the Changes pane says it.
+    pub fn kept_in(&self, app: &App) -> String {
+        match self {
+            Self::Strings { package, .. } | Self::Clouds { package, .. } | Self::World { package, .. } => {
+                format!("Save to {}", app.package_name(package))
+            }
+            edit if !edit.saves_here() => "Save it on its own page".to_owned(),
+            Self::Draft(_) => "Save to its package".to_owned(),
+            _ => format!("Save to {}", app.working_summary().name),
+        }
+    }
+
+    /// Whether it is the open level, with the tags it holds: what a running
+    /// game takes one by one.
+    pub fn is_level(&self) -> bool {
+        matches!(self, Self::Tool(ToolKind::Scenario))
+    }
+
     /// The row's words in the dialog and in a refusal.
     pub fn label(&self, app: &App) -> String {
         match self {

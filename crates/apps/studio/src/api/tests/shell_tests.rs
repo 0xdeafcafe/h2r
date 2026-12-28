@@ -523,6 +523,31 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     assert_eq!(e.code, code::REFUSED);
 }
 
+/// An agent opens both menus of the Play bar and reads what the bar says. It
+/// picks a way there; a place is `device.target`'s, and linking no method's.
+#[test]
+fn an_agent_opens_and_reads_the_play_bar() {
+    use crate::app::play_way::{Menu, Way};
+    let t = Temp::new("shell-play-bar");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    for (item, menu) in [("play-ways", Menu::Ways), ("play-where", Menu::Places)] {
+        assert_eq!(call(&mut api, &mut app, m::SHELL_MENU, json!({"item": item}))["opened"], item);
+        assert_eq!(app.play_bar.opens, Some(menu));
+    }
+    let bar = call(&mut api, &mut app, m::SHELL_MENUS, json!({"match": "play"}))["play"].clone();
+    assert_eq!(bar["words"], app.play_bar().words);
+    assert_eq!(bar["place"], app.play_place());
+    assert_eq!(bar["ways"].as_array().unwrap().len(), Way::ALL.len());
+
+    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "play-where", "pick": "tv"})).unwrap_err();
+    assert!(e.code == code::INVALID_PARAMS && e.message.contains("device.target"), "{}", e.message);
+    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "play-ways", "pick": "fly"})).unwrap_err();
+    assert!(e.message.contains("walk, round, watch, forge"), "{}", e.message);
+    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "play-ways", "pick": "round"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "starting it needs the window");
+}
+
 /// `session.methods` narrows by prefix and words, and `brief` is one line
 /// a method.
 #[test]

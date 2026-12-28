@@ -121,6 +121,8 @@ impl ConsoleUi {
 
     fn panes(&mut self, ui: &Ui, app: &mut App, [w, h]: [f32; 2], focused: bool, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         let mut jobs = app.jobs.list();
+        // Counted before the filter, so "in all" is all of them.
+        let ran = jobs.as_array().cloned().unwrap_or_default();
         if let Some(rows) = jobs.as_array_mut() {
             rows.retain(|job| match self.output_filter {
                 1 => job["state"] == "running", 2 => job["state"] == "failed", _ => true,
@@ -185,7 +187,7 @@ impl ConsoleUi {
                 let tip = Tip::new("Jobs", "Shows all jobs, running work or failures");
                 let choose = Combo::new("output-filter", tip, choices[self.output_filter], size::OUTPUT_FILTER).bar()
                     .choose_with_footer(ui, &choices, self.output_filter, |width| {
-                        let count = summary(rows, tasks.len());
+                        let count = summary(&ran, tasks.len());
                         if !count.is_empty() {
                             words::paragraph(ui, &count, t::DIM, width);
                         }
@@ -293,8 +295,8 @@ impl ConsoleUi {
                         let subtitle = crate::ui::kit::lines::short_paths(&subtitle);
                         let amount = task.map(|t| t.amount.text()).filter(|s| !s.is_empty());
                         let end = amount.unwrap_or_else(|| {
-                            if state == "success" && let (Some(start), Some(end)) = (job["started_at"].as_u64(), job["ended_at"].as_u64()) {
-                                return format!("{} s", end.saturating_sub(start) / 1000);
+                            if state == "success" {
+                                return time_of(job, now_ms());
                             }
                             line.clone()
                         });

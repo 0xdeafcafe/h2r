@@ -379,6 +379,7 @@ a pane never repeats its name.
 | A list and its item | two `touch::scroll`s, a 1 pt line between | The list at the left, a third of the pane at most. The item beside it scrolls alone |
 | Log | `lines::list`, `lines::line`, `lines::Pick::navigate` | Lines touch, so a picked run is one band. The time has a column of its own. Only the focused log handles Copy. It offers **Copy 3 lines** while lines are picked, else **Copy all**. Moving the pick reveals it once. Scrolling afterwards leaves the pick alone |
 | Empty | `states::pane`, `feedback::empty` | One state for the pane, in its middle: icon, words, what fills it and at most one button |
+| Nothing to do | `feedback::quiet` | One dim line in the middle, for a pane where empty is good news (Changes, Review): no icon, no button |
 | A blank terminal | `ui/console/terminal.rs` | While its program has printed nothing: what to do; an unfocused cursor stays a hollow box |
 
 A pane's tab and its word at the window's edge end in its count

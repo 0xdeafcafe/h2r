@@ -1364,16 +1364,16 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_MENU,
-        "Perform a menu item by `item`: its id or its label in any case (shell.menus lists them). A window item (a file picker, a gizmo, Play) is queued for the window's next frame (`queued`); REFUSED without a window or while unavailable. A bar item (Open a level, Strings, Bake lightmaps...) runs at once (`result`). `account` answers live.status: sign in and out with live.sign_in and live.sign_out; the Codex rows (`codex-sign-in`, `codex-sign-out`, `codex-test`, `codex-status`) run their codex.* method, and `codex` answers codex.status. The level picker (`maps`) opens for shell.capture too. An unknown item is refused naming every valid id",
-        r#"{"item":"string"}"#,
-        r#"{"queued?":"string","result?":"any"}"#,
+        "Perform a menu item by `item`: its id or its label in any case (shell.menus lists them). A window item (a file picker, a gizmo, Play) is queued for the window's next frame (`queued`); REFUSED without a window or while unavailable. A bar item (Open a level, Strings, Bake lightmaps...) runs at once (`result`). `account` answers live.status: sign in and out with live.sign_in and live.sign_out; the Codex rows (`codex-sign-in`, `codex-sign-out`, `codex-test`, `codex-status`) run their codex.* method, and `codex` answers codex.status. The level picker (`maps`) opens for shell.capture too. `play-ways` opens the menu of Play and `play-where` the box of places beside it (`opened`), for the window's next frame or shell.capture; `pick` (walk, round, watch or forge) with `play-ways` makes that way what Play does on this level and starts it. A place is picked with device.target, and only a person links a device. An unknown item is refused naming every valid id",
+        r#"{"item":"string","pick?":"string"}"#,
+        r#"{"queued?":"string","opened?":"string","result?":"any"}"#,
         r#"{"item":"snap-grid"}"#,
     ),
     def(
         m::SHELL_MENUS,
-        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now; an item that is off carries `why`, the reason shown in the menu tooltip and the command pane. `group` is the menu's submenu or section (File > Sources, Game > Inspect). `menu` keeps one menu (a word of its name: File, View, Level, Tag, Game, Animate, Tools, Window, Help), `match` the items whose id or label holds a word",
+        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now; an item that is off carries `why`, the reason shown in the menu tooltip and the command pane. `group` is the menu's submenu or section (File > Sources, Game > Inspect). `menu` keeps one menu (a word of its name: File, View, Level, Tag, Game, Animate, Tools, Window, Help), `match` the items whose id or label holds a word. `play` is the Play bar as it reads: `words` on the button, `place` in the box beside it (`Living room, 43%` while that device is got ready, when `coming` has the percent, the seconds left where they are known and the status bar's line), `game_type` where the way takes one, and the `ways` and `places` it offers",
         r#"{"menu?":"string","match?":"string"}"#,
-        r#"{"items":"[{id,menu,group?,label,shortcut,kind,enabled,why?,current,methods?}]"}"#,
+        r#"{"items":"[{id,menu,group?,label,shortcut,kind,enabled,why?,current,methods?}]","play":"{words,place,game_type,coming:{percent,left_s,line}|null,ways:[{id,words,chosen}],places:[{id,name,state,chosen}]}"}"#,
         r#"{"menu":"file"}"#,
     ),
     def(
@@ -2059,6 +2059,9 @@ impl Api {
     fn shell_menu(&mut self, app: &mut App, p: &P) -> Reply {
         use crate::app::commands::{BarTarget, menu_bar};
         let asked = p.str("item")?;
+        if let Some(menu) = crate::app::play_way::Menu::of_id(asked) {
+            return menu_bar::play(app, self.window, menu, p);
+        }
         let id = menu_bar::resolve(asked).ok_or_else(|| menu_bar::unknown(asked))?;
         if id == menu_bar::ACCOUNT {
             return Ok(json!({"result": self.call(app, m::LIVE_STATUS, Value::Null)?}));

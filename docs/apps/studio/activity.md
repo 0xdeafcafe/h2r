@@ -38,6 +38,7 @@ While a source opens, the Open dialog shows its current stage and progress.
 **Carry on behind** closes the dialog while opening continues. **Stop** cancels
 the read. Both the status bar and Output report the same task.
 | A device build (`DeviceBuild`) | `device`, `Device <action> (<target>)`, step its last line | none |
+| A package on its way into the level (`Pairing::package_build`) | `package-build`, `Building <package> into <level>, <n> s` | none |
 | The game on its way to a device (`Board::runs`, [Devices](design/devices.md#getting-there)) | `on-device:<id>`, `Playing on <name>`, step what is happening. A press opens the page at that device | stages done of 6 |
 | A window capture past 750 ms (`WindowCapture::running_for`) | `capture`, `Capturing the window` | none |
 | An AI job (`ai::Hub::jobs`) | `ai:<id>`, `Generating <kind>`, step its note | its progress once above 0 |
@@ -47,6 +48,9 @@ only) or unknown. Unknown draws an indeterminate bar: an accent segment
 sweeping the track (`feedback::progress_at`).
 
 ### The status bar's cells
+
+What Play waits for is left out: the status bar's line has it, and the box
+beside Play ([frame.md](frame.md#the-play-button)).
 
 `work_cells` and `error_cells` (`ui/shell/foot.rs`) make them, left to right:
 

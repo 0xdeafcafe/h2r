@@ -535,6 +535,7 @@ pub(crate) fn pane_tabs(ui: &Ui, id: &str, all: &[PaneTab<'_>], tips: &[&str], o
         hit = at.clicked.then_some(n).or(tab_step(ui, id, at.focused, n, all.len(), |_| true)).or(hit);
         left += w;
     }
+    super::tips::keep_clear([x, y], [left, y + size::FOOT_TAB]);
     end_at(ui, [x, y + size::FOOT_TAB]);
     hit
 }
@@ -564,6 +565,7 @@ pub(crate) fn edge_tabs(ui: &Ui, id: &str, all: &[(&str, PaneTab<'_>)], on: Opti
         fill(&dl, [at.min[0], at.max[1] - BAR], at.max, bar);
         at.ring(ui, &dl, false);
         hit = at.clicked.then_some(n).or(tab_step(ui, id, at.focused, n, all.len(), |_| true)).or(hit);
+        super::tips::keep_clear(at.min, at.max);
     }
     hit
 }

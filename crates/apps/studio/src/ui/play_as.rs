@@ -1,7 +1,7 @@
 //! Which game Play plays the level in: this one, or the original Xbox's file
 //! of it (docs/apps/studio/xbox-export.md, "Play it as the original has it").
-//! One list of rows for every place that offers it: the World, and beside
-//! Play the wider choice of where to play ([`super::play_on`]).
+//! It is the World's choice; a pick of this computer beside Play
+//! ([`super::play_on`]) brings this game back.
 
 use dear_imgui_rs::Ui;
 

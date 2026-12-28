@@ -341,6 +341,12 @@ pub(crate) fn in_play(app: &App) -> bool {
         && app.pairing.link.as_deref().and_then(|l| l.own.as_ref()).is_some_and(|own| own.running)
 }
 
+/// A game is linked and played, this computer's or another's.
+#[cfg(feature = "native")]
+fn game_runs(app: &App) -> bool {
+    !app.pairing.held && app.pairing.link.as_deref().is_some_and(|link| link.paired)
+}
+
 /// A connected game's stream can carry a player or game camera to follow.
 #[cfg(feature = "native")]
 fn follow_rows(cx: &mut Cx<'_, '_>) {
@@ -410,6 +416,13 @@ pub(super) fn show_rows(cx: &mut Cx<'_, '_>) {
     let mut layers = cx.app.layers.clone();
     if MenuRow::new("show-names", "Names").does("Writes its name beside everything marked").check(layers.all_labels).show(ui) {
         layers.all_labels = !layers.all_labels;
+    }
+    #[cfg(feature = "native")]
+    if game_runs(cx.app) {
+        let on = layers.marked(LayerId::Live);
+        if MenuRow::new("show-live", "Things in the running game").does("Marks what is in the game now, over the level").check(on).show(ui) {
+            flip(&mut layers, &[LayerId::Live]);
+        }
     }
     for (n, (words, does, ids)) in often().into_iter().enumerate() {
         let on = ids.iter().any(|id| layers.marked(*id));

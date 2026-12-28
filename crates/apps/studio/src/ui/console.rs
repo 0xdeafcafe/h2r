@@ -89,6 +89,9 @@ enum View {
     Director,
 }
 
+/// Wider than this, the bar has room for the box naming the running game.
+const NAMES_GAME: f32 = 420.0;
+
 const VIEWS: [(View, &str, &str); 4] = [
     (View::Game, "Game", "Reads a HaloScript expression in the connected game"),
     (View::Terminal, "Terminal", "A shell in the workspace. Return on its tab types in it"),
@@ -183,7 +186,7 @@ impl ConsoleUi {
             End::Left => {
                 let words = VIEWS.map(|(_, words, does)| (words, does));
                 let to = tabs::strip_tabs(ui, "console-view", &words, on);
-                if self.view == View::Game && w > 420.0 {
+                if self.view == View::Game && w > NAMES_GAME {
                     bar::gap(ui);
                     let tip = Tip::new("Game", "The running game that receives the commands");
                     Combo::new("console-game", tip, self.game.level(), size::CONSOLE_GAME).icon(Icon::Level).bar().list(ui, || {

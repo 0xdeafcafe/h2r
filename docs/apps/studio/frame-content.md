@@ -122,7 +122,7 @@ what fills it ([Foot panes](design-standards.md#foot-panes)).
 |---|---|---|
 | Problems | errors, warnings and notes as switches with their counts, the source, a search and **Check again** | findings as rows, a repeated one folded under one row with its occurrences; what a row is about at its end as a link, **Copy**, **Copy path** and **Show in Finder** in its menu |
 | Output | **Run a job…**, the job filter, **Open log** for a bake, Copy and **Stop** while it runs. The Copy tool's menu has **Log file** | work running under **Running in the window**, followed by two-line **Jobs** rows. Bake steps show elapsed time, state and result. Select a step to open its place in the log |
-| Changes | Save on an unsaved row | Unsaved edits and saved edits waiting for the game to reload |
+| Changes | Undo, Redo, Save all, and Reload level when a change needs it | Each change and where it is kept, and where it stands in the running game |
 | Review | Back to the queue and **History** | Work awaiting a verdict. A row opens the review with the same owner controls as in History |
 | Console | **Game**, **Terminal**, **Log** and **Director**. The Game shows the connected game, Copy and Clear | HaloScript queries, a terminal, the app log, or the [Director](director.md)'s run |
 | Chat | **Conversations**, new conversation, **Connections** and **Settings** | Conversations, responses and the message box shared with the side Assistant |

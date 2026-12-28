@@ -1030,6 +1030,33 @@ pub(crate) fn drawn_row(
     TableRow::Dense.drawn(ui, id, tip, columns, selected, focused, draw)
 }
 
+/// A dense row whose cells may each have an ink of their own, as a state
+/// does. A row that is lit or off keeps the row's ink in every cell.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn inked_row(
+    ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, columns: &[Column<'_>], cells: &[(&str, Option<[f32; 4]>)],
+    selected: bool, focused: bool,
+) -> Touch {
+    let grid = Rows::here(ui).unwrap_or_default().table_grid(ui);
+    let height = TableRow::Dense.height();
+    let hit = TableRow::Dense.drawn(ui, id, tip, columns, selected, focused, |n, [x, y], w, ink| {
+        let (words, own) = cells.get(n).copied().unwrap_or_default();
+        let own = own.filter(|_| ink == t::TEXT).unwrap_or(ink);
+        if n > 0 {
+            cell(ui, &columns[n], [x, y], w, height, own, words);
+            return;
+        }
+        if grid.icon + size::ICON <= x + w {
+            let alpha = if ink == t::DISABLED { DISABLED_ICON } else { 1.0 };
+            icon::on_face(ui, icon, [grid.icon, mid(y, height, size::ICON)], size::ICON, alpha, ink == t::ON_SELECTED);
+        }
+        text(ui, &theme::paint(), grid.name, y, height, x + w - space::icon() - grid.name, own, words);
+    });
+    let words: Vec<&str> = cells.iter().map(|(words, _)| *words).collect();
+    crate::ui::interact::copy_row(ui, &words);
+    hit
+}
+
 /// Dense data shares the list pitch. File and binding tables have taller
 /// cells. A binding's second column holds the current shortcut. In a
 /// four-column binding table, the third column is the default shortcut.

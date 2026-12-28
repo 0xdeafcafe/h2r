@@ -723,7 +723,7 @@ impl App {
 
     /// Whether a mouth given to sound `id`, or to any with none, is not in
     /// the package yet.
-    pub(super) fn mouths_unsaved(&self, id: Option<TagId>) -> bool {
+    pub(crate) fn mouths_unsaved(&self, id: Option<TagId>) -> bool {
         // Asked every frame, of a map with none nearly always.
         if self.audition.mouth.edits.is_empty() {
             return false;

@@ -1013,11 +1013,6 @@ flowchart LR
 | Player | controller 0, signed in before Create (`editor_bots::profile`) with the profile UI's own calls: its last profile, else the first saved profile in the data dir, else a new saved profile named "Studio". The session seats it beside the bots, the round starts with one local player and N phantoms, and the Player camera and Studio's input drive it |
 | During a round | `bots.add` and `bots.remove` change a running game's bots ([agent-api-sim.md](../../extensions/agent/agent-api-sim.md#seating-bots)) |
 
-**Changes during play** separates the host's journal from pending edits.
-The unsaved count opens Changes. The two view switches affect Studio.
-Reload level checks the host's reload or relaunch route, session permissions
-and any operations in progress. Reloading ends the current round.
-
 **Bots** shows the number in this round from the host’s `bots.stats`. The heading offers Add and Refresh. Add requests
 one new bot and Remove names one seat. The pane reads the host again
 after a change. A refused request leaves the next start alone.
@@ -1029,6 +1024,31 @@ count (None, 1 to 15) and the difficulty, each from a list, and
 Every later start passes it (`Launch::bots`) until it is changed, a Forge
 start and a multiplayer level on a
 [device](../device-play/device-play.md#the-level-that-is-open) included. Without bots the game is the level boot's local game.
+
+### Changes while the game runs
+
+**Changes** at the foot of the window is the one list of what is not saved
+(`ui/shell/window_panes/changes.rs`). While a game runs, on this computer or
+on a device, its table says where each change stands in it
+(`ui/play/changes.rs`):
+
+| In the game | When |
+|---|---|
+| Live | the game's journal says it has it |
+| Next load | the game reads it as the level loads |
+| Not sent | nothing the game said is of it, or edits are not being sent |
+| Refused | the game turned it down |
+
+The status bar says why while the pointer is on the row. An unsaved edit is
+matched to what the game said by where it is in the game, else by its tag and
+path. What the game has that no unsaved edit is of has a row too. The tab's
+count is the number of rows.
+
+**Reload level** is over the table only when a change needs it. It checks the
+host's reload or relaunch route, the session's permissions and any operation
+in progress, and ends the round. **Things in the running game** is in the
+view's Show menu, and **Show each moment as it arrives** in the Game pane's
+Advanced.
 
 ### Forge in the own game
 
