@@ -28,7 +28,7 @@ type Options struct {
 	repo, book, design                   string
 	crashAt                              int
 	goOn                                 bool
-	all, ickGame                         bool
+	all, ickGame, outside                bool
 }
 
 func main() {
@@ -53,6 +53,7 @@ func main() {
 	flag.BoolVar(&o.goOn, "go-on", false, "while writing steps: a failed step ends nothing and resets nothing")
 	flag.BoolVar(&o.all, "all", false, "do the optional features too")
 	flag.BoolVar(&o.ickGame, "ick-game", false, "let ick start a game of its own where a step asks it to")
+	flag.BoolVar(&o.outside, "outside", false, "allow calls that use an account, a model or a linked device")
 	flag.Parse()
 	if err := o.settle(); err != nil {
 		fmt.Fprintln(os.Stderr, "studio-run:", err)

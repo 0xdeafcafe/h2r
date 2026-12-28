@@ -288,7 +288,7 @@ func (r *Run) quiet(steps []*Step) bool {
 			continue
 		}
 		params, lack := r.fill(s.Params)
-		if lack != "" || (startsGame[s.Method] && !r.o.ickGame) {
+		if lack != "" || r.o.held(s) != "" {
 			good = false
 			continue
 		}
@@ -420,7 +420,14 @@ func (r *Run) steps(f *File, ft *Feature, steps []*Step) (bool, error) {
 		t := time.Now()
 		switch s.Kind {
 		case "reset":
-			err = r.clean(f)
+			if ft.Num == 0 {
+				r.age++
+				if r.empty() != nil {
+					err = r.again(f, "c")
+				}
+			} else {
+				err = r.clean(f)
+			}
 		case "restart":
 			r.ick.stop()
 			if err = r.ick.start(180 * time.Second); err == nil {
@@ -450,11 +457,6 @@ func (r *Run) steps(f *File, ft *Feature, steps []*Step) (bool, error) {
 	return good, nil
 }
 
-// Calls that start the game, or matches of it, as a process of ick's own.
-var startsGame = map[string]bool{
-	"game.start": true, "game.play": true, "playtest.run": true, "train.start": true, "train.watch": true, "play_check.start": true, "check.sweep": true,
-}
-
 // one makes one call and judges the bare answer.
 func (r *Run) one(res *Result, s *Step) bool {
 	bad := func(state, why string) bool {
@@ -469,8 +471,8 @@ func (r *Run) one(res *Result, s *Step) bool {
 	if s.Kind == "c" && r.has != nil && !r.has[s.Method] {
 		return bad("notrun", "this ick has no "+s.Method)
 	}
-	if s.Kind == "c" && startsGame[s.Method] && !r.o.ickGame {
-		return bad("notrun", "it would start a game from ick, and --ick-game was not given")
+	if why := r.o.held(s); why != "" {
+		return bad("notrun", why)
 	}
 	t := time.Now()
 	v, err := r.call(s.Kind, s.Method, params, s.Limit)
@@ -695,6 +697,7 @@ func (r *Run) empty() error {
 	}
 	for _, c := range [][2]string{
 		{"tour.stand_in", `{"clear":true}`},
+		{"forge.mode", `{"on":false}`},
 		{"doc.close", `{"doc":"map","discard":true}`},
 		{"shell.front", `{"tab":"home"}`},
 	} {

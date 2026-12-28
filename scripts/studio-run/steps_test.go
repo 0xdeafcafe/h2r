@@ -119,3 +119,16 @@ func TestTheSourceIsRead(t *testing.T) {
 		t.Fatal(bad)
 	}
 }
+
+func TestGamesAndAccountsAreHeldBack(t *testing.T) {
+	ask := &Step{Kind: "c", Method: "assistant.send"}
+	play := &Step{Kind: "c", Method: "playtest.run"}
+	o := &Options{}
+	if o.held(ask) == "" || o.held(play) == "" || o.held(&Step{Kind: "c", Method: "doc.open"}) != "" {
+		t.Fatal("a plain run starts no game and asks nobody")
+	}
+	o = &Options{ickGame: true, outside: true}
+	if o.held(ask) != "" || o.held(play) != "" {
+		t.Fatal("asked for by name, they are made")
+	}
+}
