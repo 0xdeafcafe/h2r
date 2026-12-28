@@ -276,7 +276,7 @@ fn put_tree_in(
             {
                 2
             }
-            b"bitm" if h1.find(h1_map::Group::new(b"bitm"), name).is_none() => 3,
+            b"bitm" if !h1.holds(h1_map::Group::new(b"bitm"), name) => 3,
             _ => 0,
         }
     };

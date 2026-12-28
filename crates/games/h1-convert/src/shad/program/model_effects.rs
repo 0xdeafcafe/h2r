@@ -77,14 +77,13 @@ pub fn chicago_default(map: &H1Map, tag: &Tag) -> Result<Option<h1_map::TagId>> 
         return Err(Error::Invalid("unsupported Chicago null stage"));
     }
     let globals = map
-        .find(Group::new(b"matg"), r"globals\globals")
+        .globals_refs(h1_map::GlobalsRefs { block: 0x134, row: 0xbc, at: 0xac, first: false })?
+        .filter(|g| g.name.eq_ignore_ascii_case(r"globals\globals"))
         .ok_or(Error::Invalid("missing rasterizer globals"))?;
-    let rasterizer = block(map.tag_data(globals)?, 0x134)?;
-    if rasterizer.count != 1 {
+    let [data] = globals.refs.as_slice() else {
         return Err(Error::Invalid("missing rasterizer data"));
-    }
-    let data = map.read(rasterizer.address, 0xbc)?;
-    let default = TagRef::read(data, 0xac)
+    };
+    let default = TagRef::read(data, 0)
         .filter(|r| r.group == Group::new(b"bitm") && !r.id.is_none())
         .ok_or(Error::Invalid("missing rasterizer default 2D bitmap"))?;
     Ok(Some(default.id))

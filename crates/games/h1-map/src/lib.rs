@@ -29,6 +29,7 @@ pub mod phase;
 pub mod protect;
 mod format;
 mod reader;
+mod reads;
 pub mod resource;
 pub mod scenario;
 mod space;
@@ -39,6 +40,7 @@ pub use bump::BumpPalette;
 pub use protect::Protection;
 pub use format::*;
 pub use reader::{H1Map, Resolved, ResourceReport, SND_HEADER_LEN, parse_header};
+pub use reads::{GlobalsRefs, GlobalsRows, Reads};
 pub use resource::{ResourceKind, ResourceMap, ResourceMaps, TextDonor};
 pub use space::Space;
 

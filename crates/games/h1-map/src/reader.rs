@@ -35,6 +35,8 @@ pub struct H1Map {
     no_bump_palette: Option<String>,
     /// What was put back in a protected map.
     protection: Option<Protection>,
+    /// What a conversion reads ([`crate::Reads`]).
+    notes: crate::reads::Notes,
 }
 
 /// Where a tag a resource map holds was found ([`H1Map::resolve`]).
@@ -326,6 +328,7 @@ impl H1Map {
             bump_palette: None,
             no_bump_palette: None,
             protection: None,
+            notes: Default::default(),
         };
         if map.index.tag_count > MAX_TAGS {
             return Err(Error::Invalid(format!("{} tags", map.index.tag_count)));
@@ -479,7 +482,23 @@ impl H1Map {
 
     /// Every tag, in tag array order.
     pub fn tags(&self) -> &[Tag] {
+        self.notes.listed();
         &self.tags
+    }
+
+    /// [`H1Map::tags`], not noted as read.
+    pub(crate) fn every_tag(&self) -> &[Tag] {
+        &self.tags
+    }
+
+    /// Whether any tag is of `group` or derives from it. Not noted as read:
+    /// it tells a null reference from other words, and a tag's hash has it.
+    pub fn has_group(&self, group: Group) -> bool {
+        self.tags.iter().any(|t| t.group == group || t.parent == group || t.grandparent == group)
+    }
+
+    pub(crate) fn notes(&self) -> &crate::reads::Notes {
+        &self.notes
     }
 
     /// The tag with this ID; the salt must match too.
@@ -494,13 +513,24 @@ impl H1Map {
     /// a doubled separator is one, [`tag_path`]).
     pub fn find(&self, group: Group, name: &str) -> Option<&Tag> {
         let name = tag_path(name);
-        self.tags
-            .iter()
-            .find(|t| t.group == group && t.name.eq_ignore_ascii_case(&name))
+        let found = self.tags.iter().find(|t| t.group == group && t.name.eq_ignore_ascii_case(&name));
+        match found {
+            Some(t) => self.notes.tag(t),
+            None => self.notes.listed(),
+        }
+        found
+    }
+
+    /// Whether [`H1Map::find`] finds one, not noted as read: for a name made
+    /// from a tag's own, whose hash already stands for it.
+    pub fn holds(&self, group: Group, name: &str) -> bool {
+        let name = tag_path(name);
+        self.tags.iter().any(|t| t.group == group && t.name.eq_ignore_ascii_case(&name))
     }
 
     /// The scenario tag the index header names.
     pub fn scenario(&self) -> &Tag {
+        self.notes.listed();
         self.tag(self.index.scenario).expect("checked when opened")
     }
 
@@ -526,6 +556,12 @@ impl H1Map {
     /// resource map ([`Tag::resource`]) that resource's bytes, whose block
     /// addresses are offsets into them (see [`H1Map::tag_view`]).
     pub fn tag_data(&self, tag: &Tag) -> Result<&[u8]> {
+        self.notes.tag(tag);
+        self.tag_bytes(tag)
+    }
+
+    /// [`H1Map::tag_data`], not noted as read.
+    pub(crate) fn tag_bytes(&self, tag: &Tag) -> Result<&[u8]> {
         if tag.resource.is_some() {
             return match self.resolve(tag)? {
                 Resolved::Resource { bytes, .. } => Ok(bytes),
@@ -557,6 +593,7 @@ impl H1Map {
     /// for a text tag with no `loc.map`, in the first text donor holding
     /// the tag's group and path. Not found is a named error.
     pub fn resolve(&self, tag: &Tag) -> Result<Resolved<'_>> {
+        self.notes.tag(tag);
         let kind = ResourceKind::of_group(tag.group).ok_or_else(|| {
             Error::Invalid(format!("a {} tag is not in a resource map", tag.group))
         })?;
