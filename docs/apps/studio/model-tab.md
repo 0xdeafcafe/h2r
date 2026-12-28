@@ -18,7 +18,7 @@ undo, or through a package as an animation item.
 | Model | `tree.rs` | parts, what the look carries, points, materials, bones, and the tags it bumps, falls and plays by |
 | Looks | `looks.rs` | the variants by part |
 | Damage | `damage.rs` | each part's steps, on the model as it is worn down |
-| Shape | `ui/modeling.rs` | the render model's sections, of the open level |
+| Shape | `shape/mod.rs` | the render model's sections, of the open level |
 | Clips | `clips.rs` | the player |
 | Bring clips | `port.rs` | porting |
 | Properties | `side.rs` | what is picked |

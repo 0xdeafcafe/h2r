@@ -1001,6 +1001,9 @@ impl Studio {
         {
             app.release_world_tool(ui.time());
         }
+        if app.front_page() == crate::app::shell::Page::World && app.world_tool() == WorldTool::Geometry && self.geometry_running(ui) {
+            return;
+        }
         let mut context = self.key_context(app, ui.frame_count());
         interact::set_context(context);
         // The Edit menu's placement edits read this too
@@ -1334,20 +1337,7 @@ impl Studio {
         if app.shape_has_keys() {
             return;
         }
-        // Edit mode has the keys: the Blender preset on the open mesh
-        // (docs/tools/mesh-edit/modeling.md, "Keys").
-        let mut asked = Vec::new();
-        let taken = self.viewport.mesh_keys(ui, &app.desk(), &mut asked);
-        actions.extend(crate::viewport::action::queued(asked));
-        if taken {
-            return;
-        }
-        // The whole BSP has them while it is open (viewport/bsp_whole.rs).
-        let hovered = self.viewport.hovered();
-        let mut asked = Vec::new();
-        let taken = !self.viewport.looking() && self.viewport.tools.whole.keys(ui, &app.desk(), hovered, &mut asked);
-        actions.extend(crate::viewport::action::queued(asked));
-        if taken {
+        if !popup && self.geometry_keys(ui, app, actions) {
             return;
         }
         // The nudge keys, under the mouse.

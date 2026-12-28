@@ -38,7 +38,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
 use crate::ui::kit::{bar, feedback, menu, tabs};
-use crate::ui::screens::world::land;
+use crate::ui::screens::world::{land, view};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// The Timeline's height to start.
@@ -46,10 +46,8 @@ const LINE_H: f32 = 328.0;
 const SPEED_W: f32 = 72.0;
 const FROM_W: f32 = 168.0;
 const SHOW_W: f32 = 76.0;
-const GROUND_W: f32 = 84.0;
-/// Under these the words before the lists go, then what is least asked for.
+/// A narrower bar drops the words and puts overflow behind the kit arrow.
 const WORDS: f32 = 900.0;
-const LISTS: f32 = 640.0;
 const ADD: &str = "##effect-add-list";
 const START: &str = "##effect-start-list";
 
@@ -312,6 +310,66 @@ impl EffectScreen {
             cx.actions.push(line::edit(open.tag, Edit::Add { kind, reference: Some(Reference { group: class, path }), marker: None, at }, None));
         }
     }
+
+    /// Settings for this preview. The lamp on the bar sets the light in
+    /// the level, while particles here use their own colours.
+    fn backdrop(&mut self, cx: &mut Cx<'_, '_>) {
+        let tip = Tip::new("Backdrop", "Choose the background for the preview. The lamp changes the level's lighting");
+        land::property(cx.ui, "effect-backdrop-row", tip, None, |width| {
+            let _ = super::lit_by::backdrop(cx, "effect-backdrop", width);
+        });
+        if cx.app.model_view.backdrop == crate::app::pose_background::Backdrop::Plain {
+            let tip = Tip::new("Behind it", "Choose a light or dark background");
+            land::property(cx.ui, "effect-ground-row", tip, None, |width| self.film.ground(cx.ui, width));
+        }
+    }
+
+    fn playback(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, wide: bool) {
+        let ui = cx.ui;
+        let length = self.length();
+        let mut nothing = None;
+        if let Some(Shown::Effect(open)) = &self.shown {
+            nothing = open.line.items.is_empty().then_some("There is nothing in it yet");
+            if Tool::new("effect-add", Icon::Add, "Add", "Puts something in the effect where the clock is").key(Bound::None).more().off(open.off).show(ui) {
+                menu::open_below(ui, ADD, false);
+            }
+            if let Some(_list) = menu::popup(ui, ADD) {
+                line::adds(cx, open, When::Time(f64::from(self.film.time)));
+            }
+            bar::gap(ui);
+        }
+        let still = matches!(&self.shown, Some(Shown::Alone(a)) if a.kind() == Kind::Flare).then_some("A flare has no time of its own");
+        self.film.transport(ui, "effect", length, nothing.or(still));
+        bar::gap(ui);
+        if wide {
+            bar::word(ui, "Speed");
+        }
+        self.film.speeds(ui, SPEED_W);
+        match &self.shown {
+            Some(Shown::Effect(_)) => {
+                bar::gap(ui);
+                if wide {
+                    bar::word(ui, "Fired from");
+                }
+                self.film.fired_from(ui, cx.app, FROM_W);
+                bar::next(ui);
+                if Tool::new("effect-again", Icon::Refresh, "Again", "Plays it once more from the start").key(Bound::None).off(nothing).show(ui) {
+                    self.film.again();
+                }
+            }
+            Some(Shown::Alone(alone)) if alone.kind() == Kind::Particles => {
+                bar::gap(ui);
+                if wide {
+                    bar::word(ui, "Seen in");
+                }
+                if self.alone.played_in(cx, tag, FROM_W) {
+                    self.film.go(0.0);
+                    self.film.fit();
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 impl Screen for EffectScreen {
@@ -356,6 +414,7 @@ impl Screen for EffectScreen {
         if pane == "properties" && self.shown.is_some() {
             let tip = Tip::new(tag::reach::WORDS, "What an edit of it changes: one thing, all that uses it on this map, or every map");
             land::property(cx.ui, "effect-reach", tip, None, |w| tag::reach::draw(cx.ui, cx.app, &mut cx.studio.tags, tag, w, Bound::None, cx.actions));
+            self.backdrop(cx);
         }
         match (pane, &self.shown) {
             ("properties", Some(Shown::Effect(open))) => self.side.draw(cx, open, &mut self.line, &self.film),
@@ -388,78 +447,33 @@ impl Screen for EffectScreen {
         const VIEWS: [(&str, &str); 2] = [("Timeline", "What plays when, over the picture of it"), ("Form", "Every field of the tag, by its name")];
         let Some(tag) = self.ready(cx).and_then(Front::tag) else { return };
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let width = cx.room[0] - 2.0 * space::ICON;
-        let (wide, roomy) = (width >= WORDS, width >= LISTS);
-        let length = self.length();
-        let word = |words: &str| {
-            if wide {
-                bar::word(ui, words);
-                bar::next(ui);
-            }
-        };
-        let mut nothing = None;
-        if let Some(Shown::Effect(open)) = &self.shown {
-            nothing = open.line.items.is_empty().then_some("There is nothing in it yet");
-            if Tool::new("effect-add", Icon::Add, "Add", "Puts something in the effect where the clock is").key(Bound::None).more().off(open.off).show(ui) {
-                menu::open_below(ui, ADD, false);
-            }
-            if let Some(_list) = menu::popup(ui, ADD) {
-                line::adds(cx, open, When::Time(f64::from(self.film.time)));
-            }
-            bar::gap(ui);
-        }
-        let still = matches!(&self.shown, Some(Shown::Alone(a)) if a.kind() == Kind::Flare).then_some("A flare has no time of its own");
-        self.film.transport(ui, "effect", length, nothing.or(still));
-        if roomy {
-            bar::gap(ui);
-            word("Speed");
-            self.film.speeds(ui, SPEED_W);
-        }
-        match &self.shown {
-            Some(Shown::Effect(_)) => {
-                bar::gap(ui);
-                word("Fired from");
-                self.film.fired_from(ui, cx.app, FROM_W);
-                bar::next(ui);
-                if Tool::new("effect-again", Icon::Refresh, "Again", "Plays it once more from the start").key(Bound::None).off(nothing).show(ui) {
-                    self.film.again();
+        let width = cx.room[0];
+        let views = tabs::switch_width(ui, &VIEWS);
+        let picture = SHOW_W + view::LIGHT_W + 2.0 * bar::GAP;
+        let beside_views = width >= views + picture + 5.0 * size::TOOL + 2.0 * space::WORD;
+        let right = views + if beside_views { picture } else { 0.0 };
+        bar::tools(ui, "effect-more", width, right, |end, _| match end {
+            bar::End::Left => {
+                self.playback(cx, tag, width >= WORDS);
+                if !beside_views {
+                    bar::gap(ui);
+                    self.film.shows(ui, SHOW_W);
+                    bar::gap(ui);
+                    view::light(cx);
                 }
             }
-            Some(Shown::Alone(alone)) if alone.kind() == Kind::Particles => {
-                bar::gap(ui);
-                word("Seen in");
-                if self.alone.played_in(cx, tag, FROM_W) {
-                    // Its clock is the effect's now, or its own again.
-                    self.film.go(0.0);
-                    self.film.fit();
+            bar::End::Right => {
+                if beside_views {
+                    self.film.shows(ui, SHOW_W);
+                    bar::gap(ui);
+                    view::light(cx);
+                    bar::gap(ui);
+                }
+                if tabs::switch(ui, "effect-view", &VIEWS, 0) == Some(1) {
+                    tag::show(cx.app, "data");
                 }
             }
-            _ => {}
-        }
-        let left = ui.item_rect_max()[0];
-        let mut right = x + width - tabs::switch_width(ui, &VIEWS);
-        ui.set_cursor_screen_pos([right, y]);
-        if tabs::switch(ui, "effect-view", &VIEWS, 0) == Some(1) {
-            tag::show(cx.app, "data");
-        }
-        if cx.app.model_view.backdrop == crate::app::pose_background::Backdrop::Plain {
-            right -= bar::GAP + GROUND_W;
-            if right > left + space::WORD {
-                ui.set_cursor_screen_pos([right, y]);
-                self.film.ground(ui, GROUND_W);
-            }
-        }
-        right -= bar::GAP + super::lit_by::BACKDROP_W;
-        if right > left + space::WORD {
-            ui.set_cursor_screen_pos([right, y]);
-            let _ = super::lit_by::backdrop(cx, "effect-backdrop", super::lit_by::BACKDROP_W);
-        }
-        right -= bar::GAP + SHOW_W;
-        if right > left + space::WORD {
-            ui.set_cursor_screen_pos([right, y]);
-            self.film.shows(ui, SHOW_W);
-        }
+        });
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
@@ -532,3 +546,37 @@ fn shut(cx: &mut Cx<'_, '_>, why: &str) {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn effect_lamp_changes_the_level_light_and_keeps_the_preview_in_place() {
+    use crate::api::effect::tests::burst_map;
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button as Mouse, Step};
+
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, ..) = crate::app::tag_tests::app_with_registry(
+        dir.path(),
+        burst_map(),
+        tags::registry::Registry::builtin(),
+    );
+    let mut actions = Vec::new();
+    super::parts::open_tag(&mut app, EFFE, r"invented\burst", &mut actions);
+    for action in actions {
+        app.dispatch(action);
+    }
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    for _ in 0..4 {
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+    }
+    let lit = app.lit();
+    let backdrop = app.model_view.backdrop;
+    let picker = "pane-effect-properties>###effect-backdrop";
+    let before = h.scene.find(picker).unwrap().0;
+    h.step(&mut app, &Step::Click("tools-effect>##world-light".into(), Mouse::Left)).unwrap();
+    h.frame(&mut app, 1.0 / 60.0).unwrap();
+    assert_ne!(app.lit(), lit);
+    assert_eq!(app.model_view.backdrop, backdrop);
+    assert_eq!(h.scene.find(picker).unwrap().0, before);
+    assert!(h.scene.find("tools-effect>###effect-view-1").is_ok());
+}

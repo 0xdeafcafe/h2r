@@ -299,10 +299,15 @@ impl Studio {
         }
         let typing = interact::text_active(ui);
         let world = app.front_page() == Page::World;
+        let geometry = world && app.world_tool() == WorldTool::Geometry;
+        if geometry && self.geometry_running(ui) {
+            return;
+        }
         let in_fog = world && app.world_tool() == WorldTool::Fog;
         let day = world && app.fog.placing.day_has_keys(ui.frame_count());
         let mist = in_fog && (day || self.viewport.hovered() && app.mist_off().is_none());
         let context = interact::pane_context(app.front_page(), interact::focused()).unwrap_or_else(|| match app.front_page() {
+            Page::World if geometry => Context::MeshEdit,
             Page::World if mist => Context::Fog,
             // The day of the Sky tool answers its own, as on its page.
             Page::World if day => Context::Skybox,
@@ -517,6 +522,9 @@ impl Studio {
                 Command::SnapToGround => actions.push(snap_to_ground_action(app)),
                 _ => {}
             }
+        }
+        if geometry && !typing && context == Context::MeshEdit {
+            self.geometry_keys(ui, app, actions);
         }
     }
 }
