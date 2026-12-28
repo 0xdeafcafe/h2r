@@ -104,6 +104,7 @@ workspace_library(
         "//crates/runtime/vfs:vfs",
         "//crates/tools/anim-edit:anim-edit",
         "//crates/tools/asset-compile:asset-compile",
+        "//crates/tools/asset-flow:asset-flow",
         "//crates/tools/bitmap-edit:bitmap-edit",
         "//crates/tools/cine-edit:cine-edit",
         "//crates/tools/content-kit:content-kit",
