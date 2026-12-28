@@ -2,7 +2,7 @@
 //! the hour, the cycle type and its speed, a sun dragged off the day's
 //! path, kept per map through one store ([`EnvironmentStore`], picked by
 //! [`store`]), previewed by Studio's own viewport ([`preview`]) and put on
-//! the renderer's own state live. The viewport's time-of-day bar and sun handle
+//! the renderer's own state live. The Sky pane, The day and the viewport's sun handle
 //! (`viewport::daylight`), the Sky tool (`ui::screens::world::sky`) and
 //! `env.get` / `env.set` / `env.sun` (`api::environment`) call the same
 //! functions here. The saved doc is `sky_light::environment::EnvDoc`,

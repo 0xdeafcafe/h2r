@@ -38,9 +38,9 @@ pub(crate) struct ToolView {
     /// The open sky under the pointer (the sky, or the clouds high up), as
     /// a click there would pick it ([`open_sky`], `app::sky_pick`).
     sky_hover: Option<SkyPick>,
-    /// The time-of-day bar and the sun's handle.
+    /// The sun and moon handles.
     daylight: daylight::Daylight,
-    /// Leave the time-of-day bar and the sun's handle out: the Cinematics
+    /// Leave the sun and moon handles out: the Cinematics
     /// stage, where the script lights the scene and the picture sits on the
     /// transport (docs/apps/studio/cinematics.md, "The screen").
     pub(crate) no_daylight: bool,
@@ -286,7 +286,7 @@ impl ViewportView {
         self.measured(ui, &*stage, over);
         // The level's own cameras, with the Camera tool.
         self.level_cameras(ui, &*stage, over);
-        // The time-of-day bar along the foot and the sun's handle in the sky.
+        // The sun and moon handles in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
         (over_brush || over_whole || over_day, using_brush || using_whole || using_day)

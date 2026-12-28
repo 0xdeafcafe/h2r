@@ -19,7 +19,7 @@ use crate::ui::tags::{facts, keep, keys};
 
 /// Over the fields of a tag whose kind has an editor of its own.
 pub(super) fn no_editor(ui: &Ui, t: &TagEntry) {
-    let Some(kind) = frame::kind_tab(t.group).filter(|_| !kind_here(t.group)) else { return };
+    let Some(kind) = frame::kind_tab(t.group).filter(|_| !kind_here(t.group) && !matches!(&t.group.0, b"sky " | b"clds")) else { return };
     let words = format!("Not in the browser: the {} editor. These are the fields it changes", kind.label.to_lowercase());
     feedback::message(ui, Level::Info, &words, ui.content_region_avail()[0]);
 }

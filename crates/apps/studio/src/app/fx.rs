@@ -13,7 +13,7 @@
 //! ([`path`]), which `tag.set` takes ([`super::tag_api`]).
 //!
 //! Nothing here draws or writes: the Effect screen
-//! (`ui::screens::effect`) and the sky's view (`fields::fx::sky`) draw it, and
+//! (`ui::screens::effect`) draws them, and
 //! `fx.read` (`api/fx.rs`) answers [`json`].
 
 use map::{FourCC, TagId};

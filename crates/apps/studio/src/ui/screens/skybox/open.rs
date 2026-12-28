@@ -75,6 +75,7 @@ enum Does {
 /// The picture from outside, and what it was drawn of.
 struct Drawn {
     map: String,
+    hour: Option<u8>,
     orbit: [f32; 2],
     far: f32,
     alone: Option<String>,
@@ -196,7 +197,7 @@ impl Open {
         }
         let (looked, does) = d.body(|| {
             let places = cx.app.sky_places();
-            self.head(ui, places.len());
+            self.head(ui, places.len(), &mut cx.app.sky_shelf.hour);
             let mut side = self.side;
             let mut does = None;
             let mut looked = None;
@@ -235,7 +236,7 @@ impl Open {
         self.foot(cx, d, looked.as_deref(), does)
     }
 
-    fn head(&mut self, ui: &Ui, count: usize) {
+    fn head(&mut self, ui: &Ui, count: usize, hour: &mut Option<u8>) {
         let all = format!("All {count}");
         let words = [
             (&*all, "Every level of the disc"),
@@ -248,7 +249,28 @@ impl Open {
             (self.trouble, self.name) = (None, None);
         }
         let (hint, does) = if self.tab == MINE { ("Search my skies", "Shows only what has this in its name") } else { ("Search levels", "Shows only the levels with this in their name") };
-        field::search(ui, "skybox-open-find", Tip::new(hint, does), hint, &mut self.typed, ui.content_region_avail()[0]);
+        let width = ui.content_region_avail()[0];
+        let [x, y] = ui.cursor_screen_pos();
+        let clock = ["Its own hour", "Dawn", "Noon", "Dusk", "Midnight"];
+        let hours = [None, Some(6), Some(12), Some(18), Some(0)];
+        let clock_width = clock.iter().map(|text| ui.calc_text_size(text)[0]).fold(size::COMBO_MIN, f32::max);
+        let room = if self.tab == MINE { 0.0 } else { clock_width + ui.calc_text_size("At")[0].ceil() + 2.0 * space::icon() };
+        bar::ends(ui, width, room, |end| match end {
+            bar::End::Left => {
+                let search = (width - room - space::edge()).max(1.0);
+                field::search(ui, "skybox-open-find", Tip::new(hint, does), hint, &mut self.typed, search);
+            }
+            bar::End::Right if room > 0.0 => {
+                bar::word(ui, "At");
+                let selected = hours.iter().position(|at| *at == *hour).unwrap_or(0);
+                let tip = Tip::new("Preview hour", "Shows the picked sky at this hour");
+                if let Some(n) = field::Combo::new("skybox-open-hour", tip, clock[selected], clock_width).bar().choose(ui, &clock, selected) {
+                    *hour = hours[n];
+                }
+            }
+            _ => {}
+        });
+        end_at(ui, [x, y + size::toolbar()]);
     }
 
     /// The sky of the picked level; the one the pointer is on is read as well.
@@ -442,12 +464,12 @@ impl Open {
         let size = room.map(|v| v.round().max(16.0) as usize);
         // The one the pointer was on in the frame before.
         let alone = self.alone.clone().filter(|id| looked.shown.scene.pieces.iter().any(|p| p.id == *id));
-        let same = |d: &Drawn| d.map == looked.map && d.orbit == self.orbit && d.far == self.far && d.alone == alone && d.size == size;
+        let same = |d: &Drawn| d.map == looked.map && d.hour == looked.hour && d.orbit == self.orbit && d.far == self.far && d.alone == alone && d.size == size;
         if !self.drawn.as_ref().is_some_and(same) {
             let radius = reach(&looked.shown);
             let canvas = draw_outside(&looked.paint, &looked.shown, &camera(self.orbit, self.far, radius), radius, size, alone.as_deref());
             let picture = Arc::new(picture_of(&canvas));
-            self.drawn = Some(Drawn { map: looked.map.clone(), orbit: self.orbit, far: self.far, alone, size, picture });
+            self.drawn = Some(Drawn { map: looked.map.clone(), hour: looked.hour, orbit: self.orbit, far: self.far, alone, size, picture });
         }
         let picture = Arc::clone(&self.drawn.as_ref()?.picture);
         cx.studio.map_list.picture(cx.gpu, "skybox-open-outside#", &picture)

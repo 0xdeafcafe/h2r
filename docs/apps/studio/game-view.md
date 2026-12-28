@@ -1723,7 +1723,7 @@ game the choice waits too. `world.lighting {mode?}` does the same for agents
 
 #### Sun
 
-The map's time of day is set first on the level viewport's time-of-day bar,
+The map's time of day is set first on the World's **Sky** pane or **The day**,
 shown with the Light and Sky tools,
 and by dragging the sun's handle in its sky ([light-lens.md](light-lens.md),
 "Time of day"); a paired game follows each frame. The Sun strip below is

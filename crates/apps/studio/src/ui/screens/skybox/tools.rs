@@ -17,7 +17,6 @@ use crate::app::sky_screen::{From, Hand};
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::field::Combo;
-use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::bar;
@@ -42,7 +41,7 @@ const HANDS: [(Hand, Icon, &str, &str, &str); 4] = [
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     let (ui, w) = (cx.ui, cx.room[0]);
-    bar::ends(ui, w, RIGHT, |end| match end {
+    bar::tools(ui, "skybox-more", w, RIGHT, |end, _| match end {
         bar::End::Left => left(cx),
         bar::End::Right => {
             view::show(cx);
@@ -68,8 +67,8 @@ fn left(cx: &mut Cx<'_, '_>) {
         }
     }
     bar::gap(ui);
-    Settings::popup(ui, "skybox-settings", || settings(cx));
-    bar::next(ui);
+    camera(cx);
+    bar::gap(ui);
     let runs = cx.app.pairing.environment.playing();
     let does = "The day goes on from this hour, here and in the game. Again, it stops where it is";
     let icon = if runs { Icon::Pause } else { Icon::Play };
@@ -79,19 +78,22 @@ fn left(cx: &mut Cx<'_, '_>) {
     }
 }
 
-fn settings(cx: &mut Cx<'_, '_>) {
+fn camera(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    let rows = Settings::new(ui, &["View", "Standing at"]);
     let on = usize::from(cx.app.sky_screen.from == From::Outside);
-    let tip = Tip::new("View", "See the sky from the level or from outside").key(Bound::Own("Tab"));
-    if let Some(n) = rows.show(ui, "View", |width| Combo::new("skybox-from", tip, FROM[on], width).choose(ui, &FROM, on)) {
+    let tips = ["See the sky as it is seen from the level. Tab changes view", "Orbit the level and see how the sky surrounds it. Tab changes view"];
+    if let Some(n) = bar::centred(ui, crate::ui::kit::tokens::size::field(), || {
+        crate::ui::kit::tabs::segmented_tips(ui, &FROM, &tips, "skybox-from", on)
+    }) {
         cx.app.sky_screen.from = [From::Level, From::Outside][n];
     }
+    bar::next(ui);
     let names: Vec<String> = cx.app.sky_spots().iter().map(|s| s.0.clone()).collect();
     let words: Vec<&str> = std::iter::once("The middle").chain(names.iter().map(String::as_str)).collect();
     let on = cx.app.sky_screen.stand.as_ref().and_then(|at| names.iter().position(|n| n == at)).map_or(0, |n| n + 1);
     let tip = Tip::new("Standing at", "Where in the level the sky is seen from");
-    if let Some(n) = rows.show(ui, "Standing at", |width| Combo::new("skybox-stand", tip, words[on], width).choose(ui, &words, on)) {
+    let width = crate::ui::kit::tokens::size::COMBO_MIN;
+    if let Some(n) = Combo::new("skybox-stand", tip, words[on], width).bar().icon(Icon::Players).choose(ui, &words, on) {
         cx.app.sky_screen.stand = n.checked_sub(1).map(|n| names[n].clone());
     }
 }

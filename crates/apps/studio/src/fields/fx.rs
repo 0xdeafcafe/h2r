@@ -1,6 +1,5 @@
-//! What a card shows of an effect, a particle or a decal ([`FxUi::hover`]),
-//! and the **Sky** view ([`sky`]) with the rows it is made of. An effect and
-//! the kinds beside it open in a screen of their own
+//! What a card shows of an effect, a particle or a decal ([`FxUi::hover`]).
+//! An effect and the kinds beside it open in a screen of their own
 //! (docs/apps/studio/design/effect.md).
 
 use crate::ui::kit::field::{Change, Number, TagField, TagHit};
@@ -27,8 +26,6 @@ use crate::app::{Action, NavAction, TagAction, TagDoc, tag_api};
 use crate::theme;
 use crate::viewport::Gpu;
 
-pub mod sky;
-
 mod hover;
 
 /// A thumbnail's side, in points.
@@ -50,14 +47,7 @@ struct Rendered {
     drawn: Option<Vec<u32>>,
 }
 
-/// The sky's dome picture on the GPU.
-struct Dome {
-    id: ExternalTextureId,
-    _texture: wgpu::Texture,
-    size: [u32; 2],
-}
-
-/// What a card or the sky's view shows, never what the document holds.
+/// What a card shows, never what the document holds.
 #[derive(Default)]
 pub struct FxUi {
     read: Option<(Key, Result<Read, String>)>,
@@ -65,7 +55,6 @@ pub struct FxUi {
     thumbs_map: Option<String>,
     /// The card's clock, in seconds.
     time: f32,
-    dome: Option<(Key, Result<Dome, String>)>,
     rendered: Option<Rendered>,
     /// Each particle built for the card, per document revision and map.
     built: HashMap<TagId, Result<Arc<render::System>, String>>,

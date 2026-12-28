@@ -234,10 +234,10 @@ impl Skies {
     }
 
     /// The same with its pieces as they stand at `hour`, for a look at them.
-    pub fn look(&self, map: &str, path: Option<&str>, hour: f32) -> Result<(Opened, String, Shown), String> {
+    pub fn look(&self, map: &str, path: Option<&str>, hour: Option<u8>) -> Result<(Opened, String, Shown), String> {
         self.with(1, None, |cutter, sources| {
             let (opened, path) = opened(cutter, sources, map, path)?;
-            let shown = shown(cutter, sources, &opened.sky, hour);
+            let shown = shown(cutter, sources, &opened.sky, hour.map_or_else(|| opened.sky.day.hour(0.0), f32::from));
             Ok((opened, path, shown))
         })
     }

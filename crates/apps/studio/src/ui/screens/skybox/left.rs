@@ -82,7 +82,16 @@ impl Left {
         let (ui, [w, h]) = (cx.ui, cx.room);
         let [x, y] = ui.cursor_screen_pos();
         bar::pane_tools(ui, w, size::TOOL, |end| match end {
-            End::Left => tools(ui, cx.app),
+            End::Left => {
+                let add = Tool::new("skybox-add", Icon::Add, "Add to the sky", "Adds a layer to this sky").show(ui);
+                crate::ui::kit::button::fly_out(ui, "skybox-add", add, || {
+                    if let Some(op) = layers::add_rows(ui, cx.app, &sky) {
+                        edit(cx.app, &[op]);
+                    }
+                });
+                bar::next(ui);
+                tools(ui, cx.app);
+            }
             End::Right => {
                 let does = "Any level's sky of the disc, to take whole or a piece of";
                 if Tool::new("skybox-open", Icon::Open, "Open one of the game's skies", does).key(Bound::Panel("Open one of the game's skies")).show(ui) {
@@ -99,11 +108,8 @@ impl Left {
         let room = [w, (y + h - top).max(1.0)];
         scroll(ui, "##skybox-left", room, || {
             let hour = cx.app.sky_hour();
-            let (mut ops, done) = self.list.rows(cx, hour, &self.typed);
+            let (ops, done) = self.list.rows(cx, hour, &self.typed);
             told(cx.app, done);
-            if self.typed.is_empty() {
-                layers::add(cx, &sky, &mut ops);
-            }
             edit(cx.app, &ops);
             let runs = cx.app.pairing.environment.playing();
             self.behind(cx, &Dials::new(&sky, hour, runs));

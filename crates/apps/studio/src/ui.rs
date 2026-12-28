@@ -44,8 +44,6 @@ mod rebuild;
 mod restart_views;
 mod restart_scroll;
 mod pose;
-/// The Clouds tab of a `clds` tag; `fields::rich` names it.
-pub(crate) mod clouds_tab;
 pub mod library;
 pub mod tag_tree;
 mod source_view;

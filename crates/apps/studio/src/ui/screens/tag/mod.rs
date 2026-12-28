@@ -271,6 +271,29 @@ impl Screen for Tag {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         self.help.clear();
         let Some(t) = self.ready(cx) else { return form::missing(cx) };
+        if matches!(&t.group.0, b"sky " | b"clds")
+            && front(cx.app).is_some_and(|(link, _)| link.lens == "primary")
+        {
+            // Going back from the sky opens the tag's fields, with the
+            // same address. A tag from another map stays at that address.
+            show(cx.app, View::Form.id());
+            if cx.app.browsing().is_none() {
+                let opened = match &t.group.0 {
+                    b"sky " if crate::ui::sky::sky_tags(cx.app.shown_tags()).first() == Some(&t.id) => {
+                        Some(cx.app.open_skybox(None))
+                    }
+                    b"clds" if crate::app::clouds::find(cx.app).ok().and_then(|clouds| clouds.doc) == Some(t.id) => {
+                        Some(crate::app::clouds::open_editor(cx.app))
+                    }
+                    _ => None,
+                };
+                match opened {
+                    Some(Ok(())) => return,
+                    Some(Err(why)) => cx.app.info(why),
+                    None => {}
+                }
+            }
+        }
         if front(cx.app).is_some_and(|(link, _)| link.lens == "changes") {
             show(cx.app, View::Form.id());
             cx.app.frame.aside_folded = false;

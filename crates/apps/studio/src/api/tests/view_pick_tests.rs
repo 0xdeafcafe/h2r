@@ -115,14 +115,13 @@ fn the_sun_handle_picks_the_sun_where_the_shared_projection_puts_it() {
 
     let lights = sky_pick::lights(&mut app, timeline::host_clock::Instant::now()).expect("a sky sun");
     let camera = *app.session.camera();
-    let h = sky_pick::handles(&camera, SIZE[0] / SIZE[1], &lights, crate::viewport::daylight::foot(SIZE[1]));
+    let h = sky_pick::handles(&camera, SIZE[0] / SIZE[1], &lights, 1.0);
     let at = h.sun.expect("the sun stands in the picture");
     assert!((at[0] - 0.5).abs() < 0.01 && (at[1] - 0.5).abs() < 0.01, "looking at it: {at:?}");
 
-    // Outside the lighting tools neither the bar nor the handle is there.
+    // Outside the lighting tools the handle is absent.
     assert_eq!(app.level_tab(), Some(LevelTab::Outliner));
     assert_eq!(pick(&mut api, &mut app, at, false)["kind"], "sky", "no handle on the clean picture");
-    assert_ne!(pick(&mut api, &mut app, [0.5, 0.99], false)["kind"], "bar", "and no bar");
     assert!(app.choose_level_tab(LevelTab::Lighting));
 
     let v = pick(&mut api, &mut app, at, false);
@@ -138,8 +137,8 @@ fn the_sun_handle_picks_the_sun_where_the_shared_projection_puts_it() {
     app.pairing.environment.draft.kind = env::CycleKind::Scripted;
     assert_eq!(pick(&mut api, &mut app, at, false)["kind"], "sky");
 
-    // The time bar along the foot takes a click there.
-    assert_eq!(pick(&mut api, &mut app, [0.5, 0.99], false)["kind"], "bar");
+    // The day lives outside the picture, so its lower edge is pickable.
+    assert_ne!(pick(&mut api, &mut app, [0.5, 0.99], false)["kind"], "bar");
 }
 
 /// A ray from `from` through the glyph of marker `m` (at its lift).

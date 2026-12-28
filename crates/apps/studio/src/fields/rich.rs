@@ -5,8 +5,7 @@
 //! on a field's definition line ([`tags::defs::FieldView`]); the row keeps
 //! its plain form and `tag.data` gives the word in its `view` key. A
 //! **tag view** belongs to a tag group. [`TAG_VIEWS`] supplies metadata
-//! for [`tabs`] and the API. Each screen owns its drawing. The fallback
-//! document draws Sky and Clouds in `ui::tags::kind_view`.
+//! for [`tabs`] and the API. Each screen owns its drawing.
 //! Nothing here writes: a view reads and writes through `TagDoc` (or the
 //! Scenario session) like the panel does.
 
@@ -14,29 +13,9 @@ use map::FourCC;
 use serde_json::{Value, json};
 use tags::registry::{Field, FieldView};
 
-#[cfg(feature = "native")]
-use super::PanelState;
-#[cfg(feature = "native")]
-use crate::ui::map_list::MapListUi;
-#[cfg(feature = "native")]
-use crate::viewport::Gpu;
-
 /// The id of the plain field panel's tab, and of the tab `tag.view` shows
 /// when none is named.
 pub const DATA_TAB: &str = "data";
-
-/// What a tag view draws with beside the app: the GPU and the picture
-/// cache for its images, the field panel's state (its colour and pick
-/// dialogs, so a view's rows open the panel's own), and each view's own
-/// state.
-#[cfg(feature = "native")]
-pub struct ViewCx<'a, 'g> {
-    pub gpu: &'a mut Gpu<'g>,
-    pub pictures: &'a mut MapListUi,
-    pub panel: &'a mut PanelState,
-    /// The sky's view's state (`super::fx`).
-    pub fx: &'a mut super::fx::FxUi,
-}
 
 /// A view available for the listed groups.
 pub struct TagView {
@@ -57,7 +36,7 @@ pub const TAG_VIEWS: &[TagView] = &[
         groups: &[crate::app::shader::SHAD],
     },
     // An effect and the kinds beside it (docs/apps/studio/design/effect.md):
-    // ui/screens/effect draws them. The sky's view is `super::fx::sky`.
+    // The effect screen and Skybox draw them.
     TagView {
         id: "effect",
         label: "Effect",
@@ -88,10 +67,8 @@ pub const TAG_VIEWS: &[TagView] = &[
         label: "Light",
         groups: &[crate::app::fx::LIGH],
     },
-    // The way to the clouds' pane (docs/apps/studio/clouds-editor.md):
-    // ui/tags.rs draws it with the app mutable, as it opens the World.
     TagView {
-        id: crate::ui::clouds_tab::TAB,
+        id: "clouds",
         label: "Clouds",
         groups: &[crate::app::clouds::GROUP],
     },
