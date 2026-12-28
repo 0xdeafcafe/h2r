@@ -23,9 +23,10 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, Combo, Number, TextField};
 use crate::ui::kit::form::{Property, RowHit};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len};
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::touch::{Touch, scroll, still};
+use crate::ui::kit::touch::{Touch, still};
 use crate::ui::screens::parts::{button, fact, opens, says};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -34,7 +35,7 @@ const PICK_ONE: &str = "Pick a mission first";
 const PLAYERS: &str = "The player's choice";
 const LEVELS_OWN: &str = "Level default";
 /// The furthest starting location a mission can name here.
-const LAST_START: f32 = 15.0;
+const LAST_START: u16 = 15;
 
 fn edit(cx: &mut Cx<'_, '_>, edit: CampaignEdit) {
     send(cx, SetupAction::Campaign(edit));
@@ -247,7 +248,7 @@ impl Campaigns {
         let mut start = m.start.unwrap_or(0) as f32;
         let mut moved = false;
         let reset = setting(ui, "mission-start", tip, m.start.is_some(), LEVELS_OWN, |w, _| {
-            moved = Number::new("mission-start", tip, w).step(1.0, 0).ends([0.0, LAST_START]).show(ui, &mut start);
+            moved = Number::new("mission-start", tip, w).step(1.0, 0).ends([0.0, f32::from(LAST_START)]).show(ui, &mut start);
         });
         if reset || moved {
             *writing |= moved;
@@ -277,16 +278,32 @@ impl Campaigns {
     }
 
     fn saved_list(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let mut page = Dock::new(ui, Area::here(ui, cx.room));
+        page.gap(space::EDGE);
+        let saved = page.cut(Edge::Top, Len::Part { share: 0.45, least: 0.0, most: size::RIGHT.0 });
+        let open = self.saved_entries(cx, saved);
+        let Self { levels, find, add, .. } = self;
+        missions::add_list(cx, page.rest(), levels.as_ref().map(|(_, l)| l.as_slice()).unwrap_or_default(), find, std::mem::take(add));
+        if let Some(open) = open {
+            send(cx, open);
+        }
+    }
+
+    fn saved_entries(&mut self, cx: &mut Cx<'_, '_>, area: Area) -> Option<SetupAction> {
+        let ui = cx.ui;
         let source = cx.app.game_setup.campaign.source.clone();
         let mut open = None;
-        let room = cx.room;
-        let height = (room[1] * 0.45).min(312.0);
-        field::search(cx.ui, "find-campaign", Tip::new("Find a campaign", "Searches saved campaign names"), "Find a campaign", &mut self.saved_find, room[0]);
+        let mut dock = Dock::new(ui, area);
+        dock.gap(space::EDGE);
+        dock.top(size::SEARCH, |bar| {
+            field::search(ui, "find-campaign", Tip::new("Find a campaign", "Searches saved campaign names"), "Find a campaign", &mut self.saved_find, bar.width());
+        });
         let find = self.saved_find.trim().to_lowercase();
-        scroll(cx.ui, "##campaigns-saved", [room[0], (height - size::SEARCH - space::EDGE).max(1.0)], || {
+        dock.rest().scroll(ui, "##campaigns-saved", |_| {
             let list = self.saved.get().map(Vec::as_slice).unwrap_or_default();
             if list.is_empty() {
-                none_saved(cx.ui);
+                none_saved(ui);
             }
             for (n, (package, path, m)) in list.iter().enumerate() {
                 if !m.campaign.name.to_lowercase().contains(&find) {
@@ -300,35 +317,37 @@ impl Campaigns {
                 }
             }
         });
-        cx.room = [room[0], (room[1] - height - space::EDGE).max(1.0)];
-        let Self { levels, find, add, .. } = self;
-        missions::add_list(cx, levels.as_ref().map(|(_, l)| l.as_slice()).unwrap_or_default(), find, std::mem::take(add));
-        cx.room = room;
-        if let Some(open) = open {
-            send(cx, open);
-        }
+        open
     }
 }
 
 /// Keep the selected mission's picture beside its settings when they both fit.
 fn mission_details(cx: &mut Cx<'_, '_>, n: usize, mission: &LevelInfo, open: &mut bool, writing: &mut bool) {
     let ui = cx.ui;
-    let room = ui.content_region_avail()[0];
-    let [picture_w, picture_h] = [320.0, 208.0];
     let picture = missions::picture(cx, missions::game_of(mission), &mission.map);
-    ui.group(|| {
-        if let Some((texture, pixels)) = picture {
-            let width = picture_w.min(room).max(1.0);
-            let height = picture_h * width / picture_w;
-            still(ui, "##mission-preview", [width, height], || {
-                card::picture::in_well(ui, height, pixels.map(|n| n as f32), texture);
-            });
-            if room - width >= 2.0 * size::LABEL_W + space::WORD {
-                ui.same_line_with_spacing(0.0, space::WORD);
+    let Some((texture, pixels)) = picture else { return Campaigns::ends(cx, n, mission, open, writing) };
+    let room = ui.content_region_avail()[0];
+    let wide = size::RIGHT.0.min(room);
+    let tall = card::Shot::height(wide);
+    let preview = |room: Area| {
+        still(ui, "##mission-preview", room.size(), || {
+            card::picture::in_well(ui, room.height(), pixels.map(|n| n as f32), texture);
+        });
+    };
+    if room >= wide + size::LABEL_W + size::COMBO_MIN + space::WORD {
+        layout::across(ui, [room, tall], &[Len::Is(wide), Len::REST], space::WORD, |n_cell, cell| {
+            if n_cell == 0 {
+                preview(cell);
+            } else {
+                Campaigns::ends(cx, n, mission, open, writing);
             }
-        }
-        ui.group(|| Campaigns::ends(cx, n, mission, open, writing));
-    });
+        });
+    } else {
+        layout::column(ui, |column| {
+            column.band(tall, preview);
+            column.put(|_| Campaigns::ends(cx, n, mission, open, writing));
+        });
+    }
 }
 
 /// What the button that opens a mission's level, or starts it once it is
@@ -418,7 +437,7 @@ impl Screen for Campaigns {
         }
         let Self { missions, levels, open, writing, .. } = self;
         let levels = levels.as_ref().map(|(_, l)| l.as_slice()).unwrap_or_default();
-        scroll(cx.ui, "##campaign-missions", cx.room, || {
+        Area::here(cx.ui, cx.room).scroll(cx.ui, "##campaign-missions", |_| {
             missions.draw(cx, levels, |cx, n, mission| {
                 mission_details(cx, n, mission, &mut open[2], writing);
             });
@@ -432,7 +451,7 @@ impl Screen for Campaigns {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             "saved" => self.saved_list(cx),
-            "about" => scroll(cx.ui, "##campaign-properties", cx.room, || {
+            "about" => Area::here(cx.ui, cx.room).scroll(cx.ui, "##campaign-properties", |_| {
                 let e = &cx.app.game_setup.campaign;
                 let picked = e.selected.and_then(|n| Some((n, e.missions.get(n)?.clone())));
                 if let Some((n, m)) = picked {
@@ -482,7 +501,7 @@ impl Screen for Campaigns {
         bar::word(ui, "Campaign");
         let tip = Tip::new("Campaign", "What the game's campaign list calls it");
         let mut name = cx.app.game_setup.campaign.info.name.clone();
-        let width = ui.content_region_avail()[0].clamp(1.0, 156.0);
+        let width = ui.content_region_avail()[0].clamp(1.0, size::LIST_SIDE_MIN);
         if bar::centred(ui, size::field(), || TextField::new("campaign-name", tip, "My campaign", width).show(ui, &mut name)) {
             self.writing = true;
             edit(cx, CampaignEdit::Info(json!({ "name": name })));
