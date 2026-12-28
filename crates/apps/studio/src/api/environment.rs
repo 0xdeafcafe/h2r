@@ -53,7 +53,7 @@ const SKY: MethodDef = def(
 
 const TAB: MethodDef = def(
     m::ENV_TAB,
-    "A section of the World's Sky tool or its Light tool (docs/apps/studio/light-lens.md, \"Sections\"): `tab` takes the tool that has it and opens it there: sun, sky, clouds and world are Sky's; bounce, bake (ick custom maps only) and more are Light's. Without it only reads. The tool draws it at its next frame. Answers the section asked for last and every id",
+    "A section of the World's Sky tool or its Light tool (docs/apps/studio/light-lens.md, \"Sections\"): `tab` takes the tool that has it and opens it there: sun, sky, clouds and world are Sky's; bounce, bake (levels made in ick only) and more are Light's. Without it only reads. The tool draws it at its next frame. Answers the section asked for last and every id",
     r#"{"tab?":"sun|sky|clouds|world|bounce|bake|more"}"#,
     r#"{"tab":"string","tabs":"[string]"}"#,
     r#"{"tab":"sky"}"#,
@@ -351,7 +351,7 @@ fn tab(app: &mut App, p: &P) -> Reply {
     let custom = app.light_bake_custom_map().is_some();
     if let Some(t) = p.opt_str("tab")? {
         if !custom && crate::app::env_tab::parse(t) == Some("bake") {
-            return Err(err(code::REFUSED, "Bake is available only on custom maps made in ick"));
+            return Err(err(code::REFUSED, "Bake is available only on levels made in ick"));
         }
         app.env_tab_show(t).map_err(|why| err(code::INVALID_PARAMS, why))?;
     }

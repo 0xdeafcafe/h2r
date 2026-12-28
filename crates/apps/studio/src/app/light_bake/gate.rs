@@ -1,5 +1,5 @@
 //! Which maps Studio's offline baker takes (docs/apps/studio/light-bake-background.md,
-//! "Which maps bake"): only a custom map with no lightmap of its own
+//! "Which maps bake"): only a level made in ick with no lightmap of its own
 //! shipped, a map made with File > New. Halo 1, 2 and 3 maps, and every
 //! map built from one, keep the lighting they shipped with: Studio never
 //! bakes them, by hand, in a queue or in the background.
@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use super::App;
 
 /// The words every refusal ends on.
-pub const KEPT_WORDS: &str = "Halo 1, 2 and 3 maps keep the lighting they shipped with; only a map made with File > New bakes";
+pub const KEPT_WORDS: &str = "Halo 1, 2 and 3 levels keep the lighting they shipped with; only a level made with File > New bakes";
 
 /// How long a verdict is kept before the packages are read again.
 const FRESH: Duration = Duration::from_secs(2);
@@ -46,19 +46,19 @@ pub fn custom_manifest(m: &content::Manifest) -> Result<(), &'static str> {
     }
     // Modes always use a retail base. Give the more specific reason first.
     if m.package.mode.is_some() {
-        return Err("is a mode of another map");
+        return Err("is a mode of another level");
     }
     if m.package.copy_of.is_some() {
         return Err("is a copy of another level");
     }
     if !m.base.derived {
-        return Err("patches a disc map");
+        return Err("patches a level on the disc");
     }
     if !m.variants.is_empty() {
-        return Err("is a converted map");
+        return Err("is a converted level");
     }
     if !m.forge.is_empty() {
-        return Err("is a Forge map");
+        return Err("is a Forge level");
     }
     Ok(())
 }
@@ -67,11 +67,11 @@ pub fn custom_manifest(m: &content::Manifest) -> Result<(), &'static str> {
 pub fn verdict(maps_dir: &Path, map: &str) -> Verdict {
     let map = level_packs::lightmap_recipe::bare_map(map);
     if map.trim().is_empty() {
-        return Err("no map to bake: open a level or name one".into());
+        return Err("no level to bake: open a level or name one".into());
     }
     let mut lib = content::Library::open(maps_dir);
     let Some(p) = lib.choose(&map) else {
-        return Err(format!("{map} is not a custom map: {KEPT_WORDS}"));
+        return Err(format!("{map} is not a level made in ick: {KEPT_WORDS}"));
     };
     let (dir, name) = (p.dir.clone(), p.dir_name().to_owned());
     // The whole manifest: the library keeps only the chosen variant of a
@@ -147,7 +147,7 @@ impl App {
         self.light_bake_map(None).filter(|m| self.light_bake_verdict(m).is_ok())
     }
 
-    /// Every custom map under the data root that bakes.
+    /// Every level made in ick under the data root that bakes.
     pub fn light_bake_custom_maps(&self) -> Vec<String> {
         custom_maps(&content::store::maps_dir(&self.data_root()))
     }
@@ -200,7 +200,7 @@ mod tests {
         let d = data();
         let maps = content::store::maps_dir(d.path());
         let why = verdict(&maps, "ascension").unwrap_err();
-        assert!(why.contains("ascension is not a custom map") && why.contains(KEPT_WORDS), "{why}");
+        assert!(why.contains("ascension is not a level made in ick") && why.contains(KEPT_WORDS), "{why}");
         assert!(custom_maps(&maps).is_empty());
     }
 
@@ -213,7 +213,7 @@ mod tests {
         write_package(d.path(), "ascension-edit", "ascension", "tool = \"studio\"\n", &format!("sha256 = \"{sha}\"\n"));
         let maps = content::store::maps_dir(d.path());
         let why = verdict(&maps, "ascension").unwrap_err();
-        assert!(why.contains("patches a disc map"), "{why}");
+        assert!(why.contains("patches a level on the disc"), "{why}");
         assert!(custom_maps(&maps).is_empty());
     }
 
@@ -233,7 +233,7 @@ mod tests {
         let dir = studio_map(d.path(), "courtyard");
         std::fs::write(dir.join(content::manifest::MANIFEST_FILE), "[package]\nnot a manifest").unwrap();
         let maps = content::store::maps_dir(d.path());
-        assert!(verdict(&maps, "courtyard").is_err(), "a package that does not read is no custom map");
+        assert!(verdict(&maps, "courtyard").is_err(), "a package that does not read is no level made in ick");
         assert!(custom_maps(&maps).is_empty());
     }
 
@@ -255,7 +255,7 @@ mod tests {
             &format!("[base]\nmap = \"x\"\nsha256 = \"{}\"", content_hash::Sha256::of(b"base")),
         );
         let moded = content::Manifest::from_toml(&moded_text).unwrap();
-        assert_eq!(custom_manifest(&moded), Err("is a mode of another map"));
+        assert_eq!(custom_manifest(&moded), Err("is a mode of another level"));
         let mut other = ok.clone();
         other.package.tool = Some("h1-convert".into());
         assert!(custom_manifest(&other).is_err());

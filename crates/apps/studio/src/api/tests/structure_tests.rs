@@ -241,7 +241,7 @@ fn an_import_bake_is_skipped_when_not_asked_or_the_gate_refuses() {
     assert_eq!(not_asked, json!({"skipped": "not asked (bake: false)"}));
     let refused = crate::api::structure::import_bake(&mut app, &w, true);
     let why = refused["skipped"].as_str().unwrap_or_else(|| panic!("{refused}"));
-    assert!(why.contains("not a custom map"), "{why}");
+    assert!(why.contains("not a level made in ick"), "{why}");
     assert!(refused.get("job").is_none());
     // Neither started a bake.
     assert!(app.light_bake.last().is_none());

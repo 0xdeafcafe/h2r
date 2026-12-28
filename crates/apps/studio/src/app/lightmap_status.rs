@@ -6,7 +6,7 @@
 //! (`h2 lighting lightmaps`), so a bake the CLI ran or an earlier session ran
 //! shows too. The bake itself is `app::light_bake`'s; this only reads.
 //!
-//! Only a custom map has Studio's bakes to show (`light_bake::gate`): any
+//! Only a level made in ick has Studio's bakes to show (`light_bake::gate`): any
 //! other map answers `custom` false with the reason, no BSPs and no bake,
 //! and keeps only the World's shading views.
 use std::cell::RefCell;
