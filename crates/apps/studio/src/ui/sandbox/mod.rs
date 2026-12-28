@@ -14,8 +14,8 @@ pub(crate) mod weapons;
 
 use crate::App;
 use crate::app::shell::{Doc, Page};
-use crate::ui::kit::{feedback, icon::Icon, tips};
-use crate::ui::shell::{Bars, Cx, Pane, Place, Screen};
+use crate::ui::kit::{feedback, icon::Icon, tips, tokens::size};
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 use hud_edit::{HudSession, WidgetKey};
 use workspace::{hud_arsenal, weapon_draw};
 
@@ -52,6 +52,7 @@ pub(crate) struct Desk {
     return_to: Option<Doc>,
     failure: Option<String>,
     free_drag: bool,
+    before: bool,
 }
 
 struct ModelIcon {
@@ -120,6 +121,7 @@ fn enter(app: &mut App, mode: Mode) {
 pub(crate) fn exit(app: &mut App) {
     app.sandbox_design.playback = Default::default();
     app.sandbox_design.mode = Mode::Off;
+    app.sandbox_design.before = false;
     if let Some(doc) = app.sandbox_design.return_to.take() {
         app.dispatch(crate::app::Action::FocusDoc(doc));
     }
@@ -472,29 +474,34 @@ impl Screen for Sandbox {
         let mode = app.sandbox_design.mode;
         if mode == Mode::Mixer {
             return vec![
-                Pane::new("mixes", "Mixes", Icon::Layers, Place::Left),
-                Pane::new("mix-properties", "Properties", Icon::Settings, Place::Right),
+                Pane::new("mixes", "Mixes", Icon::Layers, Place::Left).size(200.0),
+                Pane::new("mix-properties", "Properties", Icon::Settings, Place::Right).size(264.0),
             ];
         }
-        let mut panes = vec![Pane::new("pieces", "Pieces", Icon::Layers, Place::Left)];
+        let pieces = Pane::new("pieces", "Pieces", Icon::Layers, Place::Left);
+        let state = Pane::new("state", "State", Icon::Controller, Place::Below);
         if mode == Mode::Compare {
-            panes.push(Pane::new("copy", "Copy", Icon::Copy, Place::Right));
-            panes.push(
-                Pane::new("differences", "Differences", Icon::Measure, Place::Foot).size(174.0),
-            );
-        } else {
-            panes.push(Pane::new("weapons", "Weapons", Icon::Weapon, Place::Left));
-            panes.push(if mode == Mode::Weapons {
-                Pane::new("picture", "Picture", Icon::Picture, Place::Right)
-            } else {
-                Pane::new("properties", "Properties", Icon::Settings, Place::Right)
-            });
-            if mode == Mode::Design {
-                panes
-                    .push(Pane::new("behaviour", "Behaviour", Icon::Play, Place::Foot).size(112.0));
-            }
+            return vec![
+                pieces.size(296.0),
+                Pane::new("copy", compare::copy_title(app), Icon::Copy, Place::Right).size(272.0),
+                Pane::new("differences", "Differences", Icon::Measure, Place::Foot),
+                state,
+            ];
         }
-        panes.push(Pane::new("state", "State", Icon::Controller, Place::Below).size(256.0));
+        let mut panes = vec![
+            pieces,
+            Pane::new("weapons", "Weapons", Icon::Weapon, Place::Left),
+        ];
+        if mode == Mode::Weapons {
+            panes.push(Pane::new("picture", "Picture", Icon::Picture, Place::Right));
+            panes.push(state.size(496.0));
+        } else {
+            panes.push(Pane::new("properties", "Properties", Icon::Settings, Place::Right));
+            panes.push(
+                Pane::new("behaviour", pieces::sample_title(app), Icon::Play, Place::Foot).size(size::SCREEN_STRIP[0]),
+            );
+            panes.push(state.size(348.0));
+        }
         panes
     }
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
@@ -556,5 +563,37 @@ impl Screen for Sandbox {
                 canvas::document(cx, editing);
             }
         }
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let cell = |id, words: String, does| Cell { id, words, does, acts: false };
+        let preview = || cell("sandbox-preview", "Preview".into(), "Shows the editor's local preview");
+        let (hint, cells) = match app.sandbox_design.mode {
+            Mode::Mixer => ("Choose a game for each part.", vec![preview()]),
+            Mode::Compare => ("Drag a piece onto another HUD to copy it.", vec![]),
+            Mode::Weapons => ("Drag the picture to move it. Drag a corner to resize it.", vec![preview()]),
+            Mode::Design => {
+                let hint = if app.sandbox_design.game == 0 && pieces::selected_vital(app) == Some(17) {
+                    "Health stays down until you pick up a health pack. Drag the meter or use the arrows."
+                } else {
+                    "Drag a piece to move it. Hold B to see its saved position."
+                };
+                let mut cells = vec![cell(
+                    "sandbox-screen", ["Full screen", "Half screen", "Quarter screen"][app.hud.state.mode.index()].into(),
+                    "The preview's screen size",
+                )];
+                if app.menus.window().size[0] > 640 {
+                    cells.push(cell(
+                        "sandbox-position",
+                        if app.shapes.centred { "Centred" } else { "Edges" }.into(),
+                        "Where the HUD is held on a wide screen",
+                    ));
+                }
+                cells.push(preview());
+                (hint, cells)
+            }
+            Mode::Off => return Status::default(),
+        };
+        Status { hint: hint.into(), cells }
     }
 }

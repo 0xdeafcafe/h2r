@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::{Key, TableColumnWidth, Ui};
 use hud_edit::layout::{SPECIAL_SHIELD, bitmap, text};
 use hud_edit::place::{Frame, Rect, widget_point};
 use super::canvas::{Shape, put_background};
@@ -15,7 +15,7 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
-use crate::ui::kit::form::Settings;
+use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{Row, Table};
@@ -41,6 +41,7 @@ struct Pick {
 
 struct Preview {
     shape: Shape,
+    before: bool,
     fit:super::weapons::Fit,
     source: scenario_edit::MapSource,
     huds: Vec<Hud>,
@@ -61,11 +62,12 @@ fn preview_huds(session: &HudSession) -> impl Iterator<Item = &Hud> {
 impl Preview {
     fn read(app:&App,game:usize,session: &mut HudSession, state: &HudState, background: Option<&Arc<Picture>>, old: &mut Option<Self>) {
         let shape = Shape::of(app,state.mode);
+        let before = app.sandbox_design.before;
         let fit=super::weapons::fit_for(app,game);
         // Include the edits to both the unit and the carried weapon. Selection
         // does not change the texture and is drawn as a separate kit overlay.
         if old.as_ref().is_some_and(|p| {
-            p.shape == shape && p.fit == fit && p.state == *state
+            p.shape == shape && p.before == before && p.fit == fit && p.state == *state
                 && p.say == session.say()
                 && p.source == session.source
                 && p.huds.iter().eq(preview_huds(session))
@@ -77,7 +79,7 @@ impl Preview {
         }) {
             return;
         }
-        let Some(picture) = shape.draw(session,state,false) else {
+        let Some(picture) = shape.draw(session,state,before) else {
             *old = None;
             return;
         };
@@ -99,6 +101,7 @@ impl Preview {
             .collect();
         *old = Some(Self {
             shape,
+            before,
             fit,
             source: session.source.clone(),
             huds: preview_huds(session).cloned().collect(),
@@ -677,26 +680,31 @@ fn copy_label(whole: bool) -> &'static str {
     if whole { "Copy whole piece" } else { "Copy look" }
 }
 
+pub(super) fn copy_title(app: &App) -> &'static str {
+    ["Copy from Halo", "Copy from Halo 2", "Copy from Halo 3"][app.sandbox_design.game]
+}
+
 fn copy_controls(ui: &Ui, app: &mut App) {
     let from = app.sandbox_design.game;
     let whole = app.sandbox_design.compare.whole;
-    let note = format!("Copy from {}", GAMES.get(from).unwrap_or(&"selected HUD"));
-    words::body(ui, note);
-    let form = Settings::new(ui, &["Copy", "To"]);
-    if let Some(mode) = form.show(ui, "Copy", |_| {
-        tabs::segmented_tips(
-            ui,
-            &["Look", "Whole piece"],
+    let copy_mode = Property {
+        id: "compare-copy-mode",
+        tip: Tip::new("Copy", "Choose which parts to take to the other HUD"),
+        fixed: true,
+        ..Property::default()
+    };
+    copy_mode.show(ui, |width, _| {
+        if let Some(mode) = tabs::choice(
+            ui, "Copy", &["Look", "Whole piece"],
             &[
                 "Copies the artwork and keeps the destination placement and behaviour",
                 "Copies artwork, placement and behaviour when the destination has the dependencies",
             ],
-            "compare-copy-mode",
-            usize::from(whole),
-        )
-    }) {
-        app.sandbox_design.compare.whole = mode != 0;
-    }
+            copy_mode.id, usize::from(whole), width,
+        ) {
+            app.sandbox_design.compare.whole = mode != 0;
+        }
+    });
     let mut to = destination(app, from);
     let destinations = (0..GAMES.len())
         .filter(|&game| game != from && hud(app, game).is_some())
@@ -707,10 +715,11 @@ fn copy_controls(ui: &Ui, app: &mut App) {
     } else {
         TITLES[to]
     };
-    if let Some(pos) = form.show(ui, "To", |width| {
-        Combo::new(
+    let tip = Tip::new("To", "Chooses the HUD that receives the piece");
+    Property { id: "compare-destination", tip, fixed: true, ..Property::default() }.show(ui, |width, _| {
+        if let Some(pos) = Combo::new(
             "compare-destination",
-            Tip::new("Destination", "Chooses the HUD that receives the piece"),
+            tip,
             shown,
             width,
         )
@@ -719,11 +728,11 @@ fn copy_controls(ui: &Ui, app: &mut App) {
             ui,
             &options,
             destinations.iter().position(|&game| game == to).unwrap_or(0),
-        )
-    }) {
-        to = destinations[pos];
-        app.sandbox_design.compare.destination = Some(to);
-    }
+        ) {
+            to = destinations[pos];
+            app.sandbox_design.compare.destination = Some(to);
+        }
+    });
     let whole = app.sandbox_design.compare.whole;
     let disabled = pick(app)
         .ok_or_else(|| PICK_FIRST.to_owned())
@@ -738,11 +747,15 @@ fn copy_controls(ui: &Ui, app: &mut App) {
     .icon(Icon::Copy)
     .key(Bound::Focused("Return"))
     .off(disabled.as_deref().and_then(|e| e.lines().next()));
-    let [x, y] = ui.cursor_screen_pos();
     let room = ui.content_region_avail()[0];
     let width = button.natural(ui).min(room).max(1.0);
-    ui.set_cursor_screen_pos([x + (room - width).max(0.0), y]);
-    if button.width(width).show(ui) {
+    let mut apply = false;
+    bar::ends(ui, room, width, |end| {
+        if end == bar::End::Right {
+            apply = button.width(width).show(ui);
+        }
+    });
+    if apply {
         let result = copy(app, from, to, whole);
         app.sandbox_design.compare.message = Some(result.map(|()| "Piece copied"));
     }
@@ -858,14 +871,8 @@ struct Facts {
 fn facts(app: &App, game: usize, key: WidgetKey) -> Option<Facts> {
     let session = app.sandbox_design.sessions[game].as_ref()?;
     let w = session.hud()?.widget(key)?;
-    let location = match w.anchor() {
-        0 => "Top right",
-        1 => "Top left",
-        2 => "Bottom left",
-        3 => "Bottom right",
-        4 => "Centre",
-        _ => "Unknown anchor",
-    };
+    let location = super::pieces::hold_name(w)
+        .map_or("Unknown anchor", |name| name.trim_end_matches(" corner"));
     let (x, y) = w.offset(Mode::Full);
     let (hx, hy) = w.offset(Mode::Half);
     let (qx, qy) = w.offset(Mode::Quarter);
@@ -963,13 +970,13 @@ fn differences(ui: &Ui, app: &App, room: [f32; 2]) {
         .and_then(|h| h.widget(selected.key))
         .map(widget_name)
         .unwrap_or_default();
-    for head in [name.as_str(), GAMES[0], GAMES[1], GAMES[2]] {
-        table.column(head, None);
+    for (head, width) in [name.as_str(), GAMES[0], GAMES[1], GAMES[2]].into_iter().zip([22.0, 26.0, 26.0, 26.0]) {
+        table.column(head, Some(TableColumnWidth::Stretch(width)));
     }
     table.freeze_head();
     table.head(&[]);
     for (name, cells) in rows {
-        table.row(size::row());
+        table.row(size::PROPERTY);
         table.next_cell();
         words::body(ui, name);
         for value in cells {

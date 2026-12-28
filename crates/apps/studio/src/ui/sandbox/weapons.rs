@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, MouseButton, MouseCursor, StyleVar, TextureId, Ui};
+use dear_imgui_rs::{Key, MouseButton, MouseCursor, TextureId, Ui};
 
 use crate::app::map_pack::Picture;
 use crate::app::step_order::Steps;
@@ -14,13 +14,14 @@ use crate::ui::kit::card::picture;
 use crate::ui::kit::easel::{Easel, EaselHit, Mark, View};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Change, Combo, Number, Vector, search};
-use crate::ui::kit::form::Settings;
+use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::row::Row as KitRow;
+use crate::ui::kit::pane::window;
+use crate::ui::kit::row::{Row as KitRow, Rows};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::end_at;
 use crate::ui::kit::words;
 use crate::ui::kit::{bar, marks};
 use crate::ui::shell::Cx;
@@ -71,7 +72,7 @@ pub(crate) struct Weapons {
     pub(super) fits: BTreeMap<Weapon, Fits>,
     past: Steps<Edit>,
     typed: String,
-    folded: [bool; 3],
+    open: [Option<bool>; 3],
     refused: Option<String>,
     glyphs: RowImages,
     inset: Option<InsetImage>,
@@ -240,17 +241,13 @@ fn weapons_pane(cx: &mut Cx<'_, '_>) {
         cx.room[0],
     );
     let query = state.typed.trim().to_lowercase();
-    let mut height = (cx.room[1] - size::SEARCH).max(size::row());
     if let Some(detail) = &state.refused {
-        let [x, y] = ui.cursor_screen_pos();
-        bar::stated(
+        ui.group(|| bar::stated(
             ui,
             "sandbox-weapon-refused",
             &Tip::new("Weapon unavailable", "The weapon could not be held for the preview").note(detail),
             "Could not hold this weapon",
-        );
-        end_at(ui, [x, y + size::TOOL]);
-        height = (height - size::TOOL).max(size::row());
+        ));
     }
     if state.glyphs.count > state.rows.len() {
         for index in state.rows.len()..state.glyphs.count {
@@ -262,8 +259,7 @@ fn weapons_pane(cx: &mut Cx<'_, '_>) {
     state.glyphs.count = state.rows.len();
 
     let mut chosen = None;
-    scroll(ui, "##sandbox-weapon-rows", [cx.room[0], height], || {
-        let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
+    window::body(ui, "##sandbox-weapon-rows", || Rows::default().within(ui, || {
         let mut any = false;
         for (game, title) in GAMES.into_iter().enumerate() {
             let mut rows = state.rows.iter().enumerate().filter(|(_, row)| matches(row, game, &query)).peekable();
@@ -271,17 +267,13 @@ fn weapons_pane(cx: &mut Cx<'_, '_>) {
                 continue;
             }
             any = true;
-            let open = !query.is_empty() || !state.folded[game];
-            let hit = KitRow::new(&format!("sandbox-weapons-game-{game}"), title)
-                .tree(0, Some(open))
-                .does("Opens or folds this game's weapons")
-                .show(ui);
+            let selected = state.row().is_some_and(|row| row.game == game);
+            let mut open = state.open[game].unwrap_or(game != 1 || selected) || !query.is_empty();
+            form::band(ui, &format!("sandbox-weapons-game-{game}"), title, "", &mut open);
             if query.is_empty() {
-                if let Some(next) = hit.fold.or_else(|| hit.clicked.then_some(!open)) {
-                    state.folded[game] = !next;
-                }
+                state.open[game] = Some(open);
             }
-            if !open {
+            if !open && query.is_empty() {
                 continue;
             }
             for (index, row) in rows {
@@ -297,7 +289,7 @@ fn weapons_pane(cx: &mut Cx<'_, '_>) {
             let words = if state.rows.is_empty() { "No weapons available" } else { "No matching weapons" };
             feedback::empty(ui, "sandbox-weapons-empty", Icon::Weapon, words, "", None, [cx.room[0], size::row() * 4.0]);
         }
-    });
+    }));
     if let Some(index) = chosen {
         let refused = super::hold(cx.app, index).err();
         let state = &mut cx.app.sandbox_design.weapons;
@@ -311,7 +303,7 @@ fn weapons_pane(cx: &mut Cx<'_, '_>) {
 fn glyph_row(ui: &Ui, index: usize, row: &Row, texture: Option<TextureId>, selected: bool, focused: bool) -> bool {
     let id = format!("sandbox-weapon-{index}");
     let mut item = KitRow::new(&id, &row.label)
-        .tree(1, None)
+        .list()
         .picture(texture)
         .icon(Icon::Weapon)
         .selected(selected, focused)
@@ -353,23 +345,22 @@ fn picture_pane(cx: &mut Cx<'_, '_>) {
 }
 
 fn picture_fields(ui: &Ui, fit: &mut Fit) {
-    const FIELDS: [&str; 5] = ["Picture", "Turn", "Size", "Place", "Lines"];
-    let rows = Settings::new(ui, &FIELDS);
     let defaults = Fit::default();
     let source = SOURCES.iter().position(|&id| id == fit.source).unwrap_or(0);
-    if let Some(index) = rows.show(ui, "Picture", |width| {
-        let tip = Tip::new("Picture", "Chooses which picture this HUD shows").key(Bound::Focused("Return, Up, Down"));
-        Combo::new("sandbox-picture-source", tip, SOURCE_NAMES[source], width).change(changed(fit.source != defaults.source)).choose(
+    let tip = Tip::new("Picture", "Chooses which picture this HUD shows").key(Bound::Focused("Return, Up, Down"));
+    let id = "sandbox-picture-source";
+    Property { id, tip, fixed: true, ..Property::default() }.show(ui, |width, _| {
+        if let Some(index) = Combo::new(id, tip, SOURCE_NAMES[source], width).change(changed(fit.source != defaults.source)).choose(
             ui,
             &SOURCE_NAMES,
             source,
-        )
-    }) {
-        fit.source = SOURCES[index].to_owned();
-    }
+        ) {
+            fit.source = SOURCES[index].to_owned();
+        }
+    });
     let number = |name, id, does, value: &mut f32, usual, ends, unit| {
-        rows.show(ui, name, |width| {
-            let tip = Tip::new(name, does).key(Bound::Focused("Return, Up, Down"));
+        let tip = Tip::new(name, does).key(Bound::Focused("Return, Up, Down"));
+        Property { id, tip, fixed: true, ..Property::default() }.show(ui, |width, _| {
             Number::new(id, tip, width).step(1.0, 0).ends(ends).unit(unit).usual(usual).change(changed(*value != usual)).show(ui, value);
         });
     };
@@ -384,24 +375,23 @@ fn picture_fields(ui: &Ui, fit: &mut Fit) {
         "%",
     );
     let mut place = fit.place.map(|v| v as f32);
-    let changed_place = rows.show(ui, "Place", |width| {
-        Vector {
-            id: "sandbox-picture-place",
+    let id = "sandbox-picture-place";
+    let tip = Tip::new("Place", "Moves the picture right and down in whole HUD pixels").key(Bound::Focused("Return, Up, Down"));
+    Property { id, tip, fixed: true, ..Property::default() }.show(ui, |width, _| {
+        if (Vector {
+            id,
             width,
             speed: 1.0,
             decimals: 0,
             unit: "px",
-            tip: Tip::new("Place", "Moves the picture right and down in whole HUD pixels").key(Bound::Focused("Return, Up, Down")),
+            tip,
             steers: false,
             change: changed(fit.place != defaults.place),
             off: None,
+        }).show(ui, &mut place).changed {
+            fit.place = place.map(|v| v.round() as i32);
         }
-        .show(ui, &mut place)
-        .changed
     });
-    if changed_place {
-        fit.place = place.map(|v| v.round() as i32);
-    }
     if fit.source=="model" {number(
         "Lines",
         "sandbox-picture-lines",
