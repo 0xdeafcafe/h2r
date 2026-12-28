@@ -10,7 +10,7 @@ use scenario_edit::geometry::{Camera, Ortho};
 
 use super::concept::fitted;
 use super::{Way, act, edit, nothing, say, ways};
-use crate::app::asset_docs::{AssetAction, Loaded, STAND};
+use crate::app::asset_docs::{AssetAction, Comparison, Loaded, STAND};
 use crate::app::map_pack::Picture;
 use crate::app::model_build::{Body, Inks, Surface};
 use crate::app::model_view::Orbit;
@@ -152,20 +152,10 @@ fn model_job(cx: &mut Cx<'_, '_>, id: u64, area: Area, words: &str, done: Option
     }
 }
 
-/// How the concept stands with the model.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum Beside {
-    Hidden,
-    #[default]
-    Corner,
-    Beside,
-}
-
 #[derive(Default)]
 pub(super) struct ModelPage {
     view: View,
     build: Build,
-    beside: Beside,
     focus: Option<(u64, String)>,
 }
 
@@ -175,6 +165,7 @@ impl ModelPage {
         let Ok(open) = cx.app.asset_docs.get(id) else { return };
         let asset = open.asset().clone();
         let requested = open.model_focus.clone();
+        let mut comparison = open.model_comparison;
         let (loaded, fault, building) = (open.loaded().cloned(), open.model_fault().map(str::to_owned), open.build.is_some());
         let ai = cx.app.asset_ai_work(id);
         let ai_off = cx.app.asset_ai_off();
@@ -187,10 +178,11 @@ impl ModelPage {
         let ai_off = ai_off.or(sheet).or(ai.is_some().then_some("It is being built"));
         let mut dock = Dock::new(ui, area);
         let way = asset.model.way;
+        let writer = if cx.app.asset_model_provider() == "claude" { "Claude draws the recipe" } else { "Codex draws the recipe" };
         match ways(ui, &mut dock, [
             Way { id: "asset-model-file", name: "Import", note: "A .glb, .gltf or .obj file", does: "Brings in a model. Each of its objects is a part", icon: Icon::Download, on: !building && way == Made::Import, off: None },
             Way { id: "asset-model-build", name: "Build here", note: "Draw it, pull it, join pieces", does: "Puts a model together of outlines you draw and parts of the game's", icon: Icon::Extrude, on: building || way == Made::Build, off: None },
-            Way { id: "asset-model-ai", name: "AI from the concept", note: "Builds it from the model sheet", does: "Builds the model from the front, side, back and top", icon: Icon::Star, on: !building && way == Made::Ai, off: ai_off },
+            Way { id: "asset-model-ai", name: "AI from the concept", note: writer, does: "Builds the model from the front, side, back and top", icon: Icon::Star, on: !building && way == Made::Ai, off: ai_off },
         ]) {
             Some(0) => {
                 let picked = cx.studio.dialogs.then(|| FileDialog::new().set_title("Import a model").add_filter("Model", &["glb", "gltf", "obj"]).pick_file()).flatten();
@@ -217,10 +209,8 @@ impl ModelPage {
             }
             return;
         }
-        // The concept is what it is held against: the sheet when there is
-        // one.
-        let concept = asset.concept.sheet.as_ref().map(|s| s.picture.clone()).or_else(|| asset.picture().map(|p| p.picture.clone()));
-        let concept = concept.and_then(|rel| cx.app.asset_picture(id, &rel));
+        let concept = asset.picture().and_then(|p| cx.app.asset_picture(id, &p.picture));
+        let sheet = asset.concept.sheet.as_ref().and_then(|s| cx.app.asset_picture(id, &s.picture));
         let model_off = loaded.is_none().then_some("Make the model first");
         dock.top(size::PANE_TOOLS, |area| area.pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |_| {
             bar::word(ui, "Show");
@@ -237,31 +227,37 @@ impl ModelPage {
             projection(ui, cx.app, id, "asset-model-perspective", model_off);
             ui.same_line_with_spacing(0.0, space::EDGE);
             let compare = Button::new("asset-model-concept", "Concept", "Shows the concept over the model or beside it");
-            if compare.off(concept.is_none().then_some("Pick a concept picture first")).show(ui) {
+            if compare.off((concept.is_none() && sheet.is_none()).then_some("Pick a concept picture first")).show(ui) {
                 menu::open_below(ui, "##asset-model-concept-list", false);
             }
             if let Some(_menu) = menu::popup(ui, "##asset-model-concept-list") {
                 for (id, name, note, at) in [
-                    ("asset-model-concept-hide", "Hide", "Shows only the model", Beside::Hidden),
-                    ("asset-model-concept-corner", "In the corner", "Shows the concept over a corner of the model", Beside::Corner),
-                    ("asset-model-concept-beside", "Beside", "Shows the concept beside the model", Beside::Beside),
+                    ("asset-model-concept-hide", "Hide", "Shows only the model", Comparison::Hidden),
+                    ("asset-model-concept-corner", "In the corner", "Shows the picked picture over a corner of the model", Comparison::Corner),
+                    ("asset-model-concept-beside", "Beside", "Shows the model sheet or concept beside the model", Comparison::Beside),
                 ] {
                     if MenuRow::new(id, name).does(note).show(ui) {
-                        self.beside = at;
+                        comparison = at;
                     }
                 }
             }
         }));
+        if let Ok(open) = cx.app.asset_docs.get_mut(id) {
+            open.model_comparison = comparison;
+        }
         let draft = asset.model.recipe.as_deref().and_then(|file| file.rsplit('/').nth(1)).and_then(|n| n.parse::<u32>().ok());
-        let concept_in = |cx: &mut Cx<'_, '_>, area: Area, picture: &Arc<Picture>| {
+        let concept_in = |cx: &mut Cx<'_, '_>, area: Area, picture: &Arc<Picture>, words: &str| {
             fitted(area, [picture.width, picture.height]).draw(ui, |area| {
-                let texture = cx.studio.map_list.picture(cx.gpu, &format!("asset-{id}-held-against"), picture);
-                let tip = Tip::new("Concept", "What the model is held against");
+                let texture = cx.studio.map_list.picture(cx.gpu, &format!("asset-{id}-held-against-{words}"), picture);
+                let tip = Tip::new(words, "What the model is held against");
                 Stage { id: "asset-held-against", tip, picture: texture, icon: Icon::Picture, words: "", busy: false }.show_as(ui, area.size(), &[], None);
+                let ([x, y], _) = area.corners();
+                Over::new([x, y], area.size()).facts(ui, words, "");
             });
         };
-        if let Some(picture) = concept.as_ref().filter(|_| self.beside == Beside::Beside) {
-            dock.left(Len::at_least(size::EMPTY_WIDTH), |area| concept_in(cx, area, picture));
+        if let Some(picture) = sheet.as_ref().or(concept.as_ref()).filter(|_| comparison == Comparison::Beside) {
+            let words = if sheet.is_some() { "Model sheet" } else { "Concept" };
+            dock.left(Len::at_least(size::EMPTY_WIDTH), |area| concept_in(cx, area, picture, words));
         }
         dock.fill(|area| {
             let Some(loaded) = &loaded else {
@@ -309,9 +305,9 @@ impl ModelPage {
             let picked = self.view.body.picked().and_then(|n| loaded.shapes.get(n));
             let name = picked.map(|p| p.name.clone()).or_else(|| draft.map(|n| format!("Draft {n}"))).unwrap_or_else(|| "Model".into());
             over.facts(ui, &name, &format!("{} triangles, {:.1} m long", thousands(loaded.triangles()), long / asset_flow::doc::UNITS_PER_METRE));
-            if let Some(picture) = concept.as_ref().filter(|_| self.beside == Beside::Corner) {
+            if let Some(picture) = concept.as_ref().filter(|_| comparison == Comparison::Corner) {
                 let corner = area.inset(Stick::TopLeft, [size::EMPTY_WIDTH * 0.7, size::EMPTY_WIDTH * 0.5], Pad::all(space::EDGE));
-                corner.overlay_controls(ui, "##asset-held-against", |area| concept_in(cx, area, picture));
+                corner.overlay_controls(ui, "##asset-held-against", |area| concept_in(cx, area, picture, "Concept"));
             }
             if let Some(work) = &ai {
                 model_job(cx, id, area, &work.words, work.done);

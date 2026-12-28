@@ -15,7 +15,7 @@ use studio_proto::code;
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::asset_docs::{TRIES, kind_of, kind_word, step_of, step_word};
+use crate::app::asset_docs::{Comparison, TRIES, kind_of, kind_word, step_of, step_word};
 use crate::app::shell::{Doc, Page};
 
 /// The `asset.*` provider of the new asset flow.
@@ -145,9 +145,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         "asset.view",
-        "Read or change the asset tab's projection, Show triangles, See through and Missing only controls",
-        r#"{"id?":"integer","projection?":"perspective|orthographic","triangles?":"boolean","see_through?":"boolean","missing_only?":"boolean","part?":"string|null"}"#,
-        r#"{"projection":"perspective|orthographic","triangles":"boolean","see_through":"boolean","missing_only":"boolean","part":"string|null"}"#,
+        "Read or change the asset tab's projection, comparison picture, Show triangles, See through and Missing only controls",
+        r#"{"id?":"integer","projection?":"perspective|orthographic","comparison?":"hidden|corner|beside","triangles?":"boolean","see_through?":"boolean","missing_only?":"boolean","part?":"string|null"}"#,
+        r#"{"projection":"perspective|orthographic","comparison":"hidden|corner|beside","triangles":"boolean","see_through":"boolean","missing_only":"boolean","part":"string|null"}"#,
         "{}",
     ),
     def(
@@ -370,6 +370,9 @@ fn run(app: &mut App, method: &str, p: &P) -> Reply {
                 Some(_) => return Err(bad("projection is perspective or orthographic")),
             };
             let (triangles, see_through, missing_only) = (flag(p, "triangles")?, flag(p, "see_through")?, flag(p, "missing_only")?);
+            let comparison = p.opt_str("comparison")?
+                .map(|word| Comparison::parse(word).ok_or_else(|| bad("comparison is hidden, corner or beside")))
+                .transpose()?;
             let open = app.asset_docs.get_mut(id).map_err(no)?;
             let part = match p.get("part") {
                 None => open.model_focus.clone(),
@@ -382,10 +385,12 @@ fn run(app: &mut App, method: &str, p: &P) -> Reply {
             open.see_through = see_through.unwrap_or(open.see_through);
             open.missing_only = missing_only.unwrap_or(open.missing_only);
             open.model_focus = part;
+            open.model_comparison = comparison.unwrap_or(open.model_comparison);
             Ok(json!({
                 "projection": if open.perspective { "perspective" } else { "orthographic" },
                 "triangles": open.show_triangles, "see_through": open.see_through, "missing_only": open.missing_only,
                 "part": open.model_focus,
+                "comparison": open.model_comparison.word(),
             }))
         }
         "asset.marks.copy" => {

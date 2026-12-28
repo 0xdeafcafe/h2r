@@ -269,7 +269,7 @@ Without `id` each works on the asset in front. [New asset](../new-asset-flow.md)
 | `asset.model.file {id?, path}` | The model from a glTF or OBJ file |
 | `asset.model.shape {id?, turn?, apart?, split?, cut?}` | One change to the model that is there |
 | `asset.model.build {asset, package?, source?, recipe?}` | Build from a picked concept and a scaled sheet. With `source: "recipe"`, use a local YAML file or the saved recipe. Read `asset.model.state` or stop with `job.stop`. Generated pictures based on game references require a press in the window |
-| `asset.view {id?, projection?, triangles?, see_through?, missing_only?, part?}` | Reads or sets the asset tab's view controls. Pass `part: null` to clear the spotlight |
+| `asset.view {id?, projection?, comparison?, triangles?, see_through?, missing_only?, part?}` | Reads or sets the asset tab's view controls. Comparison is `hidden`, `corner` or `beside`. Pass `part: null` to clear the spotlight |
 | `asset.marks.guess {id?, again?}` | Marks where the parts say they are |
 | `asset.marks.copy {id?, from}` | Copy another vehicle's marks and drive settings |
 | `asset.damage.file {id?, state, path}` | Import a mesh for a damage state |

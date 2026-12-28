@@ -61,6 +61,10 @@ impl State {
 }
 
 impl App {
+    pub(crate) fn asset_model_provider(&self) -> &'static str {
+        if self.imagegen.source_name() == "claude" { "claude" } else { "codex" }
+    }
+
     pub fn asset_model_state(&mut self) -> Value {
         self.poll_jobs();
         self.asset_model_ai_turn();
@@ -156,9 +160,7 @@ impl Work {
             .ok_or("Choose a local package for the asset")?;
         let directory = package_doc::local_dir(&data, &package).map_err(|e| e.to_string())?
             .canonicalize().map_err(|e| e.to_string())?;
-        let source = params["source"].as_str().unwrap_or_else(|| {
-            if app.imagegen.source_name() == "claude" { "claude" } else { "codex" }
-        });
+        let source = params["source"].as_str().unwrap_or_else(|| app.asset_model_provider());
         let agent = match source {
             "codex" => Some(Harness::Codex),
             "claude" => Some(Harness::Claude),

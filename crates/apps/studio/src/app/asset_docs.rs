@@ -34,6 +34,29 @@ pub use things::{NewForm, address};
 /// The key of an asset's tab: `asset:<package>/<name>`.
 pub const KEY: &str = "asset";
 
+/// Where the Model page compares its shape with its concept or sheet.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Comparison {
+    Hidden,
+    #[default]
+    Corner,
+    Beside,
+}
+
+impl Comparison {
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Self::Hidden => "hidden",
+            Self::Corner => "corner",
+            Self::Beside => "beside",
+        }
+    }
+
+    pub(crate) fn parse(word: &str) -> Option<Self> {
+        [Self::Hidden, Self::Corner, Self::Beside].into_iter().find(|mode| mode.word() == word)
+    }
+}
+
 /// A command of the asset's pages.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AssetAction {
@@ -100,6 +123,7 @@ pub struct Open {
     pub(crate) show_triangles: bool,
     pub(crate) see_through: bool,
     pub(crate) model_focus: Option<String>,
+    pub(crate) model_comparison: Comparison,
     pub(crate) damage_preview: Option<asset_flow::Hurt>,
     /// The model's file as it was read, or why it was not.
     model: Option<(String, Result<Arc<Loaded>, String>)>,
@@ -328,6 +352,7 @@ impl App {
             show_triangles: false,
             see_through: false,
             model_focus: None,
+            model_comparison: Comparison::default(),
             damage_preview: None,
             model: None,
             build: None,
