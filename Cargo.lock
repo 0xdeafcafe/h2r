@@ -4568,6 +4568,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "face-desk"
+version = "0.1.0"
+dependencies = [
+ "mocap",
+ "serde",
+ "sound-edit",
+]
+
+[[package]]
 name = "fancy-regex"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13523,6 +13532,7 @@ dependencies = [
  "device-play",
  "editor-core",
  "effect-edit",
+ "face-desk",
  "film",
  "firefight",
  "firefight-kit",
