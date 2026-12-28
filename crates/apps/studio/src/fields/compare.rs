@@ -19,6 +19,7 @@ use super::{Cx, Row, row, titles};
 use crate::app::{TagDoc, tag_api};
 use crate::theme;
 use crate::ui::kit::button::{self, Button};
+use crate::ui::kit::layout;
 use crate::ui::kit::row::Table;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::touch;
@@ -134,18 +135,13 @@ impl Cx<'_, '_> {
         let lines = lines(doc, child, side(shown), side(other));
         let differing = lines.iter().filter(|l| l.differs).count();
         let summary = format!("Compare  \u{b7}  {differing} of {} fields differ", lines.len());
-        let back = crate::ui::kit::bar::action_group(ui, |row| {
-            row.item(ui.calc_text_size(&summary)[0], |ui| {
-                ui.align_text_to_frame_padding();
-                words::muted(ui, &summary);
-            });
-            let only = Tip::new("Only differing", "Leaves out the fields that are the same");
-            let width = size::CHECK + space::tab() + ui.calc_text_size(only.name)[0];
-            row.item(width.ceil(), |ui| button::check(ui, "compare-only", &only, &mut view.only_differing, false, None));
-            row.show(Button::new("compare-back", "Back to the entry", "Closes the comparison").beside_field())
-        });
         let (left, right) = (titles::text(&titles, shown), titles::text(&titles, other));
-        table(ui, "##compare-in-place", &lines, (&left, &right), view.only_differing);
+        let back = layout::column(ui, |column| {
+            column.gap(space::GROUP);
+            let back = column.put(|width| controls(ui, width, &summary, &mut view.only_differing));
+            column.put(|_| table(ui, "##compare-in-place", &lines, (&left, &right), view.only_differing));
+            back
+        });
         if back {
             view.compare = None;
         }
@@ -156,6 +152,23 @@ impl Cx<'_, '_> {
         }
         open
     }
+}
+
+fn controls(ui: &Ui, width: f32, summary: &str, only_differing: &mut bool) -> bool {
+    let only = Tip::new("Only differing", "Leaves out the fields that are the same");
+    let back = Button::new("compare-back", "Back to the entry", "Closes the comparison").beside_field();
+    let sizes = [
+        [ui.calc_text_size(summary)[0].ceil(), ui.text_line_height()],
+        [(size::CHECK + space::tab() + ui.calc_text_size(only.name)[0]).ceil(), size::button()],
+        [back.natural(ui), size::field()],
+    ];
+    let mut pressed = false;
+    layout::flow(ui, width, [space::WORD, space::GROUP], &sizes, |i, area| match i {
+        0 => words::muted(ui, words::fit(ui, summary, area.width())),
+        1 => { button::check(ui, "compare-only", &only, only_differing, false, None); }
+        _ => pressed = back.width(area.width()).show(ui),
+    });
+    pressed
 }
 
 #[cfg(test)]
