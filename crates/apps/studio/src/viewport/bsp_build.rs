@@ -119,12 +119,17 @@ pub(super) fn label(op: BuildOp, tools: &BuildTools, follow: &Follow) -> String 
     } else {
         follow.typed.clone()
     };
+    let name = match (op, tools.way) {
+        (BuildOp::Pull, Way::X) => "X",
+        (BuildOp::Pull, Way::Y) => "Y",
+        (BuildOp::Pull, Way::Up) => "Up",
+        _ => op.name(),
+    };
     let across = match op {
-        BuildOp::Pull if tools.way != Way::Out => format!(" {}", tools.way.name().to_lowercase()),
         _ if op.has_plane() => format!(" across {}", ["X", "Y", "Z"][tools.plane.axis.min(2)]),
         _ => String::new(),
     };
-    format!("{}{across} {number}{unit}", op.name())
+    format!("{name}{across} {number}{unit}")
 }
 
 /// X, Y or Z: the pull or the plane kept to that axis, and the same key
@@ -163,7 +168,7 @@ impl Follow {
 
         // The camera is being moved, or the pointer is elsewhere: the
         // number stays, and goes on from there.
-        let moves = over.on && arrow.is_none() && ![MouseButton::Middle, MouseButton::Right].into_iter().any(|b| ui.is_mouse_down(b)) && !ui.io().key_alt();
+        let moves = over.on && picked.is_none() && ![MouseButton::Middle, MouseButton::Right].into_iter().any(|b| ui.is_mouse_down(b)) && !ui.io().key_alt();
         let amount = now.amount(op).unwrap_or_default();
         let from = match self.from {
             Some(from) if from.op == op && moves => from,
@@ -371,6 +376,9 @@ mod tests {
         let mut t = BuildTools::default();
         let mut follow = Follow::default();
         assert_eq!(label(BuildOp::Pull, &t, &follow), "Pull out 0.50");
+        t.way = Way::Up;
+        assert_eq!(label(BuildOp::Pull, &t, &follow), "Up 0.50");
+        t.way = Way::Out;
         assert_eq!(label(BuildOp::Cut, &t, &follow), "Cut 50%");
         t.plane.axis = 2;
         assert_eq!(label(BuildOp::Slice, &t, &follow), "Slice across Z 0.00");

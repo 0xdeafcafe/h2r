@@ -15,7 +15,7 @@ thread_local! {
 
 /// A dashed displacement guide with a glass callout halfway along it.
 pub(crate) fn offset_connector(ui: &Ui, from: [f32; 2], to: [f32; 2], origin: [f32; 2], size: [f32; 2], words: &str) {
-    use super::{bar, tokens as t, touch};
+    use super::tokens as t;
 
     const DASH: f32 = 6.0;
     const GAP: f32 = 4.0;
@@ -54,17 +54,25 @@ pub(crate) fn offset_connector(ui: &Ui, from: [f32; 2], to: [f32; 2], origin: [f
         dl.add_line(along(at), along(at + DASH), theme::ink(t::POSE_JOINT)).thickness(1.5).build();
         at += pitch;
     }
+    glass_callout(ui, along(length * 0.5), origin, right, words);
+}
+
+/// A glass caption centred on a point inside the picture.
+pub(super) fn glass_callout(ui: &Ui, at: [f32; 2], origin: [f32; 2], right: [f32; 2], words: &str) {
+    use super::{bar, tokens as t, touch};
+
     let [w, h] = ui.calc_text_size(words);
     let pad = t::space::WORD;
     let height = t::size::TOOL;
     let width = w.ceil() + 2.0 * pad;
-    let mid = along(length * 0.5);
-    let [x, y] = [(mid[0] - width * 0.5).round(), (mid[1] - height * 0.5).round()];
+    let [x, y] = [(at[0] - width * 0.5).round(), (at[1] - height * 0.5).round()];
     if x < origin[0] || y < origin[1] || x + width > right[0] || y + height > right[1] { return; }
     if overlay_texts().iter().any(|note| {
         let [l, t, r, b] = note.rect;
         x < r && x + width > l && y < b && y + height > t
     }) { return; }
+    let dl = theme::paint();
+    let _clip = dl.clip(origin, right);
     bar::glass_face(&dl, [x, y], [x + width, y + height]);
     touch::text(ui, &dl, x + pad, y, height, width - 2.0 * pad + 1.0, t::TEXT, words);
     record_overlay(words, [x + pad, touch::mid(y, height, h)], [w, h]);

@@ -332,13 +332,14 @@ impl WholeInput {
             self.draw(ui, &stage.desk(), &camera, origin, size, aspect, depth, None, None);
             let desk = stage.desk();
             if let Some(now) = desk.whole_trying() {
+                let says = bsp_build::label(now.op, &desk.bsp.build, &self.follow);
+                let value = bsp_build::PULL_WAYS.iter().position(|&way| way == desk.bsp.build.way)
+                    .filter(|_| arms.is_some() && now.error.is_none()).map(|axis| (axis, says.as_str()));
                 if let Some(arms) = arms {
-                    let chosen = bsp_build::PULL_WAYS.iter().position(|&way| way == desk.bsp.build.way);
-                    picture.axis_arrows(ui, &arms, chosen, arrow);
+                    picture.axis_arrows(ui, &arms, value, arrow);
                 }
-                if inside {
+                if inside && value.is_none() {
                     let list = ui.get_window_draw_list();
-                    let says = bsp_build::label(now.op, &desk.bsp.build, &self.follow);
                     bsp_build::draw_chip(ui, &list, mouse, &says, now.error.as_deref());
                 }
             }

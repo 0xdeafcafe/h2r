@@ -56,15 +56,26 @@ pub(crate) struct Arms {
 impl Arms {
     /// Axis directions in screen points, at a projected centre.
     pub(crate) fn projected(at: [f32; 2], size: [f32; 2], directions: [[f32; 2]; 3]) -> Self {
-        let ends = std::array::from_fn(|k| {
+        let mut offsets = [0, 1, 2].map(|k| {
             let d = directions[k];
             let len = d[0].hypot(d[1]);
             // End-on, give the axis a short diagonal handle of its own.
-            let offset = if len < 0.05 {
+            if len < 0.05 {
                 [AXIS_MIN, if k == 1 { -AXIS_MIN } else { AXIS_MIN }]
             } else {
                 d.map(|p| p * (AXIS_LENGTH * len).max(AXIS_MIN) / len)
-            };
+            }
+        });
+        for k in 1..offsets.len() {
+            let [x, y] = offsets[k];
+            if offsets[..k].iter().any(|&[a, b]| (x - a).hypot(y - b) < 2.0 * ARM_HIT) {
+                // Looking flat at a corner can put two axis tips on the
+                // same point. Stagger them so both can still be clicked.
+                let scale = if x.hypot(y) < 2.0 * AXIS_MIN { 1.65 } else { 0.65 };
+                offsets[k] = [x * scale, y * scale];
+            }
+        }
+        let ends = offsets.map(|offset| {
             Some([0, 1].map(|i| at[i] + offset[i] / size[i].max(1.0)))
         });
         Self { at, ends, square: false }
@@ -213,13 +224,29 @@ impl Over {
     }
 
     /// Arrows for choosing a direction, with a shortcut for each.
-    pub(crate) fn axis_arrows(&self, ui: &Ui, arms: &Arms, chosen: Option<usize>, over: Option<usize>) {
-        self.arms(arms, over.or(chosen));
+    pub(crate) fn axis_arrows(&self, ui: &Ui, arms: &Arms, value: Option<(usize, &str)>, over: Option<usize>) {
+        self.arms(arms, over);
         let keys = ["X", "Y", "Z"];
+        if super::super::keys::labels() {
+            for (end, key) in arms.ends.into_iter().zip(keys) {
+                if let Some(end) = end {
+                    let [x, y] = self.at(end);
+                    super::super::keys::label(key.to_owned(), [x - HEAD[1], y - HEAD[1]], [x + HEAD[1], y + HEAD[1]], true);
+                }
+            }
+        }
         if let Some(k) = over {
             let tip = Tip::new(keys[k], "Keeps the pull to this axis. Press again to pull straight out.")
                 .key(Bound::Own(keys[k]));
             tips::over_mark(ui, keys[k], tip);
+        }
+        if let Some((k, words)) = value
+            && let Some(end) = arms.ends[k]
+        {
+            let [x, y] = self.at(end);
+            let direction = if x < self.at(arms.at)[0] - HEAD[1] { -1.0 } else { 1.0 };
+            let centre = [x + direction * (ui.calc_text_size(words)[0] * 0.5 + 2.0 * space::WORD), y];
+            super::super::overlay::glass_callout(ui, centre, self.min, self.max, words);
         }
     }
 
@@ -306,6 +333,16 @@ mod tests {
         assert_eq!(over().arm_at(&arms, [22.0, 20.0]), Some(1));
         assert_eq!(over().arm_at(&arms, [21.0, 50.0]), None, "on the middle");
         assert_eq!(over().arm_at(&arms, [60.0, 70.0]), None, "beside them");
+    }
+
+    #[test]
+    fn two_projected_axes_that_line_up_both_keep_a_tip_to_click() {
+        let size = [300.0, 200.0];
+        let over = Over::new([0.0, 0.0], size);
+        let arms = Arms::projected([0.5; 2], size, [[0.7, 0.0], [0.7, 0.0], [0.0, -1.0]]);
+        for (axis, tip) in arms.ends.into_iter().enumerate() {
+            assert_eq!(over.arm_at(&arms, over.at(tip.unwrap())), Some(axis));
+        }
     }
 
     #[test]
