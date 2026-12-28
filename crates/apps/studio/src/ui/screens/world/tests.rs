@@ -580,14 +580,15 @@ fn a_level_gets_a_sky_a_day_and_fog_from_the_pane_and_undo_takes_each_back() {
     // High enough for the whole pane to be there without scrolling.
     world_of([1440.0, 2800.0], "world-sky", |h, app| {
         press(h, app, "strip-world>##sky");
-        for part in ["pane-world-sky>###sky-start-clear-day", "pane-world-sky>##sky-day-line", "pane-world-sky>###sky-at-dusk", "tools-world>##sky-run"] {
+        for part in ["pane-world-sky>###sky-start-clear-day", "pane-world-sky>##sky-day-line", "pane-world-sky>###sky-hour", "tools-world>##sky-run"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
         assert!(h.scene.find("pane-world-sky>###sky-layers").is_err(), "a level with no sky of its own has no parts of one");
         press(h, app, "pane-world-sky>###sky-start-golden-evening");
         let hour = |app: &App| app.level_sky().map(|s| s.day.hour(0.0));
         let evening = hour(app);
-        press(h, app, "pane-world-sky>###sky-at-dawn");
+        press(h, app, "pane-world-sky>###sky-settings");
+        press(h, app, "pane-world-sky>Dawn###sky-time-0");
         assert_eq!(hour(app), Some(6.5));
         app.dispatch(Action::Undo);
         frames(h, app, 2);
@@ -610,16 +611,19 @@ fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
         press(h, app, "pane-world-sky>##sky-day-line");
         let hour = |app: &App| app.level_sky().unwrap().day.hour(0.0);
         assert!((hour(app) - 12.0).abs() < 0.2, "{}", hour(app));
+        press(h, app, "pane-world-sky>###sky-settings");
         press(h, app, "pane-world-sky>###sky-sun");
         press(h, app, "pane-world-sky>##sky-sun-glow-key");
         let keys = |app: &App| app.level_sky().unwrap().dials(0.0).into_iter().find(|d| d.name == "sun.glow").unwrap().keys.len();
         assert_eq!(keys(app), 1);
-        press(h, app, "pane-world-sky>###sky-at-night");
+        press(h, app, "pane-world-sky>Night###sky-time-3");
         press(h, app, "pane-world-sky>##sky-sun-glow-key");
         assert_eq!(keys(app), 2, "another hour, another key");
         // The day under the picture is the Skybox's, with the horizon first.
         let horizon = |app: &App| app.level_sky().unwrap().dials(0.0).into_iter().filter(|d| d.name.starts_with("sky.") && !d.keys.is_empty()).count();
         let was = horizon(app);
+        assert!(h.scene.find("win:pane-world-sky-day").is_err());
+        press(h, app, "pane-world-sky>###sky-keyframes");
         press(h, app, "pane-world-sky-day>##day-key");
         assert!(horizon(app) > was, "its colours have a key at this hour");
         assert_eq!(keys(app), 2, "and nothing else has");
@@ -726,6 +730,8 @@ fn what_is_put_in_the_sky_is_picked_and_can_go_behind_the_next() {
         press(h, app, "pane-world-sky>###sky-start-night-under-the-ring");
         let names = |app: &App| app.level_sky().unwrap().layers.iter().map(|l| l.id.clone()).collect::<Vec<_>>();
         let was = names(app);
+        press(h, app, "pane-world-sky>###sky-settings");
+        press(h, app, "pane-world-sky>###sky-layers");
         press(h, app, "pane-world-sky>###sky-layer-moon");
         assert!(h.scene.find("pane-world-sky>###sky-place").is_ok(), "a moon's own numbers");
         press(h, app, "pane-world-sky>###sky-further");
@@ -743,6 +749,8 @@ fn a_level_with_no_sky_of_its_own_has_the_parts_it_was_made_with() {
     world_of([1440.0, 2800.0], "world-sky-made-with", |h, app| {
         press(h, app, "strip-world>##sky");
         let there = |h: &Headless, part: &str| h.scene.find(&format!("{SKY}>###{part}")).is_ok();
+        assert!(!there(h, "sky-far"));
+        press(h, app, "pane-world-sky>###sky-settings");
         for part in ["sky-sun", "sky-far", "sky-clouds", "sky-world", "sky-air", "sky-night", "sky-eye"] {
             assert!(there(h, part), "{part}");
         }
@@ -752,7 +760,10 @@ fn a_level_with_no_sky_of_its_own_has_the_parts_it_was_made_with() {
         app.open_world().unwrap();
         frames(h, app, 3);
         press(h, app, "pane-world-sky>###sky-start-clear-day");
-        assert!(there(h, "sky-layers") && !there(h, "sky-far") && !there(h, "sky-clouds"), "its own sky has its own");
+        if !there(h, "sky-layers") {
+            press(h, app, "pane-world-sky>###sky-settings");
+        }
+        assert!(there(h, "sky-layers") && !there(h, "sky-far") && there(h, "sky-clouds"), "clouds remain beside the sky's own layers");
         assert!(there(h, "sky-air") && there(h, "sky-night"), "these are over any sky");
     });
 }
@@ -767,8 +778,9 @@ fn a_level_is_given_clouds_and_a_ready_made_sky_from_the_pane() {
         std::fs::write(package.join("package.toml"), "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n").unwrap();
         app.pairing.engine.sky_package = Some(package);
         press(h, app, "strip-world>##sky");
-        press(h, app, "pane-world-sky>###sky-clouds");
         press(h, app, "pane-world-sky>###clouds-add");
+        assert!(h.scene.find("pane-world-sky>###clouds-was").is_err());
+        press(h, app, "pane-world-sky>###clouds-more");
         for part in ["###clouds-was", "###clouds-is", "###clouds-ready-torn", "###clouds-hour-0", "##clouds-cover", "###clouds-save"] {
             assert!(h.scene.find(&format!("{SKY}>{part}")).is_ok(), "{part}");
         }

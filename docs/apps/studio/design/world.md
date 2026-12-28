@@ -346,7 +346,7 @@ Skies as pictures, the day as a curve with the sun on it, clouds, weather,
 the night and the air. Dragging the sun along the curve sets the hour. **Run the day**
 plays it. **Clock** says whether it stands still, runs, or is a script's.
 
-**The day** under the picture has the sky's keys by the hour, as the
+**More sky settings → Show day keyframes** opens the sky’s keys by the hour under the picture, as the
 [Skybox](skybox.md#the-day) does. Its parts:
 [the Sky tool](../water-and-sky.md#the-sky-tool).
 
