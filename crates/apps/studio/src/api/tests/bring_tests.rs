@@ -362,3 +362,79 @@ fn a_count_made_before_the_store_was_converted_again_is_not_written() {
     assert!(e.contains("count again") && e.contains("r1") && e.contains("r2"), "{e}");
     assert!(!app.data_root().join("packages/br/patches.yaml").exists());
 }
+
+/// Asked for while the levels' tags are still being read, a copy is neither
+/// refused nor lost: the call is held, other calls go on, and it is made
+/// once the tags are in.
+#[test]
+fn a_copy_asked_for_while_the_levels_are_read_is_made_once_they_are() {
+    use std::time::{Duration, Instant};
+
+    let t = GraphTemp::new("bring-waits");
+    let (mut app, mut api) = ready(&t, false);
+    app.invalidate_index();
+    app.hold_index_building();
+    let sock = t.path("w.sock");
+    let (_l, rx) = crate::api::server::listen(&sock).unwrap();
+    let ask = |method: &'static str, params: Value| {
+        let sock = sock.clone();
+        std::thread::spawn(move || studio_proto::cli::connect(&sock).unwrap().call(method, params))
+    };
+    let until = |api: &mut Api, app: &mut App, done: &dyn Fn(&Api) -> bool| {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !done(api) {
+            app.poll_index();
+            api.pump(app, &rx);
+            assert!(Instant::now() < end, "it never came");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    let copy = json!({"tag": TAG, "path": "invented\\dmg\\late", "maps": ["lockout"]});
+    let made = ask(m::TAG_NEW_FROM, copy);
+    until(&mut api, &mut app, &|api| api.tags_waiting() == 1);
+    let other = ask(m::PATCHES_LIST, json!({}));
+    until(&mut api, &mut app, &|_| other.is_finished());
+    assert_eq!(other.join().unwrap().unwrap()["patches"], json!([]));
+    assert!(!made.is_finished());
+
+    // The reading that was held ends, and the real one is made.
+    app.invalidate_index();
+    app.start_index();
+    until(&mut api, &mut app, &|_| made.is_finished());
+    assert_eq!(made.join().unwrap().unwrap()["wrote"], true);
+    assert_eq!(api.tags_waiting(), 0);
+    assert_eq!(call(&mut api, &mut app, m::PATCHES_LIST, json!({}))["patches"].as_array().unwrap().len(), 1);
+
+    // Tags that did not read are said at once.
+    app.hold_index_building();
+    app.end_held_index(Err("lockout.txt: the file ends too soon".to_owned()));
+    app.poll_index();
+    let e = api.call(&mut app, m::TAG_NEW_FROM, json!({"tag": TAG, "path": "invented\\dmg\\never", "maps": ["lockout"]})).unwrap_err();
+    assert!(e.message.contains("did not read: lockout.txt"), "{}", e.message);
+}
+
+/// Count, pressed while the levels' tags are being read, counts by itself
+/// once they are.
+#[test]
+fn count_waits_for_the_levels_tags() {
+    let t = GraphTemp::new("bring-count-waits");
+    let (mut app, _) = ready(&t, true);
+    app.set_loaded_map("lockout");
+    app.invalidate_index();
+    app.hold_index_building();
+    app.patch_state.ask_bring(ONLY, false, Some("05a"));
+    app.bring_count();
+    let open = app.patch_state.bring.as_ref().unwrap();
+    assert!(open.preview.is_none(), "nothing is refused");
+    assert!(open.waits.as_ref().unwrap().contains("still being read"));
+    app.bring_wait();
+    assert!(app.patch_state.bring.as_ref().unwrap().preview.is_none());
+
+    app.invalidate_index();
+    app.start_index();
+    app.wait_index();
+    app.bring_wait();
+    let open = app.patch_state.bring.as_ref().unwrap();
+    assert!(open.preview.as_ref().unwrap().as_ref().unwrap().ok());
+    assert!(open.waits.is_none());
+}

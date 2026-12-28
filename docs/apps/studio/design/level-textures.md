@@ -7,8 +7,9 @@ ordinary colours together.
 
 Code in `crates/apps/studio/src/` uses `ui/screens/world/colours.rs` for the
 panes, `ui/kit/colour/many/` for the [shared controls](colour.md) and
-`app/colours/together.rs` for the edit. The socket call
-`world.tool {"textures":"both"}` opens the comparison. Use `colour.pictures {}`
+`app/colours/together.rs` for the edit. The socket calls
+`shell.open {"page":"textures"}` and `world.tool {"textures":"both"}` open
+it, the second on the comparison. Use `colour.pictures {}`
 for the reading state, pictures, sharing and edit restrictions.
 
 ```text

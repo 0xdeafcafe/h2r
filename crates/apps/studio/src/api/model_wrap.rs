@@ -198,7 +198,7 @@ fn set(app: &mut App, p: &P) -> Reply {
         Some(v) => serde_json::from_value(v.clone()).map_err(|_| err(code::INVALID_PARAMS, "faces: a list of whole numbers"))?,
     };
     if let Some(n) = faces.iter().find(|n| !laid.has(**n)) {
-        return Err(err(code::INVALID_PARAMS, format!("faces: no face {n} of the material is shown")));
+        return Err(err(code::INVALID_PARAMS, format!("faces: face {n} is not of the material shown: model.wrap.read with at says which faces lie there")));
     }
     if p.bool("whole")? {
         let pieces: BTreeSet<u32> = faces.iter().filter_map(|n| laid.piece_of(*n)).collect();
@@ -224,7 +224,7 @@ fn points(laid: &Laid, corners: &[(u32, u8)]) -> Result<BTreeSet<u32>, String> {
         return Err("corners: name one at least".to_owned());
     }
     let point = |(face, corner): &(u32, u8)| {
-        let of = laid.points().of(*face).ok_or_else(|| format!("corners: no face {face} of the material is shown"))?;
+        let of = laid.points().of(*face).ok_or_else(|| format!("corners: face {face} is not of the material shown: model.wrap.read with at says which faces lie there"))?;
         of.get(usize::from(*corner)).copied().ok_or_else(|| format!("corners: {corner} is not 0, 1 or 2"))
     };
     corners.iter().map(point).collect()
@@ -297,7 +297,7 @@ fn read(app: &mut App, p: &P) -> Reply {
     if let Some(v) = p.get("corners") {
         let faces: Vec<u32> = serde_json::from_value(v.clone()).map_err(|_| invalid("corners: a list of whole numbers".into()))?;
         let all = laid.points();
-        let of = |n: &u32| all.of(*n).map(|of| of.map(|p| all.at[p as usize])).ok_or_else(|| invalid(format!("corners: no face {n} of the material is shown")));
+        let of = |n: &u32| all.of(*n).map(|of| of.map(|p| all.at[p as usize])).ok_or_else(|| invalid(format!("corners: face {n} is not of the material shown: model.wrap.read with at says which faces lie there")));
         lies["corners"] = json!(faces.iter().map(of).collect::<Result<Vec<_>, _>>()?);
     }
     let mut out = json!({ "materials": materials, "lies": lies, "two": two });

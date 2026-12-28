@@ -32,6 +32,8 @@ pub(crate) fn camera_track(app: &mut App) {
 }
 
 pub(super) fn draw(ui: &Ui, app: &mut App) {
+    #[cfg(feature = "native")]
+    app.bring_wait();
     let Some(b) = app.patch_state.bring.as_ref() else {
         // The socket may have closed it between frames.
         if ui.is_popup_open(DIALOG) {
@@ -53,6 +55,27 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     });
     if !want {
         app.patch_state.bring = None;
+    }
+}
+
+/// What was counted is of other words or another package now.
+fn ask_again(b: &mut BringOpen) {
+    b.preview = None;
+    #[cfg(feature = "native")]
+    {
+        b.waits = None;
+    }
+}
+
+/// How far the levels' tags are that a pressed Count waits for. A page reads
+/// them when it is told to, so there nothing waits.
+fn waits(b: &BringOpen) -> Option<&str> {
+    #[cfg(feature = "native")]
+    return b.waits.as_deref();
+    #[cfg(not(feature = "native"))]
+    {
+        let _ = b;
+        None
     }
 }
 
@@ -91,14 +114,14 @@ fn body(ui: &Ui, d: &Body<'_>, app: &mut App, mut b: BringOpen) -> bool {
             d.input(label, "bring-text", Tip::new(label, does), hint, &mut b.text, None)
         };
         if changed {
-            b.preview = None;
+            ask_again(&mut b);
         }
         let target = b.package.get_or_insert_with(|| {
             b.preview.as_ref().and_then(|p| p.as_ref().ok())
                 .map_or_else(|| app.patch_package(None), |p| p.destination().to_owned())
         });
         if b.destination.draw_for_edits(ui, app, d, target) {
-            b.preview = None;
+            ask_again(&mut b);
         }
         let counted = b.preview.as_ref().and_then(|p| p.as_ref().ok());
         if let Some(p) = counted {
@@ -122,6 +145,9 @@ fn body(ui: &Ui, d: &Body<'_>, app: &mut App, mut b: BringOpen) -> bool {
             }
         } else if let Some(Err(why)) = &b.preview {
             d.form("Count", |_| d.error(why));
+        } else if let Some(how_far) = waits(&b) {
+            let words = format!("{how_far}. Then it counts by itself");
+            d.form("Count", |w| feedback::explain(ui, Level::Info, &words, w));
         } else {
             d.form("Count", |w| {
                 let info = "Check what will be added before writing.";
@@ -132,6 +158,7 @@ fn body(ui: &Ui, d: &Body<'_>, app: &mut App, mut b: BringOpen) -> bool {
     let ready = b.preview.as_ref().and_then(|p| p.as_ref().ok()).filter(|p| p.ok());
     let saved_to = ready.map(|p| app.package_name(p.destination()));
     let off = (b.copy && b.text.trim().is_empty()).then_some("Type a path first")
+        .or_else(|| waits(&b).map(|_| "It counts by itself once the levels' tags are read"))
         .or_else(|| b.destination.blocked(b.package.as_deref().unwrap_or_default()));
     app.patch_state.bring = Some(b);
     let primary = if saved_to.is_some() { "Write" } else { "Count" };

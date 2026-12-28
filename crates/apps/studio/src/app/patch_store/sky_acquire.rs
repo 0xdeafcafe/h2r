@@ -211,9 +211,7 @@ impl App {
         if let Some(parts) = have {
             sky_light::far::check_anchors(&preset.far, parts)?;
         }
-        let world = self
-            .tree_world()
-            .ok_or("the Index is not ready, so the preset's sources cannot be checked against the installed maps")?;
+        let world = self.world_read().map_err(|why| format!("{why}, so where the preset's sky comes from is not known"))?;
         let found = sources(preset, &art, &mut |p| find_sky_in(&world, p), &mut |m, p| find_in(&world, m, p))?;
         let pkg = self.patch_package(None);
         let existing = self.patches_read(&pkg).unwrap_or_default();
