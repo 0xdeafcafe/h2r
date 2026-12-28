@@ -384,15 +384,16 @@ impl Canvas {
             measure: rule.as_ref().map(|r| r.measure(&distances)),
         };
         self.typing.at = f.piece().map(|p| p.at);
-        let hits = sheet.show(ui, cx.room, &mut self.view);
+        let hits = sheet.show_with(ui, cx.room, &mut self.view, |view| {
+            if live {
+                Self::land(cx, f, ui.window_pos(), view);
+            }
+        });
         for hit in hits {
             match hit {
                 Hit::Wrong(n) => over::press(cx, f, desk, marks[n].check),
                 hit => self.answer(cx, f, desk, hit),
             }
-        }
-        if live {
-            self.land(cx, f, corner);
         }
         self.context(cx, f, desk);
         self.typing.draw(cx, f, &self.view, corner);
@@ -402,17 +403,17 @@ impl Canvas {
 
     /// What is carried from the Kit goes where the pointer is: an icon on the
     /// piece there, the smallest where several are.
-    fn land(&self, cx: &mut Cx<'_, '_>, f: &Facts, corner: [f32; 2]) {
+    fn land(cx: &mut Cx<'_, '_>, f: &Facts, corner: [f32; 2], view: &flat::View) {
         let [x, y] = cx.ui.io().mouse_pos();
         let area = |p: &Piece| (p.at[2] - p.at[0]) * (p.at[3] - p.at[1]);
         let under = f.pieces.iter().filter(|p| {
-            let (a, b) = self.view.on_screen(corner, cx.room, &p.at);
+            let (a, b) = view.on_screen(corner, cx.room, &p.at);
             p.drawn && (a[0]..b[0]).contains(&x) && (a[1]..b[1]).contains(&y)
         });
         let over = under.min_by(|a, b| area(a).total_cmp(&area(b))).map(|p| p.id.clone());
-        let (a, b) = self.view.on_screen(corner, cx.room, &[0.0, 0.0, SIZE[0], SIZE[1]]);
+        let (a, b) = view.on_screen(corner, cx.room, &[0.0, 0.0, SIZE[0], SIZE[1]]);
         let at = [(x - a[0]) / (b[0] - a[0]).max(1.0) * SIZE[0], (y - a[1]) / (b[1] - a[1]).max(1.0) * SIZE[1]];
-        menus::kit::land(cx, &f.front, over, at, corner, &self.view);
+        menus::kit::land(cx, &f.front, over, at, corner, view);
     }
 
     /// The layers apart from each other, the lowest at the left foot. Its

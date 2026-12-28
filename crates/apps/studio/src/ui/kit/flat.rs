@@ -336,6 +336,12 @@ pub(crate) struct Flat<'a> {
 impl Flat<'_> {
     /// The picture in `room` points.
     pub(crate) fn show(&self, ui: &Ui, room: [f32; 2], view: &mut View) -> Vec<Hit> {
+        self.show_with(ui, room, view, |_| {})
+    }
+
+    /// Paint an overlay with the settled view in the picture's own child
+    /// window. Marks drawn in the parent would be hidden by the picture.
+    pub(crate) fn show_with(&self, ui: &Ui, room: [f32; 2], view: &mut View, overlay: impl FnOnce(&View)) -> Vec<Hit> {
         let mut hits = Vec::new();
         let room = room.map(|v| v.max(1.0));
         view.settle(self.size, room, self.frames.iter().any(|frame| frame.below.is_some()));
@@ -344,7 +350,10 @@ impl Flat<'_> {
         {
             view.hand = Hand::None;
         }
-        tight(ui, || still(ui, &format!("##{}-room", self.id), room, || self.draw(ui, room, view, &mut hits)));
+        tight(ui, || still(ui, &format!("##{}-room", self.id), room, || {
+            self.draw(ui, room, view, &mut hits);
+            overlay(view);
+        }));
         hits
     }
 
