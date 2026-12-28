@@ -258,6 +258,9 @@ pub(super) enum Activity {
 impl Was {
     /// What is shown above Getting started.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, col: &mut Column<'_>, read: &Levels, free: bool) -> Activity {
+        if let Some(query) = cx.app.dialogs.tour_home_query.take() {
+            self.find = query;
+        }
         let list = cx.app.work_list();
         let plan = cx.app.continue_check();
         if list.is_empty() && plan.is_none() && !open_now(cx.app) {

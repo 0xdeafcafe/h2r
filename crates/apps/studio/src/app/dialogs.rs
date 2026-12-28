@@ -60,6 +60,8 @@ pub struct Dialogs {
     /// A draft for the Game prompt. Never submitted by a panel request.
     pub game_query: Option<String>,
     pub new_map: Option<NewMapForm>,
+    pub(crate) tour_move: Option<(super::package_journal::ChangeRef, Option<String>)>,
+    pub(crate) tour_home_query: Option<String>,
     pub(crate) level_draft: Option<NewMapForm>,
     pub(crate) tag_draft: Option<super::assets::NewTagDraft>,
     /// The build running was asked for by the dialog (or File > New):

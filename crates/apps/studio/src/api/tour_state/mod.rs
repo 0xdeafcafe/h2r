@@ -7,6 +7,7 @@ mod rig;
 mod assistant;
 mod captures;
 mod devices;
+mod dialogs;
 mod game;
 mod games;
 mod jobs;
@@ -103,6 +104,8 @@ struct Request {
     devices: Option<Devices>,
     buttons: Option<bool>,
     history: Option<History>,
+    dialog: Option<dialogs::Dialog>,
+    home_query: Option<String>,
     dirty: Option<Dirty>,
     assistant: Option<Assistant>,
     upscale: Option<Upscale>,
@@ -128,6 +131,8 @@ impl Request {
                 || request.devices.is_some()
                 || request.buttons.is_some()
                 || request.history.is_some()
+                || request.dialog.is_some()
+                || request.home_query.is_some()
                 || request.dirty.is_some()
                 || request.assistant.is_some()
                 || request.upscale.is_some()
@@ -148,6 +153,9 @@ impl Request {
         }
         if request.extract_file.is_some() && request.extract != Some(true) {
             return Err(err(code::INVALID_PARAMS, "extract_file needs extract: true"));
+        }
+        if request.home_query.as_ref().is_some_and(|query| query.len() > 4096 || query.chars().any(char::is_control)) {
+            return Err(err(code::INVALID_PARAMS, "home_query takes one line of at most 4096 bytes"));
         }
         Ok(request)
     }
@@ -180,6 +188,7 @@ pub(super) struct StandIns {
     captures: Option<crate::app::films::Films>,
     vr: Option<(Box<crate::app::vr_desk::VrDesk>, tempfile::TempDir)>,
     picture: Option<pictures::Saved>,
+    dialog: Option<dialogs::Dialog>,
 }
 
 impl StandIns {
@@ -197,11 +206,14 @@ impl StandIns {
             captures: None,
             vr: None,
             picture: None,
+            dialog: None,
         }
     }
 
     fn set(&mut self, app: &mut App, request: Request) -> Reply {
         if request.clear {
+            dialogs::clear(app, self.dialog.take());
+            app.dialogs.tour_home_query = None;
             jobs::remove_history(app, &mut self.history)?;
             devices::apply(app, Devices::None);
             devices::buttons(app, false)?;
@@ -261,6 +273,14 @@ impl StandIns {
                 }
             }
             self.set_jobs(app, &request)?;
+            if let Some(query) = request.home_query {
+                app.dialogs.tour_home_query = Some(query);
+            }
+            if let Some(dialog) = request.dialog {
+                dialogs::clear(app, self.dialog.take());
+                dialogs::show(app, dialog)?;
+                self.dialog = Some(dialog);
+            }
             let mut pose = self.pose.get();
             if let Some(game) = request.game {
                 pose.game = game;
@@ -411,7 +431,7 @@ impl Provider for StandIns {
         vec![def(
             METHOD,
             "Select stand-in data for isolated headless captures. Choices supply the pages’ ordinary device, game, recording, job, catalogue, picture and conversation state. Dirty makes one unsaved edit in the isolated level. Clear removes the stand-ins.",
-            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dirty?":"world","assistant?":"none|settings|conversation","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
+            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package","home_query?":"string","dirty?":"world","assistant?":"none|settings|conversation","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
             r#"{"stand_in":"boolean","game":"none|running|playing|drive"}"#,
             r#"{"game":"running"}"#,
         ), rig::METHOD]
