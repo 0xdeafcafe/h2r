@@ -1406,6 +1406,7 @@ pub struct App {
     pub ui_screens: Box<UiScreens>,
     /// The HUD tool.
     pub hud: Box<HudTool>,
+    pub(crate) sandbox_design: Box<crate::ui::sandbox::Desk>,
     /// The Scripts tool: the open map's scripts, read.
     pub scripts: ScriptsTool,
     /// The Cinematics panel: the open map's cutscenes and camera points.
@@ -1840,6 +1841,7 @@ impl App {
             game_maps_stale: false,
             ui_screens: Default::default(),
             hud: Default::default(),
+            sandbox_design: Default::default(),
             scripts: ScriptsTool::default(),
             cinematic_drafts: cinematic_drafts::Drafts::default(),
             font_edit: font_edit::FontEdit::default(),

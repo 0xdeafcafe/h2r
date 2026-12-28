@@ -169,6 +169,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::extract::ExtractApi));
     api.register(Box::new(super::campaign_evolved_import::EvolvedImportApi));
     api.register(Box::new(super::sandbox_preview::SandboxPreview));
+    api.register(Box::new(crate::sandbox_library::Library));
+    api.register(Box::new(super::sandbox_design::Design));
     // The Links column, the Library, the Live lens and the Timeline (read-only).
     api.register(Box::new(super::bench::Bench));
     // What fills the Tags home beside the tree: Continue, a folder's gallery.

@@ -28,18 +28,19 @@ pub struct Canvas {
 impl Canvas {
     /// A dim, game-like backdrop so light HUD art reads.
     pub fn backdrop() -> Canvas {
-        let mut rgba = Vec::with_capacity((W * H * 4) as usize);
-        for y in 0..H {
-            for x in 0..W {
+        Self::matte(W, H)
+    }
+
+    pub(crate) fn matte(width: u32, height: u32) -> Canvas {
+        let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+        for y in 0..height {
+            for x in 0..width {
                 rgba.extend_from_slice(&Canvas::behind(x, y));
             }
         }
-        Canvas {
-            width: W,
-            height: H,
-            rgba,
-        }
+        Canvas { width, height, rgba }
     }
+
     /// The backdrop's pixel at `(x, y)`, on any width.
     pub fn behind(x: u32, y: u32) -> [u8; 4] {
         let t = y as f32 / H as f32;
@@ -725,7 +726,7 @@ pub fn widget_text(w: &Widget, string: Option<&str>, st: &HudState) -> String {
     match name {
         "scoreboard_playerscore" => "12".to_owned(),
         "scoreboard_otherplayerscore" => "9".to_owned(),
-        "scoreboard_timeleft" => "5:00".to_owned(),
+        "scoreboard_timeleft" => st.clock_text().unwrap_or_else(|| "5:00".to_owned()),
         "scoreboard_variantname" => "Slayer".to_owned(),
         _ => format!("<{name}>"),
     }

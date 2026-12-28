@@ -12,6 +12,7 @@ use agent_proto::RpcError;
 use hud_edit::checks::Severity;
 use hud_edit::layout::{Field, Kind};
 use hud_edit::shapes::{Cell, Sheet};
+use hud_edit::state::{Grenade, WeaponPass};
 use hud_edit::{HudState, Mode, Value as HudValue, WidgetKey, WidgetKind};
 use map::{FourCC, TagId};
 use serde_json::{Value, json};
@@ -110,17 +111,17 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::HUD_RENDER,
-        "Draw the HUD at a state (mode, shield, body, grenade, frags, plasmas, rounds_loaded, magazine, rounds_reserve, heat, battery, zoomed, gate, words, inputs) to a PNG (default: the cache directory's studio/hud/; never into a Git checkout). `before` draws it without the edits. `shapes` draws it at 4:3, 16:9 and 21:9 as one player, two and four see it, side by side, as the game's setting HUD Position puts it: at the window's edges, or `centred`",
+        "Draw the HUD at a state (hud.state lists the keys) to a PNG (default: the cache directory's studio/hud/; never into a Git checkout). `before` draws it without the edits. `shapes` draws it at 4:3, 16:9 and 21:9 as one player, two and four see it, side by side, as the game's setting HUD Position puts it: at the window's edges, or `centred`",
         r#"{"hud?":"string","state?":"object","out?":"string","before?":"boolean","shapes?":"boolean","centred?":"boolean"}"#,
-        r#"{"path":"string","width":"integer","height":"integer","findings":"integer","fonts_found":"boolean","cells?":"[{window,mode,at:[x,y],size:[w,h],frame:[left,top,right,bottom]}]"}"#,
+        r#"{"path":"string","width":"integer","height":"integer","findings":"integer","fonts_found":"boolean","cells?":"[{window,mode,at:[x,y],size:[w,h],frame:[left,top,right,bottom]}]","state":"object"}"#,
         r#"{"out":"$OUT/hud.png","state":{"mode":"half"}}"#,
     ),
     def(
         m::HUD_STATE,
-        "The HUD bench's state strip (docs/apps/studio/benches.md, \"1. HUD\"): the state the HUD tool draws at. With `state` (the keys hud.render takes) it sets those keys first, so the Draft is redrawn; without, it only reads. Needs no map open. The same state is what `hud.inputs.set` holds in the game",
+        "The HUD bench's state strip (docs/apps/studio/benches.md, \"1. HUD\"): the state the HUD tool draws at. With `state` (the keys hud.render takes) it sets those keys first, so the Draft is redrawn; without, it only reads. Needs no map open. Game holds use shield, body, frag and plasma counts, heat, rounds and battery",
         r#"{"state?":"object"}"#,
-        r#"{"state":"{mode,shield,body,grenade,frags,plasmas,rounds_loaded,magazine,rounds_reserve,heat,battery,zoomed,gate,words,inputs}"}"#,
-        r#"{"state":{"shield":0.6,"zoomed":false}}"#,
+        r#"{"state":"{mode,shield,extra_shield,body,grenade,frags,plasmas,spikes?,firebombs?,rounds_loaded,magazine,rounds_reserve,heat,battery,charge?,zoomed,sight_stage?,weapon_pass?,clock_seconds,gate,words,inputs}"}"#,
+        r#"{"state":{"shield":0.6,"sight_stage":0}}"#,
     ),
     def(
         m::HUD_CHECK,
@@ -261,6 +262,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     "findings": findings,
                     "fonts_found": fonts,
                     "cells": cells(&sheet, None),
+                    "state": state_json(&app.hud.state),
                 }));
             }
             let shot = if p.bool("before")? { app.hud.before() } else { app.hud.shot() };
@@ -277,6 +279,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 "height": shot.picture.canvas.height,
                 "findings": shot.findings.len(),
                 "fonts_found": shot.picture.fonts_found,
+                "state": state_json(&app.hud.state),
             }))
         }
         m::HUD_CHECK => {
@@ -421,43 +424,101 @@ fn pick(app: &mut App, p: &P) -> Result<(), RpcError> {
     Ok(())
 }
 
-/// Applies `state` over the tool's state, when given.
-fn state(app: &mut App, p: &P) -> Result<(), RpcError> {
-    let Some(v) = p.get("state") else {
+/// Applies the same state patch for hud.render, hud.read, hud.check and hud.state.
+pub(super) fn state(app: &mut App, p: &P) -> Result<(), RpcError> {
+    let Some(value) = p.get("state") else {
         return Ok(());
     };
-    let Some(o) = v.as_object() else {
+    let st = parse_state(&app.hud.state, value)?;
+    if st != app.hud.state {
+        run(app, Action::HudState(Box::new(st)), false)?;
+    }
+    Ok(())
+}
+
+fn parse_state(current: &HudState, value: &Value) -> Result<HudState, RpcError> {
+    let Some(object) = value.as_object() else {
         return Err(err(code::INVALID_PARAMS, "state: an object"));
     };
-    let mut st = app.hud.state.clone();
-    for (k, v) in o {
+    let mut st = current.clone();
+    // Load the underlying values first, regardless of JSON key order.
+    let base = ["words", "inputs", "zoomed", "shield"];
+    let entries = base
+        .into_iter()
+        .filter_map(|k| object.get(k).map(|v| (k, v)))
+        .chain(
+            object.iter()
+                .filter(|(k, _)| !base.contains(&k.as_str()))
+                .map(|(k, v)| (k.as_str(), v)),
+        );
+    for (k, v) in entries {
         let bad = || err(code::INVALID_PARAMS, format!("state.{k}: {v} does not fit"));
-        let unit = || -> Result<f32, RpcError> {
+        let number = |max: f64| {
             v.as_f64()
-                .filter(|x| (0.0..=1.0).contains(x))
+                .filter(|x| (0.0..=max).contains(x))
                 .map(|x| x as f32)
-                .ok_or_else(|| err(code::INVALID_PARAMS, format!("state.{k}: 0 to 1")))
+                .ok_or_else(|| err(code::INVALID_PARAMS, format!("state.{k}: 0 to {max}")))
         };
         let int = |max: u64| v.as_u64().filter(|n| *n <= max).ok_or_else(bad);
-        match k.as_str() {
+        match k {
             "mode" => st.mode = parse_mode(v.as_str().ok_or_else(bad)?)?,
-            "shield" => st.shield = unit()?,
-            "body" => st.body = unit()?,
-            "heat" => st.heat = unit()?,
-            "battery" => st.battery = unit()?,
+            "shield" => st.shield = number(1.0)?,
+            "extra_shield" => st.set_extra_shield(number(3.0)?),
+            "body" => st.body = number(1.0)?,
+            "heat" => st.heat = number(1.0)?,
+            "battery" => st.battery = number(1.0)?,
+            "charge" => {
+                let charge = number(1.0)?;
+                if st.charge() != charge {
+                    st.set_charge(charge);
+                }
+            }
             "grenade" => {
                 st.grenade = match v.as_str() {
-                    Some("frag") => hud_edit::state::Grenade::Frag,
-                    Some("plasma") => hud_edit::state::Grenade::Plasma,
-                    _ => return Err(err(code::INVALID_PARAMS, "state.grenade: frag or plasma")),
-                }
+                    Some("frag") => Grenade::Frag,
+                    Some("plasma") => Grenade::Plasma,
+                    Some("spike") => Grenade::Spike,
+                    Some("firebomb") => Grenade::Firebomb,
+                    _ => return Err(err(code::INVALID_PARAMS, "state.grenade: frag, plasma, spike or firebomb")),
+                };
             }
             "frags" => st.frags = int(u8::MAX.into())? as u8,
             "plasmas" => st.plasmas = int(u8::MAX.into())? as u8,
+            "spikes" => {
+                let count = int(u8::MAX.into())? as u8;
+                if st.spikes() != f32::from(count) {
+                    st.set_spikes(count);
+                }
+            }
+            "firebombs" => {
+                let count = int(u8::MAX.into())? as u8;
+                if st.firebombs() != f32::from(count) {
+                    st.set_firebombs(count);
+                }
+            }
             "rounds_loaded" => st.rounds_loaded = int(u16::MAX.into())? as u16,
             "magazine" => st.magazine = int(u16::MAX.into())? as u16,
             "rounds_reserve" => st.rounds_reserve = int(u16::MAX.into())? as u16,
-            "zoomed" => st.zoomed = v.as_bool().ok_or_else(bad)?,
+            "zoomed" => {
+                st.zoomed = v.as_bool().ok_or_else(bad)?;
+                if !st.zoomed && !object.contains_key("words") {
+                    st.set_sight_stage(0);
+                }
+            }
+            "sight_stage" => {
+                let stage = int(2)? as u8;
+                st.set_sight_stage(stage);
+            }
+            "weapon_pass" => st.set_weapon_pass(match v {
+                Value::Null => None,
+                Value::String(s) if s == "primary" => Some(WeaponPass::Primary),
+                Value::String(s) if s == "off_hand" => Some(WeaponPass::OffHand),
+                Value::String(s) if s == "backpack" => Some(WeaponPass::Backpack),
+                _ => return Err(err(code::INVALID_PARAMS, "state.weapon_pass: primary, off_hand, backpack or null")),
+            }),
+            "clock_seconds" => {
+                st.clock_seconds = if v.is_null() { None } else { Some(int(u16::MAX.into())? as u16) };
+            }
             "gate" => st.gate = v.as_bool().ok_or_else(bad)?,
             "words" => {
                 let a = v.as_array().filter(|a| a.len() == 4).ok_or_else(bad)?;
@@ -473,31 +534,32 @@ fn state(app: &mut App, p: &P) -> Result<(), RpcError> {
                 st.inputs.clear();
                 for (i, x) in m {
                     let i: u8 = i.parse().map_err(|_| bad())?;
-                    st.inputs.insert(i, x.as_f64().ok_or_else(bad)? as f32);
+                    let x = x.as_f64()
+                        .map(|x| x as f32)
+                        .filter(|x| x.is_finite())
+                        .ok_or_else(bad)?;
+                    st.inputs.insert(i, x);
                 }
             }
             _ => {
-                return Err(err(
-                    code::INVALID_PARAMS,
-                    format!("state: no {k:?} (mode, shield, body, grenade, frags, plasmas, rounds_loaded, magazine, rounds_reserve, heat, battery, zoomed, gate, words, inputs)"),
-                ));
+                return Err(err(code::INVALID_PARAMS, format!("state: unknown field {k:?}")));
             }
         }
     }
-    if st != app.hud.state {
-        run(app, Action::HudState(Box::new(st)), false)?;
-    }
-    Ok(())
+    Ok(st)
 }
 
-fn state_json(st: &HudState) -> Value {
-    json!({
+pub(super) fn state_json(st: &HudState) -> Value {
+    let mut value = json!({
         "mode": mode_name(st.mode),
-        "shield": st.shield,
+        "shield": st.shield.min(1.0),
+        "extra_shield": st.extra_shield(),
         "body": st.body,
         "grenade": match st.grenade {
-            hud_edit::state::Grenade::Frag => "frag",
-            hud_edit::state::Grenade::Plasma => "plasma",
+            Grenade::Frag => "frag",
+            Grenade::Plasma => "plasma",
+            Grenade::Spike => "spike",
+            Grenade::Firebomb => "firebomb",
         },
         "frags": st.frags,
         "plasmas": st.plasmas,
@@ -507,10 +569,32 @@ fn state_json(st: &HudState) -> Value {
         "heat": st.heat,
         "battery": st.battery,
         "zoomed": st.zoomed,
+        "clock_seconds": st.clock_seconds,
         "gate": st.gate,
         "words": st.words,
         "inputs": st.inputs.iter().map(|(k, v)| (k.to_string(), json!(v))).collect::<serde_json::Map<_, _>>(),
-    })
+    });
+    let count = |n: f32| {
+        (n.fract() == 0.0 && (0.0..=f32::from(u8::MAX)).contains(&n)).then(|| json!(n as u8))
+    };
+    let charge = st.charge();
+    let pass = st.weapon_pass().map(|p| match p {
+        WeaponPass::Primary => "primary",
+        WeaponPass::OffHand => "off_hand",
+        WeaponPass::Backpack => "backpack",
+    });
+    for (name, alias) in [
+        ("spikes", count(st.spikes())),
+        ("firebombs", count(st.firebombs())),
+        ("charge", (0.0..=1.0).contains(&charge).then(|| json!(charge))),
+        ("sight_stage", st.sight_stage().map(|s| json!(s))),
+        ("weapon_pass", pass.map(|s| json!(s))),
+    ] {
+        if let Some(alias) = alias {
+            value[name] = alias;
+        }
+    }
+    value
 }
 
 fn parse_mode(s: &str) -> Result<Mode, RpcError> {
@@ -776,4 +860,88 @@ pub fn diff(app: &App) -> Reply {
         })
         .collect();
     Ok(json!({ "doc": "hud", "dirty": s.is_dirty(), "patches": patches }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hud_render_applies_the_preview_state_and_returns_a_reusable_patch() {
+        let temp = tempfile::tempdir().unwrap();
+        let map = temp.path().join("hudtest.map");
+        let out = temp.path().join("hud.png");
+        std::fs::write(&map, hud_edit::fixture::build().0).unwrap();
+        let mut app = App::new();
+        app.set_data_root(temp.path().join("data"));
+        app.dispatch(Action::OpenSource(map));
+        call(&mut app, m::HUD_LIST, &P(&json!({"map": "hudtest"}))).unwrap();
+
+        let params = json!({
+            "out": out.to_str().unwrap(),
+            "state": {
+                "grenade": "firebomb",
+                "spikes": 3,
+                "firebombs": 2,
+                "sight_stage": 2,
+                "charge": 0.625,
+                "extra_shield": 0.5,
+                "weapon_pass": "backpack",
+                "clock_seconds": 125,
+                "gate": true,
+                "words": [16, 0, 8, 128],
+                "inputs": {"42": 0.25}
+            }
+        });
+        let result = call(&mut app, m::HUD_RENDER, &P(&params)).unwrap();
+        assert!(out.is_file());
+        assert_eq!(result["state"]["grenade"], "firebomb");
+        assert_eq!(result["state"]["sight_stage"], 2);
+        assert_eq!(result["state"]["clock_seconds"], 125);
+        assert_eq!(app.hud.state.input(0x2a).0, 0.625);
+        assert_eq!(app.hud.state.masks(), [0x9110, 0, 12, 64]);
+
+        let read = call(&mut app, m::HUD_READ, &P(&json!({}))).unwrap();
+        assert_eq!(read["state"], result["state"]);
+        let count = read["widgets"].as_array().unwrap().iter().find(|w| w["name"] == "count").unwrap();
+        assert_eq!(count["placed"]["shown"], false);
+
+        let mut other = App::new();
+        let read_back = call(&mut other, m::HUD_STATE, &P(&json!({"state": result["state"]}))).unwrap();
+        assert_eq!(read_back["state"], result["state"]);
+        assert_eq!(other.hud.state, app.hud.state);
+    }
+
+    #[test]
+    fn preview_aliases_validate_and_preserve_unrestricted_raw_state() {
+        let start = HudState::default();
+        for bad in [
+            json!({"grenade": "none"}),
+            json!({"spikes": 256}),
+            json!({"firebombs": 1.5}),
+            json!({"sight_stage": 3}),
+            json!({"charge": -0.5}),
+            json!({"extra_shield": 4}),
+            json!({"shield": 2}),
+            json!({"weapon_pass": "left"}),
+            json!({"clock_seconds": 65536}),
+            json!({"inputs": {"42": 1e100}}),
+        ] {
+            assert_eq!(parse_state(&start, &bad).unwrap_err().code, code::INVALID_PARAMS);
+        }
+
+        let raw = parse_state(&start, &json!({
+            "words": [384, 0, 7, 128],
+            "inputs": {"40": 1.5, "41": 300, "42": 2.0}
+        })).unwrap();
+        assert_eq!(parse_state(&start, &state_json(&raw)).unwrap(), raw);
+
+        let set = parse_state(&start, &json!({
+            "sight_stage": 1, "weapon_pass": "off_hand", "clock_seconds": 0
+        })).unwrap();
+        let cleared = parse_state(&set, &json!({
+            "sight_stage": 0, "weapon_pass": null, "clock_seconds": null
+        })).unwrap();
+        assert_eq!(cleared, start);
+    }
 }

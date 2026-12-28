@@ -105,6 +105,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(effect::EffectScreen::default()),
         Box::new(picture::Picture::default()),
         Box::new(picture::NewPicture::default()),
+        Box::new(crate::ui::sandbox::Sandbox),
         Box::new(menus::Menus::default()),
         Box::new(fonts::Fonts::default()),
         Box::new(controls::Controls::default()),

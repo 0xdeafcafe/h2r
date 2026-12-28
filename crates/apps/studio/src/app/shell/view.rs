@@ -788,7 +788,7 @@ impl App {
     /// its editor holds nothing ([`Tabs::hold`](super::Tabs::hold)); the
     /// script's tab is registered before the editor opens a starter or a
     /// file. Home, the Tags home and the link in front give way.
-    fn open_single(&mut self, doc: Doc) {
+    pub(crate) fn open_single(&mut self, doc: Doc) {
         self.frame.peek = None;
         self.leave_home();
         match doc {

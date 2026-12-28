@@ -933,6 +933,64 @@ Moved to [agent-api-media.md](agent-api-media.md#announcer).
 
 Moved to [agent-api-media.md](agent-api-media.md#voices).
 
+## Sandbox and HUD Design
+
+| Method and parameters | Result |
+|---|---|
+| `sandbox.mixer {sandbox?,mode?,row?,apply?}` | Opens the draft on the current map. Returns `sandbox` and `applied`. Only `apply:true` changes the Play setup. |
+| `sandbox.try {sandbox?}` | Queues a one-off trial of that ID or the draft. Returns `queued` and `sandbox`. The game can still refuse the launch. |
+| `sandbox.preview {level,sandbox,open?,out?,halo2?,discard?}` | Builds a local inspection map and opens it unless `open:false`. Each `weapon_icons` entry gives `weapon,hud,source,bitmap,size,drawn`. The source is the donor sheet. |
+| `sandbox.library.save {package?,name,id}` | Saves a canonical ID under a name. Returns `package,name,id`. |
+| `sandbox.library.list {package?}` | Returns `package` and `mixes` with name and ID. |
+| `sandbox.library.bind {asset,name?}` | Sets a mix in the same package on `package:arena` or a variant or type such as `item:arena:0`. Omit name to clear. Returns the asset and name or null. |
+| `sandbox.library.selected {package?,map_variant?,game_type?}` | Returns the applicable `id` or null. Variant precedes type, then package. Without arguments uses the current selection. |
+| `hud.weapons {}` | Returns installed `weapons` with `game,path,name,review`. Use the full path as `weapon`. |
+| `hud.design {game?,view?,weapon?,panel?,piece?,state?,out?}` | Opens the selected view and optionally writes the selected HUD to a PNG outside Git. Use a returned panel name and piece ID, a unique widget name or `shield`. |
+| `hud.design.set {piece?,field,value}` | Sets a field from the HUD editor tables. Supply its value as a string, for example `{"field":"x0","value":"-4"}`. |
+| `hud.design.picture {fit?,png?,reset?}` | Edits the held weapon. A PNG path selects a local picture. Reset restores the model fitting. |
+| `hud.design.copy {to,whole?}` | Copies the look or, with `whole:true`, the whole selected piece to the matching piece in another game. |
+| `hud.design.history {redo?}` | Undoes one step in this view or redoes one with `redo:true`. |
+| `hud.design.save {}` | Saves the local settings for subsequent store builds. |
+| `hud.design.close {}` | Leaves the sandbox document. Returns `closed`. |
+
+Use `multiplayer` or `campaign` for mode. The six row keys are
+`gameplay`, `weapons`, `vehicles`, `bipeds`, `characters` and `hud`.
+The [Play settings](agent-api-pairing.md) accept the same sandbox ID.
+The game keys are `halo1`, `halo2` and `halo3`. Views are `design`,
+`weapons` and `compare`. Design calls other than close return the view,
+game, panel and panels, piece and pieces, weapon, fit, state, undo and redo.
+
+A fit patch accepts `source` (`model`, `game` or `own`), `turn` in degrees
+from -180 to 180, `size` from 1 to 100 percent, `place:[x,y]` in pixels,
+`lines` from 0 to 100 and `same` for all three HUDs. Turn and lines apply
+to the model. The import defaults are 0, 100, [0,0] and 50.
+
+The state object also works with `hud.state`, `hud.read` and `hud.render`.
+The latter returns the state it used. Besides the usual shield, body,
+ammo and grenade fields, set `gate`, `spikes` and `firebombs` (0 to 255),
+`grenade` (frag, plasma, spike or firebomb), `sight_stage` (0 to 2),
+`charge` (0 to 1), `extra_shield` (0 to 3), `weapon_pass` (primary,
+off_hand, backpack or null) and `clock_seconds` (0 to 65535 or null).
+
+### Five views
+
+Open an unedited multiplayer level from the local imports. Each line is a
+method followed by its JSON parameters. Use `shell.capture {"size":[1440,900],"scale":2}`
+after each view. Allow the mixer's background build to produce its picture.
+The shell capture includes the controls and inset. The HUD PNG contains
+only the rendered view.
+
+```text
+sandbox.mixer {"sandbox":"mix:hud=halo1,weapons=halo3,vehicles=halo2,bipeds=halo2,gameplay=halo2,campaign=halo2","mode":"multiplayer","row":"hud"}
+hud.design {"game":"halo1","view":"design","piece":"shield","state":{"gate":true,"shield":0.45,"body":0.75,"weapon_pass":"primary"}}
+hud.design {"game":"halo3","view":"design","piece":"shield","state":{"gate":true,"shield":0.45,"spikes":2,"firebombs":1,"grenade":"spike"}}
+hud.design {"game":"halo2","view":"weapons","weapon":"halo3\\objects\\weapons\\rifle\\assault_rifle\\assault_rifle","state":{"gate":true,"weapon_pass":"primary","rounds_loaded":18,"magazine":32,"rounds_reserve":96}}
+hud.design {"game":"halo2","view":"compare","piece":"shield","state":{"shield":0.45,"body":0.75}}
+```
+
+Compare keeps the weapon from the preceding call. Check
+[the game boundary](../engine-needs.md) before treating a preview as a game frame.
+
 ## Extension points
 
 Moved to [agent-api-extensions.md](agent-api-extensions.md#extension-points).

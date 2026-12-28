@@ -210,6 +210,41 @@ fn a_sandbox_run_keeps_the_mode_and_skips_the_editor_override() {
 }
 
 #[test]
+fn mixed_launch_flags_cover_both_modes_and_keep_the_variant_and_forge() {
+    let mut launch = launch_with(Some("/scratch/selected.h2variant".into()));
+    let mut mix = vfs::level_map::Mix::uniform("native");
+    mix.hud = "halo1".into();
+    mix.weapons = "halo3".into();
+    mix.multiplayer_characters = Some("halo2".into());
+    mix.campaign_overrides.weapons = Some("campaign-evolved".into());
+    mix.campaign_overrides.gameplay = Some("halo1".into());
+    launch.sandbox = Some(crate::play::setup::Sandbox::from_mix(&mix).unwrap());
+    launch.forge = true;
+    launch.map_variant_file = Some("/scratch/selected.h2mapvariant".into());
+    let (_, args, env) = launch.command();
+    let sets = args.windows(2).filter(|w| w[0] == "--set")
+        .map(|w| w[1].as_str()).collect::<Vec<_>>();
+    for (definition, (_, source)) in boot::setting_defs::SANDBOX_ALL.into_iter().zip(mix.axes()) {
+        assert!(sets.contains(&format!("{}={source}", definition.key).as_str()), "{sets:?}");
+    }
+    assert!(args.contains(&"--forge".to_owned()));
+    assert!(args.windows(2).any(|w| w == ["--map-variant", "/scratch/selected.h2mapvariant"]));
+    assert!(args.windows(2).any(|w| w == ["--game-variant", "/scratch/selected.h2variant"]));
+    assert!(!env.iter().any(|(key, _)| key == "H2_MAP_DIR"));
+}
+
+#[test]
+fn an_installed_source_reaches_the_full_run_override() {
+    let mut launch = launch_with(None);
+    let mut mix = vfs::level_map::Mix::uniform("native");
+    mix.vehicles = "local-vehicles".into();
+    let sandbox = crate::play::setup::Sandbox::from_mix(&mix).unwrap();
+    let expected = format!("game.sandbox={}", sandbox.id());
+    launch.sandbox = Some(sandbox);
+    assert!(launch.command().1.windows(2).any(|w| w[0] == "--set" && w[1] == expected));
+}
+
+#[test]
 fn every_launch_rule_has_an_editable_starter_in_one_library() {
     let mut editor = crate::app::rules_edit::RulesEditor::default();
     for entry in Mode::catalogue().into_iter().skip(1) {

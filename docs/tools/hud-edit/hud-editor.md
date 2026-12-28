@@ -130,13 +130,16 @@ word C's bits `0x08`, `0x10`, `0x20` from the weapon's state
 Studio starts with **As the game** on (`HudState::playing`). Word A
 starts at `0x1801`, with the shield and working tracker enabled.
 The selected grenade adds `0x04` for frag, `0x08` for plasma or `0x02`
-when both are empty. Unzoomed adds `0x40`, zoomed `0x80` unless the
+when all four slots are empty. Spike and firebomb selection add `0x4000` and
+`0x8000` respectively when the selected count is positive. The weapon pass
+and timer gates follow their supplied inputs. Unzoomed adds `0x40`, zoomed `0x80` unless the
 second level (`0x100`) is set. Binoculars have their own bit (`0x400`).
 Hidden widgets keep their placements for selection in the list. Switching
 the gate off bypasses the state flags, as in `HudState::default`.
 
 **Inputs** (E `0x13ad48`) the state sets: 16 shield, 17 body, 20 frag
-and 21 plasma grenade counts, `0x31` heat, `0x36` rounds loaded over the
+and 21 plasma grenade counts, `0x28` spikes, `0x29` firebombs, `0x2a` charge,
+`0x31` heat, `0x36` rounds loaded over the
 magazine, `0x38` battery. The clock starts at zero. The sample values for
 `0x30`, `0x32` and `0x33` follow rounds loaded, battery percentage and
 reserve rounds. Inputs without a sample are 1 unless typed in. `0x2b`
@@ -145,7 +148,7 @@ is the held weapon's zoom magnification in the running game.
 The scoreboard uses input 66 to move the two score rows in opposite
 directions. Set it to 0 or 1 to check each order. The preview uses the
 tag's own scale curves for the emblems and sample values for the scores,
-timer and game variant when the game supplies no text.
+timer and game variant when the game supplies no text. A supplied countdown uses `HudState::clock_text`. Extra shield increases input 16 above one. The preview meter saturates at a full bar.
 
 ## Every shape
 

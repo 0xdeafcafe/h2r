@@ -376,7 +376,10 @@ the window and the API stay one path.
   everything is drawn at, `menus.render` writes the large picture so, and
   `menus.checks` finds what is wrong there and in every other size and language.
   A screen is `menu:<tag>`, `ours:<name>`, `hud:<tag>` or `package:<HUD>`.
-- **HUDs (studio-hud, landed).** `api/hud.rs`: `hud.list` opens a map of
+- **[Sandbox and HUD Design](agent-api.md#sandbox-and-hud-design).** The mixer,
+  saved bindings, trial, held picture, shared state and cross-game copies
+  use `api/sandbox_design.rs` and `sandbox_library/api.rs`.
+- **HUDs.** `api/hud.rs`: `hud.list` opens a map of
   the source (or a package) on the HUD page and lists its `nhdt` tags
   and who names them; `hud.read` shows one and gives its widgets
   (`bitmap:<i>`, `text:<i>`, or a name), every field by its key in

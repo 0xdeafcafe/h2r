@@ -9,6 +9,7 @@ pub(crate) mod kit;
 /// What can be made, the first steps and what is new, for Home and the
 /// guide.
 mod guide;
+pub(crate) mod sandbox;
 mod screens;
 pub(crate) mod picture_actions;
 /// An invented history, for the tests that draw it.

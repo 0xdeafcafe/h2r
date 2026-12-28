@@ -211,6 +211,17 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
             draft.error = None;
         }
     }
+    let mix = row(ui, "Mix sources…###sandbox-mix", matches!(draft.staged.sandbox, Sandbox::Custom(_)));
+    tips::says(ui, "Choose the six parts for multiplayer and campaign");
+    if mix {
+        return match super::sandbox::open_mixer(app, draft.staged.sandbox.id()) {
+            Ok(()) => false,
+            Err(why) => {
+                draft.error = Some(why);
+                true
+            }
+        };
+    }
     if draft.multiplayer {
         crate::ui::kit::words::section(ui, "Starting loadout");
         let column = crate::ui::kit::form::layout::field_column(ui, &FIELDS.map(|(_, label)| (label, "")));

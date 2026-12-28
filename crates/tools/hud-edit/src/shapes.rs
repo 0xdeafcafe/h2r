@@ -39,7 +39,7 @@ impl Window {
 }
 
 /// The widest a window of a sheet is.
-const MOST: u32 = 2400;
+pub(crate) const MOST: u32 = 2400;
 
 /// Clear pixels between the cells.
 pub const GAP: u32 = 32;

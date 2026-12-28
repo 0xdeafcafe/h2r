@@ -15,7 +15,7 @@ use crate::app::{App, TagWrite};
 impl App {
     /// Keep a loose/generated map's local reader and save path while supplying
     /// the same Halo 2 shared-cache fallback that scenario previews use.
-    pub(in crate::app) fn hud_source(&self, source: EditSource) -> EditSource {
+    pub(crate) fn hud_source(&self, source: EditSource) -> EditSource {
         if source.shared.is_some()
             || source.region.is_some()
             || crate::app::halo2_disc::has_shared_beside(&source.path)
@@ -157,6 +157,9 @@ impl App {
     }
 
     pub(in crate::app) fn hud_undo_redo(&mut self, undo: bool) -> bool {
+        if crate::ui::sandbox::editing(self) {
+            return crate::ui::sandbox::step(self, undo);
+        }
         // The steps of a HUD of the level are its tag document's.
         if self.hud.follows.is_some() {
             return match self.hud_doc_step(undo) {

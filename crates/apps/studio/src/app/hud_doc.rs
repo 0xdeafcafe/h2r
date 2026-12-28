@@ -194,6 +194,9 @@ impl App {
     /// Whether the edits of the HUD shown can be undone, and done again.
     #[cfg(feature = "native")]
     pub(super) fn hud_can(&self) -> (bool, bool) {
+        if crate::ui::sandbox::editing(self) {
+            return crate::ui::sandbox::history(self);
+        }
         match &self.hud.follows {
             Some(_) if self.browsing().is_some() => (self.shown_tags().can_undo(), self.shown_tags().can_redo()),
             Some(f) => self.doc_can(Doc::Tag(f.tag)),

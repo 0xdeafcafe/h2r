@@ -597,12 +597,17 @@ impl Hud {
         let ui = cx.ui;
         let room = cx.room[0];
         let facts = self.ready(cx);
-        let Some(f) = facts.as_ref().and_then(|f| f.as_ref().as_ref().ok()) else { return lead(cx) };
+        let Some(f) = facts.as_ref().and_then(|f| f.as_ref().as_ref().ok()) else {
+            lead(cx);
+            crate::ui::sandbox::entry(cx);
+            return;
+        };
         let save = if f.own { SAVE_W } else { 0.0 };
         let right = save + 3.0 * size::TOOL + bar::GAP + bar::NEXT;
         bar::tools(ui, "hud-more", room, right, |end, _| match end {
             bar::End::Left => {
                 lead(cx);
+                if f.front.is_hud() { crate::ui::sandbox::entry(cx); }
                 self.piece_tools(cx, f);
             }
             bar::End::Right => {

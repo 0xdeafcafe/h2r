@@ -113,6 +113,30 @@ fn widgets_read_with_their_names_and_fields() {
     assert_eq!(s.string(count.string()).as_deref(), Some("hud_input1"));
 }
 
+#[test]
+fn wide_views_keep_the_weapon_and_player_on_their_own_anchors() {
+    let (_t, _, mut s, player, weapon) = open();
+    s.select(player).unwrap();
+    s.set_with(weapon, true).unwrap();
+    let mut st = HudState::default();
+    let wide = crate::shapes::WINDOWS[2];
+    let edges = s.draw_window(&st, wide, true, false).unwrap();
+    let centre = s.draw_window(&st, wide, false, false).unwrap();
+    assert_eq!([edges.canvas.width, edges.canvas.height], [1120, 480]);
+    assert_eq!(rect(&edges, 0, bitmap(0)).x0, 48.0);
+    assert_eq!(rect(&edges, 1, bitmap(0)).x0, 1008.0);
+    assert_eq!(rect(&centre, 0, bitmap(0)).x0, 288.0);
+    assert_eq!(rect(&centre, 1, bitmap(0)).x0, 768.0);
+    s.move_to(bitmap(0), Mode::Full, (3, -40), false).unwrap();
+    let before = s.draw_window(&st, wide, false, true).unwrap();
+    assert_eq!(rect(&before, 0, bitmap(0)), rect(&centre, 0, bitmap(0)));
+    assert_eq!(rect(&before, 1, bitmap(0)), rect(&centre, 1, bitmap(0)));
+    st.mode = Mode::Quarter;
+    let split = s.draw_window(&st, wide, true, false).unwrap();
+    assert_eq!([split.canvas.width, split.canvas.height], [560, 240]);
+    assert_eq!(split.canvas.rgba.len(), 560 * 240 * 4);
+}
+
 /// The preview places each widget by the engine's rules (crate::place)
 /// from the bitmap's own sizes: a whole image, a sprite's bounds.
 #[test]
