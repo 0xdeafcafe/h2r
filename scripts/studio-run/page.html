@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>What worked</title>
+<meta name="viewport" content="width=device-width">
+<style>
+:root{color-scheme:light dark;--line:#8884;--bad:#c5221f;--good:#188038;--eyes:#b06000;--dim:#777}
+@media(prefers-color-scheme:dark){:root{--bad:#ff7b72;--good:#56d364;--eyes:#e3b341;--dim:#999}}
+body{font:14px/1.45 system-ui;margin:0 16px 60vh}
+header{position:sticky;top:0;background:Canvas;border-bottom:1px solid var(--line);padding:8px 0;z-index:1}
+header b{font-size:18px;margin-right:4px}header span{margin-right:16px;white-space:nowrap}
+button{font:inherit;padding:2px 9px}button.on{outline:2px solid Highlight}
+h2{margin:28px 0 6px;font-size:18px}h2 small{font-weight:400;color:var(--dim)}
+article{border:1px solid var(--line);border-left:4px solid var(--c,var(--line));padding:8px 10px;margin:8px 0;scroll-margin-top:90px}
+article.now{outline:3px solid Highlight}
+.failed,.crashed{--c:var(--bad)}.proved{--c:var(--good)}.look{--c:var(--eyes)}
+h3{font-size:15px;margin:0;display:inline}.state{color:var(--c,var(--dim));margin-left:8px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+figure{margin:0}figure img{width:100%;aspect-ratio:16/10;object-fit:contain;background:#8882;display:block}
+figcaption{color:var(--dim)}.see{margin:6px 0 0;font-size:15px}.why{color:var(--bad);margin:4px 0;white-space:pre-wrap}
+details{margin-top:4px}summary{color:var(--dim);cursor:pointer}
+.step{font:12px/1.5 ui-monospace,monospace;border-top:1px solid var(--line);padding:3px 0;overflow-wrap:anywhere}.step i{color:var(--dim);font-style:normal}
+.mark{float:right;font-weight:600}.good .mark{color:var(--good)}.wrong .mark{color:var(--bad)}
+table{border-collapse:collapse}td,th{padding:1px 12px 1px 0;text-align:right}td:first-child,th:first-child{text-align:left}
+</style>
+<header><div id="totals"></div>
+<div><span id="filters"></span><span style="color:var(--dim)">Arrow keys: next picture. G good, W wrong, U neither, N a note, Enter full size.</span>
+<button id="save">Save the marks</button> <span id="marked"></span></div></header>
+<main id="main"></main>
+<script id="data" type="application/json">{{DATA}}</script>
+<script>
+const D=JSON.parse(document.getElementById("data").textContent),KEY="marks "+D.began;
+const marks=JSON.parse(localStorage.getItem(KEY)||"{}");
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+// One card a feature: its steps together, and what they come to.
+const cards=new Map();
+for(const r of D.results){const id=r.file+"/"+r.feature;
+ if(!cards.has(id))cards.set(id,{id,area:r.area,file:r.file,num:r.feature,also:r.also||[],words:r.words,steps:[]});cards.get(id).steps.push(r)}
+const NAMES={crashed:"it ended",failed:"failed",notrun:"not run",look:"worked, look at it",proved:"proved",answered:"answered only",left:"left"};
+const ORDER=Object.keys(NAMES);
+for(const c of cards.values()){const s=c.steps,is=x=>s.some(r=>r.state==x),calls=s.filter(r=>r.kind!="left");
+ c.state=is("crashed")?"crashed":is("failed")?"failed":is("notrun")?"notrun":!calls.length?"left":s.some(r=>(r.pictures||[]).length||(r.see||[]).length)?"look":s.some(r=>r.wants)?"proved":"answered";
+ c.wants=s.reduce((n,r)=>n+(r.wants||0),0)}
+const list=[...cards.values()].filter(c=>c.num||["crashed","failed"].includes(c.state));
+const n={};for(const c of list)n[c.state]=(n[c.state]||0)+1;
+const totals=document.getElementById("totals");
+for(const k of ORDER)if(n[k]){const s=el("span");s.append(el("b",0,n[k]),NAMES[k]);totals.append(s)}
+const timed=D.results.filter(r=>r.took_ms!=null&&r.kind=="c"),mean=timed.length?Math.round(timed.reduce((a,r)=>a+r.took_ms,0)/timed.length):0;
+totals.append(el("span",0,`${D.calls} calls in ${D.took}, ${mean} ms a call, ${D.starts} start${D.starts==1?"":"s"}, ${D.crashes} crashes${D.done?"":", still going"}`));
+let show="all";const FILTERS={all:()=>true,failed:c=>["crashed","failed"].includes(c.state),"to look at":c=>c.steps.some(r=>(r.pictures||[]).length),unmarked:c=>c.steps.some(r=>(r.pictures||[]).length)&&!marks[c.id],"marked wrong":c=>marks[c.id]?.mark=="wrong"};
+for(const k in FILTERS){const b=el("button",k==show?"on":"",k);b.onclick=()=>{show=k;for(const x of b.parentNode.children)x.className=x==b?"on":"";draw()};document.getElementById("filters").append(b," ")}
+let now=null;
+function card(c){const a=el("article",c.state+" "+(marks[c.id]?.mark||""));a.id=c.id;a.append(el("span","mark",label(c)),el("h3",0,`${c.num?c.num+". ":""}${c.words}`));
+ a.append(el("span","state",NAMES[c.state]+(c.wants?`, ${c.wants} checks held`:"")+(c.also.length?`; also ${c.also.join(", ")}`:"")));
+ for(const r of c.steps){if(!r.ok&&r.why)a.append(el("div",r.state=="left"?"see":"why",r.state=="left"?"Left: "+r.why:`${r.call}\n${r.why}${r.log?"\n"+r.log:""}`));
+  for(const w of r.see||[])a.append(el("p","see","See: "+w));
+  for(const p of r.pictures||[]){const d=el("div","pair");d.append(pic(p.file,"ick"));if(p.like)d.append(pic(p.like,"the drawing"));a.append(d)}}
+ const d=el("details");d.append(el("summary",0,`${c.steps.length} steps`));for(const r of c.steps){const s=el("div","step",r.call||r.why);s.append(el("br"),el("i",0,`line ${r.step}, ${r.took_ms} ms, ${r.state}: ${r.answer||""}`));d.append(s)}a.append(d);
+ a.onclick=()=>go(a,false);return a}
+function pic(src,what){const f=el("figure"),i=el("img");i.loading="lazy";i.src=src;i.alt=what;f.append(i,el("figcaption",0,what));return f}
+const label=c=>{const m=marks[c.id];return m?[m.mark,m.note].filter(Boolean).join(": "):""};
+function draw(){const main=document.getElementById("main");main.textContent="";now=null;const areas=new Map();
+ for(const c of list.filter(FILTERS[show])){if(!areas.has(c.area))areas.set(c.area,[]);areas.get(c.area).push(c)}
+ const bad=l=>l.filter(c=>["crashed","failed"].includes(c.state)).length;
+ for(const [name,l] of [...areas].sort((a,b)=>bad(b[1])-bad(a[1]))){const h=el("h2",0,name+" ");h.append(el("small",0,ORDER.filter(k=>l.some(c=>c.state==k)).map(k=>l.filter(c=>c.state==k).length+" "+NAMES[k]).join(", ")));main.append(h);
+  for(const c of l.sort((a,b)=>ORDER.indexOf(a.state)-ORDER.indexOf(b.state)||a.num-b.num))main.append(card(c))}tally()}
+function tally(){const m=Object.values(marks);document.getElementById("marked").textContent=`${m.filter(x=>x.mark=="good").length} good, ${m.filter(x=>x.mark=="wrong").length} wrong`}
+function go(a,move=true){if(!a)return;now?.classList.remove("now");now=a;a.classList.add("now");if(move)a.scrollIntoView({block:"start"})}
+function step(by){const all=[...document.querySelectorAll("article")].filter(a=>a.querySelector("img"));go(all[now?all.indexOf(now)+by:0]||(by>0&&now&&!all.includes(now)?all.find(a=>now.compareDocumentPosition(a)&4):null))}
+function mark(m){if(!now)return;const c=cards.get(now.id);if(m===null)delete marks[c.id];else marks[c.id]={...marks[c.id],...m,area:c.area,feature:c.num,words:c.words,state:c.state};
+ localStorage.setItem(KEY,JSON.stringify(marks));now.classList.remove("good","wrong");if(marks[c.id]?.mark)now.classList.add(marks[c.id].mark);now.querySelector(".mark").textContent=label(c);tally()}
+addEventListener("keydown",e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;const k={ArrowRight:()=>step(1),ArrowDown:()=>step(1),ArrowLeft:()=>step(-1),ArrowUp:()=>step(-1),g:()=>{mark({mark:"good"});step(1)},w:()=>mark({mark:"wrong"}),u:()=>mark(null),
+ n:()=>{if(!now)return;const t=prompt("What is wrong?",marks[now.id]?.note||"");if(t!=null)mark({mark:marks[now.id]?.mark||"wrong",note:t})},Enter:()=>{const i=now?.querySelector("img");if(i)open(i.getAttribute("src").replace(/\.jpg$/,".png"))}}[e.key.length==1?e.key.toLowerCase():e.key];
+ if(k){e.preventDefault();k()}});
+document.getElementById("save").onclick=()=>{const a=el("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(Object.values(marks),null,1)],{type:"application/json"}));a.download="marks.json";a.click()};
+draw();
+</script></html>
