@@ -129,6 +129,11 @@ pub(crate) struct Row<'a> {
     subtitle: Option<&'a str>,
     /// The second line asks to be looked at.
     subtitle_warns: bool,
+    /// A line under the second, and whether it asks to be looked at.
+    third: Option<(&'a str, bool)>,
+    strong: bool,
+    /// An icon in the place of its note.
+    sign: Option<Icon>,
     role_width: Option<f32>,
     picker: bool,
     landscape: bool,
@@ -177,6 +182,26 @@ impl<'a> Row<'a> {
     /// Its second line says what is not as it is here.
     pub(crate) fn warns(mut self) -> Self {
         self.subtitle_warns = true;
+        self
+    }
+
+    /// A third line, for a tall row: how it stands. `warns` when that asks to
+    /// be looked at.
+    pub(crate) fn third(mut self, words: &'a str, warns: bool) -> Self {
+        self.third = Some((words, warns));
+        self
+    }
+
+    /// The head of what is under it: its name stands out.
+    pub(crate) fn strong(mut self) -> Self {
+        self.strong = true;
+        self
+    }
+
+    /// How it stands, as an icon at its right that is not pressed. The
+    /// tooltip says it in words.
+    pub(crate) fn sign(mut self, icon: Icon, says: &'a str) -> Self {
+        (self.sign, self.note) = (Some(icon), says);
         self
     }
 
@@ -526,8 +551,13 @@ impl<'a> Row<'a> {
             if !natural && !acts {
                 grid.value = grid.end;
             }
-            let note = if !self.list && acts { "" } else { self.note };
+            let note = if (!self.list && acts) || self.sign.is_some() { "" } else { self.note };
+            let bold = self.strong.then(|| super::words::push_bold(ui));
             let mut fit = grid.fit(ui, &shown, note);
+            if let Some(sign) = self.sign {
+                fit.room = (fit.room - size::ICON - space::WORD).max(0.0);
+                icon::on_face(ui, sign, [grid.value - size::ICON, icon_y], size::ICON, icon_alpha, lit);
+            }
             if let Some(width) = self.role_width {
                 let room = (grid.value - grid.name).max(0.0);
                 fit.width = width.min(room * 0.5);
@@ -538,10 +568,20 @@ impl<'a> Row<'a> {
             let at = grid.name;
             let room = fit.room;
             let name_w = if let Some(subtitle) = self.subtitle {
-                let [title, caption] = super::layout::Area::new([at, y], [room, height]).two_lines();
+                let lines = super::layout::Area::new([at, y], [room, height]);
+                let [title, caption, foot] = if self.third.is_some() {
+                    lines.three_lines()
+                } else {
+                    let [title, caption] = lines.two_lines();
+                    [title, caption, super::layout::Area::default()]
+                };
                 let width = text(ui, &dl, at, title.corners().0[1], title.height(), room, label_ink, &shown);
+                drop(bold);
                 let _small = super::words::push_caption(ui);
                 text(ui, &dl, at, caption.corners().0[1], caption.height(), room, if self.subtitle_warns && !disabled { t::GOLD } else { note_ink }, subtitle);
+                if let Some((third, warns)) = self.third {
+                    text(ui, &dl, at, foot.corners().0[1], foot.height(), room, if warns && !lit && !disabled { t::GOLD } else { note_ink }, third);
+                }
                 width
             } else if selection.is_some() {
                 // Callers that supply their own face still keep the exact row label.
@@ -553,7 +593,9 @@ impl<'a> Row<'a> {
                 0.0
             } else {
                 cut_to(self.words, &crate::ui::kit::words::fit(ui, &shown, room));
-                text(ui, &dl, at, y, height, room, label_ink, &shown)
+                let width = text(ui, &dl, at, y, height, room, label_ink, &shown);
+                drop(bold);
+                width
             };
             let of_at = at + name_w + space::WORD;
             if !self.of.is_empty() && of_at < at + room {

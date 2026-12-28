@@ -236,7 +236,6 @@ pub(super) fn fact(ui: &Ui, id: &str, name: &str, does: &str, value: &str) {
 }
 
 /// A [`fact`] that is good or not: an icon says which, before its words.
-#[cfg(feature = "native")]
 pub(super) fn fact_state(ui: &Ui, id: &str, name: &str, does: &str, level: Level, value: &str) {
     let line = Property { id, tip: Tip::new(name, does), fixed: true, ..Property::default() };
     line.show(ui, |w, _| feedback::message(ui, level, value, w));

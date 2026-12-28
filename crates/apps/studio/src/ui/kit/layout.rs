@@ -179,6 +179,18 @@ impl Area {
         ]
     }
 
+    /// One body line over two captions, centred together within the row.
+    pub(crate) fn three_lines(self) -> [Self; 3] {
+        const LINES: [f32; 3] = [size::BODY_LINE, size::CAPTION_LINE, size::CAPTION_LINE];
+        let block = self.stick(Stick::Centre, [self.width(), LINES.iter().sum()]);
+        let mut top = block.at[1];
+        LINES.map(|tall| {
+            let line = Self::new([block.at[0], top], [block.width(), tall.min((block.at[1] + block.height() - top).max(0.0))]);
+            top += tall;
+            line
+        })
+    }
+
     /// Side by side, each as tall as this.
     pub(crate) fn columns(self, parts: &[Len], gap: f32) -> Vec<Self> {
         let spans = solve(parts, self.size[0], gap);
@@ -641,6 +653,15 @@ mod tests {
         let [short, rest] = Area::new([0.0; 2], [20.0, 10.0]).two_lines();
         assert_eq!(short.height(), 10.0);
         assert!(rest.is_empty());
+    }
+
+    #[test]
+    fn three_lines_share_a_centre() {
+        let [title, words, foot] = Area::new([10.0, 0.0], [180.0, 52.0]).three_lines();
+        assert_eq!(title.corners(), ([10.0, 4.0], [190.0, 20.0]));
+        assert_eq!(words.corners(), ([10.0, 20.0], [190.0, 34.0]));
+        assert_eq!(foot.corners(), ([10.0, 34.0], [190.0, 48.0]));
+        assert!(Area::new([0.0; 2], [20.0, 10.0]).three_lines()[2].is_empty());
     }
 
     #[test]

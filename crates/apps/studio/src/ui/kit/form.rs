@@ -63,11 +63,23 @@ impl Property<'_> {
     /// The name is already in the first column. It and the bare tick in
     /// the second column operate the same switch, including from the keyboard.
     pub(crate) fn tick(&self, ui: &Ui, on: &mut bool) -> bool {
+        self.flip(ui, on, |on| super::button::tick(ui, self.id, &self.tip, on, self.off))
+    }
+
+    /// As [`Self::tick`], with what it says of the name after the tick:
+    /// `Left hand` [x] `stays on the barrel`.
+    pub(crate) fn tick_says(&self, ui: &Ui, on: &mut bool, words: &str) -> bool {
+        let tip = Tip { name: words, ..self.tip };
+        self.flip(ui, on, |on| super::button::check(ui, self.id, &tip, on, false, self.off))
+    }
+
+    /// The name, the tick and the mark of a change each flip it.
+    fn flip(&self, ui: &Ui, on: &mut bool, tick: impl FnOnce(&mut bool) -> bool) -> bool {
         let before = *on;
         let hit = self.show(ui, |_, _| {
-            super::button::tick(ui, self.id, &self.tip, on, self.off);
+            tick(on);
         });
-        if self.off.is_none() && (hit.selected || hit.edit) {
+        if self.off.is_none() && (hit.selected || hit.edit || hit.reset) {
             *on = !before;
         }
         before != *on

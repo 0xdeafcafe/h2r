@@ -85,7 +85,7 @@ pub(in crate::ui::screens) fn tools(ui: &Ui, draw: impl FnOnce()) {
 }
 
 /// Pane actions wrap within their inset.
-pub(super) fn actions<const N: usize>(ui: &Ui, over: f32, buttons: [Button<'_>; N], hit: impl FnMut(usize)) {
+pub(in crate::ui::screens) fn actions<const N: usize>(ui: &Ui, over: f32, buttons: [Button<'_>; N], hit: impl FnMut(usize)) {
     layout::column(ui, |column| {
         column.inset(Pad::sides(space::EDGE, over), |body| {
             body.put(|width| action_buttons(ui, width, space::word(), buttons, hit));
