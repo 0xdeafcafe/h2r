@@ -58,7 +58,7 @@ blank.
 | unreachable | a widget lies wholly outside its window or the screen where nothing scrolls it into view, or a window with no scrollbar and no wheel has content past its edge (Dear ImGui draws none of it, so the window's overflow is the evidence) |
 | outside | a widget of a child window is cut or hidden by a panel around it that cannot scroll that way (the child is wider or taller than its panel) |
 | text-cut | a widget is narrower than the text its label shows (the label before `##`, measured in the body font). A tree row that cuts its name to fit with … reports the cut text (`probe::shown_last_item`), and a rail icon's label is its glyph |
-| narrow | a widget is under 12 points wide (`MIN_WIDTH`) and less than 48 high, so a field or button shows nothing usable; thin splitters and Dear ImGui's own `#` parts are left out |
+| narrow | a widget is under 12 points wide (`MIN_WIDTH`) and less than 48 high, so a field or button shows nothing usable; a part the kit says is as thin as it should be (below) and Dear ImGui's own `#` parts are left out |
 | fix reachable | a panel's state offers a command and its button is not among the drawn widgets; a quiet panel (`State::quiet`) is left out, as the panel beside it asks |
 | level menu | the document strip lacks **Open level**, or a duplicate trigger appears in the frame |
 
@@ -92,7 +92,9 @@ so they run at once, and `every_workspace_has_a_test` fails on one left out.
 What a timeline draws stands where its time says: a clip of four points is a
 short clip, and two keys on one another are two keys at nearly one time. The
 kit says so of its keys, its clips and the edge of its names
-(`touch::exact`, `probe::exact_last_item`), and the overlap of two such
+(`touch::exact`, `probe::exact_last_item`). So does every handle that sizes
+something: the splitter between two panes or beside a list, the dock's
+divider and the edge of a grid's column. The overlap of two such
 parts, narrow and text-cut leave them alone. Every other check still holds
 for them.
 
