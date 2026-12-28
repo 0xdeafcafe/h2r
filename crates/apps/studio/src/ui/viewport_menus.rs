@@ -13,11 +13,16 @@ use crate::app::{Action, App};
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::WorldTool;
 use crate::theme;
+use crate::ui::kit::field::Search;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout;
 use crate::ui::kit::menu;
-use crate::ui::kit::menu::rich::{MenuItem, MenuRow};
+use crate::ui::kit::menu::rich::{self, MenuItem, MenuRow};
+use crate::ui::kit::pane::window;
 use crate::ui::kit::popup_anchor::Rect;
 use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tokens::{density, rich_menu::MENU_ROW_H, size};
+use crate::ui::kit::words;
 use crate::ui::screens::world::{arrange, request_camera, request_show};
 use crate::viewport::ViewportView;
 use crate::viewport::menus::Ask;
@@ -28,8 +33,6 @@ const ADD: &str = "##viewport-add";
 const CONTEXT: &str = "##viewport-pie";
 const TOOL: &str = "##viewport-keyed";
 
-/// The add menu's width.
-const ADD_W: f32 = 320.0;
 /// Rows the add list shows before it scrolls.
 const ADD_ROWS: usize = 9;
 /// The most existing object types one block lists.
@@ -167,33 +170,39 @@ fn add_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
     };
     let Some(_popup) = popup else { return };
     let rows = add_rows(app, &viewport.menus.query);
-    let width = crate::ui::kit::menu::rich::rich_width(ui, &rows).max(ADD_W);
-    crate::ui::kit::menu::rich::menu_group(ui, "Add at the cursor", width);
-    if std::mem::take(&mut viewport.menus.focus) {
-        ui.set_keyboard_focus_here();
-    }
-    crate::ui::kit::field::Search::new("##viewport-add-search", "Search what to add", width).show(ui, &mut viewport.menus.query, &mut false).0;
-    let mut pick = None;
-    if ui.is_key_pressed(Key::Enter) {
-        pick = first_pick(&rows);
-    }
-    if rows.is_empty() {
-        crate::ui::kit::words::readout(ui, "Nothing matches", Some(theme::FAINT));
-    } else {
-        let row = crate::ui::kit::tokens::density::control_h() * 1.8;
-        let count = rows.len();
-        crate::ui::kit::pane::window::bounded(ui, "##viewport-add-list", width, row, count, ADD_ROWS, || {
-            if let Some(key) = crate::ui::kit::menu::rich::rich_rows(ui, &rows, true) {
-                pick = Some(key);
+    let width = rich::rich_width(ui, &rows).max(size::RIGHT.0);
+    let pick = layout::column_wide(ui, width, |column| {
+        column.gap(density::space().item_spacing[1]);
+        column.put(|width| rich::menu_group(ui, "Add at the cursor", width));
+        column.put(|width| {
+            if std::mem::take(&mut viewport.menus.focus) {
+                ui.set_keyboard_focus_here();
             }
+            Search::new("##viewport-add-search", "Search what to add", width)
+                .show(ui, &mut viewport.menus.query, &mut false);
         });
-    }
+        let enter = ui.is_key_pressed(Key::Enter).then(|| first_pick(&rows)).flatten();
+        let clicked = column.put(|width| add_list(ui, &rows, width));
+        clicked.or(enter)
+    });
     if let Some(picked) = pick {
         place(app, viewport, actions, picked);
         ui.close_current_popup();
     } else if ui.is_key_pressed(Key::Escape) {
         ui.close_current_popup();
     }
+}
+
+fn add_list(ui: &Ui, rows: &[MenuRow<Pick>], width: f32) -> Option<Pick> {
+    if rows.is_empty() {
+        words::readout(ui, "Nothing matches", Some(theme::FAINT));
+        return None;
+    }
+    let mut pick = None;
+    window::bounded(ui, "##viewport-add-list", width, MENU_ROW_H, rows.len(), ADD_ROWS, || {
+        pick = rich::rich_rows(ui, rows, true);
+    });
+    pick
 }
 
 fn context_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>) {
@@ -255,4 +264,23 @@ fn tool_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut
         return ui.close_current_popup();
     }
     toolbar::keyed_body(ui, app, viewport, actions, id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enter_picks_the_first_available_add_row() {
+        let scenery = (BlockKind::Scenery, None);
+        let crate_type = (BlockKind::Crates, Some(2));
+        let rows = [
+            MenuRow::group("Scenery"),
+            MenuItem::new(scenery, "scenery", "", "Scenery", "").off(Some("Unavailable")).row(),
+            MenuRow::group("Crates"),
+            MenuItem::new(crate_type, "crate", "", "Crate", "").row(),
+        ];
+        assert_eq!(first_pick(&rows[..2]), None);
+        assert_eq!(first_pick(&rows), Some(crate_type));
+    }
 }
