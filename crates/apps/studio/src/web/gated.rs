@@ -39,8 +39,8 @@ pub const GATED: &[Gated] = &[
         instead: "Bring in a model takes one from a file, and a thing can start from one in the game",
     },
     Gated {
-        name: "Lightmaps needs the desktop baker to generate light and show room progress",
-        why: "a bake stops for the graphics card's answer after each of its many steps, which a page may not do, and only h2studio's game draws what it makes",
+        name: "New baked light in a level",
+        why: "Lightmaps needs the desktop baker to show room progress. The baker waits for the graphics card between steps, which a browser page cannot do",
         instead: "a map made here has the light of its sun and its sky when it is built, and Light moves and adds the level's own lights",
     },
     Gated {

@@ -601,7 +601,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A character of another level posed, and a sky or a level behind him | the page holds the open level alone, and those are read from the rest of the disc | [the characters of the open level](#bones), before a studio's wall, a colour or nothing |
 | Word of a job that ends while the tab is hidden | a browser stops drawing a hidden tab | a window in view behind another is told, and [Settings](../studio/notices.md) says of which jobs |
 | Agent API socket | a Unix socket server on its own thread | the methods in-process |
-| Console | `portable-pty` | none |
+| Console | Game and Director need a local game connection. Terminal starts a shell through `portable-pty` | Log shows activity in the browser |
 | Recording a sound | the page has no microphone | Import a WAV or a FLAC |
 | Announcer voice and image generation | `ureq` with TLS, `std::process::Command` | none |
 | Screenshots and scripted input | Dear ImGui's test engine is native-only | none |
