@@ -11,9 +11,10 @@ use crate::app::scripts::nav::{self, Draft, Filter, Hit, Key as DraftKey};
 use crate::app::scripts::{Entry, Loaded};
 use crate::app::{Action, App, ScriptAction};
 use crate::ui::interact;
-use crate::ui::kit::{feedback, tabs};
-use crate::ui::kit::field::search;
+use crate::ui::kit::{bar, feedback};
+use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
@@ -217,11 +218,29 @@ impl List {
         let grouped = self.find.trim().is_empty();
         let mut h = room[1] - size::SEARCH;
         if grouped {
-            if let Some(mode) = tabs::switch(ui, "scripts-group", &GROUPING, usize::from(self.by_kind)) {
+            let current = usize::from(self.by_kind);
+            let mut mode = None;
+            bar::pane_tools(ui, room[0], 0.0, |end| {
+                if end == bar::End::Left {
+                    bar::word(ui, "Group by");
+                    let tip = Tip::new("Group by", "Choose how the script list is grouped");
+                    let width = ui.content_region_avail()[0].clamp(1.0, 140.0);
+                    bar::centred(ui, size::field(), || {
+                        Combo::new("scripts-group", tip, GROUPING[current].0, width).list(ui, || {
+                            for (i, (words, help)) in GROUPING.into_iter().enumerate() {
+                                if MenuRow::new(&format!("scripts-group-{i}"), words).does(help).check(i == current).show(ui) {
+                                    mode = Some(i);
+                                }
+                            }
+                        });
+                    });
+                }
+            });
+            if let Some(mode) = mode {
                 self.by_kind = mode == 1;
                 self.follow = app.scripts.selected;
             }
-            h -= size::TOOL;
+            h -= size::PANE_TOOLS;
             if changed {
                 self.follow = app.scripts.selected;
             }

@@ -402,7 +402,7 @@ impl Screen for Scripts {
             all.push(Pane::new("builtins", "Functions", Icon::Reference, Place::Right));
         }
         if any == Ok(true) {
-            all.push(Pane::new("calls", "Calls", Icon::Link, Place::Foot));
+            all.push(Pane::new("calls", "Calls", Icon::Link, Place::Foot).size(224.0));
             all.push(Pane::new("problems", "Problems", Icon::Warning, Place::Foot));
         }
         if any.is_ok() {
