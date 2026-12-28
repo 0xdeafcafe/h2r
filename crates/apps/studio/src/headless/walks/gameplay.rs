@@ -35,7 +35,17 @@ impl Walk<'_> {
     }
 
     fn gameplay_replace(&mut self, text: &str) -> Result<()> {
-        self.shortcut(Key::A, false)?;
+        // The text box uses ImGui's platform Select All chord.
+        let modifier = if self.h.ctx.io().config_macosx_behaviors() {
+            Key::ModSuper
+        } else {
+            Key::ModCtrl
+        };
+        self.h.hold(modifier, true);
+        let sent = self.key(Key::A);
+        self.h.hold(modifier, false);
+        sent?;
+        self.input(Step::Wait(3))?;
         self.gameplay_text(text)
     }
 
