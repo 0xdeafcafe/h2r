@@ -39,11 +39,14 @@ pub(super) fn tag_view(root: &Path) -> Result<()> {
 fn open(w: &mut Walk<'_>, game: usize) -> Result<()> {
     w.gameplay_command("HUD")?;
     w.click(&format!("###hud-source-{game}"))?;
+    let desk = &w.app.sandbox_design;
     ensure!(
-        w.app.sandbox_design.game == game && w.app.sandbox_design.sessions[game].is_some(),
-        "Could not open {} HUD: {:?}",
+        desk.game == game && desk.sessions[game].is_some(),
+        "Could not open {} HUD: {}",
         GAMES[game],
-        w.app.status()
+        desk.failure
+            .as_deref()
+            .unwrap_or("the requested design session did not open")
     );
     w.gameplay_rect(CANVAS)?;
     Ok(())
@@ -179,6 +182,7 @@ fn hud(name: &'static str, game: usize) -> Result<()> {
             Ok(())
         });
         w.step("save", |w| {
+            w.click("###hud-view")?;
             w.click("##hud-design-save")?;
             let designs =
                 workspace::hud_design::Designs::read(&w.app.tags_root()).map_err(string_error)?;

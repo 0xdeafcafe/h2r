@@ -194,8 +194,10 @@ impl PaletteUi {
             let row = &self.rows[form.row];
             (text(row, "label").to_owned(), text(row, "detail").to_owned())
         }).unwrap_or_default();
-        let dialog = Dialog::new(POPUP);
-        let dialog = if self.form.is_some() { dialog.title(&title).lead(&lead) } else { dialog.command() };
+        // Keep the command frame when results become a scrolling form,
+        // so the fields cannot size the popup past its pinned footer.
+        let dialog = Dialog::new(POPUP).command();
+        let dialog = if self.form.is_some() { dialog.title(&title).lead(&lead) } else { dialog };
         dialog.show(ui, &mut open, |d| {
             let mut pressed = self.pressed(ui, opening);
             pressed.escape = d.take_escape();

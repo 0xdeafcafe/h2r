@@ -35,14 +35,19 @@ fn source(w: &Walk<'_>, hud: &str) -> Result<()> {
 }
 
 fn picture(w: &mut Walk<'_>) -> Result<()> {
-    let building = || crate::probe::says("screen-sandbox", "Building the level picture");
-    w.until("sandbox picture", |_| !building())?;
+    w.gameplay_park()?;
+    w.until("sandbox picture", |w| mixer::preview_result(&w.app).is_some())?;
+    mixer::preview_result(&w.app)
+        .context("The chosen mix's preview did not settle")?
+        .map_err(string_error)
+        .context("The chosen mix has no HUD picture")?;
     ensure!(
-        !crate::probe::says("screen-sandbox", "This mix cannot be drawn")
-            && !crate::probe::says("screen-sandbox", "This HUD is unavailable"),
+        !crate::ui::kit::overlay::overlay_texts()
+            .iter()
+            .any(|text| text.text == "Open a level with this HUD installed"),
         "The chosen mix has no HUD picture"
     );
-    w.gameplay_park()
+    Ok(())
 }
 
 #[test]
@@ -76,9 +81,9 @@ fn sandbox_hud_axis() -> Result<()> {
             w.compare(&before, [l, t, r, bottom], [l, t, r, first_row], true)
         });
         w.step("keyboard", |w| {
-            // A clicked source takes keyboard focus. Move through the
-            // remaining source cells to Halo 3 and activate it with Return.
-            w.input(super::Step::Key(Key::Tab, 2))?;
+            // The first Tab enters keyboard navigation at the clicked cell.
+            // The next two reach Halo 3 without applying the Halo 2 choice.
+            w.input(super::Step::Key(Key::Tab, 3))?;
             w.key(Key::Enter)?;
             source(w, "halo3")?;
             picture(w)

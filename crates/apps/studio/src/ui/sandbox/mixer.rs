@@ -782,10 +782,9 @@ fn hud_properties(app: &App) -> Vec<(&'static str, &'static str, String)> {
     if app.sandbox_design.mixer.axis != Axis::Hud {
         return Vec::new();
     }
-    let Ok(mut request) = super::load::Request::new(app, id(app), None) else {
+    let Ok(request) = super::load::Request::preview(app, id(app)) else {
         return Vec::new();
     };
-    request.editor = false;
     let Some(hud) = app.sandbox_design.live.session(&request).and_then(|session| session.hud()) else {
         return Vec::new();
     };
@@ -808,6 +807,15 @@ fn hud_properties(app: &App) -> Vec<(&'static str, &'static str, String)> {
         facts.push(("mix-hud-grenades", "Grenades", format!("{used} of {} slots in use", grenades.len())));
     }
     facts
+}
+
+#[cfg(test)]
+pub(crate) fn preview_result(app: &App) -> Option<Result<(), String>> {
+    let request = match super::load::Request::preview(app, id(app)) {
+        Ok(request) => request,
+        Err(why) => return Some(Err(why)),
+    };
+    Some(app.sandbox_design.live.result(&request)?.as_ref().map(|_| ()).map_err(Clone::clone))
 }
 
 fn part_properties(ui: &Ui, mixer: &mut Mixer, facts: &[(&str, &str, String)]) {
