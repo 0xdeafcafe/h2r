@@ -198,6 +198,37 @@ fn merged(items: Vec<Item>) -> Vec<Item> {
     out
 }
 
+/// The level a row is of: its map, the scenario of its name, and with
+/// `parts` a structure of that name.
+fn level_of(item: &Item, parts: bool) -> bool {
+    match item.target.key() {
+        Some(key) => key.group.0 == *b"scnr" || (parts && key.group.0 == *b"sbsp"),
+        None => matches!(item.target, Target::Node(Address::Map(_))),
+    }
+}
+
+/// One row for each level. The scenario that names the tag is the level
+/// itself, so its fields and the way to them are the level's row's. Answers
+/// how many rows went into another.
+fn one_per_level(items: &mut Vec<Item>, parts: bool) -> usize {
+    let had = items.len();
+    let mut out: Vec<Item> = Vec::with_capacity(had);
+    for item in items.drain(..) {
+        let same = |i: &&mut Item| level_of(i, parts) && i.name.eq_ignore_ascii_case(&item.name);
+        match out.iter_mut().find(same).filter(|_| level_of(&item, parts)) {
+            Some(level) => {
+                if level.target.key().is_none() {
+                    level.target = item.target;
+                }
+                level.fields.extend(item.fields);
+            }
+            None => out.push(item),
+        }
+    }
+    *items = out;
+    had - items.len()
+}
+
 /// The tags under their classes, by name. `more` is how many the Index
 /// counts that it did not list.
 fn by_class(doc: &TagDoc, items: Vec<Item>, more: usize) -> Vec<Group> {
@@ -225,23 +256,30 @@ fn by_class(doc: &TagDoc, items: Vec<Item>, more: usize) -> Vec<Group> {
 /// the tags.
 fn groups(doc: &TagDoc, side: Side, index: &[Value], own: Option<Vec<Item>>) -> Vec<Group> {
     let (edge, others) = side.edges();
+    let (of, tags) = indexed(index, edge);
+    let (more, mut tags) = match own {
+        Some(items) => (0, merged(items)),
+        None => (of.saturating_sub(tags.len()), tags),
+    };
     let mut out: Vec<Group> = others
         .iter()
         .map(|(edge, words)| {
-            let (count, items) = indexed(index, edge);
-            let icon = if *edge == "in maps" { Icon::Level } else { Icon::Reference };
+            let (mut count, mut items) = indexed(index, edge);
+            let levels = *edge == "in maps";
+            if levels {
+                let listed = |t: &Item| level_of(t, false) && items.iter().any(|i| i.name.eq_ignore_ascii_case(&t.name));
+                let (scenarios, rest) = std::mem::take(&mut tags).into_iter().partition::<Vec<_>, _>(listed);
+                tags = rest;
+                let added = scenarios.len();
+                items.extend(scenarios);
+                count = count.saturating_sub(one_per_level(&mut items, false) - added);
+            }
+            let icon = if levels { Icon::Level } else { Icon::Reference };
             Group { id: (*edge).to_owned(), words: (*words).to_owned(), icon, count: count.max(items.len()), items }
         })
         .filter(|g| g.count > 0)
         .collect();
-    out.extend(match own {
-        Some(items) => by_class(doc, items, 0),
-        None => {
-            let (count, items) = indexed(index, edge);
-            let more = count.saturating_sub(items.len());
-            by_class(doc, items, more)
-        }
-    });
+    out.extend(by_class(doc, tags, more));
     out
 }
 
@@ -317,7 +355,12 @@ pub(in crate::ui) struct User {
 impl Links {
     /// The first `most` things that use the tag.
     pub(super) fn users(&self, most: usize) -> Vec<User> {
-        let all = self.used_by.iter().flat_map(|g| g.items.iter().map(move |i| (g.icon, i)));
+        // They stand in one list with no classes over them, so a level and
+        // the structure of its name are one row here.
+        let mut levels: Vec<Item> = self.used_by.iter().flat_map(|g| &g.items).filter(|i| level_of(i, true)).cloned().collect();
+        one_per_level(&mut levels, true);
+        let others = self.used_by.iter().flat_map(|g| g.items.iter().map(move |i| (g.icon, i))).filter(|(_, i)| !level_of(i, true));
+        let all = levels.iter().map(|i| (Icon::Level, i)).chain(others);
         all.take(most).map(|(icon, i)| User { name: i.name.clone(), icon, does: through(i), target: i.target.clone() }).collect()
     }
 }
@@ -596,6 +639,31 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(joined(&rows[0].fields), "parts[1, 5]");
         assert_eq!(joined(&["model".into(), "attachments[0].type".into()]), "model, attachments[0].type");
+    }
+
+    /// A level is in the Index as its map and in the open level's links as its
+    /// scenario, and its structure is often of the same name.
+    #[test]
+    fn a_level_is_one_row_however_it_uses_the_tag() {
+        let data = serde_json::json!([{"edge": "in maps", "count": 5, "items": [
+            {"address": "map:zanzibar"}, {"address": "map:Zanzibar"}, {"address": "map:lockout"}
+        ]}]);
+        let of = |group: &[u8; 4], tag: u32, field: &str| Item {
+            name: "zanzibar".to_owned(),
+            fields: vec![field.to_owned()],
+            target: Target::Disc { map: "zanzibar".into(), tag, key: TagKey::new(FourCC(*group), "scenarios\\zanzibar"), field: None },
+        };
+        let own = vec![of(b"scnr", 1, "sounds[2]"), of(b"sbsp", 2, "background_sounds[0]"), tag("rifle", "model")];
+        let used_by = groups(&TagDoc::default(), Side::UsedBy, data.as_array().unwrap(), Some(own));
+        let levels = &used_by[0];
+        assert_eq!((levels.id.as_str(), levels.count), ("in maps", 4), "two of its names are one level");
+        assert_eq!(levels.items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["zanzibar", "lockout"]);
+        assert_eq!(levels.items[0].fields, ["sounds[2]"]);
+        assert!(used_by[1..].iter().all(|g| g.id != "scnr"));
+
+        let users = Links { used_by, ..Links::default() }.users(9);
+        assert_eq!(users.iter().map(|u| u.name.as_str()).collect::<Vec<_>>(), ["zanzibar", "lockout", "rifle"]);
+        assert!(users[0].does.contains("sounds[2]") && users[0].does.contains("background_sounds[0]"), "{}", users[0].does);
     }
 
     #[test]
