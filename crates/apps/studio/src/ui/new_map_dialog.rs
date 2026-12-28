@@ -16,7 +16,7 @@ use crate::viewport::Gpu;
 pub(super) const POPUP: &str = "New###new-map";
 const SOURCE: &str = "Start from###new-map-source-list";
 const REPLACES: bool = App::REPLACE_LEVEL;
-pub(super) const ROUTES: [(&str, Icon, &str); 8] = [
+pub(super) const ROUTES: [(&str, Icon, &str); 9] = [
     ("Level", Icon::Level, "Builds a level in its own package and opens it"),
     ("Tag", Icon::Layers, "Creates a tag in a package"),
     ("Picture", Icon::Picture, "Opens the picture editor to choose a source"),
@@ -25,6 +25,7 @@ pub(super) const ROUTES: [(&str, Icon, &str); 8] = [
     ("Game type", Icon::Rules, "Opens a new game type in the rules editor"),
     ("Cinematic", Icon::Film, "Opens the shot editor for this level"),
     ("Package", Icon::Package, "Creates a local package and saves future changes there"),
+    ("Short film", Icon::Film, "Starts a film from where it is, who is in it and what happens"),
 ];
 
 const KINDS: [(Kind, &str, &str); 2] = [
@@ -304,6 +305,7 @@ fn start(app: &mut App, form: &NewMapForm, actions: &mut Vec<Action>) {
         }
         6 => app.new_shots(),
         7 => actions.push(Action::ChooseEditTarget(crate::app::EditChoice::New(form.package.clone()))),
+        8 => actions.push(Action::NewShortFilm),
         _ => unreachable!(),
     }
 }

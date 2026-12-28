@@ -742,6 +742,8 @@ impl Studio {
             self.play.play_shortcut(app);
         }
         app.faces_tick(ui.io().delta_time());
+        #[cfg(feature = "native")]
+        screens::film::tick(ui, app, gpu);
         self.modals(ui, app, &mut actions, gpu);
         about::window(ui, app, &self.fonts);
         rebuild::compare(ui, app, &mut self.rebuild, gpu);
@@ -958,6 +960,10 @@ impl Studio {
         }
         if screens::mocap::has_keys(app) {
             return Context::Mocap;
+        }
+        #[cfg(feature = "native")]
+        if let Some(context) = screens::film::keys(app) {
+            return context;
         }
         if screens::picture::has_keys(app) {
             return Context::Picture;
@@ -1437,7 +1443,7 @@ impl Studio {
             && app.surface() == Surface::Scene
             && !matches!(
                 context,
-                Context::Cinematic | Context::Skybox | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Face | Context::Mocap | Context::Picture | Context::Fonts | Context::Controls | Context::Fog
+                Context::Cinematic | Context::Skybox | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Face | Context::Mocap | Context::ShortFilm | Context::ShortFilmCameras | Context::Picture | Context::Fonts | Context::Controls | Context::Fog
             )
             && self.viewport.hovered()
         {

@@ -10,7 +10,7 @@ use super::record::{Ear, Input};
 /// tenth of a second.
 pub(super) type Listing = Receiver<Vec<Input>>;
 
-pub(super) fn open(id: Option<&str>) -> Result<Box<dyn Ear + Send>, String> {
+pub(in crate::app) fn open(id: Option<&str>) -> Result<Box<dyn Ear + Send>, String> {
     Ok(Box::new(Microphone::open(id)))
 }
 

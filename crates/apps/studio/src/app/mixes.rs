@@ -54,6 +54,10 @@ use looping::{Around, PARTS};
 pub use ears::NOT_HERE;
 pub use play::{Own, heard_at};
 pub use record::{ByHand, Input, OFF, Recorder, TakeOptions};
+#[cfg(feature = "native")]
+pub(super) use record::Ear;
+#[cfg(feature = "native")]
+pub(super) use ears::open as open_ear;
 #[cfg(all(test, feature = "native"))]
 pub(crate) use record::tests as record_tests;
 pub use save::Saved;

@@ -215,6 +215,9 @@ const PLACES: &[PlaceRow] = &[
         PlaceRow::place(Context::Cinematic, Icon::Camera),
         PlaceRow::place(Context::Clip, Icon::Clip),
         PlaceRow::place(Context::Mocap, Icon::Record),
+        PlaceRow::place(Context::ShortFilm, Icon::Film).children(&[
+            PlaceRow::place(Context::ShortFilmCameras, Icon::Camera),
+        ]),
         PlaceRow::place(Context::Captures, Icon::Record).children(&[
             PlaceRow::place(Context::Film, Icon::Film),
         ]),

@@ -258,6 +258,8 @@ pub mod controls;
 /// viewer's document (docs/apps/studio/films.md).
 pub mod dates;
 pub mod films;
+#[cfg(feature = "native")]
+pub mod film;
 pub mod glyph_set;
 pub mod shader;
 pub mod graph_picture;
@@ -860,6 +862,10 @@ pub enum Action {
     SaveMocap,
     /// Motion capture with nothing recorded yet.
     NewMocap,
+    /// The short film to its file.
+    SaveShortFilm,
+    /// The page a short film starts on.
+    NewShortFilm,
     /// Save the cursors, headset pointer settings and button sets together.
     SaveControls,
     /// The VR page's Save: the holds, scopes, pacing and buttons changed.
@@ -1464,6 +1470,9 @@ pub struct App {
     pub(crate) lips: lips::Bench,
     /// Motion capture: the camera, the takes and what is made of them.
     pub(crate) mocap: mocap::Bench,
+    /// The short film that is open, or the picks for a new one.
+    #[cfg(feature = "native")]
+    pub(crate) film: film::Bench,
     /// Pictures and models the art screens are waiting for.
     pub(crate) art_reads: art_reads::ArtReads,
     /// What the objects in the editors' pictures are lit by.
@@ -1899,6 +1908,8 @@ impl App {
             faces: faces::Bench::default(),
             lips: lips::Bench::default(),
             mocap: mocap::Bench::default(),
+            #[cfg(feature = "native")]
+            film: film::Bench::default(),
             art_reads: art_reads::ArtReads::default(),
             object_lights: object_lights::ObjectLights::default(),
             object_clock: object_clock::Clock::default(),
@@ -2825,6 +2836,13 @@ impl App {
             Action::OpenFonts => self.open_link_page(shell::LinkPage::Fonts),
             Action::OpenFont(name) => self.font_open(&name),
             Action::SaveFont => self.font_save(),
+            #[cfg(feature = "native")]
+            Action::SaveShortFilm => self.film_save_pressed(),
+            #[cfg(feature = "native")]
+            Action::NewShortFilm => self.film_new(),
+            // The browser says so on the page itself.
+            #[cfg(not(feature = "native"))]
+            Action::SaveShortFilm | Action::NewShortFilm => self.open_link_page(shell::LinkPage::ShortFilm),
             Action::SavePose => {
                 self.save_pose();
             }

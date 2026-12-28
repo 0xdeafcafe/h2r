@@ -220,6 +220,8 @@ pub(crate) mod lsnd;
 #[cfg(feature = "native")]
 mod faces;
 mod lips;
+#[cfg(feature = "native")]
+mod film;
 mod lipsync;
 #[cfg(feature = "native")]
 mod mocap;

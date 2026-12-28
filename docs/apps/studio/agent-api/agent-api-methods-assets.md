@@ -291,6 +291,15 @@ Notes on some:
   camera or the microphone on is `REFUSED`: `look {on: true}`, and `record`
   while they are off. Stretches and guesses are in ticks of the take, 30 a
   second. `go` is in seconds.
+- **Short films.** `film.state {find?}` answers what the short film pages show
+  ([short-film.md](../short-film.md)): the `film` with a number for every
+  person, prop, shot, line and sound, the `shots` with when each starts and
+  ends, the `draft` of a new one, and how far the `video` is. `find` lists
+  people, props and sounds of the disc by the names `film.do` takes.
+  `film.do {do, ...}` does what a press does, and each change is one step of
+  Undo; `all {edits}` makes several one step. `record` is `REFUSED`: only a
+  person at the window turns the microphone on. `film.render {set?}` makes the
+  video. Ask `film.state` until its `state` is `done` or `failed`.
 - **Lipsync.** `lipsync.read` gives a voiced permutation's mouth curve as
   `keys` (`[{tick, value}]`: the fewest points whose lines redraw it
   within `tolerance`, default 0.02), the `shapes` each tick draws as

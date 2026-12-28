@@ -14,6 +14,7 @@ pub(crate) mod bsp_map;
 pub(crate) mod button;
 pub(crate) mod card;
 pub(crate) mod chart;
+pub(crate) mod choice;
 pub(crate) mod code;
 pub(crate) mod colour;
 pub(crate) mod compare;

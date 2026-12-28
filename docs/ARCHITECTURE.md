@@ -326,6 +326,7 @@ the workspace checks are in
 | `editor-core` | tools | UI-free parts of h2studio shared by its tools: map sources, the snapshot undo stack, status messages, where game variants come from | [editor.md](apps/studio/editor.md) | in progress |
 | `effect-edit` | tools | The effect documents of h2studio: an effe tag as events, items and curves on a timeline, with undo, copy and paste and templates, that writes back the same bytes when unchanged (docs/tools/effect-edit/effect-documents.md) | [effect-documents.md](tools/effect-edit/effect-documents.md), [effects.md](formats/tags/effects.md) | in progress |
 | `face-desk` | tools | What the My face page decides: what each stretch of a face take comes from, which of it was guessed, when the person stopped talking, and the performance a line is given | [face-page.md](apps/studio/face-page.md) | in progress |
+| `film-desk` | tools | What a press on the short film pages does to a film, and how its shots and lines are laid out | [film-desk.md](tools/film-desk/film-desk.md) | in progress |
 | `film-stage` | tools | One moment of a short film as plain data, and the sums on it that need no screen: camera and shake, reaching and looking, lights on a body, picking and where a dragged thing stands (docs/tools/film-stage/film-stage.md) | [film-stage.md](tools/film-stage/film-stage.md) |  |
 | `firefight-kit` | tools | Offline Firefight map kit |  |  |
 | `forge-build` | tools | Deterministic local Forge map materialisation over the user's Halo 2 maps |  |  |

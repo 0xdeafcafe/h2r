@@ -321,6 +321,7 @@ pub fn short_name(a: &Address) -> String {
             "film" | "shot" => rest.rsplit(['/', '\\']).next().unwrap_or(rest).to_owned(),
             "films" => "Captures".to_owned(),
             "mocap" => "Motion capture".to_owned(),
+            "short-film" => "Short film".to_owned(),
             super::guide::KIND => super::guide::title(rest.split('/').next().unwrap_or(rest)).to_owned(),
             _ => rest.clone(),
         },

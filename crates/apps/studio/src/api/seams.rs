@@ -262,6 +262,10 @@ pub fn register(api: &mut Api) {
     // A person's own lips on a line (docs/apps/studio/face-page.md).
     #[cfg(feature = "native")]
     api.register(Box::new(super::faces::Faces));
+    // Short films: what is in one, every change to it, and its video
+    // (docs/apps/studio/short-film.md).
+    #[cfg(feature = "native")]
+    api.register(Box::new(super::film::ShortFilm));
     api.register(Box::new(super::tags::TagGraph));
     // The Recordings tool (read): recording.list and recording.read.
     api.register(Box::new(super::recordings::Recordings));

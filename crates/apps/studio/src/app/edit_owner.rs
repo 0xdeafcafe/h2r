@@ -74,6 +74,9 @@ pub enum EditOwner {
     /// What is decided about the takes of a face, while My face is in front
     /// (`app::faces`).
     Faces,
+    /// The short film that is open, while its page is in front (`app::film`).
+    #[cfg(feature = "native")]
+    ShortFilm,
     /// The strings that are not saved (`app::string_drafts`), or the labels
     /// on the map (`app::map_text`), while the page of either is in front.
     Strings,
@@ -130,6 +133,10 @@ impl App {
             // The sound's own steps come after those of its takes.
             let tag = self.undo_target().map(EditOwner::Doc);
             return std::iter::once(EditOwner::Faces).chain(tag).collect();
+        }
+        #[cfg(feature = "native")]
+        if self.film_in_front() {
+            return vec![EditOwner::ShortFilm];
         }
         if self.strings_in_front() {
             // A string table's tab has the tag's own steps after those.
@@ -244,6 +251,8 @@ impl App {
             EditOwner::Vr => (self.vr_desk.can_undo(), self.vr_desk.can_redo()),
             EditOwner::Mocap => self.mocap.edits.can(),
             EditOwner::Faces => self.faces.doc().map_or((false, false), |d| d.edits.can()),
+            #[cfg(feature = "native")]
+            EditOwner::ShortFilm => self.film.can(),
             EditOwner::Strings if self.map_text.front => self.map_text.can_step(),
             EditOwner::Strings => self.string_drafts.can_step(),
             EditOwner::PackageHud => self.package_hud_front().map_or((false, false), |name| self.package_huds.can(&name)),
@@ -302,6 +311,7 @@ impl App {
             || self.vr_in_front()
             || self.mocap_in_front()
             || self.faces_in_front()
+            || self.film_in_front()
             || self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Strings)
             || self.front_doc_unstepped();
         if front.is_some() || own {
@@ -335,6 +345,11 @@ impl App {
 
     /// The Pose page is in front with a character on it to pose: Undo and
     /// Redo are its graph's document's, and a step it lacks is off.
+    /// A short film, or the page one starts on.
+    pub(crate) fn film_in_front(&self) -> bool {
+        self.front_page() == super::shell::Page::Link(super::shell::LinkPage::ShortFilm)
+    }
+
     pub(crate) fn pose_in_front(&self) -> bool {
         self.character_in_front(RigBench::Pose)
     }
@@ -413,6 +428,8 @@ impl App {
             EditOwner::Vr => "VR".into(),
             EditOwner::Mocap => "Motion capture".into(),
             EditOwner::Faces => "My face".into(),
+            #[cfg(feature = "native")]
+            EditOwner::ShortFilm => self.film.title(),
             EditOwner::Strings => "Strings".into(),
             EditOwner::PackageHud => self.package_hud_front().unwrap_or_else(|| "HUD".to_owned()),
             EditOwner::Captures => "Captures".into(),
@@ -471,6 +488,8 @@ impl App {
             }
             Some(EditOwner::Mocap) => self.mocap_history(undo),
             Some(EditOwner::Faces) => self.faces_history(undo),
+            #[cfg(feature = "native")]
+            Some(EditOwner::ShortFilm) => self.film_history(undo),
             Some(EditOwner::Strings) => {
                 let done = if self.map_text.front { self.map_text.step(undo) } else { Ok(self.string_drafts.step(undo)) };
                 match done {
@@ -511,6 +530,8 @@ impl App {
             EditOwner::Controls => self.open_link_page(super::shell::LinkPage::Controls),
             EditOwner::Vr => self.open_link_page(super::shell::LinkPage::Vr),
             EditOwner::Mocap => self.open_link_page(super::shell::LinkPage::Mocap),
+            #[cfg(feature = "native")]
+            EditOwner::ShortFilm => self.open_link_page(super::shell::LinkPage::ShortFilm),
             EditOwner::Cinematic => {
                 if let Err(why) = self.open_page("cinematics") {
                     self.error(why);

@@ -13,6 +13,7 @@ use crate::script::{Button, Step};
 
 mod assets;
 mod face;
+mod film;
 mod geometry;
 mod gameplay;
 mod landscape;

@@ -4661,6 +4661,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "film-desk"
+version = "0.1.0"
+dependencies = [
+ "film-stage",
+ "key-curves",
+ "serde",
+ "serde_json",
+ "short-film",
+]
+
+[[package]]
 name = "film-stage"
 version = "0.1.0"
 dependencies = [
@@ -13604,6 +13615,9 @@ dependencies = [
  "effect-edit",
  "face-desk",
  "film",
+ "film-desk",
+ "film-stage",
+ "film-view",
  "firefight",
  "firefight-kit",
  "font",
@@ -13687,6 +13701,7 @@ dependencies = [
  "serde_yaml_ng",
  "sha2 0.10.9",
  "shader-edit",
+ "short-film",
  "sim-bench",
  "sim-sound",
  "sky-clouds",

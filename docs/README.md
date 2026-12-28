@@ -617,6 +617,8 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [film-stage.md](tools/film-stage/film-stage.md) covers the scene of a short film at one moment as plain data: camera, bones, lights and the mouse.
 - [film-view.md](apps/film-view/film-view.md) covers drawing that scene as one picture: posed people, props, lights, and a stage or a level.
 - [face-capture.md](tools/mocap/face-capture.md) covers how a face and a voice are read from a camera or a video, and the tracks made of them.
+- [film-desk.md](tools/film-desk/film-desk.md): how a press on the short film pages becomes one step of the film's history, with drags, cuts that catch on words and the pace of a walk
+- [short-film.md](apps/studio/short-film.md): the short film pages, from three picks to a video, and what they keep
 
 - [zword.md](apps/cli/zword.md) covers retail function discovery, annotations, decompilation and profiling with `h2 zword`.
 - [graph.md](apps/cli/graph.md): the retail XBE's call and global-data graph in SQLite with the Rust/lifted ownership overlay, and `h2 graph` queries (`callers`, `path`, `reach`, `touches`, `boundary`, `vital`, `dead`, `clusters`, `core`, `cut`) for choosing what to port (`crates/recompiler/analyze/src/access.rs`, `crates/apps/cli/src/graph`)

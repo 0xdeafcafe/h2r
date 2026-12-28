@@ -1,7 +1,7 @@
 # A film's scene as one picture
 
 Status: Partly built. A film's lights do not light a level's own walls and floor, and bodies cast no shadow on each other.
-Code: `crates/apps/film-view/src/lib.rs` (`FilmView::draw`), `wardrobe.rs` (reading), `pose.rs` (who stands how), `cast.rs` (people and props in the frame), `ground.rs` (the stage's floor and shadows), `place.rs` (a level), `finish.rs` (focus, outline, bars). Studio's side: `crates/apps/studio/src/app/film_scene.rs`. Tests: in the same files.
+Code: `crates/apps/film-view/src/lib.rs` (`FilmView::draw`), `wardrobe.rs` (reading), `pose.rs` (who stands how), `cast.rs` (people and props in the frame), `ground.rs` (the stage's floor and shadows), `place.rs` (a level), `finish.rs` (focus, outline, bars). Studio's side: `crates/apps/studio/src/app/film/scene.rs`. Tests: in the same files.
 Switch: none.
 
 ```text
@@ -66,8 +66,8 @@ hold names and numbers alone.
 
 ## In Studio
 
-`film_scene::moment` turns `short_film::Frame` into a `Moment`, and
-`film_scene::Levels` gives the open level with its edits and the rest from the
+`film::scene::moment` turns `short_film::Frame` into a `Moment`, and
+`film::scene::Levels` gives the open level with its edits and the rest from the
 disc.
 
 ## Not verified

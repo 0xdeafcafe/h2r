@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 
 use dear_imgui_rs::{FocusedFlags, Key as Press, MouseButton, MouseCursor, TextureId, Ui, sys};
 
+use super::card::{self, Shown};
 use super::drag::{self, Carried};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
@@ -47,6 +48,8 @@ const CLIP_EDGE: f32 = 1.0;
 const CLIP_INK: [f32; 4] = t::CLIP_INK;
 const CLIP_SELECTED_INNER: [f32; 4] = t::CLIP_SELECTED_INNER;
 const CLIP_FAINT: f32 = 0.45;
+/// The least height of a bar that shows its picture.
+const PICTURED: f32 = 36.0;
 const RULER_TICK: [f32; 4] = t::RULER_TICK;
 const LANE_RULE: [f32; 4] = t::LANE_RULE;
 /// The room a track's switch takes, at the right of its name.
@@ -102,6 +105,11 @@ pub(crate) struct Clip<'a> {
     pub wave: Option<Wave<'a>>,
     /// It is there and does nothing.
     pub faint: bool,
+    /// What it shows, filling a bar tall enough for it. Its name is then at
+    /// its foot.
+    pub picture: Option<Shown>,
+    /// At the right of its name: how long it is.
+    pub note: &'a str,
 }
 
 /// A key, on a curve or alone on its track.
@@ -1622,6 +1630,11 @@ impl Timeline<'_> {
         if let Some(wave) = &c.wave {
             self.paint_wave(ui, dl, wave, a, b, colour, across, faint);
         }
+        let pictured = c.picture.filter(|_| b[1] - a[1] >= PICTURED && b[0] > a[0] + 2.0);
+        if let Some(picture) = pictured {
+            card::cover(ui, picture, a, b, [0.5; 2]);
+            fill(dl, [a[0], b[1] - size::CAPTION_LINE - 2.0], b, t::LABEL_SHADE);
+        }
         if let (Some([rise, fall]), true) = (c.fades, b[0] - a[0] > 2.0 * CORNER) {
             let ink = theme::ink(theme::faded(t::STRIPE, faint));
             for (from, long) in [(a[0], rise * across.per), (b[0], -fall * across.per)] {
@@ -1648,8 +1661,18 @@ impl Timeline<'_> {
             let left = a[0].max(across.x) + 1.0 + space::FIELD;
             let right = b[0] - 1.0 - space::FIELD;
             let _caption = crate::ui::kit::words::push_caption(ui);
-            let strip = sweep::strip(c, b[1] - a[1]);
-            text(ui, dl, left, a[1], strip, right - left, theme::faded(t::ON_SELECTED, faint), c.name);
+            let (mut top, mut strip) = (a[1], sweep::strip(c, b[1] - a[1]));
+            if pictured.is_some() {
+                (top, strip) = (b[1] - size::CAPTION_LINE - 1.0, size::CAPTION_LINE);
+            }
+            // Where there is no room for both the name is worth more.
+            let wide = ui.calc_text_size(c.note)[0].ceil();
+            let noted = !c.note.is_empty() && right - left > 2.0 * wide + space::FIELD;
+            let room = if noted { right - left - wide - space::FIELD } else { right - left };
+            text(ui, dl, left, top, strip, room, theme::faded(t::ON_SELECTED, faint), c.name);
+            if noted {
+                text(ui, dl, right - wide, top, strip, wide + 1.0, theme::faded(t::ON_SELECTED, faint), c.note);
+            }
         }
         line(dl, a, b, theme::faded(if picked { t::ON_SELECTED } else { CLIP_INK }, faint));
         if picked && b[1] - a[1] > 4.0 {

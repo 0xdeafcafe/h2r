@@ -2785,6 +2785,8 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
             (None, Err(e))
                 if matches!(d.name, "upscale.start" | "upscale.stop" | "upscale.compare")
                     && e.code == code::REFUSED => {}
+            // No film is open for its example.
+            (None, Err(e)) if d.name == m::FILM_RENDER && e.code == code::REFUSED => {}
             // No renderer on this machine: the snapshot says so.
             (None, Err(e))
                 if matches!(d.name, m::VIEW_SNAPSHOT | m::MODEL_RENDER | m::MARKERS_RENDER | m::BLOCKOUT_RENDER | m::SHELL_CAPTURE | m::REFERENCE_CAPTURE | m::CLOUDS_RENDER) && e.code == code::NO_GPU => {}

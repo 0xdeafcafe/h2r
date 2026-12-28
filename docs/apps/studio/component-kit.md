@@ -668,6 +668,20 @@ and shows while Option is held. An empty state's button takes one through
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |
 
+## Choices
+
+`choice.rs` holds what a person picks by looking. The short film pages use all of them.
+
+| Part | What it is | Height |
+|---|---|---|
+| `Card`, `cards` | A picture with its name under it, in rows across a pane. One out of sight is not drawn. A drag off it carries it | Picture and 22 |
+| `Line` | A name, what it does under it, and its key at the right | 44 |
+| `Shape` | The shape of a picture in its own proportions | As given |
+| `Said` | One take of a line: play, its loudness, its length | 28 |
+| `Film` | A video in a list: how far it is, or **Play** and where the file is | 66 |
+| `frames` | Pictures side by side in time. Those not made yet are dark | As given |
+| `spoken` | The words that are said over the foot of a picture, the one said now in gold | A line of title text each |
+
 ## The grid
 
 Cells in columns that say one thing of many rows: a model's looks and its
@@ -846,6 +860,7 @@ says what may be dropped. It never draws its own.
 | A key | 9 inside a 10 pt square |
 | Ruler | Lines 8 and 4 high, names at least 40 apart |
 | The name's strip of a clip with a waveform | 14, over the waveform |
+| A clip with a picture | Its track is as tall as the screen says (74 on Cameras). The picture fills it, with the name and the note at its foot |
 | Fade and trim ends | 6 wide inside the clip |
 
 | Colour | Track |
