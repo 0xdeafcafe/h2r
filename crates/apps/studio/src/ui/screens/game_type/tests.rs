@@ -32,7 +32,7 @@ fn a_script_opens_with_its_options_and_its_problems_beside_it() {
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     frames(&mut h, &mut app, 4);
     assert!(app.rules.drawn.is_some(), "the text is drawn");
-    for part in ["tools-game-type>##rules-new", "tools-game-type>##rules-reload", "tools-game-type>###game-type-lens-0"] {
+    for part in ["tools-game-type>##rules-source", "tools-game-type>##rules-reload", "tools-game-type>###game-type-lens-0"] {
         assert!(h.scene.find(part).is_ok(), "{part}");
     }
     assert!(h.scene.items.iter().any(|i| i.label.contains("rules-option-kill_points")), "Slayer declares it");
@@ -47,10 +47,10 @@ fn the_lenses_change_what_is_in_front_and_take_the_scripts_panes_away() {
     click(&mut h, &mut app, "tools-game-type>###game-type-lens-0");
     assert_eq!(lens(&app), Lens::Presets);
     assert_eq!(GameType::default().panes(&app).iter().map(|p| p.id).collect::<Vec<_>>(), ["presets", "options"]);
-    assert!(h.scene.find("tools-game-type>##rules-new").is_err());
+    assert!(h.scene.find("tools-game-type>##rules-source").is_err());
     click(&mut h, &mut app, "tools-game-type>###game-type-lens-1");
     assert_eq!(lens(&app), Lens::Rules);
-    assert!(h.scene.find("tools-game-type>##rules-new").is_ok());
+    assert!(h.scene.find("tools-game-type>##rules-source").is_ok());
 }
 
 #[test]
@@ -68,6 +68,25 @@ fn the_scenarios_run_from_the_bar_and_their_tab_says_how_many_failed() {
     app.rules.set_text(text);
     click(&mut h, &mut app, "pane-game-type-scenarios>##rules-cases-run");
     assert!(GameType::default().note(&app, "scenarios").is_some_and(|n| n.ends_with("failed")));
+}
+
+#[test]
+fn a_missed_capture_can_be_fixed_and_undone_from_the_script() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = opened("Capture the Flag");
+    let correct = app.rules.text.clone();
+    let bad = correct.replacen("score(p, flag_points)", "score(p, 2)", 1);
+    app.rules.set_text(bad.clone());
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    click(&mut h, &mut app, "tools-game-type>##rules-scenarios");
+    assert_eq!(app.rules.cases.failed(), 1);
+    click(&mut h, &mut app, "screen-game-type>##score-use-option");
+    assert_eq!(app.rules.text, correct);
+    assert_eq!(app.rules.cases.failed(), 0);
+    assert!(h.scene.find("screen-game-type>##score-use-option").is_err());
+    assert!(app.rules.form_step(true));
+    assert_eq!(app.rules.text, bad);
 }
 
 #[test]

@@ -3,38 +3,33 @@
 
 use dear_imgui_rs::Ui;
 
-use crate::app::{Action, App};
-use crate::theme::{self, Fonts};
+use crate::app::App;
+use crate::theme::Fonts;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, ButtonKind};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::code::{frame, paint};
-use crate::ui::kit::tips;
+
 
 /// The spike has a separate, disposable model. Only its last confirmed text is
 /// painted here. The native script's file watcher never sees these edits.
 pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &Fonts) {
-    bar::action_group(ui, |row| {
-        let save = {
-            let _disabled = crate::ui::kit::touch::disabled::off_if(ui, !app.rules_view.model_ready(), "The script model is not ready yet");
-            row.show(Button::from_label("Save", ButtonKind::Primary))
-        };
-        if save {
-            app.dispatch(Action::SaveRules);
-        }
-        if ui.is_item_hovered() {
-            ui.tooltip_text("Record the disposable model's version");
-        }
-        let title = "Disposable Rules script";
-        row.item(ui.calc_text_size(title)[0], |ui| crate::ui::kit::words::muted(ui, title));
-    });
     let view = &mut app.rules_view;
-    if let Some(error) = &view.error {
-        crate::ui::kit::feedback::copy_line(ui, "rules-web-error", error, theme::ERROR);
-        if tips::told(ui, crate::ui::kit::button::Button::from_label("Retry editor", crate::ui::kit::button::ButtonKind::Ghost).show(ui), "Loads the script editor again") {
-            view.retry_requested = true;
+    let message = if view.error.is_some() {
+        "The script editor could not open"
+    } else if view.model_ready() {
+        "Temporary script. Save records this copy only"
+    } else {
+        "Opening the temporary script"
+    };
+    bar::action_group(ui, |row| {
+        row.item(ui.calc_text_size(message)[0], |ui| crate::ui::kit::words::muted(ui, message));
+        if let Some(detail) = &view.error {
+            let why = format!("Loads the script editor again. {detail}");
+            if row.show(Button::new("rules-retry", "Retry editor", &why)) {
+                view.retry_requested = true;
+            }
         }
-    }
-    ui.separator();
+    });
     let size = ui.content_region_avail();
     if size[0] < 1.0 || size[1] < 1.0 {
         return;

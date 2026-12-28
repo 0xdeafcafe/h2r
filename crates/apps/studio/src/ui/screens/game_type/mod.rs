@@ -12,6 +12,7 @@ mod files;
 mod game;
 mod map;
 mod options;
+mod outline;
 mod pick;
 mod presets;
 mod problems;
@@ -30,7 +31,7 @@ pub(in crate::ui) use self::text::text_alone;
 
 use crate::app::game_setup::SetupAction;
 use crate::app::game_setup::game_type::Lens;
-use crate::app::rules_edit::{self, LensAction, RulesEditor, outline};
+use crate::app::rules_edit::{self, LensAction, RulesEditor, outline as declarations};
 use crate::app::shell::Page;
 use crate::app::{Action, App, Doc};
 use crate::ui::interact;
@@ -56,6 +57,7 @@ const OPEN_IN: &str = "##rules-open-in-list";
 #[derive(Default)]
 pub(in crate::ui) struct GameType {
     new: New,
+    outline: outline::Outline,
     names: pick::Names,
     options: options::Side,
     check: check::Side,
@@ -149,20 +151,59 @@ impl GameType {
         self.keys(cx);
         self.own_keys(ui, cx.app);
         let bands = pick::conflict_band(cx) + pick::rename_band(cx);
-        if text::text(ui, cx.app, &fonts, (cx.room[1] - bands).max(1.0)) == Some(LensAction::Check) {
+        let fix = self.scenarios.picked.as_deref().and_then(|name| cx.app.rules.score_fix(name));
+        let bands = bands + if fix.is_some() { crate::ui::kit::tokens::size::PANE_TOOLS } else { 0.0 };
+        let apply = fix.is_some() && ui.io().key_alt() && !ui.io().key_ctrl() && !ui.io().key_super()
+            && ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) && ui.is_key_pressed_with_repeat(Key::Enter, false);
+        if apply {
+            if let Some(fix) = &fix { Self::mend(cx, fix); }
+            return;
+        }
+        if text::text(ui, cx.app, &fonts, (cx.room[1] - bands).max(1.0), &mut self.outline) == Some(LensAction::Check) {
             cx.show_pane("check");
         }
+        if let Some(fix) = fix {
+            let note = format!("Line {} · Player {} scored {}, expected {}", fix.line, fix.player, fix.got, fix.expected);
+            let edit = format!("{} → {}", fix.before, fix.after);
+            let mut use_it = false;
+            bar::pane_bar(ui, "score-miss", cx.room[0], 0.0, |end, _| {
+                if let bar::End::Left = end {
+                    if Tool::new("score-call", Icon::Warning, &note, "Go to the score call which caused the miss").show(ui) {
+                        cx.app.rules.jump(fix.byte);
+                    }
+                    bar::gap(ui);
+                    bar::word(ui, &edit);
+                    use_it = Tool::new("score-use-option", Icon::Done, "Use option", "Checks the replacement, changes the award and runs the scenario again")
+                        .key(Bound::Panel("Use the option and rerun the scenario")).show(ui);
+                }
+            });
+            if use_it { Self::mend(cx, &fix); }
+        }
+    }
+
+    fn mend(cx: &mut Cx<'_, '_>, fix: &rules_edit::cases::ScoreFix) {
+        if cx.app.rules.use_score_option(fix).is_err() {
+            cx.app.info("Run the scenario again to check the current script".to_owned());
+        }
+        cx.show_pane("scenarios");
     }
 
     /// The script's own tools, left to right.
     fn verbs(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, dialogs) = (cx.ui, cx.studio.dialogs);
         let app = &mut *cx.app;
-        if Tool::new("rules-new", Icon::New, "New", "Starts another script, empty or from a game type there is").show(ui) {
-            self.new.open();
+        if Tool::new("rules-source", Icon::FolderOpen, "Source", "Start a game type, read a rules file or export a copy").more().show(ui) {
+            menu::open_below(ui, EXPORT, false);
         }
-        bar::next(ui);
-        files::open(ui, app, dialogs);
+        if let Some(_list) = menu::popup(ui, EXPORT) {
+            if menu::MenuRow::new("rules-new", "New game type…").icon(Icon::Add).does("Starts from a blank script or a game type").show(ui) {
+                self.new.open();
+            }
+            files::open(ui, app, dialogs);
+            menu::rule(ui);
+            menu::group(ui, "Export");
+            files::export(ui, app, dialogs);
+        }
         bar::gap(ui);
         let names = Tool::new("rules-names", Icon::List, "Find a name", "Every event, option and function the script declares");
         let pressed = names.key(Bound::Panel("Find a name the script declares")).more().show(ui);
@@ -186,13 +227,6 @@ impl GameType {
             app.info(why);
         }
         bar::gap(ui);
-        if Tool::new("rules-export", Icon::Upload, "Export", "Writes the script, or a game variant of it, to a file").more().show(ui) {
-            menu::open_below(ui, EXPORT, false);
-        }
-        if let Some(_list) = menu::popup(ui, EXPORT) {
-            files::export(ui, app, dialogs);
-        }
-        bar::next(ui);
         let edits = Tool::new("rules-open-in", Icon::Open, "Open in", "Edits the script in an outside editor. What is saved there comes back here").more();
         #[cfg(feature = "native")]
         {
@@ -207,12 +241,12 @@ impl GameType {
         edits.off(Some("Not in the browser: a page cannot start another program")).show(ui);
         bar::gap(ui);
         let why = game::off(app);
-        let go = Tool::new("rules-reload", Icon::Play, "Reload into the game", "Puts the script in the running game, or starts ick's own with it");
+        let go = Tool::new("rules-reload", Icon::Play, "Reload", "Puts the script in the running game or starts a test game with it");
         if go.key(Bound::Panel("Reload the script into the game")).off(why.as_deref()).show(ui) {
             game::reload(app);
         }
         bar::next(ui);
-        let run = Tool::new("rules-scenarios", Icon::Done, "Run its scenarios", "Plays each on the fake game and checks how it came out");
+        let run = Tool::new("rules-scenarios", Icon::Done, "Run scenarios", "Simulates each scenario and checks the result");
         if run.key(Bound::Panel("Run the script's scenarios")).show(ui) {
             scenarios::run(app, &mut self.scenarios, None);
             cx.show_pane("scenarios");
@@ -257,6 +291,7 @@ impl Screen for GameType {
             return Vec::new();
         }
         vec![
+            Pane::new("outline", "Outline", Icon::List, Place::Left),
             Pane::new("options", "Options", Icon::Settings, Place::Right),
             Pane::new("check", "Check", Icon::Done, Place::Right),
             Pane::new("problems", "Script problems", Icon::Warning, Place::Foot),
@@ -267,8 +302,9 @@ impl Screen for GameType {
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
         match place {
+            Place::Left => Some("outline"),
             Place::Right => Some("options"),
-            Place::Foot => Some("problems"),
+            Place::Foot => Some("scenarios"),
             _ => None,
         }
     }
@@ -305,6 +341,7 @@ impl Screen for GameType {
         }
         self.keys(cx);
         match id {
+            "outline" => self.outline.draw(cx),
             "options" => options::draw(cx, &mut self.options),
             "check" => check::draw(cx, &mut self.check),
             "problems" => problems::draw(cx),
@@ -358,7 +395,7 @@ impl Screen for GameType {
         let r = &app.rules;
         let at = r.cursor_position();
         let hint = r.typing.then(|| r.signature()).flatten();
-        let hint = hint.unwrap_or_else(|| outline::path(&r.analysis.outline, r.cursor).join(" \u{203a} "));
+        let hint = hint.unwrap_or_else(|| declarations::path(&r.analysis.outline, r.cursor).join(" \u{203a} "));
         let (errors, others) = wrong(r);
         let problems = match (errors, others) {
             (0, 0) => "No problems".to_owned(),

@@ -124,7 +124,10 @@ size. Halo 2 has no voting: it draws an entry at random by weight, so
   or example's name, any case). `rules.get {text: true}` adds the text.
   `rules.open` is `UNSAVED` over unsaved edits without `discard`, and
   picks the window's tab. `rules.set` reaches the text widget even while
-  someone is typing in it, and leaves the keyboard where it is.
+  someone is typing in it. `rules.set {source}` supplies the whole text.
+  With `{line, was, source}`, only the given one-based line changes.
+  Its trimmed text must equal `was`. The replacement keeps indentation
+  and the line ending, and the cursor goes to that line.
   `rules.save` and `doc.save {doc: "rules"}` write a `rules` item in the
   edit target (with none, Unsorted, `scratch`). A `path` in
   `rules.save` exports a copy. For a package save, `reload` overrides
@@ -171,7 +174,7 @@ size. Halo 2 has no voting: it draws an entry at random by weight, so
   lists the script's scenarios (a built-in's own, and `scenarios/<script
   name>_*.json` beside its file) with each one's last `run`: `passed`,
   `expects`, `misses`, `refused`, `ended`, and `current` (false once the
-  text changed). `rules.scenarios.run {name?}` runs one or all;
+  text changed). `rules.scenarios.run {name?}` runs one or all and opens Scenarios. A recognised award miss selects its score call.
   `rules.scenarios.keep {name?, seed?}` plays a generated match and keeps
   it as a scenario that expects what it came to.
 - **A place in the script.** `rules.at {line, col}`, both from 1, answers

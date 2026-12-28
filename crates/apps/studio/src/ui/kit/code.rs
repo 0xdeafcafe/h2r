@@ -189,6 +189,24 @@ pub(crate) fn line_numbers(
     pad: f32,
     lh: f32,
 ) {
+    numbered(ui, source, cursor, marked, left, gutter, pad, lh, &[]);
+}
+
+/// Folded source has gaps in its line numbers. `original` gives the
+/// zero-based source line for each visible row. An empty slice means
+/// that every line is present.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn numbered(
+    ui: &Ui,
+    source: &str,
+    cursor: usize,
+    marked: &[(usize, &str)],
+    left: [f32; 2],
+    gutter: f32,
+    pad: f32,
+    lh: f32,
+    original: &[usize],
+) {
     let lines = source.split('\n').count().max(1);
     let list = ui.get_window_draw_list();
     let edge = left[0] + gutter - pad;
@@ -208,7 +226,7 @@ pub(crate) fn line_numbers(
         }
     }
     for n in first..last {
-        let text = (n + 1).to_string();
+        let text = (original.get(n).copied().unwrap_or(n) + 1).to_string();
         let y = left[1] + n as f32 * lh;
         let x = edge - ui.calc_text_size(&text)[0];
         let colour = if n == current { theme::TEXT } else { theme::FAINT };

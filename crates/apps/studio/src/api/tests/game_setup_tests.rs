@@ -586,6 +586,22 @@ fn closing_the_game_type_asks_about_its_file_once() {
 }
 
 #[test]
+fn patch_one_rules_line_then_run_the_capture_scenario() {
+    let t = Temp::new("award");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::RULES_OPEN, json!({"starter":"Capture the Flag"}));
+    let before = app.rules.text.clone();
+    let patch = json!({"line":239,"was":"score(p, flag_points)","source":"score(p, 2)"});
+    call(&mut api, &mut app, m::RULES_SET, patch.clone());
+    assert_eq!(app.rules.text, before.replacen("score(p, flag_points)", "score(p, 2)", 1));
+    assert_eq!(code_of(api.call(&mut app, m::RULES_SET, patch)), code::REFUSED);
+    call(&mut api, &mut app, m::RULES_SCENARIOS_RUN, json!({}));
+    assert!(app.rules.score_fix("ctf_capture").is_some());
+    assert_eq!(app.rules.ask_pane, Some("scenarios"));
+}
+
+#[test]
 fn game_content_objects_do_not_invent_tags_without_a_map() {
     let t = Temp::new("game-objects");
     let mut app = app(&t);

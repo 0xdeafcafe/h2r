@@ -2,7 +2,10 @@
 //! the script's scenarios, how each came out on the fake game, and what the
 //! picked one printed. A miss goes to the line of the script it came from.
 
+mod events;
+
 use std::collections::BTreeSet;
+use crate::ui::kit::event_strip;
 
 use dear_imgui_rs::Ui;
 
@@ -27,15 +30,16 @@ use ::rules::ide::Position;
 
 const KEEP: &str = "Keep a match###rules-keep-match";
 /// The list's width beside a printout, and the pane's from which both show.
-const LIST_W: f32 = 420.0;
-const BESIDE: f32 = 760.0;
+const LIST_W: f32 = 296.0;
+const BESIDE: f32 = 510.0;
 /// The seeds a match is played from.
 const SEEDS: [f32; 2] = [1.0, 99_999.0];
 
 #[derive(Default)]
 pub(super) struct Side {
     /// The scenario whose printout shows.
-    picked: Option<String>,
+    pub(super) picked: Option<String>,
+    strip: Option<events::Strip>,
     /// Those whose misses are folded away.
     shut: BTreeSet<String>,
     lines: Pick,
@@ -57,9 +61,9 @@ fn place(r: &RulesEditor, line: u32) -> usize {
 fn stands(run: Option<&CaseRun>, now: bool) -> (Icon, String) {
     let Some(run) = run else { return (Icon::Clock, "not run yet".to_owned()) };
     let (icon, says) = match &run.outcome {
-        Outcome::Passed if run.expects => (Icon::Done, format!("passed, {} ticks", run.ticks)),
+        Outcome::Passed if run.expects => (Icon::Done, format!("{} ticks", run.ticks)),
         Outcome::Passed => (Icon::Info, "ran, and expects nothing".to_owned()),
-        Outcome::Failed(misses) => (Icon::Error, format!("failed, {} missed", misses.len())),
+        Outcome::Failed(_) => (Icon::Error, format!("{} ticks", run.ticks)),
         Outcome::Refused(_) => (Icon::Warning, "did not run".to_owned()),
     };
     (icon, if now { says } else { format!("{says}, before the last change") })
@@ -76,6 +80,9 @@ pub(super) fn run(app: &mut App, side: &mut Side, name: Option<&str>) {
                 list.into_iter().find(|c| r.cases.run_of(&c.name).is_some_and(|run| !run.passed())).map(|c| c.name)
             };
             side.picked = name.map(str::to_owned).or(failed).or(side.picked.take());
+            if let Some(fix) = side.picked.as_deref().and_then(|case| app.rules.score_fix(case)) {
+                app.rules.jump(fix.byte);
+            }
             side.lines.clear();
         }
     }
@@ -85,7 +92,7 @@ pub(super) fn run(app: &mut App, side: &mut Side, name: Option<&str>) {
 enum Asked {
     Run(Option<String>),
     Pick(String),
-    Line(u32),
+    Line(String, u32),
     Keep,
 }
 
@@ -93,7 +100,7 @@ fn tools(ui: &Ui, app: &App, w: f32, count: usize, asked: &mut Option<Asked>) {
     let [x, y] = ui.cursor_screen_pos();
     bar::ground(ui, w, size::PANE_TOOLS);
     let none = (count == 0).then_some("The script has no scenarios yet");
-    let all = Tool::new("rules-cases-run", Icon::Play, "Run them all", "Runs every scenario on the fake game and checks how it came out");
+    let all = Tool::new("rules-cases-run", Icon::Play, "Run them all", "Checks every scenario against this script in a simulation");
     if all.key(Bound::Panel("Run the script's scenarios")).off(none).show(ui) {
         *asked = Some(Asked::Run(None));
     }
@@ -120,10 +127,11 @@ fn tally(r: &RulesEditor, count: usize) -> String {
 fn list(ui: &Ui, r: &RulesEditor, cases: &[Case], side: &mut Side, focused: bool, asked: &mut Option<Asked>) {
     for case in cases {
         let run = r.cases.run_of(&case.name);
-        let (icon, says) = stands(run, run.is_some_and(|run| r.case_is_now(run)));
+        let current = run.is_none_or(|run| r.case_is_now(run));
+        let (icon, says) = stands(run, current);
         let under: Vec<(String, Option<u32>)> = match run.map(|r| &r.outcome) {
             Some(Outcome::Failed(misses)) => misses.iter().map(|m| (m.words.clone(), m.line)).collect(),
-            Some(Outcome::Refused(why)) => vec![(why.clone(), None)],
+            Some(Outcome::Refused(_)) => vec![("Cannot run this scenario".to_owned(), None)],
             _ => Vec::new(),
         };
         let open = (!under.is_empty()).then(|| !side.shut.contains(&case.name));
@@ -132,9 +140,11 @@ fn list(ui: &Ui, r: &RulesEditor, cases: &[Case], side: &mut Side, focused: bool
             Origin::File(path) => path.display().to_string(),
         };
         let id = format!("rules-case-{}", case.name);
-        let words = case.name.replace('_', " ");
+        let words = case.name.replace('_', " ").replace("ctf ", "CTF ");
         let picked = side.picked.as_deref() == Some(case.name.as_str());
-        let row = Row::new(&id, &words).icon(icon).note(&says).tree(0, open).does(&does).selected(picked, focused);
+        let does = format!("{says}. Return runs this scenario. {does}");
+        let note = if current { &says[..] } else { "Earlier run" };
+        let row = Row::new(&id, &words).list().icon(icon).note(note).tree(0, open).does(&does).selected(picked, focused);
         let hit = row.trail_on_hover(Icon::Play, "Run it", "Runs this scenario").show(ui);
         if let Some(open) = hit.fold {
             if open { side.shut.remove(&case.name) } else { side.shut.insert(case.name.clone()) };
@@ -163,30 +173,82 @@ fn list(ui: &Ui, r: &RulesEditor, cases: &[Case], side: &mut Side, focused: bool
             continue;
         }
         for (n, (words, line)) in under.iter().enumerate() {
-            let note = line.map(|l| format!("line {l}")).unwrap_or_default();
-            let does = if line.is_some() { "Press to go to the line it came from" } else { "" };
-            let miss = Row::new(&format!("{id}-miss-{n}"), words).tree(1, None).note(&note).does(does).show(ui);
-            if let Some(line) = line.filter(|_| miss.clicked || miss.opened) {
-                *asked = Some(Asked::Line(line));
+            let link = line.filter(|_| current);
+            let note = link.map(|l| format!("Line {l}")).unwrap_or_default();
+            let does = match run.map(|r| &r.outcome) {
+                Some(Outcome::Refused(why)) => why.as_str(),
+                _ if !current => "Run this scenario again to find its line in the edited script",
+                _ if link.is_some() => "Show the line that produced this result",
+                _ => "Show the trace of this scenario",
+            };
+            let id = format!("{id}-miss-{n}");
+            let words = words.replace(", not ", " instead of ");
+            let miss = Row::new(&id, &words).list().tree(1, None).note(&note).does(does).show(ui);
+            if miss.clicked || miss.opened {
+                *asked = Some(match link {
+                    Some(line) => Asked::Line(case.name.clone(), line),
+                    None => Asked::Pick(case.name.clone()),
+                });
             }
         }
     }
 }
 
 /// What the picked one printed, line for line as `h2 rules run --trace`.
-fn printout(ui: &Ui, run: Option<&CaseRun>, lines: &mut Pick, focused: bool, room: [f32; 2]) {
+fn printout(ui: &Ui, r: &RulesEditor, side: &mut Side, focused: bool, room: [f32; 2]) {
+    let run = side.picked.as_deref().and_then(|p| r.cases.run_of(p));
     let Some(run) = run.filter(|r| !r.printout.is_empty()) else {
-        feedback::empty(ui, "rules-case-none", Icon::Text, "Nothing printed yet", "Run a scenario and pick it to read what it did", None, room);
+        let (title, hint) = if run.is_some() {
+            ("No trace", "This scenario could not run. See its reason in the list")
+        } else {
+            ("No trace yet", "Run a scenario to see its events and calls")
+        };
+        feedback::empty(ui, "rules-case-none", Icon::Text, title, hint, None, room);
         return;
     };
-    let all: Vec<&str> = run.printout.lines().collect();
-    if lines.keys(ui, focused) {
+    let [x, y] = ui.cursor_screen_pos();
+    let [width, h] = room;
+    let mut reveal = None;
+    if side.strip.as_ref().is_none_or(|strip| !strip.matches(run)) {
+        side.strip = events::Strip::from_run(run);
+        side.lines.clear();
+        reveal = Some(side.strip.as_ref().and_then(events::Strip::line).unwrap_or(0));
+    }
+    let current = r.case_is_now(run);
+    let mut offset = 0.0;
+    let mut lit = None;
+    if let Some(strip) = &mut side.strip {
+        let n = strip.events.len();
+        if n > 0 && width > n as f32 * 94.0 + 212.0 && h >= 54.0 {
+            let w = (width - 210.0).min(n as f32 * 134.0);
+            let height = h.min(88.0);
+            if let Some(i) = event_strip::show(ui, "case-event", [w, height], &strip.events, strip.picked) {
+                strip.picked = Some(i);
+                side.lines.clear();
+                reveal = strip.line();
+            }
+            offset = w + space::ICON;
+            ui.set_cursor_screen_pos([x + offset, y]);
+        }
+        lit = strip.line();
+    }
+    let all: Vec<_> = run.printout.lines().collect();
+    let lines = &mut side.lines;
+    let copy = lines.copy_words(all.len(), "Copy the trace");
+    let pressed = Tool::new("rules-case-copy", Icon::Copy, &copy, "Copies the selected lines or the whole trace").key(Bound::Own("Cmd+C")).show(ui);
+    bar::next(ui);
+    let words = if current { format!("{} calls", run.calls) } else { "Earlier run".into() };
+    bar::word(ui, &words);
+    if pressed || lines.keys(ui, focused) {
         interact::set_system_text(ui, &lines.of(&all).unwrap_or(&all).join("\n"));
     }
-    let reveal = lines.navigate(ui, focused, all.len());
+    ui.set_cursor_screen_pos([x + offset, y + size::TOOL]);
+    let reveal = lines.navigate(ui, focused, all.len()).or(reveal);
+    let room = [(width - offset).max(1.0), (h - size::TOOL).max(1.0)];
     lines::list(ui, "##rules-case-lines", room, all.len(), false, reveal, |n| {
-        lines::line(ui, "rules-case-line", n, lines, &(n + 1).to_string(), all[n], t::TEXT, false);
+        lines::line(ui, "rules-case-line", n, lines, &(n + 1).to_string(), all[n], t::TEXT, lit == Some(n));
     });
+    end_at(ui, [x, y + h]);
 }
 
 fn keep_dialog(ui: &Ui, app: &mut App, side: &mut Side) {
@@ -240,6 +302,11 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
     if side.picked.as_ref().is_some_and(|p| !cases.iter().any(|c| c.name == *p)) {
         side.picked = None;
     }
+    if side.picked.is_none() {
+        let r = &cx.app.rules;
+        let played = cases.iter().filter_map(|c| r.cases.run_of(&c.name).map(|run| (c, run)));
+        side.picked = played.min_by_key(|(_, run)| (!r.case_is_now(run), run.passed())).map(|(case, _)| case.name.clone());
+    }
     let mut asked = None;
     tools(ui, cx.app, w, cases.len(), &mut asked);
     let room = [w, (h - size::PANE_TOOLS).max(1.0)];
@@ -252,13 +319,17 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
         }
     } else {
         let beside = w >= BESIDE;
-        let list_w = if beside { LIST_W } else { w };
+        let list_w = if beside { LIST_W.min(w * 0.45) } else { w };
         let r = &cx.app.rules;
-        scroll(ui, "##rules-cases", [list_w, room[1]], || list(ui, r, &cases, side, cx.focused, &mut asked));
+        let split = !beside && side.picked.is_some() && room[1] >= 100.0;
+        let list_h = if split { (room[1] * 0.42).min(106.0) } else { room[1] };
+        scroll(ui, "##rules-cases", [list_w, list_h], || list(ui, r, &cases, side, cx.focused, &mut asked));
         if beside {
             ui.set_cursor_screen_pos([x + list_w + space::ICON, y + size::PANE_TOOLS]);
-            let run = side.picked.as_deref().and_then(|p| r.cases.run_of(p));
-            printout(ui, run, &mut side.lines, cx.focused, [w - list_w - space::ICON, room[1]]);
+            printout(ui, r, side, cx.focused, [w - list_w - space::ICON, room[1]]);
+        } else if split {
+            ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS + list_h]);
+            printout(ui, r, side, cx.focused, [w, room[1] - list_h]);
         }
     }
     match asked {
@@ -267,7 +338,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
             side.picked = Some(name);
             side.lines.clear();
         }
-        Some(Asked::Line(line)) => {
+        Some(Asked::Line(name, line)) => {
+            side.picked = Some(name);
             let at = place(&cx.app.rules, line);
             cx.app.rules.jump(at);
         }
@@ -280,6 +352,54 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, side: &mut Side) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_and_return_link_to_the_actual_trace() {
+        let mut r = RulesEditor::default();
+        r.open_starter("Capture the Flag").unwrap();
+        r.cases_run(None).unwrap();
+        for (case, names, final_call) in [
+            ("ctf_capture", ["Pickup", "Enter", "Score"], "score("),
+            ("ctf_flag_return", ["Pickup", "Drop", "Return"], "reset_objective("),
+        ] {
+            let run = r.cases.run_of(case).unwrap();
+            let strip = events::Strip::from_run(run).unwrap();
+            assert_eq!(strip.events.iter().map(|e| e.name).collect::<Vec<_>>(), names);
+            assert!(strip.lines.windows(2).all(|p| p[0] < p[1]));
+            assert!(run.printout.lines().nth(strip.line().unwrap()).unwrap().trim_start().starts_with(final_call));
+            assert_eq!(strip.events[0].left.1, Some(0));
+            assert_eq!(strip.events[0].right.1, Some(1));
+            assert!(strip.matches(run));
+            r.cases_run(Some(case)).unwrap();
+            assert!(!strip.matches(r.cases.run_of(case).unwrap()));
+        }
+    }
+
+    #[test]
+    fn pressing_a_simulated_event_reveals_its_trace() {
+        use crate::app::{Action, Doc};
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use crate::script::{Button, Step};
+
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = App::new();
+        app.rules.open_starter("Capture the Flag").unwrap();
+        app.dispatch(Action::OpenDoc(Doc::Rules));
+        let mut h = Headless::new([1840.0, 1080.0], 1.0).unwrap();
+        h.frames(&mut app, 4).unwrap();
+        let press = |h: &mut Headless, app: &mut App, item: &str| {
+            h.step(app, &Step::Click(item.into(), Button::Left)).unwrap();
+            h.frames(app, 4).unwrap();
+        };
+        press(&mut h, &mut app, "tools-game-type>##rules-scenarios");
+        let run = app.rules.cases.run_of("ctf_capture").unwrap();
+        let strip = events::Strip::from_run(run).unwrap();
+        assert_eq!(run.ticks, 12);
+        assert!(h.scene.find("pane-game-type-scenarios>##rules-case-copy").is_ok());
+        press(&mut h, &mut app, "pane-game-type-scenarios>##case-event-0");
+        let target = format!("pane-game-type-scenarios>##rules-case-line-{}", strip.lines[0]);
+        assert!(h.scene.find(&target).is_ok());
+    }
 
     #[test]
     fn a_run_is_counted_and_the_one_that_failed_is_picked() {
