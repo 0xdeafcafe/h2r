@@ -283,7 +283,7 @@ impl Assistant {
     fn offered(&mut self, cx: &mut Cx<'_, '_>, d: &Body<'_>) -> bool {
         let ui = cx.ui;
         let Some(offer) = &cx.app.assistant.extras.offer else { return true };
-        let missed = d.body(|| {
+        let (missed, add) = d.body(|| {
             let w = d.width();
             words::paragraph(ui, &format!("From {}", offer.from), t::DIM, w);
             let found: Vec<Found> = match &offer.found {
@@ -323,17 +323,17 @@ impl Assistant {
                 1 => cards(),
                 _ => scroll(ui, "##settings-offered", [w, 360.0], cards),
             }
-            if let Some(n) = add {
-                match cx.app.assistant_add_skill(n) {
-                    Ok(()) => {
-                        self.added.push(found[n].name.clone());
-                        self.wrong.clear();
-                    }
-                    Err(why) => self.wrong = why,
-                }
-            }
-            missed
+            (missed, add.map(|n| (n, found[n].name.clone())))
         });
+        if let Some((n, name)) = add {
+            match cx.app.assistant_add_skill(n) {
+                Ok(()) => {
+                    self.added.push(name);
+                    self.wrong.clear();
+                }
+                Err(why) => self.wrong = why,
+            }
+        }
         let back = Button::new("settings-offered-back", "Another link", "Goes back to the link").tone(Tone::Primary);
         let done = Button::new("settings-offered-done", "Close", "Closes it without adding any more skills");
         if missed {

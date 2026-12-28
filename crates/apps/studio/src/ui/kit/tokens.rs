@@ -264,7 +264,7 @@ pub(crate) mod size {
     pub(crate) const DIALOG_TITLE: f32 = 32.0;
     draw_number!("size", dialog_title, DIALOG_TITLE);
     pub(crate) const DIALOG_FOOT: f32 = 48.0;
-    draw_number!("size", dialog_foot, DIALOG_FOOT);
+    draw_number!("size", dialog_footer, DIALOG_FOOT);
     pub(crate) const DIALOG_WIDTH: f32 = 480.0;
     draw_number!("size", modal_width, DIALOG_WIDTH);
     pub(crate) const DIALOG_WIDE: f32 = 760.0;

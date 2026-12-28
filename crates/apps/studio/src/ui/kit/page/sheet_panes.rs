@@ -342,7 +342,7 @@ fn sample_picker(ui: &Ui, [x, y]: [f32; 2]) {
 
 fn sample_dialog(ui: &Ui, at: [f32; 2]) {
     let h = size::dialog_title() + space::icon() + size::dialog_line_h() + size::dialog_column()
-        + 2.0 * size::dialog_row() + 4.0 * size::dialog_border() + size::dialog_inset() + size::dialog_foot();
+        + 2.0 * size::dialog_row() + 4.0 * size::dialog_border() + size::dialog_inset() + size::dialog_footer();
     Dialog::new("Close lake_temple###sheet-dialog").close_id("sheet-close").lead("Save changes to *lake_temple* before closing?").specimen(ui, at, h, |d| {
         d.body(|| d.list("sheet-unsaved-rows", 2, false, || {
             d.pick(Row::new("sheet-unsaved-level", "lake_temple").icon(Icon::Level).note("2"), false);

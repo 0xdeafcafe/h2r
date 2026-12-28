@@ -12,7 +12,7 @@ use crate::app::{Action, App};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
-use crate::ui::kit::tokens::self as t;
+use crate::ui::kit::tokens as t;
 use crate::ui::shell::Cx;
 
 const STOP: &str = "Stop the running game?###captures-stop-game";

@@ -452,7 +452,7 @@ fn reference(
         keys.step(&mut open.cursor, list.len());
         let height = size::dialog_row();
         let pointed = std::cell::Cell::new(open.cursor.map(|i| reference_name(list[i])));
-        d.preview(d.list_height(list.len() + 1).max(size::dialog_row() * 3.0), |width| {
+        d.preview_named("##pick-full-path", d.list_height(list.len() + 1).max(size::dialog_row() * 3.0), |width| {
             d.list("##pick-list", list.len() + 1, false, || {
                 keys.reveal(ui, open.cursor, 1);
                 // The dialog opens scrolled to the tag the field holds.
@@ -483,7 +483,7 @@ fn reference(
                 }
             });
         }, |_| {
-            let _id = ui.push_id("##pick-full-path");
+
             let _wrap = ui.push_text_wrap_pos(0.0);
             if let Some(name) = pointed.take() {
                 words::body(ui, name);

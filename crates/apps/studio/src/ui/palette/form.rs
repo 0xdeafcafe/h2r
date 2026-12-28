@@ -30,7 +30,7 @@ pub(super) enum Answer {
 
 pub(super) fn draw(d: &crate::ui::kit::dialog::Body<'_>, ui: &Ui, row: &Value, form: &mut Form, wrong: &str) -> Option<Answer> {
     use crate::ui::kit::dialog::Foot;
-    d.body(|| {
+    d.body_named("##command-pane-fields", || {
         let mut stated = false;
         for (n, (spec, typed)) in fields(row).iter().zip(&mut form.typed).enumerate() {
             let name = text(spec, "name");

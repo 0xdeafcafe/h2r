@@ -100,7 +100,7 @@ impl New {
         let all = starters();
         let Self { want, find, pick } = self;
         let mut create = false;
-        crate::ui::kit::dialog::Dialog::new(NEW).preview().show(ui, want, |d| {
+        crate::ui::kit::dialog::Dialog::new(NEW).preview().lead("Choose a starting point for the new script.").show(ui, want, |d| {
             let empty = d.body(|| {
                 d.search("rules-new-search", "Built-in game types and examples", find);
                 let typed = find.trim().to_lowercase();
@@ -115,7 +115,7 @@ impl New {
                 }
                 let at = shown.iter().position(|(name, _)| *name == pick.as_deref()).unwrap_or_default();
                 let at = std::cell::Cell::new(d.step(at, shown.len()));
-                d.preview(size::dialog_cap() + 4.0 * size::dialog_border(), |_| {
+                d.preview_named("##rules-new-source", d.list_height(shown.len()).max(size::dialog_row() * 4.0), |_| {
                     d.list("##rules-new-list", shown.len(), false, || {
                         for (i, (label, _)) in shown.iter().enumerate() {
                             let (name, note) = label.map_or(("Blank script", ""), parts);

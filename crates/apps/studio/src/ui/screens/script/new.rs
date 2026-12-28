@@ -42,9 +42,10 @@ impl New {
         };
         let full = (!cx.app.session.allow_growth()).then_some("A new one makes a full table grow: turn on Edit > Allow growing full blocks first");
         let actions = &mut *cx.actions;
-        crate::ui::kit::dialog::Dialog::new(ID).show(ui, want, |d| {
+        crate::ui::kit::dialog::Dialog::new(ID).lead("Add a script or global to this scenario.").show(ui, want, |d| {
             d.body(|| {
-                d.input("Name", "script-new-name", Tip::new("Name", "What other scripts call it by"), "door_opens", name, None);
+                let problem = nav::name_refusal(l, kind.as_str() == GLOBAL, name.trim());
+                d.input("Name", "script-new-name", Tip::new("Name", "What other scripts call it by"), "door_opens", name, problem);
                 let kinds: Vec<&str> = l.catalog.script_kinds().iter().map(String::as_str).chain([GLOBAL]).collect();
                 let all: Vec<String> = kinds.iter().map(|k| words(k)).collect();
                 let shown: Vec<&str> = all.iter().map(String::as_str).collect();
@@ -54,7 +55,7 @@ impl New {
                     kinds[n].clone_into(kind);
                 }
                 crate::ui::kit::words::note(ui, kind_words(kind), None);
-                if let Some(why) = nav::name_refusal(l, kind.as_str() == GLOBAL, name.trim()).or(full) {
+                if let Some(why) = full {
                     d.error(why);
                 }
             });

@@ -53,7 +53,7 @@ fn layout([w, h]: [f32; 2], preview: bool) -> Layout {
     let preferred = if preview { size::dialog_wide() } else { size::modal_width() };
     let width = preferred.min(w - margin).max(1.0);
     let head = size::dialog_title();
-    let foot = size::dialog_foot();
+    let foot = size::dialog_footer();
     Layout { width, head, body_max: (h - margin - head - foot).max(1.0), foot }
 }
 
@@ -73,7 +73,7 @@ pub(crate) struct Dialog<'a> {
 
 impl<'a> Dialog<'a> {
     pub(crate) fn new(id: &'a str) -> Self {
-        Self { id, title: id.split("##").next().unwrap_or(id), lead: "", wide: false, close_id: "##dialog-close" }
+        Self { id, title: id.split("##").next().unwrap_or(id), lead: "", wide: false, close_id: "dialog-close" }
     }
 
     pub(crate) fn close_id(mut self, id: &'a str) -> Self {
@@ -134,7 +134,7 @@ impl<'a> Dialog<'a> {
         if !up {
             ui.open_popup(self.id);
         }
-        focus::before_popup(ui, self.id);
+        focus::before_modal(ui, self.id);
         let viewport = ui.main_viewport();
         let [x, y] = viewport.work_pos();
         let [w, h] = viewport.work_size();
@@ -199,7 +199,8 @@ fn head(ui: &Ui, title: &str, close_id: &str, bounds: &Layout) -> bool {
     let top = mid(y, h, side);
     ui.set_cursor_screen_pos([x + w - side - (top - y), top]);
     let tip = Tip::new("Close", "Dismisses this dialog").key(Bound::Own("Escape"));
-    let on = touch(ui, close_id, [side; 2], &tip);
+    let label = super::touch::label("Close", close_id);
+    let on = touch(ui, &label, [side; 2], &tip);
     if on.hovered || on.held {
         fill(&dl, on.min, on.max, t::BUTTON);
     }
@@ -207,7 +208,13 @@ fn head(ui: &Ui, title: &str, close_id: &str, bounds: &Layout) -> bool {
     icon::draw_at(ui, Icon::Close, [mid(on.min[0], side, glyph), mid(top, side, glyph)], glyph, 1.0);
     on.ring(ui, &dl, false);
     end_at(ui, [x, y + h]);
-    on.clicked
+    on.clicked && !return_pressed(ui)
+}
+
+fn return_pressed(ui: &Ui) -> bool {
+    let io = ui.io();
+    !io.key_super() && !io.key_ctrl() && !io.key_alt()
+        && [Key::Enter, Key::KeypadEnter].into_iter().any(|k| ui.is_key_pressed_with_repeat(k, false))
 }
 
 pub(crate) struct Body<'a> {
@@ -228,6 +235,11 @@ impl Body<'_> {
     /// All scrolling content lives here. The child shares the modal's Tab
     /// order and takes only the height of its contents, up to the work area.
     pub(crate) fn body<T: Default>(&self, draw: impl FnOnce() -> T) -> T {
+        self.body_named("##dialog-body", draw)
+    }
+
+    /// Retain the identity of an existing scroll region.
+    pub(crate) fn body_named<T: Default>(&self, id: &str, draw: impl FnOnce() -> T) -> T {
         let ui = self.ui;
         let w = self.bounds.width;
         let pad = size::dialog_inset();
@@ -235,12 +247,12 @@ impl Body<'_> {
         popup_anchor::next_window_bounds([w, 0.0], [w, self.bounds.body_max]);
         let flags = ChildFlags::NAV_FLATTENED | ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_AUTO_RESIZE | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
         let look = theme::Around::default().pair(sys::ImGuiStyleVar_WindowPadding, [pad, 0.0]);
-        theme::scroll_region(ui, "##dialog-body", [w, 0.0], WindowFlags::HORIZONTAL_SCROLLBAR, flags, "the middle of a dialog", || {
+        theme::scroll_region(ui, id, [w, 0.0], WindowFlags::HORIZONTAL_SCROLLBAR, flags, "the middle of a dialog", || {
             drop(look);
             let old = FIRST.replace(Some(self.appearing && !self.under));
             let _space = ui.push_style_var(StyleVar::ItemSpacing([space::edge(); 2]));
             let [x, y] = ui.cursor_screen_pos();
-            let top = if self.lead.is_empty() { space::edge() } else { space::icon() };
+            let top = if self.lead.is_empty() { pad } else { space::icon() };
             end_at(ui, [x, y + top]);
             if !self.lead.is_empty() {
                 prose::lead(ui, self.lead, self.width());
@@ -283,7 +295,7 @@ impl Body<'_> {
             ui.set_cursor_screen_pos([x + left, ui.item_rect_max()[1]]);
             words::paragraph(ui, detail, t::DIALOG_LABEL, w);
         }
-        end_at(ui, [x, ui.item_rect_max()[1].max(y + icon)]);
+        end_at(ui, [x, ui.item_rect_max()[1].max(y + icon) + space::edge()]);
     }
 
     pub(crate) fn progress(&self, fraction: Option<f32>, remaining: &str) {
@@ -355,10 +367,11 @@ impl Body<'_> {
     /// Move the selection without taking the caret out of the search.
     pub(crate) fn step(&self, at: usize, count: usize) -> usize {
         let ui = self.ui;
-        let down = !self.blocked() && ui.is_key_pressed(Key::DownArrow);
-        let up = !self.blocked() && ui.is_key_pressed(Key::UpArrow);
+        if self.blocked() { return moved(at, count, false, false); }
+        super::keys::own(false, true);
+        let down = ui.is_key_pressed(Key::DownArrow);
+        let up = ui.is_key_pressed(Key::UpArrow);
         if down || up {
-            super::keys::own(false, true);
             // SAFETY: stop this same arrow moving ImGui's navigation cursor.
             unsafe { sys::igNavMoveRequestCancel() };
         }
@@ -406,7 +419,18 @@ impl Body<'_> {
         }
     }
 
-    pub(crate) fn new_row(&self, icon: Icon, id: &str, hint: &str, value: &mut String, focus: bool) -> bool {
+    /// Keep a rejected name and its explanation together inside the first row.
+    pub(crate) fn editable_list(&self, id: &str, rows: usize, issue: Option<&str>, draw: impl FnOnce()) {
+        let extra = issue.map_or(0.0, |why| {
+            let frame = 4.0 * size::dialog_border();
+            let left = 2.0 * (space::edge() + size::ICON) + space::icon();
+            let room = (self.width() - frame - left).max(1.0);
+            self.ui.calc_text_size_with_opts(why, false, room)[1] + space::edge()
+        });
+        self.well(id, list_height(rows, true) - 4.0 * size::dialog_border() + extra, draw);
+    }
+
+    pub(crate) fn new_row(&self, icon: Icon, id: &str, hint: &str, value: &mut String, focus: bool, issue: Option<&str>) -> bool {
         let ui = self.ui;
         let [x, y] = ui.cursor_screen_pos();
         let w = self.width();
@@ -415,11 +439,24 @@ impl Body<'_> {
         fill(&theme::paint(), [x, y], [x + w, y + h], t::DIALOG_PICK);
         icon::draw(ui, icon, [x + space::edge(), mid(y, h, size::ICON)]);
         ui.set_cursor_screen_pos([x + left, mid(y, h, size::dialog_control())]);
-        if focus {
+        if focus && FIRST.get() != Some(true) {
             ui.set_keyboard_focus_here();
         }
-        let changed = field::TextField::new(id, Tip::new("Name", hint), hint, (w - left - space::edge()).max(1.0)).show(ui, value);
-        end_at(ui, [x, y + h]);
+        let at = ui.cursor_screen_pos();
+        let width = (w - left - space::edge()).max(1.0);
+        let changed = field::TextField::new(id, Tip::new("Name", hint), hint, width).show(ui, value);
+        if focus {
+            ui.set_scroll_here_y(0.0);
+        }
+        let bottom = if let Some(why) = issue.filter(|_| !changed) {
+            line(&theme::paint(), at, [at[0] + width, at[1] + size::dialog_control()], t::DIALOG_DANGER);
+            ui.set_cursor_screen_pos([x + left, y + h]);
+            self.error(why);
+            ui.item_rect_max()[1] + space::edge()
+        } else {
+            y + h
+        };
+        end_at(ui, [x, bottom]);
         changed
     }
 
@@ -432,6 +469,10 @@ impl Body<'_> {
     }
 
     pub(crate) fn preview(&self, height: f32, list: impl FnOnce(f32), preview: impl FnOnce(f32)) {
+        self.preview_named("##dialog-preview", height, list, preview);
+    }
+
+    pub(crate) fn preview_named(&self, id: &str, height: f32, list: impl FnOnce(f32), preview: impl FnOnce(f32)) {
         let ui = self.ui;
         let w = self.width();
         let gap = size::dialog_column();
@@ -440,8 +481,14 @@ impl Body<'_> {
         let [x, y] = ui.cursor_screen_pos();
         let h = height.max(size::dialog_row());
         super::touch::still(ui, "##dialog-choices", [left, h], || list(left));
-        ui.set_cursor_screen_pos([x + left + gap, y]);
-        super::touch::scroll(ui, "##dialog-preview", [right.max(1.0), h], || preview(right));
+        let side = x + left + gap;
+        let p = space::edge().min(right * 0.25);
+        let dl = theme::paint();
+        fill(&dl, [side, y], [side + right, y + h], t::DIALOG_WELL);
+        line(&dl, [side, y], [side + right, y + h], t::FIELD_LINE);
+        ui.set_cursor_screen_pos([side + p, y + p]);
+        let inner = (right - 2.0 * p).max(1.0);
+        super::touch::scroll(ui, id, [inner, (h - 2.0 * p).max(1.0)], || preview(inner));
         end_at(ui, [x, y + h + space::edge()]);
     }
 
@@ -523,10 +570,8 @@ impl Body<'_> {
             at += width + gap;
         }
         end_at(ui, [x, y + h]);
-        let io = ui.io();
-        let enter = !io.key_super() && !io.key_ctrl() && !io.key_alt()
-            && [Key::Enter, Key::KeypadEnter].into_iter().any(|k| ui.is_key_pressed_with_repeat(k, false));
-        let hit = chosen.map(|i| buttons[i].0);
+        let enter = return_pressed(ui);
+        let hit = chosen.filter(|_| !enter).map(|i| buttons[i].0);
         let role = answer(self.cancelled(), hit, main, self.accept.get() || enter, self.blocked())?;
         chosen.filter(|&i| buttons[i].0 == role).or_else(|| buttons.iter().position(|(r, _)| *r == role))
     }

@@ -2151,15 +2151,14 @@ impl Studio {
         let asked = app.dialogs.take_want("open-package");
         let requested = std::mem::take(&mut self.show_open_package);
         let mut want = asked.unwrap_or(requested || ui.is_popup_open(OPEN_PACKAGE));
-        // Both kinds of package, each under its own heading: the local
+        // Each row names its kind. The local
         // packages search opens as documents (`package:<id>`), and the map
         // packages made for the open scenario, which need one open.
         crate::ui::kit::dialog::Dialog::new(OPEN_PACKAGE).lead("Open a local package or one made for this scenario.").show(ui, &mut want, |d| {
             let locals = app.local_packages();
-            let list = app.session.packages();
             let mut rows = locals.iter().map(|(id, name)| (id.to_owned(), name.to_owned(), true)).collect::<Vec<_>>();
             if app.session.is_open() {
-                rows.extend(list.iter().map(|p| (p.dir_name().to_owned(), p.manifest.display_name().to_string(), false)));
+                rows.extend(app.session.packages().iter().map(|p| (p.dir_name().to_owned(), p.manifest.display_name().to_string(), false)));
             }
             let mut selected = d.selection(rows.len());
             d.body(|| {

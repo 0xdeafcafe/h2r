@@ -35,7 +35,8 @@ pub(in crate::ui) fn open_with(app: &mut App, scope: NewTagScope, mut context: N
 pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     let Some(mut draft) = app.edits.new_tag.take() else { return };
     let mut shown = true;
-    Dialog::new(POPUP).show(ui, &mut shown, |d| {
+    let lead = if draft.written.is_some() { "The tag is saved in its package." } else { "Create a tag and open it with its default values." };
+    Dialog::new(POPUP).lead(lead).show(ui, &mut shown, |d| {
         if let Some(written) = draft.written.clone() {
             return written_view(ui, d, app, &mut draft, &written);
         }
@@ -51,7 +52,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
                 }
                 tips::says(ui, "The kind of tag to create");
             });
-            Dialog::new(GROUP_POPUP).show(ui, &mut choosing, |list| {
+            Dialog::new(GROUP_POPUP).lead("Choose the type of the new tag.").show(ui, &mut choosing, |list| {
                 let mut picked = None;
                 list.body(|| {
                     if list.search("create-tag-group-search", "Search the tag types", &mut draft.query) {
@@ -86,12 +87,19 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
                     hit => hit.is_some(),
                 }
             });
-            draft.destination.draw(ui, app, d.width(), &mut draft.package);
             d.form("Tag path", |width| {
                 let tip = tips::Tip::new("Tag path", "The folders and name of the new tag, with \\ between them");
                 super::kit::field::TextField::new("create-tag-path", tip, "Tag path", width).show_at_end(ui, &mut draft.path, &mut draft.caret_end);
             });
             let path = new_tag_path(&draft.path, draft.group);
+            if let Err(why) = &path {
+                if draft.path.trim().is_empty() || draft.path.trim_end().ends_with(['\\', '/']) {
+                    crate::ui::kit::words::note(ui, why, None);
+                } else {
+                    d.error(why);
+                }
+            }
+            draft.destination.draw(ui, app, d.width(), &mut draft.package);
             let blocked = draft.destination.blocked(&draft.package);
             // The disk check follows the current inputs, including a selection made
             // this frame. The write rechecks them in case another editor got there
@@ -113,10 +121,6 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
                 crate::ui::kit::words::note(ui, "Your inputs are kept. Retry checks again and creates it.", None);
             } else if let Some(why) = refusal {
                 crate::ui::kit::words::note(ui, why, Some(theme::ERROR));
-            } else if let Err(why) = &path {
-                // A path with no name yet is guidance; a wrong one is a warning.
-                let unfinished = draft.path.trim().is_empty() || draft.path.trim_end().ends_with(['\\', '/']);
-                crate::ui::kit::words::note(ui, why, (!unfinished).then_some(theme::WARN));
             } else if let Some(reason) = blocked {
                 crate::ui::kit::words::note(ui, reason, None);
             } else if let Ok(path) = &path {

@@ -99,7 +99,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     };
     let mut shown = true;
     if let Some(r) = app.new_map_running() {
-        let lead = format!("{} for *{}*.", r.step(), form.title);
+        let lead = format!("{} for *{}*.", r.step(), r.title);
         let note = format!("{} s so far. You can carry on working.", r.started.elapsed().as_secs());
         Dialog::new(POPUP).lead(&lead).show(ui, &mut shown, |d| {
             d.body(|| d.progress(None, &note));
@@ -135,10 +135,10 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     });
 
     let count = STARTERS.with(|cell| cell.get().map_or(0, Vec::len));
-    Dialog::new(POPUP).show(ui, &mut shown, |d| {
+    Dialog::new(POPUP).lead("Choose a name and a starter for the new scenario.").show(ui, &mut shown, |d| {
         let mut reason = None;
         let mut replaces = false;
-        d.body(|| {
+        d.body_named("##new-map-starters", || {
             let columns = tiles_a_row(count, d.width());
             let width = tiles_width(columns).min(d.width());
             let tip = tips::Tip::new("Name", "What the map is called in the game's menus");

@@ -215,7 +215,7 @@ box belongs to the drawing. A larger target does not stretch the art.
 | `.ft` `.ft .o` | Pane choices | 24, sides 8, line 22, selected pane, link, 1 line except top | 24, 8, 22, three selected edges, keyboard steps | `tabs.rs:251` |
 | `.tabs` `.tab` `.tab.o` `.tab.idle` `.tab.h` | Documents | 22 over 2 accent, gap 4, sides 8, active right 4. Active blue ramp, idle line, hover 1c97ea | 22 plus 2, 4 gap, 14 icons, pin and close in front. Focus ramp, idle grey and hover blue | `tabs.rs:91`, `tabs.rs:164` |
 | `.db` `.db label` | Document tools | 28, sides and gap 4, 1 bottom line, dim, left 4 | 28, 4 inset, bottom line. Shared toolbar groups use 2 between tools, labels have 4 padding | `bar.rs:26`, `bar.rs:338` |
-| `.pop` | Edge and elevation | 1b1b1c, 1 square 3f3f46, black 60% shadow at 0,4 blur 12 | 1 horizontal and 3 vertical inset including edge, sampled shadow around window, modal edge 55555a | `menu.rs:140`, `../../theme.rs:2006`, `../../theme.rs:5218` |
+| `.pop` | Edge and elevation | 1b1b1c, 1 square 3f3f46, black 60% shadow at 0,4 blur 12 | 1 horizontal and 3 vertical inset including edge, sampled shadow around window, modal edge 4a4a50 | `menu.rs:140`, `../../theme.rs:2006`, `../../theme.rs:5218` |
 | `.mi` `.mi .ic` `.mi .n` | Row | 24, left 4, icon column 20, gap 8, right 8, dim key with 24 extra left | Icon at 6,4 in row, text x 32, key gap at least 32. Submenu arrow box 12 | `menu.rs:287` |
 | `.mi.h` `.mi.x` | Pointer, keyboard, disabled | Hover 333334, disabled 7a7a7a and icon 35% | Focus and hover 333334, drag or press accent with white. Disabled has no highlight and no action | `menu.rs:309` |
 | `.ms` | Divider | 1 in 3a3a3e, margins 3 vertically, left 28, right 0 | 7 total, x 28 to inner right edge | `menu.rs:510` |

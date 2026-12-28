@@ -358,6 +358,7 @@ impl<'a> Combo<'a> {
     fn face(&self, ui: &Ui) -> Touch {
         let _off = field_off(ui, self.off);
         let h = if self.cell { size::row() } else { super::dialog::field_height(size::field()) };
+        super::dialog::first_field(ui, !self.cell && theme::off_now().is_none());
         let default_label = label(self.shown, self.id);
         let part = || touch(ui, self.label.unwrap_or(&default_label), [self.width, h], &self.tip);
         let on = if self.bar { super::bar::centred(ui, h, part) } else { part() };

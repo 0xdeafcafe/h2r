@@ -28,6 +28,7 @@ struct Popup {
     depth: usize,
     place: Place,
     ring: bool,
+    modal: bool,
     input: bool,
 }
 
@@ -121,6 +122,15 @@ pub(crate) fn row(ui: &Ui) {
 
 /// Save the focus just before a newly opened popup or modal takes it.
 pub(crate) fn before_popup(ui: &Ui, id: &str) {
+    remember(ui, id, false);
+}
+
+/// A mouse click inside a modal cannot be moving focus to its opener's siblings.
+pub(super) fn before_modal(ui: &Ui, id: &str) {
+    remember(ui, id, true);
+}
+
+fn remember(ui: &Ui, id: &str, modal: bool) {
     if !ui.is_popup_open(id) {
         return;
     }
@@ -133,7 +143,7 @@ pub(crate) fn before_popup(ui: &Ui, id: &str) {
             return;
         }
         let Some(place) = current(g) else { return };
-        Popup { id, depth, place, ring: g.NavCursorVisible, input: place.item != 0 && g.ActiveId == place.item && g.InputTextState.ID == place.item }
+        Popup { id, depth, place, modal, ring: g.NavCursorVisible, input: place.item != 0 && g.ActiveId == place.item && g.InputTextState.ID == place.item }
     };
     with_frame(ui, |state| {
         if !state.popups.iter().any(|old| old.depth == popup.depth && old.id == popup.id) {
@@ -178,7 +188,7 @@ pub(super) fn end(ui: &Ui) {
         };
         if let Some(p) = closed {
             let same = nav.is_some_and(|nav| nav.window == p.place.window && nav.item == p.place.item);
-            if !clicked || same {
+            if p.modal || !clicked || same {
                 let place = next(p.place).unwrap_or(p.place);
                 return Some((place, p.ring, p.input && place.item == p.place.item));
             }

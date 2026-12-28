@@ -2,8 +2,7 @@
 
 use dear_imgui_rs::Ui;
 use super::super::button::{Button, Tone};
-use super::super::dialog::{Dialog, Foot};
-use super::super::icon::Icon;
+use super::super::dialog::Dialog;
 use super::super::row::Row;
 use super::super::tips::Tip;
 use super::super::words;

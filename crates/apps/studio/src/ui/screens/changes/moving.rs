@@ -130,16 +130,16 @@ impl Move {
                         )
                     })
                     .collect::<Vec<_>>();
-                if crate::ui::package_dialogs::packages(d, &rows, &mut open.to, &mut open.name, &mut open.focus, true) {
+                let issue = open.why.clone().or_else(|| {
+                    if open.name.trim().is_empty() { None } else { new_package(&open.name, &app.known_packages()).refusal() }
+                });
+                if crate::ui::package_dialogs::packages(
+                    d, &rows, &mut open.to, &mut open.name, &mut open.focus, true, issue.as_deref(),
+                ) {
                     open.why = None;
                 }
-                if let Some(why) = &open.why {
+                if open.to.is_some() && let Some(why) = &open.why {
                     d.error(why);
-                } else if open.to.is_none()
-                    && !open.name.trim().is_empty()
-                    && let Some(why) = new_package(&open.name, &app.known_packages()).refusal()
-                {
-                    d.error(&why);
                 }
             });
             let off = open.to.is_none().then(|| new_package(&open.name, &app.known_packages()).refusal()).flatten();

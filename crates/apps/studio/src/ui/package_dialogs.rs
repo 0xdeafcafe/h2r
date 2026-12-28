@@ -108,6 +108,7 @@ pub(super) fn packages(
     name: &mut String,
     focus: &mut bool,
     moving: bool,
+    issue: Option<&str>,
 ) -> bool {
     let (list, new, field, prefix) = if moving {
         ("##changes-move-to", "changes-move-new", "changes-move-name", "changes-move-to")
@@ -119,14 +120,15 @@ pub(super) fn packages(
     let at = d.step(on.min(rows.len()), rows.len() + 1);
     *selected = at.checked_sub(1).map(|i| rows[i].0.to_owned());
     let mut typed = false;
-    d.list(list, rows.len() + 1, at == 0, || {
+    let draw = || {
         if at == 0 {
             typed = d.new_row(
                 Icon::New,
                 field,
                 "The new package's name",
                 name,
-                std::mem::take(focus) || (before.is_some() && on == 1),
+                std::mem::take(focus) || (before.is_some() && on == 1 && !rows.is_empty()),
+                issue,
             );
         } else if d.pick(
             Row::new(new, "New package…").icon(Icon::New).does("Makes a package with the name you type"),
@@ -142,7 +144,12 @@ pub(super) fn packages(
                 *selected = Some((*id).to_owned());
             }
         }
-    });
+    };
+    if at == 0 {
+        d.editable_list(list, rows.len() + 1, issue, draw);
+    } else {
+        d.list(list, rows.len() + 1, false, draw);
+    }
     typed || before != *selected
 }
 
@@ -162,16 +169,19 @@ pub(super) fn picker_dialog(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         d.body(|| {
             let all = app.package_summaries();
             let rows = all.iter().map(|s| (s.id.as_str(), s.name.as_str(), s.line())).collect::<Vec<_>>();
-            if packages(d, &rows, &mut picker.selected, &mut picker.new_name, &mut picker.focus, false) {
+            let issue = picker.error.clone().or_else(|| match new_package(&picker.new_name, &app.known_packages()) {
+                NewPackage::Taken { id, name, .. } => Some(format!("{name} has the package ID {id} already.")),
+                _ => None,
+            });
+            if packages(d, &rows, &mut picker.selected, &mut picker.new_name, &mut picker.focus, false, issue.as_deref()) {
                 picker.error = None;
             }
             if let Some(why) = &picker.error {
-                d.error(why);
+                if picker.selected.is_some() { d.error(why); }
             } else if picker.selected.is_none() {
                 match new_package(&picker.new_name, &app.known_packages()) {
                     NewPackage::Free(id) => d.note(format!("Package ID {id}")),
                     NewPackage::Taken { id, name, local, free } => {
-                        d.error(&format!("{name} has the package ID {id} already."));
                         if local
                             && Row::new("edit-target-existing", &format!("Use {name}"))
                                 .icon(Icon::Package)

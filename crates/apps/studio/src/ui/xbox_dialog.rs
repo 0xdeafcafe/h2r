@@ -50,7 +50,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App) {
     let mut stop = false;
     Dialog::new(POPUP).show(ui, &mut shown, |d| {
         let offered = matches!(app.xbox_state(), State::Offered(_));
-        let off = d.body(|| body(ui, d, app));
+        let off = d.body_named("##xbox-rows", || body(ui, d, app));
         if working {
             let picked = d.background(Some(Button::new("xbox-export-cancel", "Stop", "Stops making the Xbox file")));
             stop = picked == Some(Foot::Other);
@@ -87,7 +87,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, problems: &mut ProblemsUi) {
     let mut shown = true;
     let working = matches!(app.xbox_state(), State::Working);
     Dialog::new(POPUP).show(ui, &mut shown, |d| {
-        let off = d.body(|| body(ui, d, app));
+        let off = d.body_named("##xbox-rows", || body(ui, d, app));
         if working {
             return d.background(None).is_some();
         }
