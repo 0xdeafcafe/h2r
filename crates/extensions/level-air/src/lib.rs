@@ -9,6 +9,8 @@ use native_render::falling::{Cover, Fall, Haze, Kind, Level, Roofs, Weather, Win
 use native_render::lightning::Storm;
 use native_render::mist::Lamp;
 use native_render::world::World;
+/// The bytes of a `weat` tag's root and of one of its sheets.
+pub use weather_plates::{ELEMENT, ROOT};
 
 /// The roofs of a built level: the highest of its opaque triangles over each
 /// place. Things that move and what is seen through are none.

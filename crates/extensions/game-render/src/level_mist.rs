@@ -116,17 +116,24 @@ pub fn frame() {
     }
     let Some(l) = loaded.as_mut().filter(|l| l.mists.is_some()) else { return };
     let hour = native_render::sun_live::time_now().unwrap_or(NOON);
-    let clusters = crate::render_cluster_glue::active();
-    if !l.turns((hour, clusters.as_ref().map(|(_, publication, _)| *publication))) {
+    if !l.turns((hour, lights_published())) {
         return;
     }
-    let lights = clusters.map(|(_, _, set)| {
-        let set = set.lock().unwrap_or_else(|e| e.into_inner());
-        set.lights()
-    });
-    // One that is not baked is the game's to draw, and comes with the frame.
-    let lamps = lights.iter().flatten().filter(|l| l.bake_only).map(lamp_of);
+    let lamps = standing_lamps();
     mist::set(l.mists.as_mut().map(|m| m.at(hour, lamps)));
+}
+
+/// Which publication of the level's own lights [`standing_lamps`] are of.
+pub(crate) fn lights_published() -> Option<u64> {
+    crate::render_cluster_glue::active().map(|(_, publication, _)| publication)
+}
+
+/// The level's own lights as lamps in its air. One that is not baked is the
+/// game's to draw, and comes with the frame.
+pub(crate) fn standing_lamps() -> Vec<Lamp> {
+    let Some((_, _, set)) = crate::render_cluster_glue::active() else { return Vec::new() };
+    let lights = set.lock().unwrap_or_else(|e| e.into_inner()).lights();
+    lights.iter().filter(|l| l.bake_only).map(lamp_of).collect()
 }
 
 /// The share of a cone, from its edge in, over which it comes up to full.
@@ -147,10 +154,11 @@ fn lamp(light: &Light, (further, brighter): (f32, f32)) -> Option<Lamp> {
     Some(Lamp { at: l.position, reach: fall.reach_squared()?.sqrt() * further, colour: l.colour.map(|c| c * brighter.max(0.0).sqrt()), cone })
 }
 
-/// Lights the mist of game view `view` with the game's own lights that are
-/// drawn in it and with those `made` for it (glow, bolts, shields).
+/// Lights the mist and the weather of game view `view` with the game's own
+/// lights that are drawn in it and with those `made` for it (glow, bolts,
+/// shields).
 pub fn shine(mem: &dyn GuestMemory, scene: &FrameScene, view: &View, made: &[Light]) {
-    if !loaded().as_ref().is_some_and(|l| l.mists.is_some()) {
+    if !(loaded().as_ref().is_some_and(|l| l.mists.is_some()) || crate::level_air::is_lit()) {
         return;
     }
     let drawn = scene.lights_of(view).iter().filter(|l| l.guest_selected || l.host.is_some());

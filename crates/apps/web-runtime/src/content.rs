@@ -6,9 +6,9 @@
 //! `content/`), assembled as a native boot assembles them over an empty
 //! data root ([`workspace::GameSet::baked_only`]), with the plan's switches
 //! saying which game features are on. Before the VFS mounts, the set's list
-//! entries, map variants and levels' fog documents go to the game through
-//! [`game::community_variants::install_registry`], [`game::map_variant::install_packaged`]
-//! and `game::level_mist::install_packaged`.
+//! entries, map variants and levels' fog and sky documents go to the game through
+//! [`game::community_variants::install_registry`], [`game::map_variant::install_packaged`],
+//! `game::level_mist::install_packaged` and `game::level_air::install_packaged`.
 //! The disc is mounted through
 //! its one rewrite ([`workspace::serve::rewrite`]): the UI's screens, the
 //! pogo stick and every other per-map item, and the set's kits on the
@@ -105,6 +105,15 @@ pub fn mount<B: vfs::Backend + 'static>(
     game::level_mist::install_packaged(loaded.iter().flat_map(|l| {
         let fogs = l.package.manifest.items.iter().filter(|i| i.kind == content::package::Kind::Fog);
         fogs.filter_map(move |i| l.files.get(i.source.as_deref()?))
+    }));
+    #[cfg(feature = "draw")]
+    game::level_air::install_packaged(loaded.iter().flat_map(|l| {
+        use content::package::{Kind, Maps};
+        let skies = l.package.manifest.items.iter().filter(|i| i.kind == Kind::Skybox);
+        skies.filter_map(move |i| match &i.maps {
+            Maps::Names(names) => Some((names.first()?.clone(), l.files.get(i.source.as_deref()?)?)),
+            Maps::Scope(_) => None,
+        })
     }));
     let kits = workspace::KitInputs {
         icons: Some(icons),

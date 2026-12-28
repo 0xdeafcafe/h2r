@@ -466,6 +466,8 @@ impl Host for Glue {
         crate::sky_light_package::ensure(mem, &map, generation);
         // And its mist, from the fog document of a map made here.
         crate::level_mist::ensure(&map, generation);
+        // And its weather, from the sky document.
+        crate::level_air::ensure(&map, generation);
         // And its material looks (docs/engine/native-render/material-look.md).
         crate::material_look_package::ensure(&map, generation);
         if !render_bridge::native_world::on(&self.switches) {
@@ -515,6 +517,7 @@ impl Host for Glue {
 
     fn begin_frame(&self, mem: &dyn GuestMemory) {
         crate::level_mist::frame();
+        crate::level_air::frame(mem);
         let running = crate::native_map::running_name();
         let incursion = agent::hot::region::is_incursion(running.as_deref());
         let (retired, world) = {
@@ -1990,6 +1993,10 @@ fn load_ready(
     // object shadows on the structure (docs/engine/native-render/lighting/vibey-lighting.md, "Sun
     // shadows from objects"). Retail never reads it.
     let sun_world = native_render::sun_casters::SunWorld::new(&world);
+    // Its roofs keep the weather out, and its own `weat` says what falls.
+    if key.current() {
+        crate::level_air::built(&key.map, key.generation, &mut map, bsp_tag, &world);
+    }
     let layer3 = Layer3Materials::group(&mut world, &shaders, lightmap_bitmap.is_some(), &per_vertex_placements);
     let declared = world.materials().len();
     // Only a custom level can install a Studio bake. Imported lighting
