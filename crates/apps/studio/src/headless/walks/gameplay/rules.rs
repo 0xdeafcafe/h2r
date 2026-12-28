@@ -8,17 +8,32 @@ use crate::script::Button;
 
 const TEXT: &str = "screen-game-type>##rules-text";
 const NAME: &str = "Walk Slayer";
-const FIRST: &str =
-    "rules \"Walk Slayer\" 1\ntype slayer\nuses slayer\n\nabout    \"First edit\"\n";
-const LAST: &str =
-    "rules \"Walk Slayer\" 1\ntype slayer\nuses slayer\n\nabout    \"Second edit\"\n";
-const FIRST_FORMATTED: &str = "about \"First edit\"";
-const LAST_FORMATTED: &str = "about \"Second edit\"";
+// Change a full line so the picture check measures the text edit.
+const FIRST_ABOUT: &str = "Fight indoors with swords and shotguns.";
+const SECOND_ABOUT: &str = "Patrol open ground with battle rifles.";
 
-fn verify(w: &mut Walk<'_>, description: &str) -> Result<()> {
+fn script(about: &str, gap: &str) -> String {
+    format!("rules \"{NAME}\" 1\ntype slayer\nuses slayer\n\nabout{gap}\"{about}\"\n")
+}
+
+fn replace(w: &mut Walk<'_>, about: &str) -> Result<()> {
+    w.click(TEXT)?;
+    ensure!(w.app.rules.typing, "Click did not focus the script");
+    let expected = script(about, "    ");
+    w.gameplay_replace(&expected)?;
     ensure!(
-        w.app.rules.text.contains(description),
-        "Script did not contain {description}"
+        w.app.rules.text == expected,
+        "Select All and typing did not replace the script"
+    );
+    Ok(())
+}
+
+fn verify(w: &Walk<'_>, about: &str, gap: &str) -> Result<()> {
+    let expected = script(about, gap);
+    ensure!(
+        w.app.rules.text == expected,
+        "Expected script {expected:?}, found {:?}",
+        w.app.rules.text
     );
     ensure!(
         w.app.rules.analysis.check.as_ref().is_some_and(|c| c.ok),
@@ -47,23 +62,21 @@ fn rules_script_edit() -> Result<()> {
                 w.app.rules.text == crate::app::rules_edit::BLANK,
                 "Create did not open the blank script"
             );
-            w.click(TEXT)?;
-            w.gameplay_replace(FIRST)?;
+            replace(w, FIRST_ABOUT)?;
             w.click("##rules-format")?;
-            verify(w, FIRST_FORMATTED)?;
+            verify(w, FIRST_ABOUT, " ")?;
             w.gameplay_park()
         });
         let before = w.last.clone();
         w.step("replace-with-keys", |w| {
-            w.click(TEXT)?;
-            w.gameplay_replace(LAST)?;
+            replace(w, SECOND_ABOUT)?;
             w.h.hold(Key::ModAlt, true);
             w.h.hold(Key::ModShift, true);
             let format = w.key(Key::F);
             w.h.hold(Key::ModShift, false);
             w.h.hold(Key::ModAlt, false);
             format?;
-            verify(w, LAST_FORMATTED)?;
+            verify(w, SECOND_ABOUT, " ")?;
             w.gameplay_park()
         });
         w.step("picture", |w| {
@@ -73,13 +86,13 @@ fn rules_script_edit() -> Result<()> {
             w.compare(&before, field, edit, true)
         });
         w.step("undo", |w| {
-            w.shortcut(Key::Z, false)?;
-            verify(w, "about    \"Second edit\"")
+            w.gameplay_text_shortcut(Key::Z, false)?;
+            verify(w, SECOND_ABOUT, "    ")
         });
         w.step("redo-save", |w| {
-            w.shortcut(Key::Z, true)?;
-            verify(w, LAST_FORMATTED)?;
-            w.shortcut(Key::S, false)?;
+            w.gameplay_text_shortcut(Key::Z, true)?;
+            verify(w, SECOND_ABOUT, " ")?;
+            w.gameplay_text_shortcut(Key::S, false)?;
             ensure!(!w.app.rules.dirty(), "Rules stayed dirty after Save");
             Ok(())
         });
@@ -98,7 +111,7 @@ fn rules_script_edit() -> Result<()> {
                 .context("Saved rules missing from Game types")?;
             w.gameplay_press(&format!("###content-row-{}", row.id), Button::Double)?;
             drawing(w, TEXT)?;
-            verify(w, LAST_FORMATTED)
+            verify(w, SECOND_ABOUT, " ")
         });
         w.step("game", |w| {
             let path = w.app.rules.path.as_ref().context("No saved script")?;
