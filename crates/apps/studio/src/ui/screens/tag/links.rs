@@ -28,10 +28,10 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::library::{editor_lens, group_code, grouped};
 use crate::ui::shell::Cx;
 use crate::ui::tags::{TagsUi, class, disc, preview};
@@ -362,7 +362,7 @@ fn joined(fields: &[String]) -> String {
 
 /// **Outline in the level**, over what uses the tag: frames every placement
 /// it is in and shows the level. Pressed again, the frames go.
-fn outline(cx: &mut Cx<'_, '_>, tag: TagId) {
+fn outline(cx: &mut Cx<'_, '_>, tag: TagId, width: f32) {
     let ui = cx.ui;
     let on = cx.app.outlined.is_some_and(|o| o.tag == tag);
     let (words, does) = if on {
@@ -371,7 +371,7 @@ fn outline(cx: &mut Cx<'_, '_>, tag: TagId) {
         ("Outline in the level", "Frames every placement of it in the level's picture, and shows the level")
     };
     let mut picked = false;
-    bar::pane_tools(ui, cx.room[0], 0.0, |end| {
+    bar::pane_tools(ui, width, 0.0, |end| {
         if end == bar::End::Left {
             picked = bar::centred(ui, size::BUTTON, || Button::new("tag-links-outline", words, does).icon(Icon::Level).tone(Tone::Link).show(ui));
         }
@@ -391,21 +391,25 @@ fn outline(cx: &mut Cx<'_, '_>, tag: TagId) {
 /// The pane of `side`, of the tag at `key`.
 pub(super) fn draw(cx: &mut Cx<'_, '_>, links: &mut Links, side: Side, key: &TagKey) {
     let ui = cx.ui;
-    let [w, h] = cx.room;
-    let [x, y] = ui.cursor_screen_pos();
+    let mut dock = Dock::new(ui, Area::here(ui, cx.room));
     if let Some((done, total)) = links.reading {
-        feedback::message(ui, Level::Info, &format!("Reading what links to what, {done} of {total}"), w);
-        feedback::progress(ui, w, (total > 0).then(|| done as f32 / total as f32));
+        dock.top(size::row(), |line| {
+            feedback::message(ui, Level::Info, &format!("Reading what links to what, {done} of {total}"), line.width());
+        });
+        dock.top(space::GROUP, |line| feedback::progress(ui, line.width(), (total > 0).then(|| done as f32 / total as f32)));
         crate::perf::keep_drawing("tag links");
     }
     if let Some((level, words)) = &links.waiting {
-        feedback::message(ui, *level, words, w);
+        dock.top(size::row(), |line| feedback::message(ui, *level, words, line.width()));
     }
     if let Some(tag) = links.here.filter(|_| side == Side::UsedBy) {
-        outline(cx, tag);
+        dock.top(size::PANE_TOOLS, |bar| outline(cx, tag, bar.width()));
     }
-    let top = ui.cursor_screen_pos()[1];
-    let room = [w, (y + h - top).max(1.0)];
+    dock.fill(|body| tree_view(cx, links, side, key, body.size()));
+}
+
+fn tree_view(cx: &mut Cx<'_, '_>, links: &mut Links, side: Side, key: &TagKey, room: [f32; 2]) {
+    let ui = cx.ui;
     let all = links.groups(side).to_vec();
     if all.is_empty() {
         let ready = links.of.as_ref().is_some_and(|of| of.index || of.read.is_some());
@@ -462,7 +466,6 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, links: &mut Links, side: Side, key: &Tag
             }
         }
     });
-    end_at(ui, [x, top + room[1]]);
     if let Some((id, open)) = fold {
         if open {
             links.shut.remove(&id);
