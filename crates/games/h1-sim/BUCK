@@ -250,6 +250,39 @@ workspace_test(
 )
 
 workspace_test(
+    name = "h1_oracle_curves",
+    crate = "h1_oracle_curves",
+    crate_root = "crates/games/h1-sim/tests/h1_oracle_curves.rs",
+    description = "Halo 1 vehicle and biped physics as a native sim system (docs/games/h1/physics.md)",
+    dev_opt_level = 2,
+    features = [],
+    manifest = "crates/games/h1-sim",
+    package = "h1-sim",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//build/third-party/rust:serde_json",
+        "//crates/engine/sim-collision:sim-collision",
+        "//crates/engine/sim-core:sim-core",
+        "//crates/engine/sim-havok:sim-havok",
+        "//crates/engine/sim-objects:sim-objects",
+        "//crates/engine/sim-tags:sim-tags",
+        "//crates/engine/sim-world:sim-world",
+        "//crates/formats/map:map",
+        "//crates/formats/tags:tags",
+        "//crates/formats/xbe:xbe",
+        "//crates/formats/xiso:xiso",
+        "//crates/games/h1-contract:h1-contract",
+        "//crates/games/h1-map:h1-map",
+        "//crates/recompiler/analyze:analyze",
+        "//crates/recompiler/ir:ir",
+        "//crates/recompiler/lift:lift",
+        "//crates/runtime/lifted:lifted",
+        ":h1-sim",
+    ],
+)
+
+workspace_test(
     name = "h1_oracle_entry",
     crate = "h1_oracle_entry",
     crate_root = "crates/games/h1-sim/tests/h1_oracle_entry.rs",

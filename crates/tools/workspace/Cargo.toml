@@ -118,6 +118,8 @@ live-proto.workspace = true
 
 [dev-dependencies]
 sim-objects.workspace = true
+sim-tags.workspace = true
+sim-world.workspace = true
 asset-compile = { path = "../asset-compile", features = ["fixture"] }
 asset-flow = { path = "../asset-flow" }
 h1-contract.workspace = true

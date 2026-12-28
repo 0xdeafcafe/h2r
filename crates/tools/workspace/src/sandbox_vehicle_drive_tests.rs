@@ -929,7 +929,7 @@ fn the_physics_a_taken_vehicle_is_offered_are_its_roles_then_its_types() {
 fn every_shipped_unit_has_halo1_movement_after_a_rules_override() {
     use crate::sandbox::{checkout_dirs, read_dirs, resolve_in};
     use h1_sim::drive_facets::{Halo1Drive, Halo1Maker};
-    use sim_objects::movement::{route, Claim, Data, Kind, MovementModel::Halo1, Route};
+    use sim_objects::movement::{route, Data, Kind, MovementModel::Halo1, Route};
     use tags::repo::TagRepo;
 
     crate::register_games();
@@ -979,16 +979,22 @@ fn every_shipped_unit_has_halo1_movement_after_a_rules_override() {
                 if !Halo1Maker.ready(&tag, &mut |k| source.read(k))? {
                     return Err("missing or unusable movement record".into());
                 }
+                let (_, record) = Halo1Maker.binding(&tag).ok_or("no marker")?;
+                let record = source.read(&record).map_err(|e| e.to_string())?.ok_or("missing record")?;
+                let mut host = routing::Host::new(&tag, &record);
                 let (kind, data) = if biped {
                     let claim = steps.claim(Halo1, Kind::Biped, format);
-                    (Kind::Biped, Data { claim, globals: true, native: false })
+                    let globals = h1_sim::lookup::player_record(&host, routing::UNIT);
+                    (Kind::Biped, Data { claim, globals, native: false })
                 } else {
                     for scripted in [false, true] {
                         if steps.vehicle_model(Halo1, scripted, format, true) != Halo1 {
                             return Err(format!("wrong driver under halo1 (scripted={scripted})"));
                         }
                     }
-                    (Kind::Vehicle, Data { claim: Claim::Has, ..Data::default() })
+                    let (driver, data) = steps.vehicle_claim(Halo1, routing::UNIT, &mut host);
+                    if driver != Halo1 { return Err(format!("claimed by {driver}")); }
+                    (Kind::Vehicle, data)
                 };
                 if route(Halo1, kind, data) != Route::Registered(Halo1) {
                     return Err("would fall back".into());
@@ -1003,5 +1009,7 @@ fn every_shipped_unit_has_halo1_movement_after_a_rules_override() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+#[path = "sandbox_drive_route.rs"]
+mod routing;
 #[path = "sandbox_compiled_drive_tests.rs"]
 mod compiled;

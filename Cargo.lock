@@ -16777,6 +16777,8 @@ dependencies = [
  "serde_yaml_ng",
  "shader-edit",
  "sim-objects",
+ "sim-tags",
+ "sim-world",
  "sky-edit",
  "sky-light",
  "skybox",
