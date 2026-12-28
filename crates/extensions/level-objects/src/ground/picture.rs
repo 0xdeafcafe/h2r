@@ -274,10 +274,25 @@ fn image(p: Picture) -> Image {
     with_sizes(p.width, p.height, p.rgba)
 }
 
-/// `picture`, whose own repeat is `units`, repeated to fill a tile.
-pub fn filled(picture: &Image, units: f32) -> Option<Image> {
-    let p = Picture { width: picture.width, height: picture.height, rgba: picture.rgba.clone() };
-    ground::repeated(&p, (ground::TILE / units).round().max(1.0) as u32).map(image)
+/// `material`'s `picture` as it lies in a square of [`ground::TILE`]: turned,
+/// and repeated to fill it, as the end of its name says
+/// (`surface_materials::lay`) or as the material comes. None when it is such
+/// a square already.
+pub fn laid(material: &str, picture: &Image) -> Option<Image> {
+    let (name, lay) = surface_materials::lay::read(material);
+    let own = if name.starts_with(ground::PREFIX) { 1 } else { (ground::TILE / repeat_of(name)).round().max(1.0) as u32 };
+    let times = lay.times.map_or(own, u32::from);
+    if times == 1 && lay.turns == 0 {
+        return None;
+    }
+    let mut p = Picture { width: picture.width, height: picture.height, rgba: picture.rgba.clone() };
+    if lay.turns > 0 {
+        p = ground::turned(&p, lay.turns);
+    }
+    if times > 1 {
+        p = ground::repeated(&p, times)?;
+    }
+    Some(image(p))
 }
 
 /// `material`'s `picture` for a set that repeats every `repeat` units: as it
