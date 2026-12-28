@@ -177,7 +177,7 @@ fn clips<'a>(project: &'a Project, picked: &[u64], stretch: Option<&Selection>) 
 }
 
 /// Where in its file the part of `clip` under `stretch` is.
-fn noise(clip: &Clip, stretch: Option<&Selection>) -> Result<SourceRange, &'static str> {
+pub(super) fn noise(clip: &Clip, stretch: Option<&Selection>) -> Result<SourceRange, &'static str> {
     const WHY: &str = "Drag over a part of the clip where only the noise is heard first";
     let s = stretch.ok_or(WHY)?;
     let (from, to) = (s.from.max(clip.at), s.to.min(clip.end()));

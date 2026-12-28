@@ -50,6 +50,14 @@ pub(super) struct Sweep {
 }
 
 impl Span {
+    /// Use the recording layout's names rail when its compact or tall view changes.
+    pub(crate) fn take_names(&mut self, names: f32) {
+        if names != self.names_home {
+            self.names = names;
+            self.names_home = names;
+        }
+    }
+
     /// For sound: a drag over a waveform or an empty lane picks a stretch.
     pub(crate) fn sweeping() -> Self {
         Self { sweeps: true, names: SOUND_NAMES, names_home: SOUND_NAMES, ..Self::default() }
@@ -58,6 +66,11 @@ impl Span {
     /// A sound editor with the tall ruler and a draggable names rail.
     pub(crate) fn sweeping_ruler() -> Self {
         Self { sweeps: true, ..Self::editor_ruler(SOUND_NAMES) }
+    }
+
+    /// The multi-track Sound editor has a wider rail for its controls.
+    pub(crate) fn sound_editor() -> Self {
+        Self { sweeps: true, ..Self::editor_ruler(audio::RAIL) }
     }
 
     /// The times at both edges of the lane of a timeline `wide` points wide
@@ -229,13 +242,18 @@ impl Timeline<'_> {
     pub(super) fn paint_wave(&self, ui: &Ui, dl: &Paint, wave: &Wave<'_>, a: [f32; 2], b: [f32; 2], colour: [f32; 4], across: &Across, faint: f32) {
         let top = (a[1] + STRIP).min(b[1]);
         fill(dl, [a[0], top], b, theme::faded(motion::blend(colour, t::DOCUMENT, 0.62), faint));
-        let (mid, half) = ((top + b[1]) * 0.5, (b[1] - top) * 0.5 - 1.0);
         let [from, to] = wave.over.map(|at| across.x(at));
+        let mut bottom = b[1];
         if let Some(picture) = wave.picture {
+            let spectrum = if wave.columns.is_empty() { top } else { (top + bottom) * 0.5 };
             let tint = theme::faded(theme::IMAGE, faint);
-            ui.get_window_draw_list().add_image(picture, [from, top], [to, b[1]], [0.0; 2], [1.0; 2], tint);
-            return;
+            ui.get_window_draw_list().add_image(picture, [from, spectrum], [to, bottom], [0.0; 2], [1.0; 2], tint);
+            if wave.columns.is_empty() {
+                return;
+            }
+            bottom = spectrum;
         }
+        let (mid, half) = ((top + bottom) * 0.5, ((bottom - top) * 0.5 - 1.0).max(0.0));
         let each = (to - from) / wave.columns.len().max(1) as f32;
         let left = ui.window_pos()[0].max(a[0]);
         let right = (ui.window_pos()[0] + ui.window_size()[0]).min(b[0]);

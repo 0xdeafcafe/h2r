@@ -5,6 +5,8 @@
 //! answers ([`Hit`]); the timeline changes nothing itself. Times are in
 //! seconds.
 
+pub(crate) mod audio;
+pub(crate) mod labels;
 pub(crate) mod scrub;
 mod sweep;
 
@@ -154,6 +156,7 @@ pub(crate) struct Track<'a> {
     /// What is wrong with it and what to do: the track is red.
     pub wrong: Option<&'a str>,
     pub switch: Option<Switch<'a>>,
+    pub audio: Option<audio::Controls>,
     /// Words beside the sound of its bars, by how far up that they are, 0 to
     /// 1. Those with no room under its name are left out.
     pub scale: &'a [(f32, &'a str)],
@@ -525,7 +528,21 @@ pub(crate) struct Timeline<'a> {
 impl Timeline<'_> {
     /// The timeline, `room` in points: its ruler, then its tracks.
     pub(crate) fn show(&self, ui: &Ui, room: [f32; 2], span: &mut Span) -> Vec<Hit> {
+        self.show_with_band(ui, room, span, 0.0, |_, _, _| {}).0
+    }
+
+    /// Reserve a fixed band between the ruler and scrolling tracks. The
+    /// band shares their time scale and name rail.
+    pub(crate) fn show_with_band(
+        &self,
+        ui: &Ui,
+        room: [f32; 2],
+        span: &mut Span,
+        height: f32,
+        draw_band: impl FnOnce([f32; 2], f32, [f32; 2]),
+    ) -> (Vec<Hit>, Vec<(u32, audio::Hit)>) {
         let mut hits = Vec::new();
+        let mut audio = Vec::new();
         let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let live = crate::ui::kit::touch::posed().is_none() && self.off.is_none() && crate::ui::kit::touch::disabled::off_now().is_none();
         let corner = ui.cursor_screen_pos();
@@ -534,20 +551,28 @@ impl Timeline<'_> {
         let across = Across::new(span, lane[0], lane[1] - lane[0], self.length);
         tight(ui, || {
             self.ruler(ui, corner, names, room[0], &across, live, span, &mut hits);
-            ui.set_cursor_screen_pos([corner[0], corner[1] + span.ruler_height()]);
-            let size = [room[0], (room[1] - span.ruler_height()).max(1.0)];
+            let top = corner[1] + span.ruler_height();
+            let height = height.min((room[1] - span.ruler_height()).max(0.0));
+            if height > 0.0 {
+                ui.set_cursor_screen_pos([corner[0], top]);
+                draw_band([room[0], height], names, lane.map(|x| across.at(x)));
+            }
+            ui.set_cursor_screen_pos([corner[0], top + height]);
+            let size = [room[0], (room[1] - span.ruler_height() - height).max(1.0)];
             scroll(ui, &format!("##{}-tracks", self.id), size, || {
-                self.rows(ui, size, names, &across, live, span, &mut hits);
+                self.rows(ui, size, names, &across, live, span, &mut hits, &mut audio);
             });
         });
         if live {
             self.look(ui, corner, room, &across, span);
-            self.keys(ui, span, &mut hits);
+            if audio.is_empty() {
+                self.keys(ui, span, &mut hits);
+            }
         }
         if span.hand != Hand::None {
             crate::perf::keep_drawing("timeline");
         }
-        hits
+        (hits, audio)
     }
 
     fn clip(&self, id: u32) -> Option<&Clip<'_>> {
@@ -687,7 +712,7 @@ impl Timeline<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn rows(&self, ui: &Ui, room: [f32; 2], names: f32, across: &Across, live: bool, span: &mut Span, hits: &mut Vec<Hit>) {
+    fn rows(&self, ui: &Ui, room: [f32; 2], names: f32, across: &Across, live: bool, span: &mut Span, hits: &mut Vec<Hit>, audio: &mut Vec<(u32, audio::Hit)>) {
         let [x, top] = ui.cursor_screen_pos();
         let (sight, width) = (ui.window_pos()[1], ui.content_region_avail()[0]);
         let mouse = ui.io().mouse_pos();
@@ -741,7 +766,19 @@ impl Timeline<'_> {
         fill(&dl, [x, top], [x + width, top + all], t::DOCUMENT);
         fill(&dl, [x, top], [x + names, top + all], t::PANE);
         for on in &drawn {
-            self.paint_row(ui, &dl, &rows[on.row], x, names, width, across, on, span);
+            let row = &rows[on.row];
+            self.paint_row(ui, &dl, row, x, names, width, across, on, span);
+            let track = &self.tracks[row.track];
+            if let Some(controls) = track.audio {
+                let area = super::layout::Area::new([x, row.top], [names, row.high]);
+                area.overlay(ui, |area| {
+                    if let Some(hit) = controls.show(ui, &format!("{}-track-{}", self.id, track.id), area)
+                        && live
+                    {
+                        audio.push((track.id, hit));
+                    }
+                });
+            }
         }
         if let Hand::Box(sweep) = &span.hand && sweep.active() {
             let a = [across.x(sweep.from[0]), top + sweep.from[1]];
@@ -780,7 +817,7 @@ impl Timeline<'_> {
                     span.hand = Hand::High { track: track.id, y: ui.io().mouse_pos()[1], was: row.high };
                 }
             }
-            if let Some(muted) = track.muted {
+            if let Some(muted) = track.muted.filter(|_| track.audio.is_none()) {
                 ui.set_cursor_screen_pos([x, row.top]);
                 let does = match (muted, span.sweeps) {
                     (true, _) => "Plays it again",
@@ -809,7 +846,8 @@ impl Timeline<'_> {
         });
         ui.set_cursor_screen_pos([x, row.top]);
         let tip = Tip::new(track.name, track.does).note(track.wrong.unwrap_or(track.note)).key(Bound::Focused("Return"));
-        let on = touch(ui, &label(track.name, &format!("{}-track-{}", self.id, track.id)), [names, row.high], &tip);
+        let room = if track.audio.is_some() { [(names - audio::SWITCHES).max(1.0), line_h] } else { [names, row.high] };
+        let on = touch(ui, &label(track.name, &format!("{}-track-{}", self.id, track.id)), room, &tip);
         super::focus::row(ui);
         if !live {
             return on;
@@ -1147,7 +1185,9 @@ impl Timeline<'_> {
                 *left == 0
             }
             Hand::High { track, y, was } => {
-                let high = (*was + mouse[1] - *y).clamp(size::TRACK, TALLEST);
+                let sound = self.tracks.iter().any(|t| t.id == *track && t.audio.is_some());
+                let limits = if sound { [audio::COMPACT, 2.0 * audio::DETAIL] } else { [size::TRACK, TALLEST] };
+                let high = (*was + mouse[1] - *y).clamp(limits[0], limits[1]);
                 hits.push(Hit::High { track: *track, high });
                 ui.set_mouse_cursor(Some(MouseCursor::ResizeNS));
                 !down
@@ -1415,6 +1455,17 @@ impl Timeline<'_> {
             let (a, b) = ([across.x(from), row.top + 2.0], [across.x(to), b[1] - 3.0]);
             dl.add_rect_across(a, b, theme::faded(left, faint), theme::faded(right, faint));
         }
+        if let Some(controls) = track.audio {
+            let _caption = crate::ui::kit::words::push_caption(ui);
+            let high = controls.display.wave_height(Wave::body(row.high));
+            for (up, words) in track.scale {
+                let y = b[1] - CLIP_EDGE - up * high - HALF;
+                let x = lane[0] + space::FIELD;
+                let wide = ui.calc_text_size(words)[0] + 8.0;
+                fill(dl, [x, y], [x + wide, y + 2.0 * HALF], theme::faded(t::DOCUMENT, 0.72));
+                text(ui, dl, x + 3.0, y, 2.0 * HALF, wide - 4.0, t::LABEL, words);
+            }
+        }
         self.paint_lines(dl, track, row, across, faint);
         for k in &track.keys {
             let Some((_, on)) = keys.iter().find(|(id, _)| *id == k.id) else { continue };
@@ -1440,7 +1491,7 @@ impl Timeline<'_> {
         let line_h = row.high.min(span.ruler_height());
         let tick = [x + 2.0, mid(row.top, line_h, size::CHECK)];
         let pointed = ui.is_mouse_hovering_rect(a, b) && ui.is_window_hovered();
-        if let Some(muted) = track.muted
+        if let Some(muted) = track.muted.filter(|_| track.audio.is_none())
             && (muted || pointed)
         {
             fill(dl, tick, [tick[0] + size::CHECK, tick[1] + size::CHECK], t::FIELD);
@@ -1449,11 +1500,14 @@ impl Timeline<'_> {
                 icon::draw_at(ui, Icon::Done, [tick[0] + 1.0, tick[1] + 1.0], size::CHECK - 2.0, 1.0);
             }
         }
-        let mut at = x + TICK_W + f32::from(track.depth) * size::INDENT;
+        let controls = track.audio.is_some();
+        let mut at = x + if controls { space::EDGE } else { TICK_W + f32::from(track.depth) * size::INDENT };
         if let Some(open) = track.folds {
             icon::draw(ui, if open { Icon::Opened } else { Icon::Closed }, [at + 1.0, mid(row.top, line_h, size::ICON)]);
         }
-        at += size::ARROW;
+        if !controls {
+            at += size::ARROW;
+        }
         if let Some(i) = track.icon {
             icon::draw_at(ui, i, [at, mid(row.top, line_h, size::ICON)], size::ICON, faint);
             at += size::ICON + space::ICON;
@@ -1464,7 +1518,7 @@ impl Timeline<'_> {
             _ => (t::TEXT, t::DIM),
         };
         let note = track.wrong.unwrap_or(track.note);
-        for (up, words) in track.scale {
+        for (up, words) in track.scale.iter().filter(|_| !controls) {
             let high = Wave::body(row.high);
             let y = row.top + row.high - CLIP_EDGE - up * high - HALF;
             if y >= row.top + line_h {
@@ -1473,7 +1527,7 @@ impl Timeline<'_> {
                 fill(dl, [right - space::EDGE - 2.0, y + HALF], [right - 1.0, y + HALF + 1.0], theme::faded(dim, faint));
             }
         }
-        let mut right = right;
+        let mut right = right - if controls { audio::SWITCHES } else { 0.0 };
         if let Some(switch) = &track.switch {
             let at = [right - SWITCH_W, mid(row.top, line_h, size::ICON)];
             if switch.on {
@@ -1485,7 +1539,7 @@ impl Timeline<'_> {
         let note_w = ui.calc_text_size(note)[0].min((right - at) * 0.5);
         text(ui, dl, at, row.top, line_h, right - at - note_w - 2.0 * space::EDGE, theme::faded(words, faint), track.name);
         text(ui, dl, right - note_w - space::EDGE, row.top, line_h, note_w + 1.0, theme::faded(dim, faint), note);
-        if row.high >= 2.0 * size::TRACK {
+        if row.high >= 2.0 * size::TRACK && !controls {
             text(ui, dl, at, row.top + line_h, line_h, right - at - space::EDGE, theme::faded(dim, faint), track.under);
         }
         finish(ui, dl, a, b, name.focused, picked);

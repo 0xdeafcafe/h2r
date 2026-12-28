@@ -132,3 +132,58 @@ fn ruler(ui: &Ui, [x, y]: [f32; 2], wide: f32, seconds: f32) {
         }
     }
 }
+
+/// Two versions on the same time and amplitude axes. The divider cuts
+/// through the waveform and the spectrum together.
+pub(crate) struct SoundWipe<'a> {
+    pub peaks: [&'a [[f32; 2]]; 2],
+    pub spectra: [Option<crate::ui::kit::card::Shown>; 2],
+    /// The playing position on the common time axis.
+    pub head: Option<f32>,
+}
+
+impl SoundWipe<'_> {
+    pub(crate) fn show(&self, ui: &Ui, id: &str, room: [f32; 2], divide: &mut f32) {
+        use super::super::{card, layout::Area, marks::Over, split, tokens::ink};
+
+        const WAVE_HEIGHT: f32 = 64.0;
+        let [wide, high] = room;
+        if wide < 1.0 || high < 1.0 {
+            return;
+        }
+        let [x, y] = ui.cursor_screen_pos();
+        let bottom = y + high;
+        let across = x + wide;
+        let cut = x + wide * *divide;
+        let wave_height = WAVE_HEIGHT.min(high);
+        let dl = theme::paint();
+        let area = Area::here(ui, room);
+        area.paint(t::WELL);
+        for (n, [from, to]) in [[x, cut], [cut, across]].into_iter().enumerate() {
+            if to <= from {
+                continue;
+            }
+            let _clip = dl.clip([from, y], [to, bottom]);
+            let peaks = self.peaks[n];
+            if !peaks.is_empty() {
+                wave([x, y], [wide, wave_height], peaks, None, if n == 0 { t::LABEL } else { ink::SOUND });
+            }
+            if let Some(texture) = self.spectra[n] {
+                card::cover(ui, texture, [x, y + wave_height], [across, bottom], [0.5; 2]);
+            } else if high - wave_height >= size::ROW {
+                text(ui, &dl, from + space::EDGE, y + wave_height, size::ROW, (to - from - space::EDGE).max(0.0),
+                    t::DIM, "Reading the spectrum");
+            }
+        }
+        let overlays = Over::new([x, y], room);
+        overlays.chip(ui, [x + space::EDGE, y + space::ICON], "Before", t::TEXT);
+        overlays.chip(ui, [across - space::EDGE - ui.calc_text_size("After")[0] - 12.0, y + space::ICON], "After", t::TEXT);
+        if let Some(head) = self.head.filter(|head| head.is_finite() && (0.0..=1.0).contains(head)) {
+            let at = (x + wide * head).floor();
+            fill(&dl, [at, y], [at + 1.0, bottom], t::GOLD);
+        }
+        split::split(ui, id, &Tip::new("Before and after", "Drag the white line across. Left and Right move it a little")
+            .key(Bound::Focused("Left, Right")), [x, y], room, divide);
+        end_at(ui, [x, bottom]);
+    }
+}

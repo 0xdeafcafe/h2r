@@ -7,8 +7,12 @@
 
 mod chain;
 mod disc;
+mod effects;
+mod game;
 mod line;
+mod pencil;
 mod pieces;
+mod record;
 mod side;
 mod tools;
 mod tracks;
@@ -21,16 +25,19 @@ use sound_edit::Project;
 use sound_edit::envelope::Shape;
 use sound_edit::project::{Change, Loop, On, Ripple};
 
-use crate::app::mixes::{Edit, Lines, Look, MixAction, TrackSet};
+use crate::app::mixes::{Edit, Lines, Look, MixAction, SoundPage, TrackSet};
 use crate::app::shell::{Doc, Page};
 use crate::app::{Action, App};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::timeline::Item;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::{drag, feedback, keys as kit_keys, menu};
-use crate::ui::shell::{Bars, Cell, Cx, Pane, Screen, Status};
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const PROPERTIES: &str = "properties";
+const EFFECTS: &str = "effects";
+const MICROPHONE: &str = "sound-microphone";
+const CLEANUP: &str = "sound-cleanup";
 const MENU: &str = "##sound-menu";
 /// The key that turns a track's spectrogram on, by its words.
 const SPECTROGRAM: &str = "The picked track's spectrogram, or its waveform";
@@ -83,6 +90,8 @@ fn heard(app: &mut App, id: u64, track: u64) {
     look(app, id, |l| {
         if !l.spectrograms.remove(&track) {
             l.spectrograms.insert(track);
+        } else {
+            l.spectrogram_with_wave.remove(&track);
         }
     });
 }
@@ -246,13 +255,30 @@ pub(super) struct Sound {
     side: side::Side,
     /// What the menu that is open is of, and the time it was asked at.
     menu: (Option<Item>, f32),
-    /// What is dragged goes anywhere, and catches on nothing.
-    free: bool,
+    pencil: pencil::Pencil,
+    pencil_open: Option<u64>,
+    effects: BTreeMap<u64, effects::Effects>,
+    record: record::Record,
+    game: game::Game,
 }
 
 impl Sound {
     fn view(&mut self, id: u64) -> &mut tracks::View {
         self.views.entry(id).or_default()
+    }
+
+    fn page(app: &App, id: u64) -> SoundPage {
+        app.mixes.get(id).map(|m| m.look.page).unwrap_or_default()
+    }
+
+    fn turn(&mut self, cx: &mut Cx<'_, '_>, id: u64, page: SoundPage, record: bool) {
+        if page != SoundPage::Record && cx.app.mix_recorder(id).is_some_and(|r| r.is_taking()) {
+            return;
+        }
+        look(cx.app, id, |l| l.page = page);
+        if record {
+            self.record.press(cx, id);
+        }
     }
 
     /// The page's keys (`app::shortcuts`, "Sound"). The timeline answers
@@ -307,9 +333,15 @@ impl Sound {
         }
         if io.key_shift() {
             if pressed(ui, Key::R) && cfg!(feature = "native") {
-                side::press(cx, id);
+                self.turn(cx, id, SoundPage::Record, true);
             }
             return;
+        }
+        if pressed(ui, Key::D) {
+            let drawing = cx.app.mixes.get(id).is_ok_and(|m| m.look.pencil);
+            if drawing || pencil::available(cx.app, id).is_none() {
+                look(cx.app, id, |l| l.pencil = !drawing);
+            }
         }
         if pressed(ui, Key::Escape) {
             if cx.app.mix_recorder(id).is_some() {
@@ -437,8 +469,8 @@ impl Sound {
                         cx.show_pane("library");
                     }
                     if choice("sound-mic", "Record it here", "Set up the microphone and record a take", Icon::Record, false, off) {
+                        look(cx.app, id, |l| l.page = SoundPage::Record);
                         side::press(cx, id);
-                        cx.show_pane(PROPERTIES);
                     }
                     #[cfg(feature = "native")]
                     let speech = None;
@@ -467,6 +499,15 @@ impl Screen for Sound {
         "sound"
     }
 
+    fn kept_as(&self, app: &App) -> &'static str {
+        match front(app).map(|id| Self::page(app, id)) {
+            Some(SoundPage::Edit) => "sound-edit",
+            Some(SoundPage::Record) => "sound-record",
+            Some(SoundPage::Game) => "sound-game",
+            None => self.id(),
+        }
+    }
+
     fn shows(&self, app: &App, page: Page) -> bool {
         matches!(page, Page::Doc(Doc::Sound(_))) || disc::front(app, page).is_some()
     }
@@ -474,19 +515,65 @@ impl Screen for Sound {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let Page::Doc(Doc::Sound(id)) = cx.page else { return self.disc.document(cx) };
         let ui = cx.ui;
+        let page = Self::page(cx.app, id);
+        if page == SoundPage::Edit {
+            let layout = self.kept_as(cx.app);
+            cx.app.frame.panes.starts(layout, &[Place::Left, Place::Right]);
+        }
+        self.effects.values_mut().for_each(|effects| effects.release(cx, id));
+        self.held.settle(ui);
+        match page {
+            SoundPage::Record => return self.record.document(cx, id, &mut self.held),
+            SoundPage::Game => return self.game.document(cx, id, &mut self.held),
+            SoundPage::Edit => {}
+        }
         for (gone, _) in self.views.extract_if(.., |v, _| cx.app.mixes.get(*v).is_err()) {
             cx.studio.map_list.forget(cx.gpu, &tracks::picture_of(gone));
+            self.effects.remove(&gone);
         }
         let Ok(project) = cx.app.mixes.get(id).map(|m| m.project().clone()) else { return };
         let theirs = !project.tracks.is_empty() && ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
-        self.keys(cx, id, &project, theirs);
+        let pencil = cx.app.mixes.get(id).is_ok_and(|m| m.look.pencil);
+        if cx.focused && !pencil {
+            self.keys(cx, id, &project, theirs);
+        } else if cx.focused && pencil && !ui.io().want_text_input() && !ui.is_any_item_active() && !ui.io().key_ctrl() && !ui.io().key_super() {
+            if pressed(ui, Key::D) {
+                look(cx.app, id, |l| l.pencil = false);
+            }
+            if pressed(ui, Key::Space) && !kit_keys::steering() {
+                play(cx, id);
+            }
+        }
         if project.tracks.is_empty() {
             Self::empty(cx, id);
         } else {
             let mut view = self.views.remove(&id).unwrap_or_default();
-            if let Some(menu) = view.draw(cx, id, &project, &mut self.held, self.free) {
-                self.menu = menu;
+            let (free, zoom) = cx.app.mixes.get_mut(id).map(|m| (m.look.free, m.look.zoom_request.take())).unwrap_or_default();
+            if let Some(zoom) = zoom {
+                view.zoom(&project, cx.app.mix_head(id), Some(zoom));
             }
+            let drawing = pencil.then_some(id);
+            if self.pencil_open != drawing {
+                self.pencil.reset();
+                self.pencil_open = drawing;
+            }
+            let room = cx.room;
+            let area = crate::ui::kit::layout::Area::here(ui, room);
+            use crate::ui::kit::{layout::Len, tokens::size};
+            let [transport, timeline] = area.rows(&[Len::Is(size::TOOL + 4.0), Len::REST], 0.0).try_into().unwrap();
+            transport.draw(ui, |area| {
+                cx.room = area.size();
+                self.tools.transport(cx, id, &project, &mut view);
+            });
+            timeline.draw(ui, |area| {
+                cx.room = area.size();
+                if pencil {
+                    self.pencil.draw(cx, id, &mut self.held);
+                } else if let Some(menu) = view.draw(cx, id, &project, &mut self.held, free) {
+                    self.menu = menu;
+                }
+            });
+            cx.room = room;
             self.views.insert(id, view);
         }
         if let Some(_menu) = menu::popup(ui, MENU) {
@@ -499,7 +586,27 @@ impl Screen for Sound {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
-        disc::panes(app)
+        let Some(id) = front(app) else { return disc::panes(app) };
+        let effects = Pane::new(EFFECTS, "Effects", Icon::Curve, Place::Foot).size_when_front(304.0);
+        let takes = Pane::new(disc::TAKES, "Takes", Icon::Wave, Place::Foot).size_when_front(220.0);
+        let properties = Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(272.0);
+        match Self::page(app, id) {
+            SoundPage::Edit if app.mixes.get(id).is_ok_and(|mix| mix.project().tracks.is_empty()) => vec![takes, effects, properties],
+            SoundPage::Edit => vec![effects, takes, properties],
+            SoundPage::Record => {
+                let microphone = Pane::new(MICROPHONE, "Microphone", Icon::Mic, Place::Left).size(240.0);
+                if app.mix_recorder(id).is_some_and(|r| r.is_taking()) {
+                    vec![microphone]
+                } else {
+                    vec![microphone, Pane::new(CLEANUP, "Clean it up", Icon::Done, Place::Right).size(304.0), properties]
+                }
+            }
+            SoundPage::Game => vec![
+                Pane::new(game::KINDS, "What is it?", Icon::Sound, Place::Left).size(240.0),
+                Pane::new(game::GAME, "In the game", Icon::Settings, Place::Right).size(304.0),
+                takes, effects,
+            ],
+        }
     }
 
     fn note(&self, app: &App, id: &str) -> Option<String> {
@@ -513,11 +620,19 @@ impl Screen for Sound {
 
     fn pane(&mut self, pane: &str, cx: &mut Cx<'_, '_>) {
         let Page::Doc(Doc::Sound(id)) = cx.page else { return self.disc.pane(pane, cx) };
-        if pane == disc::TAKES {
-            wave::sources(cx, id);
-        } else if pane == PROPERTIES {
-            let point = self.view(id).point();
-            self.side.draw(cx, id, point, &mut self.held);
+        match pane {
+            disc::TAKES if Self::page(cx.app, id) == SoundPage::Game => self.game.takes(cx, id),
+            disc::TAKES => wave::sources(cx, id),
+            EFFECTS => self.effects.entry(id).or_default().draw(cx, id, &mut self.held),
+            MICROPHONE => self.record.microphones(cx, id, &mut self.held),
+            CLEANUP => self.record.properties(cx, id, &mut self.held),
+            game::KINDS => self.game.kinds(cx, id, &mut self.held),
+            game::GAME => self.game.properties(cx, id, &mut self.held),
+            PROPERTIES => {
+                let point = self.view(id).point();
+                self.side.draw(cx, id, point, &mut self.held);
+            }
+            _ => {}
         }
     }
 
@@ -527,9 +642,28 @@ impl Screen for Sound {
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let Page::Doc(Doc::Sound(id)) = cx.page else { return self.disc.tools(cx) };
-        let Ok(project) = cx.app.mixes.get(id).map(|m| m.project().clone()) else { return };
-        if self.tools.draw(cx, id, &project, &mut self.held, &mut self.free) {
-            self.view(id).find(&project);
+        let page = Self::page(cx.app, id);
+        let (next, begin) = match page {
+            SoundPage::Edit => {
+                let Ok(project) = cx.app.mixes.get(id).map(|m| m.project().clone()) else { return };
+                self.tools.draw(cx, id, &project, &mut self.held)
+            }
+            SoundPage::Record | SoundPage::Game => {
+                use crate::ui::kit::bar;
+                let taking = cx.app.mix_recorder(id).is_some_and(|r| r.is_taking());
+                let next = tools::pages(cx.ui, page, taking);
+                bar::gap(cx.ui);
+                let begin = if page == SoundPage::Record {
+                    self.record.tools(cx, id, &mut self.held);
+                    false
+                } else {
+                    self.game.tools(cx, id, &mut self.held)
+                };
+                (if begin { Some(SoundPage::Record) } else { next }, begin)
+            }
+        };
+        if let Some(next) = next {
+            self.turn(cx, id, next, begin);
         }
     }
 
@@ -543,12 +677,16 @@ impl Screen for Sound {
             return Status { hint: hint.into(), ..Status::default() };
         };
         let rate = mix.rate();
+        let pencil = mix.look.pencil.then(|| self.pencil.shown(app, mix.id)).flatten();
         let view = front(app).and_then(|id| self.views.get(&id));
         let point = view.and_then(|v| v.point()).and_then(|(whose, n)| whose.line(mix.project())?.points().get(n).copied());
         let recorder = app.mix_recorder(mix.id);
         let hint = match (&mix.stretch, mix.picked.len()) {
             _ if recorder.is_some_and(|r| r.is_taking()) => "Recording. Shift+R, Space or Escape ends the take.".to_owned(),
             _ if recorder.is_some() => "The microphone is on. Shift+R starts a take at the playhead, Escape turns it off.".to_owned(),
+            _ if mix.look.page == SoundPage::Game => "Pick what it is and the rest is filled in. Then change what you like.".to_owned(),
+            _ if mix.look.page == SoundPage::Record => "Drag across a take to use that part in Best parts.".to_owned(),
+            _ if pencil.is_some() => "Drag over the dots to draw the sound by hand. Undo puts them back.".to_owned(),
             _ if point.is_some() => {
                 let db = point.map_or(0.0, |p| p.db);
                 let level = if db <= sound_edit::envelope::SILENT_DB { "silence".to_owned() } else { says_db(db) };
@@ -566,6 +704,9 @@ impl Screen for Sound {
             _ => "Drag over a waveform to pick a stretch. A change with nothing picked is on all of it.".to_owned(),
         };
         let mut cells = Vec::new();
+        if let Some((samples, ms)) = pencil {
+            cells.push(Cell { id: "sound-samples-shown", words: format!("{ms:.2} ms on show, {samples} samples"), does: "How many frames are in view", acts: false });
+        }
         if mix.behind() > 0 {
             cells.push(Cell { id: "sound-behind", words: format!("{} to work out", mix.behind()), does: "Clips that are heard as they were until a change to them is worked out", acts: false });
         }

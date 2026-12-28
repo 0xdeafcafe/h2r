@@ -8,6 +8,7 @@ pub(crate) mod anchored;
 pub(crate) mod arena;
 pub(crate) mod art;
 pub(crate) mod audit;
+pub(crate) mod audio;
 pub(crate) mod bar;
 pub(crate) mod bsp_map;
 pub(crate) mod button;
