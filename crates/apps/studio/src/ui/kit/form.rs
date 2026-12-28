@@ -349,34 +349,41 @@ fn section_face(dl: &Paint, a: [f32; 2], b: [f32; 2], on: &Touch) {
 /// A category of an inspector: a band that folds what is under it.
 /// `note` is a count at its right. Left and Right fold and open it.
 pub(crate) fn band(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool) -> bool {
-    let w = ui.content_region_avail()[0];
-    let tip = Tip::new(words, "Folds and opens the category").key(Bound::Focused("Space"));
-    let on = tight(ui, || touch(ui, &label(words, id), [w, size::BAND], &tip));
-    let dl = theme::paint();
-    section_face(&dl, on.min, on.max, &on);
-    fold_head(ui, &dl, on.min, on.max[0], size::BAND, words, *open);
-    let nw = ui.calc_text_size(note)[0];
-    text(ui, &dl, on.max[0] - nw - space::edge(), on.min[1], size::BAND, nw + 1.0, t::DIM, note);
-    on.ring(ui, &dl, false);
-    folded(ui, &on, open)
+    band_with(ui, id, words, note, open, 0.0, || {})
 }
 
-/// A category with its `note` after its name and tools at its right, drawn
-/// by `tools` in the last `tools_w` points of the band.
+/// A folding heading with its count on the value edge and any tools in
+/// the action column. Lists with actions also keep this space on plain bands.
 pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool, tools_w: f32, tools: impl FnOnce()) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0];
+    let rows = super::row::Rows::here(ui);
+    let actions = tools_w.max(rows.unwrap_or_default().action_width());
+    let grid = super::row::RowGrid::new(ui, x, w, 0, actions);
+    let tip = Tip::new(words, "Folds and opens the category").note(note).key(Bound::Focused("Space"));
+    let body = if tools_w > 0.0 { grid.action - x } else { w };
+    let on = tight(ui, || touch(ui, &label(words, id), [body, size::BAND], &tip));
     let dl = theme::paint();
-    let tip = Tip::new(words, "Folds and opens the category").key(Bound::Focused("Space"));
-    let on = tight(ui, || touch(ui, &label(words, id), [(w - tools_w).max(1.0), size::BAND], &tip));
     section_face(&dl, [x, y], [x + w, y + size::BAND], &on);
-    let after = fold_head(ui, &dl, on.min, on.max[0], size::BAND, words, *open) + space::icon();
-    text(ui, &dl, after, y, size::BAND, (on.max[0] - after).max(0.0), t::DIM, note);
+    if rows.is_some() {
+        super::audit::row(ui, id, grid, y, size::BAND);
+    }
+    let fit = grid.fit(ui, words, note);
+    let arrow = if *open { Icon::Opened } else { Icon::Closed };
+    icon::draw(ui, arrow, [grid.icon, mid(on.min[1], size::BAND, size::ICON)]);
+    {
+        let _font = super::words::push_bold(ui);
+        cut_to(words, &super::words::fit(ui, words, fit.room));
+        text(ui, &dl, grid.name, on.min[1], size::BAND, fit.room, t::TEXT, words);
+    }
+    text(ui, &dl, fit.x, on.min[1], size::BAND, fit.width, t::DIM, fit.value);
     on.ring(ui, &dl, false);
     let flipped = folded(ui, &on, open);
-    ui.set_cursor_screen_pos([x + w - tools_w, mid(y, size::BAND, size::TOOL)]);
-    tools();
-    end_at(ui, [x, y + size::BAND]);
+    if tools_w > 0.0 {
+        ui.set_cursor_screen_pos([grid.action, mid(y, size::BAND, size::TOOL)]);
+        tools();
+        end_at(ui, [x, y + size::BAND]);
+    }
     flipped
 }
 

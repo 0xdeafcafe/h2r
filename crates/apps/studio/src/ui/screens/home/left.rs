@@ -135,7 +135,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, read: &Levels, new: &mut New, no_disc: b
 /// The rows of one section. The one pressed.
 fn ways(cx: &mut Cx<'_, '_>, pen: &mut Pen, all: &[Way], no_disc: bool) -> Option<Goes> {
     let ui = cx.ui;
-    let mut list = pen.inside(INSET);
+    let mut list = *pen;
     list.gap(space::ICON);
     let mut hit = None;
     for way in all {

@@ -225,7 +225,7 @@ impl Default for Level {
         open.insert("level-cameras".into());
         open.extend(VOLUME_USES.map(|(_, key, _, _)| key.to_owned()));
         Self { classified: None, here: BTreeSet::new(), open, whole: BTreeSet::new(), seen: None, visible: Vec::new(), anchor: None, cursor: None,
-            sweep: None, seen_camera: None, seen_volume: None, naming: None, named_world: 0, seen_structure: None, to: None, short: false, folds: true }
+            sweep: None, seen_camera: None, seen_volume: None, naming: None, named_world: 0, seen_structure: None, to: None, short: true, folds: true }
     }
 }
 
@@ -238,12 +238,22 @@ struct Group<'a> {
     count: usize,
     /// How many fit the search.
     found: usize,
-    /// What stands in place of a count of nothing.
-    none: &'a str,
+    /// Whether the count is still unknown.
+    unread: bool,
     /// How many more the level's Multiplayer items put down.
     held: usize,
     /// Its things show in the picture.
     shown: Option<bool>,
+}
+
+impl Group<'_> {
+    fn visible(&self, finding: bool, short: bool) -> bool {
+        if finding {
+            self.found > 0
+        } else {
+            !short || self.count > 0 || self.held > 0 || self.unread || self.found > 0
+        }
+    }
 }
 
 struct Tree<'a> {
@@ -292,8 +302,7 @@ impl Tree<'_> {
     }
 
     fn group_at(&mut self, g: &Group<'_>, depth: usize) -> Option<(bool, RowHit)> {
-        let left_out = if self.finding() { g.found == 0 } else { g.count + g.held == 0 && self.level.short };
-        if left_out {
+        if !g.visible(self.finding(), self.level.short) {
             return None;
         }
         self.any = true;
@@ -301,14 +310,14 @@ impl Tree<'_> {
         let open = some && (self.finding() || self.level.open.contains(g.key));
         let count = match (g.count, self.finding() || g.found != g.count) {
             (n, false) if g.held > 0 => from_items(n, g.held),
-            (0, _) => g.none.to_owned(),
+            (0, _) => if g.unread { "not read yet" } else { "none" }.to_owned(),
             (n, false) => crate::ui::kit::words::thousands(n),
             (n, true) => format!("{} of {}", g.found, crate::ui::kit::words::thousands(n)),
         };
         let row = Row::new(g.key, g.words).icon(g.icon).note(&count).does(g.does).tree(depth, some.then_some(open)).dim((!some && g.held == 0) || g.shown == Some(false));
         let row = match g.shown.filter(|_| some) {
-            Some(true) => row.trail_on_hover(Icon::Show, "Hide", "Leaves these out of the picture"),
-            Some(false) => row.trail(Icon::Show, "Show again", "Puts these back in the picture"),
+            Some(true) => row.eye(true, "Hide", "Leaves these out of the picture"),
+            Some(false) => row.eye(false, "Show again", "Puts these back in the picture"),
             None => row,
         };
         let hit = row.show(self.ui);
@@ -325,12 +334,12 @@ impl Tree<'_> {
     }
 
     /// Under the first rows of a long group: the way to the rest.
-    fn rest(&mut self, key: &str, count: usize) {
+    fn rest(&mut self, key: &str, count: usize, depth: usize) {
         if count <= FEW || self.level.whole.contains(key) {
             return;
         }
         let words = format!("Show all {}", crate::ui::kit::words::thousands(count));
-        if Row::new(&format!("{key}-all"), &words).tree(2, None).dim(true).does("Shows the rest of them here").show(self.ui).clicked {
+        if Row::new(&format!("{key}-all"), &words).tree(depth, None).dim(true).does("Shows the rest of them here").show(self.ui).clicked {
             self.level.whole.insert(key.to_owned());
         }
     }
@@ -374,7 +383,7 @@ impl Tree<'_> {
             }
             _ => does.to_owned(),
         };
-        let Some((open, hit)) = self.group(&Group { key, icon, words, does: &does, count, found: found_n, none: "none", held: from, shown: Some(shown) }) else { return };
+        let Some((open, hit)) = self.group(&Group { key, icon, words, does: &does, count, found: found_n, unread: false, held: from, shown: Some(shown) }) else { return };
         if hit.trail {
             self.did.push(Did::Kind(kind, !shown));
         }
@@ -431,10 +440,10 @@ impl Tree<'_> {
                 for &i in self.few(&fold, rows) {
                     self.placement(app, actions, (kind, i), icon_of(i), 3);
                 }
-                self.rest(&fold, rows.len());
+                self.rest(&fold, rows.len(), 3);
             }
         }
-        self.rest(key, row_count);
+        self.rest(key, row_count, 2);
     }
 
     /// Only rows reached through open folds take part in a range.
@@ -453,7 +462,7 @@ impl Tree<'_> {
         let (words, note) = if depth > 2 { (format!("#{i}"), String::new()) } else { (name.clone(), what) };
         let path = app.session.scenario().and_then(|s| s.tag_name(s.object_tag(kind, i)?.id)).unwrap_or_default();
         let selected = app.session.is_selected(entry);
-        let hit = Row::new(&id, &words).icon(icon).note(&note).name_first().tree(depth, None).selected(selected, self.focused).does(path).dim(!app.layers.placement(kind)).show(ui);
+        let hit = Row::new(&id, &words).icon(icon).note(&note).tree(depth, None).selected(selected, self.focused).does(path).dim(!app.layers.placement(kind)).show(ui);
         self.land(&id);
         self.box_row(&hit, &[entry], app);
         if self.swept {
@@ -632,7 +641,7 @@ impl Tree<'_> {
             does: "Boxes that know when something is inside them",
             count,
             found,
-            none: "none",
+            unread: false,
             held: 0,
             shown: Some(shown),
         };
@@ -663,7 +672,7 @@ impl Tree<'_> {
                 does,
                 count,
                 found: rows.len(),
-                none: "none",
+                unread: false,
                 held: 0,
                 shown: None,
             };
@@ -701,7 +710,7 @@ impl Tree<'_> {
             }
         }
         if more {
-            self.rest("volumes", found);
+            self.rest("volumes", found, 2);
         }
     }
 
@@ -745,7 +754,7 @@ impl Tree<'_> {
             does: &does,
             count,
             found: pools.len() + placed.len() + own.len(),
-            none: if short.is_some() { "not read yet" } else { "none" },
+            unread: short.is_some(),
             held: 0,
             shown: None,
         };
@@ -790,7 +799,7 @@ impl Tree<'_> {
         let group = Group {
             key: "level-cameras", icon: Icon::Camera, words: "Cameras",
             does: cameras.unsure.unwrap_or("The level's cameras. Shot cameras are in Cinematics"),
-            count: cameras.own.len(), found: rows.len(), none: "none", held: 0, shown: None,
+            count: cameras.own.len(), found: rows.len(), unread: false, held: 0, shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
         for camera in rows {
@@ -825,7 +834,7 @@ impl Tree<'_> {
         let group = Group {
             key: "path-placed", icon: Icon::Path, words: "Paths", does: "Curves and the pieces they repeat",
             count: t.placed().len() + usize::from(draft.is_some()), found: paths.len() + usize::from(show_new),
-            none: "none", held: 0, shown: None,
+            unread: false, held: 0, shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
         let mut row = |id: Option<&str>, words: &str, note: String, missing: bool| {
@@ -876,7 +885,7 @@ impl Tree<'_> {
             || outliner::matches(self.find, "Flocks", &names[i], i)).collect();
         let group = Group {
             key: "level-flocks", icon: Icon::Creature, words: "Flocks", does: "Animals that move together",
-            count: flocks.len(), found: found.len(), none: "none", held: 0, shown: None,
+            count: flocks.len(), found: found.len(), unread: false, held: 0, shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
         let picked = app.desk().creature_selected().map(|p| p.flock());
@@ -888,7 +897,7 @@ impl Tree<'_> {
                 self.did.push(Did::Flock(i));
             }
         }
-        self.rest("level-flocks", found.len());
+        self.rest("level-flocks", found.len(), 2);
     }
 
     fn squads(&mut self, app: &App) {
@@ -899,7 +908,7 @@ impl Tree<'_> {
         let found: Vec<usize> = (0..names.len()).filter(|&i| (!app.bsp_only() || here(i))
             && (!self.finding() || outliner::matches(self.find, "Squads", &names[i], i))).collect();
         let group =
-            Group { key: "squads", icon: Icon::Squad, words: "Squads", does: "The characters that fight together", count: names.len(), found: found.len(), none: "none", held: 0, shown: None };
+            Group { key: "squads", icon: Icon::Squad, words: "Squads", does: "The characters that fight together", count: names.len(), found: found.len(), unread: false, held: 0, shown: None };
         let Some((true, _)) = self.group(&group) else { return };
         for &i in self.few("squads", &found) {
             let on = app.encounters.selected == Some(SquadTarget::Squad(i));
@@ -929,7 +938,7 @@ impl Tree<'_> {
                 self.level.naming = Some(Draft::new(named, &names[i]));
             }
         }
-        self.rest("squads", found.len());
+        self.rest("squads", found.len(), 2);
     }
 
     fn brushes(&mut self, app: &App) {
@@ -944,7 +953,7 @@ impl Tree<'_> {
             does: "The plain shapes the level is drawn with first",
             count: doc.brushes.len(),
             found: found.len(),
-            none: "none",
+            unread: false,
             held: 0,
             shown: Some(shown),
         };
@@ -971,7 +980,7 @@ impl Tree<'_> {
                 self.did.push(Did::Brush(brush.id.clone()));
             }
         }
-        self.rest("blockout", found.len());
+        self.rest("blockout", found.len(), 2);
     }
 
     /// The build of the bots' ground.
@@ -1015,7 +1024,7 @@ impl Tree<'_> {
             count: labels.len() + build,
             // Each goal has its row, with a way to place one.
             found: found.len().max(if self.finding() { 0 } else { 1 }),
-            none: "none",
+            unread: false,
             held: 0,
             shown: None,
         };
@@ -1193,7 +1202,7 @@ impl Level {
     fn heads(ui: &Ui, app: &App, did: &mut Vec<Did>) {
         let map = app.loaded_map().or_else(|| app.session.map_name()).unwrap_or("Level").to_owned();
         let words = app.name_of_map(&map);
-        Row::new("level-root", &words).icon(Icon::Level).note(if words == map { "" } else { &map }).tree(0, None).does("The level that is open").show(ui);
+        Row::new("level-root", &words).icon(Icon::Level).note(if words.eq_ignore_ascii_case(&map) { "" } else { &map }).tree(0, None).does("The level that is open").show(ui);
         let sky = app.world_tool() == WorldTool::Sky;
         if Row::new("level-sky", "Sky and air")
             .icon(Icon::Sky)
@@ -1235,9 +1244,9 @@ impl Level {
         };
         let row = Row::new("level-structure", "Structure").icon(Icon::Mesh).note(&faces).tree(1, None).dim(!shown).selected(on, false).does(does);
         let row = if shown {
-            row.trail_on_hover(Icon::Show, "Hide", "Leaves it out of the picture")
+            row.eye(true, "Hide", "Leaves it out of the picture")
         } else {
-            row.trail(Icon::Show, "Show again", "Puts it back in the picture")
+            row.eye(false, "Show again", "Puts it back in the picture")
         };
         let hit = row.show(ui);
         if hit.trail {
@@ -1602,7 +1611,7 @@ impl SharedPane for Level {
         if ready && cx.app.session.scenario().is_some() {
             self.follow(cx.app);
             let room = [w, (h - size::PANE_TOOLS - size::SEARCH).max(1.0)];
-            touch::scroll(ui, "##level-rows", room, || self.rows(cx, &mut did));
+            crate::ui::kit::row::Rows::default().rooted().actions().scroll(ui, "##level-rows", room, || self.rows(cx, &mut did));
             self.select_visible(cx, room[1]);
         }
         for asked in did {
@@ -1633,6 +1642,23 @@ mod tests {
         ] {
             assert_eq!(held_kind(class, path), kind, "{path}");
         }
+    }
+
+    #[test]
+    fn level_starts_with_nonempty_groups_and_keeps_items_and_unread_counts() {
+        let short = Level::default().short;
+        let mut group = Group {
+            key: "weapons", icon: Icon::Weapon, words: "Weapons", does: "",
+            count: 0, found: 0, held: 0, shown: None, unread: false,
+        };
+        assert!(!group.visible(false, short));
+        assert!(group.visible(false, false));
+        group.held = 6;
+        assert!(group.visible(false, short));
+        assert!(!group.visible(true, short));
+        group.held = 0;
+        group.unread = true;
+        assert!(group.visible(false, short));
     }
 
     #[test]

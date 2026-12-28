@@ -322,12 +322,21 @@ impl<'a> MenuRow<'a> {
         let chord_w = ui.calc_text_size(&chord)[0];
         let more = if self.more { MORE_SIZE } else { 0.0 };
         let natural = LABEL_X + ui.calc_text_size(&words)[0] + TRAIL_GAP + chord_w + more + space::word();
-        let w = natural.max(ui.content_region_avail()[0]).max(LEAST_W).ceil();
+        // Search pickers put menu choices in a fixed-width scrolling child.
+        // Ordinary menus still measure themselves from the full command.
+        // SAFETY: this menu is drawn in the current window of the UI frame.
+        let picker = unsafe {
+            let flags = (*sys::igGetCurrentWindow()).Flags;
+            flags & sys::ImGuiWindowFlags_ChildWindow != 0 && flags & sys::ImGuiWindowFlags_ChildMenu == 0
+        };
+        let height = if picker { size::dialog_row() } else { size::MENU_ROW };
+        let available = ui.content_region_avail()[0];
+        let w = if picker { available.max(1.0) } else { natural.max(available).max(LEAST_W).ceil() };
         let off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let disabled = crate::ui::kit::touch::disabled::off_now().is_some();
-        let tip = Tip::new(&words, self.does).key(self.key);
+        let tip = Tip::new(&words, self.does).key(self.key).note(self.note);
         let item = self.label.map_or_else(|| std::borrow::Cow::Owned(label(&words, &format!("menu-{}", self.id))), std::borrow::Cow::Borrowed);
-        let on = tight(ui, || touch(ui, &item, [w, size::MENU_ROW], &tip));
+        let on = tight(ui, || touch(ui, &item, [w, height], &tip));
         super::focus::row(ui);
         drop(off);
         let (popup, press) = popup_press(ui);
@@ -350,9 +359,11 @@ impl<'a> MenuRow<'a> {
             fill_value(&dl, on.min, on.max, face);
         }
         let y = on.min[1];
+        let grid = picker.then(|| super::row::RowGrid::new(ui, on.min[0], w, 0, more));
         let icon_alpha = if disabled { 0.35 } else { 1.0 };
         if let Some(icon) = self.icon.or(self.checked.then_some(Icon::Done)) {
-            let at = [on.min[0] + 4.0 + (ICON_COLUMN - size::ICON) * 0.5, mid(y, size::MENU_ROW, size::ICON)];
+            let left = grid.map_or(on.min[0] + 4.0 + (ICON_COLUMN - size::ICON) * 0.5, |g| g.icon);
+            let at = [left, mid(y, height, size::ICON)];
             if self.checked && self.icon.is_some() {
                 let mut edge = t::LINK;
                 edge[3] = icon_alpha;
@@ -370,11 +381,22 @@ impl<'a> MenuRow<'a> {
             t::TEXT
         };
         let underline = (ui.io().key_alt() || on.focused || (ui.is_window_focused() && super::keys::steering())).then(|| letter.map(|(at, _)| at)).flatten();
-        words_at(ui, &dl, [on.min[0] + LABEL_X, y], size::MENU_ROW, ink, &words, underline);
-        let right = on.max[0] - space::word() - more;
-        text(ui, &dl, right - chord_w, y, size::MENU_ROW, chord_w + 1.0, if lit { t::ON_SELECTED } else { t::DIM }, &chord);
+        let dim = if lit { t::ON_SELECTED } else { t::DIM };
+        let right = if let Some(grid) = grid {
+            super::audit::row(ui, self.id, grid, y, height);
+            let fit = grid.fit(ui, &words, &chord);
+            let name = super::words::fit_key(ui, &words, fit.room);
+            words_at(ui, &dl, [grid.name, y], height, ink, &name, underline.filter(|_| name == words));
+            text(ui, &dl, fit.x, y, height, fit.width, dim, fit.value);
+            grid.action
+        } else {
+            words_at(ui, &dl, [on.min[0] + LABEL_X, y], height, ink, &words, underline);
+            let right = on.max[0] - space::word() - more;
+            text(ui, &dl, right - chord_w, y, height, chord_w + 1.0, dim, &chord);
+            right
+        };
         if self.more {
-            icon::on_face(ui, Icon::Closed, [right, mid(y, size::MENU_ROW, more)], more, icon_alpha, lit);
+            icon::on_face(ui, Icon::Closed, [right, mid(y, height, more)], more, icon_alpha, lit);
         }
         on.ring(ui, &dl, lit);
         let typed = letter.is_some_and(|(_, c)| ui.is_window_focused() && super::keys::letter(ui) == Some(c));

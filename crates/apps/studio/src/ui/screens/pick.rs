@@ -40,7 +40,7 @@ impl Pick {
         let found = picker::tags(doc, groups, None, &self.typed);
         let mut picked = None;
         let rows = found.len().clamp(1, ROWS);
-        scroll(ui, "##pick-rows", [WIDTH, rows as f32 * size::MENU_ROW], || {
+        scroll(ui, "##pick-rows", [WIDTH, rows as f32 * size::dialog_row()], || {
             if found.is_empty() {
                 menu::group(ui, "None by that name");
             }

@@ -84,10 +84,10 @@ pub(super) fn games(cx: &mut Cx<'_, '_>, id: &str, typed: &mut String, on: Optio
     let mut picked = None;
     let first = found.iter().position(|(_, c)| c.usable());
     let rows = (found.len() + 2).clamp(3, GAMES);
-    scroll(ui, &format!("##{id}-games"), [LIST_W, rows as f32 * size::MENU_ROW], || {
+    scroll(ui, &format!("##{id}-games"), [LIST_W, rows as f32 * size::dialog_row()], || {
         if found.is_empty() {
             let hint = "A playlist plays game types made from a script";
-            feedback::empty(ui, &format!("{id}-none"), Icon::Search, "No game type by that name", hint, None, [LIST_W, 3.0 * size::MENU_ROW]);
+            feedback::empty(ui, &format!("{id}-none"), Icon::Search, "No game type by that name", hint, None, [LIST_W, 3.0 * size::dialog_row()]);
         }
         let mut last = "";
         for (n, (group, c)) in found.iter().enumerate() {

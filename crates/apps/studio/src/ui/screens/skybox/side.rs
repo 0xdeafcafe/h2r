@@ -229,13 +229,12 @@ impl Side {
         };
         let name = pools::words(&layer.id);
         let tip = Tip::new(&name, "Press to look at it").key(Bound::Panel("Look at what is picked"));
-        ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);
         let id = format!("skybox-face-{}", layer.id);
-        if (Card { id: &id, tip, note: &note, picture: face, icon: layers::icon(&layer.kind), selected: false, off: None }).row(ui, w - 2.0 * space::ICON).clicked {
+        if (Card { id: &id, tip, note: &note, picture: face, icon: layers::icon(&layer.kind), selected: false, off: None }).row(ui, w).clicked {
             let done = cx.app.sky_look_at_picked();
             told(cx.app, done);
         }
-        ui.set_cursor_screen_pos([x, y + PICTURE_ROW + 2.0 * space::ICON]);
+        ui.set_cursor_screen_pos([x, y + PICTURE_ROW]);
         let piece = matches!(layer.kind, Kind::Piece(_));
         let swaps = library.swaps() == Some(&*layer.id);
         bar::pane_tools(ui, w, 2.0 * size::TOOL + bar::NEXT, |end| match end {

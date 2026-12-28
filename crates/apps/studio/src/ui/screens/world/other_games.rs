@@ -240,7 +240,7 @@ fn thing_row(cx: &mut Cx<'_, '_>, game: Game, thing: &Thing, taken: &mut Option<
         _ => None,
     };
     let selected = cx.app.world.piece.as_deref() == Some(thing.id.as_str());
-    let hit = Card { id: &thing.id, tip: Tip::new(&thing.name, &does), note: &note, picture, icon: icon(thing.kind), selected, off }.row(ui, w);
+    let hit = Card { id: &thing.id, tip: Tip::new(&thing.name, &does), note: &note, picture, icon: icon(thing.kind), selected, off }.child(ui, w, 1);
     if ready {
         drag::carry(ui, &hit, || Carried {
             what: Cargo::Tag { path: thing.key.path.clone(), class: String::from_utf8_lossy(&thing.key.group.0).into_owned() },

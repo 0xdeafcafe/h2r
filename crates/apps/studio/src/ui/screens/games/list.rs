@@ -123,11 +123,10 @@ impl Games {
                 off: no_window.filter(|_| matches!(row.next(), Some(Next::Add | Next::Find))),
             })
             .collect();
-        // The scroll bar's room is kept, so the heads stand over the rows.
-        let wide = room[0] - ui.clone_style().scrollbar_size();
+        let wide = room[0];
         let columns = Columns::of(ui, &things, wide);
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-        if !columns.under() {
+        if !columns.compact() {
             things::heads(ui, &columns, room[0]);
         }
         let used = ui.cursor_screen_pos()[1] - top;

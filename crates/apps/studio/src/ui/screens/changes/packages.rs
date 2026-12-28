@@ -17,7 +17,6 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
 use crate::ui::screens::model::parts::words_in;
 use crate::ui::shell::Cx;
 
@@ -91,7 +90,7 @@ impl Packages {
         search(ui, "changes-pack-find", Tip::new(FIND, "Lists only the packages with these words in their name"), FIND, &mut self.find, w);
         let top = y + size::PANE_TOOLS + size::SEARCH;
         ui.set_cursor_screen_pos([x, top]);
-        scroll(ui, "##changes-packs", [w, (y + h - top).max(1.0)], || {
+        crate::ui::kit::row::Rows::default().actions().scroll(ui, "##changes-packs", [w, (y + h - top).max(1.0)], || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let needle = self.find.trim().to_lowercase();
             let fits = |p: &&Pack| p.name.to_lowercase().contains(&needle) || p.id.contains(&needle);
@@ -129,10 +128,10 @@ impl Packages {
             (None, true) => holds.as_str(),
             (None, false) => "It comes with the game",
         };
-        let mut row = Row::new(&id, &pack.name).icon(Icon::Package).of(of).note(&note).dim(!pack.on).selected(pack.id == shown, cx.focused).does(does);
+        let mut row = Row::new(&id, &pack.name).list().icon(Icon::Package).of(of).note(&note).dim(!pack.on).selected(pack.id == shown, cx.focused).does(does);
         let (words, turns) = switch(pack);
         if !pack.fixed {
-            row = row.trail_on_hover(Icon::Show, words, turns);
+            row = row.eye(pack.on, words, turns);
         }
         let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
         let hit = row.show(ui);

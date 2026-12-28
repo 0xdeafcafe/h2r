@@ -9,9 +9,9 @@ fn head_body_and_foot_follow_the_sheet() {
 
 #[test]
 fn one_three_and_fifty_rows_fit_then_scroll() {
-    assert_eq!(list_height(1, false), 32.0);
-    assert_eq!(list_height(3, false), 88.0);
-    assert_eq!(list_height(3, true), 96.0);
+    assert_eq!(list_height(1, false), 26.0);
+    assert_eq!(list_height(3, false), 70.0);
+    assert_eq!(list_height(3, true), 78.0);
     assert_eq!(list_height(50, false), 256.0);
 }
 

@@ -113,7 +113,7 @@ impl Routes {
                     picked == kind.id
                 };
                 let hit = Row::new(&format!("maker-kind-{}", kind.id), kind.name)
-                    .list().icon(kind.icon).note(kind.input).name_first()
+                    .list().icon(kind.icon).note(kind.input)
                     .selected(selected, cx.focused)
                     .does("Shows the starting points for this kind").show(ui);
                 focus::row(ui);

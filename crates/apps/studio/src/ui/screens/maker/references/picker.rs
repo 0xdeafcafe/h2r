@@ -305,7 +305,7 @@ impl Library {
                 self.chosen = None;
                 return None;
             }
-            scroll(ui, "##maker-pick-images", [w, ((*images).min(12) as f32) * size::MENU_ROW], || {
+            scroll(ui, "##maker-pick-images", [w, ((*images).min(12) as f32) * size::dialog_row()], || {
                 for i in ListClipper::new(*images).begin(ui).iter() {
                     let words = format!("Image {i}");
                     if MenuRow::new(&format!("maker-pick-image-{i}"), &words)
@@ -371,7 +371,7 @@ impl Library {
         }
         let found = &self.found;
         let mut hit = None;
-        scroll(ui, "##maker-pick-pictures", [w, (found.len().clamp(1, 12) as f32) * size::MENU_ROW], || {
+        scroll(ui, "##maker-pick-pictures", [w, (found.len().clamp(1, 12) as f32) * size::dialog_row()], || {
             if changed {
                 ui.set_scroll_y(0.0);
             }

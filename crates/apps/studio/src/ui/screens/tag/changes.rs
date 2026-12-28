@@ -27,7 +27,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{Row, legend};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{Touch, end_at, mid, scroll};
+use crate::ui::kit::touch::{Touch, end_at, mid};
 use crate::ui::shell::Cx;
 use crate::ui::tags::{changes as account, class, go_to, go_to_tag};
 
@@ -387,7 +387,7 @@ fn rows(ui: &Ui, app: &mut App, view: &mut View, shown: &[&Line], room: [f32; 2]
     let items = tree(shown, &view.shut);
     let mut fold = None;
     let (mut back, mut turned, mut levels) = (None, None, None);
-    scroll(ui, "##tag-changes-rows", room, || {
+    crate::ui::kit::row::Rows::default().actions().scroll(ui, "##tag-changes-rows", room, || {
         for i in ListClipper::new(items.len()).items_height(size::ROW).begin(ui).iter() {
             match &items[i] {
                 Item::Tag(tag, n) => {

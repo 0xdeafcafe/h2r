@@ -20,7 +20,6 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
 use crate::ui::shell::{Cx, Pane, Place, SharedPane};
 
 /// The package as it was read: from which set, and which one it is.
@@ -89,7 +88,7 @@ impl Beside {
                 };
                 let icon = if wrong.is_some() { Icon::Warning } else { kind.icon };
                 let row = format!("package-beside-item-{index}");
-                if Row::new(&row, &name(item)).icon(icon).tree(2, None).note(kind.words).name_first().does(&does).show(ui).clicked {
+                if Row::new(&row, &name(item)).icon(icon).tree(2, None).note(kind.words).does(&does).show(ui).clicked {
                     open(cx, item);
                 }
             }
@@ -137,7 +136,7 @@ impl SharedPane for Beside {
         ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS + size::SEARCH]);
         let room = [w, (h - size::PANE_TOOLS - size::SEARCH).max(1.0)];
         match read.filter(|_| !empty) {
-            Some(read) => scroll(ui, "##package-beside-rows", room, || self.tree(cx, &working.name, &read)),
+            Some(read) => crate::ui::kit::row::Rows::default().rooted().scroll(ui, "##package-beside-rows", room, || self.tree(cx, &working.name, &read)),
             None => {
                 let words = format!("Nothing is in {} yet", working.name);
                 feedback::empty(ui, "package-beside-nothing", Icon::Package, &words, "What you save goes in it", None, room);

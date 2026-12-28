@@ -262,7 +262,7 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>, naming: &mut Option<D
                 Some(_) => "Its colour, and what it is. Its numbers are under the list. Drag it up or down for its place here: mists that meet add up, whichever is higher",
                 None => "Its colour, and how high it goes. Its numbers are under the list",
             }))
-            .trail(Icon::Show, eye, does)
+            .eye(!hidden, eye, does)
             .show(ui);
         if let Some(id) = &id {
             drag::carry(ui, &row.at, || Carried {

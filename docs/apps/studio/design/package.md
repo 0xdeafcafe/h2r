@@ -70,7 +70,10 @@ sorts by it: down, up, then by tag again.
 | Skipped on 1 level | A level holds another value than the change was made for, or lacks the tag |
 
 On the package that gets the saves, what is edited and not saved stands first
-(`App::unsaved_rows`): a press goes to it, and the mark at its end saves it.
+(`App::unsaved_rows`). A press goes to it. Hover or focus the row to see
+the save action at its end. Group counts share one right edge. An eye
+beside a group turns its changes off or on. At narrow widths the table
+leaves out detail columns and keeps their contents in the row tooltip.
 
 A picture is drawn once its card is in sight, one at a time, by a Studio with
 no window, and kept on disk ([history.md](history.md)). It needs the player's
@@ -93,7 +96,7 @@ in the source package and the Log explains why.
 
 ## Levels
 
-What each level gets: a band per level, the one that is open unfolded. Its
+Each level has a folding row. The open level starts unfolded. Its
 fields that end up other than the disc's, the other changes that reach it, and
 the changes it skips with why. Changes resolve as the build resolves them
 (`workspace::patches::resolve`), so what is skipped here is skipped in the
@@ -106,8 +109,9 @@ names are listed, and the page says so. It is one package alone.
 At the left, yours in the order they load, then those that come with the game.
 A press opens another one's page. Where two set the same field, the one that
 loads last has the last word: **Load it earlier** and **Load it later** change
-that (Option+Up, Option+Down). Each row has a switch, and saves go to the one
-marked **Saves go here**. **New** makes a package. **Import** reads a `.h2pkg`
+that (Option+Up, Option+Down). Hover or focus a package to see its eye.
+A crossed eye stays visible while the package is off. Fixed packages
+have no switch. Saves go to the one marked **Saves go here**. **New** makes a package. **Import** reads a `.h2pkg`
 and says what it would do before anything is written.
 
 Unsorted holds what was saved with no package chosen. It can't be exported or
