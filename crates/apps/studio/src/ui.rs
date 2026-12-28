@@ -21,6 +21,7 @@ pub(crate) use screens::world_tools;
 #[allow(dead_code)]
 mod shell;
 mod chain_row;
+mod open_parts;
 pub(crate) mod console;
 pub mod interact;
 pub mod forge_variant;

@@ -4,6 +4,7 @@
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{self, Button, ButtonKind, Tool};
 use crate::ui::kit::form::layout;
+use crate::ui::kit::layout::{self as containers, Len, Stick};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::words;
 use dear_imgui_rs::{MouseButton, Ui, WindowFlags};
@@ -11,8 +12,9 @@ use dear_imgui_rs::{MouseButton, Ui, WindowFlags};
 use crate::app::App;
 use crate::app::graph::Address;
 use crate::app::frame;
-use crate::app::level_catalog::{Entry, OpenWith, What};
+use crate::app::level_catalog::{Entry, OpenWith, Tab, What};
 use super::kit::{self, dialog::{Dialog,PreviewPane}, icon::Icon, menu::MenuRow, row::Row, tips::Tip};
+use super::open_parts;
 use crate::ui::kit::tips;
 use super::map_list::MapListUi;
 use crate::viewport::Gpu;
@@ -101,20 +103,7 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
                     if let Some(why) = &state.source_error {
                         d.form("", |_| d.error(&crate::plain::shown(why)));
                     }
-                    d.form("", |_| bar::action_group(ui,|row| {
-                        if row.show(kit::button::Button::new("here-source-choose","Choose disc or map","Selects a file on this computer"))
-                            && let Some(p) = crate::ui::file_dialog::FileDialog::new().set_title("Open a disc image or map")
-                                .add_filter("Disc image or map",&["iso","xiso","map"]).pick_file() {
-                            state.source = p.to_string_lossy().into_owned();
-                            state.source_error = None;
-                        }
-                        if row.show(kit::button::Button::new("here-source-folder","Choose folder","Selects a folder of maps"))
-                            && let Some(p) = crate::ui::file_dialog::FileDialog::new().set_title("Open a folder of maps").pick_folder() {
-                            state.source = p.to_string_lossy().into_owned();
-                            state.source_error = None;
-                        }
-                        back = row.show(kit::button::Button::new("here-back","Back","Returns to the level list"));
-                    }));
+                    back = d.form("", |width| source_buttons(ui, state, width));
                     if let Some(folder) = app.content_folder() {
                         d.form("Disc folder", |width| {
                             let path = folder.display().to_string();
@@ -152,55 +141,18 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
             let games: Vec<_> = catalog.tabs.iter().filter(|t| t.key != crate::app::level_catalog::CONTENT).collect();
             let mut game = games.iter().position(|t| state.tab.as_deref() == Some(t.key.as_str()))
                 .or_else(||games.iter().position(|t| t.groups.iter().flat_map(|g| &g.entries).any(|e| e.current))).unwrap_or(0);
-            let kinds = ["Levels","Tags","Packages","Recent"];
-            let labels: Vec<_> = games.iter().map(|t| t.label.as_str()).collect();
-            let room = d.width();
-            let can_close = app.session.is_open() || app.loaded_halo1().is_some();
-            let browse_tip = "Chooses a disc, map or folder on this computer";
-            let browse_button = Button::new("open-browse", "Browse", browse_tip);
-            let game_width = 128.0_f32.min(room / 3.0);
-            let right = if !labels.is_empty() {
-                size::TOOL + space::edge() + game_width
-            } else if can_close {
-                size::TOOL
-            } else {
-                browse_button.natural(ui)
-            };
-            let tabs = (room - right - 2.0 * space::edge()).max(1.0);
-            bar::ends(ui, room, right, |end| match end {
-                End::Left => {
-                    if let Some(i) = kit::tabs::choice(ui, "Show", &kinds,
-                        &["Levels in a game", "Tags in the open level", "Local and level packages", "Recently opened levels"],
-                        "open-kinds", state.page, tabs)
-                    {
-                        state.page = i;
-                        reset = true;
-                    }
-                }
-                End::Right if labels.is_empty() && !can_close => browse = browse_button.show(ui),
-                End::Right => bar::action_group(ui, |row| {
-                    row.item(size::TOOL, |ui| {
-                        let open = Tool::new("open-more", Icon::More, "More", "Shows other ways to open or close a source").show(ui);
-                        button::fly_out(ui, "open-more", open, || {
-                            browse = MenuRow::from_label("Browse###open-browse").icon(Icon::FolderOpen).does(browse_tip).show(ui);
-                            if state.page == 0 && can_close {
-                                close_level = MenuRow::from_label("Close level###here-repository").does("Returns to Content").show(ui);
-                            }
-                        });
-                    });
-                    if state.page == 0 && !labels.is_empty() {
-                        let tip = Tip::new("Game", "Lists levels for this game");
-                        if let Some(i) = row.item(game_width, |ui| {
-                            kit::field::Combo::new("here-tabs", tip, labels[game], game_width)
-                                .icon(Icon::Disc).choose(ui, &labels, game)
-                        }) {
-                            game = i;
-                            state.tab = Some(games[i].key.clone());
-                            reset = true;
-                        }
-                    }
-                }),
-            });
+            let controls = open_controls(ui, d.width(), app, &games, state.page, game);
+            if let Some(page) = controls.page {
+                state.page = page;
+                reset = true;
+            }
+            if let Some(i) = controls.game {
+                game = i;
+                state.tab = Some(games[i].key.clone());
+                reset = true;
+            }
+            browse = controls.browse;
+            close_level = controls.close_level;
             let mut rows = Vec::new();
             match state.page {
                 0 => if let Some(tab) = games.get(game) {
@@ -287,15 +239,9 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
                 PreviewPane::Detail => if let Some(r) = rows.get(at) {
                     let picture = r.texture(pictures,gpu);
                     let shot = kit::card::Shot { id:"open-preview",tip:Tip::new(&r.title,"Opens the selection"),note:"",picture,icon:r.icon,off:r.off.as_deref() };
-                    accept |= shot.alone(ui,[room[0],room[0]*9.0/16.0]).clicked;
-                    {
-                        let _title = words::push_bold(ui);
-                        words::body(ui,words::fit_middle(ui, &r.title, room[0]));
-                    }
-                    words::muted(ui,words::fit_middle(ui, &r.note, room[0]));
-                    if r.off.is_none() && r.detail != r.note && r.detail != r.title {
-                        words::wrapped(ui,crate::plain::shown(&r.detail));
-                    }
+                    let description = (r.off.is_none() && r.detail != r.note && r.detail != r.title)
+                        .then(|| crate::plain::shown(&r.detail));
+                    accept |= open_parts::detail(ui, room[0], shot, &r.note, description.as_deref());
                 },
             });
             d.select(at);
@@ -347,6 +293,90 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
         },
         Some(Pick::Scene(_)) | None => {}
     }
+}
+
+fn source_buttons(ui: &Ui, state: &mut LevelPicker, width: f32) -> bool {
+    use crate::ui::file_dialog::FileDialog;
+
+    let buttons = [
+        Button::new("here-source-choose", "Choose disc or map", "Selects a file on this computer"),
+        Button::new("here-source-folder", "Choose folder", "Selects a folder of maps"),
+        Button::new("here-back", "Back", "Returns to the level list"),
+    ];
+    let sizes = buttons.map(|button| [button.natural(ui), size::button()]);
+    let mut picked = None;
+    containers::flow(ui, width, [space::edge(); 2], &sizes, |index, area| {
+        if buttons[index].width(area.width()).show(ui) {
+            picked = Some(index);
+        }
+    });
+    let source = match picked {
+        Some(0) => FileDialog::new().set_title("Open a disc image or map")
+            .add_filter("Disc image or map", &["iso", "xiso", "map"]).pick_file(),
+        Some(1) => FileDialog::new().set_title("Open a folder of maps").pick_folder(),
+        Some(2) => return true,
+        _ => None,
+    };
+    if let Some(path) = source {
+        state.source = path.to_string_lossy().into_owned();
+        state.source_error = None;
+    }
+    false
+}
+
+#[derive(Default)]
+struct OpenControls {
+    page: Option<usize>,
+    game: Option<usize>,
+    browse: bool,
+    close_level: bool,
+}
+
+fn open_controls(ui: &Ui, width: f32, app: &App, games: &[&Tab<'_>], page: usize, game: usize) -> OpenControls {
+    let can_close = app.session.is_open() || app.loaded_halo1().is_some();
+    let has_menu = can_close || !games.is_empty();
+    let labels: Vec<_> = games.iter().map(|tab| tab.label.as_str()).collect();
+    let browse_tip = "Chooses a disc, map or folder on this computer";
+    let browse_button = Button::new("open-browse", "Browse", browse_tip);
+    let options = [Len::Is(size::TOOL), Len::Is(size::FACT_LABEL[1])];
+    let browse = [Len::Is(browse_button.natural(ui))];
+    let extras = if games.is_empty() {
+        if has_menu { &options[..1] } else { &browse[..] }
+    } else {
+        &options[..]
+    };
+    let mut controls = OpenControls::default();
+    let picked = open_parts::filters(
+        ui, width, page,
+        &["Levels in a game", "Tags in the open level", "Local and level packages", "Recently opened levels"],
+        extras,
+        |index, cell, active| match index {
+            0 if !has_menu => {
+                let face = cell.stick(Stick::Left, [cell.width(), size::button()]);
+                controls.browse = face.draw(ui, |area| browse_button.width(area.width()).show(ui)).unwrap_or_default();
+            }
+            0 => {
+                let open = Tool::new("open-more", Icon::More, "More", "Shows other ways to open or close a source")
+                    .side(cell.width()).show(ui);
+                button::fly_out(ui, "open-more", open, || {
+                    controls.browse = MenuRow::from_label("Browse###open-browse").icon(Icon::FolderOpen).does(browse_tip).show(ui);
+                    if active == 0 && can_close {
+                        controls.close_level = MenuRow::from_label("Close level###here-repository").does("Returns to Content").show(ui);
+                    }
+                });
+            }
+            _ if active == 0 => {
+                let field = cell.stick(Stick::Left, [cell.width(), size::dialog_control()]);
+                controls.game = field.draw(ui, |area| {
+                    let tip = Tip::new("Game", "Lists levels for this game");
+                    kit::field::Combo::new("here-tabs", tip, labels[game], area.width()).icon(Icon::Disc).choose(ui, &labels, game)
+                }).flatten();
+            }
+            _ => {}
+        },
+    );
+    controls.page = picked;
+    controls
 }
 
 struct Choice {

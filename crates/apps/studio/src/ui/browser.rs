@@ -55,6 +55,7 @@ mod modeling;
 mod new_map_dialog;
 mod destination;
 mod browser_open;
+mod open_parts;
 mod package_dialogs;
 #[path = "browser/part_tools.rs"]
 mod part_tools;
