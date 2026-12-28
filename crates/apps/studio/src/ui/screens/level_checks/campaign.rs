@@ -134,8 +134,6 @@ impl LevelChecks {
         }
 
         let frames = chosen.map_or(&[][..], |row| row.pictures.as_slice());
-        let evidence_id = format!("{}:{}", level.load_name, chosen.map_or("", |row| row.id.as_str()));
-        self.evidence.use_frames(&evidence_id, frames.len());
         let foot = dock.cut(Edge::Bottom, Len::Is(report::BAR));
         let button = Button::new("checks-route-overview", "Show the route", "Frames every reported trigger from above")
             .icon(Icon::Path).off(if cx.app.play_check.opening() {
@@ -154,20 +152,18 @@ impl LevelChecks {
             self.frames(cx, film, frames);
         }
         let picture = dock.rest();
-        let frame = self.evidence.shown().and_then(|n| frames.get(n)).and_then(|frame| self.frame_picture(cx, frame));
+        let frame = cx.app.play_check.page.picture.and_then(|n| frames.get(n)).and_then(|frame| self.frame_picture(cx, frame));
         if let Some(frame) = frame {
             report::image(ui, picture, Some(frame), Icon::Film);
-        } else if detail::world(cx, picture, &result) {
-            let camera = cx.app.session.camera();
-            let aspect = picture.width() / picture.height().max(1.0);
+        } else if let Some(world) = detail::world(cx, picture, &result) {
             let cues: Vec<_> = triggers.iter().enumerate().filter_map(|(n, row)| {
-                let at = camera.project(row.position?.map(|v| v as f32), aspect)?;
+                let at = world.project(row.position?)?;
                 Some((row, at, format!("{}", n + 1), trigger_name(row), format!("checks-route-pin-{}", row.id)))
             }).collect();
             let points: Vec<_> = cues.iter().map(|(row, at, number, name, id)| report::Point {
                 id, at: *at, label: number, caption: name, status: status(row.status).0, selected: chosen.is_some_and(|r| r.id == row.id),
             }).collect();
-            if let Some(n) = report::points(ui, picture, &points, true) {
+            if let Some(n) = report::points(ui, world.area, &points, true) {
                 ask = Some(show_check(View::Campaign, &result, cues[n].0));
             }
         }

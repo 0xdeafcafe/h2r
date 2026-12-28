@@ -119,6 +119,15 @@ pub enum Status {
     NotRun,
 }
 
+/// One recorded position in a movement probe. Tick gaps stay gaps in a
+/// comparison and a vehicle that only records endpoints supplies two dots.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MotionSample {
+    pub tick: u64,
+    pub position: [f64; 3],
+    pub speed: Option<f64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CheckResult {
     pub id: String,
@@ -149,6 +158,8 @@ pub struct CheckResult {
     pub moved_tick: Option<u64>,
     #[serde(default)]
     pub numbers: BTreeMap<String, f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub motion: Vec<MotionSample>,
 }
 
 impl CheckResult {
@@ -176,6 +187,7 @@ impl CheckResult {
             moved_by: None,
             moved_tick: None,
             numbers: BTreeMap::new(),
+            motion: Vec::new(),
         }
     }
 
@@ -188,6 +200,16 @@ impl CheckResult {
     pub fn is_cutscene(&self) -> bool {
         self.group == Group::Campaign && ["campaign.scene.", "campaign.cutscene.", "campaign.cinematic."]
             .iter().any(|prefix| self.id.starts_with(prefix))
+    }
+
+    pub(crate) fn expecting(mut self, description: impl Into<String>) -> Self {
+        self.expected = Some(description.into());
+        self
+    }
+
+    pub(crate) fn with_motion(mut self, samples: impl IntoIterator<Item = MotionSample>) -> Self {
+        self.motion = samples.into_iter().collect();
+        self
     }
 
     pub(crate) fn at(

@@ -376,6 +376,21 @@ impl App {
         self.play_check_frame(game, name, Some(id), play, false)
     }
 
+    /// Open any recorded location, including a passing movement trial.
+    pub(crate) fn play_check_visit(&mut self, game: Game, name: &str, id: &str, play: bool) -> Result<(), String> {
+        if self.play_check.fixture.is_some() {
+            return Err("The stand-in report cannot start or open a real level.".into());
+        }
+        self.poll_play_check_report();
+        let result = self.play_check.level(game, name)?;
+        let check = result.checks.iter().find(|row| row.id == id)
+            .ok_or_else(|| format!("{name} has no saved check named {id}."))?;
+        if play && !check.position.is_some_and(|p| p.iter().all(|coordinate| (*coordinate as f32).is_finite())) {
+            return Err("This check did not record a position.".into());
+        }
+        self.play_check_frame(game, name, Some(id), play, false)
+    }
+
     /// Show the real level in the check page, with its camera on an observed
     /// place. The loading path is shared with Open in the level.
     pub(crate) fn play_check_preview(&mut self, game: Game, name: &str, check: Option<&str>) -> Result<(), String> {

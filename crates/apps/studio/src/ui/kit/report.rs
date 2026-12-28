@@ -13,17 +13,20 @@ use super::touch::text;
 use super::words;
 use crate::theme;
 
-pub(crate) const NAV: f32 = 240.0;
+const NAV: f32 = 240.0;
+const WIDE_NAV: f32 = 300.0;
 pub(crate) const BAR: f32 = 28.0;
 pub(crate) const GROUP: f32 = 24.0;
-pub(crate) const FILTER: f32 = 44.0;
+pub(crate) const FILTER: f32 = 28.0;
 pub(crate) const STEP: f32 = 32.0;
 pub(crate) const TRIAL: f32 = 48.0;
 pub(crate) const FILM_FRAME: [f32; 2] = [176.0, 100.0];
-pub(crate) const EVIDENCE: f32 = 146.0;
-pub(crate) const PHYSICS_EVIDENCE: f32 = 216.0;
+pub(crate) const EVIDENCE: f32 = 170.0;
+pub(crate) const PHYSICS_EVIDENCE: f32 = 240.0;
+pub(crate) const TRACE_ROW: f32 = 46.0;
+pub(crate) const TRACE_LEGEND: f32 = 140.0;
 pub(crate) const NOTE: f32 = 636.0;
-pub(crate) const SEARCH: f32 = 172.0;
+pub(crate) const SEARCH: f32 = 200.0;
 pub(crate) const RUN_PROGRESS: f32 = 280.0;
 
 pub(crate) struct Ledger {
@@ -45,10 +48,11 @@ pub(crate) const TALL: Ledger = Ledger {
     status_col: 84.0, check_col: 76.0,
 };
 
-pub(crate) fn split(ui: &Ui, room: [f32; 2]) -> (Area, Area) {
+pub(crate) fn split(ui: &Ui, room: [f32; 2], wide: bool) -> (Area, Area) {
     let mut dock = Dock::new(ui, Area::here(ui, room).paint(t::DOCUMENT));
     dock.gap(1.0);
-    let nav = dock.cut(Edge::Left, Len::Part { share: 0.24, least: 144.0, most: NAV });
+    let preferred = if wide { WIDE_NAV } else { NAV };
+    let nav = dock.cut(Edge::Left, Len::Is(preferred.min(room[0] * 0.34)));
     (nav.paint(t::PANE), dock.rest())
 }
 
@@ -214,4 +218,75 @@ pub(crate) fn actions(ui: &Ui, area: Area, title: &str, buttons: &[Button<'_>]) 
     }
     line(ui, dock.rest(), t::LABEL, title);
     hit
+}
+
+/// Shared scales for two sets of recorded samples. Two endpoints are
+/// dots. A sampled trace is joined only on consecutive ticks.
+pub(crate) fn traces(
+    ui: &Ui,
+    area: Area,
+    id: &str,
+    name: &str,
+    tracks: [&[(u64, f32)]; 2],
+    last: u64,
+    tick: &mut u64,
+) {
+    use dear_imgui_rs::Key;
+    use super::plot::Canvas;
+    let mut dock = Dock::new(ui, area.paint(t::DOCUMENT).pad(Pad::sides(space::EDGE, space::ICON)));
+    let caption = dock.cut(Edge::Left, Len::Is(112.0));
+    line(ui, caption, t::LABEL, name);
+    let chart = dock.rest();
+    let mut low = f32::INFINITY;
+    let mut high = f32::NEG_INFINITY;
+    for (_, value) in tracks.into_iter().flatten().filter(|(_, value)| value.is_finite()) {
+        low = low.min(*value);
+        high = high.max(*value);
+    }
+    if !low.is_finite() {
+        line(ui, chart, t::DIM, "Not checked yet");
+        return;
+    }
+    let tip = super::tips::Tip::new(name, "Drag to inspect recorded ticks. Left and Right step one tick");
+    chart.draw(ui, |chart| {
+        let on = super::touch::touch(ui, &super::touch::label(name, id), chart.size(), &tip);
+        if on.held || on.pressed {
+            let from = (ui.io().mouse_pos()[0] - on.min[0]) / chart.width();
+            *tick = (from.clamp(0.0, 1.0) * last as f32).round() as u64;
+        }
+        if on.key(ui, Key::LeftArrow) { *tick = tick.saturating_sub(1); }
+        if on.key(ui, Key::RightArrow) { *tick = tick.saturating_add(1).min(last); }
+        let (a, b) = chart.corners();
+        let canvas = Canvas { origin: a, size: chart.size() };
+        let draw = theme::paint();
+        let _clip = draw.clip(a, b);
+        for n in 0..=4 {
+            let y = canvas.point([0.0, n as f32 / 4.0])[1];
+            draw.add_line([a[0], y], [b[0], y], theme::ink(t::LINE)).build();
+        }
+        let x = |n: u64| n.min(last) as f32 / last.max(1) as f32;
+        let y = |value: f32| if low == high { 0.5 } else { (value - low) / (high - low) * 0.86 + 0.07 };
+        for (samples, colour) in tracks.into_iter().zip([t::GOLD, t::LINK]) {
+            let ink = theme::ink(colour);
+            for pair in samples.windows(2) {
+                let [(first, low), (second, high)] = [pair[0], pair[1]];
+                if first.checked_add(1) == Some(second) {
+                    draw.add_line(canvas.point([x(first), y(low)]), canvas.point([x(second), y(high)]), ink).thickness(1.5).build();
+                }
+            }
+            for &(n, value) in samples {
+                draw.add_circle(canvas.point([x(n), y(value)]), 2.0, ink).filled(true).build();
+            }
+        }
+        let cursor = canvas.point([x(*tick), 0.0])[0];
+        draw.add_line([cursor, a[1]], [cursor, b[1]], theme::ink(t::TEXT)).build();
+        on.ring(ui, &draw, false);
+    });
+}
+
+/// Colour convention shared by the plot and its positions on the level.
+pub(crate) fn trace_key(ui: &Ui, area: Area, title: &str, compared: &str) {
+    let [a, b] = area.two_lines();
+    line(ui, a, t::GOLD, title);
+    line(ui, b, t::LINK, compared);
 }

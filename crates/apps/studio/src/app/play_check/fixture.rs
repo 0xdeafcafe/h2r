@@ -1,6 +1,6 @@
 //! A private stand-in for the isolated tour and native proof walks.
 
-use play_check::{Change, ChangeStatus, CheckResult, Game, Group, Kind, Level, LevelReport, RunReport, RunState, Status};
+use play_check::{Change, ChangeStatus, CheckResult, Game, Group, Kind, Level, LevelReport, MotionSample, RunReport, RunState, Status};
 
 use super::{App, Spec};
 
@@ -40,6 +40,14 @@ impl App {
         let dir = tempfile::tempdir().map_err(|why| why.to_string())?;
         let root = dir.path();
         let levels = sample();
+        // A small colour card exercises the picture path without using disc
+        // imagery or looking like a real cutscene frame.
+        let file = std::fs::File::create(root.join("opening-shot.png")).map_err(|why| why.to_string())?;
+        let mut encoder = png::Encoder::new(file, 3, 1);
+        encoder.set_color(png::ColorType::Rgb);
+        let mut png = encoder.write_header().map_err(|why| why.to_string())?;
+        png.write_image_data(&[28, 54, 74, 67, 96, 116, 113, 141, 159]).map_err(|why| why.to_string())?;
+        drop(png);
         for row in &levels {
             let at = root.join("levels").join(row.level.game.name()).join(format!("{}.json", row.level.name));
             let bytes = serde_json::to_vec(row).map_err(|why| why.to_string())?;
@@ -71,6 +79,11 @@ fn sample() -> Vec<LevelReport> {
         walk.requested_physics = Some(game);
         walk.moved_by = Some(game);
         walk.numbers.insert("distance".into(), 5.2);
+        walk.motion = (0..15).map(|tick| MotionSample {
+            tick,
+            position: [tick as f64 * 0.35, 2.0, 3.0],
+            speed: Some(tick as f64 * 0.15),
+        }).collect();
         gulch.checks.push(walk);
         let mut drive = row(Group::Vehicles, &format!("physics.{}.vehicles.vehicles:0.drive.turn", game.name()),
             Status::Failed, "The Warthog turned less than the trial requires.");

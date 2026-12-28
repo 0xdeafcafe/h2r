@@ -34,6 +34,7 @@ pub(crate) struct PageState {
     pub kind: Option<Kind>,
     pub level: Option<String>,
     pub check: Option<String>,
+    pub picture: Option<usize>,
 }
 
 impl PlayCheck {
@@ -87,7 +88,11 @@ impl App {
         let kept_level = level.map(str::to_owned).or_else(|| {
             (view == View::Levels && game == was.game).then(|| was.level.clone()).flatten()
         });
-        self.play_check.page = PageState { view, game, kind, level: kept_level, check: check.clone() };
+        let picture = selected.as_ref().and_then(|report| {
+            let check = report.checks.iter().find(|row| Some(row.id.as_str()) == check.as_deref())?;
+            (check.is_cutscene() && !check.pictures.is_empty()).then_some(0)
+        });
+        self.play_check.page = PageState { view, game, kind, level: kept_level, check: check.clone(), picture };
         let page = super::super::shell::LinkPage::LevelChecks;
         if self.front_page() != super::super::shell::Page::Link(page) {
             self.open_link_page(page);
@@ -98,6 +103,20 @@ impl App {
                 self.play_check_preview(game, name, at)?;
             }
         }
+        Ok(())
+    }
+    pub(crate) fn play_check_picture(&mut self, picture: Option<usize>) -> Result<(), String> {
+        let state = &self.play_check.page;
+        if let Some(n) = picture {
+            let level = state.game.zip(state.level.as_deref()).ok_or("Choose a level check first.")?;
+            let report = self.play_check.level(level.0, level.1)?;
+            let check = report.checks.iter().find(|row| Some(row.id.as_str()) == state.check.as_deref())
+                .ok_or("Choose a check with recorded pictures first.")?;
+            if n >= check.pictures.len() {
+                return Err("The check did not save a picture at that index.".into());
+            }
+        }
+        self.play_check.page.picture = picture;
         Ok(())
     }
 }

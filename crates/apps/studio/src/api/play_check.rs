@@ -14,8 +14,10 @@ const START: &str = "play_check.start";
 const STATE: &str = "play_check.state";
 const STOP: &str = "play_check.stop";
 const OPEN: &str = "play_check.open";
+const VISIT: &str = "play_check.visit";
 const SHOW: &str = "play_check.show";
 const KNOWN: &str = "play_check.known";
+const PICTURE: &str = "play_check.picture";
 const STATE_RESULT: &str = r#"{"state":"idle|starting|running|stopping|stopped|done|failed","out":"string","report":"object|null","page":"object","level?":"object","error":"string|null","opening":"object|null","opened":"object|null"}"#;
 
 pub(super) struct PlayCheckApi;
@@ -34,9 +36,14 @@ impl Provider for PlayCheckApi {
             def(SHOW, "Show Level checks or open the saved fault, physics or campaign page. Use game and level to show its report, and check to select a result.",
                 r#"{"view":"levels|fault|physics|campaign","game?":"halo1|halo2|halo3","level?":"string","check?":"string","kind?":"campaign|multiplayer"}"#,
                 STATE_RESULT, r#"{"view":"fault","game":"halo1","level":"bloodgulch"}"#),
+            def(PICTURE, "Show a picture from the selected check. A null index returns to the level view.",
+                r#"{"index":"integer|null"}"#, STATE_RESULT, r#"{"index":0}"#),
             def(KNOWN, "Mark a saved failure as known, or clear its mark. Undo and Redo on Level checks take this step.",
                 r#"{"game":"halo1|halo2|halo3","level":"string","check":"string","known":"boolean"}"#,
                 r#"{"known":"boolean"}"#, r#"{"game":"halo1","level":"bloodgulch","check":"opens","known":true}"#),
+            def(VISIT, "Open the level at a recorded check, including a passing movement trial. Set play true to start the game at its recorded position.",
+                r#"{"game":"halo1|halo2|halo3","level":"string","check":"string","play?":"boolean"}"#,
+                STATE_RESULT, r#"{"game":"halo1","level":"bloodgulch","check":"physics.halo1.walk.forward","play":true}"#),
             def(OPEN, "Open a failed check in World, frame its position, select its placement where known, and start Studio's game for a manual retry. Read the opening result with play_check.state. Set play false to inspect the level without playing.",
                 r#"{"game":"halo1|halo2|halo3","level":"string","check":"check id from the report","play?":"boolean"}"#,
                 r#"{"requested":"boolean","game":"halo1|halo2|halo3","level":"string","check":"string"}"#,
@@ -55,8 +62,13 @@ impl Provider for PlayCheckApi {
                     .map(|()| app.play_check.json())
             }
             OPEN => open(app, &p),
+            VISIT => visit(app, &p),
             SHOW => show(app, &p),
             KNOWN => known(app, &p),
+            PICTURE => p.opt_usize("index").and_then(|n| {
+                app.play_check_picture(n).map_err(|why| err(code::REFUSED, why))?;
+                Ok(app.play_check.json())
+            }),
             _ => return None,
         })
     }
@@ -147,4 +159,11 @@ fn known(app: &mut App, p: &P<'_>) -> Reply {
     let known = p.bool("known")?;
     app.play_check_mark(source, level, check, known).map_err(|why| err(code::REFUSED, why))?;
     Ok(json!({"known": app.play_check.known_fault(source, level, check)}))
+}
+
+fn visit(app: &mut App, p: &P<'_>) -> Reply {
+    let source = game(p.str("game")?)?;
+    let play = p.has("play") && p.bool("play")?;
+    app.play_check_visit(source, p.str("level")?, p.str("check")?, play).map_err(|why| err(code::REFUSED, why))?;
+    Ok(app.play_check.json())
 }

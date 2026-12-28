@@ -88,17 +88,13 @@ impl LevelChecks {
         }
 
         let frames = chosen.map_or(&[][..], |c| c.pictures.as_slice());
-        let evidence_id = format!("{}:{}", level.load_name, chosen.map_or("", |row| row.id.as_str()));
-        self.evidence.use_frames(&evidence_id, frames.len());
-        let frame = self.evidence.shown().and_then(|n| frames.get(n)).and_then(|frame| self.frame_picture(cx, frame));
+        let frame = cx.app.play_check.page.picture.and_then(|n| frames.get(n)).and_then(|frame| self.frame_picture(cx, frame));
         if let Some(frame) = frame {
             report::image(ui, picture, Some(frame), Icon::Picture);
         } else {
-            let visible = world(cx, picture, &result);
-            if visible && let Some(row) = chosen && let Some(p) = row.position {
-                let at = cx.app.session.camera().project(p.map(|x| x as f32), picture.width() / picture.height().max(1.0));
-                if let Some(at) = at {
-                    report::points(ui, picture, &[report::Point {
+            if let Some(world) = world(cx, picture, &result) && let Some(row) = chosen && let Some(p) = row.position {
+                if let Some(at) = world.project(p) {
+                    report::points(ui, world.area, &[report::Point {
                         id: "checks-fault-place", at, label: "!", caption: &title, status: tone, selected: true,
                     }], false);
                 }
@@ -142,33 +138,14 @@ impl LevelChecks {
                 let title = std::path::Path::new(frame).file_stem().and_then(|stem| stem.to_str())
                     .map_or_else(|| format!("Picture {}", n + 1), |stem| stem.replace(['-', '_'], " "));
                 let pic = self.frame_picture(cx, frame);
-                if report::frame(cx.ui, &format!("checks-frame-{n}"), &title, pic, self.evidence.shown() == Some(n)) {
-                    self.evidence.pick(n);
+                if report::frame(cx.ui, &format!("checks-frame-{n}"), &title, pic, cx.app.play_check.page.picture == Some(n)) {
+                    let pick = (cx.app.play_check.page.picture != Some(n)).then_some(n);
+                    if let Err(why) = cx.app.play_check_picture(pick) {
+                        cx.app.error(why);
+                    }
                 }
             }
         });
-    }
-}
-
-#[derive(Default)]
-pub(super) struct Evidence {
-    key: String,
-    frame: Option<usize>,
-}
-
-impl Evidence {
-    pub(super) fn use_frames(&mut self, key: &str, frames: usize) {
-        if self.key != key {
-            self.key = key.to_owned();
-            self.frame = None;
-        }
-        self.frame = self.frame.filter(|n| *n < frames);
-    }
-
-    pub(super) fn shown(&self) -> Option<usize> { self.frame }
-
-    pub(super) fn pick(&mut self, n: usize) {
-        self.frame = if self.frame == Some(n) { None } else { Some(n) };
     }
 }
 
@@ -185,7 +162,18 @@ pub(super) fn no_report(ui: &Ui, area: Area, title: &str, note: &str) {
     area.draw(ui, |area| { feedback::empty(ui, "checks-no-report", Icon::Level, title, note, None, area.size()); });
 }
 
-pub(super) fn world(cx: &mut Cx<'_, '_>, area: Area, result: &LevelReport) -> bool {
+pub(super) struct World {
+    pub area: Area,
+    camera: scenario_edit::geometry::Camera,
+}
+
+impl World {
+    pub(super) fn project(&self, position: [f64; 3]) -> Option<[f32; 2]> {
+        self.camera.project(position.map(|v| v as f32), self.area.width() / self.area.height().max(1.0))
+    }
+}
+
+pub(super) fn world(cx: &mut Cx<'_, '_>, area: Area, result: &LevelReport) -> Option<World> {
     let level = &result.level;
     let correct = if level.game == Game::Halo2 {
         cx.app.loaded_map() == Some(level.name.as_str())
@@ -198,19 +186,37 @@ pub(super) fn world(cx: &mut Cx<'_, '_>, area: Area, result: &LevelReport) -> bo
         let title = if cx.app.play_check.opening() { "Opening the level…" } else { "No level picture" };
         let note = cx.app.play_check.open_error().unwrap_or("The level's source needs to be available to show its picture.");
         no_report(cx.ui, area, title, note);
-        return false;
+        return None;
     }
     let ui = cx.ui;
     area.draw(ui, |area| {
-        let mut available = false;
+        let mut world = None;
         touch::still(ui, "##check-level-picture", area.size(), || {
             cx.studio.play.prepare_world(cx.app);
             let shown = cx.studio.take_world_picture(cx.app);
-            available = shown.level || shown.engine;
+            let room = crate::ui::game_view::pane(ui).0;
+            let surface = Area::here(ui, room);
+            let feed = if shown.level {
+                cx.app.pairing.level_view.picture()
+            } else if shown.engine {
+                cx.app.pairing.picture.as_ref()
+            } else {
+                None
+            };
+            let frame = feed.and_then(|feed| feed.frame());
+            if let Some(frame) = frame {
+                let dims = [frame.width, frame.height];
+                let pose = crate::play::camera::Pose::of(cx.app.session.camera(), room[0] / room[1]);
+                if let Some(pose) = pose {
+                    let crop = crate::play::pane_size::crop(room, dims, 1.0);
+                    let camera = crate::ui::game_view::picture_camera(pose, frame.camera, dims, crop);
+                    world = Some(World { area: surface, camera });
+                }
+            }
             cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
         });
-        available
-    }).unwrap_or(false)
+        world
+    }).flatten()
 }
 
 pub(super) fn retry_buttons<'a>(app: &'a App, result: &LevelReport, check: Option<&CheckResult>, try_words: &'a str) -> [Button<'a>; 2] {
@@ -221,9 +227,9 @@ pub(super) fn retry_buttons<'a>(app: &'a App, result: &LevelReport, check: Optio
             .icon(Icon::Repeat).off(app.play_check_run_off().or(source)),
         Button::new("checks-try-here", try_words, "Starts the game at the recorded position")
             .tone(Tone::Primary).off(app.play_check_try_off().or(source).or(match check {
-                Some(c) if c.status == Status::Failed && c.position.is_some() => None,
-                Some(c) if c.position.is_none() => Some("This check did not record a position"),
-                _ => Some("Select a saved fault to try"),
+                Some(c) if c.position.is_some() => None,
+                Some(_) => Some("This check did not record a position"),
+                _ => Some("Select a check with a recorded position"),
             })),
     ]
 }
@@ -280,10 +286,12 @@ pub(super) fn label(check: &CheckResult) -> String {
         "campaign.script_devices" => "Doors and bridges",
         "campaign.checkpoint" => "Saves",
         "campaign.end" => "To the end",
-        any if any.contains(".drive.") => match any.rsplit('.').next() {
+        any if any.contains(".drive.") || any.contains(".seat.") => match any.rsplit('.').next() {
             Some("forward") => "Full throttle",
             Some("turn") => "Turning circle",
-            Some("brake") => "Coast to a stop",
+            Some("brake" | "stop") => "Coast to a stop",
+            Some("enter") => "Get in",
+            Some("exit") => "Get out",
             Some("fly") => "Climb",
             _ => any,
         },

@@ -28,7 +28,6 @@ pub(super) struct LevelChecks {
     difficulty: Option<usize>,
     pictures: MapListUi,
     art: BTreeMap<String, Option<Arc<Picture>>>,
-    evidence: detail::Evidence,
     physics: physics::Physics,
 }
 
@@ -47,7 +46,7 @@ impl Ask {
             Self::Run(spec) => app.play_check_start(spec),
             Self::Stop => app.play_check.stop(),
             Self::Show(view, game, level, check) => app.show_play_checks(view, Some(game), level.as_deref(), check.as_deref()),
-            Self::Open { game, name, check, play } => app.play_check_open(game, &name, &check, play),
+            Self::Open { game, name, check, play } => app.play_check_visit(game, &name, &check, play),
             Self::Known { game, name, check, known } => app.play_check_mark(game, &name, &check, known),
             Self::Overview { game, name } => app.play_check_preview(game, &name, None),
         }
@@ -63,7 +62,8 @@ impl Screen for LevelChecks {
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         cx.app.poll_play_check_catalogue();
-        let (nav, body) = report::split(cx.ui, cx.room);
+        let wide = matches!(cx.app.play_check.page.view, View::Physics | View::Campaign);
+        let (nav, body) = report::split(cx.ui, cx.room, wide);
         let ask = match cx.app.play_check.page.view {
             View::Levels => self.levels(cx, nav, body),
             View::Fault => self.fault(cx, nav, body),

@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use crate::{CheckResult, Game, Group, Kind, Level, Status};
+use crate::{CheckResult, Game, Group, Kind, Level, MotionSample, Status};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FaultKind {
@@ -615,7 +615,9 @@ fn standing(reply: &Value) -> CheckResult {
     let ok = count > 0 && drift <= 0.25;
     CheckResult::new(Group::Walk, "walk.stand", verdict(ok),
         format!("Player one had support on {count} ticks and drifted {drift:.3} world units. The drift allowance is 0.25."))
+        .expecting("Remain supported and drift no more than 0.25 units.")
         .number("supported_ticks", count as f64).number("drift", drift)
+        .with_motion(probe_motion(reply))
 }
 
 fn walking(reply: &Value) -> CheckResult {
@@ -640,7 +642,9 @@ fn walking(reply: &Value) -> CheckResult {
     let walked = (a[0] - b[0]).hypot(a[1] - b[1]);
     CheckResult::new(Group::Walk, "walk.forward", verdict(walked >= 0.25 && speed >= 0.25),
         format!("Player one moved {walked:.3} world units at a peak {speed:.3} units per second. The minimum for each is 0.25."))
+        .expecting("Walk at least 0.25 units and reach at least 0.25 units a second.")
         .number("distance", walked).number("peak_speed", speed)
+        .with_motion(probe_motion(reply))
 }
 
 fn jumping(reply: &Value) -> CheckResult {
@@ -668,7 +672,18 @@ fn jumping(reply: &Value) -> CheckResult {
     let rise = (peak - height).max(0.0);
     CheckResult::new(Group::Walk, "walk.jump", verdict(rise >= 0.15 && airborne > 0),
         format!("Player one rose {rise:.3} world units and spent {airborne} ticks ({:.2} seconds) airborne. The minimum rise is 0.15.", airborne as f64 / 30.0))
+        .expecting("Rise at least 0.15 units and leave the floor.")
         .number("height", rise).number("airborne_ticks", airborne as f64).number("airborne_seconds", airborne as f64 / 30.0)
+        .with_motion(probe_motion(reply))
+}
+
+fn probe_motion(reply: &Value) -> impl Iterator<Item = MotionSample> + '_ {
+    std::iter::once(&reply["initial"]).chain(reply["ticks"].as_array().into_iter().flatten())
+        .filter_map(|row| Some(MotionSample {
+            tick: row["tick"].as_u64()?,
+            position: point(&row["position"])?,
+            speed: row["speed"].as_f64(),
+        }))
 }
 
 fn performance<E>(run: &mut Checks<'_, E>) -> Result<(), E> {

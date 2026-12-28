@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use dear_imgui_rs::{TableColumnWidth, Ui};
-use play_check::{CheckResult, Game, Group, LevelReport, Status};
+use play_check::{CheckResult, Game, Group, LevelReport, MotionSample, Status};
 
 use crate::ui::kit::{feedback, field::Combo, report, row, tabs, words};
 use crate::ui::kit::button::Button;
@@ -11,7 +11,7 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::shell::Cx;
 
-use super::{Ask, LevelChecks, View, levels, status};
+use super::{Ask, LevelChecks, View, status};
 use super::detail::{self, label, retry, retry_buttons, select_check, show_check};
 
 const MOVERS: [Game; 3] = Game::ALL;
@@ -20,6 +20,8 @@ const MOVERS: [Game; 3] = Game::ALL;
 pub(super) struct Physics {
     subject: Option<String>,
     comparison: usize,
+    tick: u64,
+    trial: String,
 }
 
 impl LevelChecks {
@@ -49,6 +51,11 @@ impl LevelChecks {
         let comparison = self.physics.comparison.clamp(1, 2);
         let selected = chosen.and_then(|trial| trial.rows[comparison].or(trial.rows[0]));
         let level_title = cx.app.play_check_level_title(level);
+        let choice = chosen.map_or_else(String::new, |trial| format!("{}:{}", level.load_name, trial.id));
+        if choice != self.physics.trial {
+            self.physics.trial = choice;
+            self.physics.tick = 0;
+        }
 
         let mut left = Dock::new(ui, nav);
         left.cut(Edge::Top, Len::Is(report::BAR));
@@ -105,7 +112,7 @@ impl LevelChecks {
             ask = retry(hit, &result, selected, chosen.map(|row| row.group));
         }
 
-        detail::world(cx, dock.rest(), &result);
+        let world = detail::world(cx, dock.rest(), &result);
         let mut foot = Dock::new(ui, numbers);
         let bar = foot.cut(Edge::Top, Len::Is(report::BAR));
         let mut line = Dock::new(ui, bar.paint(t::WINDOW).pad(Pad::sides(space::EDGE, 0.0)));
@@ -116,12 +123,49 @@ impl LevelChecks {
         line.cut(Edge::Right, Len::Is(tabs::switch_width(ui, &choices))).draw(ui, |_| {
             if let Some(n) = tabs::switch(ui, "checks-physics-compare", &choices, comparison - 1) {
                 self.physics.comparison = n + 1;
+                self.physics.tick = 0;
             }
         });
         report::line(ui, line.rest(), t::LABEL, "Side by side");
         let chart = foot.rest();
         if let Some(trial) = chosen {
-            chart.draw(ui, |area| metrics(ui, area, trial, comparison));
+            let tracks = [trial.rows[0], trial.rows[comparison]].map(|r| r.map_or(&[][..], |r| r.motion.as_slice()));
+            let max_tick = tracks.iter().filter_map(|track| Some(track.last()?.tick.checked_sub(track.first()?.tick)?))
+                .max().unwrap_or_default();
+            let compare_title = if comparison == 1 { "Halo 2 physics" } else { "Halo 3 physics" };
+            if let Some(world) = world {
+                let names = ["Halo 1 physics", compare_title];
+                let points: Vec<_> = tracks.into_iter().enumerate().filter_map(|(n, track)| {
+                    let first = track.first()?.tick;
+                    let picked = track.iter().min_by_key(|sample| sample.tick.saturating_sub(first).abs_diff(self.physics.tick))?;
+                    let at = world.project(picked.position)?;
+                    Some(report::Point {
+                        id: if n == 0 { "checks-h1-sample" } else { "checks-compare-sample" },
+                        at, label: if n == 0 { "1" } else { "2" }, caption: names[n],
+                        status: feedback::Level::Info, selected: true,
+                    })
+                }).collect();
+                report::points(ui, world.area, &points, false);
+                let legend = world.area.inset(crate::ui::kit::layout::Stick::TopLeft,
+                    [report::TRACE_LEGEND, report::TRIAL], Pad::all(space::EDGE));
+                report::trace_key(ui, legend.paint(t::WINDOW).pad(Pad::sides(space::EDGE, 0.0)), names[0], names[1]);
+            }
+            let mut detail = Dock::new(ui, chart);
+            if max_tick > 0 {
+                self.physics.tick = self.physics.tick.min(max_tick);
+                let footer = detail.cut(Edge::Bottom, Len::Is(report::GROUP));
+                let caption = format!("Tick {} of {max_tick}", self.physics.tick);
+                report::line(ui, footer, t::LABEL, &caption);
+                for (id, name, measure) in [
+                    ("checks-physics-speed", "Speed", speed as fn(&MotionSample) -> Option<f32>),
+                    ("checks-physics-height", "Height", height),
+                ] {
+                    let values = tracks.map(|track| trace(track, measure));
+                    let area = detail.cut(Edge::Top, Len::Is(report::TRACE_ROW));
+                    report::traces(ui, area, id, name, [&values[0], &values[1]], max_tick, &mut self.physics.tick);
+                }
+            }
+            detail.rest().draw(ui, |area| metrics(ui, area, trial, comparison));
         } else {
             detail::no_report(ui, chart, "Not checked yet", "Run a physics check to compare measurements.");
         }
@@ -156,7 +200,7 @@ fn trials(result: &LevelReport) -> Vec<Trial<'_>> {
             Group::Walk => "player",
             _ => row.thing.as_deref().or_else(|| {
                 let remaining = id.strip_prefix("vehicles.")?;
-                remaining.split_once(".drive.").map(|(name, _)| name)
+                remaining.rsplit_once(".seat.").or_else(|| remaining.rsplit_once(".drive.")).map(|(name, _)| name)
                     .or_else(|| remaining.rsplit_once('.').map(|(name, _)| name))
             }).unwrap_or("vehicles"),
         };
@@ -233,4 +277,21 @@ fn metric_name(key: &str) -> String {
         "peak_speed" => "Peak speed (units a second)".into(),
         _ => key.replace('_', " "),
     }
+}
+
+fn height(sample: &MotionSample) -> Option<f32> {
+    Some(sample.position[2] as f32)
+}
+
+fn speed(sample: &MotionSample) -> Option<f32> {
+    sample.speed.map(|speed| speed as f32)
+}
+
+fn trace(samples: &[MotionSample], value: fn(&MotionSample) -> Option<f32>) -> Vec<(u64, f32)> {
+    let Some(first) = samples.first() else { return Vec::new() };
+    samples.iter().filter_map(|sample| {
+        let value = value(sample)?;
+        if !value.is_finite() { return None; }
+        Some((sample.tick.checked_sub(first.tick)?, value))
+    }).collect()
 }
