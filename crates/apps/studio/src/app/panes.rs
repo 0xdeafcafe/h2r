@@ -5,8 +5,8 @@
 //! and the session keeps it.
 //!
 //! Which of the window's own panes at the foot is open (Problems, Output,
-//! the Console...) is `Frame::drawer`'s, on every page alike, and their
-//! height `Widths::drawer`'s.
+//! the Console...) is `Frame::drawer`'s, on every page alike. Their sizes
+//! are kept under `WINDOW`.
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
@@ -59,6 +59,12 @@ impl Place {
     pub fn parse(id: &str) -> Option<Place> {
         Self::ALL.into_iter().find(|p| p.id() == id.trim().to_ascii_lowercase())
     }
+
+    /// The measurement a drawer's grip changes. Both right-hand places
+    /// slide out with the full height of their column.
+    pub fn drawer_size(self) -> Place {
+        if self == Self::Below { Self::Right } else { self }
+    }
 }
 
 /// One screen's arrangement: what differs from how it starts.
@@ -66,6 +72,9 @@ impl Place {
 pub struct Layout {
     /// How wide a place is (how tall, for `Below` and `Foot`).
     pub sizes: BTreeMap<Place, f32>,
+    /// What each pane asks for, by measurement. A null entry uses the
+    /// pane's own default even if the place has a saved size.
+    size_by_pane: BTreeMap<String, BTreeMap<Place, Option<f32>>>,
     /// The pane in front at a place.
     pub front: BTreeMap<Place, String>,
     /// The panes that are not where they start.
@@ -116,6 +125,10 @@ impl Layout {
     fn snapshot(&self) -> Value {
         json!({
             "sizes": self.sizes.iter().map(|(p, v)| (p.id().to_owned(), json!(v))).collect::<serde_json::Map<_, _>>(),
+            "size_by_pane": self.size_by_pane.iter().map(|(id, sizes)| {
+                let sizes = sizes.iter().map(|(p, v)| (p.id().to_owned(), json!(v))).collect::<serde_json::Map<_, _>>();
+                (id.clone(), Value::Object(sizes))
+            }).collect::<serde_json::Map<_, _>>(),
             "front": self.front.iter().map(|(p, id)| (p.id().to_owned(), json!(id))).collect::<serde_json::Map<_, _>>(),
             "moved": self.moved.iter().map(|(id, p)| (id.clone(), json!(p.id()))).collect::<serde_json::Map<_, _>>(),
             "shut": self.shut,
@@ -139,8 +152,25 @@ impl Layout {
                 layout.resize(place, size.as_f64().map(|v| v as f32));
             }
         }
+        for (id, sizes) in map("size_by_pane") {
+            for (place, value) in sizes.as_object().into_iter().flatten() {
+                if let Some(place) = Place::parse(place) {
+                    if value.is_null() {
+                        layout.size_by_pane.entry(id.clone()).or_default().insert(place, None);
+                    } else if let Some(value) = points(value.as_f64().map(|n| n as f32)) {
+                        layout.size_by_pane.entry(id.clone()).or_default().insert(place, Some(value));
+                    }
+                }
+            }
+        }
         layout
     }
+}
+
+pub const PANE_MIN: f32 = 80.0;
+
+fn points(value: Option<f32>) -> Option<f32> {
+    value.filter(|v| v.is_finite() && *v > 0.0).map(|v| v.round().max(PANE_MIN))
 }
 
 /// A pane of the page in front, as the last frame had it.
@@ -168,6 +198,8 @@ pub struct Panes {
     /// The key of the page last drawn, and its panes.
     pub screen: &'static str,
     pub seen: Vec<Seen>,
+    /// Pin commands from `shell.panel`, answered by the shell on its next frame.
+    pub(crate) pins: Vec<(&'static str, bool)>,
 }
 
 impl Panes {
@@ -210,6 +242,16 @@ impl Panes {
         self.kept.entry(screen.to_owned()).or_default()
     }
 
+    /// A pane's saved size, where a saved null selects its own default.
+    pub fn pane_size(&self, screen: &str, pane: &str, at: Place) -> Option<Option<f32>> {
+        self.kept.get(screen)?.size_by_pane.get(pane)?.get(&at).copied()
+    }
+
+    /// Save a size for this pane, including a reset of the place's default.
+    pub fn size_pane(&mut self, screen: &str, pane: &str, at: Place, to: Option<f32>) {
+        self.edit(screen).size_by_pane.entry(pane.to_owned()).or_default().insert(at, points(to));
+    }
+
     /// `screen` starts with the panes at `away` put away, for as long as
     /// nobody has arranged it.
     pub fn starts(&mut self, screen: &str, away: &[Place]) {
@@ -231,12 +273,13 @@ impl Panes {
     /// Every pane back where it starts.
     pub fn reset(&mut self) {
         self.kept.clear();
+        self.pins.clear();
         self.fresh = true;
     }
 
     /// Null while there is nothing to keep, so the next start is fresh too.
     pub fn snapshot(&self) -> Value {
-        if self.fresh {
+        if self.fresh && self.kept.values().all(|l| l.size_by_pane.is_empty()) {
             return Value::Null;
         }
         let kept = self.kept.iter().filter(|(_, l)| **l != Layout::default());

@@ -116,6 +116,8 @@ icons! {
         r##"<path fill='#d0d0d0' d='M1 1h14v14H1z'/><path fill='#4ea6ea' d='M2.300 13.700L13.700 2.300v11.400z'/><path fill='#fff' d='M2.300 2.300h11.400L2.300 13.700z'/>"##
     Pin "Keep a tab or a pane."
         r##"<path fill='#d0d0d0' d='M4.500 1h7v1.200h-1V8H12v1.300H8.700V14H7.300V9.300H4V8h1.500V2.200h-1z'/><path fill='#2d2d30' d='M6.700 2.200h1.600V8H6.700z'/>"##
+    PinSideways "A pane that can be put away."
+        r##"<g transform='rotate(-90 8 8)'><path fill='#d0d0d0' d='M4.500 1h7v1.200h-1V8H12v1.300H8.700V14H7.300V9.300H4V8h1.500V2.200h-1z'/><path fill='#2d2d30' d='M6.700 2.200h1.600V8H6.700z'/></g>"##
     Close "Close, remove."
         r##"<path fill='none' stroke='#d0d0d0' stroke-width='1.7' d='M3.500 3.500l9 9M12.500 3.500l-9 9'/>"##
     Down "The arrow of a combo and a menu."

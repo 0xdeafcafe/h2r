@@ -31,6 +31,10 @@ pub(super) fn status_hint(_: &Cx<'_, '_>, _: Option<WindowPane>, _: bool) -> Opt
     None
 }
 
+pub(super) fn shows_work(_: &Cx<'_, '_>, _: &str) -> bool {
+    false
+}
+
 /// What the panes keep between frames.
 #[derive(Default)]
 pub(super) struct Panes {

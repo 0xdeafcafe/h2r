@@ -4,7 +4,7 @@
 //! out from there, and moving the keyboard between them. Where they are
 //! kept is `app::panes`.
 
-use dear_imgui_rs::{PopupQueryFlags, StyleVar, Ui, WindowFlags};
+use dear_imgui_rs::{MouseButton, PopupQueryFlags, StyleVar, Ui, WindowFlags};
 
 use super::focus::{self, Holder, Part};
 use super::places::{self, Placed};
@@ -76,14 +76,42 @@ impl Group {
 }
 
 /// How a group stands.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 enum Look {
     /// Docked, the nth (from 1) the keys go to.
     Docked(u8),
     /// Alone over the page.
     Filled,
     /// Over the page's edge; just now, when `true`.
-    Out(bool),
+    Out { fresh: bool, grip: Grip },
+}
+
+#[derive(Clone, Copy)]
+struct Grip {
+    place: Place,
+    ends: [f32; 2],
+    usual: f32,
+}
+
+impl Grip {
+    fn show(self, ui: &Ui, id: &str, rail: Area, to: &mut f32, locked: bool) -> bool {
+        let upright = places::upright(self.place);
+        rail.draw(ui, |rail| {
+            rail.paint(t::WINDOW);
+            Splitter {
+                id,
+                upright,
+                length: rail.size()[usize::from(upright)],
+                after: self.place != Place::Left,
+                usual: &[self.usual.clamp(self.ends[0], self.ends[1])],
+                ends: self.ends,
+            }.show_with_lock(ui, to, locked)
+        }).unwrap_or(false)
+    }
+
+    fn saved_size(self, to: f32) -> Option<f32> {
+        (to != self.usual.clamp(self.ends[0], self.ends[1])).then_some(to)
+    }
 }
 
 /// What was done to a pane, by its place in the list.
@@ -147,17 +175,51 @@ fn usual(items: &[Item], groups: &[Group], place: Place, height: f32) -> f32 {
 }
 
 /// How big it is now, and the width of the whole right column for `Right`.
-fn measure(app: &App, layout: &Layout, items: &[Item], groups: &[Group], place: Place, height: f32) -> f32 {
-    let kept = if place == Place::Foot { app.frame.widths.drawer } else { layout.sizes.get(&place).copied() };
-    kept.unwrap_or_else(|| usual(items, groups, place, height))
+fn size_owner<'a>(id: &'a str, item: &Item) -> &'a str {
+    if item.fixed() { WINDOW } else { id }
 }
 
-fn resize(app: &mut App, id: &str, place: Place, to: Option<f32>) {
-    if place == Place::Foot {
-        app.frame.widths.drawer = to;
-    } else {
-        app.frame.panes.edit(id).resize(place, to);
+fn usual_pane(item: &Item, place: Place) -> f32 {
+    if item.pane.place == place { item.pane.size } else { Pane::usual(place) }
+}
+
+fn kept_size(app: &App, id: &str, item: &Item, place: Place) -> Option<Option<f32>> {
+    app.frame.panes.pane_size(size_owner(id, item), item.pane.id, place)
+}
+
+fn place_size(app: &App, layout: &Layout, place: Place) -> Option<f32> {
+    if place == Place::Foot { app.frame.widths.drawer } else { layout.sizes.get(&place).copied() }
+}
+
+fn measured_pane(app: &App, id: &str, item: &Item, place: Place, legacy: Option<f32>) -> f32 {
+    kept_size(app, id, item, place).unwrap_or(legacy).unwrap_or_else(|| usual_pane(item, place))
+}
+
+fn resize(app: &mut App, id: &str, item: &Item, place: Place, to: Option<f32>) {
+    app.frame.panes.size_pane(size_owner(id, item), item.pane.id, place, to);
+}
+
+/// The front tab for a splitter. If only the lower right pane is open, it
+/// owns the width of the whole column.
+fn at_front<'a>(items: &'a [Item], groups: &[Group], place: Place) -> Option<&'a Item> {
+    let at = |place| groups.iter().find(|g| g.place == place).map(|g| &items[g.front()]);
+    at(place).or_else(|| if place == Place::Right { at(Place::Below) } else { None })
+}
+
+fn measure(app: &App, id: &str, layout: &Layout, items: &[Item], groups: &[Group], place: Place, height: f32) -> (f32, bool) {
+    let default = usual(items, groups, place, height);
+    if let Some(item) = at_front(items, groups, place)
+        && let Some(size) = kept_size(app, id, item, place)
+    {
+        return (size.unwrap_or_else(|| if place == Place::Below { default } else { usual_pane(item, place) }), size.is_some());
     }
+    if let Some(item) = at_front(items, groups, place).filter(|_| place == Place::Right)
+        && let Some(below) = at_front(items, groups, Place::Below).filter(|below| below.pane.id != item.pane.id)
+        && let Some(size) = kept_size(app, id, below, place).flatten()
+    {
+        return (size, true);
+    }
+    (place_size(app, layout, place).unwrap_or(default), false)
 }
 
 pub(super) fn popup_open(ui: &Ui) -> bool {
@@ -317,7 +379,13 @@ impl Shell {
                 self.want = tries.checked_sub(1).map(|left| (to, left));
             }
         }
-        if self.has != Part::Out && self.want.is_none() {
+        // Keyboard focus can move during a press or a drag. A drawer only
+        // goes away on an actual outside press or an explicit command.
+        if !popup && focus::pointed()
+            && [MouseButton::Left, MouseButton::Right].into_iter().any(|button| cx.ui.is_mouse_clicked(button))
+            && focus::part_at(&self.parts, cx.ui.io().mouse_pos()) == Some(Part::Document)
+            && !self.out.is_some_and(|id| window_panes::shows_work(cx, id))
+        {
             self.out = None;
         }
     }
@@ -420,6 +488,12 @@ impl Shell {
             self.want = None;
         }
         self.follow(cx, id);
+        for (pane, pinned) in std::mem::take(&mut cx.app.frame.panes.pins) {
+            if let Some(i) = items.iter().position(|item| item.pane.id == pane) {
+                let at = place_of(&cx.app.frame.panes.layout(id), &items[i]);
+                self.answer(cx, id, &items, if pinned { Ask::Pin(i) } else { Ask::PutAway(at) });
+            }
+        }
         let mut layout = cx.app.frame.panes.layout(id);
         if self.seek.is_some() && layout.away.remove(&Place::Left) {
             // A pane at the left that was put away comes back to be searched.
@@ -512,8 +586,12 @@ impl Shell {
         let out = self.out.and_then(|id| away.iter().find_map(|g| Some((g.place, *g.here.iter().find(|&&i| items[i].pane.id == id)?))));
         self.out = out.map(|(_, i)| items[i].pane.id);
         if let Some((place, i)) = out {
-            let column = if place == Place::Below { Place::Right } else { place };
-            let at = places::slid_out(r, place, measure(cx.app, &layout, &items, &away, column, r.height()));
+            let column = place.drawer_size();
+            let extent = places::extent(r, column);
+            let ends = places::drawer_ends(extent);
+            let value = measured_pane(cx.app, id, &items[i], column, place_size(cx.app, &layout, column));
+            let at = places::slid_out(r, place, value.clamp(ends[0], ends[1]));
+            let grip = Grip { place: column, ends, usual: usual_pane(&items[i], column) };
             let fresh = matches!(self.want, Some((Part::Out, _)));
             if fresh {
                 self.want = None;
@@ -521,7 +599,7 @@ impl Shell {
                 keys::take();
             }
             self.parts.push((Part::Out, at));
-            self.group(cx, id, &items, &Group { place, here: vec![i], on: 0 }, at, Look::Out(fresh), &mut asks);
+            self.group(cx, id, &items, &Group { place, here: vec![i], on: 0 }, at, Look::Out { fresh, grip }, &mut asks);
             seen.push((i, at));
         }
 
@@ -682,7 +760,7 @@ impl Shell {
         let i = g.front();
         let item = &items[i];
         let p = item.pane;
-        let over = if let Look::Out(fresh) = look { Some(fresh) } else { None };
+        let over = if let Look::Out { fresh, .. } = look { Some(fresh) } else { None };
         let me = if over.is_some() { Part::Out } else { Part::Pane(g.place) };
         let has = self.has == me;
         let n = self.now;
@@ -707,6 +785,22 @@ impl Shell {
         part(cx, &name, r, has, over, |cx| {
             let ui = cx.ui;
             let mut dock = Dock::new(ui, r);
+            if let Look::Out { grip, .. } = look {
+                let edge = match g.place {
+                    Place::Left => Edge::Right,
+                    Place::Right | Place::Below => Edge::Left,
+                    Place::Foot => Edge::Top,
+                };
+                let rail = dock.cut(edge, Len::Is(size::PANE_GAP));
+                let mut to = places::extent(r, grip.place);
+                let locked = cx.app.frame.panel.locked;
+                let grip_id = format!("drawer-grip-{}", p.id);
+                if grip.show(ui, &grip_id, rail, &mut to, locked) {
+                    resize(cx.app, id, item, grip.place, grip.saved_size(to));
+                }
+            }
+            let r = dock.rest();
+            cx.room = r.size();
             dock.top(size::PANE_TITLE, |_| title(cx, item, said.as_deref().unwrap_or(p.words), i, g.place, me, look, asks));
             let tabs_area = dock.cut(Edge::Bottom, Len::Is(foot));
             let content = dock.rest();
@@ -786,7 +880,18 @@ impl Shell {
         let place = |cx: &Cx<'_, '_>, i: usize| place_of(&cx.app.frame.panes.layout(id), &items[i]);
         match ask {
             Ask::Keys(part) => self.want = (part != Part::Out).then_some((part, TRIES)),
-            Ask::Front(i) | Ask::Pin(i) => {
+            Ask::Pin(i) => {
+                let item = &items[i];
+                let at = place(cx, i).drawer_size();
+                if self.out == Some(item.pane.id) && kept_size(cx.app, id, item, at).is_none()
+                    && let Some((_, area)) = self.parts.iter().find(|(part, _)| *part == Part::Out)
+                {
+                    resize(cx.app, id, item, at, Some(places::extent(*area, at)));
+                }
+                self.show(cx, id, item);
+                self.want = Some((Part::Pane(place(cx, i)), TRIES));
+            }
+            Ask::Front(i) => {
                 self.show(cx, id, &items[i]);
                 self.filled = self.filled.map(|_| items[i].pane.id);
                 self.want = Some((Part::Pane(place(cx, i)), TRIES));
@@ -807,6 +912,9 @@ impl Shell {
                 self.want = Some((Part::Pane(place(cx, i)), TRIES));
             }
             Ask::PutAway(at) => {
+                if items.iter().enumerate().any(|(i, item)| self.out == Some(item.pane.id) && place(cx, i) == at) {
+                    self.out = None;
+                }
                 cx.app.frame.panes.put_away(id, at);
                 if at == Place::Foot {
                     cx.studio.show_window_pane(cx.app, None);
@@ -928,41 +1036,27 @@ fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Are
     let has = |place| docked.iter().any(|g| g.place == place);
     let cut = |app: &App| {
         let layout = app.frame.panes.layout(id);
-        places::place(r, has, |place| measure(app, &layout, items, docked, place, r.height()))
+        places::with_sizes(r, has, |place| measure(app, id, &layout, items, docked, place, r.height()))
     };
     let placed = cut(cx.app);
     let mut dragged = false;
     for (place, gap) in &placed.gaps {
+        let Some(item) = at_front(items, docked, *place) else { continue };
         let of = placed.at(*place).or_else(|| placed.at(Place::Below)).unwrap_or_default();
-        let upright = matches!(place, Place::Left | Place::Right);
-        let now = of.size()[usize::from(!upright)];
-        let ends = match place {
-            Place::Left => size::LEFT.1,
-            Place::Right => size::RIGHT.1,
-            Place::Below => [places::PANE, r.height() - places::PANE - size::PANE_GAP],
-            Place::Foot => [places::PANE, r.height() - places::DOCUMENT[1] - size::PANE_GAP],
+        let now = places::extent(of, *place);
+        let grip = Grip {
+            place: *place,
+            ends: places::docked_ends(r, *place, has),
+            usual: if *place == Place::Below { usual(items, docked, *place, r.height()) } else { usual_pane(item, *place) },
         };
-        let usual = usual(items, docked, *place, r.height());
         let gap_id = format!("splitter-{}", place.id());
         let mut to = now;
+        let mut changed = false;
         part(cx, &format!("###{gap_id}"), *gap, false, None, |cx| {
-            gap.paint(t::WINDOW);
-            if locked {
-                return;
-            }
-            let splitter = Splitter {
-                id: &gap_id,
-                upright,
-                length: gap.size()[usize::from(upright)],
-                after: *place != Place::Left,
-                usual: &[usual],
-                // A window too small for them can leave less.
-                ends: [ends[0].min(now), ends[1].max(now)],
-            };
-            splitter.show(cx.ui, &mut to);
+            changed = grip.show(cx.ui, &gap_id, *gap, &mut to, locked);
         });
-        if to != now {
-            resize(cx.app, id, *place, (to != usual).then_some(to));
+        if changed {
+            resize(cx.app, id, item, *place, grip.saved_size(to));
             dragged = true;
         }
     }
@@ -975,15 +1069,15 @@ fn title(cx: &mut Cx<'_, '_>, item: &Item, words: &str, i: usize, place: Place, 
     let ui = cx.ui;
     let p = &item.pane;
     let list = format!("##pane-menu-{}", p.id);
-    let out = matches!(look, Look::Out(_));
+    let out = matches!(look, Look::Out { .. });
     let locked = cx.app.frame.panel.locked;
     let title = Title {
         id: p.id,
         words,
         focused: cx.focused,
         pin: match (p.floats, out) {
-            (true, _) => Pin::Float,
             (_, true) => Pin::Keep,
+            (true, false) => Pin::Float,
             _ => Pin::Hide,
         },
         menu: true,
@@ -993,8 +1087,8 @@ fn title(cx: &mut Cx<'_, '_>, item: &Item, words: &str, i: usize, place: Place, 
         key: if let Look::Docked(n) = look { Bound::Shell(K::Pane(n)) } else { p.key },
     };
     let pin = match (p.floats, out) {
-        (true, _) => Ask::Float(i),
         (_, true) => Ask::Pin(i),
+        (true, false) => Ask::Float(i),
         _ => Ask::PutAway(place),
     };
     match title.show(ui, cx.room[0]) {
@@ -1022,7 +1116,7 @@ fn title(cx: &mut Cx<'_, '_>, item: &Item, words: &str, i: usize, place: Place, 
         }
     }
     menu::rule(ui);
-    let filled = look == Look::Filled;
+    let filled = matches!(look, Look::Filled);
     let (fill, does) = if filled {
         ("Back to its place", "Shows the rest of the page again")
     } else {
@@ -1031,14 +1125,14 @@ fn title(cx: &mut Cx<'_, '_>, item: &Item, words: &str, i: usize, place: Place, 
     if MenuRow::new("pane-fill", fill).does(does).show(ui) {
         asks.push(Ask::Fill(i));
     }
-    if p.floats && MenuRow::new("pane-float", "Unpin").does("Lifts it off the side, to stand beside its field").show(ui) {
+    if p.floats && !out && MenuRow::new("pane-float", "Unpin").does("Lifts it off the side, to stand beside its field").show(ui) {
         asks.push(Ask::Float(i));
     }
     if out {
-        if MenuRow::new("pane-pin", "Keep open").does("Docks the pane where it was").show(ui) {
+        if MenuRow::new("pane-pin", "Keep it open").does("Docks the pane where it was").show(ui) {
             asks.push(Ask::Pin(i));
         }
-    } else if MenuRow::new("pane-hide", "Hide").does("Puts the panes here away to the window's edge").show(ui) {
+    } else if MenuRow::new("pane-hide", "Put it away").does("Puts the panes here away to the window's edge").show(ui) {
         asks.push(Ask::PutAway(place));
     }
     if !stays(p.id) && MenuRow::new("pane-close", "Close").does("Closes the pane. The Window menu brings it back").show(ui) {

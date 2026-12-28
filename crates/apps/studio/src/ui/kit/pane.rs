@@ -47,12 +47,13 @@ pub(crate) enum Pin {
 }
 
 impl Pin {
-    const fn words(self) -> (&'static str, &'static str) {
+    const fn tool(self) -> (Icon, &'static str, &'static str, &'static str) {
         match self {
-            Pin::Hide => ("Hide", "Slides the pane away to the window's edge"),
-            Pin::Dock => ("Pin", "Docks it at the side. It follows the field you pick"),
-            Pin::Float => ("Unpin", "Lifts it off the side, to stand beside its field"),
-            Pin::None | Pin::Keep | Pin::Half => ("Pin", "Keeps the pane open"),
+            Pin::Hide => (Icon::Pin, "Hide", "Put it away", "Slides the pane to the window's edge"),
+            Pin::Keep => (Icon::PinSideways, "Pin", "Keep it open", "Docks the pane at this edge"),
+            Pin::Dock => (Icon::Pin, "Pin", "Pin", "Docks it at the side. It follows the field you pick"),
+            Pin::Float => (Icon::Pin, "Unpin", "Unpin", "Lifts it off the side, to stand beside its field"),
+            Pin::None | Pin::Half => (Icon::Pin, "Pin", "Pin", ""),
         }
     }
 }
@@ -97,11 +98,11 @@ impl Title<'_> {
             let _paint = crate::paint_probe::role("band");
             wash(&dl, [x, y], b, if self.focused { t::ACCENT } else { t::WINDOW });
         }
-        let pin = self.pin.words();
+        let (icon, id, label, does) = self.pin.tool();
         let all = [
-            (self.menu, Icon::Down, "Pane menu", "What the pane can do, and where it can go", PaneHit::Menu),
-            (!matches!(self.pin, Pin::None | Pin::Half), Icon::Pin, pin.0, pin.1, PaneHit::Pin),
-            (self.closes, Icon::Close, "Close", closes, PaneHit::Close),
+            (self.menu, Icon::Down, "Pane menu", "Pane menu", "What the pane can do, and where it can go", PaneHit::Menu),
+            (!matches!(self.pin, Pin::None | Pin::Half), icon, id, label, does, PaneHit::Pin),
+            (self.closes, Icon::Close, "Close", "Close", closes, PaneHit::Close),
         ];
         let tools = all.iter().filter(|(has, ..)| *has).count() as f32 * TITLE_TOOL + TITLE_RIGHT;
         let does = match (self.fills, self.moves) {
@@ -136,9 +137,9 @@ impl Title<'_> {
             });
         }
         let mut left = b[0] - tools;
-        for (_, icon, name, does, answer) in all.into_iter().filter(|(has, ..)| *has) {
+        for (_, icon, id, name, does, answer) in all.into_iter().filter(|(has, ..)| *has) {
             ui.set_cursor_screen_pos([left, mid(y, size::PANE_TITLE, TITLE_TOOL)]);
-            if Tool::new(&format!("{}-{name}", self.id), icon, name, does).side(TITLE_TOOL).over_accent(self.focused).show(ui) {
+            if Tool::new(&format!("{}-{id}", self.id), icon, name, does).side(TITLE_TOOL).over_accent(self.focused).show(ui) {
                 hit = Some(answer);
             }
             left += TITLE_TOOL;
@@ -213,25 +214,35 @@ thread_local! {
 
 impl Splitter<'_> {
     pub(crate) fn show(&self, ui: &Ui, value: &mut f32) -> bool {
+        self.show_with_lock(ui, value, false)
+    }
+
+    pub(crate) fn show_with_lock(&self, ui: &Ui, value: &mut f32, locked: bool) -> bool {
         let axis = usize::from(!self.upright);
         if self.length <= 0.0 {
             return false;
         }
         let mut area = [self.length; 2];
         area[axis] = size::PANE_GAP;
-        let tip = Tip::new("Splitter", "Sizes the panes beside it. Double click gives them their usual size");
+        let tip = Tip::new("Resize", "Drag or use the arrow keys to size the pane. Double click or Return gives it its usual size");
+        let _off = super::touch::disabled::off_if(ui, locked, "The layout is locked: unlock it in View, Layout first");
         let on = tight(ui, || exact(touch(ui, &format!("##{}", self.id), area, &tip)));
         let was = *value;
         let sign = if self.after { -1.0 } else { 1.0 };
-        if on.hovered || on.held {
+        let mut reset = false;
+        if !locked && (on.hovered || on.held) {
             ui.set_mouse_cursor(Some(if self.upright { MouseCursor::ResizeEW } else { MouseCursor::ResizeNS }));
         }
-        if crate::ui::kit::touch::posed().is_none() {
+        if !locked && super::touch::posed().is_none() {
             if on.pressed {
                 DRAGGED.set(Some((on.id, was)));
             }
-            if on.held && let Some((_, from)) = DRAGGED.get().filter(|(id, _)| *id == on.id) {
+            let released = ui.is_mouse_released(MouseButton::Left);
+            if (on.held || released) && let Some((_, from)) = DRAGGED.get().filter(|(id, _)| *id == on.id) {
                 let by = ui.mouse_drag_delta_with_threshold(MouseButton::Left, 0.0)[axis];
+                if released {
+                    DRAGGED.set(None);
+                }
                 *value = if ui.is_key_pressed(Key::Escape) {
                     DRAGGED.set(None);
                     from
@@ -239,23 +250,28 @@ impl Splitter<'_> {
                     caught(from + by * sign, self.usual)
                 };
             }
-            if on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && let Some(usual) = self.usual.first() {
+            if ((on.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) || on.return_pressed(ui))
+                && let Some(usual) = self.usual.first()
+            {
                 DRAGGED.set(None);
                 *value = *usual;
+                reset = true;
             }
             let (more, less) = if self.upright { (Key::RightArrow, Key::LeftArrow) } else { (Key::DownArrow, Key::UpArrow) };
             let step = f32::from(i8::from(on.key(ui, more)) - i8::from(on.key(ui, less)));
             *value += step * STEP * sign;
-            *value = value.clamp(self.ends[0], self.ends[1].max(self.ends[0]));
+            if reset || *value != was {
+                *value = value.clamp(self.ends[0], self.ends[1].max(self.ends[0]));
+            }
         }
         let dl = theme::paint();
         let mut rail = on.min;
         rail[axis] += (size::PANE_GAP - 1.0) * 0.5;
         let mut end = on.max;
         end[axis] = rail[axis] + 1.0;
-        fill(&dl, rail, end, on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT));
+        fill(&dl, rail, end, on.ease(t::LINE, t::ACCENT, t::ACCENT_PRESS));
         on.ring(ui, &dl, false);
-        *value != was
+        reset || *value != was
     }
 }
 
