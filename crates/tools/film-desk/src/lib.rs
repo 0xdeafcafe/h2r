@@ -6,6 +6,7 @@
 
 mod acting;
 mod edit;
+pub mod fly;
 mod lanes;
 pub mod moment;
 mod shots;

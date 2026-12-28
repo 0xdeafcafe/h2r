@@ -55,6 +55,7 @@ pub fn of(frame: &Frame, size: [u32; 2], bones: &dyn Fn(&str, f64) -> Option<Vec
                 Face::Happy => Some((stage::Expression::Smug, 1.0)),
             },
             blink: p.blink as f32,
+            nod: p.nod as f32,
             ..stage::Person::default()
         }
     });
