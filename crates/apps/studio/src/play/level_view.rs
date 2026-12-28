@@ -520,6 +520,18 @@ fn missing() -> String {
     )
 }
 
+/// The most bytes a socket's path may have: macOS keeps 104 for it, its
+/// end included, and Linux 108.
+const SOCKET_MOST: usize = 103;
+
+/// `name` in `dir`, or where paths are short when a long home folder leaves
+/// it no room.
+fn socket_path(dir: &Path, name: &str) -> PathBuf {
+    let fits = |path: &PathBuf| cfg!(not(unix)) || path.as_os_str().len() <= SOCKET_MOST;
+    let short = format!("{}-{name}", ::level_view::BIN);
+    [dir.join(name), std::env::temp_dir().join(&short)].into_iter().find(fits).unwrap_or_else(|| Path::new("/tmp").join(short))
+}
+
 impl Process {
     fn start(program: &Path, data: &Path, n: u32) -> Result<Self, String> {
         let pid = std::process::id();
@@ -527,7 +539,7 @@ impl Process {
         // there for a game.
         let dir = agent_proto::cache_dir().join(::level_view::BIN);
         std::fs::create_dir_all(&dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
-        let socket = dir.join(format!("{pid}-{n}.sock"));
+        let socket = socket_path(&dir, &format!("{pid}-{n}.sock"));
         let _ = std::fs::remove_file(&socket);
         let logs = launch::log_dir(data);
         std::fs::create_dir_all(&logs).map_err(|e| format!("creating {}: {e}", logs.display()))?;

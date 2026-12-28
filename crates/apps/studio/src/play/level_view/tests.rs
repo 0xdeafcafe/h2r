@@ -330,6 +330,17 @@ fn the_program_beside_studio_comes_before_the_one_beside_h2() {
     assert_eq!(find(), Some(studio.join(&name)));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_long_folder_does_not_keep_the_renderer_from_starting() {
+    let short = Path::new("/home/a/cache/level-view");
+    assert_eq!(super::socket_path(short, "12-1.sock"), short.join("12-1.sock"));
+    let long = PathBuf::from("/home").join("a".repeat(120));
+    let path = super::socket_path(&long, "12-1.sock");
+    assert!(path.as_os_str().len() <= super::SOCKET_MOST, "{path:?}");
+    assert!(path.ends_with("level-view-12-1.sock"));
+}
+
 #[test]
 fn a_missing_program_is_said_in_words_once() {
     let t = Temp::new("level-view-missing");
