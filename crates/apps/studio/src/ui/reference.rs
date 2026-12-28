@@ -367,14 +367,6 @@ pub struct CardUi {
     pictures: MapListUi,
 }
 
-/// A tooltip of one line, at most 90 characters, no full stop.
-fn tip(ui: &Ui, text: &str) {
-    debug_assert!(text.chars().count() <= 90 && !text.ends_with('.'), "{text}");
-    if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        tips::says(ui, text);
-    }
-}
-
 /// The words after a card's name: faction, kind and the tips it is for.
 pub fn subtitle(e: &Entry) -> String {
     let mut s = format!("{} \u{b7} {}", bible::faction_name(e.faction), bible::kind_name(e.kind));
@@ -546,7 +538,7 @@ fn actions(ui: &Ui, app: &App, p: &Page, _pics: &HashMap<String, Option<Arc<Pict
                 hit = Some(verb);
             }
             if off.is_none() {
-                tip(ui, why);
+                tips::says(ui, why);
             }
         }
     });

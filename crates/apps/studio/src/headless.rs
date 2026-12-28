@@ -1342,7 +1342,7 @@ mod tests {
             let source = std::fs::read_to_string(file).unwrap();
             let source = source.split("#[cfg(test)]").next().unwrap();
             for (n, line) in source.lines().enumerate() {
-                if line.contains("pub const CHEVRON") {
+                if name.ends_with("/ui/kit/audit.rs") && line.trim_start().starts_with("pub(crate) const CHEVRON: &str") {
                     continue;
                 }
                 // Cut a `//` comment that is not inside a string.
@@ -1399,6 +1399,7 @@ mod tests {
             ("play/stage_act.rs", "time scales"),
             ("play/pane_size.rs", "texture coordinates"),
             ("play/apart.rs", "a sample frame's spheres"),
+            ("play/try_it/course.rs", "grayscale pixels in the course's generated textures"),
         ];
         fn check(src: &Path, file: &Path, found: &mut Vec<String>) {
             if file.is_dir() {

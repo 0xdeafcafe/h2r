@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use dear_imgui_rs::{ChildFlags, Key, StyleColor, Ui, sys};
+use dear_imgui_rs::{ChildFlags, Key, StyleColor, Ui, WindowFlags, sys};
 
 use crate::theme;
 use crate::ui::kit::audit::{Kind, record};
@@ -102,14 +102,14 @@ fn draw(
         let _look = theme::Around::default()
             .pair(sys::ImGuiStyleVar_WindowPadding, theme::CARD_PAD)
             .colour(StyleColor::ChildBg, [0.0; 4]);
-        let mut flags = ChildFlags::ALWAYS_USE_WINDOW_PADDING;
+        let mut flags = ChildFlags::ALWAYS_USE_WINDOW_PADDING | ChildFlags::NAV_FLATTENED;
         let h = if fills {
             (room - band).floor().max(1.0)
         } else {
             flags |= ChildFlags::AUTO_RESIZE_Y;
             0.0
         };
-        ui.child_window("##card-body").size([w, h]).child_flags(flags).build(ui, body);
+        super::window::scroll(ui, "##card-body", [w, h], WindowFlags::empty(), flags, "Section card body", body);
         result
     });
     if let Some(o) = head.fold {
