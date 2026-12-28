@@ -434,7 +434,7 @@ mod tests {
         }
         picture.image = 0;
         job.work.observe(&picture, Frame::Making);
-        job.work.observe(&picture, Frame::Ready { hash: "same", blob: "local" });
+        job.work.observe(&picture, Frame::Ready { hash: "same", blob: "local", bytes: 40 });
         picture.image = 1;
         job.work.observe(&picture, Frame::Making);
         drop(job);

@@ -4,6 +4,7 @@ use super::{Copies, Item, Summary, Upscale};
 use crate::app::map_pack::Picture;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use texture_upscale::{Frame, Source, Texture, tag_key};
 
 type Key = (String, String, u32);
@@ -22,6 +23,18 @@ pub(super) struct Work {
     active: Option<usize>,
     filter: String,
     matches: Vec<usize>,
+    /// Bytes this job has written.
+    bytes: u64,
+    /// When the first picture was begun, and how many were made since.
+    began: Option<Instant>,
+    made: u64,
+}
+
+/// Seconds left for `left` more after `made` took `took`. None until enough
+/// are made to go by.
+fn time_left(took: Duration, made: u64, left: u64) -> Option<u64> {
+    const ENOUGH: u64 = 8;
+    (made >= ENOUGH).then(|| (took.as_secs_f64() / made as f64 * left as f64).round() as u64)
 }
 
 fn thumb(src: &Source, rgba: &[u8]) -> Option<Picture> {
@@ -95,10 +108,12 @@ impl Work {
             }
             Frame::Making => {
                 self.active = Some(n);
+                self.began.get_or_insert_with(Instant::now);
                 "Making"
             }
-            Frame::Ready { hash, blob } => {
-                self.active = None;
+            Frame::Ready { hash, blob, bytes } => {
+                self.bytes += bytes;
+                self.made += u64::from(self.active.take() == Some(n));
                 self.ready.insert(n, (hash.to_owned(), blob.to_owned()));
                 if src.kind == texture_upscale::Kind::Colour && src.width == src.height && src.width >= 256 {
                     self.preferred.entry(src.map.trim_end_matches(".map").to_ascii_lowercase()).or_insert(n);
@@ -142,12 +157,16 @@ impl Upscale {
                 .and_then(|p| p.settings.as_ref()).map(|s| s.scale),
             scale: job.settings.as_ref().unwrap_or(&self.settings).scale,
             seen: job.progress.visited, refused: job.progress.refused,
+            written: job.work.bytes,
             ..Default::default()
         };
+        let (began, made) = (job.work.began, job.work.made);
         if let Some(r) = &job.report {
             out.total = r.all.images;
             out.bytes = if job.phase == "done" { r.all.stored_bytes } else { r.additional_bytes };
             out.seconds = r.seconds;
+            let left = out.total.saturating_sub(complete);
+            out.left = began.filter(|_| job.phase == "building").and_then(|at| time_left(at.elapsed(), made, left));
         }
         out
     }
@@ -244,5 +263,17 @@ mod tests {
         assert_eq!(half.unwrap().width, 4);
         assert!(full.is_none());
         assert!(copies(pack(6, vec![vec![vec![9;144]]]), 0, [2;2]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod time_tests {
+    use super::*;
+
+    #[test]
+    fn the_time_left_goes_by_what_was_made() {
+        assert_eq!(time_left(Duration::from_secs(3), 2, 100), None, "too few to go by");
+        assert_eq!(time_left(Duration::from_secs(20), 10, 90), Some(180));
+        assert_eq!(time_left(Duration::from_secs(20), 10, 0), Some(0));
     }
 }
