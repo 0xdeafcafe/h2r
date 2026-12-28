@@ -117,6 +117,7 @@ fn starting_films_use_the_cast_animations() {
     assert_eq!(start.people[0].animation, actor.walk);
     assert_eq!(end.people[0].animation, actor.idle);
     assert_eq!(end.people[0].animation_time, 0.0);
+    assert_ne!(start.camera.position, end.camera.position);
     for i in 0..3 {
         near(
             mid.people[0].place.position[i],

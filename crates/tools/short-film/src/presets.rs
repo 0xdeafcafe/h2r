@@ -125,7 +125,7 @@ pub fn starting_film(
                     speed: crate::math::length(direction) / duration,
                 },
             });
-            choose(&mut film, Suggestion::Wide);
+            choose(&mut film, Suggestion::Follow);
         }
         Starter::ADance => {
             let person = film.people.first_mut().ok_or("Pick someone to dance")?;
