@@ -1,8 +1,8 @@
 # Studio proof walks
 
-Status: Built. Geometry has a walk on Coagulation. The game check runs separately.
-Code: `crates/apps/studio/src/headless/walks/mod.rs` (`walk`, `Run::open`, `Walk::step`). Tests: `crates/apps/studio/src/headless/walks/geometry.rs` (`coagulation_base_wall`).
-Switch: `H2_DISC` (defaults to `disc/halo2.iso`) and `H2_BIN` (optional), listed in [switches.md](../../runtime/switches.md).
+Status: Geometry and motion walks. Game checks run separately.
+Code: `crates/apps/studio/src/headless/walks/mod.rs` (`walk`, `Run::open`, `Walk::step`). Tests: `crates/apps/studio/src/headless/walks/{geometry,motion}.rs`.
+Switch: `H2_DISC`, `H2_BIN` and `H2_WALK_FILM`, listed in [switches.md](../../runtime/switches.md).
 
 A walk does one editor's main job on the player's disc, from opening a level to
 opening the saved change again. Every edit goes through a control a person can
@@ -26,6 +26,21 @@ person chooses **Edit > Allow unverified geometry writes**.
 Dropping the first `Walk` closes the app. A second one opens the same disc
 and data folder. A ray checks the new surface and material even if the face
 numbers change. Both camera angles have picture checks.
+
+The motion walks each have their own test and data root:
+
+| Walk | Input | Checks |
+|---|---|---|
+| Animation | Coagulation's Warthog graph | Key the turret with a field drag and a typed turn. Save the clip and its action, then pick the saved clip on reopening the graph |
+| Pose | Lockout's Master Chief | Turn the forearm, apply the reopened shelf preset, then save an animation of it for the game |
+| Lip sync | A Miranda line on Delta Approach | Key the opening with the slider and its keyboard control, then reopen the same take |
+| Cinematic | Delta Control | Follow a disc scene to BSP 3 and author two title cues. Reopen the package cinematic and scrub to its second title |
+| Theater | A real recording supplied in `H2_WALK_FILM` | Mark and save two ranges using the transport and keys, then reopen Theater's saved list |
+
+Animation, Pose and Lips draw their own pictures. They load their level
+without starting the World renderer. Theater opens the film without
+starting playback and checks the timeline. Its game handoff holds a local
+copy of the recording and Theater's clip list.
 
 ## Interfaces
 
@@ -71,6 +86,11 @@ repository root, with `H2_DISC` set if the ISO is elsewhere, run
 ```sh
 scripts/agent-build cargo xtask test --lib --disc --no-ledger -p studio -E 'test(=headless::walks::geometry::coagulation_base_wall)'
 ```
+
+Select the motion walks with `-E 'test(headless::walks::motion::)'`.
+Theater needs a recording of at least four seconds from a level on the
+selected disc. Each walk writes its own evidence directory. Native ImGui
+contexts share a lock within one test process.
 
 ## Rules and limits
 

@@ -1,0 +1,807 @@
+//! The native motion editors, over retail content and a real Theater recording.
+
+use std::{fs, path::PathBuf, sync::Arc};
+
+use anyhow::{Context, Result, ensure};
+use dear_imgui_rs::Key;
+use map::{FourCC, TagId};
+use serde_json::json;
+use tags::anim_keys::Kind;
+
+use super::{Button, Run, Step, Walk, picture::Rect, walk, world::point};
+use crate::app::{
+    App, Doc, films, lips,
+    shell::{LinkPage, Page},
+};
+use ::workspace::cinematic::{Cinematic, Player};
+
+const LOCKOUT: &str = "lockout";
+const ANIM_MAP: &str = "coagulation";
+const PACKAGE: &str = "scratch";
+const GRAPH: &str = r"objects\vehicles\warthog\warthog";
+const CLIP_PICTURE: &str = "###clip-picture";
+const POSE_PICTURE: &str = "###rig-picture";
+const LIPS_PICTURE: &str = "###lips-face";
+const LIPS_MAP: &str = "05a_deltaapproach";
+const SOUND: &str = r"sound\dialog\levels\05_deltatemple\cinematics\x05_0110_mir";
+const CINE_MAP: &str = "08b_deltacontrol";
+const CINE_RULER: &str = "##cine-ruler";
+const FILM_FILE: &str = "studio-motion-proof.h2film";
+
+fn open_small(run: &mut Run) -> Result<Walk<'_>> {
+    let mut w = run.open()?;
+    // The animation and audio pictures have their own renderers.
+    w.app.pairing.level_view.enabled = false;
+    w.app.session.build_scenes = false;
+    w.app.audition.headless = true;
+    Ok(w)
+}
+
+fn type_in(w: &mut Walk<'_>, field: &str, words: &str) -> Result<()> {
+    w.click(field)?;
+    w.input(Step::Type(words.into()))
+}
+
+fn open_tag(w: &mut Walk<'_>, group: [u8; 4], path: &str) -> Result<TagId> {
+    let tag = w
+        .app
+        .shown_tags()
+        .tags()
+        .iter()
+        .find(|tag| tag.group == FourCC(group) && tag.name.eq_ignore_ascii_case(path))
+        .context("tag missing on the selected level")?
+        .id;
+    let group = std::str::from_utf8(&group)?;
+    let leaf = path.rsplit('\\').next().context("missing tag name")?;
+    let level = w.app.session.map_name().context("no level")?;
+    let search = format!("#group:{group} in:{level} {leaf}");
+    w.shortcut(Key::K, false)?;
+    w.input(Step::Type(search))?;
+    let leaf = leaf.to_ascii_lowercase();
+    let is_tag_row = |label: &str| label.contains("###command-pane-") && label.to_ascii_lowercase().starts_with(&leaf);
+    w.until("tag search result", |w| w.h.scene.items.iter().any(|item| is_tag_row(&item.label)))?;
+    let label = w.h.scene.items.iter().find(|item| is_tag_row(&item.label)).context("tag row")?.label.clone();
+    w.input(Step::Click(label, Button::Double))?;
+    w.until("tag in front", |w| w.app.visible_doc() == Some(Doc::Tag(tag)))?;
+    Ok(tag)
+}
+
+fn bounds(w: &Walk<'_>, target: &str) -> Result<Rect> {
+    Ok(w.h.scene.find(target)?.0)
+}
+
+fn part([l, t, r, b]: Rect, [x, y, x1, y1]: Rect) -> Rect {
+    [l + x * (r - l), t + y * (b - t), l + x1 * (r - l), t + y1 * (b - t)]
+}
+
+fn at(w: &Walk<'_>, target: &str, x: f32, y: f32) -> Result<String> {
+    let [l, t, ..] = part(bounds(w, target)?, [x, y, x, y]);
+    Ok(point([l, t]))
+}
+
+fn rest_pointer(w: &mut Walk<'_>) -> Result<()> {
+    w.h.aim("1,1")?;
+    w.input(Step::Wait(2))
+}
+
+fn drag_number(w: &mut Walk<'_>, field: &str, dx: f32) -> Result<()> {
+    let (_, [x, y]) = w.h.scene.find(field)?;
+    w.input(Step::Move(point([x, y])))?;
+    w.input(Step::Down)?;
+    let moved = w.input(Step::Move(point([x + dx, y])));
+    let released = w.input(Step::Up);
+    moved.and(released)
+}
+
+fn typed_turn(w: &mut Walk<'_>, picture: &str) -> Result<()> {
+    let cursor = at(w, picture, 0.78, 0.43)?;
+    w.h.aim(&cursor)?;
+    w.h.button(dear_imgui_rs::MouseButton::Middle, true);
+    let focused = w.input(Step::Wait(1));
+    w.h.button(dear_imgui_rs::MouseButton::Middle, false);
+    focused?;
+    w.input(Step::Wait(1))?;
+    for key in [Key::R, Key::Z, Key::Key6, Key::Key0, Key::Enter] {
+        w.key(key)?;
+    }
+    rest_pointer(w)
+}
+
+fn forearm<'a>(nodes: impl IntoIterator<Item = &'a anim_edit::Node>) -> Result<usize> {
+    nodes
+        .into_iter()
+        .position(|node| {
+            let Some(name) = &node.name else { return false };
+            let name = name.to_ascii_lowercase();
+            let parts: Vec<_> = name.split(|c: char| !c.is_ascii_alphanumeric()).collect();
+            parts.contains(&"l") && parts.contains(&"forearm")
+        })
+        .context("no left forearm in the graph")
+}
+
+fn pick_arm(w: &mut Walk<'_>, editor: &str, arm: usize) -> Result<()> {
+    pick_bone(w, editor, arm, "forearm")
+}
+
+fn pick_bone(w: &mut Walk<'_>, editor: &str, bone: usize, query: &str) -> Result<()> {
+    type_in(w, &format!("pane-{editor}-bones>##bones-find"), query)?;
+    w.click(&format!("##{editor}-bones>###{editor}-bone-{bone}"))
+}
+
+fn clip_doc(w: &mut Walk<'_>) -> Result<u64> {
+    w.app.clip_showing().and_then(|clip| clip.doc).context("no editable clip is shown")
+}
+
+fn clip_pose(w: &mut Walk<'_>, arm: usize) -> Result<Option<[f32; 4]>> {
+    let doc = clip_doc(w)?;
+    Ok(w.app.anim_doc(doc).map_err(anyhow::Error::msg)?.value_at(arm, Kind::Rotation, 0.0))
+}
+
+fn new_clip(w: &mut Walk<'_>) -> Result<()> {
+    open_tag(w, *b"jmad", GRAPH)?;
+    w.until("animation graph and clips", |w| w.app.clip_info().is_some() && w.h.scene.find(CLIP_PICTURE).is_ok())?;
+    w.shortcut(Key::UpArrow, false)?;
+    w.click("pane-clip-clips>##clips-new")?;
+    w.click("screen-clip>##clip-start-pose")?;
+    w.shortcut(Key::DownArrow, false)
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn animation_keys_a_turret_and_reopens_the_clip() -> Result<()> {
+    walk("motion-animation", |run| {
+        let mut w = open_small(run)?;
+        w.level(ANIM_MAP);
+        let mut joint = None;
+        w.step("clip", |w| {
+            new_clip(w)?;
+            let doc = clip_doc(w)?;
+            let nodes = w.app.anim_doc(doc).map_err(anyhow::Error::msg)?.nodes();
+            let (bone, query) = ["turret", "gun"]
+                .into_iter()
+                .find_map(|query| {
+                    nodes
+                        .iter()
+                        .position(|node| {
+                            node.name.as_ref().is_some_and(|name| name.to_ascii_lowercase().contains(query))
+                        })
+                        .map(|bone| (bone, query))
+                })
+                .context("no turret joint in the Warthog graph")?;
+            joint = Some((bone, query));
+            pick_bone(w, "clip", bone, query)?;
+            ensure!(w.app.anim.bench.lead == Some(bone), "the bone did not take the pick");
+            rest_pointer(w)
+        });
+        let bone = || joint.map(|(bone, _)| bone).context("no animation turret joint");
+        let before = w.last.clone();
+        let mut dragged = None;
+        w.step("mouse-turn", |w| {
+            drag_number(w, "pane-clip-properties>##clip-turn-field-0", 105.)?;
+            dragged = clip_pose(w, bone()?)?;
+            ensure!(dragged.is_some(), "drag did not key the rotation");
+            rest_pointer(w)
+        });
+        w.step("changed-picture", |w| {
+            let field = bounds(w, CLIP_PICTURE)?;
+            w.compare(&before, field, part(field, [0.12, 0.12, 0.88, 0.90]), true)
+        });
+        let mut keyed = None;
+        w.step("keyboard-turn", |w| {
+            typed_turn(w, CLIP_PICTURE)?;
+            keyed = clip_pose(w, bone()?)?;
+            ensure!(keyed.is_some() && keyed != dragged, "typed rotation did not add to the drag");
+            let doc = clip_doc(w)?;
+            let selected = bone()?;
+            ensure!(
+                w.app
+                    .anim_doc(doc)
+                    .map_err(anyhow::Error::msg)?
+                    .channels()
+                    .all(|(node, kind, _)| node == selected && kind == Kind::Rotation),
+                "the turn keyed another channel"
+            );
+            Ok(())
+        });
+        w.step("undo-redo", |w| {
+            w.shortcut(Key::Z, false)?;
+            ensure!(clip_pose(w, bone()?)? == dragged, "Undo did not take back the typed turn");
+            w.shortcut(Key::Z, true)?;
+            ensure!(clip_pose(w, bone()?)? == keyed, "Redo did not restore the typed turn");
+            Ok(())
+        });
+        w.step("save", |w| {
+            let target = "##clip-when-field";
+            w.reveal("##clip-side", target)?;
+            type_in(w, target, "walkproof")?;
+            w.key(Key::Tab)?;
+            w.click("##bar-save")?;
+            let doc = clip_doc(w)?;
+            ensure!(
+                w.app.anim_doc_status(doc).map_err(anyhow::Error::msg)?.in_package(),
+                "the initial clip did not save: {:?}",
+                w.app.status()
+            );
+            // A placement-only edit needs its own save and dirty indication.
+            w.click(target)?;
+            w.shortcut(Key::A, false)?;
+            w.input(Step::Type("walkproof_final".into()))?;
+            w.key(Key::Tab)?;
+            ensure!(
+                w.app.anim_doc_status(doc).map_err(anyhow::Error::msg)?.edited,
+                "an action change was marked saved before writing"
+            );
+            w.shortcut(Key::S, false)?;
+            ensure!(
+                w.app.anim_doc_status(doc).map_err(anyhow::Error::msg)?.in_package(),
+                "the action did not save: {:?}",
+                w.app.status()
+            );
+            rest_pointer(w)
+        });
+        let finished = w.last.clone();
+        drop(w);
+
+        let mut w = open_small(run)?;
+        w.level(ANIM_MAP);
+        w.step("reopened", |w| {
+            let tag = open_tag(w, *b"jmad", GRAPH)?;
+            w.until("saved clip", |w| !w.app.anim_docs(tag).is_empty() && w.h.scene.find(CLIP_PICTURE).is_ok())?;
+            w.shortcut(Key::UpArrow, false)?;
+            let doc = w
+                .app
+                .anim_docs(tag)
+                .into_iter()
+                .find(|&doc| {
+                    w.app.anim_doc(doc).is_ok_and(|clip| clip.name() == "new_clip")
+                        && w.app.anim_doc_status(doc).is_ok_and(|status| status.in_package())
+                })
+                .context("the package's clip is missing")?;
+            w.click(&format!("###clip-new-{doc}"))?;
+            ensure!(w.app.clip_placement(doc).action == "walkproof_final", "the saved action did not return");
+            let actual = clip_pose(w, bone()?)?.context("the saved rotation is missing")?;
+            let expected = keyed.context("the typed rotation is missing")?;
+            ensure!(
+                actual.iter().zip(expected).all(|(a, b)| (a - b).abs() < 0.001),
+                "saved rotation {actual:?}, expected {expected:?}"
+            );
+            w.shortcut(Key::DownArrow, false)?;
+            let (bone, query) = joint.context("no animation turret joint")?;
+            pick_bone(w, "clip", bone, query)?;
+            rest_pointer(w)
+        });
+        w.step("retained-picture", |w| {
+            let field = bounds(w, CLIP_PICTURE)?;
+            w.compare(&finished, field, part(field, [0.12, 0.12, 0.88, 0.90]), false)
+        });
+        w.step("game", |w| w.hand_over(PACKAGE, json!({
+            "level": ANIM_MAP, "graph": GRAPH, "action": "walkproof_final",
+            "studio_call": ["game.preview", {"what": "animation", "target": format!("vehi:{GRAPH}"), "animation": "new_clip"}],
+            "expect": "The package's animation plays with the saved turn in the Warthog turret.",
+            "verify": "Build and load the package level. Run the Studio call and check game.result for the applied animation and captured turret."
+        })));
+        Ok(())
+    })
+}
+
+fn pose_page(w: &mut Walk<'_>) -> Result<()> {
+    w.shortcut(Key::K, false)?;
+    w.input(Step::Type(">Pose".into()))?;
+    w.key(Key::Enter)?;
+    w.until("Master Chief's pose picture", |w| {
+        w.app.front_page() == Page::Link(LinkPage::Pose)
+            && w.app.pose.character.as_ref().is_some_and(|c| c.name.contains("masterchief"))
+            && w.h.scene.find(POSE_PICTURE).is_ok()
+    })
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
+    const NAME: &str = "Forearm rehearsal";
+    let local = |app: &App, arm| Ok::<_, anyhow::Error>(app.pose_local(arm).map_err(anyhow::Error::msg)?.0);
+    walk("motion-pose", |run| {
+        let mut w = open_small(run)?;
+        w.level(LOCKOUT);
+        let mut arm = None;
+        let mut initial = None;
+        w.step("rig", |w| {
+            pose_page(w)?;
+            let bone = forearm(w.app.pose_nodes().map_err(anyhow::Error::msg)?)?;
+            arm = Some(bone);
+            pick_arm(w, "rig", bone)?;
+            initial = Some(local(&w.app, bone)?);
+            rest_pointer(w)
+        });
+        let bone = || arm.context("no pose forearm");
+        let before = w.last.clone();
+        let mut dragged = None;
+        w.step("mouse-turn", |w| {
+            drag_number(w, "pane-rig-properties>##rig-turn-by-field-0", 105.)?;
+            dragged = Some(local(&w.app, bone()?)?);
+            ensure!(dragged != initial, "the rotation did not move");
+            rest_pointer(w)
+        });
+        w.step("changed-picture", |w| {
+            let field = bounds(w, POSE_PICTURE)?;
+            w.compare(&before, field, part(field, [0.12, 0.12, 0.88, 0.90]), true)
+        });
+        let mut keyed = None;
+        w.step("keyboard-turn", |w| {
+            typed_turn(w, POSE_PICTURE)?;
+            keyed = Some(local(&w.app, bone()?)?);
+            ensure!(keyed != dragged, "the typed rotation did not move");
+            Ok(())
+        });
+        w.step("undo-redo", |w| {
+            w.shortcut(Key::Z, false)?;
+            ensure!(Some(local(&w.app, bone()?)?) == dragged, "Undo left the typed turn");
+            w.shortcut(Key::Z, true)?;
+            ensure!(Some(local(&w.app, bone()?)?) == keyed, "Redo lost the typed turn");
+            Ok(())
+        });
+        w.step("save-pose", |w| {
+            w.click("##bar-save")?;
+            type_in(w, "##poses-name", NAME)?;
+            w.click("###poses-keep")?;
+            let preset = w
+                .app
+                .pose_presets()
+                .map_err(anyhow::Error::msg)?
+                .iter()
+                .find(|p| p.name == NAME)
+                .context("pose was not saved")?;
+            ensure!(
+                preset.nodes.len() == 1 && preset.nodes[0].translation.is_none(),
+                "posing changed more than one rotation"
+            );
+            rest_pointer(w)
+        });
+        let finished = w.last.clone();
+        drop(w);
+
+        let mut w = open_small(run)?;
+        w.level(LOCKOUT);
+        w.step("reopened", |w| {
+            pose_page(w)?;
+            let target = format!("###pose-{NAME}");
+            w.until("saved shelf row", |w| w.h.scene.find(&target).is_ok())?;
+            w.click(&target)?;
+            ensure!(Some(local(&w.app, bone()?)?) == keyed, "the preset did not put the saved turn back");
+            pick_arm(w, "rig", bone()?)?;
+            rest_pointer(w)
+        });
+        w.step("retained-picture", |w| {
+            let field = bounds(w, POSE_PICTURE)?;
+            w.compare(&finished, field, part(field, [0.12, 0.12, 0.88, 0.90]), false)
+        });
+        w.step("game", |w| {
+            const CLIP: &str = "walkproof_pose";
+            let graph = w.app.pose.character.as_ref().context("no character")?.graph;
+            w.reveal("pane-rig-properties", "###rig-clip")?;
+            w.click("###rig-clip")?;
+            w.reveal("pane-rig-properties", "##rig-clip-name-field")?;
+            type_in(w, "##rig-clip-name-field", CLIP)?;
+            w.key(Key::Tab)?;
+            w.reveal("pane-rig-properties", "###rig-clip-save")?;
+            w.click("###rig-clip-save")?;
+            ensure!(w.app.anim_docs(graph).iter().any(|&doc| {
+                w.app.anim_doc(doc).is_ok_and(|clip| clip.name() == CLIP)
+                    && w.app.anim_doc_status(doc).is_ok_and(|status| status.in_package())
+            }), "the package did not get the pose's clip");
+            w.hand_over(PACKAGE, json!({
+                "level": LOCKOUT, "preset": NAME, "clip": CLIP,
+                "verify": "Play this saved clip in a cinematic on Master Chief. Check the left forearm matches the Studio preset."
+            }))
+        });
+        Ok(())
+    })
+}
+
+fn lips_page(w: &mut Walk<'_>) -> Result<()> {
+    let tag = open_tag(w, *b"snd!", SOUND)?;
+    w.click("###sound-side-1")?;
+    w.until("line, mouth and face", |w| {
+        w.app.lips_sound() == Some(tag)
+            && w.h.scene.find("##lips-open-field").is_ok()
+            && w.h.scene.find(LIPS_PICTURE).is_ok()
+    })?;
+    let showing = mouth(w)?;
+    ensure!(showing.why.is_none() && showing.ticks() > 5, "the line cannot be keyed: {:?}", showing.why);
+    Ok(())
+}
+
+fn mouth(w: &mut Walk<'_>) -> Result<Arc<lips::Showing>> {
+    match w.app.lips_front() {
+        lips::Front::Here(showing) => Ok(showing),
+        other => anyhow::bail!("no speech to edit: {other:?}"),
+    }
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn lip_sync_keys_the_mouth_and_reopens_the_line() -> Result<()> {
+    const OPEN: &str = "##lips-open-field";
+    walk("motion-lips", |run| {
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        let mut tick = None;
+        let mut take = None;
+        w.step("line", |w| {
+            lips_page(w)?;
+            let s = mouth(w)?;
+            take = Some(s.take);
+            // Set the playhead with the ruler, then make an audible syllable
+            // open visibly farther without editing its audio.
+            w.click(&at(w, "##lips-ruler", 0.43, 0.5)?)?;
+            let at = lips::tick_at(w.app.lips.head);
+            ensure!((1..s.ticks() - 1).contains(&at), "the ruler missed the body of the line: {at}");
+            tick = Some(at);
+            rest_pointer(w)
+        });
+        let before = w.last.clone();
+        let mut mouse = None;
+        w.step("mouse-key", |w| {
+            let at = tick.context("no playhead tick")?;
+            let old = mouth(w)?.curve[at];
+            let across = if old < 128 { 0.91 } else { 0.07 };
+            w.click(&self::at(w, OPEN, across, 0.5)?)?;
+            let s = mouth(w)?;
+            let now = s.curve[at];
+            ensure!(
+                old.abs_diff(now) > 40 && s.keys.iter().any(|key| key.tick == at),
+                "slider did not key the mouth at {at}"
+            );
+            mouse = Some(s.curve.clone());
+            rest_pointer(w)
+        });
+        w.step("changed-picture", |w| {
+            let field = bounds(w, LIPS_PICTURE)?;
+            w.compare(&before, field, part(field, [0.26, 0.38, 0.74, 0.86]), true)
+        });
+        let mut keyed = None;
+        w.step("keyboard-key", |w| {
+            let at = tick.context("no playhead tick")?;
+            let was = mouse.as_ref().context("no mouse key")?[at];
+            // The Open slider has the keyboard after the click.
+            ensure!(lips::tick_at(w.app.lips.head) == at, "the slider lost the playhead");
+            w.key(if was < 128 { Key::End } else { Key::Home })?;
+            let s = mouth(w)?;
+            ensure!(
+                was.abs_diff(s.curve[at]) > 50 && s.keys.iter().any(|k| k.tick == at),
+                "keyboard did not change the same mouth key"
+            );
+            keyed = Some(s.curve.clone());
+            Ok(())
+        });
+        w.step("undo-redo", |w| {
+            w.shortcut(Key::Z, false)?;
+            ensure!(Some(mouth(w)?.curve.clone()) == mouse, "Undo lost the mouse edit");
+            w.shortcut(Key::Z, true)?;
+            ensure!(Some(mouth(w)?.curve.clone()) == keyed, "Redo lost the keyboard edit");
+            Ok(())
+        });
+        w.step("save", |w| {
+            w.shortcut(Key::S, false)?;
+            let s = mouth(w)?;
+            ensure!(
+                !w.app.sound_mouth_is_edited(s.id, s.take.0, s.take.1),
+                "mouth still unsaved: {:?}",
+                w.app.status()
+            );
+            rest_pointer(w)
+        });
+        let finished = w.last.clone();
+        drop(w);
+
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        w.step("reopened", |w| {
+            lips_page(w)?;
+            let s = mouth(w)?;
+            ensure!(
+                Some(s.take) == take && Some(s.curve.clone()) == keyed,
+                "the saved curve did not return for this take"
+            );
+            w.click(&at(w, "##lips-ruler", 0.43, 0.5)?)?;
+            ensure!(Some(lips::tick_at(w.app.lips.head)) == tick, "the reopened picture is at a different tick");
+            rest_pointer(w)
+        });
+        w.step("retained-picture", |w| {
+            let field = bounds(w, LIPS_PICTURE)?;
+            w.compare(&finished, field, part(field, [0.26, 0.38, 0.74, 0.86]), false)
+        });
+        w.step("game", |w| w.hand_over(PACKAGE, json!({
+            "level": LIPS_MAP, "sound": SOUND, "take": take, "mouth_tick": tick,
+            "verify": "Play the scene that says this line on the built package level. Check the actor's mouth during the line and listen for the original audio."
+        })));
+        Ok(())
+    })
+}
+
+fn cine_page(w: &mut Walk<'_>) -> Result<()> {
+    if w.app.front_page() != Page::Cinematics {
+        w.shortcut(Key::K, false)?;
+        w.input(Step::Type(">Cinematics".into()))?;
+        w.key(Key::Enter)?;
+    }
+    w.until("cinematics", |w| {
+        w.app.front_page() == Page::Cinematics && w.app.cinematics.rows.as_ref().is_some_and(|r| r.is_ok())
+    })
+}
+
+fn cine_doc(app: &App) -> Result<&Cinematic> {
+    let tool = &app.cinematics;
+    tool.shown_authored().and_then(|i| tool.authored.docs.get(i)).context("no package cinematic in front")
+}
+
+fn titles(w: &Walk<'_>) -> Result<usize> {
+    use ::workspace::cinematic::timeline::Kind;
+    let doc = cine_doc(&w.app)?;
+    let line = doc.to_timeline();
+    Ok(crate::app::cinematics::line::clips(&line, Kind::Title).len())
+}
+
+fn picture_at(w: &mut Walk<'_>, across: f32) -> Result<()> {
+    w.click(&at(w, CINE_RULER, across, 0.5)?)?;
+    w.settled()?;
+    rest_pointer(w)
+}
+
+fn title_area(w: &Walk<'_>) -> Result<(Rect, Rect)> {
+    let field = w.view()?;
+    Ok((field, part(field, [0.38, 0.71, 0.62, 0.93])))
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc, graphics adapter and level-view"]
+fn cinematic_follows_the_bsp_and_reopens_two_titles() -> Result<()> {
+    const SCENE: &str = "c08_intra3_scene_03";
+    walk("motion-cinematic", |run| {
+        let mut w = run.open()?;
+        w.level(CINE_MAP);
+        w.step("bsp-follow", |w| {
+            cine_page(w)?;
+            type_in(w, "##cine-find", SCENE)?;
+            w.click(&format!("###cine-row-scene-{SCENE}"))?;
+            let first = w.app.cinematics.piece().and_then(|p| p.shots.first()).context("no shot in the disc scene")?;
+            let index = first.index;
+            let tick = first.start;
+            // Keep the search from filtering away the shot rows.
+            w.click("##cine-find")?;
+            w.shortcut(Key::A, false)?;
+            w.key(Key::Backspace)?;
+            w.reveal("##cine-rows", &format!("###cine-row-shot-{index}"))?;
+            w.click(&format!("###cine-row-shot-{index}"))?;
+            ensure!(w.app.cinematics.playhead == tick, "the shot click did not move the playhead");
+            w.settled()?;
+            ensure!(
+                w.app.bsp_now() == Some(3) && w.app.cinematics.shot_bsp.as_ref().is_some_and(|(index, _)| *index == 3),
+                "the view did not follow the caller to BSP 3: {:?}",
+                w.app.cinematics.shot_bsp
+            );
+            w.key(Key::End)?;
+            ensure!(w.app.cinematics.playhead > tick, "End did not move the playhead");
+            w.key(Key::Home)?;
+            ensure!(
+                w.app.cinematics.playhead == 0 && w.app.bsp_now() == Some(3),
+                "Home did not restore the playhead and BSP"
+            );
+            Ok(())
+        });
+        let mut script = None;
+        w.step("two-shots", |w| {
+            cine_page(w)?;
+            w.click("tools-cinematic>##cine-add")?;
+            w.click("###menu-cine-add-new")?;
+            w.click("screen-cinematic>##cine-start-two")?;
+            script = Some(cine_doc(&w.app)?.script.clone());
+            w.key(Key::Key1)?;
+            w.settled()
+        });
+        w.step("mouse-title", |w| {
+            w.key(Key::Home)?;
+            w.click("tools-cinematic>##cine-add")?;
+            w.click("###menu-cine-add-title")?;
+            ensure!(titles(w)? == 1, "the Add menu did not create a title");
+            picture_at(w, 0.77)
+        });
+        let before = w.last.clone();
+        let mut second_view = None;
+        w.step("keyboard-title", |w| {
+            w.key(Key::PageUp)?;
+            let second = w.app.cinematics.playhead;
+            ensure!(second > 0, "Page Up did not find the second cut");
+            w.key(Key::T)?;
+            ensure!(titles(w)? == 2, "T did not add another title");
+            picture_at(w, 0.77)?;
+            let player = Player::new(cine_doc(&w.app)?).map_err(anyhow::Error::msg)?;
+            ensure!(
+                player.at(f64::from(w.app.cinematics.playhead)).titles.iter().any(|t| t.opacity > 0.),
+                "the title is not in this frame"
+            );
+            second_view = Some(w.app.cinematics.playhead);
+            Ok(())
+        });
+        w.step("changed-picture", |w| {
+            let (field, edit) = title_area(w)?;
+            w.compare(&before, field, edit, true)
+        });
+        w.step("undo-redo", |w| {
+            w.shortcut(Key::Z, false)?;
+            ensure!(titles(w)? == 1, "Undo did not take away the second title");
+            w.shortcut(Key::Z, true)?;
+            ensure!(titles(w)? == 2, "Redo did not restore the second title");
+            picture_at(w, 0.77)
+        });
+        let finished = w.last.clone();
+        let mut saved = None;
+        w.step("save", |w| {
+            w.shortcut(Key::S, false)?;
+            let doc = cine_doc(&w.app)?;
+            ensure!(!w.app.cinematics.authored.unsaved(doc), "the cinematic is still unsaved: {:?}", w.app.status());
+            saved = Some(doc.clone());
+            Ok(())
+        });
+        drop(w);
+
+        let mut w = run.open()?;
+        w.level(CINE_MAP);
+        w.step("reopened", |w| {
+            cine_page(w)?;
+            let script = script.as_deref().context("no saved cinematic name")?;
+            let picked = format!("###cine-row-scene-{script}");
+            w.reveal("##cine-rows", &picked)?;
+            w.click(&picked)?;
+            ensure!(Some(cine_doc(&w.app)?) == saved.as_ref(), "the saved cinematic changed when reopened");
+            w.key(Key::Key1)?;
+            picture_at(w, 0.77)?;
+            ensure!(Some(w.app.cinematics.playhead) == second_view, "the reopened shot is at a different tick");
+            Ok(())
+        });
+        w.step("retained-picture", |w| {
+            let (field, edit) = title_area(w)?;
+            w.compare(&finished, field, edit, false)
+        });
+        w.step("game", |w| w.hand_over(PACKAGE, json!({
+            "level": CINE_MAP, "cinematic": script, "title_tick": second_view,
+            "calls": [["cinematic.list", {}], ["cinematic.play", {"name": script}], ["render.capture", {}], ["cinematic.stop", {}]],
+            "verify": "On the built package level, watch both titles in their shots. Scrub the disc scene from Studio with the game connected and check the rendered BSP follows to 3."
+        })));
+        Ok(())
+    })
+}
+
+fn film_page(w: &mut Walk<'_>, path: &std::path::Path) -> Result<()> {
+    w.shortcut(Key::K, false)?;
+    w.input(Step::Type(">Captures".into()))?;
+    w.key(Key::Enter)?;
+    w.until("the isolated film in Captures", |w| {
+        w.app.front_page() == Page::Link(LinkPage::Films) && w.app.films.film(path).is_some()
+    })?;
+    type_in(w, "##captures-find", FILM_FILE)?;
+    w.input(Step::Click("captures-grid>##captures-item-0".into(), Button::Right))?;
+    w.click("###menu-captures-film")?;
+    w.until("film timeline", |w| w.h.scene.find("##captures-ruler").is_ok())?;
+    ensure!(w.app.films.selected() == Some(&films::Key::File(path.to_owned())), "a different recording opened");
+    Ok(())
+}
+
+fn film_ranges(w: &Walk<'_>, path: &std::path::Path) -> Vec<(u64, u64)> {
+    w.app
+        .films
+        .clips
+        .iter()
+        .filter(|clip| clip.film_path.as_deref() == Some(path))
+        .map(|clip| (clip.clip.from_tick, clip.clip.to_tick))
+        .collect()
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc, graphics adapter and H2_WALK_FILM"]
+fn theater_marks_two_clips_and_reopens_the_film() -> Result<()> {
+    const RULER: &str = "##captures-ruler";
+    walk("motion-theater", |run| {
+        let recording = std::env::var_os("H2_WALK_FILM")
+            .map(PathBuf::from)
+            .context("set H2_WALK_FILM to a short recording made by the game")?;
+        let root = run.data.path().join("data");
+        let path = root.join("films").join(FILM_FILE);
+        fs::create_dir_all(path.parent().context("film directory")?)?;
+        fs::copy(&recording, &path).with_context(|| format!("copying {}", recording.display()))?;
+        let read = films::read_film(&path, &root);
+        ensure!(
+            read.problem.is_none() && read.retired.is_none() && read.seconds() >= 4.,
+            "need a playable film of at least four seconds: {:?}",
+            read.problem.or(read.retired)
+        );
+        let mut w = open_small(run)?;
+        w.step("film", |w| {
+            ensure!(w.app.maps().contains(&read.map), "the disc does not contain the film's level {}", read.map);
+            film_page(w, &path)?;
+            rest_pointer(w)
+        });
+        let before = w.last.clone();
+        let mut mouse = None;
+        w.step("mouse-clip", |w| {
+            w.click(&at(w, RULER, 0.16, 0.5)?)?;
+            w.click("##captures-in")?;
+            w.click(&at(w, RULER, 0.37, 0.5)?)?;
+            w.click("##captures-out")?;
+            w.click("##captures-save")?;
+            let ranges = film_ranges(w, &path);
+            ensure!(
+                ranges.len() == 1 && ranges[0].0 > 0 && ranges[0].0 < ranges[0].1,
+                "the mouse did not save an interior range: {ranges:?}"
+            );
+            mouse = Some(ranges[0]);
+            rest_pointer(w)
+        });
+        w.step("changed-timeline", |w| {
+            let [l, t, r, _] = bounds(w, RULER)?;
+            let [x, _, end, foot] = bounds(w, "##captures-clip-0")?;
+            w.compare(&before, [l, t, r, foot], [x, t, end + 4., foot], true)
+        });
+        let mut saved = Vec::new();
+        w.step("keyboard-clip", |w| {
+            // The ruler owns the transport keys after picking the film time.
+            w.click(&at(w, RULER, 0.64, 0.5)?)?;
+            for key in [Key::I, Key::Period, Key::Period, Key::O, Key::C] {
+                w.key(key)?;
+            }
+            saved = film_ranges(w, &path);
+            let first = mouse.context("no mouse clip")?;
+            let next = saved.iter().find(|&&range| range != first).context("the keyboard did not save its range")?;
+            ensure!(
+                saved.len() == 2 && next.0 > first.1 && next.1 == next.0 + 2,
+                "the keys did not mark two ticks: {saved:?}"
+            );
+            Ok(())
+        });
+        w.step("undo-redo", |w| {
+            w.shortcut(Key::Z, false)?;
+            ensure!(
+                film_ranges(w, &path).first().copied() == mouse && film_ranges(w, &path).len() == 1,
+                "Undo did not remove the second clip"
+            );
+            w.shortcut(Key::Z, true)?;
+            ensure!(film_ranges(w, &path) == saved, "Redo did not restore the second clip");
+            Ok(())
+        });
+        w.step("save-check", |w| {
+            ensure!(films::clips_file(&root).is_file() && saved.len() == 2, "Theater's shared clip list did not save");
+            w.click("##captures-start")?;
+            rest_pointer(w)
+        });
+        let finished = w.last.clone();
+        drop(w);
+
+        let mut w = open_small(run)?;
+        w.step("reopened", |w| {
+            film_page(w, &path)?;
+            ensure!(film_ranges(w, &path) == saved, "Theater's saved ranges did not reload");
+            w.h.scene.find("##captures-clip-0")?;
+            w.h.scene.find("##captures-clip-1")?;
+            rest_pointer(w)
+        });
+        w.step("retained-timeline", |w| {
+            let [l, t, r, _] = bounds(w, RULER)?;
+            let [x, _, end, foot] = bounds(w, "##captures-clip-0")?;
+            w.compare(&finished, [l, t, r, foot], [x, t, end.min(r), foot], false)?;
+            Ok(())
+        });
+        w.step("game", |w| {
+            let game = w.run.dir.join("game");
+            fs::create_dir_all(game.join("films"))?;
+            fs::copy(&path, game.join("films").join(FILM_FILE))?;
+            fs::copy(films::clips_file(&root), films::clips_file(&game))?;
+            fs::write(game.join("check.json"), serde_json::to_vec_pretty(&json!({
+                "film": format!("films/{FILM_FILE}"), "level": read.map, "clips": saved,
+                "calls": [["theater.state", {}], ["render.capture", {}]],
+                "verify": "Use this game data folder. Play the first clip from the Theater Clips tab. Check that it starts at the saved in point and pauses at the out point."
+            }))?)?;
+            Ok(())
+        });
+        Ok(())
+    })
+}
