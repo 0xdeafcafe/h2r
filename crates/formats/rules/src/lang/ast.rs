@@ -248,6 +248,21 @@ pub enum Stmt {
     },
 }
 
+impl Stmt {
+    /// Where it starts.
+    pub fn pos(&self) -> Pos {
+        match self {
+            Stmt::Expr(e) => e.pos,
+            Stmt::If { cond, .. } => cond.pos,
+            Stmt::Let { pos, .. }
+            | Stmt::Assign { pos, .. }
+            | Stmt::IfLet { pos, .. }
+            | Stmt::ForEach { pos, .. }
+            | Stmt::Match { pos, .. } => *pos,
+        }
+    }
+}
+
 /// An arm of a `match`: the variants it takes (`Role.vip`, `Role.guard`),
 /// each an enum variant expression, and its block.
 #[derive(Clone, Debug, PartialEq)]

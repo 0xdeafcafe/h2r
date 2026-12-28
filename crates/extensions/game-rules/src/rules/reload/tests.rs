@@ -165,7 +165,7 @@ fn a_restart_names_the_new_blob_and_keeps_the_rest_of_the_options() {
     let new = with_streak();
     let hash = new.id();
     let before = options(record([1; 8], 2));
-    let (after, block) = restart_options(&before, Some(&old), &new, &hash).unwrap();
+    let (after, block) = restart_options(&before, Some(&old), None, &new, &hash).unwrap();
     assert_eq!(after.len(), before.len());
     assert_eq!(after[..BLOCK_AT], before[..BLOCK_AT]);
     assert_eq!(after[BLOCK_AT + ext::LEN..], before[BLOCK_AT + ext::LEN..]);
@@ -178,13 +178,16 @@ fn a_restart_names_the_new_blob_and_keeps_the_rest_of_the_options() {
 
     // Changed options: the new blob's defaults.
     let other = edited("int 1..5 = 1", "int 1..9 = 4");
-    let (_, block) = restart_options(&before, Some(&old), &other, &other.id()).unwrap();
+    let (_, block) = restart_options(&before, Some(&old), None, &other, &other.id()).unwrap();
     assert_eq!(Ext::in_effect(&block).script.options, other.default_options());
+    // A reload in place moved a slider since: the game starts again with it.
+    let (_, block) = restart_options(&before, Some(&old), Some(3), &new, &hash).unwrap();
+    assert_eq!(Ext::in_effect(&block).script.options, 3);
     // No script ran: the defaults too.
-    let (_, block) = restart_options(&before, None, &new, &hash).unwrap();
+    let (_, block) = restart_options(&before, None, None, &new, &hash).unwrap();
     assert_eq!(Ext::in_effect(&block).script.options, new.default_options());
 
-    assert!(restart_options(&before[..BLOCK_AT], Some(&old), &new, &hash).is_err());
+    assert!(restart_options(&before[..BLOCK_AT], Some(&old), None, &new, &hash).is_err());
 }
 
 #[test]
