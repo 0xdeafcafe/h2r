@@ -276,6 +276,7 @@ pub(crate) mod size {
     pub(crate) const CHECKS_PANE: f32 = 192.0;
     pub(crate) const BUILDING_FITS: f32 = 184.0;
     /// Brush size followed by the width of each percentage field.
+    pub(crate) const BSP_CHOOSER: f32 = 117.0;
     pub(crate) const GROUND_BRUSH: [f32; 2] = [96.0, 80.0];
     pub(crate) const PAINT_BRUSH: [f32; 2] = [88.0, 72.0];
     pub(crate) const LEVEL_CHOOSER: f32 = 148.0;
