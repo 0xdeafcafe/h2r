@@ -5,7 +5,7 @@
 //! [`compile`] makes them again. The editor calls both, the build of a
 //! package the second, and neither side has the game's executable when it
 //! compiles: how a function is called comes from the map's own scripts
-//! ([`Catalog::of_map`]) and, for the ones they do not show, from the
+//! ([`Catalog::offilter(|_| ty == AI)map`]) and, for the ones they do not show, from the
 //! document. [`said`] gives out the tables its document makes with it, and
 //! the editor goes on with those. So the editor has what the build makes,
 //! however many compiles it took, and a change the build could not make is an
@@ -15,7 +15,7 @@ use std::io::{Read, Seek};
 use content::level_doc::scripts::{CallDoc, DefineDoc, GLOBAL, SCRIPT, ScriptsDoc, kept_lines, source_hash};
 pub use hs::table_writes::Writes;
 use hs::table_writes::writes;
-use hs::{Catalog, Datum, Item, ItemSource, Options, Scenario, Signature};
+use hs::{Catalog, Datum, Expression, Item, ItemSource, Literal, Options, Scenario, Signature};
 
 /// The word for a thing of the level: a script type's name and the thing's.
 pub type Find<'a> = &'a dyn Fn(&str, &str) -> Option<u32>;
@@ -71,6 +71,25 @@ fn signature(call: &CallDoc, catalog: &Catalog) -> Result<Signature, String> {
         returns: index(&call.returns)?,
         takes: call.takes.as_ref().map(|t| t.iter().map(index).collect()).transpose()?,
     })
+}
+
+/// The type of a name of the AI: a squad, a group of them or a start.
+const AI: &str = "ai";
+
+/// The starting locations of squads the map's own scripts name: the squad's
+/// place, what a script calls the location after the squad's name, and the
+/// word for it. Its own name is nowhere else that is read, so this is how one
+/// is known again once its squad has another name.
+fn squad_starts(was: &Scenario, own: &[ItemSource], catalog: &Catalog) -> Vec<(u32, String, u32)> {
+    let start = |token: &hs::Token| {
+        let Expression::Atom { source_type, literal: Literal::Symbol { bits, spelling, .. }, .. } = was.expression(token.datum).ok()? else {
+            return None;
+        };
+        let is_start = bits != u32::MAX && bits >> 30 == 3 && catalog.type_name(source_type).is_ok_and(|t| t == AI);
+        let (_, start) = spelling.split_once('/').filter(|_| is_start)?;
+        Some(((bits >> 16) & 0x3fff, start.to_owned(), bits))
+    };
+    own.iter().flat_map(|d| &d.tokens).filter_map(start).collect()
 }
 
 /// What took the map's own tables `was` to `now`, and the tables that makes;
@@ -153,9 +172,18 @@ pub fn compile(was: &Scenario, doc: &ScriptsDoc, find: Find<'_>) -> Result<Scena
     for c in &doc.calls {
         catalog.teach(&signature(c, &catalog)?).map_err(|e| e.to_string())?;
     }
+    let starts = squad_starts(was, &own, &catalog);
+    let start = |ty: &str, name: &str| {
+        let (squad, start) = name.split_once('/').filter(|_| ty == "ai")?;
+        let squad = find(ty, squad).filter(|word| word >> 30 == 0)?;
+        starts.iter().find(|(of, called, _)| *of == squad && called.eq_ignore_ascii_case(start)).map(|(.., word)| *word)
+    };
     let was = &with_names(was, &own, doc)?;
     let source = doc.source();
-    let resolve = |_: u16, ty: &str, token: &[u8]| find(ty, std::str::from_utf8(token).ok()?);
+    let resolve = |_: u16, ty: &str, token: &[u8]| {
+        let name = std::str::from_utf8(token).ok()?;
+        find(ty, name).or_else(|| start(ty, name))
+    };
     let options = Options {
         resolve: Some(&resolve),
         ..Options::default()

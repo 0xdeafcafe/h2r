@@ -5,6 +5,7 @@ const VOID: u16 = 4;
 const BOOL: u16 = 5;
 const SHORT: u16 = 7;
 const VOLUME: u16 = hs::type_names::TRIGGER_VOLUME;
+const AI_NAME: u16 = hs::casts::types::AI;
 
 /// No name of a level is known.
 fn nothing(_: &str, _: &str) -> Option<u32> {
@@ -27,6 +28,7 @@ fn functions(on: &Scenario) -> Catalog {
     for (index, name, returns, takes) in [
         (300, "invented_pair", VOID, vec![SHORT, SHORT]),
         (301, "invented_inside", BOOL, vec![VOLUME]),
+        (302, "invented_order", VOID, vec![AI_NAME]),
     ] {
         let name = name.to_owned();
         all.teach(&Signature { index, name, returns, takes: Some(takes) }).unwrap();
@@ -163,4 +165,34 @@ fn scripts_take_names_from_each_other() {
         assert_eq!(sources(&compile(&was, &doc.unwrap(), &nothing).unwrap()), sources(&now));
         assert_eq!(made.scripts().len(), count);
     }
+}
+
+/// A squad's new name goes with the scripts that name its starting
+/// locations, though the level says nothing of what a script calls one.
+#[test]
+fn a_squad_with_another_name_keeps_its_starts_in_the_scripts() {
+    const LEAD: u32 = 0xc003_0001;
+    let old = |ty: &str, name: &str| (ty == "ai" && name == "marines/lead").then_some(LEAD);
+    let was = with(&empty(), "(script static void opening (invented_order marines/lead))", &old);
+    let catalog = functions(&was);
+    let spellings = definitions(&was, &catalog)
+        .unwrap()
+        .iter()
+        .flat_map(|d| &d.tokens)
+        .filter(|t| was.word_of(t.datum).unwrap() == Some("marines/lead"))
+        .map(|t| (t.datum, "crew/lead".to_owned()))
+        .collect();
+    let now = was.with_symbol_spellings(&spellings).unwrap();
+    // The level knows its squads, and none of their starts.
+    let squads = |ty: &str, name: &str| (ty == "ai" && name == "crew").then_some(3);
+    let (doc, made) = said(&was, &now, &catalog, &squads).unwrap();
+    let doc = doc.expect("the script says another name");
+    assert!(doc.defines[0].source.contains("(invented_order crew/lead)"), "{}", doc.defines[0].source);
+    let words = squad_starts(&made, &definitions(&made, &catalog).unwrap(), &catalog);
+    assert_eq!(words, [(3, "lead".to_owned(), LEAD)]);
+    assert_eq!(made.table_bytes(), compile(&was, &doc, &squads).unwrap().table_bytes(), "the build makes the same");
+
+    // A start of another squad is not taken for it.
+    let other = |ty: &str, name: &str| (ty == "ai" && name == "crew").then_some(4);
+    assert!(said(&was, &now, &catalog, &other).unwrap_err().contains("crew/lead"));
 }

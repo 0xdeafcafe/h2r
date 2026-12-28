@@ -618,9 +618,10 @@ globals `+0x1c0`, tag references `+0x1c8`):
   recordings resolve by the names they have in the open level
   (`Scenario::script_value`,
   [scenario-editor.md](../../tools/scenario-edit/scenario-editor.md),
-  "Names"), so one named since the map was opened compiles. An enum or a
-  squad's starting location resolves only as the map's scripts already
-  spell it; otherwise the compile says `name.unresolved`.
+  "Names"), so one named since the map was opened compiles. An enum resolves
+  only as the map's scripts already spell it, and so does a squad's
+  starting location, under the name its squad has in the open level
+  (`level_scripts::squad_starts`); otherwise the compile says `name.unresolved`.
 - Removing a script or global is not a compile operation, so a removal
   another script's call depends on cannot happen. A scripted map refuses
   the removal of a trigger volume it came with
