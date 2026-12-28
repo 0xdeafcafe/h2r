@@ -493,7 +493,8 @@ mod tests {
             let (first, second) = (&rows[0].front, &rows[1].front);
             app.dispatch(Action::Menus(MenusAction::Pick(first.clone())));
             frames(h, app, 4);
-            assert!(h.scene.find("###menus-current").is_ok());
+            let name = format!("Lobby  /  {}###menus-current", name_of(first));
+            assert!(h.scene.find(&name).is_ok());
             let picture = h.scene.find("win:##menus-large-room").unwrap().0;
             let row = format!("###menus-plate-{}", full_name(second));
             let strip = audit(h, "##menus-shelf-nearby", "###menus-plate-", None);

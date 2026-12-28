@@ -124,7 +124,7 @@ fn an_effect_opens_as_a_picture_over_its_timeline() {
     let before = app.shown_tags().rev();
     // The local fixture has the burst. The running level in this test
     // has an earlier build without it.
-    app.tags.live_datums = Some(std::sync::Arc::default());
+    app.shown_tags_mut().live_datums = Some(std::sync::Arc::default());
     frames(&mut h, &mut app, 2);
     click(&mut h, &mut app, "screen-effect>###effect-needs");
     assert!(h.scene.find("screen-effect>###effect-reload").is_ok());

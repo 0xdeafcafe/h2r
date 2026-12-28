@@ -442,7 +442,8 @@ fn play_goes_to_the_device_picked_beside_it() {
     state("picker", board, |h, app, asked| {
         app.dispatch(Action::ShowHome);
         h.frames(app, 3).unwrap();
-        if has(h, "##bar-more-game") {
+        let compact = has(h, "##bar-more-game");
+        if compact {
             h.step(app, &click("##bar-more-game")).unwrap();
         }
         h.step(app, &click("###bar-play-on")).unwrap();
@@ -453,7 +454,10 @@ fn play_goes_to_the_device_picked_beside_it() {
         h.step(app, &click("###menu-play-on-quest")).unwrap();
         h.frames(app, 3).unwrap();
         assert_eq!(app.devices.target_name(), Some("Quest 3"));
-        h.step(app, &click("##bar-play")).unwrap();
+        if compact {
+            h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+        }
+        h.step(app, &click("##studio-bar>###bar-play")).unwrap();
         h.frames(app, 3).unwrap();
         assert!(asked.borrow().iter().any(|a| matches!(a, Ask::Play { device, play: Play::Game } if device == "quest")));
         h.capture(app, 2).unwrap();
