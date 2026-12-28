@@ -2370,6 +2370,7 @@ impl Play {
             }
             self.send_rules_reload(app);
             self.send_script_swap(app, now);
+            self.send_script_debug(app);
         }
         self.ask_rules_state(app, now);
         app.light_bake_auto_tick(crate::app::light_bake_auto::now_ms());
@@ -3208,8 +3209,15 @@ impl Play {
             (Purpose::Figure(serial), result) => self.figure_answer(app, serial, result),
             (Purpose::Moment(launch), result) => self.moment_answer(app, launch, result),
             (Purpose::Rules, result) => self.rules_answer(app, result),
+            (Purpose::ScriptStops, result) => {
+                let read = |v| serde_json::from_value(v).map_err(|e| format!("the game's answer did not read: {e}"));
+                app.scripts.debug.stops_answered(result.map_err(|e| e.message).and_then(read));
+            }
+            (Purpose::ScriptStep, Err(e)) => app.error(format!("The script was not stepped: {}", e.message)),
+            (Purpose::ScriptStep, Ok(_)) => {}
             (Purpose::ScriptSwap, result) => {
                 app.scripts.swap.answered(result);
+                app.script_stops_again();
                 if let Some(line) = app.scripts.swap.line() {
                     match app.scripts.swap.went {
                         crate::app::script_swap::Went::Refused(_) => app.error(line),
@@ -3419,6 +3427,28 @@ impl Play {
         } else {
             let params = serde_json::to_value(params).expect("plain values");
             self.call(agent_proto::hs::SWAP, params, Purpose::ScriptSwap);
+        }
+    }
+
+    /// Sends the scripts' stops and steps as `hs.stops` and `hs.step`.
+    fn send_script_debug(&mut self, app: &mut App) {
+        use agent_proto::hs::{STEP, STOPS};
+        use crate::app::script_debug::Ask;
+        if !self.is_paired() {
+            app.scripts.debug.level_loads();
+            return;
+        }
+        app.script_stops_go();
+        while let Some(ask) = app.scripts.debug.outbox.pop_front() {
+            let (method, params, purpose) = match ask {
+                Ask::Stops(p) => (STOPS, serde_json::to_value(p), Purpose::ScriptStops),
+                Ask::Step(p) => (STEP, serde_json::to_value(p), Purpose::ScriptStep),
+            };
+            if self.has_method(method) {
+                self.call(method, params.expect("plain values"), purpose);
+            } else {
+                app.scripts.debug.stops_answered(Err("The running game is a build from before stops".to_owned()));
+            }
         }
     }
 

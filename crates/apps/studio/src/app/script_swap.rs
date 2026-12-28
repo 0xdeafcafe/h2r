@@ -62,6 +62,9 @@ pub struct Swap {
     pub outbox: Option<SwapParams>,
     /// The last text sent of each definition.
     tried: BTreeMap<nav::Key, String>,
+    /// The definition on its way, and the texts the game took.
+    sent: Option<(nav::Key, String)>,
+    taken: BTreeMap<nav::Key, String>,
     /// The text typed last, and since when it has stood.
     rests: Option<(nav::Key, String, Instant)>,
     /// The text that rests does not compile.
@@ -73,6 +76,7 @@ impl Swap {
     /// level's own scripts.
     pub fn level_loads(&mut self) {
         self.tried.clear();
+        self.taken.clear();
         (self.rests, self.waits) = (None, false);
         if self.went != Went::Sending {
             self.went = Went::Idle;
@@ -83,11 +87,19 @@ impl Swap {
     pub fn answered(&mut self, result: Result<serde_json::Value, RpcError>) {
         self.went = match result {
             Ok(v) => match serde_json::from_value(v) {
-                Ok(r) => Went::Done(r),
+                Ok(r) => {
+                    self.taken.extend(self.sent.take());
+                    Went::Done(r)
+                }
                 Err(e) => Went::Refused(format!("the game's answer did not read: {e}")),
             },
             Err(e) => Went::Refused(e.message),
         };
+    }
+
+    /// The text of `key` the running game has, when it is not the level's.
+    pub fn text_of(&self, key: &nav::Key) -> Option<&str> {
+        self.taken.get(key).map(String::as_str)
     }
 
     /// One line: what the last one did, or why it did not.
@@ -147,7 +159,8 @@ impl super::App {
         self.can_apply_script_to_test().map_err(|why| Refusal::Refused(why.to_owned()))?;
         let params = self.script_swap_params(source)?;
         if let Some((key, _)) = self.script_shown() {
-            self.scripts.swap.tried.insert(key, source.to_owned());
+            self.scripts.swap.tried.insert(key.clone(), source.to_owned());
+            self.scripts.swap.sent = Some((key, source.to_owned()));
         }
         let swap = &mut self.scripts.swap;
         (swap.outbox, swap.went, swap.rests) = (Some(params), Went::Sending, None);
@@ -160,6 +173,21 @@ impl super::App {
         let key = nav::Key::of(&l.map, l.entry(self.scripts.selected?)?);
         let text = self.scripts.drafts.borrow().get(&key)?.text.clone();
         Some((key, text))
+    }
+
+    /// **Run this script**: the script shown starts from its top in the
+    /// running level, as it is typed, whether or not it has finished.
+    pub fn script_run(&mut self) -> Result<(), Refusal> {
+        let (key, text) = self.script_shown().ok_or_else(|| Refusal::Refused("Pick a script first".to_owned()))?;
+        if key.global {
+            return Err(Refusal::Refused("A global holds a value. Only a script runs".to_owned()));
+        }
+        self.script_swap(&text)?;
+        if let Some(params) = &mut self.scripts.swap.outbox {
+            params.threads = SwapThreads::StartAgain;
+            params.run_finished = true;
+        }
+        Ok(())
     }
 
     /// `source` was saved to the level: it goes into the running one too.

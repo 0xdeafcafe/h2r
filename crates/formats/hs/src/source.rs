@@ -174,6 +174,16 @@ fn line_of(body: &str, at: usize) -> u32 {
 /// expressions has a `begin` the source does not write; it is token 0, and
 /// answers with the definition's name.
 pub fn atom_span(definition: &str, token: usize) -> Option<std::ops::Range<usize>> {
+    atom_spans(definition).into_iter().nth(token)
+}
+
+/// The byte range of every atom of `definition`'s body, in the order
+/// [`Place::token`] counts them. Empty when it is no definition.
+pub fn atom_spans(definition: &str) -> Vec<std::ops::Range<usize>> {
+    body_atoms(definition).unwrap_or_default()
+}
+
+fn body_atoms(definition: &str) -> Option<Vec<std::ops::Range<usize>>> {
     use crate::ide::syntax::{self, Node};
     let tree = syntax::parse(definition);
     let list = tree.items.iter().find_map(Node::list)?;
@@ -181,26 +191,22 @@ pub fn atom_span(definition: &str, token: usize) -> Option<std::ops::Range<usize
     let script = word(0) == Some("script");
     let header = if script && matches!(word(1), Some("static" | "stub")) { 4 } else { 3 };
     let body = list.items.get(header..)?;
-    let mut token = token;
+    let mut out = Vec::new();
     if script && body.len() > 1 {
-        if token == 0 {
-            let (start, end) = list.items[header - 1].span();
-            return Some(start..end);
-        }
-        token -= 1;
+        let (start, end) = list.items[header - 1].span();
+        out.push(start..end);
     }
     let mut left: Vec<&Node> = body.iter().rev().collect();
     while let Some(node) = left.pop() {
         match node {
             Node::List(inner) => left.extend(inner.items.iter().rev()),
-            _ if token == 0 => {
+            _ => {
                 let (start, end) = node.span();
-                return Some(start..end);
+                out.push(start..end);
             }
-            _ => token -= 1,
         }
     }
-    None
+    Some(out)
 }
 
 fn global_header(catalog: &Catalog, g: &crate::Global) -> Result<String> {

@@ -76,6 +76,10 @@ pub enum Purpose {
     Rules,
     /// A level script into the running level (`hs.swap`).
     ScriptSwap,
+    /// The stops in the level's scripts (`hs.stops`), and a step past one
+    /// (`hs.step`).
+    ScriptStops,
+    ScriptStep,
     /// What the game says of its script, for the Game pane (`rules.state`).
     RulesState,
     /// The Light tool's `lighting.reload` after a bake (`play::light_reload`).

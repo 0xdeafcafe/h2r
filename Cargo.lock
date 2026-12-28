@@ -12070,6 +12070,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "script-steps"
+version = "0.1.0"
+dependencies = [
+ "hs",
+]
+
+[[package]]
 name = "sctk-adwaita"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13612,6 +13619,7 @@ dependencies = [
  "rules",
  "scenario-edit",
  "script-names",
+ "script-steps",
  "serde",
  "serde_json",
  "serde_yaml_ng",

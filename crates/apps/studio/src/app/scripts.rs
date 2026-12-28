@@ -158,6 +158,11 @@ pub struct ScriptsTool {
     /// What goes into the running level while it is written.
     #[cfg(feature = "native")]
     pub swap: super::script_swap::Swap,
+    /// The stops in the scripts, and the steps past them.
+    #[cfg(feature = "native")]
+    pub debug: super::script_debug::Debug,
+    /// What the running game last said of its scripts.
+    pub(crate) live: super::script_live::Live,
     /// The last expression sent to the paired game (`hs.eval`) and what
     /// it answered, as one line, or why it did not.
     #[cfg(feature = "native")]

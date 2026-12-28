@@ -22,7 +22,7 @@ mod features;
 mod format;
 mod map_names;
 mod model;
-pub(crate) mod syntax;
+pub mod syntax;
 #[cfg(test)]
 mod tests;
 

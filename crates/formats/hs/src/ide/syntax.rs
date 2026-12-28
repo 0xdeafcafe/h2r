@@ -6,7 +6,7 @@ use super::{Position, Range};
 
 /// What a token is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Tok {
+pub enum Tok {
     Open,
     Close,
     Str,
@@ -16,7 +16,7 @@ pub(crate) enum Tok {
 
 /// A token: its kind and byte span.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Lexeme {
+pub struct Lexeme {
     pub kind: Tok,
     pub start: usize,
     pub end: usize,
@@ -24,7 +24,7 @@ pub(crate) struct Lexeme {
 
 /// A place the text does not read, with its code and sentence.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SyntaxError {
+pub struct SyntaxError {
     pub start: usize,
     pub end: usize,
     pub code: &'static str,
@@ -39,7 +39,7 @@ fn delimiter(b: u8) -> bool {
 /// Every token of `src`, comments included, and what did not read: a
 /// string or block comment with no end. A string ends at its line's end
 /// at the latest.
-pub(crate) fn lex(src: &str) -> (Vec<Lexeme>, Vec<SyntaxError>) {
+pub fn lex(src: &str) -> (Vec<Lexeme>, Vec<SyntaxError>) {
     let b = src.as_bytes();
     let mut out = Vec::new();
     let mut errors = Vec::new();
@@ -127,7 +127,7 @@ pub(crate) fn lex(src: &str) -> (Vec<Lexeme>, Vec<SyntaxError>) {
 
 /// A node of the tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Node {
+pub enum Node {
     List(List),
     Atom { start: usize, end: usize },
     Str { start: usize, end: usize },
@@ -159,7 +159,7 @@ impl Node {
 /// A parenthesised list: where it opens, where it closes (if it does),
 /// and its items. `end` is past the `)`, or the end of the text.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct List {
+pub struct List {
     pub open: usize,
     pub close: Option<usize>,
     pub end: usize,
@@ -169,13 +169,13 @@ pub(crate) struct List {
 /// The whole text: its top-level nodes, its comments, and what did not
 /// read.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Tree {
+pub struct Tree {
     pub items: Vec<Node>,
     pub lexemes: Vec<Lexeme>,
     pub errors: Vec<SyntaxError>,
 }
 
-pub(crate) fn parse(src: &str) -> Tree {
+pub fn parse(src: &str) -> Tree {
     let (lexemes, mut errors) = lex(src);
     let mut top: Vec<Node> = Vec::new();
     let mut stack: Vec<List> = Vec::new();
@@ -223,7 +223,7 @@ pub(crate) fn parse(src: &str) -> Tree {
 }
 
 /// Line starts, for LSP positions (UTF-16 columns).
-pub(crate) struct Lines<'a> {
+pub struct Lines<'a> {
     src: &'a str,
     starts: Vec<usize>,
 }
