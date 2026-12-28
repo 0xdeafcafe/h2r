@@ -74,8 +74,8 @@ impl Controls {
         for (key,view) in [(Key::Key1,View::Screen),(Key::Key2,View::Headset),(Key::Key3,View::Buttons)] {
             if hit(key) { app.controls.error = app.controls_open(view).err(); }
         }
-        if hit(Key::N) { self.list.start(app, true, false); cx.show_pane(LEFT); }
-        if hit(Key::F2) { self.list.start(app, false, false); cx.show_pane(LEFT); }
+        if hit(Key::N) { self.list.start(app, true, false); cx.show_pane(LEFT); return; }
+        if hit(Key::F2) { self.list.start(app, false, false); cx.show_pane(LEFT); return; }
         if hit(Key::Delete) { app.controls.error = app.controls_delete().err(); }
         match app.controls.view {
             View::Headset if hit(Key::B) => app.controls.both ^= true,
@@ -206,7 +206,8 @@ impl Screen for Controls {
             View::Screen => self.desktop(cx),
             View::Headset => {
                 let d = &cx.app.controls;
-                self.preview.draw(cx,&d.cursor_set().clone(),false,Some(&d.headset()),d.both,cx.room);
+                let (set, vr, both) = (d.cursor_set().clone(), d.headset(), d.both);
+                self.preview.draw(cx,&set,false,Some(&vr),both,cx.room);
             }
             View::Buttons => self.buttons.draw(cx,false),
         }

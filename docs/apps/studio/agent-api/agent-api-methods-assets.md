@@ -424,7 +424,7 @@ picture's bake until the hot spot or size fits.
 | Headset | `picture` (false for Dot), `cursor_deg`, `dominant_left`, `colour` as `[red,green,blue]` from 0 to 255, `ray_width_m`, `distance_m`, `width_m`. These settings cover the package. |
 | Buttons | `name`, `device` (full controller name, case insensitive, or empty to disconnect the set) |
 | Buttons | `copy` with another set's name, or `clear:true` to show Xbox until a picture is supplied |
-| Buttons | `physical` and optional `device` swap two bindings. Match sticks with sticks and triggers with triggers. |
+| Buttons | `physical` and optional `device` swap two bindings. Swap sticks with sticks. Buttons, stick clicks and triggers can swap with one another. |
 | Buttons | `listen:true` arms Pressed by in the window. `listen:false`, Escape or changing the selection stops it. |
 
 For a page picture, follow `controls.open` with `shell.capture` in serve

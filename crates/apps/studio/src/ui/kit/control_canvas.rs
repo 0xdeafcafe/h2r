@@ -74,7 +74,7 @@ pub(crate) fn canvas(ui: &Ui, picture: Option<TextureId>, side: f32, hot: [u32; 
 pub(crate) enum SetAction { Pick, Rename, Device, Delete }
 
 pub(crate) fn row(ui: &Ui, id: &str, name: &str, note: &str, image: Option<Shown>, picked: bool, stock: bool, pad: bool) -> Option<SetAction> {
-    let h = size::row().max(size::field());
+    let h = (size::row() + 2.0).max(size::field());
     let tip = Tip::new(name, if stock { "Choose New set to edit a copy" } else if pad { "Right-click to choose a device, rename or delete" } else { "Right-click to rename or delete" }).note(note);
     let w = ui.content_region_avail()[0].max(1.0);
     let on = touch::tight(ui, || touch(ui,&label(name,id), [w,h], &tip));

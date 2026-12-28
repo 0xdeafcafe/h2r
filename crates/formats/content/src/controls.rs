@@ -83,16 +83,13 @@ impl Headset {
 }
 
 pub fn compatible(a: usize, b: usize) -> bool {
-    fn class(i: usize) -> usize {
-        match i { 6 | 7 => 1, 14 | 15 => 2, _ => 0 }
-    }
-    a < 18 && b < 18 && class(a) == class(b)
+    a < 18 && b < 18 && matches!(a, 14 | 15) == matches!(b, 14 | 15)
 }
 
 impl ButtonSet {
     pub fn assign(&mut self, unit: usize, physical: u8) -> Result<(), String> {
         if !compatible(unit, physical as usize) {
-            return Err("Choose a button for a button, a trigger for a trigger or a stick for a stick.".into());
+            return Err("Pair a stick with the other stick. Its click can swap with a button or trigger.".into());
         }
         let other = self.mapping.iter().position(|v| *v == physical)
             .ok_or("Reset the controller layout before assigning a button.")?;
@@ -209,6 +206,8 @@ mod tests {
         pad.assign(0, 1).unwrap();
         assert_eq!(&pad.mapping[..2], &[1, 0]);
         assert!(pad.assign(0, 14).is_err());
+        pad.assign(1, 7).unwrap();
+        assert_eq!(pad.mapping[7], 0);
         let doc = Sets { buttons: vec![pad], ..Default::default() };
         doc.validate().unwrap();
         let bytes = serde_json::to_vec(&doc).unwrap();
