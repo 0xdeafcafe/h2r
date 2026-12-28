@@ -160,9 +160,14 @@ pub(crate) struct Point<'a> {
     pub selected: bool,
 }
 
+fn picture_point(area: Area, [x, y]: [f32; 2]) -> [f32; 2] {
+    let (a, _) = area.corners();
+    [a[0] + area.width() * x, a[1] + area.height() * y]
+}
+
 pub(crate) fn points(ui: &Ui, area: Area, points: &[Point<'_>], connect: bool) -> Option<usize> {
     let (a, b) = area.corners();
-    let at = |point: &Point<'_>| [a[0] + area.width() * point.at[0], a[1] + area.height() * point.at[1]];
+    let at = |point: &Point<'_>| picture_point(area, point.at);
     let dl = theme::paint();
     let _clip = dl.clip(a, b);
     if connect {
@@ -318,18 +323,17 @@ pub(crate) fn trace_key(ui: &Ui, area: Area, title: &str, compared: &str) {
 /// A stretch without samples or behind the camera breaks the line.
 pub(crate) fn movement(area: Area, track: &[(u64, Option<[f32; 2]>)], tick: u64, compared: bool) {
     let (a, b) = area.corners();
-    let canvas = Canvas { origin: a, size: area.size() };
     let draw = theme::paint();
     let _clip = draw.clip(a, b);
     let ink = theme::ink(if compared { t::LINK } else { t::GOLD });
     for pair in track.windows(2) {
         let [(first, start), (second, end)] = [pair[0], pair[1]];
         if first.checked_add(1) == Some(second) && let (Some(start), Some(end)) = (start, end) {
-            draw.add_line(canvas.point(start), canvas.point(end), ink).thickness(2.0).build();
+            draw.add_line(picture_point(area, start), picture_point(area, end), ink).thickness(2.0).build();
         }
     }
     if let Some((_, Some(at))) = track.iter().min_by_key(|(sample, _)| sample.abs_diff(tick)) {
-        let centre = canvas.point(*at);
+        let centre = picture_point(area, *at);
         draw.add_circle(centre, 5.0, ink).filled(true).build();
         draw.add_circle(centre, 7.0, theme::ink(t::TEXT)).build();
     }
