@@ -698,6 +698,10 @@ pub fn fixture_retail_with_spare(class: [u8; 4]) -> Vec<u8> {
 }
 
 fn as_retail(mut b: Vec<u8>) -> Vec<u8> {
+    // What builds a map again reads every list in it. The scenery's list of
+    // paths, which the level reader leaves alone, has unknown bytes in
+    // [`fixture`]: here it is an empty one, as a map has it.
+    b[sfile(SCENERY_AT + 0x50)..sfile(SCENERY_AT + 0x58)].fill(0);
     let meta_size = b.len() - META_FILE;
     let base = INDEX_VIRTUAL_BASE + RETAIL_INDEX_SIZE as u32;
     let word = |b: &[u8], at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
@@ -1744,5 +1748,18 @@ mod tests {
         let names = |m: &Map<Cursor<Vec<u8>>>| m.tags().iter().filter(|t| t.group == light).map(|t| t.name.clone()).collect::<Vec<_>>();
         assert_eq!(names(&map).len(), 1);
         assert_eq!(names(&built), names(&map));
+    }
+
+    /// A level that is a map of its own is laid out anew when it is built.
+    #[test]
+    fn the_retail_layouts_level_can_be_laid_out_anew() {
+        use tags::schema::{Relocator, Schema};
+        for bytes in [fixture_retail(), fixture_retail_with_spare(*b"ligh")] {
+            let mut map = Map::from_reader(Cursor::new(bytes)).unwrap();
+            let mut relocator = Relocator::new(Schema::builtin(), &mut map).unwrap();
+            relocator.allow_left_behind([id(1)]);
+            relocator.check(id(1)).unwrap();
+            relocator.to_built(id(1)).unwrap();
+        }
     }
 }
