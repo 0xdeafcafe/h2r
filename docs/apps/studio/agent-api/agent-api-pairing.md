@@ -105,13 +105,35 @@ One game session per Studio instance, launched or connected locally or through a
   After connecting, poll `game.status.ask` and `game.status.prompt`
   for the follow-up prompt. A stale offer or mismatched map identity
   returns `REFUSED` with the reason.
-- **Play setup.** `game.settings` accepts `sandbox` (`native`, `halo1`,
-  `halo2` or `halo3`) and a multiplayer `loadout` with optional `primary`,
-  `secondary` and `grenades`. Read the allowed id and label pairs from
-  `loadout_choices`. A null slot restores the mode default and a null
-  loadout resets all three. Stop playing before changing setup through the API.
-  Applying a change ends the open map's held game
-  so [Play and Playtest](../playtest.md#play-setup) use the new choices.
+- **Play setup.** `game.settings` accepts a `sandbox` ID and a multiplayer
+  `loadout` with optional `primary`, `secondary` and `grenades`. Read the
+  available sandbox sources in `sandbox_sources`. Each entry gives its ID,
+  label, available player modes and the axes it can supply. Use
+  `native` for the map's own sandbox, or an installed preset such as
+  `halo1`, `halo2` or `halo3`. A mixed ID has six required keys
+  (`hud`, `weapons`, `vehicles`, `bipeds`, `gameplay`, `campaign`)
+  and optional keys for the per-mode cast and campaign overrides
+  (`multiplayer_characters`, `characters`, `campaign_hud`,
+  `campaign_weapons`, `campaign_vehicles`, `campaign_bipeds`,
+  `campaign_gameplay`). It is read and returned in the format used by
+  `vfs::level_map::Mix`.
+
+  ```json
+  {"sandbox":"mix:hud=halo1,weapons=native,vehicles=native,bipeds=native,gameplay=native,campaign=native,campaign_hud=halo3"}
+  ```
+
+  This example uses the Halo HUD in multiplayer and the Halo 3 HUD in
+  campaign. The other parts follow the map. A mix that needs a different
+  level image requires the imported tag store and the level's original
+  content. The explicit setup takes precedence over a package or variant's
+  saved mix for the open level's session. In Studio, **Try mix** plays
+  the draft once and keeps the selected setup for the next regular Play.
+
+  Read the allowed loadout ID and label pairs from `loadout_choices`.
+  A null slot restores the mode default and a null loadout resets all
+  three. Stop playing before changing setup through the API. Applying
+  a change ends the open map's held game so
+  [Play and Playtest](../playtest.md#play-setup) use the new choices.
 - **Session settings.** `game.settings` reads or sets `pause_while_editing` (default false),
   `keep_game_loaded` (default true: Stop keeps Studio's own game, at rest or
   paused, for the next Play), `game_start` (`auto`, the default: when something needs the game;

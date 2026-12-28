@@ -511,6 +511,8 @@ pub struct Play {
     reload_at_rest: bool,
     /// The game has the store's sandbox image and a different tag index.
     sandbox_preview: bool,
+    /// The sandbox the owned document game was launched with.
+    own_sandbox: Option<setup::Sandbox>,
     pub log_path: Option<PathBuf>,
     pending_spawn: Option<Destination>,
     places: HashMap<String, (u32, playtest::Place)>,
@@ -644,6 +646,7 @@ impl Play {
             own_reloaded: false,
             reload_at_rest: false,
             sandbox_preview: false,
+            own_sandbox: None,
             log_path: None,
             pending_spawn: None,
             places: HashMap::new(),
@@ -1193,7 +1196,7 @@ impl Play {
         variant: Option<&str>,
         package: Option<&launch::PackageMap>,
     ) -> Result<launch::Launch, String> {
-        self.prepare_with_copy(app, variant, package, None, None)
+        self.prepare_with_copy(app, variant, package, None, None, None)
     }
 
     fn prepare_with_copy(
@@ -1203,6 +1206,7 @@ impl Play {
         package: Option<&launch::PackageMap>,
         ready: Option<warm_copy::Ready>,
         opening: Option<&warm_copy::Opening>,
+        trial: Option<setup::Setup>,
     ) -> Result<launch::Launch, String> {
         let opening_dir = opening.map(warm_copy::Opening::directory);
         self.packed.next = None;
@@ -1213,17 +1217,28 @@ impl Play {
         let h2 = self.next_h2(app).ok_or(launch::NO_H2)?;
         let disc = app.play_disc()
             .ok_or("h2 play needs the disc: open its image or its extracted maps folder, or set H2_DISC")?;
-        let setup = if package.is_none() { setup::current(app) } else { setup::Setup::default() };
-        if setup.loadout != Default::default() && !setup::multiplayer(app) {
+        let package_setup = package.map(|preview| preview.setup(app)).transpose()?.flatten();
+        let override_sandbox = package.is_none() || package_setup.is_some();
+        let selected = match (package, trial) {
+            (Some(_), _) => package_setup.unwrap_or_default(),
+            (None, Some(setup)) => setup,
+            (None, None) => setup::for_start(app, false)?,
+        };
+        if package.is_none() && selected.loadout != Default::default() && !setup::multiplayer(app) {
             return Err("The level no longer supports multiplayer loadouts. Reset Play setup.".into());
         }
-        let prepared = setup::loadout::apply(&setup.loadout, variant)?;
+        let prepared = setup::loadout::apply(&selected.loadout, variant)?;
         let variant = prepared.as_deref();
         let (data, map_dir, level, store_preview) = if let Some(package) = package {
             let data = app.data_root();
-            let level = package.launch_level(&disc, &data)?;
+            let level = package.launch_level(&disc, &data, |level, cache| {
+                if selected.loadout != Default::default() && cache != map::CacheType::Multiplayer {
+                    return Err("Starting loadouts require a multiplayer map".into());
+                }
+                setup::preview::check_package(app, &data, level, &selected.sandbox)
+            })?;
             (data, package.dir().to_owned(), level, false)
-        } else if setup.sandbox == setup::Sandbox::Native && variant.is_none()
+        } else if selected.sandbox == setup::Sandbox::Native && variant.is_none()
             && let Some(preview) = Self::store_preview(app)
         {
             // A private descriptor keeps the normal editable launch and
@@ -1242,11 +1257,14 @@ impl Play {
         } else {
             let data = app.session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
             let map_dir = opening_dir.map_or_else(|| launch::scratch().join("maps"), PathBuf::from);
-            let (level, from_store) = match self.take_built(app, variant, &map_dir)? {
+            let native = selected.sandbox == setup::Sandbox::Native;
+            // A ready package copy cannot stand in for the store's mixed image.
+            let built = if native { self.take_built(app, variant, &map_dir)? } else { None };
+            let (level, from_store) = match built {
                 Some(level) => (level, false),
                 None => {
-                    let (level, from_store) = Self::make_copy(app, &disc, &map_dir, variant, setup.sandbox, ready)?;
-                    if !from_store {
+                    let (level, from_store) = Self::make_copy(app, &disc, &map_dir, variant, &selected.sandbox, ready)?;
+                    if native {
                         self.package_into(app, &launch::launch_copy(&map_dir, &level))?;
                     }
                     (level, from_store)
@@ -1298,7 +1316,7 @@ impl Play {
             map_dir: (!store_preview).then_some(map_dir),
             editor: true,
             variant_file,
-            sandbox: package.is_none().then_some(setup.sandbox),
+            sandbox: override_sandbox.then_some(selected.sandbox),
             bots: self.bots,
             sim_speed: 1,
             forge: false,
@@ -1323,12 +1341,13 @@ impl Play {
         disc: &std::path::Path,
         dir: &std::path::Path,
         variant: Option<&str>,
-        sandbox: setup::Sandbox,
+        sandbox: &setup::Sandbox,
         ready: Option<warm_copy::Ready>,
     ) -> Result<(String, bool), String> {
         app.sync_play_tags();
         let session = &app.session;
         let data = session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
+        let sandbox = (*sandbox != setup::Sandbox::Native).then_some((&*app, sandbox));
         let (level, from_store) = launch::prepare_map(session, disc, &data, dir, variant, sandbox, ready)?;
         if from_store {
             setup::check_store_edits(app)?;
@@ -1410,6 +1429,7 @@ impl Play {
                 app.rebuild.launched_from(crate::app::rebuild::Part::Game, &l.h2);
                 self.own_game = Some((l.level.clone(), l.editor));
                 self.sandbox_preview = document && l.map_dir.is_none();
+                self.own_sandbox = l.sandbox.clone().filter(|_| document);
                 if self.sandbox_preview {
                     app.info("Playing a sandbox build. Choose Map native in Setup to send live map edits.");
                 }
@@ -2194,6 +2214,7 @@ impl Play {
 
     fn child_gone(&mut self, app: &mut App) {
         self.sandbox_preview = false;
+        self.own_sandbox = None;
         self.sim_paused = false;
         self.forget_step();
         self.figure_wait = None;
@@ -2433,6 +2454,7 @@ impl Play {
             if !app.pairing.held || !self.rests() || self.edits.world != Some(app.session.world_rev())
                 || reqs.iter().any(|r| matches!(r, Request::Stop | Request::EndGame | Request::Mode { .. }
                     | Request::Play | Request::WalkHere(_) | Request::Launch(_) | Request::SetupChanged(_)
+                    | Request::TryMix { .. }
                     | Request::Unpair | Request::Simulate | Request::PlayHere | Request::Pause
                     | Request::Pair(_) | Request::PairSocket(_) | Request::StartOwn | Request::StartPackage(_) | Request::StartXbox(_)
                     | Request::StartOwnVariant(_) | Request::StartMission(_) | Request::GameAudio(_) | Request::Edit(_)))
@@ -2551,6 +2573,14 @@ impl Play {
                 Request::StartAtRest => self.begin_rest_copy(app),
                 Request::GameAudio(on) => self.set_game_audio(app, on),
                 Request::SetupChanged(document) => self.setup_changed(app, &document),
+                Request::TryMix { document, world, setup } => {
+                    if app.session.map_name() == Some(document.as_str())
+                        && app.session.world_rev() == world
+                        && let Err(why) = self.try_sandbox(app, setup)
+                    {
+                        app.error(format!("Trying the sandbox: {why}"));
+                    }
+                }
                 Request::StartOwn | Request::StartWalkthrough | Request::StartMission(_) | Request::StartOwnVariant(_) => {
                     app.pairing.hold_next = false;
                     let started = match &r {
@@ -3560,6 +3590,24 @@ impl Play {
     /// unmounts it and the editor camera flies out of his head where he
     /// stands (`play::fly_out`).
     pub fn walk_here(&mut self, app: &mut App, at: Option<Vec3>) {
+        if self.sandbox_changed(app) {
+            let restarted = (|| {
+                let variant = Self::start_variant(app)?;
+                let then = with_package::Then::Ask(Request::WalkHere(at));
+                if !self.package_first(app, variant.as_deref(), &mut None, then)? {
+                    app.pairing.hold_next = false;
+                    self.launch_copy(app)?;
+                    if !self.sandbox_preview {
+                        self.pending_spawn = Some(with_package::walk_place(app, at));
+                    }
+                }
+                Ok::<(), String>(())
+            })();
+            if let Err(why) = restarted {
+                app.error(why);
+            }
+            return;
+        }
         if self.own_game() && self.sandbox_preview {
             if let Err(why) = self.play_store(app) {
                 app.error(why);

@@ -20,7 +20,9 @@ impl Play {
     /// start `game.start {forge: true}` and the Game panel's Forge entry
     /// ask for. It replaces a game this editor started before.
     pub(super) fn start_own_forge(&mut self, app: &mut App) -> Result<(), String> {
-        let mut launch = self.prepare_launch(app, None, None)?;
+        app.read_play_package();
+        let setup = super::setup::for_start(app, true)?;
+        let mut launch = self.prepare_with_copy(app, None, None, None, None, Some(setup))?;
         launch.forge = true;
         launch.map_variant_file = map_variant_file(app, &launch.level)?;
         self.run_launch(app, launch)?;
