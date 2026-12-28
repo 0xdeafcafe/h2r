@@ -11,7 +11,7 @@ Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim:
 Switch: none.
 
 ```text
- [Looks|Damage|Shape|Wrap|Bumps] | [+ New from this]       Show | Preview settings | light
+ [Looks|Damage|Shape|Bumps] Look [default] Turret [base] [+ New from this] Show Light
 +--------------------------------------------------------------+  +----------------+
 | the thing itself, the picked part outlined                   |  | the part       |
 | lf_wheel  base  31.3 of 250 health                           |  |  its versions, |
@@ -56,7 +56,8 @@ wear, or none, and what to fit.
 |---|---|
 | Click a heading | The picture wears that look |
 | Hover a version | The picture tries it on, and goes back when the pointer leaves |
-| **Preview settings** | Backdrop, Lit from, Brightness, Look and what the look carries. Time appears when something in its materials moves |
+| **Look** and **Turret** | Pick a look and what it carries on the bar. The light is at the right |
+| **Show** | Open Wrap or Preview settings. Settings has Backdrop and Brightness. Time appears when something in its materials moves |
 | Run | Starts or stops what moves by itself in the materials ([The object's light and time](../level-lights.md#the-light-of-an-objects-picture)) |
 | Click a part in the picture | Picks its row. What is fitted is picked the same way |
 | Right click a cell | Copy, paste, same in every look, only this version |
@@ -94,7 +95,7 @@ the part is down to so much.
 
 | To | Do |
 |---|---|
-| See it | Click a part in the picture to hit it. **Hit with** and **Left** in **Preview settings** set the hit and the object's health. ⇧ click mends a part |
+| See it | Click a part in the picture to hit it. **Hit with** and **Left** on the bar set the hit and the object's health. ⇧ click mends a part |
 | Change a part's health | Type in its row. The others keep theirs |
 | Change when | Drag the number in a cell |
 | Change what shows | Click the cell and pick |
@@ -138,14 +139,15 @@ its clips, and see which bone moves which before they are made
 
 ## Wrap
 
-How a material's pictures lie on the model. The picture is flat over the
-whole height, with the faces that show it over it
+**Show** opens **Wrap** (`4`). The model and the flat picture share the width
+above **Pieces**. **Pick** can split the model between Stretch and Squares.
+A weapon has a separate comparison below its model, with the sheet beside both
 ([component-kit.md](../component-kit.md#what-a-picture-lies-on)). What is
-picked or under the pointer in one of the three views is lit in all of them.
+picked or under the pointer in any view is lit in all of them.
 
 ```
 +------------------------------------------------------------------------------+
-| [Point|Edge|Face|Piece]  outline, every face, open, Preview settings, light  |
+| Pick   Model   Wearing   Material   Sheet   Compare   Preview settings       |
 +---------------------------+--------------------------------+-----------------+
 | the model, as it is worn  | the picture, solid, with the   | This piece      |
 |                           | faces that show it             | Worn in N places|
@@ -157,7 +159,7 @@ picked or under the pointer in one of the three views is lit in all of them.
 
 | To | Do |
 |---|---|
-| Say what a press picks | **Point**, **Edge**, **Face** or **Piece** on the bar, `Shift` with `1` to `4`. What is picked goes along |
+| Say what a press picks | **Point**, **Edge**, **Face** or **Piece** in **Pick**, `Shift` with `1` to `4`. What is picked goes along |
 | Pick it | Click it in any view. Again goes to the next one there, and on **Face** to the whole piece first |
 | Pick more, or less | `Shift` and click, on a card too |
 | Pick what is in a box | Drag from beside it all, or `Shift` and drag from anywhere |
@@ -165,7 +167,7 @@ picked or under the pointer in one of the three views is lit in all of them.
 | See how evenly it lies | Drag the line between **Stretch** and **Squares** |
 | Go through the pieces | `Tab`, or **Pieces**, a card for each |
 | Go through what is wrong | `N`, or a row of **Check**, which lights and picks its faces |
-| See another of its pictures | **Sheet** in **Preview settings**, or `V`. **Compare** there, or `Shift+V`, has two with a line to drag |
+| See another of its pictures | **Sheet** or `V`. **Compare** or `Shift+V` shows two with a line to drag. Both are in **Preview settings** when the bar is too narrow |
 | See a dark one | **Brighter**, on screen alone |
 | Change the picture | **Open the picture**, `Cmd+Down` |
 
@@ -269,8 +271,8 @@ picked or under the pointer in one of the three views is lit in all of them.
   says so. So it does of faces that lie where the near copy has none, when
   other paint has come there.
 - A weapon can have two models, one in the player's hands and one everybody
-  else sees. **In your hands** and **Held**, in **Its two models** at the top
-  of the pane, go from one to the other. The other benches are about the held
+  else sees. **In your hands** and **Held**, under **Model** on the bar or in
+  **Its two models** in the pane, go from one to the other. The other benches are about the held
   one, which has the looks. The one in your hands stands at rest
   (`ViewState::in_hands` in `app/model_view/bench.rs`).
 - A piece moved on one of the two is not moved on the other, though both can
@@ -328,7 +330,7 @@ level that is open to edit. The rest of the model stands round it.
 |---|---|
 | The strip | Select, move, turn, size. Points, edges, faces. Pull out, bevel, bridge, cut. Raise, flatten, smooth. Measure, take a material |
 | The bar | **Turn about** the middle, its foot or the model. **In steps**. **Both sides**. A brush's size and strength |
-| Preview settings | **Seen from** picks which copy is in hand |
+| Part | **Seen from** picks which copy is in hand |
 | Properties | Place, the operation and its numbers, Material, This part, Smooth, Check |
 
 - A click on another part takes that one in hand.
@@ -386,7 +388,7 @@ of Undo.
 
 | Key | Does |
 |---|---|
-| 1 to 4 | Looks, Damage, Shape, Bumps |
+| 1 to 5 | Looks, Damage, Shape, Wrap, Bumps |
 | Arrows | Move by cell |
 | Return, typing | Opens the cell, picks by name |
 | ⌘D | New look from this |
@@ -429,7 +431,7 @@ In Shape:
 
 | State | Shows |
 |---|---|
-| Nothing yet | Start from one in the game, bring in a model, build it here. The right pane lists what it still needs, and the other panes say what will be there |
+| Nothing yet | Bring in a model, start from one in the game, build it here. The right pane lists what it still needs, and the other panes say what will be there |
 | Just brought in | The same list, with what came with the model ticked and a field on the rest. A copy of yours shows it until it is whole |
 | Loading | The last picture, then the plain shape, then its pictures. Not built: the model is read before the page draws |
 | A picture is missing | That part in plain grey. **Made of** in Properties takes another. Magenta is not built |
@@ -443,7 +445,7 @@ model as the other, since a map file can't name a copy: a change to it changes
 both, and ick says so. It starts with the look the other does, and it is one
 step of Undo.
 
-**From words or a picture** is disabled on desktop and in the browser.
+**Have one made** would use words or a picture. It is disabled on desktop and in the browser.
 `make.kinds` reports no model generator. Opening the list starts no job
 and sends no picture. The right pane checks the actual model links,
 including shots, movement, clips and seats where the object needs them.
@@ -500,4 +502,3 @@ copies the piece, Delete takes it out.
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,
 `tag.block.add`.
-

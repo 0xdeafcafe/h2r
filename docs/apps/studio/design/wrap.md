@@ -2,15 +2,16 @@
 
 Status: Partly built. How a flat picture lies on a model, seen and changed from
 either side. A model's **Wrap** shows it and changes how it lies
-([model.md](model.md#wrap)); **Held** and a picture's side are planned.
+([model.md](model.md#wrap)). Weapons with two models let you switch between
+**In your hands** and **Held**. A picture’s **Paint** can show both sides.
 Code: `crates/apps/studio/src/ui/screens/model/lay.rs`, `crates/apps/studio/src/ui/screens/picture/wrap.rs`, `crates/apps/studio/src/ui/uv.rs`, `crates/apps/studio/src/app/bitmap_preview/skin.rs`.
 Switch: none.
 
 ```text
- [Looks|Shape|Wrap|Bumps]  Model [In your hands|Held]  Wearing [Its picture|Squares|Stretch]
+ [Looks|Damage|Shape|Wrap|Bumps]  Model [In your hands|Held]  Wearing [Its picture|Squares|Stretch]
 +--+----------------------+-+------------------------------+  +-------------+
 |to|  the model           | |                              |  | Piece 1     |
-|ol|                      |=|  its picture, flat, 628 wide |  | Place       |
+|ol|                      |=|  its picture, flat, 668 wide |  | Place       |
 |s +----------------------+ |  with the faces over it      |  | This piece  |
 |  |  Stretch | Squares   | |                              |  | Check       |
 |  |                      | |  [Brighter 2.0x]             |  | Pieces      |
@@ -26,9 +27,12 @@ turns that off for the view only.
 | A model, **Wrap** | The model | The picture its material wears, with the faces over it |
 | A picture, **Paint** with **Both** | The picture | A model that wears it, picked from **Worn by** below |
 
-The Library folds away while **Wrap** is on. The sheet gets the full height and
-628 points of width; the models share the rest, one over the other. Under 1100
-points the sheet is a view of its own, in turn with the model.
+The Library folds away while **Wrap** is on. A weapon's sheet starts at 668
+points wide, with the model and its comparison stacked beside it when tall
+enough. Other models share the width equally with the sheet. **Pieces** gets
+168 points below them when it fits. **Pick** can compare stretch and squares
+across the model. If the two columns cannot each have 160 points, the sheet
+goes below the model. The divider moves in either arrangement.
 
 ## How it is drawn
 
