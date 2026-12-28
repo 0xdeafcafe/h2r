@@ -278,6 +278,8 @@ pub(crate) mod size {
     pub(crate) const OBJECT_CLOCK: f32 = 84.0;
     pub(crate) const OBJECT_BACKDROP: f32 = 82.0;
     pub(crate) const AI_PROMPT: f32 = 132.0;
+    pub(crate) const AI_RESULTS: f32 = 116.0;
+    pub(crate) const AI_RESULT: [f32; 2] = [132.0, 84.0];
     pub(crate) const MAKE_PACKAGE_STRIP: f32 = 120.0;
     pub(crate) const PACKAGE_THUMB: [f32; 2] = [76.0, 76.0];
     pub(crate) const SURFACE_PICTURE: [f32; 2] = [64.0, 48.0];
