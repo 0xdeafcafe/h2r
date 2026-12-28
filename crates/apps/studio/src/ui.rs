@@ -679,7 +679,7 @@ impl Studio {
             || self.palette.is_open(ui) || self.console.keyboard_active() || self.viewport.modal_active();
         self.shortcuts(ui, app, &mut actions);
         // The add and pie menus and the More lists a key opened, at the cursor.
-        viewport_menus::draw(ui, app, &mut self.viewport, &mut actions);
+        viewport_menus::draw(ui, app, &mut self.viewport, &mut self.library.show_uses, &mut actions);
         if app.rules_view.focus_owner != "editor" && !self.palette.is_open(ui) && !self.console.keyboard_active() {
             self.play.shortcuts(ui, app);
         }

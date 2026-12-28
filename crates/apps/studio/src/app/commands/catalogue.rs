@@ -235,7 +235,7 @@ impl Def {
     /// command pane lists it as a setting, with which way it stands.
     pub fn switch(&self) -> bool {
         matches!(self.group, "Write rules" | "Snapping" | "Switches" | "Start the game" | "Theme")
-            || matches!(self.id, "overlay" | "fold-panes" | "lock-layout" | "local-axes")
+            || matches!(self.id, "overlay" | "fold-panes" | "lock-layout" | "local-axes" | "play-headset" | "game-edit")
     }
 
     /// Shown in menus and found by the command pane and `shell.menus`.
@@ -650,11 +650,16 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("engine-hud", M::Tag, "Screens", Some(Icon::Picture), "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
     // Game: running it, and what it is played as.
     def("play", M::Game, "Run", Some(Icon::Play), "Play", "Play the open level in the game", R::Window(W::Play)).panel_key("Play"),
-    def("stop", M::Game, "Run", Some(Icon::Stop), "Stop", "Stop the game and return to the editor", R::Window(W::Stop)).panel_key("Stop the game"),
-    def("pause", M::Game, "Run", Some(Icon::Pause), "Pause", "Hold the game where it is", R::Window(W::Pause)).panel_key("Pause or resume the game"),
-    def("resume", M::Game, "Run", Some(Icon::Play), "Resume", "Let the paused game run again", R::Window(W::Resume)),
-    def("step", M::Game, "Run", Some(Icon::ToEnd), "Step", "Run the paused game a few ticks", R::Window(W::Step)),
-    def("rebuild-game", M::Game, "Run", Some(Icon::Refresh), "Rebuild the game", "Builds your source, then carries on right here", R::Act(rebuild)).key(K::Row("rebuild-game")).when(rebuilds),
+    def("play-from-here", M::Game, "Run", Some(Icon::Camera), "Play from here", "Puts you in the level where the camera is", R::Window(W::PlayHere)).key(K::Row("play-from-here")),
+    def("play-setup", M::Game, "Run", Some(Icon::Controller), "Play set-up\u{2026}", "The level's sandbox and what each player starts with", R::Window(W::PlaySetup)),
+    def("pause", M::Game, "Hold", Some(Icon::Pause), "Pause", "Hold the game where it is", R::Window(W::Pause)).panel_key("Pause or resume the game"),
+    def("resume", M::Game, "Hold", Some(Icon::Play), "Resume", "Let the paused game run again", R::Window(W::Resume)),
+    def("step", M::Game, "Hold", Some(Icon::ToEnd), "Step", "Run the paused game a few ticks", R::Window(W::Step)),
+    def("stop", M::Game, "Hold", Some(Icon::Stop), "Stop", "Stop the game and return to the editor", R::Window(W::Stop)).panel_key("Stop the game"),
+    def("rebuild-game", M::Game, "Hold", Some(Icon::Refresh), "Rebuild the game", "Builds your source, then carries on right here", R::Act(rebuild)).key(K::Row("rebuild-game")).when(rebuilds),
+    def("play-headset", M::Game, "Where", Some(Icon::Headset), "Play in the headset", "Sends the game's two eyes to a headset on USB, or stops", R::Window(W::PlayHeadset)),
+    def("profiler", M::Game, "Look", Some(Icon::Profile), "Profiler", "Frame times, what took them, and recordings to compare", R::Page("profiler")).key(K::Row("profiler")),
+    def("take-picture", M::Game, "Look", Some(Icon::Camera), "Take a picture", "Keeps the game's picture in Captures", R::Window(W::TakePicture)).key(K::Row("take-picture")),
     def("hand-controller", M::Game, "Control", Some(Icon::Controller), "Hand over the controller", "To the game you play, or back to the Free cam", R::Act(hand_over_controller)).when(controller_stays),
     def("take-over", M::Game, "Control", Some(Icon::Hand), "Get in or take over", "Drive or be what is picked, or what the player looks at", R::Act(take_over)).when(nobody),
     def("give-back", M::Game, "Control", Some(Icon::Hand), "Get out or give back", "Out of the vehicle, or back to your own body", R::Act(give_back)).when(own_body),
@@ -683,7 +688,6 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("engine-rendering", M::Game, "Running game", Some(Icon::Layers), "Rendering", "The passes of its picture, to leave out, see alone and time", R::Page("rendering")),
     def("engine-objects", M::Game, "Running game", Some(Icon::Crate), "Objects", "The objects alive in the running game, and its memory", R::Page("objects")),
     def("engine-physics", M::Game, "Inspect", Some(Icon::Settings), "Physics", "What moves in the running game, and what it is against", R::Row(Row::EnginePhysics)),
-    def("profiler", M::Game, "Inspect", Some(Icon::Profile), "Profiler", "Frame times, what took them, and recordings to compare", R::Page("profiler")).key(K::Row("profiler")),
     def("engine-vr", M::Game, "Inspect", Some(Icon::Headset), "VR", "Hands, grips and test scenes in a headset", R::Page("vr")),
     // Animate: poses, cinematics and films.
     def("pose", M::Animate, "", Some(Icon::Players), "Pose", "Pose a character and its face, drawn live", R::Page("pose")),
@@ -1055,7 +1059,9 @@ mod tests {
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
         assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "history", "training", "blockout-materials", "concept-look", "allow-growth", "allow-unverified-geometry", "settings", "kit"]);
         assert_eq!(group(Menu::Game, "Running game").unwrap(), ["engine-session", "engine-rendering", "engine-objects"]);
-        assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-physics", "profiler", "engine-vr"]);
+        assert_eq!(group(Menu::Game, "Run").unwrap(), ["play", "play-from-here", "play-setup"]);
+        assert_eq!(group(Menu::Game, "Look").unwrap(), ["profiler", "take-picture"]);
+        assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-physics", "engine-vr"]);
         assert_eq!(group(Menu::File, "Open").unwrap(), ["maps", "open-source", "open-folder", "open-package"]);
         assert_eq!(group(Menu::View, "Layout").unwrap(), ["fold-panes", "lock-layout", "reset-layout"]);
         for id in ["side-panel", "dock-side"] {

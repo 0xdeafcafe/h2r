@@ -601,6 +601,19 @@ impl PlayUi {
         self.play.request(Request::WalkHere(at));
     }
 
+    /// Why nobody can be put where the camera is.
+    pub(super) fn walk_off(&self, app: &App) -> Option<&'static str> {
+        let view = self.play.displayed_link(app);
+        let held = app.pairing.held && view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
+        if app.session.map_name().is_none() {
+            Some("Open a level first")
+        } else if view.game_never {
+            Some(play::pair::GAME_NEVER)
+        } else {
+            (!held && !view.play_waits).then_some("Wait until the live view of the level is ready")
+        }
+    }
+
     /// A pick of the Play tool's list: walk with or without Superbounce,
     /// which stays the choice for the next walk and key.
     pub(super) fn walk_pick(&mut self, app: &mut App, pick: WalkPick, at: Option<scenario_edit::geometry::Vec3>) {
