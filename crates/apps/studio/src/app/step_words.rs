@@ -103,7 +103,7 @@ pub(super) fn capital(word: &str) -> String {
 
 /// A placement edit's label as it is said: the second word is a field's or
 /// a block's own name (`set starting_profile`, `add NetgameFlags`).
-pub(super) fn spoken(label: &str) -> Cow<'_, str> {
+pub(super) fn spoken(label: &str) -> std::borrow::Cow<'_, str> {
     let mut words = label.splitn(3, ' ');
     let (Some(verb), Some(name)) = (words.next(), words.next()) else { return label.into() };
     if !name.contains(|c: char| c == '_' || c.is_uppercase()) {

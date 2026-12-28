@@ -17,7 +17,7 @@ pub mod engine {
 pub mod local;
 pub mod page_sync;
 mod placed;
-mod sync;
+pub(crate) mod sync;
 mod tag_diff;
 /// The scripts the game has of its own, by what a start would name them.
 pub mod mode;
