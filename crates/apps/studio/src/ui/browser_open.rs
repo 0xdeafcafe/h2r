@@ -93,7 +93,7 @@ impl Open {
                     PreviewPane::Detail => if let Some((title,note,detail,icon,_)) = rows.get(selected) {
                         let shot = kit::card::Shot { id:"open-preview",tip:Tip::new(title,"Opens the selection"),note:"",picture:None,icon:*icon,off:None };
                         let description = (title != detail && note != detail).then_some(detail.as_str());
-                        preview = open_parts::detail(ui, room[0], shot, note, description);
+                        preview = open_parts::detail(ui, room[0], shot, note, description).clicked;
                     }
                 });
                 d.select(selected);

@@ -241,7 +241,7 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
                     let shot = kit::card::Shot { id:"open-preview",tip:Tip::new(&r.title,"Opens the selection"),note:"",picture,icon:r.icon,off:r.off.as_deref() };
                     let description = (r.off.is_none() && r.detail != r.note && r.detail != r.title)
                         .then(|| crate::plain::shown(&r.detail));
-                    accept |= open_parts::detail(ui, room[0], shot, &r.note, description.as_deref());
+                    accept |= open_parts::detail(ui, room[0], shot, &r.note, description.as_deref()).clicked;
                 },
             });
             d.select(at);
