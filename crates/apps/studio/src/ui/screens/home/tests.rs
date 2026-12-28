@@ -384,15 +384,15 @@ fn home_layout_shows_getting_started_and_real_recent_work_at_three_widths() {
                 let filter = rect(id);
                 assert!(filter[1] >= y && filter[3] <= y + 28.0, "{id} in the band");
             }
-            // The four topics without level previews have full kit pictures.
+            // With no disc a topic without a level's picture has its small
+            // icon on the plain face, and nothing drawn round it.
             let pixel = |x: f32, y: f32| {
                 let start = 4 * (y as usize * pixels as usize + x as usize);
                 [rgba[start], rgba[start + 1], rgba[start + 2]]
             };
             for id in ["model", "sound", "voice", "hud"] {
                 let [left, top, ..] = rect(&format!("###home-topic-{id}"));
-                // Opposite corners outside the old centred icon.
-                assert_ne!(pixel(left + 12.0, top + 15.0), pixel(left + 54.0, top + 41.0), "{id}");
+                assert_eq!(pixel(left + 12.0, top + 15.0), pixel(left + 54.0, top + 41.0), "{id}");
             }
             let card = rect("###home-topic-level");
             assert_eq!([card[0], card[1], card[3]], [x + 8.0, y + 229.0, y + 291.0]);

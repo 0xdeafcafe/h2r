@@ -10,10 +10,6 @@ use super::card::Shown;
 pub(crate) enum Art {
     /// Cortana before the ring: the whole ground of the splash.
     Splash,
-    /// The original illustrations in the New Asset drawings.
-    NewVehicle,
-    NewWeapon,
-    NewSkybox,
 }
 
 thread_local! {
@@ -22,9 +18,9 @@ thread_local! {
 }
 
 impl Art {
-    const LEN: usize = Self::NewSkybox as usize + 1;
+    const LEN: usize = Self::Splash as usize + 1;
     #[cfg(feature = "native")]
-    const ALL: [Self; Self::LEN] = [Self::Splash, Self::NewVehicle, Self::NewWeapon, Self::NewSkybox];
+    const ALL: [Self; Self::LEN] = [Self::Splash];
 
     /// It, once it is on the GPU.
     pub(crate) fn picture(self) -> Option<Shown> {
@@ -36,9 +32,6 @@ impl Art {
     fn source(self) -> (&'static str, &'static [u8]) {
         match self {
             Self::Splash => ("kit:splash", include_bytes!("../../../assets/about/splash.png")),
-            Self::NewVehicle => ("kit:new-vehicle", include_bytes!("../../../assets/new-asset/vehicle.jpg")),
-            Self::NewWeapon => ("kit:new-weapon", include_bytes!("../../../assets/new-asset/weapon.jpg")),
-            Self::NewSkybox => ("kit:new-skybox", include_bytes!("../../../assets/new-asset/skybox.jpg")),
         }
     }
 
@@ -80,16 +73,5 @@ mod tests {
     fn the_picture_reads_at_two_pixels_a_point() {
         let size = Art::Splash.pixels().map(|p| [p.width, p.height]);
         assert_eq!(size, Some(super::super::splash::SIZE.map(|v| v as u32 * 2)));
-    }
-
-    #[test]
-    fn the_new_asset_card_art_decodes() {
-        for (art, size) in [
-            (Art::NewVehicle, [556, 300]),
-            (Art::NewWeapon, [556, 300]),
-            (Art::NewSkybox, [1056, 600]),
-        ] {
-            assert_eq!(art.pixels().map(|p| [p.width, p.height]), Some(size), "{art:?}");
-        }
     }
 }

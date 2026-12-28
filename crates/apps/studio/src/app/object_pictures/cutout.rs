@@ -145,7 +145,7 @@ fn icon(crop: &Picture, weapon: bool) -> Picture {
     draw::resized(&Picture { width: SIDE, height: SIDE, rgba }, [EDGE; 2])
 }
 
-fn cropped(picture: &Picture) -> Option<Picture> {
+pub(super) fn cropped(picture: &Picture) -> Option<Picture> {
     let (width, height) = (picture.width as usize, picture.height as usize);
     let stride = width.checked_mul(4)?;
     if stride == 0 || picture.rgba.len() != stride.checked_mul(height)? {

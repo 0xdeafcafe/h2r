@@ -453,11 +453,6 @@ thread_local! {
 /// The tint under the pointer on a [`fold`] (a fold has no fill at rest).
 pub const FOLD_HOVER: [f32; 4] = HOVER;
 
-/// A painted card illustration's pixel, from its own packed palette.
-pub(crate) const fn artwork_colour(rgb24: u32) -> [f32; 4] {
-    illustration_ink(rgb24)
-}
-
 /// RGBA from 0..255 components.
 pub(crate) const fn rgb(r: u8, g: u8, b: u8) -> [f32; 4] {
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]

@@ -2,9 +2,11 @@
 
 use dear_imgui_rs::{DrawListMut, TextureId, Ui};
 
-use super::{Shown, cover_uv, illustration};
+use super::{Shown, cover_uv};
 use crate::theme::{self, Paint};
-use crate::ui::kit::icon::Icon;
+use crate::ui::kit::game_art::GameArt;
+use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::tile::media_image;
 
 /// A photo fills its frame at full strength. Control styling applies to
@@ -14,14 +16,24 @@ pub(super) fn cover_on(dl: &Paint, (texture, size): Shown, a: [f32; 2], b: [f32;
     dl.image(texture, a, b, from, to, theme::IMAGE);
 }
 
-/// A card-sized picture, using kit art when a preview is unavailable.
+/// A card's face while there is no picture: its own ground, with the
+/// kind's icon at its usual size in the middle.
+pub(super) fn plain(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], icon: Icon) {
+    dl.add_rect(a, b, theme::look_colour(super::THUMB)).filled(true).build();
+    let _clip = dl.clip(a, b);
+    let at = [0, 1].map(|k| ((a[k] + b[k] - size::ICON) * 0.5).round());
+    icon::draw_at(ui, icon, at, size::ICON, 1.0);
+}
+
+/// A card-sized picture. A kind that never has one of its own shows the
+/// game's ([`GameArt::of`]), and any other its icon on the plain face.
 pub(crate) fn preview(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], shown: Option<Shown>, icon: Icon) {
-    match shown {
+    match shown.or_else(|| GameArt::of(icon).and_then(GameArt::picture)) {
         Some(shown) => {
             dl.add_rect(a, b, theme::look_colour(super::THUMB)).filled(true).build();
             cover_on(dl, shown, a, b, [0.5; 2]);
         }
-        None => illustration::draw(ui, dl, a, b, icon),
+        None => plain(ui, dl, a, b, icon),
     }
 }
 

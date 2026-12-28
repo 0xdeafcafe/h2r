@@ -5,11 +5,11 @@
 use asset_flow::Kind;
 use dear_imgui_rs::Ui;
 
-use super::kit::art::Art;
 use super::kit::button::{Button, Tone};
 use super::kit::card::checklist::{Checklist, Entry};
 use super::kit::dialog::{Body, Choice, Dialog, Foot};
 use super::kit::field::{self, TextField};
+use super::kit::game_art::GameArt;
 use super::kit::icon::Icon;
 use super::kit::layout::{self, Column, Len};
 use super::kit::tabs;
@@ -26,7 +26,7 @@ struct Offer {
     name: &'static str,
     does: &'static str,
     icon: Icon,
-    art: Art,
+    art: GameArt,
     needs: &'static [Entry],
     adds: &'static [Entry],
 }
@@ -43,7 +43,7 @@ const OFFERS: [Offer; 3] = [
         name: "Vehicle",
         does: "Something to drive, fly or sit in",
         icon: Icon::Vehicle,
-        art: Art::NewVehicle,
+        art: GameArt::Vehicle,
         needs: &[("Model", Icon::Mesh), ("Materials", Icon::Material), ("Wheels and weight", Icon::Wheel), ("A driver's seat", Icon::Players)],
         adds: &[("Damage states", Icon::Split), ("Effects", Icon::Effect), ("Sounds", Icon::Sound)],
     },
@@ -52,7 +52,7 @@ const OFFERS: [Offer; 3] = [
         name: "Weapon",
         does: "Something to hold and fire",
         icon: Icon::Weapon,
-        art: Art::NewWeapon,
+        art: GameArt::Weapon,
         needs: &[("Model", Icon::Mesh), ("Materials", Icon::Material), ("Hold, fire and reload animations", Icon::Clip), ("Shots and ammo", Icon::Target)],
         adds: &[("Effects", Icon::Effect), ("Sounds", Icon::Sound), ("Crosshair and ammo count", Icon::Add)],
     },
@@ -61,7 +61,7 @@ const OFFERS: [Offer; 3] = [
         name: "Skybox",
         does: "What is over and behind a level",
         icon: Icon::Sky,
-        art: Art::NewSkybox,
+        art: GameArt::Sky,
         needs: &[("Sky picture", Icon::Picture)],
         adds: &[("Clouds and fog", Icon::Fog), ("Far hills", Icon::Land), ("Sun and light", Icon::Sun)],
     },

@@ -498,7 +498,6 @@ pub(crate) struct MakeCard<'a> {
     pub tip: Tip<'a>,
     pub said: &'a str,
     pub picture: Option<Shown>,
-    pub peaks: Option<&'a [[i16; 2]]>,
     pub icon: Icon,
     pub selected: bool,
     /// What a try opens, and why it cannot be tried now.
@@ -573,11 +572,7 @@ pub(crate) fn make_cards(ui: &Ui, cards: &[MakeCard<'_>], width: f32, reveal: Op
             line(&dl, at, foot, t::BUTTON_LINE);
         }
         let picture_at = [at[0] + MAKE_PAD, at[1] + MAKE_PAD];
-        if let Some(peaks) = card.peaks {
-            super::waveform::Band::Preview.paint(ui, peaks, picture_at, [picture_w, picture_h], 1.0);
-        } else {
-            start::picture(ui, &dl, picture_at, [picture_w, picture_h], card.picture, card.icon);
-        }
+        start::picture(ui, &dl, picture_at, [picture_w, picture_h], card.picture, card.icon);
         if card.selected {
             let end = [picture_at[0] + picture_w, picture_at[1] + picture_h];
             line(&dl, picture_at, end, t::LINK);

@@ -15,6 +15,7 @@ mod ahead;
 mod assemble;
 mod cutout;
 mod draw;
+mod kinds;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -56,6 +57,8 @@ pub(crate) struct ObjectPictures {
     disc: Option<(String, Option<Arc<MapSource>>)>,
     cache: ThumbCache,
     cutouts: cutout::Cutouts,
+    /// What stands for a kind of thing, whatever is on show.
+    kinds: kinds::Kinds,
     asked: usize,
     turn: u32,
 }
@@ -79,7 +82,8 @@ impl ObjectPictures {
             ThumbCache::at(kept_in())
         };
         std::mem::take(&mut self.cache).leave();
-        *self = Self { disc, cache, cutouts: Default::default(), asked: 0, turn: self.turn + 1 };
+        let kinds = std::mem::take(&mut self.kinds);
+        *self = Self { disc, cache, cutouts: Default::default(), kinds, asked: 0, turn: self.turn + 1 };
     }
 }
 
@@ -108,6 +112,8 @@ enum What {
     Model { group: String, path: String, maps: Vec<String>, leafy: bool },
     /// The first picture of a shader or a bitmap, whole.
     Sheet { group: FourCC, path: String, maps: Vec<String> },
+    /// Picture `image` of a bitmap, as it is.
+    Image { path: String, image: usize, maps: Vec<String> },
     /// An object of a level's own geometry: the level, its structure and the
     /// object's number there.
     Loose(Vec<(String, u32, u32)>),
@@ -348,6 +354,11 @@ impl Desk {
                 let id = open.tag(*group, path)?;
                 let sheet = open.sheet(*group, id, path)?;
                 draw::sheet(sheet.width, sheet.height, sheet.rgba, size)
+            }
+            What::Image { path, image, maps } => {
+                let open = self.opened(maps)?;
+                let id = open.tag(tags::shader::BITM, path)?;
+                bitmap_picture(&mut open.map, &mut open.files, id, *image)
             }
             What::Loose(spots) => self.loose(spots, size),
             What::Ground(source) => self.ground(source),

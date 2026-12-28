@@ -46,6 +46,7 @@ pub(crate) mod findings;
 pub(crate) mod flags;
 pub(crate) mod flat;
 pub(crate) mod focus;
+pub(crate) mod game_art;
 pub(crate) mod form;
 pub(crate) mod graph;
 pub(crate) mod grid;
