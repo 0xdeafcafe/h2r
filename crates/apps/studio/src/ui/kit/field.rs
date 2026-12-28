@@ -478,7 +478,10 @@ impl<'a> Combo<'a> {
     }
 
     fn choose_impl(&self, ui: &Ui, options: &[&str], on: usize, footer: Option<impl FnOnce(f32)>) -> Option<usize> {
-        let at = self.face(ui);
+        self.choose_at(ui, self.face(ui), options, on, footer)
+    }
+
+    fn choose_at(&self, ui: &Ui, at: Touch, options: &[&str], on: usize, footer: Option<impl FnOnce(f32)>) -> Option<usize> {
         let list = format!("##{}-list", self.id);
         let field = crate::ui::kit::popup_anchor::Rect { min: at.min, max: at.max };
         let long = options.len() > LONG;
@@ -1318,6 +1321,21 @@ impl TagField<'_> {
     }
 
     pub(crate) fn show_measured(&self, ui: &Ui, name: &str, bounds: &mut ActionBounds) -> Option<TagHit> {
+        self.face(ui, name, bounds).0
+    }
+
+    /// A tag backed by a palette uses the same searchable list and step
+    /// keys as a combo. Return the choice index separately from tag actions.
+    pub(crate) fn choose_named(&self, ui: &Ui, name: &str, options: &[&str], on: usize) -> (Option<TagHit>, Option<usize>) {
+        let (hit, at) = self.face(ui, name, &mut ActionBounds::default());
+        let combo = Combo::new(self.id, self.tip, name, self.width).off(self.off).open(hit == Some(TagHit::Pick));
+        // Let the tag distinguish a drag and Command-Return from a pick.
+        let opener = Touch { pressed: false, clicked: false, max: [at.min[0] + self.width, at.max[1]], ..at };
+        let choice = combo.choose_at(ui, opener, options, on, None::<fn(f32)>);
+        (hit, choice)
+    }
+
+    fn face(&self, ui: &Ui, name: &str, bounds: &mut ActionBounds) -> (Option<TagHit>, Touch) {
         *bounds = ActionBounds::default();
         let [x, y] = ui.cursor_screen_pos();
         let max = [x + self.width, y + size::field()];
@@ -1400,7 +1418,7 @@ impl TagField<'_> {
         {
             hit = Some(TagHit::Drop(path));
         }
-        hit
+        (hit, on)
     }
 
     /// Whether what is dragged over it may be dropped here.
