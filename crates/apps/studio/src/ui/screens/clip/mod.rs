@@ -137,7 +137,7 @@ fn advance(app: &mut App, dt: f32, frames: usize) {
 /// Ask for a file and bring its clip in.
 #[cfg(feature = "native")]
 fn bring(app: &mut App) {
-    let dialog = crate::ui::file_dialog::FileDialog::new().set_title("Bring in a clip").add_filter("Animation", &["glb", "gltf", "GLB", "GLTF"]);
+    let dialog = crate::ui::file_dialog::FileDialog::new().set_title("Bring in a clip").add_filter("Animation", &["glb", "gltf", "jma", "GLB", "GLTF", "JMA"]);
     if let Some(file) = dialog.pick_file() {
         act(app, &Act::Bring { file });
     }

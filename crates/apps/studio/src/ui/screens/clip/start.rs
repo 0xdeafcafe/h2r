@@ -43,7 +43,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, s: &Showing, clips: &mut Clips) {
     let cards = [
         ("clip-start-pose", From::Poses, Icon::Key, "Pose him and press K", "Each pose you key becomes part of the clip", "Takes the cards away, so that you can turn his bones", None),
         ("clip-start-another", From::Another, Icon::Duplicate, "Start from another clip", another.as_str(), "Goes to the clips. The one you press is copied", None),
-        ("clip-start-file", From::File, Icon::Download, "Bring one in", "GLB or glTF, or drop it here", "Puts a clip from another tool on his bones", file),
+        ("clip-start-file", From::File, Icon::Download, "Bring one in", "JMA, GLB or glTF, or drop it here", "Puts a clip from another tool on his bones", file),
     ];
     let tall = size::ROW + (CHOICE + space::WORD) * (cards.len() + 1) as f32;
     let mut pressed = None;

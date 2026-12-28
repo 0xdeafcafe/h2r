@@ -360,7 +360,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::PickPicture => host_request("pickPicture", "", None),
         Request::PickScript => host_request("pickScript", "", None),
         Request::PickSound => host_request("pickSound", "", None),
-        Request::PickClip => host_request("pickClip", "", None),
+        Request::PickClip => host_request("pickText", ".glb,.gltf,.jma", None),
         Request::PickMesh => host_request("pickMesh", "", None),
         Request::PickLevelMesh => host_request("pickLevelMesh", "", None),
         Request::ExportStructure { file, lay, from_disc } => {

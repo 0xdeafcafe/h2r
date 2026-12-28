@@ -1842,6 +1842,9 @@ impl App {
                 if files.len() > 1 && files.iter().any(|f| FileDrop::of(f) == FileDrop::Mesh) {
                     return Err("a mesh is dropped on its own, one at a time".into());
                 }
+                if files.len() > 1 && files.iter().any(|f| self.clip_drop_target(f).is_some()) {
+                    return Err("an animation is dropped on its own, one at a time".into());
+                }
                 let mut does = Vec::new();
                 for file in files {
                     if let Some(mix) = self.drops_into(file) {

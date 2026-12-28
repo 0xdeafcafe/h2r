@@ -103,8 +103,9 @@ An overlay is seen over another clip of the graph. The plus at the right of
 a clip in the list puts it under.
 
 A new clip with no key has four cards over him: pose him, start from
-another clip, bring in a GLB or glTF, and act it out. A file dropped on the
-window does what the third does.
+another clip, bring in a JMA, GLB or glTF, and act it out. A file dropped on
+the window does what the third does. JMA must have the graph's bones and
+parent order. The editor reads its local transforms at 30 frames a second.
 
 ## Preview or saved
 
@@ -145,7 +146,7 @@ The browser's Studio has this screen, by the same code.
 | Save | writes the clip into the package saves go to, which the page keeps. It is an `animation` item, as here |
 | A clip the packages have | opens over the graph's own the first time the graph is shown (`App::clips_come_back` in `crates/apps/studio/src/app/anim/kept.rs`), and is played from there on a model too. Only `h2studio` builds it into the game |
 | A clip that is not saved | is lost with the page or its map. The page says so before the map is left |
-| Bringing a file in | the page's own picker, or a GLB or glTF dropped on it. A glTF whose data is in other files is not read |
+| Bringing a file in | the page's own picker, or a JMA, GLB or glTF dropped on it. A glTF whose data is in other files is not read |
 | A sound of the clip | stands where it starts, with no length |
 
 ## Check

@@ -340,7 +340,7 @@ pub enum Act {
     /// Any other edit of a clip (`anim.clip.edit`): hold the feet, bring its
     /// end round to its start, retime it.
     Edit { edit: ClipEdit },
-    /// The first clip of a GLB or glTF file on this body, shown.
+    /// A JMA of this body, or the first clip of a GLB or glTF file, shown.
     Bring { file: PathBuf },
 }
 
@@ -437,7 +437,7 @@ impl App {
 
     /// Which graph takes this file as a new clip, while its Clip page is in front.
     pub(crate) fn clip_drop_target(&self, file: &Path) -> Option<TagId> {
-        let takes = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("glb") || e.eq_ignore_ascii_case("gltf"));
+        let takes = file.extension().is_some_and(|ext| ["glb", "gltf", "jma"].iter().any(|e| ext.eq_ignore_ascii_case(*e)));
         (takes && self.clip_in_front()).then(|| self.front_tag_doc()).flatten()
     }
 
@@ -913,6 +913,10 @@ impl App {
                 return self.clip_made(made.doc.ok_or("Nothing came of it")?);
             }
             Act::Bring { file } => {
+                if file.extension().is_some_and(|e| e.eq_ignore_ascii_case("jma")) {
+                    let doc = self.anim_import_jma(tag, file)?;
+                    return self.clip_made(doc);
+                }
                 let clip = anim_edit::read_gltf(file, 0)?;
                 let model = self.clip_info().and_then(|i| Some(i.users.get(self.anim.bench.model)?.name.clone()));
                 let made = self.anim_import(&clip, tag, self::options(None, model.as_deref())).map_err(|e| e.to_string())?;

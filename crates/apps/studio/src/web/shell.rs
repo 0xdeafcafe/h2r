@@ -231,7 +231,7 @@ pub enum Request {
     PickScript,
     /// Show the picker for a sound (`.wav`, `.flac`).
     PickSound,
-    /// Show the picker for a clip's file (`.glb`, `.gltf`).
+    /// Show the picker for a clip's file (`.glb`, `.gltf`, `.jma`).
     PickClip,
     /// Show the picker for a model's file (`.glb`, `.gltf`, `.obj`).
     PickMesh,
@@ -369,7 +369,7 @@ fn is_sound(name: &str) -> bool {
 /// Whether the file `name` can have a model or an animation in it.
 fn is_mesh(name: &str) -> bool {
     let end = name.rsplit_once('.').map_or("", |(_, end)| end);
-    ["glb", "gltf", "obj"].iter().any(|s| end.eq_ignore_ascii_case(s))
+    ["glb", "gltf", "obj", "jma"].iter().any(|s| end.eq_ignore_ascii_case(s))
 }
 
 /// Whether the file `name` is the archive of a package.

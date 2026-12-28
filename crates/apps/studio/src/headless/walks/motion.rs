@@ -375,6 +375,73 @@ fn clip_holding_previews_a_weapon_without_editing_the_clip() -> Result<()> {
     })
 }
 
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn clip_takes_a_dropped_jma_and_reopens_the_keys() -> Result<()> {
+    use std::fmt::Write as _;
+
+    const NAME: &str = "walk-motion";
+    let position = |w: &mut Walk<'_>, frame| -> Result<_> {
+        let doc = clip_doc(w)?;
+        Ok(w.app.anim_doc(doc).map_err(anyhow::Error::msg)?.value_at(0, Kind::Translation, frame))
+    };
+    walk("motion-clip-drop", |run| {
+        let mut w = open_small(run)?;
+        w.level(ANIM_MAP);
+        w.step("drop-jma", |w| {
+            new_clip(w)?;
+            let before = clip_doc(w)?;
+            let nodes = w.app.anim_doc(before).map_err(anyhow::Error::msg)?.nodes();
+            let mut jma = format!("16394\n0\n2\n15\n1\nwalk\n{}\n", nodes.len());
+            for node in nodes {
+                let name = node.name.as_deref().context("the graph has an unnamed bone")?;
+                writeln!(jma, "{name}\n{}", node.parent)?;
+            }
+            for root in [0, 100] {
+                for n in 0..nodes.len() {
+                    let x = if n == 0 { root } else { 0 };
+                    writeln!(jma, "{x} 0 0\n0 0 0 1\n1")?;
+                }
+            }
+            let file = w.run.dir.join(format!("{NAME}.jma"));
+            fs::write(&file, jma)?;
+            w.app.take_file(file);
+            w.input(Step::Wait(3))?;
+            let draft = clip_doc(w)?;
+            ensure!(draft != before, "the drop left the blank clip in front");
+            let clip = w.app.anim_doc(draft).map_err(anyhow::Error::msg)?;
+            ensure!(clip.name() == NAME && clip.frames() == 3, "the 15 fps file did not become three 30 fps frames");
+            ensure!(position(w, 1.0) == Some([0.5, 0.0, 0.0, 0.0]), "the drop did not keep the resampled root translation");
+            Ok(())
+        });
+        w.step("keep-import", |w| {
+            let field = "##clip-when-field";
+            w.reveal("##clip-side", field)?;
+            type_in(w, field, "walkproof_jma")?;
+            w.key(Key::Tab)?;
+            w.shortcut(Key::S, false)?;
+            let doc = clip_doc(w)?;
+            ensure!(w.app.anim_doc_status(doc).map_err(anyhow::Error::msg)?.in_package(), "the JMA clip did not save");
+            Ok(())
+        });
+        drop(w);
+
+        let mut w = open_small(run)?;
+        w.level(ANIM_MAP);
+        w.step("reopen-import", |w| {
+            let tag = open_tag(w, *b"jmad", GRAPH)?;
+            w.until("saved clip", |w| !w.app.anim_docs(tag).is_empty() && w.h.scene.find(CLIP_PICTURE).is_ok())?;
+            w.shortcut(Key::UpArrow, false)?;
+            let doc = w.app.anim_docs(tag).into_iter()
+                .find(|&doc| w.app.anim_doc_info(doc).is_ok_and(|info| info.name == NAME))
+                .context("the imported clip did not reopen")?;
+            w.click(&format!("###clip-new-{doc}"))?;
+            ensure!(position(w, 1.0) == Some([0.5, 0.0, 0.0, 0.0]), "the saved JMA key changed");
+            Ok(())
+        })
+    })
+}
+
 /// The Warthog's own graph has its body, its wheels and what they hang on;
 /// the turret on it is another model.
 #[test]

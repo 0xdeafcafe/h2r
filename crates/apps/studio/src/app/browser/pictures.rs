@@ -258,6 +258,9 @@ impl App {
     /// model of the thing it was asked for, or of the one in front that has
     /// none, and else its clip is brought in.
     pub(crate) fn mesh_came(&mut self, name: &str, bytes: &[u8], asked: bool) {
+        if Path::new(name).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("jma")) {
+            return self.clip_came(name, bytes);
+        }
         let on = match asked {
             true => self.model_view.mesh_for.take(),
             false => self.model_drop_target(),
