@@ -25,7 +25,7 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{bar, drag, touch};
 use crate::ui::shell::Cx;
 use crate::viewport::cinematics::framing;
-use crate::viewport::ghost::Person;
+use crate::viewport::ghost::{self, Person};
 
 /// The letterbox on the stage, kept clear of the picture's caption chips.
 const BAR: f32 = 24.0;
@@ -97,10 +97,23 @@ pub(super) struct Eye {
     pub lens: f32,
 }
 
+/// The document the picture shows: the package's, or the one made of the
+/// disc's own cutscene, which nobody changes.
+fn shown(app: &App) -> Option<&Document> {
+    let tool = &app.cinematics;
+    match tool.shown_authored() {
+        Some(i) => tool.authored.docs.get(i),
+        None => tool.disc.disc().map(|d| &d.doc),
+    }
+}
+
 /// The camera of the shown cinematic at `tick`.
 pub(super) fn eye(app: &App, tick: u32) -> Option<Eye> {
-    if let Some((doc, _)) = own(app) {
-        return eye_in(doc, tick);
+    if let Some(eye) = shown(app).and_then(|doc| eye_in(doc, tick)) {
+        return Some(eye);
+    }
+    if app.cinematics.shown_authored().is_some() {
+        return None;
     }
     let tool = &app.cinematics;
     let placed = tool.camera_at_tick(tick)?;
@@ -116,7 +129,7 @@ pub(super) fn eye_in(doc: &Document, tick: u32) -> Option<Eye> {
 
 /// Where the people of the shown cinematic stand at `tick`.
 pub(super) fn stands(app: &App, tick: u32) -> Vec<Vec3> {
-    if let Some((doc, _)) = own(app) {
+    if let Some(doc) = shown(app) {
         let frame = Player::new(doc).map(|p| p.at(f64::from(tick)));
         return frame.map(|f| f.actors.iter().map(|a| a.position.map(|v| v as f32)).collect()).unwrap_or_default();
     }
@@ -204,8 +217,8 @@ fn chip(app: &App) -> Option<(String, String)> {
     } else {
         script::time_in(tick, tool.view.time)
     };
-    let (name, n, of) = match own(app) {
-        Some((_, line)) => {
+    let (name, n, of) = match shown(app).map(Document::to_timeline) {
+        Some(line) => {
             let shot = line::shot_at(&line, tick)?;
             let shots = line::clips(&line, Kind::Camera);
             (sheet::clip_name(shot), shots.iter().position(|c| c.id == shot.id)?, shots.len())
@@ -219,19 +232,26 @@ fn chip(app: &App) -> Option<(String, String)> {
     Some((name, format!("{} of {of}   {time}", n + 1)))
 }
 
-/// Whether the shown cinematic plays under the game's black bars.
-fn bars(app: &App) -> bool {
+/// Whether the shown cinematic plays under the game's black bars at `tick`.
+fn bars(app: &App, tick: u32) -> bool {
     match own(app) {
         Some((doc, _)) => doc.watching.bars,
-        None => app.cinematics.piece().is_some_and(|p| {
-            p.calls.iter().any(|c| c.call.eq_ignore_ascii_case("cinematic_show_letterbox") || c.call.eq_ignore_ascii_case("cinematic_start"))
-        }),
+        None => app.cinematics.disc.disc().is_some_and(|d| d.bars(tick)),
     }
+}
+
+/// What the picture has not got of a level's own cutscene, for the person
+/// who looks at it.
+fn missing(app: &App) -> Option<String> {
+    let disc = &app.cinematics.disc;
+    let why = disc.why().or_else(|| disc.disc()?.notes.first().map(String::as_str))?;
+    Some(format!("Not all of it is in the picture. {why}"))
 }
 
 /// Puts the cast in the picture, as they are at `tick`. The game has its own
 /// where it shows the cinematic.
 fn people(cx: &mut Cx<'_, '_>, tick: u32) {
+    cx.studio.viewport.tools.ghost.light = None;
     let shown = &mut cx.studio.viewport.tools.ghost.people;
     shown.clear();
     if cx.app.cinematics.game_shows() {
@@ -248,6 +268,7 @@ fn people(cx: &mut Cx<'_, '_>, tick: u32) {
     if people.reading {
         crate::perf::keep_drawing("cinematic people");
     }
+    cx.studio.viewport.tools.ghost.light = people.light.map(ghost::lit);
     shown.extend(people.cast.into_iter().filter_map(|him| {
         let track = line.as_ref().and_then(|line| line.main.tracks.iter()
             .find(|t| t.within.is_none() && t.actor.as_deref() == Some(him.actor.as_str())).map(|t| t.id));
@@ -323,7 +344,7 @@ impl Stage {
             framing(ui, [x, y, corner.width(), corner.height()], eye.at, eye.turn, eye.lens, &stands(cx.app, tick));
         }
         landing(cx, [x, y], foot);
-        let bar = through.is_some() && bars(cx.app);
+        let bar = through.is_some() && bars(cx.app, tick);
         let strip = stage.pad(Pad { bottom: space::EDGE + letterbox(h, bar), ..Pad::all(space::EDGE) })
             .stick(Stick::Bottom, [stage.width(), size::CHIP]);
         let halves = strip.columns(&[Len::REST; 2], space::WORD);
@@ -336,6 +357,7 @@ impl Stage {
                 Ok(()) => "Looking through the camera. Drag to move it.".to_owned(),
                 Err(why) => format!("Looking through the camera. {why}."),
             };
+            let words = missing(cx.app).unwrap_or(words);
             let wide = ui.calc_text_size(&words)[0].ceil() + 2.0 * space::WORD;
             let chip = halves[1].stick(Stick::BottomRight, [wide, size::CHIP]);
             let ([left, _], [_, bottom]) = chip.corners();
@@ -390,7 +412,7 @@ fn letterbox(height: f32, on: bool) -> f32 {
 fn over(ui: &Ui, app: &App, [x, y, w, h]: [f32; 4], tick: u32) {
     let dl = theme::paint();
     let (a, b) = ([x, y], [x + w, y + h]);
-    let bar_h = letterbox(h, bars(app));
+    let bar_h = letterbox(h, bars(app, tick));
     let centred = |words: &str, foot: f32| {
         let wide = ui.calc_text_size(words)[0].min(w);
         let left = x + ((w - wide) * 0.5).round();
@@ -398,7 +420,7 @@ fn over(ui: &Ui, app: &App, [x, y, w, h]: [f32; 4], tick: u32) {
         touch::text(ui, &dl, left, foot - size::ROW, size::ROW, w, [1.0; 4], words);
     };
     ui.with_clip_rect(a, b, true, || {
-        let frame = own(app).and_then(|(doc, _)| Player::new(doc).ok()).map(|p| p.at(f64::from(tick)));
+        let frame = shown(app).and_then(|doc| Player::new(doc).ok()).map(|p| p.at(f64::from(tick)));
         if let Some(frame) = &frame {
             for f in &frame.fades {
                 let [r, g, blue] = f.colour.map(|c| c as f32);
@@ -417,7 +439,9 @@ fn over(ui: &Ui, app: &App, [x, y, w, h]: [f32; 4], tick: u32) {
                 foot -= size::ROW + space::ICON;
             }
             for title in frame.titles.iter().filter(|t| t.opacity > 0.0) {
-                centred(&title.text, foot);
+                // One with no words of its own is the level's by that name.
+                let level = app.cinematics.level().and_then(|l| l.title(&title.title)).map(|t| t.text.as_str());
+                centred(Some(title.text.as_str()).filter(|t| !t.is_empty()).or(level).unwrap_or(&title.title), foot);
                 foot -= size::ROW + space::ICON;
             }
         }

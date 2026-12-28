@@ -43,6 +43,7 @@ pub mod acts;
 pub mod authored;
 pub mod bsp;
 pub mod curves;
+pub(crate) mod disc;
 #[cfg(feature = "native")]
 mod game;
 #[cfg(not(feature = "native"))]
@@ -548,6 +549,8 @@ pub struct CinematicsTool {
     /// Why the map's scripts do not read, while the package cinematics
     /// are listed all the same.
     pub scripts_why: Option<String>,
+    /// The shown cutscene of the disc as the picture has it ([`disc`]).
+    pub(crate) disc: disc::Shown,
     /// What the picture has read of the people in it ([`troupe`]).
     pub(crate) troupe: troupe::Troupe,
     /// The line or the face a mouth is made for once its sound is read from
@@ -628,6 +631,9 @@ impl CinematicsTool {
         let row = self.row()?;
         if let Some(doc) = self.authored.doc(&row.name) {
             return pose_at(&row.timeline, &authored::camera_points(doc), tick);
+        }
+        if let Some(view) = self.disc.view(&row.name, tick) {
+            return Some(Placed { position: view.position.map(|v| v as f32), orientation: view.turn.map(|v| v as f32) });
         }
         pose_at(&row.timeline, &self.level()?.points, tick)
     }
@@ -1336,6 +1342,7 @@ impl super::App {
         }
         let ticks = self.cinematics.length().max(observed);
         self.cinematics.playhead = tick.min(ticks);
+        self.cinematic_tell();
         self.cinematic_show();
         Ok(self.cinematics.camera())
     }
@@ -1742,6 +1749,7 @@ impl super::App {
 
     /// Read the shown cutscene's set piece again.
     pub(crate) fn cinematic_read_piece(&mut self) {
+        self.cinematics.disc.forget();
         self.cinematics.piece = self
             .cinematics
             .selected

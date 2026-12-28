@@ -6,16 +6,20 @@
 //! A document of shots and titles becomes one of tracks with its first
 //! [`Change`] ([`Cinematic::to_timeline`]), in the same undo step.
 
+use std::collections::BTreeMap;
+
+use ::workspace::cinematic::key_curves::{Curve, Key as CurveKey};
 use ::workspace::cinematic::timeline::{
-    Actor, Body, Camera, Clip, Event, Fade, Kind, Look, MAIN, Sound, SoundSource, Spot, Stand, Timeline, TitleCard, What,
+    Actor, Anchor, Body, Camera, Clip, Colour, Event, Fade, Kind, Line as Says, Look, MAIN, Sound, SoundSource, Spot, Stand, Timeline,
+    TitleCard, What,
 };
-use ::workspace::cinematic::{Change, Cinematic, Ease, Edge, Point, Ripple, Shot, valid_name};
-use hs::cinematic::level::{CameraPoint, Flag as MapFlag};
+use ::workspace::cinematic::{Change, Cinematic, Ease, Edge, Flag, Key, Keyed, Point, Ripple, Shot, valid_name};
 use scenario_edit::geometry::Vec3;
 
 use super::authored::Edit;
-use super::set_piece::{ActorKind, Call, SetPiece};
-use super::{Refusal, history};
+use super::set_piece::{ActorKind, Call, SHOT_CALLS, SetPiece};
+use super::told::{self, Cover, Lens};
+use super::{Level, Refusal, history};
 use crate::app::App;
 
 /// How long a shot, a title or a line put in without a length lasts: three
@@ -260,10 +264,21 @@ pub fn shot_here(doc: &mut Cinematic, tick: u32, position: Vec3, orientation: Ve
     change(doc, &changes)
 }
 
+/// The camera of an animation a tick, by its graph and its name, both lower
+/// case.
+pub type Cameras = BTreeMap<(String, String), Vec<Key>>;
+
 /// What the level has that a cutscene of it names.
 pub struct Found<'a> {
-    pub points: &'a [CameraPoint],
-    pub flags: &'a [MapFlag],
+    pub level: &'a Level,
+    /// The changes of the lens, those of its helpers and of the scenes
+    /// before it too. With none its calls stay calls.
+    pub lenses: &'a [Lens],
+    pub cameras: &'a Cameras,
+    /// For the picture of the level's own, which nobody changes or builds:
+    /// also what its helpers do (`piece` has their calls,
+    /// [`SetPiece::doing`]), and no calls.
+    pub picture: bool,
 }
 
 /// An argument as the source has it, without its quotes.
@@ -272,84 +287,91 @@ fn bare(arg: &str) -> String {
     arg.strip_prefix('"').and_then(|a| a.strip_suffix('"')).map_or_else(|| arg.to_owned(), super::words::unescape)
 }
 
+fn arg(c: &Call, i: usize) -> String {
+    c.args.get(i).map(|a| bare(a)).unwrap_or_default()
+}
+
+/// The graph and the animation a camera call plays, lower case, when it
+/// plays one.
+pub(super) fn camera_of(c: &Call) -> Option<(String, String)> {
+    let plays = c.call.eq_ignore_ascii_case("camera_set_animation") || c.call.eq_ignore_ascii_case("camera_set_animation_relative");
+    plays.then(|| (arg(c, 0).to_ascii_lowercase(), arg(c, 1).to_ascii_lowercase()))
+}
+
+/// A clip a call becomes.
+struct Put {
+    name: String,
+    actor: Option<String>,
+    at: u32,
+    len: u32,
+    fades: [Fade; 2],
+    what: What,
+}
+
 /// What a call becomes.
 enum Becomes {
-    /// A clip by this name, this long, coming in this way.
-    Clip(String, u32, Fade, What),
+    /// A clip by this name, this long, coming in and going this way.
+    Clip(String, u32, [Fade; 2], What),
     /// A clip that runs the call.
     Call,
     /// Nothing: the document makes it itself, or it only passes the time.
     Nothing,
 }
 
+/// How long the picture has a line somebody says: past its end the mouth is
+/// shut, and the level's own says no length.
+const SPOKEN: u32 = 300;
+
 /// A level's own cutscene as a document's timeline: `doc` gets the camera
-/// points it goes to, and each call a clip. A call with no clip of its own
-/// stays a call, as the script has it. `source` is the script's.
+/// points and the flags it uses, and each call a clip. A call with no clip
+/// of its own stays a call, as the script has it. `source` is the script's.
 pub fn copied(doc: &mut Cinematic, piece: &SetPiece, source: &str, found: &Found<'_>) -> Result<(), Refusal> {
     let mut line = Timeline::new();
-    let mut changes = Vec::new();
-    // Whoever is put somewhere the level knows, and then acts.
-    for a in piece.actors.iter().filter(|a| a.named && a.kind != ActorKind::Ai) {
-        let first = a.cues.iter().find(|c| c.call == "object_teleport").map_or(0, |c| c.tick);
-        let acts = a.cues.iter().any(|c| matches!(ActorKind::of_call(&c.call), Some(ActorKind::Recording | ActorKind::Animation)));
-        let Some(stand) = a.stand_at(first, found.flags).filter(|_| acts) else { continue };
-        let faces = a.cues.iter().find(|c| c.call == "object_teleport").and_then(|c| c.source.as_deref());
-        let flag = faces.and_then(|name| found.flags.iter().find(|f| f.name.eq_ignore_ascii_case(name)));
-        let actor = Actor {
-            name: a.name.clone(),
-            object: a.name.clone(),
-            tag: None,
-            position: stand.position.map(f64::from),
-            yaw: flag.map_or(0.0, |f| f64::from(f.facing[0])),
-        };
-        changes.push(Change::AddActor { actor });
-    }
-    line.apply(&changes).map_err(Refusal::Refused)?;
-    changes.clear();
+    let cast: Vec<Change> = piece.actors.iter().filter_map(|a| actor(a, found)).map(|actor| Change::AddActor { actor }).collect();
+    line.apply(&cast).map_err(Refusal::Refused)?;
+    // Lenses are the shots', if every shot is one here.
+    let shots = || piece.calls.iter().filter(|c| SHOT_CALLS.iter().any(|s| s.eq_ignore_ascii_case(&c.call)));
+    let filmed = !found.lenses.is_empty() && shots().count() > 0 && shots().all(|c| matches!(becomes(c, piece, found, &line), Becomes::Clip(..)));
+    let covers = told::covers(&piece.calls, piece.ticks);
+    let mut puts: Vec<Put> = Vec::new();
     let mut put_down: Vec<&str> = Vec::new();
     // The document holds a title once.
     let mut titles = std::collections::BTreeSet::new();
-    for c in &piece.calls {
+    for (i, c) in piece.calls.iter().enumerate() {
         let who = c.args.first().filter(|a| line.actor(a).is_some());
-        let becomes = match who {
-            Some(who) => {
-                // The document makes whoever acts, and puts them where they
-                // start.
-                let first = !put_down.contains(&who.as_str());
-                match c.call.as_str() {
-                    "object_create" | "object_create_anew" if first => Becomes::Nothing,
-                    "object_teleport" if first => {
-                        put_down.push(who);
-                        Becomes::Nothing
-                    }
-                    _ => becomes(c, piece, found),
-                }
+        // The document makes whoever acts, and puts them where they start.
+        let first = who.is_some_and(|who| !put_down.contains(&who.as_str()));
+        let becomes = match c.call.as_str() {
+            "object_create" | "object_create_anew" if first => Becomes::Nothing,
+            "object_teleport" if first => {
+                put_down.extend(who.map(String::as_str));
+                Becomes::Nothing
             }
-            None => becomes(c, piece, found),
+            "camera_set_field_of_view" if filmed => Becomes::Nothing,
+            "fade_in" | "fade_out" => covered(&covers, i, found.picture),
+            _ => becomes(c, piece, found, &line),
         };
         let text = source.get(c.span.0..c.span.1).unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
-        let (name, len, fade_in, what) = match becomes {
+        let (name, len, fades, what) = match becomes {
             Becomes::Nothing => continue,
-            Becomes::Clip(name, len, fade_in, what)
+            Becomes::Clip(name, len, fades, what)
                 if !matches!(what, What::Title(_)) || titles.insert(name.to_ascii_lowercase()) =>
             {
-                (name, len, fade_in, what)
+                (name, len, fades, what)
             }
-            _ if !text.starts_with('(') => continue,
-            _ => (c.call.clone(), c.ticks.unwrap_or(1), Fade::default(), What::Event(Event { call: text })),
+            _ if found.picture || !text.starts_with('(') => continue,
+            _ => (c.call.clone(), c.ticks.unwrap_or(1), Default::default(), What::Event(Event { call: text })),
         };
         let acts = matches!(what, What::Body(_));
-        changes.push(Change::AddClip {
-            track: None,
-            actor: who.filter(|_| acts).cloned(),
-            name: Some(name),
-            at: c.tick,
-            len: len.max(1),
-            fade_in,
-            fade_out: Fade::default(),
-            ripple: Ripple::Off,
-            what,
-        });
+        puts.push(Put { name, actor: who.filter(|_| acts).cloned(), at: c.tick, len: len.max(1), fades, what });
+    }
+    last(&mut puts, piece.ticks, found.picture);
+    if filmed {
+        for p in &mut puts {
+            if let What::Camera(camera) = &mut p.what {
+                camera.fov = lens(found.lenses, p.at, p.len);
+            }
+        }
     }
     // Before the rest, so the camera is the first track.
     line.edit(MAIN).and_then(|mut e| e.add_track("Camera", Kind::Camera, None)).map_err(Refusal::Refused)?;
@@ -359,65 +381,196 @@ pub fn copied(doc: &mut Cinematic, piece: &SetPiece, source: &str, found: &Found
     {
         line.edit(MAIN).and_then(|mut e| e.move_track(camera, None, Some(top))).map_err(Refusal::Refused)?;
     }
-    line.apply(&changes).map_err(Refusal::Refused)?;
+    let clips: Vec<Change> = puts.into_iter().map(clip_of).collect();
+    line.apply(&clips).map_err(Refusal::Refused)?;
     line.main.length = Some(piece.ticks.max(1)).filter(|t| *t != line.main.content_end());
-    let named = |n: &str| uses_point(&line, n).is_some();
-    doc.points = found
-        .points
-        .iter()
-        .filter(|p| named(&p.name))
-        .map(|p| Point { name: p.name.clone(), position: p.position, orientation: p.orientation })
-        .collect();
+    let level = found.level;
+    let points = level.points.iter().filter(|p| uses_point(&line, &p.name).is_some());
+    doc.points = points.map(|p| Point { name: p.name.clone(), position: p.position, orientation: p.orientation }).collect();
+    let flags = level.flags.iter().filter(|f| uses_flag(&line, &f.name).is_some());
+    doc.flags = flags.map(|f| Flag { name: f.name.clone(), position: f.position, facing: f.facing }).collect();
     // One name once, however many the level has of it.
     let mut seen = std::collections::BTreeSet::new();
     doc.points.retain(|p| seen.insert(p.name.to_ascii_lowercase()));
+    seen.clear();
+    doc.flags.retain(|f| seen.insert(f.name.to_ascii_lowercase()));
     *doc = doc.with_timeline(line);
     doc.check().map_err(Refusal::Refused)
 }
 
-fn becomes(c: &Call, piece: &SetPiece, found: &Found<'_>) -> Becomes {
-    let arg = |i: usize| c.args.get(i).map(|a| bare(a)).unwrap_or_default();
+/// Whoever is put somewhere the level knows, and then acts. The picture has
+/// those who are made and only stand there too.
+fn actor(a: &super::set_piece::Actor, found: &Found<'_>) -> Option<Actor> {
+    if !a.named || a.kind == ActorKind::Ai {
+        return None;
+    }
+    let placed = found.level.object(&a.name);
+    let acts = a.cues.iter().any(|c| matches!(ActorKind::of_call(&c.call), Some(ActorKind::Recording | ActorKind::Animation)));
+    let stands = found.picture && placed.is_some_and(|p| p.person);
+    if !acts && !stands {
+        return None;
+    }
+    let put = a.cues.iter().find(|c| c.call == "object_teleport");
+    let stand = a.stand_at(put.map_or(0, |c| c.tick), &found.level.flags)?;
+    let faces = put.and_then(|c| c.source.as_deref());
+    let flag = faces.and_then(|name| found.level.flags.iter().find(|f| f.name.eq_ignore_ascii_case(name)));
+    Some(Actor {
+        name: a.name.clone(),
+        object: a.name.clone(),
+        tag: None,
+        position: stand.position.map(f64::from),
+        yaw: flag.map(|f| f.facing[0]).or(placed.map(|p| p.yaw)).map_or(0.0, f64::from),
+    })
+}
+
+fn clip_of(p: Put) -> Change {
+    let [fade_in, fade_out] = p.fades;
+    Change::AddClip {
+        track: None,
+        actor: p.actor,
+        name: Some(p.name),
+        at: p.at,
+        len: p.len,
+        fade_in,
+        fade_out,
+        ripple: Ripple::Off,
+        what: p.what,
+    }
+}
+
+/// What a fade call becomes: the first of a cover is all of it. One without
+/// its other half stays a call, but for the picture.
+fn covered(covers: &[Cover], call: usize, picture: bool) -> Becomes {
+    let mine = |c: &&Cover| c.calls.contains(&Some(call));
+    let Some(cover) = covers.iter().find(mine).filter(|c| c.whole || picture) else { return Becomes::Call };
+    if cover.calls.iter().flatten().next() != Some(&call) {
+        return Becomes::Nothing;
+    }
+    let len = cover.end - cover.at;
+    let straight = |ticks: u32| Fade { ticks: ticks.min(len), ease: Ease::Linear };
+    let what = What::Fade(Colour { colour: cover.colour, amount: Keyed::Fixed(1.0) });
+    Becomes::Clip("Fade".into(), len, [straight(cover.come), straight(cover.go)], what)
+}
+
+/// An animation that goes round lasts until its actor does something else,
+/// and in the picture one that ends stays at its last frame until then: the
+/// level's own scenes cut there.
+fn last(puts: &mut [Put], ticks: u32, picture: bool) {
+    let next: Vec<Option<u32>> = (0..puts.len())
+        .map(|i| {
+            let p = &puts[i];
+            let What::Body(Body::Animation { looped, .. }) = &p.what else { return None };
+            let after = puts[i + 1..].iter().filter(|o| o.actor == p.actor && matches!(o.what, What::Body(_)));
+            (*looped || picture).then(|| after.map(|o| o.at).min().unwrap_or(ticks))
+        })
+        .collect();
+    for (p, end) in puts.iter_mut().zip(next) {
+        if let Some(end) = end {
+            p.len = end.saturating_sub(p.at).max(1);
+        }
+    }
+}
+
+/// The lens over a shot of `len` ticks from `at`: a key where it starts to
+/// change and where it has.
+fn lens(lenses: &[Lens], at: u32, len: u32) -> Option<Keyed<f64>> {
+    let end = at + len;
+    let now = |t: u32| told::lens_at(lenses, t).unwrap_or(f64::from(crate::camera::DEFAULT_FOV));
+    let turns = lenses.iter().flat_map(|l| [l.tick.saturating_sub(1), l.tick, l.tick.saturating_add(l.ticks)]);
+    let mut times: Vec<u32> = turns.filter(|t| at < *t && *t < end).chain([at, end]).collect();
+    times.sort_unstable();
+    times.dedup();
+    if times.iter().all(|t| *t == end || now(*t) == now(at)) && now(end - 1) == now(at) {
+        return Some(Keyed::Fixed(now(at)));
+    }
+    let key = |t: u32| CurveKey { at: f64::from(t - at), value: now(t), ease: Ease::Linear, before: None, after: None };
+    Curve::new(times.into_iter().map(key).collect()).ok().map(Keyed::Curve)
+}
+
+fn becomes(c: &Call, piece: &SetPiece, found: &Found<'_>, line: &Timeline) -> Becomes {
+    let arg = |i: usize| arg(c, i);
     // A recording's length is on its cue.
     let cue = piece.actors.iter().flat_map(|a| &a.cues).find(|k| k.tick == c.tick && k.call == c.call && k.ticks.is_some());
     let len = c.ticks.or(cue.and_then(|k| k.ticks)).unwrap_or(PUT_IN);
-    let still = Fade::default();
+    let still = [Fade::default(); 2];
+    let shot = || piece.shots.iter().find(|s| s.start == c.tick && s.span == c.span && s.call == c.call);
+    let acts = c.args.first().is_some_and(|a| line.actor(a).is_some());
+    let body = |graph, animation: String, looped, anchor| {
+        Becomes::Clip(animation.clone(), len, still, What::Body(Body::Animation { graph, animation, looped, anchor }))
+    };
     match c.call.as_str() {
         "cinematic_start" | "cinematic_stop" | "camera_control" | "sleep" => Becomes::Nothing,
         "camera_set" => {
-            let shot = piece.shots.iter().find(|s| s.span == c.span);
             let point = arg(0);
-            let known = found.points.iter().find(|p| p.name.eq_ignore_ascii_case(&point) && valid_name(&p.name));
-            match (shot, known) {
+            let known = found.level.points.iter().find(|p| p.name.eq_ignore_ascii_case(&point) && valid_name(&p.name));
+            match (shot(), known) {
                 (Some(shot), Some(p)) => {
                     let what = What::Camera(Camera::new(Stand::Point { point: p.name.clone() }));
-                    Becomes::Clip(p.name.clone(), shot.ticks, travels(shot.travel.unwrap_or(0)), what)
+                    Becomes::Clip(p.name.clone(), shot.ticks, [travels(shot.travel.unwrap_or(0)), Fade::default()], what)
                 }
                 _ => Becomes::Call,
             }
         }
-        "recording_play" => {
+        "camera_set_animation" | "camera_set_animation_relative" => {
+            let keys = camera_of(c).and_then(|k| found.cameras.get(&k)).filter(|k| !k.is_empty());
+            let (Some(shot), Some(keys)) = (shot(), keys) else { return Becomes::Call };
+            // One that is played from somebody goes with them, which a
+            // recorded shot does not.
+            let relative = c.call.ends_with("_relative");
+            let from = found.level.flags.iter().find(|f| relative && f.name.eq_ignore_ascii_case(&arg(3)) && valid_name(&f.name));
+            if relative && (from.is_none() || !matches!(arg(2).as_str(), "" | "none")) {
+                return Becomes::Call;
+            }
+            let anchor = from.map(|f| f.name.clone());
+            let stand = Stand::Recorded { source: arg(1), anchor, keys: keys.clone() };
+            Becomes::Clip(arg(1), shot.ticks, still, What::Camera(Camera::new(stand)))
+        }
+        "recording_play" if acts => {
             let recording = arg(1);
             Becomes::Clip(recording.clone(), len, still, What::Body(Body::Recording { recording }))
         }
-        "custom_animation" | "custom_animation_loop" => {
-            let (graph, animation) = (arg(1), arg(2));
-            let looped = c.call.ends_with("_loop");
-            Becomes::Clip(animation.clone(), len, still, What::Body(Body::Animation { graph, animation, looped, anchor: None }))
+        "custom_animation" | "custom_animation_loop" if acts => body(arg(1), arg(2), c.call.ends_with("_loop"), None),
+        // In the frame of an object of the level.
+        "custom_animation_relative" | "custom_animation_relative_loop" if acts => match anchor(found, &arg(4)) {
+            Some(from) => body(arg(1), arg(2), c.call.ends_with("_loop"), Some(from)),
+            None => Becomes::Call,
+        },
+        // Scenery has calls of its own, which a document has not.
+        "scenery_animation_start" | "scenery_animation_start_loop" if acts && found.picture => {
+            body(arg(1), arg(2), c.call.ends_with("_loop"), None)
+        }
+        "scenery_animation_start_relative" | "scenery_animation_start_relative_loop" if acts && found.picture => {
+            match anchor(found, &arg(3)) {
+                Some(from) => body(arg(1), arg(2), c.call.ends_with("_loop"), Some(from)),
+                None => Becomes::Call,
+            }
         }
         "sound_impulse_start" if arg(1) == "none" => {
             let sound = arg(0);
             let leaf = super::words::short_source(&sound);
             Becomes::Clip(leaf, len, still, What::Sound(Sound::new(SoundSource::Tag { sound, looped: false })))
         }
+        "sound_impulse_start" | "sound_impulse_start_effect" if found.picture && line.actor(&arg(1)).is_some() => {
+            let says = Says { sound: arg(0), speaker: Some(arg(1)), subtitle: String::new() };
+            Becomes::Clip(super::words::short_source(&says.sound), SPOKEN, still, What::Dialogue(says))
+        }
         // Without words of its own it is the level's title by that name.
         "cinematic_set_title" if valid_name(&arg(0)) => {
             let title = arg(0);
             let what = What::Title(TitleCard { title: title.clone(), text: String::new() });
-            Becomes::Clip(title, len, still, what)
+            let Some(own) = found.level.title(&title) else { return Becomes::Clip(title, len, still, what) };
+            let [len, come, go] = own.ticks();
+            Becomes::Clip(title, len, [come, go].map(|ticks| Fade { ticks, ease: Ease::Linear }), what)
         }
         _ if c.track == super::set_piece::COUNTED || c.track == "wait" => Becomes::Nothing,
         _ => Becomes::Call,
     }
+}
+
+/// The object of the level by this name, to play an animation from.
+fn anchor(found: &Found<'_>, name: &str) -> Option<Anchor> {
+    let from = found.level.object(name).filter(|o| valid_name(&o.name))?;
+    Some(Anchor { object: from.name.clone(), position: from.position.map(f64::from), yaw: f64::from(from.yaw) })
 }
 
 impl App {
@@ -463,8 +616,17 @@ impl App {
         let source = self.cinematic_source(&name)?;
         let mut doc = self.cinematic_blank(&name)?;
         let level = self.cinematics.level().cloned().unwrap_or_default();
-        let found = Found { points: &level.points, flags: &level.flags };
+        // Its helpers' calls stay in the helpers, which it goes on calling:
+        // what they do to the lens and the black bars is a shot's here.
+        let (before, calls) = self.cinematic_whole(&piece);
+        let cameras = self.cinematic_cameras(&piece);
+        if cameras.reading {
+            return Err(Refusal::Refused("The camera of its shots is still read from the disc. Try again in a moment".into()));
+        }
+        let lenses = told::lenses(&before, &calls);
+        let found = Found { level: &level, lenses: &lenses, cameras: &cameras.keys, picture: false };
         copied(&mut doc, &piece, &source, &found)?;
+        doc.watching.bars = told::bars(&before, &calls, piece.ticks / 2);
         let made = doc.script.clone();
         let a = &mut self.cinematics.authored;
         let before = a.docs.clone();

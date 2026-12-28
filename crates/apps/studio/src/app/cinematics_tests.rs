@@ -606,6 +606,13 @@ fn scrubbing_moves_the_playhead_and_reads_the_camera_there() {
     );
     assert_eq!(v["camera"]["position"], json!([5.0, 0.0, 2.0]));
     assert_eq!(v["look_through"], false);
+    // The picture has it as a document of its own, under the black bars
+    // while the script has them up.
+    let disc = app.cinematics.disc.disc().expect("the picture has the level's own");
+    assert!(disc.bars(60) && !disc.bars(120));
+    assert_eq!(disc.doc.points.len(), 2);
+    let v = call(&mut api, &mut app, m::CINE_PEOPLE, json!({"tick": 60}));
+    assert_eq!((v["people"].clone(), v["light"].clone()), (json!([]), Value::Null));
     // Past the end holds at the end.
     let v = call(
         &mut api,
