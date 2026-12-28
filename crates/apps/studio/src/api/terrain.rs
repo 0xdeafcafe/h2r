@@ -404,6 +404,7 @@ fn change(app: &mut App, p: &P) -> Reply {
         }
         let mirror = ops.clone();
         app.desk_mut().terrain_do(&name, ops).map_err(invalid)?;
+        app.water_flooded().map_err(invalid)?;
         let caves = app.terrain.caves_left(&mirror);
         let mut out = state(app);
         if !caves.is_empty() {

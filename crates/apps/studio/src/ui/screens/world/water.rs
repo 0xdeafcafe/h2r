@@ -17,7 +17,7 @@ use super::hand::Hand;
 use super::{land, mode};
 use crate::app::pools::{self, Way};
 use crate::app::shortcuts::Command;
-use crate::app::water::{Reload, STYLES};
+use crate::app::water::Reload;
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, tag_api};
 use crate::ui::kit::bar;
@@ -30,7 +30,6 @@ use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::shell::{Cx, Pane, Place, Status};
-use placed::style_at;
 
 const WAY_NAMES: [&str; 3] = ["Sheet", "Fill the ground", "Stream"];
 const WAY_TIPS: [&str; 3] = ["Draws a flat sheet of water", "Fills a hollow up to where it would run over", "Draws a stream from its source down"];
@@ -381,14 +380,16 @@ fn ways(cx: &mut Cx<'_, '_>) {
 
 /// The style of all the water the level came with.
 fn own_style(cx: &mut Cx<'_, '_>) {
-    let words = STYLES.map(|(_, words)| words);
+    let look = cx.app.water.built_in.first().map_or_else(String::new, |b| b.look.clone());
+    let choices = placed::own_styles(&look);
+    let words = choices.each_ref().map(|(_, words)| words.as_str());
     let none = cx.app.water.built_in.is_empty();
     let off = none.then(|| cx.app.water.short().unwrap_or("This level came with no water"));
     let own = &cx.app.water.built_in;
-    let styles: Vec<usize> = own.iter().map(|b| style_at(cx.app.water.style_of(&b.id))).collect();
+    let styles: Vec<usize> = own.iter().map(|b| choices.iter().position(|(id, _)| *id == cx.app.water.style_of(&b.id)).unwrap_or(usize::MAX)).collect();
     let on = styles.first().copied().filter(|first| styles.iter().all(|s| s == first));
     let shown = match on {
-        Some(n) => words[n],
+        Some(n) => words.get(n).copied().unwrap_or("Fresh water"),
         None if styles.is_empty() => words[0],
         None => "They differ",
     };
@@ -398,7 +399,7 @@ fn own_style(cx: &mut Cx<'_, '_>) {
         picked = Combo::new("water-own-style", tip, shown, width).off(off).choose(cx.ui, &words, on.unwrap_or(usize::MAX));
     });
     if let Some(n) = picked {
-        let done = cx.app.desk_mut().water_set_built_in_style(STYLES[n].0);
+        let done = cx.app.desk_mut().water_set_built_in_style(choices[n].0);
         told(cx.app, done);
     }
 }

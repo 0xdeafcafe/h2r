@@ -11,7 +11,7 @@ use water_edit::{Bend, Body, Shape, Waters};
 
 use super::{Count, Went, fine, free_id, lift, over, turned};
 use crate::app::App;
-use crate::app::water::{ORIGINAL, placed_key, put_style};
+use crate::app::water::{placed_key, put_style};
 
 /// The longest name water has.
 const NAME: usize = 64;
@@ -209,8 +209,9 @@ impl App {
             let id = free_id(&s.id, NAME, |id| next.get(id).is_some());
             let height = fine(s.height + lift(across, [(s.rect[0] + s.rect[2]) / 2.0, (s.rect[1] + s.rect[3]) / 2.0]));
             next.surfaces.push(Placed { id: id.clone(), rect, height, look: s.look.clone() });
-            let style = doc.styles.get(&placed_key(&s.id)).map_or(ORIGINAL, String::as_str).to_owned();
-            put_style(&mut next, placed_key(&id), &style);
+            if let Some(style) = doc.styles.get(&placed_key(&s.id)) {
+                put_style(&mut next, placed_key(&id), style);
+            }
             copied += 1;
         }
         let there = |id: &str| next.get(id).is_some();

@@ -188,6 +188,7 @@ impl App {
         let level_tab = self.level_tab();
         let forge_mode = self.forge_mode_on();
         let store = self.tool_store();
+        let water_next = self.water_next_of();
         self.log.front = self.tabs.front();
         DeskMut {
             session: &mut self.session,
@@ -208,6 +209,7 @@ impl App {
             forge_mode,
             loaded_map: self.loaded.as_deref(),
             water: &mut self.water,
+            water_next,
             terrain: &mut self.terrain,
             building: &mut self.building,
             place_tools: &mut self.place_tools,

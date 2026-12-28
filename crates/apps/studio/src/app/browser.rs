@@ -734,7 +734,7 @@ pub struct App {
     /// What is in the level's sky, and which of it is picked.
     pub sky_list: sky_list::State,
     /// Whose water is made next ([`water_of`]).
-    water_of: kept::Kept<water_of::Halo>,
+    water_of: kept::Kept<Option<water_of::Halo>>,
     /// The ready-made look that is pointed at (`app::looks`).
     looks: looks::Looks,
     /// What the Weather tab has that is no part of the level.
@@ -1746,6 +1746,7 @@ impl App {
         self.log.front = Some(Doc::Map);
         let store = self.tool_store();
         let level_tab = self.level_tab();
+        let water_next = self.water_next_of();
         DeskMut {
             session: &mut self.session,
             highlighted: &self.highlighted,
@@ -1756,6 +1757,7 @@ impl App {
             building: &mut self.building,
             blockout: &mut self.blockout,
             water: &mut self.water,
+            water_next,
             areas: &mut self.areas,
             bsp: &mut self.bsp,
             modeling: &self.modeling,

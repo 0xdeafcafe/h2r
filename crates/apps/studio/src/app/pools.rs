@@ -478,10 +478,8 @@ impl App {
 
     /// The height all lower ground is under water to; `None` for none.
     pub fn pool_set_level(&mut self, level: Option<f32>) -> Result<(), String> {
-        if level.is_some() {
-            self.water_level_begins()?;
-        }
-        self.desk_mut().terrain_do("Water", vec![ground_edit::Op::Water { level }])
+        self.desk_mut().terrain_do("Water", vec![ground_edit::Op::Water { level }])?;
+        self.water_flooded()
     }
 
     /// Calls the picked body `words`.

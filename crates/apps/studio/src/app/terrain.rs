@@ -1609,7 +1609,9 @@ impl DeskMut<'_> {
     pub(crate) fn terrain_do(&mut self, name: &str, ops: Vec<Op>) -> Result<(), String> {
         self.terrain_ready()?;
         let Some(sheet) = self.terrain.sheet.as_mut() else { return Ok(()) };
+        let dry = sheet.ground().water().is_none();
         let (edit, blocks) = sheet.attempt(&ops)?;
+        self.water.flooded |= dry && sheet.ground().water().is_some();
         self.terrain.changed(&blocks);
         self.terrain_keep(Step::new(name, ops), edit)
     }
@@ -1751,6 +1753,7 @@ impl DeskMut<'_> {
                 ShapeTool::Ramp | ShapeTool::Slice | ShapeTool::Mirror | ShapeTool::PullUp | ShapeTool::Copy | ShapeTool::Water => {
                     // In the water it goes on from the height it has.
                     if g.tool == ShapeTool::Water {
+                        self.water.flooded |= sheet.ground().water().is_none();
                         g.pressed = Some((place, sheet.ground().water().map_or(at[2], |level| level.max(at[2]))));
                     }
                     g.gesture = Some(Gesture::Trial { from: at, grip: None, again: false, ops: Vec::new(), edit: Edit::default() });

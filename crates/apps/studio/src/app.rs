@@ -1644,8 +1644,8 @@ pub struct App {
     pub sky_library: sky_library::SkyLibrary,
     /// What is in the level's sky as a list, and what of it is picked.
     pub sky_list: sky_list::State,
-    /// Whose water is made next ([`water_of`]).
-    water_of: kept::Kept<water_of::Halo>,
+    /// Whose water is made next, once it was picked ([`water_of`]).
+    water_of: kept::Kept<Option<water_of::Halo>>,
     /// The ready-made look that is pointed at (`app::looks`).
     looks: looks::Looks,
     /// What the Weather tab has that is no part of the level.
