@@ -8,12 +8,14 @@ use tags::defs::fourcc_text;
 
 use crate::app::Action;
 use crate::app::tag_doc::{TagDoc, TagEntry};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::field::{Change, Number, TagField, TagHit};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Pad, Stick};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::words;
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
@@ -59,14 +61,12 @@ pub(in crate::ui::screens) fn short(tag: &str) -> &str {
 
 /// Words over as many lines as they need, dim, in the pane's edges.
 pub(in crate::ui::screens) fn words_in(ui: &Ui, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    ui.set_cursor_screen_pos([x + space::EDGE, y + 2.0]);
-    {
-        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + room.max(40.0));
-        crate::ui::kit::words::muted(ui, words);
-    }
-    end_at(ui, [x, (ui.item_rect_max()[1] + space::ICON).max(y + size::ROW)]);
+    let inset = Pad { top: size::form_field(), bottom: space::ICON, ..Pad::sides(space::EDGE, 0.0) };
+    layout::column(ui, |column| {
+        column.inset(inset, |body| {
+            body.put(|width| words::paragraph(ui, words, t::DIM, width));
+        });
+    });
 }
 
 /// A row of a pane with a field in it.
@@ -76,10 +76,29 @@ pub(in crate::ui::screens) fn property(ui: &Ui, id: &str, tip: Tip<'_>, note: &s
 
 /// `draw` in a row of a pane's tools, at the pane's top.
 pub(in crate::ui::screens) fn tools(ui: &Ui, draw: impl FnOnce()) {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::ICON, y + (size::PANE_TOOLS - size::TOOL) * 0.5]);
-    draw();
-    end_at(ui, [x, y + size::PANE_TOOLS]);
+    layout::column(ui, |column| {
+        column.band(size::PANE_TOOLS, |bar| {
+            let tools = bar.pad(Pad::sides(space::ICON, 0.0));
+            tools.stick(Stick::Left, [tools.width(), size::TOOL]).draw(ui, |_| draw());
+        });
+    });
+}
+
+/// Pane actions wrap within their inset. A hit runs while its button is
+/// still the last item, so it can also anchor a picker.
+pub(super) fn actions<const N: usize>(ui: &Ui, over: f32, buttons: [Button<'_>; N], mut hit: impl FnMut(usize)) {
+    layout::column(ui, |column| {
+        column.inset(Pad::sides(space::EDGE, over), |body| {
+            body.put(|width| {
+                let sizes = buttons.map(|button| [button.natural(ui), size::button()]);
+                layout::flow(ui, width, [space::word(); 2], &sizes, |n, area| {
+                    if buttons[n].width(area.width()).show(ui) {
+                        hit(n);
+                    }
+                });
+            });
+        });
+    });
 }
 
 /// The number being dragged or typed: its field, its value and the frame it
