@@ -59,9 +59,9 @@ calls.
 | Where | What |
 |---|---|
 | Buildings, under the picture | The style, how long and how high, **Make buildings**, how far that is, and the cards. A press on a card takes it in hand |
-| Building outline, at the left | Floors and open edges of the building in hand |
-| Building, at the right | Name, style and source, then Shape, the chosen floor and Checks. Open **More tools** on Shape for parts and files. F2 in **Name** edits the filename used on the next save. Return keeps it and Escape puts it back. A blank or taken name stays in the field with the reason beside it |
-| Pieces that fit, under the picture | **What fits** opens the matching pieces for this handle or part. Search by change, size or triangle count. A press takes one, in one step of Undo |
+| Building outline, at the left | Fold the building to hide or show its floors and open edges. Floor height is in world units, with metres in the tooltip |
+| Building, at the right | Name, **Built like** and source, then Shape, the chosen floor and Checks. **Built like** opens the styles in Buildings. Open **More tools** on Shape for parts and files. F2 in **Name** edits the filename used on the next save. Return keeps it and Escape puts it back. A blank or taken name stays in the field with the reason beside it |
+| Pieces that fit, under the picture | **What fits** opens the matching pieces for this handle or part. Filter by kind when more than one kind of change fits. Search by change, size or triangle count. A press takes one, in one step of Undo |
 | Ends and wings | A row for each side, wing and open side: one less, one more, and **What fits** |
 | Storeys and roof | Each storey's height, dragged or typed, and what other roof fits |
 | Openings and stairs | **Add an opening**, **Add stairs**, and a row for each: take it away, and what else fits. The one under the pointer is marked on the picture |

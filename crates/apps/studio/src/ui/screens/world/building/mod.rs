@@ -173,7 +173,7 @@ impl Hand for Building {
             Pane::new(OFFER, "Buildings", Icon::Building, Place::Foot),
         ];
         if app.building.fitting().is_some() {
-            panes.push(Pane::new(FITS, "Pieces that fit", Icon::Building, Place::Foot).size(sizes::SCREEN_STRIP[0] + sizes::PANE_TITLE));
+            panes.push(Pane::new(FITS, "Pieces that fit", Icon::Building, Place::Foot).size(sizes::BUILDING_FOOT));
         }
         if app.building.hand().is_some() {
             panes.push(Pane::new(OUTLINE, "Building outline", Icon::Building, Place::Left));
