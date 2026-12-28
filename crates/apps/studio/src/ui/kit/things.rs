@@ -355,7 +355,7 @@ impl Banner<'_> {
         let mut hit = None;
         for (n, (act, from)) in self.acts.iter().zip(acts).enumerate() {
             ui.set_cursor_screen_pos([left + from[0], at + from[1] + space::ICON]);
-            if tight(ui, || act.dialog(ui).show(ui)) {
+            if tight(ui, || act.wide(ui).show(ui)) {
                 hit = Some(n);
             }
         }

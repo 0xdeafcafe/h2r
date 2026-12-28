@@ -152,18 +152,18 @@ fn put(ui: &Ui, dl: Option<&Paint>, at: [f32; 2], width: f32, ink: [f32; 4], sai
     tall
 }
 
-/// The names on a dialog's lead line use the medium body face.
+/// The names on a dialog's lead line use the semibold body face.
 pub(super) fn lead(ui: &Ui, said: &str, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     let h = size::dialog_line_h();
     let pieces = pieces(said);
     let widths = pieces.iter().map(|p| {
-        let _medium = (p.face == Face::Bold).then(|| theme::push_medium(ui));
+        let _bold = (p.face == Face::Bold).then(|| theme::push_bold(ui));
         (ui.calc_text_size(&p.words)[0], p.apart)
     }).collect::<Vec<_>>();
     let positions = places(&widths, width, ui.calc_text_size(" ")[0]);
     for (piece, &(at, row)) in pieces.iter().zip(&positions) {
-        let _medium = (piece.face == Face::Bold).then(|| theme::push_medium(ui));
+        let _bold = (piece.face == Face::Bold).then(|| theme::push_bold(ui));
         let ink = if piece.face == Face::Bold { t::TEXT } else { t::DIALOG_LABEL };
         text(ui, &theme::paint(), x + at, y + row as f32 * h, h, width - at, ink, &piece.words);
     }
@@ -342,7 +342,7 @@ pub(crate) fn step_cards(ui: &Ui, cards: &[StepCard<'_>], done: &[bool], width: 
         let next = stage == Stage::Next;
         let foot = at[1] + tall - CARD_PAD;
         ui.set_cursor_screen_pos([left, foot - if next { act } else { mid(0.0, act, size::BUTTON) + size::BUTTON }]);
-        if if next { button.tone(Tone::Primary).dialog(ui).show(ui) } else { button.tone(Tone::Link).show(ui) } {
+        if if next { button.tone(Tone::Primary).wide(ui).show(ui) } else { button.tone(Tone::Link).show(ui) } {
             hit = Some(n);
         }
     }

@@ -138,7 +138,7 @@ struct Sample {
     choice: usize,
     text: String,
     area: String,
-    dialog_marker: Option<&'static str>,
+    dialogs: dialog::Samples,
     form_entry: String,
     form_whole: i64,
     thumb_picked: bool,
@@ -191,7 +191,7 @@ impl Default for Sample {
             choice: 0,
             text: "warthog_d".into(),
             area: "A line of text.\nA second line.".into(),
-            dialog_marker: None,
+            dialogs: Default::default(),
             form_entry: "pelican".into(),
             form_whole: 4,
             thumb_picked: false,
@@ -297,7 +297,7 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             6 => {
                 floats(ui);
                 rich_menu::draw(ui);
-                dialog::draw(ui, &mut s.dialog_marker);
+                dialog::draw(ui, &mut s.dialogs);
             }
             7 => boards::draw(ui, &mut s.boards),
             8 => command(ui, &mut s),
@@ -1127,11 +1127,6 @@ fn floats(ui: &Ui) {
         pane::ground(ui, [280.0, 130.0], false);
         ui.set_cursor_screen_pos(from);
         feedback::empty(ui, "kit-empty", Icon::Package, "No changes yet", "What you change shows here", Some(("Open a level", "Opens a level to change")), [280.0, 130.0]);
-        heading(ui, "Dialog foot");
-        scroll(ui, "##kit-dialog", [280.0, 30.0], || {
-            let _still = theme::pose(Some(Pose::Rest));
-            menu::dialog_foot(ui, "kit-dialog", "Delete", true, None);
-        });
     });
 }
 

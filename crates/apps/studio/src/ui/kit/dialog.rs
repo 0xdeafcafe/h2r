@@ -97,6 +97,28 @@ impl<'a> Dialog<'a> {
         self
     }
 
+    /// An inert instance for the component sheet. It shares the live
+    /// head, body and footer without taking focus or opening a popup.
+    pub(super) fn specimen(self, ui: &Ui, at: [f32; 2], height: f32, draw: impl FnOnce(&Body<'_>)) {
+        let bounds = layout([size::modal_width() + 2.0 * space::dialog_margin(), height + 2.0 * space::dialog_margin()], false);
+        let end = [at[0] + bounds.width, at[1] + height];
+        let dl = theme::paint();
+        fill(&dl, at, end, t::WINDOW);
+        ui.set_cursor_screen_pos(at);
+        let padding = theme::Around::default().pair(sys::ImGuiStyleVar_WindowPadding, [0.0; 2]);
+        super::touch::still(ui, self.id, [bounds.width, height], || {
+            drop(padding);
+            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
+            head(ui, self.title, self.close_id, &bounds);
+            let d = Body {
+                ui, id: ui.get_id(self.id).raw(), bounds, lead: self.lead, under: true, close: false, appearing: false,
+                escaped: Cell::new(false), foot: Cell::new(false), accept: Cell::new(false), note: Default::default(),
+            };
+            draw(&d);
+        });
+        line(&dl, at, end, t::DIALOG_LINE);
+    }
+
     pub(crate) fn show(self, ui: &Ui, want: &mut bool, draw: impl FnOnce(&Body<'_>) -> bool) {
         let up = ui.is_popup_open(self.id);
         let id = ui.get_id(self.id).raw();
@@ -164,14 +186,14 @@ fn covered(ui: &Ui) -> bool {
 }
 
 fn head(ui: &Ui, title: &str, close_id: &str, bounds: &Layout) -> bool {
-    let [x, y] = ui.window_pos();
+    let [x, y] = ui.cursor_screen_pos();
     let (w, h) = (bounds.width, bounds.head);
     let inset = size::dialog_inset();
     let side = size::dialog_close();
     let dl = theme::paint();
     dl.add_rect_down([x, y], [x + w, y + h], theme::ink(t::DIALOG_HEAD), theme::ink(t::WINDOW));
     {
-        let _font = theme::push_medium(ui);
+        let _font = theme::push_bold(ui);
         text(ui, &dl, x + inset, y, h, (w - inset - side - space::edge()).max(0.0), t::TEXT, title);
     }
     let top = mid(y, h, side);
@@ -254,7 +276,7 @@ impl Body<'_> {
         icon::draw_at(ui, Icon::Warning, [x, y], icon, 1.0);
         ui.set_cursor_screen_pos([x + left, y]);
         {
-            let _font = theme::push_medium(ui);
+            let _font = theme::push_bold(ui);
             words::paragraph(ui, question, t::TEXT, w);
         }
         if !detail.is_empty() {

@@ -117,7 +117,7 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
             Off => ("Place", "Places the picked thing here", Tone::Plain),
             _ => ("Place", "Places the picked thing here", Tone::Primary),
         };
-        Button::new(word, word, does).tone(tone).dialog(ui).off(state.off("Pick a thing to place.")).show(ui);
+        Button::new(word, word, does).tone(tone).wide(ui).off(state.off("Pick a thing to place.")).show(ui);
     });
     table.row("Tool", 24.0, |state, _| {
         if state != Wrong {

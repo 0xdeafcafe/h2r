@@ -112,8 +112,8 @@ impl<'a> Button<'a> {
         self
     }
 
-    /// A dialog's, at least as wide as they all are.
-    pub(crate) fn dialog(mut self, ui: &Ui) -> Self {
+    /// A wide page action with a minimum target width.
+    pub(crate) fn wide(mut self, ui: &Ui) -> Self {
         self = self.big();
         self.width = Some(self.natural(ui).max(size::DIALOG_BUTTON[0]));
         self

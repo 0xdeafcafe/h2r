@@ -78,11 +78,11 @@ impl History {
         let [go, does] = if waits { ["Keep it", "Takes it in as you chose"] } else { ["Undo it", "Puts back what you chose, as a new entry"] };
         let go = Button::new("history-settle", go, does).tone(Tone::Primary);
         ui.set_cursor_screen_pos([x, mid(foot, foot_height, size::dialog_button_height())]);
-        if go.off((left > 0).then_some(wait.as_str())).dialog(ui).show(ui) {
+        if go.off((left > 0).then_some(wait.as_str())).wide(ui).show(ui) {
             self.asks.push(Ask::Settle(key()));
         }
         ui.same_line_with_spacing(0.0, space::WORD);
-        if Button::new("history-unsettle", "Cancel", "Leaves everything as it is").key(Bound::Own("Esc")).dialog(ui).show(ui) {
+        if Button::new("history-unsettle", "Cancel", "Leaves everything as it is").key(Bound::Own("Esc")).wide(ui).show(ui) {
             cx.app.past.page.choosing = false;
         }
         if left > 0 {
