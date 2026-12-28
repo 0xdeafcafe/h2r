@@ -35,11 +35,11 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
+use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::still;
-use crate::ui::kit::{bar, pane, tabs};
+use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 
@@ -247,6 +247,9 @@ impl Material {
             bar::End::Right => {
                 if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "material-view", &VIEWS, usize::from(form))) {
                     self.graph_as_form = n == 1;
+                    if above {
+                        cx.show_pane("graph");
+                    }
                 }
                 bar::gap(ui);
                 if above {
@@ -256,6 +259,10 @@ impl Material {
                 let tip = "Show the preview above the graph or in the pane beside it";
                 if Tool::new("material-preview-place", Icon::Group, "Preview above graph", tip).switch(self.preview_above_graph).show(ui) {
                     self.preview_above_graph = !self.preview_above_graph;
+                    if self.preview_above_graph {
+                        cx.show_pane("nodes");
+                        cx.show_pane("graph");
+                    }
                 }
                 if above {
                     bar::next(ui);
@@ -391,13 +398,20 @@ impl Screen for Material {
                 let started = self.sheets.get(&id).is_some_and(|sheet| !sheet::is_new_of(app, id, sheet));
                 if self.preview_above_graph && started {
                     properties = Pane::new("properties", "Properties", Icon::Settings, Place::Right);
+                    let title = if self.graph_as_form { "Form" } else { "Graph" };
+                    panes.push(Pane::new("graph", title, Icon::Graph, Place::Foot).size_when_front(size::MATERIAL_PREVIEW));
                 } else {
                     preview.top_height = Some(size::MATERIAL_PREVIEW + size::PANE_TITLE);
                     panes.push(preview);
                 }
                 panes.push(properties);
-                if self.sheets.get(&id).is_some_and(|sheet| !sheet.wrong.is_empty()) {
-                    panes.push(Pane::new("problems", "Problems", Icon::Warning, Place::Foot).size(size::MATERIAL_PROBLEMS));
+                panes.push(Pane::new("material-changes", "Changes", Icon::Undo, properties.place));
+                if app.shader_graphs.get(id).is_ok_and(|g| g.source.as_ref().is_some_and(|(map, _)| *map == app.art_map())) {
+                    panes.push(Pane::new("used-by", "Used by", Icon::Link, properties.place));
+                }
+                panes.push(Pane::new("history", "History", Icon::Clock, properties.place));
+                if (self.preview_above_graph && started) || self.sheets.get(&id).is_some_and(|sheet| !sheet.wrong.is_empty()) {
+                    panes.push(Pane::new("problems", "Problems", Icon::Warning, Place::Foot).size_when_front(size::MATERIAL_PROBLEMS));
                 }
                 panes
             }
@@ -420,6 +434,10 @@ impl Screen for Material {
     fn note(&self, app: &App, id: &str) -> Option<String> {
         if matches!(front(app, app.front_page()), Some(Front::Disc(_))) {
             return self.beside.note(id);
+        }
+        if id == "material-changes" && let Some(Front::Graph(graph)) = front(app, app.front_page()) {
+            let open = app.shader_graphs.get(graph).ok()?;
+            return open.is_changed().then(|| node::changes(&open.kept, open.doc.graph()).len().to_string());
         }
         let sheet = self.sheet(app).filter(|_| id == "problems")?;
         (!sheet.wrong.is_empty()).then(|| sheet.wrong.len().to_string())
@@ -450,11 +468,43 @@ impl Screen for Material {
             Some(Front::Graph(id)) => {
                 let Some(sheet) = self.sheets.get_mut(&id) else { return };
                 match pane {
-                    "nodes" => sheet.inventory(cx, id, &mut self.preview, self.graph_as_form),
+                    "nodes" => {
+                        let pending = cx.actions.len();
+                        sheet.inventory(cx, id, &mut self.preview, self.graph_as_form);
+                        if self.preview_above_graph && cx.actions.len() > pending {
+                            cx.show_pane("graph");
+                        }
+                    }
                     "preview" => {
                         graph_preview(cx, id, sheet, &mut self.preview, &mut self.ball, false);
                     }
-                    "problems" => problems::draw(cx, id, sheet),
+                    "graph" => {
+                        if self.graph_as_form {
+                            self.side.form(cx, id, sheet);
+                        } else {
+                            let small = self.preview.small(cx.app, cx.gpu, &sheet.graph);
+                            let area = Area::here(cx.ui, cx.room);
+                            sheet.draw(cx, id, area, &mut self.clip, true, &|n| small.get(&n).copied());
+                            self.hint = sheet.view.why.clone();
+                        }
+                    }
+                    "material-changes" => node::show_changes(cx, id, sheet),
+                    "history" => node::history(cx),
+                    "used-by" => {
+                        let users = self.disc.users(cx.app);
+                        if users.is_empty() {
+                            node::words_in(cx.ui, if self.disc.users_known() { "No object in this level uses the original material" } else { "Finding what uses the original material…" });
+                        }
+                        for (tag, name) in users {
+                            let key = format!("source-user-{}", tag.0);
+                            if crate::ui::kit::row::Row::new(&key, words::leaf(&name)).icon(Icon::Show)
+                                .does("Show the graph on this object that uses the original material").show(cx.ui).clicked
+                            {
+                                self.preview.stand_on(scenario_edit::native_view::preview::Shape::Object(tag));
+                            }
+                        }
+                    }
+                    "problems" => problems::draw(cx, id, sheet, self.preview_above_graph),
                     _ => {
                         let left = cx.app.shader_graphs.get(id).map(|g| g.left.clone()).unwrap_or_default();
                         self.side.draw(cx, id, sheet, &left, &mut self.preview);
@@ -510,32 +560,15 @@ impl Screen for Material {
                 }
                 let ui = cx.ui;
                 let room = cx.room;
-                let mut dock = Dock::new(ui, Area::here(ui, room));
                 if self.preview_above_graph {
-                    let preview = Len::Part { share: 0.46, least: 0.0, most: size::MATERIAL_PREVIEW };
-                    dock.gap(size::PANE_GAP).cut(Edge::Top, preview).draw(ui, |area| {
-                        cx.room = area.size();
-                        still(ui, "##pane-preview", area.size(), || graph_preview(cx, id, sheet, &mut self.preview, &mut self.ball, true));
-                    });
-                    dock.gap(0.0).top(size::PANE_TITLE, |area| {
-                        let title = pane::Title {
-                            id: "material-authoring", words: if self.graph_as_form { "Form" } else { "Graph" },
-                            focused: cx.focused, pin: pane::Pin::None, menu: false, closes: false, moves: false, fills: false, key: Bound::None,
-                        };
-                        title.show(ui, area.width());
-                    });
-                }
-                dock.fill(|area| {
-                    cx.room = area.size();
-                    if self.graph_as_form {
-                        self.side.form(cx, id, sheet);
-                        return;
-                    }
+                    still(ui, "##pane-preview", room, || graph_preview(cx, id, sheet, &mut self.preview, &mut self.ball, true));
+                } else if self.graph_as_form {
+                    self.side.form(cx, id, sheet);
+                } else {
                     let small = self.preview.small(cx.app, cx.gpu, &sheet.graph);
-                    sheet.draw(cx, id, area, &mut self.clip, self.preview_above_graph, &|n| small.get(&n).copied());
+                    sheet.draw(cx, id, Area::here(ui, room), &mut self.clip, false, &|n| small.get(&n).copied());
                     self.hint = sheet.view.why.clone();
-                });
-                cx.room = room;
+                }
             }
             Some(Front::Disc(tag)) => {
                 self.disc_document(cx, tag);

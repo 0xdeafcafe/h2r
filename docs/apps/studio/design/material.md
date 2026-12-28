@@ -110,8 +110,12 @@ the surface and glow passes, and which edits recompile the program.
 
 A graph of ours fills the document, with **Library** on the left and
 **Preview** above **Properties** on the right. **Preview above graph**
-moves the preview into the document. Search **Nodes**, a tab behind the
-Library, to find and frame a node or the first use of a picture.
+moves the preview into the document and docks Graph at the foot beside
+Problems and Output. The Graph pane has the standard pane menu, pin and
+close controls. Selecting Graph in the toolbar brings it back. **Changes**
+compares the graph with its last saved or opened state. **History** lists
+the steps available to undo or redo. For a graph made from a level, **Used
+by** previews it on objects that wear the source material.
 **Properties** shows the selected node's values, the selected Pulse and
 the graph's **Limits**. Pick a texture to reveal its extra output channels.
 Limits count all nodes, value slots including wired defaults, reached

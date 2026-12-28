@@ -359,6 +359,85 @@ impl Side {
     }
 }
 
+/// Differences from the saved graph, including both ends of a changed wire.
+pub(super) fn changes(kept: &Graph, now: &Graph) -> Vec<(Option<NodeId>, String)> {
+    let mut list = Vec::new();
+    if kept.name != now.name {
+        list.push((None, format!("Name: {}", now.name)));
+    }
+    if kept.look != now.look {
+        list.push((now.surface().map(|n| n.id), "Changed surface settings".to_owned()));
+    }
+    if kept.groups != now.groups {
+        list.push((None, "Changed groups".to_owned()));
+    }
+    for n in &now.nodes {
+        let verb = match kept.node(n.id) {
+            None => "Added",
+            Some(old) if old != n => "Changed",
+            Some(_) => continue,
+        };
+        list.push((Some(n.id), format!("{verb} {}", n.title())));
+    }
+    for n in kept.nodes.iter().filter(|n| now.node(n.id).is_none()) {
+        list.push((None, format!("Removed {}", n.title())));
+    }
+    for (from, to, verb) in [(kept, now, "Disconnected"), (now, kept, "Connected")] {
+        for wire in from.wires.iter().filter(|w| !to.wires.contains(w)) {
+            let Some(source) = from.node(wire.from.node) else { continue };
+            let Some(target) = from.node(wire.to.node) else { continue };
+            let input = target.kind.input(&wire.to.port).map_or("", |p| p.label);
+            let line = format!("{verb} {} → {} / {input}", source.title(), target.title());
+            list.push((now.node(target.id).map(|n| n.id), line));
+        }
+    }
+    if list.is_empty() && kept != now {
+        list.push((None, "Changed the material".to_owned()));
+    }
+    list
+}
+
+pub(super) fn show_changes(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet) {
+    let Ok(open) = cx.app.shader_graphs.get(id) else { return };
+    let rows = changes(&open.kept, open.doc.graph());
+    if rows.is_empty() {
+        words_in(cx.ui, "No unsaved changes");
+    }
+    for (i, (node, title)) in rows.into_iter().enumerate() {
+        if Row::new(&format!("material-change-{i}"), &title).icon(Icon::Material)
+            .does("Show this change in Properties").show(cx.ui).clicked {
+            if let Some(node) = node {
+                sheet.go(node);
+            } else {
+                sheet.view.pick([]);
+            }
+            cx.show_pane("properties");
+        }
+    }
+}
+
+pub(super) fn history(cx: &mut Cx<'_, '_>) {
+    let mut empty = true;
+    for undo in [true, false] {
+        let steps = cx.app.edit_steps(undo, crate::app::step_names::LISTED);
+        empty &= steps.is_empty();
+        for (i, title) in steps.iter().enumerate() {
+            let (icon, verb, tip) = if undo {
+                (Icon::Undo, "Undo", "Undo up to and including this change")
+            } else {
+                (Icon::Redo, "Redo", "Redo up to and including this change")
+            };
+            if Row::new(&format!("material-step-{undo}-{i}"), title).icon(icon)
+                .note(verb).does(tip).show(cx.ui).clicked {
+                cx.actions.push(crate::app::Action::Steps { undo, count: i + 1 });
+            }
+        }
+    }
+    if empty {
+        words_in(cx.ui, "No steps in this tab yet");
+    }
+}
+
 /// The values a node takes: what feeds each, or its own.
 fn values(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, n: &Node, wide: bool) {
     let ui = cx.ui;
