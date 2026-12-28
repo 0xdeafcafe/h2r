@@ -78,7 +78,7 @@ fn timeline(app: &mut App, p: &P) -> Reply {
 fn page(app: &mut App, p: &P) -> Reply {
     app.changes_follow();
     // Everything given is read before anything is set.
-    let view = p.opt_str("view")?.map(|w| View::parse(w).ok_or_else(|| bad(format!("view {w:?}: changes, history, levels or files")))).transpose()?;
+    let view = p.opt_str("view")?.map(|w| View::parse(w).ok_or_else(|| bad(format!("view {w:?}: changes, history, levels, files or sharing")))).transpose()?;
     let comparison = comparison(p)?;
     let by = p.opt_str("by")?.map(|w| By::parse(w).ok_or_else(|| bad(format!("by {w:?}: anyone, you or agents")))).transpose()?;
     if let Some(id) = p.opt_str("package")? {

@@ -849,6 +849,7 @@ pub const TABLE: &[Shortcut] = &[
     over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
     over(panel(key("Delete"), X::Package, "Take the item out")),
     panel(key("4"), X::Package, "Files in the package"),
+    panel(key("5"), X::Package, "Review sharing on Live"),
     panel(key("U"), X::Package, "Undo an edit in AI notes"),
     panel(key("G"), X::Package, "Next kind of change"),
     panel(key("T"), X::Changes, "Switch between the model and the texture"),

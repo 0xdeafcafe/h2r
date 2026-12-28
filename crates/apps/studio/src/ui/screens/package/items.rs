@@ -1,6 +1,8 @@
 //! What is in a package, as pictures by kind: one card an item. A press
 //! opens it where it is edited; the right button has the rest.
 
+mod listing;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
@@ -172,6 +174,7 @@ impl Pictures {
 pub(super) struct Cards {
     pub(super) find: String,
     pub(super) pictures: Pictures,
+    listing: listing::Listing,
     shut: BTreeSet<&'static str>,
     picked: BTreeSet<usize>,
     sweep: Option<Drag<BTreeSet<usize>>>,
@@ -196,7 +199,10 @@ impl Cards {
             feedback::empty(ui, "package-nothing", Icon::Package, "There is nothing in it yet", hint, None, area);
             return;
         }
-        let groups = grouped(items, &self.find);
+        let mut groups = grouped(items, &self.find);
+        if cx.app.changes_page.view == super::View::Sharing && let Some(group) = self.listing.group {
+            groups.retain(|(kind, _)| *kind == group);
+        }
         if groups.is_empty() {
             self.sweep = None;
             feedback::empty(ui, "package-none", Icon::Search, "Nothing in it by that name", "Try its kind, or the tag it changes", None, area);

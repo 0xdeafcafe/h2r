@@ -18,6 +18,7 @@ use std::time::Instant;
 
 use ::workspace::one_level::{self, LevelRow};
 use ::workspace::{Loaded, Target, build_map, scope_of};
+use content::disc_mark::{self, Way};
 use content::package::{Item, Kind, LOCK_FILE, MANIFEST_FILE, MapScope, Maps};
 use serde_json::{Value, json};
 
@@ -44,6 +45,7 @@ mod manifest;
 pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore};
 pub use manifest::{item_add, item_remove, item_set, picture, set};
 mod patches_file;
+pub(super) use patches_file::put_patches_from;
 pub use patches_file::{put_patches, read_patches};
 mod document;
 pub(crate) use document::Document;
@@ -305,6 +307,11 @@ pub fn build(
     let k = known(data);
     let packages: Vec<Loaded> = closure(data, &k, id)?.into_iter().map(|(l, _)| l).collect();
     let me = k.need(id)?.0.package.manifest.clone();
+    let restricted: Vec<_> = out.into_iter().flat_map(|_| &packages).filter_map(|loaded| {
+        let files = loaded.files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
+        disc_mark::check_package(&loaded.package.manifest, files, Way::Export).err()
+            .map(|why| (loaded.package.name(), why))
+    }).collect();
     let mut rows = Vec::new();
     for base in bases {
         let scope = match scope_at(base) {
@@ -342,7 +349,12 @@ pub fn build(
                 let mut row = row.built(&report, bytes.len() as u64);
                 if let Some(dir) = out {
                     let file = dir.join(format!("{}.map", base.name));
-                    if let Err(e) =
+                    let refusal = restricted.iter().find(|(id, _)| one_level::ran(&report, id))
+                        .map(|(_, why)| why.to_string())
+                        .or_else(|| disc_mark::check(&base.name, &bytes, Way::Export).err().map(|why| why.to_string()));
+                    if let Some(why) = refusal {
+                        row.problems.push(why);
+                    } else if let Err(e) =
                         std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&file, &bytes))
                     {
                         row.problems.push(format!("{}: {e}", file.display()));

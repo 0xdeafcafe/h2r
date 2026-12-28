@@ -74,10 +74,11 @@ const PAGE: [(View, (&str, &str)); 3] = [
     (View::Levels, LEVELS),
 ];
 /// The views of a package's own page. Its history is History's.
-const OWN: [(View, (&str, &str)); 3] = [
+const OWN: [(View, (&str, &str)); 4] = [
     (View::Changes, ("What it changes", "Everything in the game that is another with it, beside the game's own")),
     (View::Levels, LEVELS),
     (View::Files, ("Files", "Each item of the package, by its kind")),
+    (View::Sharing, ("Sharing", "Review the listing and check what can be shared on Live. Press 5")),
 ];
 const BYS: [&str; 3] = ["Anyone", "You", "Agents"];
 
@@ -118,7 +119,7 @@ pub(in crate::ui) struct Changes {
 /// has one that the other has not.
 fn view_of(app: &App, own: bool) -> View {
     let view = app.changes_page.view;
-    let views = if own { OWN } else { PAGE };
+    let views = if own { &OWN[..] } else { &PAGE[..] };
     if views.iter().any(|(v, _)| *v == view) { view } else { View::Changes }
 }
 
@@ -153,7 +154,7 @@ impl Changes {
             }
             View::History => self.history.read(cx),
             View::Levels => self.levels.read(cx),
-            View::Files => {}
+            View::Files | View::Sharing => {}
         }
         let sought = cx.app.changes_page.sought;
         if std::mem::replace(&mut self.sought, sought) != sought {
@@ -169,7 +170,7 @@ impl Changes {
             }
             View::History => self.history.go(),
             View::Levels => self.levels.go(),
-            View::Files => {}
+            View::Files | View::Sharing => {}
         }
     }
 
@@ -184,7 +185,7 @@ impl Changes {
             View::Changes if app.changes_page.list => self.rows.keys(),
             View::Changes => self.cards.keys(app),
             View::Levels => self.levels.keys(),
-            View::History | View::Files => Vec::new(),
+            View::History | View::Files | View::Sharing => Vec::new(),
         }
     }
 
@@ -226,8 +227,8 @@ impl Changes {
             return None;
         }
         let own = self.own;
-        for (key, to) in [(K::Key1, View::Changes), (K::Key2, View::History), (K::Key3, View::Levels), (K::Key4, View::Files)] {
-            if !pressed(ui, key) || (to == View::Files && !own) {
+        for (key, to) in [(K::Key1, View::Changes), (K::Key2, View::History), (K::Key3, View::Levels), (K::Key4, View::Files), (K::Key5, View::Sharing)] {
+            if !pressed(ui, key) || (matches!(to, View::Files | View::Sharing) && !own) {
                 continue;
             }
             if to == View::History && own {
@@ -239,7 +240,7 @@ impl Changes {
         if pane == PACKAGES {
             return if by == 0 { None } else { self.packages.step(&self.packs, &self.shown, by) };
         }
-        if view == View::Files {
+        if matches!(view, View::Files | View::Sharing) {
             return None;
         }
         if view == View::History {
@@ -319,7 +320,7 @@ impl Changes {
                 }
             }
             View::Levels => out.extend(self.levels.says()),
-            View::History | View::Files => {}
+            View::History | View::Files | View::Sharing => {}
         }
         out
     }
@@ -327,10 +328,11 @@ impl Changes {
     /// The views of the page in front, and how its changes stand.
     fn views(&self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let views = if self.own { OWN } else { PAGE };
+        let views = if self.own { &OWN[..] } else { &PAGE[..] };
         let now = self.view(cx.app);
         let on = views.iter().position(|(v, _)| *v == now).unwrap_or(0);
-        if let Some(n) = tabs::switch(ui, "changes-view", &views.map(|(_, words)| words), on) {
+        let labels: Vec<_> = views.iter().map(|(_, words)| *words).collect();
+        if let Some(n) = tabs::switch(ui, "changes-view", &labels, on) {
             cx.app.changes_page.view = views[n].0;
         }
         if !self.own && now == View::Changes {
@@ -380,7 +382,7 @@ impl Changes {
         self.own = true;
         self.ready(cx);
         self.keys(cx, "");
-        if self.view(cx.app) == View::Files {
+        if matches!(self.view(cx.app), View::Files | View::Sharing) {
             return Some(room);
         }
         self.body(cx, room, wrong);
@@ -414,7 +416,7 @@ impl Changes {
             View::Changes => self.cards.draw(cx, &mut self.pictures, &pack, room),
             View::History => self.history.draw(cx, &pack, room),
             View::Levels => self.levels.draw(cx, &pack, room),
-            View::Files => None,
+            View::Files | View::Sharing => None,
         };
         if let Some(ask) = ask {
             self.answer(cx, ask);
@@ -442,11 +444,18 @@ impl Changes {
     /// these. The one at the right has what is picked, while something is.
     pub(in crate::ui::screens) fn own_pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) -> bool {
         self.own = true;
+        if matches!(id, "sharing" | "share-items" | "ai-notes") {
+            self.keys(cx, id);
+            return false;
+        }
         if !matches!(id, PACKAGES | COMPARE | "about") {
             return false;
         }
         self.ready(cx);
-        let picked = id == "about" && self.view(cx.app) != View::Files;
+        let picked = id == "about" && !matches!(self.view(cx.app), View::Files | View::Sharing);
+        if id == "about" && !picked {
+            self.keys(cx, id);
+        }
         if id == "about" && (!picked || cx.app.changes_page.lead().is_none()) {
             return false;
         }
@@ -635,12 +644,16 @@ impl Screen for Changes {
         let shown = self.view(app);
         let (hint, count) = match shown {
             View::Changes if !page.list => ("Return opens it where it is edited. Shift and Command pick more", counted(self.cards.count(), "thing")),
-            View::Changes | View::Files => ("Return opens it where it is edited. Shift and Command pick more", counted(self.rows.keys().len(), "change")),
+            View::Files | View::Sharing => {
+                let items = app.package_document.read.as_ref().and_then(|r| r["items"].as_array()).map_or(0, Vec::len);
+                ("Return opens a file. Delete takes it out of the package", counted(items, "item"))
+            }
+            View::Changes => ("Return opens it where it is edited. Shift and Command pick more", counted(self.rows.keys().len(), "change")),
             View::History => ("The arrows go from save to save", counted(self.history.count(), "save")),
             View::Levels => ("Return opens it where it is edited", counted(self.levels.count(), "level")),
         };
         let mut cells = vec![Cell { id: "shown", words: count, does: "How many the page lists", acts: false }];
-        if shown != View::History && page.picked().len() > 1 {
+        if matches!(shown, View::Changes | View::Levels) && page.picked().len() > 1 {
             let words = format!("{} picked", counted(page.picked().len(), "change"));
             cells.insert(0, Cell { id: "picked", words, does: "What is picked. Shift and Command pick more", acts: false });
         }

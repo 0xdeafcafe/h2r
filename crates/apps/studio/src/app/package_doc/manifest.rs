@@ -57,6 +57,9 @@ fn edit_header(m: &Manifest, path: &str, value: &Value) -> Result<Manifest, Stri
         }
         None => ("package", path),
     };
+    if table == "package" && key == "built_from_disc" && m.package.built_from_disc && value != true {
+        return Err("The mark for geometry from the disc stays with the package".to_owned());
+    }
     if table == "package" && matches!(key, "id" | "format") {
         return Err(format!(
             "a package's {key} is not edited: the id is its folder's name, so make a new package"
@@ -161,12 +164,12 @@ fn item_index(m: &Manifest, index: usize) -> Res<()> {
 /// inputs?, tag?, maps?}`), at `at` or last. Its files must be in the
 /// package already.
 pub fn item_add(data: &Path, id: &str, item: &Value, at: Option<usize>) -> Res {
-    item_add_as(data, id, item, at, Note::default())
+    item_add_as(data, id, item, at, Note::default(), false)
 }
 
 /// [`item_add`] with the journal's `note`: an item moved here from another
 /// package (`App::move_rows`).
-pub(in crate::app) fn item_add_as(data: &Path, id: &str, item: &Value, at: Option<usize>, note: Note) -> Res {
+pub(in crate::app) fn item_add_as(data: &Path, id: &str, item: &Value, at: Option<usize>, note: Note, from_disc: bool) -> Res {
     let k = known(data);
     let (loaded, dir) = k.local(id)?;
     let item: Item =
@@ -180,6 +183,7 @@ pub(in crate::app) fn item_add_as(data: &Path, id: &str, item: &Value, at: Optio
         )));
     }
     manifest.items.insert(at, item);
+    manifest.package.built_from_disc |= from_disc;
     let l = commit(data, &dir, &manifest)?;
     Wrote { note, ..Wrote::manifest(&loaded.package.manifest, &manifest) }.record(id, &dir, Vec::new())?;
     let mut v = changed(id, &l);

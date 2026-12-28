@@ -16,6 +16,8 @@ pub(crate) struct Document {
     /// An item selected by a failed package check on Home.
     pub picked_item: Option<String>,
     pub reveal_item: bool,
+    /// The pointer was on this listing's cover in the last frame.
+    pub cover_target: Option<String>,
     pub result: Option<(&'static str, Result<Value, String>)>,
     /// What the last command did, in words ([`receipt`]); the page shows it
     /// in place of the reply.
@@ -34,12 +36,22 @@ impl Document {
 }
 
 impl App {
+    pub(crate) fn cover_drop_target(&self) -> Option<&str> {
+        let doc = &self.package_document;
+        let id = doc.cover_target.as_deref()?;
+        (self.front_page() == crate::app::shell::Page::Doc(Doc::Package)
+            && self.changes_page.view == crate::app::changes_view::View::Sharing
+            && doc.id() == Some(id)
+            && doc.read.as_ref()?["editable"] == true).then_some(id)
+    }
+
     pub(in crate::app) fn open_package_document(&mut self, id: &str) {
         if !valid_slug(id) {
             return self.error(format!("invalid package id {id:?}"));
         }
         match self.read_package(id) {
             Ok(read) => {
+                self.package_document.cover_target = None;
                 self.package_document.read = Some(read);
                 self.package_document.picked_item = None;
                 self.package_document.reveal_item = false;

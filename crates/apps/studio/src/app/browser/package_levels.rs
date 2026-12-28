@@ -224,6 +224,13 @@ impl App {
 
     /// Gives the visitor the level `map` of the last build.
     pub(crate) fn download_level(&mut self, map: &str) {
+        if let Some(why) = self.package_levels.built.as_ref()
+            .and_then(|built| built.levels.iter().find(|level| level.row.map.eq_ignore_ascii_case(map)))
+            .and_then(|level| level.row.problems.first())
+        {
+            self.error(why.clone());
+            return;
+        }
         self.start.ask(Ask::PackedLevel(map.to_owned()));
     }
 

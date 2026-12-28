@@ -208,6 +208,7 @@ pub mod package_doc {
     pub use manifest::{item_add, item_remove, item_set, picture, picture_of, set};
     pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore};
     pub use map_patch::{kept_map_patches, put_map_patch};
+    pub(super) use patches_file::put_patches_from;
     pub use patches_file::{put_patches, read_patches};
     pub(super) use read::edits_of;
     pub use read::{check, check_with, list, read, read_with};

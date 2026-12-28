@@ -165,7 +165,7 @@ fn the_page_has_its_tools_its_cards_and_its_panes() {
         for part in [
             "win:screen-package",
             "win:pane-package-about",
-            "tools-package>##package-share-open",
+            "tools-package>##changes-view-3",
             "tools-package>##package-send",
             "screen-package>###package-item-0",
             "pane-package-about>##package-name",
@@ -173,9 +173,30 @@ fn the_page_has_its_tools_its_cards_and_its_panes() {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
         assert!(has_keys(app));
-        press(h, app, "tools-package>##package-share-open", Button::Left);
+        press(h, app, "tools-package>##changes-view-3", Button::Left);
+        assert_eq!(app.changes_page.view, View::Sharing);
+        assert!(h.scene.find("win:pane-package-share-items").is_ok());
         assert!(h.scene.find("pane-package-sharing>###package-share").is_ok(), "Share shows what goes, and sends nothing");
         assert!(!app.live_account.busy());
+    });
+}
+
+#[test]
+fn the_listing_edits_the_title_without_sharing_or_renaming_the_package_id() {
+    page("package-listing-title", |h, app| {
+        press(h, app, "##changes-view-3", Button::Left);
+        assert!(h.scene.find("##share-file-0").is_ok());
+        h.step(app, &Step::Click("##package-name".into(), Button::Double)).unwrap();
+        h.step(app, &Step::Type("Harbour".into())).unwrap();
+        key(h, app, Key::Enter);
+        assert_eq!(app.package_document.name(), Some("Harbour"));
+        assert_eq!(app.package_document.id(), Some("mine"));
+        assert!(!app.live_account.busy());
+        assert!(h.scene.find("##package-listing-picture-menu").is_ok());
+        press(h, app, "##changes-view-2", Button::Left);
+        assert_eq!(app.changes_page.view, View::Files);
+        assert!(h.scene.find("###package-item-0").is_ok());
+        assert!(h.scene.find("##share-file-0").is_err());
     });
 }
 
@@ -197,7 +218,7 @@ fn newer_words_have_a_button_that_sends_them_and_is_gone_after() {
     page("package-words", |h, app| {
         app.live_account = crate::app::live_account::tests::admin();
         app.share_now("mine").unwrap();
-        press(h, app, "tools-package>##package-share-open", Button::Left);
+        press(h, app, "tools-package>##changes-view-3", Button::Left);
         wait(h, app, SHARE);
         assert!(h.scene.find(UPDATE).is_err(), "nothing is newer");
 

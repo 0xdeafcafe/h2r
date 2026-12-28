@@ -55,7 +55,7 @@ skip a value, and where coverage is unknown. Levels covers the whole package.
 | Delete, **Take out** | Out of the package. Its files stay, and History puts it back |
 | Command+A, Escape | Every one shown; none |
 | Left, Right in Before and after | Moves the line |
-| 1, 2, 3, 4 | What it changes, its history, Levels, Files |
+| 1, 2, 3, 4, 5 | What it changes, its history, Levels, Files, Sharing |
 
 **As a list** has a row for each value in place of the cards: the game's, the
 package's, the levels it is for and how it stands. A press on a column's head
@@ -145,8 +145,8 @@ page. **Its history** goes to [History](history.md) with this package alone.
 | Work on it | What is saved from here on goes in it | It comes with the game |
 | On, Off | Whether the game and the World have it | It comes with the game |
 | Send to a game | Builds it on a level and plays it, in Studio's own game or the paired one. Its own levels are first in the list | It is off, or no disc is open |
-| Share | Opens the Sharing pane. It sends nothing | It comes with the game |
-| Export | One `.h2pkg` file, or its folder | It comes with the game, or it is Unsorted |
+| Sharing | Opens the listing and its checks. It sends nothing | It comes with the game |
+| Export | One `.h2pkg` file, or its folder | It comes with the game, it is Unsorted or it holds geometry from the disc |
 | More | Checks it, builds every level it changes | |
 
 ## About
@@ -175,9 +175,16 @@ Notes stay local and never go into the package or its listing.
 
 ## Sharing
 
-The pane says everything that keeps the package here at once, each with a
-button that puts it right. Nothing is sent before **Share** is pressed, and
-nothing is sent while one reason stands.
+The listing shows the picture, title, description and credit together.
+Title edits the package name and leaves its ID alone. Drop a PNG or JPEG up to
+512 KB on the picture or open its menu. Changing the listing sends nothing.
+Everyone on Live can see and install it. **Share on Live** sends in one press.
+
+The right pane groups stops above notes and lists the levels from the same
+check as Levels. A stop disables sending. The table below the listing shows
+each file's own findings, keyed by source and manifest index even when
+filtered or sorted. Right-click a file to open it or take it out. Switch to
+pictures to see the same selection of kinds as cards.
 
 | It says | Button |
 |---|---|
@@ -199,11 +206,11 @@ that adds another beside it. The pane says which one Live has:
 
 | Live has | It says | Button |
 |---|---|---|
-| None of it | Not on Live | **Share** sends its files, then the document |
-| The same contents, words and picture | On Live as it is here, and since when | **Share** sends nothing |
+| None of it | Not on Live | **Share on Live** sends its files, then the document |
+| The same contents, words and picture | On Live as it is here, and since when | **Share on Live** sends nothing |
 | The same contents with another title, description or picture | Its description is newer here, naming each part that is | **Update on Live** sends those, and the picture's file when it is a new one |
-| The same contents with another credit | Its credit is newer here | **Share** is off: Live keeps the credit it was shared with |
-| Only other contents | How many older ones, and the last one's day | **Share** sends its files, then the document |
+| The same contents with another credit | Its credit is newer here | **Share on Live** is off: Live keeps the credit it was shared with |
+| Only other contents | How many older ones, and the last one's day | **Share on Live** sends its files, then the document |
 
 A `PackageId` leaves out the title, description, picture and credit, so Studio
 compares those with Live's own copy (`GET /v1/packages/{id}`). **Update on
@@ -212,9 +219,10 @@ as they are. The pane then says what went, and that Live has it as it is here.
 A credit is what the publisher signed for at the share, and an admin can
 correct it. It goes along with the next change to what is in the package.
 
-A package built from the disc is shared as its recipe, which others build
-from their own disc. `recipe_of` is where a recipe comes from. It has none to
-give, so such a package stays on this Mac and the pane says so.
+A package marked as holding disc geometry, or containing a file with that
+mark, stays local. Studio refuses publication, upload and export. Moving a
+marked item carries the mark to the destination. Studio has no recipe to send
+in place of this geometry.
 
 ## In a browser
 
@@ -227,7 +235,7 @@ open while it is not.
 |---|---|
 | Send to a game | Off: a page can't start a game |
 | Build every level | Builds a level at a time out of the visitor's disc ([web-editor.md](../../studio-web/web-editor.md#a-package-built)), and opens Sharing. Off with no disc open |
-| Sharing | Says that Live is reached from `h2studio`, with **Export**, or why the package is not given out. Below it **Build every level**, or **Stop** and how far the build is, then what was built: a level a row, with **Download** or why it was not built |
+| Sharing | Shows the local listing, the reason Live needs the desktop app and any refusal to export. During a build it shows progress and **Stop**. Afterwards each level has **Download** or its reason for refusal. |
 | Export | One `.h2pkg`, as a download. One built from the disc is refused, so it never leaves the page |
 | Picture | A PNG or JPEG. The view and the level's own picture are off |
 | A level's card | Has the icon of its kind: the page does not read the main menu's pictures |
