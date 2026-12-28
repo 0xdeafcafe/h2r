@@ -247,6 +247,15 @@ fn read(name: &str, src: &str) -> (Vec<String>, String, Option<Type>, usize, boo
 }
 
 impl App {
+    /// Saved skull sets and campaigns change on a write, or when the
+    /// browser receives a new package set.
+    pub(crate) fn game_collections_revision(&self) -> u64 {
+        let written = self.game_setup.written;
+        #[cfg(not(feature = "native"))]
+        let written = written.wrapping_add(self.package_sets.rev());
+        written
+    }
+
     /// The open playlist file's entries as `(where, variant name)`, in the
     /// playlists that are in use: "Rumble Pit entry 3".
     fn content_entries(&self) -> Vec<(String, String)> {

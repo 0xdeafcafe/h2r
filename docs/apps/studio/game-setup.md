@@ -130,11 +130,11 @@ in a campaign on one console; co-op keeps the defaults.
 
 #### Where a set or a campaign saves
 
-Each page's **Properties** says under the name which file Save writes and
-in which package (`App::skulls_destination`, `App::campaign_destination`).
-The Skulls status bar shows how many skulls are on and opens **Properties**.
-The Campaigns status bar shows the destination. Why Save can't work is said there in words
-(`ui::screens::setup::saves`).
+The Skulls status bar shows how many skulls are on and opens **Properties**,
+where the destination line gives the file and package Save writes
+(`App::skulls_destination`). The Campaigns status bar shows the destination
+and opens **Mission > Campaign folder** (`App::campaign_destination`). The
+destination tells you why Save is unavailable (`ui::screens::setup::saves`).
 With no edit target Save goes to Unsorted (`scratch`), as every other Save
 does (`App::save_package`), and the place names Unsorted.
 
@@ -145,7 +145,7 @@ Save overwrites only the set or campaign opened from, or last saved to,
 that file in that package. Two names can give one skull set file
 (`Winter Storm` and `Winter-Storm`), and a new campaign can reuse a saved
 one's key. When the file holds a different one, Save refuses and
-**Properties** offers **Save as** a copy under a free name (`Winter-Storm 2`, key
+the destination offers **Save as** a copy under a free name (`Winter-Storm 2`, key
 `tour_2`) or **Replace** naming the one it overwrites (`SaveAs`).
 `skulls.save` and `campaign.save` refuse with that name, unless
 `replace` makes the page's choice: `true` is Replace, `false` the copy.
@@ -178,17 +178,24 @@ the missions, the level states, Add mission and the mission inspector.
 switches between **Objects** and **Game types**. The catalogue has no Save
 or dirty mark. Without an open level it starts on Game types.
 
-**Content** groups the displayed map's object tags by kind. Search matches
-names, kinds and tag paths. The **Objects** shelf offers a picture grid and
-a compact list, sorted by kind or name. Choose an object to turn its model,
-change its lighting, try a look or preview damage. Return opens its tag.
-**Edit model…** opens the referenced model where available.
+**Content** groups the displayed map's object tags by kind and lists game
+types by package, Built in and Examples. Skull sets and campaigns link to
+their editors. Search matches object names, kinds and tag paths as well as
+the collections' names. **In these levels** shows the open level's picture
+when it places the picked object.
+
+The **Objects** shelf offers a picture grid and a compact list, sorted by
+kind or name. Choose an object to turn its model and see its angle. Reset
+restores the original view and Fit keeps the current angle. Use Look and
+Damage above the model and the lighting controls on the picture. Return
+opens its tag. **Edit model…** opens the referenced model where available.
 
 **Placements** lists positions in the open scenario, including collection
 spawn points where a particular object is one possible outcome. Step through
-them beside the picture to see each one's coordinates, facing and camera view.
-Return or **Show in level**
-frames the actual scenario row. A separate map browsed in Tags has no
+them beneath the picture to see each one's coordinates, facing and camera
+view. Return or **Show in level** frames the actual scenario row.
+**Select in Forge** opens Forge on that placement in desktop Studio.
+A separate map browsed in Tags has no
 open scenario. Its objects show no placements from the other map.
 See `app/game_setup/objects.rs` and `game_content.list` with `objects` true.
 

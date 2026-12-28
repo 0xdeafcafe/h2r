@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use dear_imgui_rs::{Key, TextureId};
+use dear_imgui_rs::Key;
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
 use scenario_edit::native_view::preview::{self, Matrix, Piece};
@@ -14,12 +14,14 @@ use crate::app::model_damage::plan::{Plan, State};
 use crate::app::model_view::{Orbit, read_variants};
 use crate::app::object_picture::{Floor, ObjectPicture, Shot, Stands, Stood};
 use crate::ui::kit::bar;
+use crate::ui::kit::card::Shown;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::marks::Over;
-use crate::ui::kit::stage::Stage;
+use crate::ui::kit::layout::{Area, Pad, Stick};
+use crate::ui::kit::marks;
+use crate::ui::kit::stage::{Over, Stage};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::screens::lit_by;
 use crate::ui::shell::Cx;
 
@@ -52,6 +54,10 @@ impl Preview {
         self.cameras.entry(id.0).or_default().go_to(None);
     }
 
+    pub(super) fn reset_view(&mut self, id: TagId) {
+        self.cameras.insert(id.0, Orbit::default());
+    }
+
     fn read_look(&mut self, app: &App, id: TagId, model: Option<TagId>) -> &mut Look {
         if self.look.as_ref().is_none_or(|(of, _)| *of != id) {
             self.look = Some((id, model.and_then(|m| Look::read(app, m)).unwrap_or_default()));
@@ -60,17 +66,16 @@ impl Preview {
     }
 
     pub(super) fn controls(&mut self, cx: &mut Cx<'_, '_>, id: TagId, model: Option<TagId>) {
-        bar::next(cx.ui);
-        lit_by::light_tools(cx, ["content-lit", "content-light"], [Bound::Panel("Toggle model lighting"), Bound::Panel("Cycle model lights")], false);
         self.read_look(cx.app, id, model).controls(cx);
     }
 
     /// One visible request per frame, one read at a time. Finish an
     /// outstanding read even if the row has since scrolled out of view.
-    pub(super) fn thumb(&mut self, cx: &mut Cx<'_, '_>, id: TagId) -> Option<TextureId> {
+    pub(super) fn thumb(&mut self, cx: &mut Cx<'_, '_>, id: TagId) -> Option<Shown> {
         if !cx.ui.is_rect_visible([size::ROW; 2]) {
             return None;
         }
+        let pixels = size::OBJECT_PICTURE.map(|n| 2 * n as u32);
         let frame = cx.ui.frame_count();
         if self.frame != Some(frame) && (self.pending.is_some() || !self.small.contains_key(&id.0)) {
             self.frame = Some(frame);
@@ -86,9 +91,8 @@ impl Preview {
                 self.pending = None;
                 let texture = piece.ok().and_then(|piece| {
                     let piece = piece.lock().unwrap_or_else(|e| e.into_inner());
-                    let size = [96, 96];
-                    let camera = Orbit::default().camera(piece.bounds()?, size);
-                    let surface = preview::render(cx.gpu.device, cx.gpu.queue, &[(&*piece, Matrix::IDENTITY)], &camera, size, preview::WELL_BACKGROUND, true);
+                    let camera = Orbit::default().camera(piece.bounds()?, pixels);
+                    let surface = preview::render(cx.gpu.device, cx.gpu.queue, &[(&*piece, Matrix::IDENTITY)], &camera, pixels, preview::WELL_BACKGROUND, true);
                     cx.gpu.renderer.register_external_texture(&surface.create_view(&Default::default())).ok()
                 });
                 self.small.insert(want.0, texture);
@@ -97,10 +101,10 @@ impl Preview {
         if self.pending.is_some() || !self.small.contains_key(&id.0) {
             crate::perf::keep_drawing("reading object thumbnails");
         }
-        self.small.get(&id.0).copied().flatten().map(|t| t.texture_id())
+        self.small.get(&id.0).copied().flatten().map(|t| (t.texture_id(), pixels))
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: TagId, name: &str, model: Option<TagId>) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: TagId, name: &str, model: Option<TagId>, icon: Icon) {
         let ui = cx.ui;
         self.read_look(cx.app, id, model);
         let (_, look) = self.look.as_mut().unwrap();
@@ -133,8 +137,10 @@ impl Preview {
         let words = if busy { "Reading the model" } else if picture.is_none() { "This object has no preview here" } else { "" };
         let details = why.or_else(|| self.picture.said(picture.is_some())).unwrap_or_default();
         let tip = Tip::new(name, "Drag or use the arrows to turn. Scroll or press + and - to zoom. F fits the whole model").note(&details);
-        let stage = Stage { id: "content-orbit", tip, picture, icon: Icon::Volume, words, busy };
-        let hit = stage.show(ui, area);
+        let stage = Stage { id: "content-orbit", tip, picture, icon, words, busy };
+        let angle = orbit.yaw;
+        let arc = (picture.is_some() && area[1] > 4.0 * size::TOOL).then(|| OrbitArc::new(angle));
+        let hit = stage.show_with(ui, area, arc.as_ref().map(|arc| arc.lines.as_slice()).unwrap_or_default());
         let io = ui.io();
         if hit.touch.focused && !io.want_text_input() && !io.key_ctrl() && !io.key_super() && !io.key_alt() {
             fit |= ui.is_key_pressed_with_repeat(Key::F, false);
@@ -154,11 +160,62 @@ impl Preview {
             orbit.go_to(None);
             crate::perf::keep_drawing("fitting the object");
         }
-        if picture.is_some() {
-            let angle = orbit.yaw.to_degrees().rem_euclid(360.0).round() as u32 % 360;
-            let look = look.labels.get(look.selected).map_or("Standard", String::as_str);
-            Over::new(hit.touch.min, area).facts(ui, name, &format!("{look}, {angle}°"));
+        let surface = Area::new(hit.touch.min, area);
+        if let Some(arc) = arc {
+            let degrees = angle.to_degrees().rem_euclid(360.0).round() as u32 % 360;
+            let degrees = format!("{degrees}°");
+            let place = marks::Over::new(hit.touch.min, area);
+            surface.overlay(ui, |_| place.points(ui, &[(degrees.clone(), arc.at)], Some(&degrees)));
         }
+        let lighting_width = lit_by::LIGHT_TOOLS_W + 2.0 * space::ICON;
+        if picture.is_some() {
+            let look = look.labels.get(look.selected).map_or("Standard", String::as_str);
+            let caption = surface.pad(Pad { right: lighting_width + 2.0 * space::EDGE, ..Pad::all(0.0) });
+            caption.overlay(ui, |caption| marks::Over::new(caption.corners().0, caption.size()).facts(ui, name, look));
+        }
+        if area[0] >= lighting_width + 2.0 * space::EDGE && area[1] >= size::TOOL + 2.0 * space::EDGE {
+            let lights = surface.inset(Stick::BottomRight, [lighting_width, size::TOOL], Pad::all(space::EDGE));
+            lights.overlay_controls(ui, "##content-preview-lighting", |lights| {
+                bar::glass(ui, lights.size());
+                lights.pad(Pad::sides(space::ICON, 0.0)).draw(ui, |_| {
+                    lit_by::light_tools(cx, ["content-lit", "content-light"], [Bound::Panel("Toggle model lighting"), Bound::Panel("Cycle model lights")], false);
+                });
+            });
+        }
+    }
+}
+
+/// A compass drawn in stage coordinates. The centre is zero yaw and
+/// either end is a half turn away.
+struct OrbitArc {
+    at: [f32; 2],
+    lines: Vec<Over>,
+}
+
+impl OrbitArc {
+    fn new(yaw: f32) -> Self {
+        use std::f32::consts::{PI, TAU};
+        let progress = ((yaw + PI).rem_euclid(TAU) - PI) / PI;
+        let point = |turn: f32| {
+            let phi = 2.0 * turn;
+            [0.5 + 0.40 * phi.sin(), 0.74 + 0.18 * phi.cos()]
+        };
+        let steps = 32;
+        let mut lines = (0..steps).map(|i| {
+            let from = 2.0 * i as f32 / steps as f32 - 1.0;
+            let to = 2.0 * (i + 1) as f32 / steps as f32 - 1.0;
+            Over::Line { from: point(from), to: point(to), ink: t::DIM }
+        }).collect::<Vec<_>>();
+        lines.extend((0..steps).map(|i| {
+            let from = progress * i as f32 / steps as f32;
+            let to = progress * (i + 1) as f32 / steps as f32;
+            Over::Line { from: point(from), to: point(to), ink: t::STAGE_LINK }
+        }));
+        lines.extend([-0.5, 0.0, 0.5].map(|turn| {
+            let [x, y] = point(turn);
+            Over::Line { from: [x, y - 0.012], to: [x, y + 0.012], ink: t::LABEL }
+        }));
+        Self { at: point(progress), lines }
     }
 }
 
@@ -198,7 +255,7 @@ impl Look {
         let tip = Tip::new("Look", "Shows this model's parts in a saved look");
         bar::said(cx.ui, "Look");
         bar::next(cx.ui);
-        let look = Combo::new("content-look", tip, names[self.selected], size::DIALOG_LABEL).bar().off((names.len() <= 1).then_some("The model has one look"));
+        let look = Combo::new("content-look", tip, names[self.selected], super::CHOICE_FIELD).bar().off((names.len() <= 1).then_some("The model has one look"));
         if let Some(n) = look.choose(cx.ui, &names, self.selected) {
             self.selected = n;
             self.damage = State::New;
@@ -214,7 +271,7 @@ impl Look {
         let labels: Vec<_> = self.states.iter().map(|s| if *s == State::New { "None" } else { s.label() }).collect();
         let at = self.states.iter().position(|&s| s == self.damage).unwrap_or(0);
         let tip = Tip::new("Damage", "Shows the damaged versions this look defines");
-        let damage = Combo::new("content-damage", tip, labels.get(at).copied().unwrap_or("None"), size::LABEL_W).bar()
+        let damage = Combo::new("content-damage", tip, labels.get(at).copied().unwrap_or("None"), size::DAMAGE_FIELD).bar()
             .off((labels.len() <= 1).then_some("This look has no damage states"));
         if let Some(n) = damage.choose(cx.ui, &labels, at) {
             self.damage = self.states[n];

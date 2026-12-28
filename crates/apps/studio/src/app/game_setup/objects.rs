@@ -53,6 +53,45 @@ pub(crate) fn catalogue(app: &App) -> Vec<Object> {
     read(app.shown_tags(), level)
 }
 
+pub(crate) fn level_kind(app: &App) -> &'static str {
+    match app.session.source().and_then(|source| source.open().ok()).map(|map| map.header().cache_type) {
+        Some(map::CacheType::Campaign) => "Campaign",
+        Some(map::CacheType::Multiplayer) => "Multiplayer",
+        _ => "",
+    }
+}
+
+pub(crate) fn level_picture(app: &App, map: &str) -> Option<std::sync::Arc<crate::app::map_pack::Picture>> {
+    #[cfg(feature = "native")]
+    if let Some(picture) = app.level_card().and_then(|card| card.picture.clone()) {
+        return Some(picture);
+    }
+    app.test_level_picture(map).or_else(|| app.campaign_level_picture("halo2", map))
+}
+
+#[cfg(feature = "native")]
+pub(crate) fn select_in_forge(app: &mut App, place: &Place) -> Result<(), String> {
+    use crate::app::forge_variants::{ForgeAction, target_text};
+    use crate::app::Action;
+
+    // Applying a variant can move entries between display indices. Use
+    // the endpoint of the placement originally picked in Game content.
+    let target = app.forge_target_at(place.kind, place.index).ok_or("The placement is gone")?;
+    app.forge_mode_set(true)?;
+    app.open_forge();
+    app.dispatch(Action::Forge(ForgeAction::Select(Some(target_text(target)))));
+    if app.session.selected().is_none() {
+        return Err("The variant removes this placement".to_owned());
+    }
+    app.dispatch(Action::FocusSelected);
+    Ok(())
+}
+
+#[cfg(not(feature = "native"))]
+pub(crate) fn select_in_forge(_app: &mut App, _place: &Place) -> Result<(), String> {
+    Err("Forge needs desktop Studio".to_owned())
+}
+
 fn group(class: FourCC) -> Option<&'static str> {
     match &class.0 {
         b"vehi" => Some("Vehicles"),
