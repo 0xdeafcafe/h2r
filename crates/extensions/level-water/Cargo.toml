@@ -12,6 +12,7 @@ assets.workspace = true
 gfx = { path = "../../platform/gfx" }
 # The ripples a converted Halo 1 water carries (`h1_render::water_ripples`).
 h1-render = { path = "../../games/h1-render" }
+h3-render = { path = "../../games/h3-render" }
 level-packs.workspace = true
 logging.workspace = true
 map.workspace = true

@@ -18,7 +18,7 @@ fn halo3_water_on_a_dry_level_reads_the_lake_mirror_on_the_gpu() {
     let (mut doc, id) = authored::Doc::default().add(None, [-12., 0., 12., 20.], 0., "plain").unwrap();
     doc.styles.insert(format!("placed:{id}"), "halo3".into());
     let mut pack = Pack::default();
-    let (done, _, extra) = surfaces::apply(&mut pack, &doc, &h2::plain_look);
+    let (done, _, extra) = surfaces::apply(&mut pack, &doc, &h2::plain_look, surfaces::Unchosen::AsMade);
     assert_eq!(done.added, 1);
     let built = h2::Built {
         pack,

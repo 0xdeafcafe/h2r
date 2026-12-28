@@ -1,6 +1,9 @@
 //! The unchanged water mesh is the pick target. Presets change only the
 //! material and the wave inputs used for drawing. The game has already
 //! registered its simulation water before the authoring pass.
+//!
+//! A style in the document is drawn, `original` too. Where it has none, the
+//! level's own water is drawn as [`Unchosen`] says.
 use std::collections::{BTreeMap, HashSet};
 
 use level_packs::texture_pack::{Pack as Textures, Texture};
@@ -12,11 +15,37 @@ use crate::styles::KEYS;
 
 type Point = [f32; 3];
 
+/// What a water of the level's own is drawn as where the document has no style
+/// for it (docs/engine/native-render/water.md, "Water nobody chose for").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unchosen {
+    /// As it was made: under the Retail lighting, and in a Halo 3 level's pack.
+    AsMade,
+    /// As [`authored::usual_style`] has it: under the Evolve lighting.
+    Usual,
+}
+
+impl Unchosen {
+    pub fn under(lighting: native_render::lighting::Lighting) -> Self {
+        if lighting == native_render::lighting::Lighting::Dynamic { Self::Usual } else { Self::AsMade }
+    }
+
+    fn style(self, look: &str) -> &'static str {
+        match self {
+            Self::AsMade => authored::ORIGINAL,
+            Self::Usual => authored::usual_style(look),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BuiltIn {
     pub id: String,
     pub look: String,
+    /// What it is drawn as, chosen or not.
     pub style: String,
+    /// Whether the document has a style for it.
+    pub chosen: bool,
     pub centre: Point,
     bounds: (Point, Point),
     positions: Vec<Point>,
@@ -30,7 +59,8 @@ impl BuiltIn {
         Self {
             id,
             look,
-            style: "original".into(),
+            style: authored::ORIGINAL.into(),
+            chosen: false,
             centre,
             bounds: (lo, hi),
             positions: surface.vertices.iter().map(|v| v.position).collect(),
@@ -39,7 +69,13 @@ impl BuiltIn {
     }
 
     pub fn json(&self) -> Value {
-        json!({"id":self.id,"look":self.look,"style":self.style,"centre":self.centre})
+        json!({"id":self.id,"look":self.look,"style":self.style,"chosen":self.chosen,"centre":self.centre})
+    }
+
+    /// Whether it is drawn another way under another lighting: nobody chose
+    /// for it, and its usual style is not how it was made.
+    pub fn follows_lighting(&self) -> bool {
+        !self.chosen && authored::usual_style(&self.look) != authored::ORIGINAL
     }
 
     /// A short vertical segment through the contact. Lake mirror bounds
@@ -106,14 +142,16 @@ pub fn apply(
     pack: &mut Pack,
     doc: &authored::Doc,
     plain: &dyn Fn() -> Look,
+    unchosen: Unchosen,
 ) -> (Appended, Vec<BuiltIn>, Vec<Texture>) {
-    apply_with(pack, doc, plain, crate::styles::make)
+    apply_with(pack, doc, plain, unchosen, crate::styles::make)
 }
 
 pub fn apply_with(
     pack: &mut Pack,
     doc: &authored::Doc,
     plain: &dyn Fn() -> Look,
+    unchosen: Unchosen,
     mut make: impl FnMut(&str, u64) -> Option<(Look, Vec<Texture>, [f32; 9])>,
 ) -> (Appended, Vec<BuiltIn>, Vec<Texture>) {
     let mut done = Appended::default();
@@ -122,8 +160,10 @@ pub fn apply_with(
     let mut known = BTreeMap::new();
     let mut used = map_keys(pack);
     let mut first = u64::MAX - KEYS + 1;
-    let mut preset = |id: &str, looks: &mut Vec<Look>, skipped: &mut Vec<String>| {
-        let style = doc.styles.get(id)?;
+    let mut preset = |id: &str, style: &str, looks: &mut Vec<Look>, skipped: &mut Vec<String>| {
+        if style == authored::ORIGINAL {
+            return None;
+        }
         if let Some(hit) = known.get(style) {
             return Some(*hit);
         }
@@ -141,7 +181,7 @@ pub fn apply_with(
         used.extend(textures.iter().map(|t| t.key));
         extra.extend(textures);
         looks.push(look);
-        known.insert(style.clone(), (index, wave));
+        known.insert(style.to_owned(), (index, wave));
         Some((index, wave))
     };
     let mut fresh = BTreeMap::new();
@@ -151,7 +191,10 @@ pub fn apply_with(
             continue;
         };
         let mut row = BuiltIn::new(id, original.name.clone(), s);
-        if doc.styles.get(&row.id).is_some_and(|s| s == "freshwater") {
+        let chosen = doc.styles.get(&row.id);
+        row.chosen = chosen.is_some();
+        let style = chosen.map_or_else(|| unchosen.style(&row.look), String::as_str);
+        if style == "freshwater" {
             if let Some(&index) = fresh.get(&s.look) {
                 s.look = index;
             } else if let Ok(index) = u16::try_from(pack.looks.len()) {
@@ -164,16 +207,18 @@ pub fn apply_with(
                 continue;
             }
             row.style = "freshwater".into();
-        } else if let Some((look, wave)) = preset(&row.id, &mut pack.looks, &mut done.skipped) {
+        } else if let Some((look, wave)) = preset(&row.id, style, &mut pack.looks, &mut done.skipped) {
             paint(s, look, wave);
-            row.style.clone_from(&doc.styles[&row.id]);
+            row.style = style.to_owned();
         }
         built.push(row);
     }
     // Append in document order, including when the original look is absent
     // but an explicit portable preset can draw this particular surface.
     for s in &doc.surfaces {
-        if let Some((look, wave)) = preset(&format!("placed:{}", s.id), &mut pack.looks, &mut done.skipped) {
+        let id = format!("placed:{}", s.id);
+        let style = doc.styles.get(&id).map_or(authored::ORIGINAL, String::as_str);
+        if let Some((look, wave)) = preset(&id, style, &mut pack.looks, &mut done.skipped) {
             let mut surface = authored::surface_of(s, look);
             paint(&mut surface, look, wave);
             pack.surfaces.push(surface);
@@ -273,7 +318,7 @@ mod tests {
         }
         let mut pack = original.clone();
         let plain = crate::h2::plain_look;
-        let (done, _, extra) = apply(&mut pack, &doc, &plain);
+        let (done, _, extra) = apply(&mut pack, &doc, &plain, Unchosen::AsMade);
         assert!(done.skipped.is_empty());
         let look = &pack.looks[2];
         assert_eq!(look.options.reflection, 1);
@@ -293,7 +338,7 @@ mod tests {
             }
         }
         let mut restored = original.clone();
-        apply(&mut restored, &authored::Doc::default(), &plain);
+        apply(&mut restored, &authored::Doc::default(), &plain, Unchosen::AsMade);
         assert_eq!(restored, original);
     }
 
@@ -320,6 +365,43 @@ mod tests {
         }
     }
 
+    /// Under Evolve a Halo 2 level's water is Halo 3's until somebody chooses,
+    /// one converted from another game stays its own, and Retail changes none.
+    #[test]
+    fn water_nobody_chose_for_follows_the_lighting_and_its_own_game() {
+        use native_render::lighting::Lighting;
+        let named = |name: &str| Look { name: name.into(), ..crate::h2::plain_look() };
+        let (rect, _) = authored::Doc::default().add(None, [0., 0., 4., 4.], 1., "plain").unwrap();
+        let original = Pack {
+            structure_checksum: 0xaf,
+            looks: vec![named("scenarios\\shaders\\lake"), named("halo1\\levels\\swat"), named("HALO3\\levels\\sea")],
+            surfaces: [0, 1, 2, 0, 0].map(|look| authored::surface_of(&rect.surfaces[0], look)).to_vec(),
+            underwater: vec![],
+            ripples: None,
+        };
+        let mut doc = authored::Doc::default();
+        doc.styles.insert("bsp:000000af:3".into(), "original".into());
+        doc.styles.insert("bsp:000000af:4".into(), "halo2".into());
+        let doc = authored::Doc::parse(&doc.to_yaml().unwrap()).unwrap();
+        let laid = |lighting| {
+            let mut pack = original.clone();
+            let (done, rows, _) = apply(&mut pack, &doc, &crate::h2::plain_look, Unchosen::under(lighting));
+            assert!(done.skipped.is_empty(), "{:?}", done.skipped);
+            (pack, rows)
+        };
+        let styles = |rows: &[BuiltIn]| rows.iter().map(|r| r.style.clone()).collect::<Vec<_>>();
+
+        let (evolve, rows) = laid(Lighting::Dynamic);
+        assert_eq!(styles(&rows), ["halo3", "original", "original", "original", "halo2"]);
+        assert_eq!(rows.iter().map(BuiltIn::follows_lighting).collect::<Vec<_>>(), [true, false, false, false, false]);
+        assert_eq!(evolve.surfaces[1..4], original.surfaces[1..4], "chosen or not, original is as it was made");
+
+        let (retail, rows) = laid(Lighting::Retail);
+        assert_eq!(styles(&rows), ["original", "original", "original", "original", "halo2"]);
+        assert!(rows[0].follows_lighting(), "and it would change under Evolve");
+        assert_eq!(retail.surfaces[..4], original.surfaces[..4]);
+    }
+
     #[test]
     fn the_nearest_surface_is_picked_and_only_its_material_changes() {
         let mut pack = Pack {
@@ -340,7 +422,7 @@ mod tests {
         pack.surfaces = vec![lower.clone(), upper.clone()];
         doc.styles.insert("bsp:000000af:1".into(), "halo3".into());
         doc.styles.insert("placed:water-1".into(), "halo3".into());
-        let (done, rows, extra) = apply(&mut pack, &doc, &crate::h2::plain_look);
+        let (done, rows, extra) = apply(&mut pack, &doc, &crate::h2::plain_look, Unchosen::AsMade);
         assert_eq!(done.added, 1);
         assert_eq!(pack.surfaces[0], lower);
         assert_eq!(pack.surfaces[1].look, 1);
