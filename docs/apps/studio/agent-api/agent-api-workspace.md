@@ -873,3 +873,10 @@ package string edit when available and an in-memory draft otherwise.
 tab. `profile: "workspace"` closes the seed tabs so a drawing recipe can
 open its own. The response includes the package and asset handles,
 current tab state and any refused optional edits under `issues`.
+
+`tour.geometry {}` opens the headless geometry test's invented level as a
+stand-in in isolated serve. It prepares a raised piece with the regular BSP
+tools, gives the Geometry tool the Piece hand and answers the private map's
+path and `bsp.whole.state`. The drawing's recipe cuts the piece and Studio
+populates Checks from the result. Geometry writes are allowed for that
+private fixture. The method reads no disc assets and starts no game.

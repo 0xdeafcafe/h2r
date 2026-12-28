@@ -9,6 +9,7 @@ use super::level_sky::{level, refused};
 use super::skybox::two;
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
+use crate::app::panes::Place;
 use crate::app::shell::Page;
 use crate::app::sky_screen::{ACROSS, FAR, From, Hand, PANES};
 
@@ -17,9 +18,9 @@ const FROMS: [(&str, From); 2] = [("level", From::Level), ("outside", From::Outs
 
 const VIEW: MethodDef = def(
     m::SKYBOX_VIEW,
-    "What the Skybox screen shows, or have it show something else. For a capture with `shell.capture`, which has it from the next frame; with no params it is only read, and any of them brings the screen in front. `from` level is the sky from inside the level and outside the whole of it; `look` and `orbit` are which way each looks, degrees round and up, `across` how many degrees the first sees (10 to 110) and `far` how far off the second is, in the sky's own radii (1.2 to 6). `stand` is one of `stands`, or an empty string for the middle of the level. `hand` is the tool the pointer has. `pane` comes in front of those of its place. `window` opens the window of the game's skies, on the sky of a map when it names one, and false closes it. What is picked is skybox.select's and the hour env.set's. REFUSED for a place or a map that is not there",
-    r#"{"from?":"level|outside","look?":"[round,up]","across?":"number","orbit?":"[round,up]","far?":"number","stand?":"string","hand?":"pick|move|turn|size","pane?":"layers|picked|sky|day|pieces","window?":"boolean|string (a map)"}"#,
-    r#"{"from":"level|outside","look":"[round,up]","across":"number","orbit":"[round,up]","far":"number","stand":"string|null","stands":"[string]","hand":"pick|move|turn|size","window":"boolean","in_front":"boolean"}"#,
+    "What the Skybox screen shows, or have it show something else. For a capture with `shell.capture`, which has it from the next frame; with no params it is only read, and any of them brings the screen in front. `from` level is the sky from inside the level and outside the whole of it; `look` and `orbit` are which way each looks, degrees round and up, `across` how many degrees the first sees (10 to 110) and `far` how far off the second is, in the sky's own radii (1.2 to 6). `stand` is one of `stands`, or an empty string for the middle of the level. `hand` is the tool the pointer has. `day_below` docks The day under the right pane so it can share the screen with the pieces library, or returns it to its usual foot when false. `pane` comes in front of those of its place. `window` opens the window of the game's skies, on the sky of a map when it names one, and false closes it. What is picked is skybox.select's and the hour env.set's. REFUSED for a place or a map that is not there",
+    r#"{"from?":"level|outside","look?":"[round,up]","across?":"number","orbit?":"[round,up]","far?":"number","stand?":"string","hand?":"pick|move|turn|size","pane?":"layers|picked|sky|day|pieces","day_below?":"boolean","window?":"boolean|string (a map)"}"#,
+    r#"{"from":"level|outside","look":"[round,up]","across":"number","orbit":"[round,up]","far":"number","stand":"string|null","stands":"[string]","hand":"pick|move|turn|size","day_below":"boolean","window":"boolean","in_front":"boolean"}"#,
     r#"{"from":"outside","hand":"turn","pane":"day"}"#,
 );
 
@@ -64,6 +65,10 @@ fn view(app: &mut App, p: &P) -> Reply {
     // All of it is read before any of it is done.
     let (from, hand) = (named(p, "from", &FROMS)?, named(p, "hand", &HANDS)?);
     let pane = named(p, "pane", &PANES.map(|id| (id, id)))?;
+    let day_below = p.has("day_below").then(|| p.bool("day_below")).transpose()?;
+    if day_below.is_some() && app.frame.panel.locked {
+        return Err(refused("the layout is locked: unlock it in View → Layout first"));
+    }
     let (look, orbit) = (two(p, "look")?, two(p, "orbit")?);
     let (across, far) = (p.opt_f32("across")?, p.opt_f32("far")?);
     for (key, value, [least, most]) in [("across", across, ACROSS), ("far", far, FAR)] {
@@ -82,6 +87,11 @@ fn view(app: &mut App, p: &P) -> Reply {
     let asks = p.0.as_object().is_some_and(|all| all.values().any(|v| !v.is_null()));
     if asks && app.front_page() != Page::Sky {
         app.open_skybox(None).map_err(refused)?;
+    }
+    if let Some(below) = day_below {
+        let place = if below { Place::Below } else { Place::Foot };
+        let layout = app.frame.panes.edit("skybox");
+        layout.dock("day", place, Place::Foot);
     }
     let screen = &mut app.sky_screen;
     screen.from = from.unwrap_or(screen.from);
@@ -118,6 +128,7 @@ fn shown(app: &mut App) -> Value {
         "stand": screen.stand,
         "stands": stands,
         "hand": HANDS.iter().find(|h| h.1 == screen.hand).map(|h| h.0),
+        "day_below": app.frame.panes.layout("skybox").moved.get("day") == Some(&Place::Below),
         "window": in_front && screen.window,
         "in_front": in_front,
     })

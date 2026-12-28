@@ -114,6 +114,9 @@ fn what_cannot_go_in_is_said() {
     setup(&mut api, &mut app, &t);
     let mut code = |method: &str, p: Value| code_of(api.call(&mut app, method, p));
     assert_eq!(code(m::SKYBOX_ADD, json!({})), code::INVALID_PARAMS);
+    assert_eq!(code(m::SKYBOX_ADD, json!({"retail": {}})), code::INVALID_PARAMS);
+    assert_eq!(code(m::SKYBOX_ADD, json!({"retail": {"map": "example", "sort": "soup"}})), code::INVALID_PARAMS);
+    assert_eq!(code(m::SKYBOX_ADD, json!({"mesh": "spire", "retail": {"map": "example"}})), code::INVALID_PARAMS);
     assert_eq!(code(m::SKYBOX_ADD, json!({"mesh": "spire", "id": "spire"})), code::REFUSED, "there is one");
     let nowhere = json!({"cut": {"map": "nowhere", "model": "m", "section": 0, "part": 0, "shader": "s"}});
     assert_eq!(code(m::SKYBOX_ADD, nowhere), code::REFUSED);
@@ -121,6 +124,16 @@ fn what_cannot_go_in_is_said() {
     assert_eq!(code(m::SKYBOX_MESH, json!({"file": t.path("example.map")})), code::REFUSED);
     assert_eq!(code(m::SKYBOX_RENDER, json!({"size": [0, 10]})), code::INVALID_PARAMS);
     assert_eq!(code(m::SKYBOX_SPLIT, json!({"id": "spire"})), code::REFUSED);
+}
+
+#[test]
+fn skybox_view_can_show_the_day_next_to_the_pieces_library() {
+    let t = Temp::new("skybox-view-day");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    let mut view = |params| call(&mut api, &mut app, m::SKYBOX_VIEW, params);
+    assert_eq!(view(json!({"pane": "pieces", "day_below": true}))["day_below"], true);
+    assert_eq!(view(json!({}))["day_below"], true);
+    assert_eq!(view(json!({"day_below": false}))["day_below"], false);
 }
 
 /// The ids of the list, the nearest first.

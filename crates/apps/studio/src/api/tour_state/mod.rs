@@ -3,6 +3,7 @@
 
 pub(super) mod example;
 mod example_assets;
+pub(super) mod geometry;
 mod rig;
 
 use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc};

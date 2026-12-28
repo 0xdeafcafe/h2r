@@ -1828,7 +1828,11 @@ impl Api {
             table.to_mut().extend(provider.methods());
         }
         if self.isolated_serve() {
-            table.to_mut().extend([tour_state::example::METHOD, sandbox_design::TOUR_HUD_COMPARE]);
+            table.to_mut().extend([
+                tour_state::example::METHOD,
+                tour_state::geometry::METHOD,
+                sandbox_design::TOUR_HUD_COMPARE,
+            ]);
         }
         table
     }
@@ -1902,6 +1906,9 @@ impl Api {
         check_params(d, &params)?;
         if method == tour_state::example::METHOD.name {
             return tour_state::example::call(self, app, params);
+        }
+        if method == tour_state::geometry::METHOD.name {
+            return tour_state::geometry::open(self, app, params);
         }
         if method == sandbox_design::TOUR_HUD_COMPARE.name && self.isolated_serve() {
             return sandbox_design::tour_hud_compare(app, &P(&params));
