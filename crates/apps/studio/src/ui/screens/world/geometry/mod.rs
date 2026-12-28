@@ -108,6 +108,7 @@ pub(super) struct Geometry {
     form: form::Form,
     transform: Option<String>,
     displayed_cut: Option<u64>,
+    checking_part: bool,
 }
 
 impl Now {
@@ -386,8 +387,8 @@ impl Hand for Geometry {
             Pane::new(STRUCTURE, "Level structure", Icon::Level, Place::Left),
             Pane::new(WRAP, "Wrap", Icon::Picture, Place::Foot).size(2.0 * size::SCREEN_STRIP[0]),
         ];
-        if app.bsp.build.piece && app.surgery.last(&app.modeling.session)
-            .is_some_and(|cut| self.now.status.as_ref().is_some_and(|s| s.tag == cut.room.tag))
+        if focused(app).is_some() || (app.bsp.build.piece && app.surgery.last(&app.modeling.session)
+            .is_some_and(|cut| self.now.status.as_ref().is_some_and(|s| s.tag == cut.room.tag)))
         {
             panes.push(Pane::new(CUT_CHECKS, "Checks", Icon::Done, Place::Foot).size(size::CHECKS_PANE));
         }
@@ -496,6 +497,7 @@ impl Hand for Geometry {
         cx.studio.modeling.cancel(cx.app);
         self.transform = None;
         self.now = Now::default();
+        self.checking_part = false;
         self.form.forget(cx.gpu);
     }
 
@@ -507,9 +509,10 @@ impl Hand for Geometry {
         let cut = cx.app.surgery.last(&cx.app.modeling.session)
             .filter(|cut| cx.app.bsp.build.piece && self.now.status.as_ref().is_some_and(|s| s.tag == cut.room.tag))
             .map(|cut| cut.step);
-        if cut.is_some() && self.displayed_cut != cut {
+        if (part.is_some() && !self.checking_part) || (cut.is_some() && self.displayed_cut != cut) {
             cx.show_pane(CUT_CHECKS);
         }
+        self.checking_part = part.is_some();
         self.displayed_cut = cut;
     }
 }

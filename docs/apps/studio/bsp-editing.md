@@ -98,10 +98,11 @@ The focused part has the same selection switch, handles, operation rail,
 selection commands and transform fields. **More mesh tools** includes
 merge, duplicate, dissolve, triangulation, quads, normals, Retopo and
 Simplify. The last adjustable operation has its own property rows.
-**Show** controls wire and normals. Sculpt works on a cluster. Its brush
-settings, the collision box controls, checks and Save are in Geometry
+**Show** controls wire and normals. Sculpt works on a cluster. The
+**Sculpt brush** band, collision box and Save are in Geometry
 (`ui/modeling.rs`, `ui/modeling/tools.rs`). Hover or focus Add to preview
-the box.
+the box. **Checks** opens below the picture with the part's mesh checks
+and any receipt from the paired game.
 
 **Wrap** opens a resizable sheet beneath the stage (`ui/uv.rs`).
 It follows the selection across rooms. A single material shows its

@@ -12,7 +12,7 @@ use crate::theme::{self, tool_glyph::ToolGlyph};
 use crate::ui::kit::button::{self, Button, Tool};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, Number, Shown};
-use crate::ui::kit::form::Property;
+use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Len, column, solve};
 use crate::ui::kit::menu::MenuRow;
@@ -203,21 +203,22 @@ pub(in crate::ui) fn sculpt_tool(ui: &Ui, app: &mut App, t: Target) {
 }
 
 /// Rows for the focused structure part. The caller owns the pane and scroll.
-pub(in crate::ui) fn properties(cx: &mut Cx<'_, '_>, t: Target) {
-    part_properties(cx.ui, cx.app, t, cx.actions);
+pub(in crate::ui) fn properties(cx: &mut Cx<'_, '_>, t: Target, sculpt_open: &mut bool) {
+    part_properties(cx.ui, cx.app, t, cx.actions, sculpt_open);
 }
 
-fn part_properties(ui: &Ui, app: &mut App, t: Target, actions: &mut Vec<Action>) {
+fn part_properties(ui: &Ui, app: &mut App, t: Target, actions: &mut Vec<Action>, sculpt_open: &mut bool) {
     if !structure_part(t) || crate::viewport::mesh_tool::mesh_target(&app.modeling) != Some(t) {
         return;
     }
     column(ui, |properties| {
         if t.kind == TargetKind::Cluster && app.modeling.brush.on {
-            properties.put(|_| words::group_header(ui, "Sculpt brush"));
-            properties.put(|_| sculpt_options(ui, &mut app.modeling.brush));
+            properties.put(|_| form::band(ui, "geometry-sculpt-settings", "Sculpt brush", "", sculpt_open));
+            if *sculpt_open {
+                properties.put(|_| sculpt_options(ui, &mut app.modeling.brush));
+            }
         }
         properties.put(|_| collision_box(ui, app, t, actions));
-        properties.put(|_| checks(ui, app, t));
     });
 }
 
@@ -236,7 +237,7 @@ fn readout(ui: &Ui, id: &str, tip: Tip<'_>, shown: &str, ink: [f32; 4]) {
     });
 }
 
-fn checks(ui: &Ui, app: &App, t: Target) {
+pub(in crate::ui) fn checks(ui: &Ui, app: &App, t: Target) {
     let Some(check) = app.modeling.session.check(Some(t)).into_iter().next() else {
         return;
     };
@@ -481,6 +482,7 @@ mod tests {
     /// with the normal post-draw dispatch of document actions.
     fn draw(h: &mut Headless, app: &mut App, t: Target) -> usize {
         let mut actions = Vec::new();
+        let mut sculpt_open = true;
         let mut frame = 0;
         h.draw(|ui| {
             frame = ui.frame_count();
@@ -489,7 +491,8 @@ mod tests {
                 .size([304.0, 616.0], Condition::Always)
                 .build(|| {
                     sculpt_tool(ui, app, t);
-                    part_properties(ui, app, t, &mut actions);
+                    part_properties(ui, app, t, &mut actions, &mut sculpt_open);
+                    checks(ui, app, t);
                     if let Some(state) = app.modeling_in_game(t) {
                         game_receipt(ui, &state.line(), state.hint(), Level::Warning);
                     }

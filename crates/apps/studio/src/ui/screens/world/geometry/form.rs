@@ -111,6 +111,7 @@ pub(super) struct Form {
     join_open: bool,
     save_open: bool,
     limits_open: bool,
+    sculpt_open: bool,
     sorted: Option<(usize, bool)>,
 }
 
@@ -132,6 +133,7 @@ impl Default for Form {
             join_open: true,
             save_open: true,
             limits_open: true,
+            sculpt_open: true,
             sorted: None,
         }
     }
@@ -482,8 +484,7 @@ impl Form {
             collision_controls(cx, t.tag, state);
         }
         self.wrap(cx);
-        modeling::properties(cx, t);
-        crate::ui::Studio::geometry_receipt(cx, Some(t));
+        modeling::properties(cx, t, &mut self.sculpt_open);
         let off = cx.app.bsp_save_refusal();
         save_row(cx, off.as_deref());
     }
@@ -584,7 +585,13 @@ impl Form {
     }
 
     pub(super) fn table(&mut self, cx: &mut Cx<'_, '_>, now: &Now) {
-        if let Some(status) = &now.status {
+        if let Some(part) = super::focused(cx.app) {
+            let (ui, room) = (cx.ui, cx.room);
+            land::inspector(ui, "##part-checks", room, || {
+                modeling::checks(ui, cx.app, part);
+                crate::ui::Studio::geometry_receipt(cx, Some(part));
+            });
+        } else if let Some(status) = &now.status {
             Area::here(cx.ui, cx.room).scroll(cx.ui, "##cut-checks", |column| {
                 column.put(|_| cut_checks(cx, now, status, self, true));
             });
