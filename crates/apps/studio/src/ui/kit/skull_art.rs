@@ -15,6 +15,7 @@ use native_render::showcase_gpu::{FORMAT, Showcase, ShowcaseMesh};
 use crate::app::App;
 use crate::app::art_reads::Again;
 use crate::app::game_setup::LevelsFrom;
+use crate::app::kept_read::Kept;
 use crate::app::map_pack::Picture;
 use crate::ui::shell::Cx;
 use crate::viewport::Gpu;
@@ -35,7 +36,20 @@ pub(crate) struct Art {
     drawn: Option<usize>,
     renderer: Option<Showcase>,
     coins: [Option<ExternalTextureId>; strokes::TOTAL],
-    paints: [Option<Arc<Picture>>; strokes::TOTAL],
+    marks: Kept<(), Vec<Mark>>,
+}
+
+/// What of a skull is made without the disc, on a thread: drawing them all
+/// takes a fifth of a second.
+struct Mark {
+    paint: Option<Arc<Picture>>,
+    /// How far each point of its glyph is from a stroke.
+    field: Option<Vec<f32>>,
+}
+
+fn marks() -> Vec<Mark> {
+    let field = |n| Some(strokes::distance_field(strokes::glyph(n)?, strokes::FIELD));
+    (0..strokes::TOTAL).map(|n| Mark { paint: painted(n).map(Arc::new), field: field(n) }).collect()
 }
 
 impl Art {
@@ -72,12 +86,18 @@ impl Art {
                 }
             }
         }
+        let marks = self.marks.get(&(), cx.app.reads_kept_aside(), || marks).map(|(_, marks)| Arc::clone(marks));
+        let Some(marks) = marks else {
+            crate::perf::keep_drawing("drawing the skulls' marks");
+            return None;
+        };
+        let mark = marks.get(index)?;
         // Upload at most one engraving per frame. A mission and the open
         // set may both ask for the same skull many times within a frame.
         if self.coins[index].is_none() && let Some(renderer) = &mut self.renderer {
             if self.drawn != Some(frame) {
                 self.drawn = Some(frame);
-                self.coins[index] = engrave(renderer, cx.gpu, index, tier);
+                self.coins[index] = mark.field.as_ref().and_then(|field| engrave(renderer, cx.gpu, field, tier));
             } else {
                 crate::perf::keep_drawing("engraving skulls");
             }
@@ -85,18 +105,14 @@ impl Art {
         if let Some(id) = self.coins[index] {
             return Some(id.texture_id());
         }
-        if self.paints[index].is_none() {
-            self.paints[index] = painted(index).map(Arc::new);
-        }
-        cx.studio.map_list.picture(cx.gpu, &format!("skull-paint-{index}"), self.paints[index].as_ref()?)
+        cx.studio.map_list.picture(cx.gpu, &format!("skull-paint-{index}"), mark.paint.as_ref()?)
     }
 }
 
 /// Keep each result in its own texture before the next skull reuses the
 /// pass's multisampled target. No readback and no pixels on disk.
-fn engrave(renderer: &mut Showcase, gpu: &mut Gpu<'_>, index: usize, tier: SkullTier) -> Option<ExternalTextureId> {
-    let field = strokes::distance_field(strokes::glyph(index)?, strokes::FIELD);
-    renderer.set_glyph(gpu.device, gpu.queue, strokes::FIELD, &field);
+fn engrave(renderer: &mut Showcase, gpu: &mut Gpu<'_>, field: &[f32], tier: SkullTier) -> Option<ExternalTextureId> {
+    renderer.set_glyph(gpu.device, gpu.queue, strokes::FIELD, field);
     let look = Look { yaw: 0.0, tint: App::skull_tint(tier), silhouette: false, glyph: true };
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     if !renderer.draw(gpu.device, &mut encoder, SIDE, SIDE, &look) {
