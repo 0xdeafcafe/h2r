@@ -177,7 +177,8 @@ known structural gaps, `no_disc` for an empty first-run state, and
 
 The ordered calls open the pictured tools and documents and select
 real objects on the local disc. `$disc_dir` names the supplied disc's
-parent folder. `$example_picture` names the painted source saved by
+parent folder. `$tour_drive_frame` names a private PNG for the Warthog
+model render that feeds the Drive grid. `$example_picture` names the painted source saved by
 the example. The tour's `tour.select_placement` action
 uses the scenario API to resolve a name or the nearest named example of
 the same object kind. Capture poses locate named panes, rows and bands.

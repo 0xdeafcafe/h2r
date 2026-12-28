@@ -490,9 +490,11 @@ impl<'a> Record<'a> {
 fn open_state(session: &studio::Studio, step: &Step, record: &mut Record<'_>, example: &Value) -> bool {
     for (method, params) in &step.calls {
         let mut params = substitute(params, record.level);
+        let drive_frame = session.drive_frame();
         if let Some(fields) = params.as_object_mut() {
             for value in fields.values_mut() {
                 let path = match value.as_str() {
+                    Some("$tour_drive_frame") => drive_frame.to_str().context("the drive still needs a UTF-8 output path"),
                     Some("$disc_dir") => session.disc_dir().context("the disc has no UTF-8 parent folder"),
                     Some("$example_picture") => example["assets"]["picture_file"].as_str()
                         .context("the example did not save its painted picture"),

@@ -102,6 +102,7 @@ enum Memory {
 struct Request {
     game: Option<Game>,
     memory: Option<Memory>,
+    drive_frame: Option<PathBuf>,
     devices: Option<Devices>,
     buttons: Option<bool>,
     history: Option<History>,
@@ -133,6 +134,7 @@ impl Request {
         if request.clear
             && (request.game.is_some()
                 || request.memory.is_some()
+                || request.drive_frame.is_some()
                 || request.devices.is_some()
                 || request.buttons.is_some()
                 || request.history.is_some()
@@ -159,6 +161,9 @@ impl Request {
                 code::INVALID_PARAMS,
                 "clear takes no other fixture choices",
             ));
+        }
+        if request.drive_frame.is_some() && request.game != Some(Game::Drive) {
+            return Err(err(code::INVALID_PARAMS, "drive_frame needs game: drive"));
         }
         if request.assistant_scene && !matches!(request.assistant, Some(Assistant::Conversation)) {
             return Err(err(code::INVALID_PARAMS, "assistant_scene needs assistant: conversation"));
@@ -232,6 +237,7 @@ impl StandIns {
         if request.clear {
             dialogs::clear(app, self.dialog.take());
             app.dialogs.tour_home_query = None;
+            app.pairing.tour_drive_frame = None;
             jobs::remove_history(app, &mut self.history)?;
             devices::apply(app, Devices::None);
             devices::buttons(app, false)?;
@@ -301,6 +307,8 @@ impl StandIns {
             }
             let mut pose = self.pose.get();
             if let Some(game) = request.game {
+                app.pairing.tour_drive_frame = request.drive_frame.as_deref()
+                    .map(|path| captures::drive_frame(&app.data_root(), path)).transpose()?;
                 pose.game = game;
             }
             if request.memory.is_some() {
@@ -458,7 +466,7 @@ impl Provider for StandIns {
         vec![def(
             METHOD,
             "Select stand-in data for isolated headless captures. Choices supply the pages’ ordinary device, game, recording, job, catalogue, picture and conversation state. Dirty makes one unsaved edit in the isolated level. Clear removes the stand-ins.",
-            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","dirty?":"world","assistant?":"none|settings|conversation","assistant_scene?":"boolean","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
+            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","drive_frame?":"PNG inside the isolated data root","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","dirty?":"world","assistant?":"none|settings|conversation","assistant_scene?":"boolean","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
             r#"{"stand_in":"boolean","game":"none|running|playing|drive"}"#,
             r#"{"game":"running"}"#,
         ), rig::METHOD]
@@ -598,7 +606,12 @@ pub(super) fn capture(pose: Pose, app: &mut App, draw: impl FnOnce(&mut App) -> 
     let game = pose.game;
     let frame = if pose.film || matches!(game, Game::Drive | Game::Playing) {
         let tick = if pose.film { 135 * 30 } else { game::TICK };
-        Some(captures::picture(&app.data_root(), tick).map_err(failed)?)
+        let picture = if game == Game::Drive && !pose.film {
+            app.pairing.tour_drive_frame.as_ref()
+        } else {
+            None
+        };
+        Some(captures::picture(&app.data_root(), tick, picture).map_err(failed)?)
     } else {
         None
     };

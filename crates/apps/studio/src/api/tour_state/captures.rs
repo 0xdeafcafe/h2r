@@ -153,6 +153,7 @@ pub(super) fn scene_rgba(w: u32, h: u32, seed: f32) -> Vec<u8> {
 pub(super) fn picture(
     root: &Path,
     tick: u64,
+    image: Option<&crate::app::map_pack::Picture>,
 ) -> Result<(Picture, Ring, tempfile::TempDir), String> {
     std::fs::create_dir_all(root).map_err(|why| why.to_string())?;
     let dir = tempfile::Builder::new()
@@ -160,7 +161,14 @@ pub(super) fn picture(
         .tempdir_in(root)
         .map_err(|why| why.to_string())?;
     let path = dir.path().join("frame.ring");
-    let (width, height) = (640, 360);
+    let (generated, width, height, rgba);
+    if let Some(image) = image {
+        (width, height, rgba) = (image.width, image.height, image.rgba.as_slice());
+    } else {
+        (width, height) = (640, 360);
+        generated = scene_rgba(width, height, 0.6);
+        rgba = &generated;
+    }
     let writer = Ring::create(&path, (width, height)).map_err(|why| why.to_string())?;
     writer.publish(
         SlotMeta {
@@ -172,7 +180,7 @@ pub(super) fn picture(
             width,
             height,
         },
-        &scene_rgba(width, height, 0.6),
+        rgba,
     );
     let reader = Ring::open(&path).map_err(|why| why.to_string())?;
     let opened = Opened {
@@ -188,4 +196,64 @@ pub(super) fn picture(
         writer,
         dir,
     ))
+}
+
+pub(super) fn drive_frame(
+    root: &Path,
+    input: &Path,
+) -> Result<crate::app::map_pack::Picture, agent_proto::RpcError> {
+    use std::io::Read;
+    let bad = |why| super::err(super::code::INVALID_PARAMS, why);
+    let root = root.canonicalize().map_err(super::failed)?;
+    let path = root.join(input).canonicalize().map_err(super::failed)?;
+    if !path.starts_with(&root) || path.extension().and_then(|ext| ext.to_str()) != Some("png") {
+        return Err(bad("drive_frame must be a PNG in the isolated data root"));
+    }
+    if !std::fs::metadata(&path).map_err(super::failed)?.is_file() {
+        return Err(bad("drive_frame must be a regular file"));
+    }
+    let file = std::fs::File::open(&path).map_err(super::failed)?;
+    const LIMIT: u64 = 8 * 1024 * 1024;
+    let mut png = Vec::new();
+    file.take(LIMIT + 1)
+        .read_to_end(&mut png)
+        .map_err(super::failed)?;
+    if png.len() as u64 > LIMIT
+        || png.get(..8) != Some(b"\x89PNG\r\n\x1a\n")
+        || png.get(12..16) != Some(b"IHDR")
+    {
+        return Err(bad("drive_frame must be a PNG of at most 8 MiB"));
+    }
+    let dimension = |offset| {
+        png.get(offset..offset + 4)
+            .and_then(|bytes| bytes.try_into().ok())
+            .map(u32::from_be_bytes)
+            .unwrap_or_default()
+    };
+    if [dimension(16), dimension(20)]
+        .into_iter()
+        .any(|side| !(1..=2048).contains(&side))
+    {
+        return Err(bad("drive_frame dimensions must be at most 2048 points"));
+    }
+    let (width, height, rgba) = bitmap_edit::decode_png(&png).map_err(super::failed)?;
+    Ok(crate::app::map_pack::Picture {
+        width,
+        height,
+        rgba,
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn the_drive_frame_reads_only_the_private_png() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir(&data).unwrap();
+    let png = bitmap_edit::encode_png(1, 1, &[10, 20, 30, 255]).unwrap();
+    std::fs::write(dir.path().join("outside.png"), &png).unwrap();
+    std::fs::write(data.join("frame.png"), &png).unwrap();
+    let picture = drive_frame(&data, Path::new("frame.png")).unwrap();
+    assert_eq!(picture.rgba, [10, 20, 30, 255]);
+    assert!(drive_frame(&data, Path::new("../outside.png")).is_err());
 }

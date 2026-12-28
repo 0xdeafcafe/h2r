@@ -349,10 +349,11 @@
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":7.5}],
       ["tag.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","tab":"data","preview":"drive"}],
-      ["tour.stand_in",{"game":"drive"}]
+      ["model.render",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","view":"ground","backdrop":"grid","camera":{"yaw":35,"pitch":16},"size":[960,540],"out":"$tour_drive_frame"}],
+      ["tour.stand_in",{"game":"drive","drive_frame":"$tour_drive_frame"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The range includes speed, gear, engine, steering and wheel readings. Its picture still needs the front-left view of a Warthog on the grid."]},
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
