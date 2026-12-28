@@ -137,8 +137,8 @@ between this map and every map that has the tag
 
 ### The status bar
 
-The bar is the accent blue, orange while the game has the pointer and keys,
-and grey with nothing open. From the left:
+The bar is blue when ready, orange while the game has the pointer and keys,
+and purple in the empty document area or while Home needs the first disc.
 
 | Cell | Says |
 |---|---|
@@ -146,7 +146,8 @@ and grey with nothing open. From the left:
 | Work | the first running task, its share and `and n more`; the tooltip lists them all. A press goes to where it shows itself. A level opening has **Cancel** beside it ([activity.md](activity.md)) |
 | An error | the newest one nobody has seen; a press opens the Console, the cross puts it away |
 | The screen's own | what the screen in front reports ([screens.md](screens.md)) |
-| Nothing open | with no level, tag or package open |
+| Home | the name of the disc or folder, or **No disc** while choosing the first source |
+| Nothing open | in the empty document area |
 | The game | the link to the running game; a press opens its session menu |
 
 ### Menus
@@ -292,7 +293,7 @@ of each page; opening one that is open brings it forward.
 | Tag > Strings, Fonts; Animate > Captures | `strings`, `fonts`, `films` | their own empty states |
 | Game > Game types > Skulls, Campaigns, Rules script, Playlists (a Live admin's; also under Tools > Live account) | `skulls`, `campaigns`, `playlists`, `rules` | the tab opens empty and stays until it is closed |
 | Game > Game types > Game types | `game-content` | Game content, every row |
-| Help > Keyboard shortcuts (Cmd+/) | `shortcuts` | a keyboard and searchable commands grouped by place. Record keys in the row, resolve clashes there, undo or restore defaults; Cmd+/ again, Escape or Close closes it |
+| Help > Keyboard shortcuts (Cmd+/) | `shortcuts` | a keyboard, a tree of places and searchable commands grouped by place. Record keys and resolve clashes in the row. Undo or restore defaults from the toolbar menu. Cmd+/ again, Escape or Close closes it |
 
 `world`, `scripts`, `cinematics` and `sky` open the same way, as `home` does as a link page; World,
 Scripts, Cinematics and Sky need a level (refused without one). The old open

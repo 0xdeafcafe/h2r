@@ -1206,8 +1206,10 @@ The picture is made off the window's thread, so typing never waits for one
 | An effect, a sound, a level | The effect as it plays, the sound's player, the level's own picture |
 | Anything else, and until a picture comes | Its icon |
 
-The command pane uses the [preview dialog](#dialog-commands). A method
-with arguments opens a form in the same dialog. Escape returns to the results.
+The [dialog](#dialog-commands) opens the results below the toolbar.
+The frame is 860 × 520 pt where space allows. Group headings take 20 pt,
+results 24 pt and the strip of key hints and actions 26 pt. A method with
+arguments opens a form in the same dialog. Escape returns to the results.
 
 ## What a conversation is made of
 

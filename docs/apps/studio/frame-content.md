@@ -383,7 +383,7 @@ everything (`ui/palette.rs`, the kit's
 |                                       | ⇥   Search inside it  |
 |                                       | ⌘U  List what uses it |
 +---------------------------------------+-----------------------+
-| 34 results                                   [Open] [Cancel] |
+| ↑↓ Move   Esc Close   ⌘K Command pane          [Open] [Cancel] |
 +---------------------------------------------------------------+
 ```
 

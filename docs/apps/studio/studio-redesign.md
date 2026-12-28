@@ -1835,8 +1835,13 @@ waits for the return to World.
 | Cmd+/ | Everywhere | The shortcut sheet |
 
 **Help > Keyboard shortcuts** (Cmd+/) opens `shortcuts` on the strip.
-The keyboard shows commands for the tool that had focus. Pick a place to
-see its commands followed by the keys it inherits. Hold a modifier or
+The keyboard shows commands for the tool that had focus. Each key has a
+short caption and the full explanation in its tooltip. **Where they work**
+groups the places under Everywhere, Level, Tags, Pictures, Sounds,
+Cinematics, Scripts and Console. Level opens with its tools visible.
+Pick a place to see its commands followed by the keys it inherits.
+The list shows the command, current keys, default keys and what the
+command does. Hold a modifier or
 click it on the keyboard. Click a lit key to find its row. Search matches
 the command, key or place. A place can also be chosen from the toolbar.
 Copy list in the toolbar’s Shortcut actions menu copies the filtered rows.
