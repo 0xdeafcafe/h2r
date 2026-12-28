@@ -21,7 +21,8 @@ use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::layout::Area;
+use crate::ui::screens::parts::button;
 use crate::ui::kit::{feedback, form};
 use crate::ui::screens::world::parts::lines;
 use crate::ui::shell::Cx;
@@ -108,7 +109,7 @@ impl Form {
             return;
         };
         let ui = cx.ui;
-        scroll(ui, "##event-form", cx.room, || self.selected(cx, now, i));
+        Area::here(ui, cx.room).scroll(ui, "##event-form", |col| col.put(|_| self.selected(cx, now, i)));
     }
 
     fn selected(&mut self, cx: &mut Cx<'_, '_>, now: &EventsNow, i: usize) {
@@ -402,8 +403,7 @@ fn do_rows(cx: &mut Cx<'_, '_>, now: &EventsNow, i: usize, event: &mut Event, op
         return None;
     }
     let count = event.actions.len();
-    let [x, top] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0];
+    let mut bounds = None;
     let mut pick = None;
     let mut edit = None;
     for (n, a) in event.actions.iter().enumerate() {
@@ -413,6 +413,8 @@ fn do_rows(cx: &mut Cx<'_, '_>, now: &EventsNow, i: usize, event: &mut Event, op
         let icon = if bad { Icon::Warning } else { action_icon(a) };
         let row = Row::new(&id, &words).list().icon(icon).note(&lasts).selected(picked == Some(n), cx.focused);
         let hit = row.does("Drag it to change the order").trail_on_hover(Icon::Close, "Remove", "The event does not do this any more").show(ui);
+        let (_, end) = bounds.get_or_insert((hit.at.min, hit.at.max));
+        *end = hit.at.max;
         if hit.clicked {
             pick = Some(Some(n));
         }
@@ -431,8 +433,8 @@ fn do_rows(cx: &mut Cx<'_, '_>, now: &EventsNow, i: usize, event: &mut Event, op
             edit = edit.or(row_menu(ui, n, count));
         }
     }
-    let foot = ui.cursor_screen_pos()[1];
-    let dropped = drag::land_between(ui, [x, top], [x + w, foot], size::ROW, |c| match &c.what {
+    let (start, end) = bounds?;
+    let dropped = drag::land_between(ui, start, end, size::ROW, |c| match &c.what {
         Cargo::Entry { of, .. } if of == DO_ROWS => Some(Ok("Do it here in the order".into())),
         _ => None,
     });
@@ -625,13 +627,8 @@ fn action_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>, player: boo
         Does::Message { .. } | Does::Title { .. } | Does::Objective { .. } => line_rows(s, at, was, player),
         Does::PlayMusic { .. } | Does::PlaySound { .. } | Does::Cinematic { .. } | Does::TimeOfDay { .. } => show_rows(s, at, was),
         Does::Script { lines } if lines.trim().contains('\n') => {
-            let button = Button::new("do-script", "Show the script", "Shows its lines, in the Events pane").icon(Icon::Script);
-            let ui = s.ui;
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-            let hit = button.show(ui);
-            end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
-            return hit;
+            let script = Button::new("do-script", "Show the script", "Shows its lines, in the Events pane").icon(Icon::Script);
+            return button(s.ui, script);
         }
         Does::Script { .. } => s.text((at, was), ("do-line", "Line", "What it does, in the rules language"), "", |a| match a {
             Does::Script { lines } => Some(lines),
@@ -772,13 +769,11 @@ fn squad_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>) {
             squads.remove(k);
         }
         let made = make::placing(s.event, s.now);
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
         let off = made.as_ref().err().map(String::as_str);
-        if Button::new("do-squad-add", "Another squad", "Spawns one more at the same time").icon(Icon::Add).off(off).show(ui) {
+        let add = Button::new("do-squad-add", "Another squad", "Spawns one more at the same time").icon(Icon::Add).off(off);
+        if button(ui, add) {
             squads.extend(made.clone().ok());
         }
-        end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
     }
 }
 

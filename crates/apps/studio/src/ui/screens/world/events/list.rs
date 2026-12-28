@@ -16,7 +16,8 @@ use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::{Touch, scroll};
+use crate::ui::kit::layout::{Area, Dock};
+use crate::ui::kit::touch::Touch;
 use crate::ui::kit::{bar, feedback, find, tabs};
 use crate::ui::screens::game_type;
 use crate::ui::shell::Cx;
@@ -45,15 +46,16 @@ pub(super) struct List {
 
 impl List {
     pub(super) fn show(&mut self, cx: &mut Cx<'_, '_>, now: &EventsNow) {
-        let [w, h] = cx.room;
-        self.tools(cx, now, w);
-        let room = [w, (h - size::PANE_TOOLS).max(1.0)];
-        if cx.app.events.view == EventsView::Script && now.reading != Reading::NoScript {
-            let fonts = cx.studio.fonts();
-            game_type::text_alone(cx.ui, cx.app, &fonts, room[1]);
-        } else if now.reading == Reading::Ready {
-            self.rows(cx, now, room);
-        }
+        let mut pane = Dock::new(cx.ui, Area::here(cx.ui, cx.room));
+        pane.top(size::PANE_TOOLS, |bar| self.tools(cx, now, bar.width()));
+        pane.fill(|body| {
+            if cx.app.events.view == EventsView::Script && now.reading != Reading::NoScript {
+                let fonts = cx.studio.fonts();
+                game_type::text_alone(cx.ui, cx.app, &fonts, body.height());
+            } else if now.reading == Reading::Ready {
+                self.rows(cx, now, body);
+            }
+        });
         ask(cx);
     }
 
@@ -106,28 +108,29 @@ impl List {
         });
     }
 
-    fn rows(&mut self, cx: &mut Cx<'_, '_>, now: &EventsNow, [w, h]: [f32; 2]) {
+    fn rows(&mut self, cx: &mut Cx<'_, '_>, now: &EventsNow, body: Area) {
         let ui = cx.ui;
+        let mut table = Dock::new(ui, body);
         let columns = [
             ("Name", size::FACT_LABEL[1]),
-            ("When", w / 5.0),
-            ("If", w / 6.0),
+            ("When", size::LIST_SIDE_MIN),
+            ("If", size::FACT_LABEL[1]),
             ("After", size::VALUE_ROW_BAR),
             ("How often", size::VALUE_ROW_NUMBER),
             ("Do", 0.0),
         ]
             .map(|(title, width)| Column { title, width, right: false });
-        if let Some(by) = row::table_head(ui, "events", &columns, self.sorted) {
+        if let Some(by) = table.top(size::BAND, |_| row::table_head(ui, "events", &columns, self.sorted)).flatten() {
             row::sort_by(&mut self.sorted, by);
         }
         let in_view = if cx.app.bsp_only() { scope::here(cx.app, &now.list.events) } else { (0..now.list.events.len()).collect() };
         let all_visible = in_view.len() == now.list.events.len();
         let found = self.found(now, in_view, &cx.app.events.search);
         let searched = !cx.app.events.search.trim().is_empty();
-        let room = [w, (h - size::BAND).max(1.0)];
+        let rows = table.rest();
         if found.is_empty() && searched {
             let act = Some(("Clear search", "Shows all events in view"));
-            if feedback::empty(ui, "events-no-match", Icon::Search, "No events match", "Try a name, an area or a squad", act, room) {
+            if rows.draw(ui, |area| feedback::empty(ui, "events-no-match", Icon::Search, "No events match", "Try a name, an area or a squad", act, area.size())) == Some(true) {
                 cx.app.events.search.clear();
             }
             return;
@@ -136,7 +139,7 @@ impl List {
         let ordered = self.sorted.is_none() && !searched && all_visible;
         let (picked, focused, try_off) = (cx.app.events.selected, cx.focused, cx.app.event_try_off());
         let mut acts = Vec::new();
-        scroll(ui, "##event-rows", room, || {
+        rows.scroll(ui, "##event-rows", |col| col.put(|w| {
             for i in found {
                 let event = &now.list.events[i];
                 if let Some(draft) = self.naming.as_mut().filter(|draft| draft.of.0 == i && draft.of.1 == event.name) {
@@ -174,7 +177,7 @@ impl List {
                     acts.push(EventAction::Add { name: Some(make::free_name(name.trim(), &now.list)), event: None });
                 }
             }
-        });
+        }));
         cx.actions.extend(acts.into_iter().map(Action::Event));
     }
 
