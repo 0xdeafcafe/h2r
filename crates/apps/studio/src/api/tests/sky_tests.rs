@@ -184,7 +184,7 @@ fn sky_new_makes_a_local_copy_and_is_create_only() {
 
     let v = call(&mut api, &mut app, m::SKY_NEW, json!({"from": "delta", "name": "delta_dusk", "label": "Delta dusk"}));
     let file = t.path("local/packages/sky-delta-dusk/tags/delta_dusk.skyp.yaml");
-    assert_eq!(v["written"], json!(file), "{v}");
+    assert_eq!(Path::new(v["written"].as_str().unwrap()), file, "{v}");
     assert_eq!((v["local"].clone(), v["overrides"].clone(), v["sky"]["label"].clone()), (json!(true), json!(false), json!("Delta dusk")));
     assert_eq!(v["sky"]["family"], "halo2", "the copy stays in its source's family");
     assert!(std::fs::read_to_string(&file).unwrap().starts_with("# Delta dusk: a copy of delta"));

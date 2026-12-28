@@ -649,7 +649,7 @@ mod tests {
         api.call(&mut app, m::FILMS_CLIPS_ADD, json!({"path": film, "from_tick": 1_200, "to_tick": 1_500, "title": "Flag run"})).unwrap();
         let list = api.call(&mut app, m::FILMS_CLIPS_LIST, json!({"root": root})).unwrap();
         assert_eq!(list["clips"].as_array().unwrap().len(), 2);
-        assert_eq!(list["clips"][0]["film_path"], film.display().to_string());
+        assert_eq!(Path::new(list["clips"][0]["film_path"].as_str().unwrap()), film);
         let found = api.call(&mut app, m::FILMS_CLIPS_LIST, json!({"root": root, "search": "flag"})).unwrap();
         assert_eq!(found["clips"].as_array().unwrap().len(), 1);
         let renamed = api
