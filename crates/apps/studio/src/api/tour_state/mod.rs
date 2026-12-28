@@ -692,6 +692,17 @@ mod tests {
     }
 
     #[test]
+    fn home_search_rejects_multiline_text_and_keeps_the_accepted_query() {
+        let mut app = App::new();
+        let mut api = super::super::Api::isolated();
+        api.call(&mut app, METHOD, json!({"home_query":"gulch"})).unwrap();
+        assert_eq!(app.dialogs.tour_home_query.as_deref(), Some("gulch"));
+        let error = api.call(&mut app, METHOD, json!({"home_query":"first\nsecond"})).unwrap_err();
+        assert_eq!(error.code, code::INVALID_PARAMS);
+        assert_eq!(app.dialogs.tour_home_query.as_deref(), Some("gulch"));
+    }
+
+    #[test]
     fn tour_stand_in_rejects_mixed_clear() {
         assert!(Request::parse(&json!({"game":"running","clear":true})).is_err());
     }
