@@ -18,15 +18,15 @@ use crate::devices::{Ask, Kind, Met, Need, SetUp};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::device::Model;
-use crate::ui::kit::row::Row;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{TextField, returned};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::start::{self, STEP_WORDS, Stage};
 use crate::ui::kit::things::Banner;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, text, tight};
+use crate::ui::kit::touch::{self, tight};
 use crate::ui::kit::words::{Words, paragraph};
 use crate::ui::shell::Cx;
 
@@ -123,16 +123,76 @@ impl State {
 /// The first connection differs from reconnecting a paired device.
 pub(super) fn connect(ui: &Ui) {
     let apple = told::kind_off(Kind::Phone, host_shell::host()).is_none();
-    if apple {
-        words::group_header(ui, "iPhone or iPad");
-        super::said(ui, None, "Connect it by USB, unlock it and tap Trust when asked.");
-        words::group_header(ui, "Apple TV");
-        super::said(ui, None, "Join the same network and open Settings > Remotes and Devices > Remote App and Devices.");
+    let guides = [
+        ("connect-phone", "iPhone or iPad", "Connect it by USB, unlock it and tap Trust when asked.", apple),
+        ("connect-tv", "Apple TV", "Join the same network and open Settings > Remotes and Devices > Remote App and Devices.", apple),
+        ("connect-quest", "Quest", "Connect it by USB and put it on to see the prompts.", true),
+        ("connect-xbox", "Xbox", "Open Dev Home on the console and find its network address.", true),
+    ];
+    layout::column(ui, |column| {
+        column.space(space::EDGE);
+        for (id, name, about, available) in guides {
+            if available && column.put(|_| crate::ui::kit::view_head::page_section(ui, id, name, None, true)) {
+                column.inset(Pad::sides(space::EDGE, space::GROUP), |column| {
+                    column.put(|room| paragraph(ui, about, t::DIM, room));
+                });
+            }
+        }
+    });
+}
+
+/// Representative Apple models for the device types, only as pictures. A
+/// connected device supplies its own model code. The loader reads the Mac's
+/// current device artwork, and uses the maker's mark when it has none.
+fn example_code(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Phone => "iPhone17,1",
+        Kind::Tablet => "iPad14,3",
+        Kind::AppleTv => "AppleTV14,1",
+        Kind::Quest | Kind::Xbox => "",
     }
-    words::group_header(ui, "Quest");
-    super::said(ui, None, "Connect it by USB and put it on to see the prompts.");
-    words::group_header(ui, "Xbox");
-    super::said(ui, None, "Open Dev Home on the console and find its network address.");
+}
+
+fn kind_card(cx: &Cx<'_, '_>, kind: Kind, tile: Area) -> bool {
+    let ui = cx.ui;
+    let has_machine = cx.app.devices.has_machine();
+    let off = told::kind_off(kind, host_shell::host()).or_else(|| (!has_machine).then(|| "Device setup is unavailable here".into()));
+    let note = match (has_machine, off.is_some(), kind) {
+        (false, _, _) => "Setup unavailable",
+        (_, true, _) => "Needs a Mac",
+        (_, _, Kind::Phone | Kind::Tablet) => "Touch or controller",
+        (_, _, Kind::AppleTv) => "Controller",
+        (_, _, Kind::Quest) => "Standalone VR",
+        (_, _, Kind::Xbox) => "Series X or S",
+    };
+    let id = format!("device-kind-{}", kind.key());
+    let tip = Tip::new(kind.words(), "Start setup for this device").note(note);
+    let on = {
+        let _off = touch::disabled::off(ui, off.as_deref());
+        touch::touch(ui, &touch::label(kind.words(), &id), tile.size(), &tip)
+    };
+    let fill = if off.is_some() { t::PANE } else { on.ease(t::PANE, t::FIELD_HOVER, t::BUTTON_PRESS) };
+    let side = size::VALUE_ROW_INLINE;
+    let mut dock = Dock::new(ui, tile.paint(fill).pad(Pad::all(space::EDGE)));
+    // Clip labels to this tile while leaving the exact model artwork framed.
+    dock.top(side, |area| {
+        let plate = area.stick(Stick::Top, [side; 2]);
+        Model::new(kind, example_code(kind)).plate(ui, &cx.studio.fonts, plate.corners().0, plate.size(), if off.is_none() { 1.0 } else { 0.7 });
+    });
+    dock.fill(|area| {
+        layout::column_wide(ui, area.width(), |column| {
+            column.band(size::ROW, |area| card_line(ui, area, kind.words(), if off.is_none() { t::TEXT } else { t::DIM }));
+            column.band(size::ROW, |area| card_line(ui, area, note, t::DIM));
+        });
+    });
+    on.ring(ui, &crate::theme::paint(), false);
+    on.clicked
+}
+
+fn card_line(ui: &Ui, area: Area, label: &str, ink: [f32; 4]) {
+    let label = words::fit(ui, label, area.width());
+    let [width, height] = ui.calc_text_size(&label);
+    area.stick(Stick::Centre, [width.ceil(), height]).draw(ui, |_| words::coloured(ui, ink, label));
 }
 
 impl Devices {
@@ -204,21 +264,26 @@ impl Devices {
 
     pub(super) fn setup_log(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         let changes = &self.setup.changes;
         let pick = &mut self.setup.pick;
         let mut copy = pick.keys(ui, cx.focused);
-        bar::pane_tools(ui, cx.room[0], size::TOOL, |end| match end {
-            End::Left => bar::said(ui, "Time since setup began"),
-            End::Right => {
-                let name = pick.copy_words(changes.len(), "Copy setup history");
-                copy |= Tool::new("setup-copy", Icon::Copy, &name, "Copies check names, times and outcomes")
-                    .off(changes.is_empty().then_some("No checks yet")).key(Bound::Own("Cmd+C")).show(ui);
-            }
+        dock.top(size::PANE_TOOLS, |area| {
+            bar::pane_tools(ui, area.width(), size::TOOL, |end| match end {
+                End::Left => bar::said(ui, "Time since setup began"),
+                End::Right => {
+                    let name = pick.copy_words(changes.len(), "Copy setup history");
+                    copy |= Tool::new("setup-copy", Icon::Copy, &name, "Copies check names, times and outcomes")
+                        .off(changes.is_empty().then_some("No checks yet")).key(Bound::Own("Cmd+C")).show(ui);
+                }
+            });
         });
         let reveal = pick.navigate(ui, cx.focused, changes.len());
-        lines::list(ui, "##setup-changes", [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)], changes.len(), true, reveal, |n| {
-            let (time, words) = &changes[n];
-            copy |= lines::copy_row(ui, "setup-event", n, pick, time, words, t::TEXT, false);
+        dock.fill(|area| {
+            lines::list(ui, "##setup-changes", area.size(), changes.len(), true, reveal, |n| {
+                let (time, words) = &changes[n];
+                copy |= lines::copy_row(ui, "setup-event", n, pick, time, words, t::TEXT, false);
+            });
         });
         if copy && !changes.is_empty() {
             let lines = pick.of(changes).unwrap_or(changes).iter().map(|(time, words)| format!("{time}  {words}")).collect::<Vec<_>>();
@@ -237,43 +302,26 @@ impl Devices {
     /// A head and a line about it.
     fn title(&self, cx: &Cx<'_, '_>, words: &str, about: &str) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + PAD, y + PAD]);
-        ui.group(|| Words::Title.show(ui, &cx.studio.fonts, words));
-        ui.set_cursor_screen_pos([x + PAD, ui.item_rect_max()[1] + space::ICON]);
-        ui.group(|| paragraph(ui, about, t::DIM, (ui.content_region_avail()[0] - PAD).min(size::FORM_W + size::FORM_LABEL_W)));
-        end_at(ui, [x, ui.item_rect_max()[1] + PAD]);
+        layout::column(ui, |column| column.inset(Pad::all(PAD), |column| {
+            column.gap(space::ICON);
+            column.put(|_| Words::Title.show(ui, &cx.studio.fonts, words));
+            column.put(|room| paragraph(ui, about, t::DIM, room.min(size::FORM_W + size::FORM_LABEL_W)));
+        }));
     }
 
     pub(super) fn kinds(&mut self, cx: &mut Cx<'_, '_>) {
         self.title(cx, "Set up a device", "Choose what to play on. Setup checks the connection and guides you through each step.");
         let ui = cx.ui;
-        let width = (ui.content_region_avail()[0] - 2.0 * PAD).min(size::FORM_W);
-        let host = host_shell::host();
         let mut picked = None;
-        for kind in Kind::ALL {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + PAD, y]);
-            let id = format!("device-kind-{}", kind.key());
-            let off = told::kind_off(kind, host).or_else(|| (!cx.app.devices.has_machine()).then(|| "Device setup is unavailable here".into()));
-            let (icon, note) = match kind {
-                Kind::Phone | Kind::Tablet => (Icon::Device, "Touch or controller"),
-                Kind::AppleTv => (Icon::Device, "Controller"),
-                Kind::Quest => (Icon::Headset, "Standalone VR"),
-                Kind::Xbox => (Icon::Controller, "Series X or S"),
-            };
-            let note = match (cx.app.devices.has_machine(), off.is_some()) {
-                (false, _) => "Setup unavailable",
-                (true, true) => "Needs a Mac",
-                _ => note,
-            };
-            let on = Row::new(&id, kind.words()).list().icon(icon).note(note).off(off.as_deref())
-                .does("Start setup for this device").show_width(ui, width);
-            end_at(ui, [x, on.at.max[1]]);
-            if on.clicked {
-                picked = Some(kind);
-            }
-        }
+        layout::column(ui, |column| column.inset(Pad::sides(PAD, 0.0), |column| {
+            let height = size::VALUE_ROW_INLINE + 2.0 * size::ROW + 2.0 * space::EDGE;
+            column.put(|width| layout::tiles(ui, width, [size::SCREEN_STRIP[0], height], space::EDGE, Kind::ALL.len(), |n, tile| {
+                let kind = Kind::ALL[n];
+                if kind_card(cx, kind, tile) {
+                    picked = Some(kind);
+                }
+            }));
+        }));
         if let Some(kind) = picked {
             self.set_up(cx.app, kind);
         }
@@ -303,22 +351,31 @@ impl Devices {
         };
         let leave = Button::new("device-setup-leave", words, does);
         let mut played = false;
-        crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |_| {
-            const PLATE: f32 = 64.0;
-            let code = device.as_ref().map_or("", |d| d.code.as_str());
-            Model::new(kind, code).plate(ui, &cx.studio.fonts, ui.cursor_screen_pos(), [PLATE; 2], 1.0);
-            ui.dummy([PLATE; 2]);
-            ui.same_line_with_spacing(0.0, space::edge());
-            ui.group(|| {
-                Words::Title.show(ui, &cx.studio.fonts, &title);
-                words::coloured(ui, t::DIM, &about);
-            });
-            let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
-            let remaining = right - ui.item_rect_max()[0];
-            if remaining >= leave.natural(ui) + space::edge() {
-                ui.same_line_with_spacing(0.0, remaining - leave.natural(ui));
-            }
-            if leave.show(ui) {
+        layout::column(ui, |column| column.inset(Pad::all(space::EDGE), |column| {
+            let leave_w = leave.natural(ui);
+            let side = size::VALUE_ROW_INLINE;
+            let columns = [Len::Is(side), Len::REST, Len::Is(leave_w)];
+            let code = device.as_ref().map_or_else(|| example_code(kind), |d| d.code.as_str());
+            let mut left = false;
+            column.put(|width| layout::across(ui, [width, side], &columns, space::EDGE, |n, cell| match n {
+                0 => Model::new(kind, code).plate(ui, &cx.studio.fonts, cell.corners().0, cell.size(), 1.0),
+                1 => {
+                    let height = size::TITLE + size::ROW;
+                    cell.stick(Stick::Left, [cell.width(), height]).draw(ui, |caption| {
+                        layout::column_wide(ui, caption.width(), |column| {
+                            column.put(|room| {
+                                let title = { let _font = ui.push_font(cx.studio.fonts.title); words::fit(ui, &title, room) };
+                                Words::Title.show(ui, &cx.studio.fonts, &title);
+                            });
+                            column.put(|room| words::coloured(ui, t::DIM, words::fit(ui, &about, room)));
+                        });
+                    });
+                }
+                _ => {
+                    left = cell.stick(Stick::Right, [leave_w, size::BUTTON]).draw(ui, |button| leave.width(button.width()).show(ui)).unwrap_or(false);
+                }
+            }));
+            if left {
                 self.adding = false;
                 if let Some(device) = done {
                     self.pick(cx.app, &device.id);
@@ -328,14 +385,14 @@ impl Devices {
             if let Some(device) = done {
                 let words = format!("Play on {}", device.name);
                 let play = Button::new("device-setup-play", &words, "Builds the game, sends it there and starts it").icon(Icon::Play).tone(Tone::Primary).big();
-                if play.off(cx.app.devices.play_off(device).as_deref()).show(ui) {
+                if column.put(|width| play.width(play.natural(ui).min(width)).off(cx.app.devices.play_off(device).as_deref()).show(ui)) {
                     self.pick(cx.app, &device.id);
                     self.ask(cx.app, "", &Ask::LeaveSetUp);
                     self.play(cx.app, device);
                     played = true;
                 }
             }
-        });
+        }));
         if played {
             return;
         }
@@ -366,17 +423,14 @@ impl Devices {
             _ => (Stage::Later, ""),
         };
         start::step_open(ui, n, stage, check_name(need, kind), about, width);
-        let [x, y] = ui.cursor_screen_pos();
         if next {
-            ui.set_cursor_screen_pos([x + STEP_WORDS, y]);
-            let room = (width - STEP_WORDS - PAD).max(40.0);
-            ui.group(|| {
+            let pad = Pad { left: STEP_WORDS, right: PAD, bottom: PAD, ..Pad::default() };
+            layout::column_wide(ui, width, |column| column.inset(pad, |column| {
                 if need == Need::Signing && kind.apple() {
-                    self.details.sign(cx, kind);
+                    column.put(|_| self.details.sign(cx, kind));
                 }
-                self.meet(cx, kind, need, met, room);
-            });
-            end_at(ui, [x, ui.item_rect_max()[1] + PAD]);
+                column.put(|room| self.meet(cx, kind, need, met, room));
+            }));
         }
         start::rule(ui, width);
     }
@@ -384,7 +438,6 @@ impl Devices {
     /// How the next need stands, and what does it.
     fn meet(&mut self, cx: &mut Cx<'_, '_>, kind: Kind, need: Need, met: &Met, room: f32) {
         let ui = cx.ui;
-        let x = ui.cursor_screen_pos()[0];
         match met {
             Met::Doing(words) => {
                 feedback::message(ui, Level::Info, words, room);
@@ -397,14 +450,13 @@ impl Devices {
             Met::No => looks(ui, room, "ick looks for it, and goes on when it is done"),
             Met::Unseen | Met::Yes(_) => {}
         }
-        ui.set_cursor_screen_pos([x, ui.cursor_screen_pos()[1]]);
         let act = told::need_act(need, kind);
         let mut go = false;
         bar::action_group_spaced(ui, space::icon(), |row| {
             if need.typed() {
                 let (name, hint) = if need == Need::PairCode { ("Code", "123456") } else { ("Address", "192.168.1.20") };
                 let tip = Tip::new(name, told::need_how(need, kind));
-                let width = (room * 0.5).min(180.0);
+                let width = (room * 0.5).min(size::LEVEL_CARD);
                 row.item(width, |ui| TextField::new("device-need-typed", tip, hint, width).show(ui, &mut self.setup.typed));
                 go = returned(ui) && !self.setup.typed.trim().is_empty();
             }
@@ -438,11 +490,11 @@ impl Devices {
 
 /// Something is waited for: a line of words over one that moves.
 fn looks(ui: &Ui, room: f32, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    text(ui, &crate::theme::paint(), x, y, size::ROW, room, t::DIM, words);
-    ui.set_cursor_screen_pos([x, y + size::ROW]);
-    feedback::progress(ui, room.min(size::FORM_W * 0.5), None);
-    end_at(ui, [x, y + size::ROW + space::EDGE]);
+    layout::column_wide(ui, room, |column| {
+        column.gap(space::ICON);
+        column.put(|width| words::coloured(ui, t::DIM, words::fit(ui, words, width)));
+        column.put(|width| feedback::progress(ui, width.min(size::FORM_W * 0.5), None));
+    });
 }
 
 #[cfg(test)]

@@ -16,6 +16,7 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::field;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::lines::{self, Pick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::facts;
@@ -23,13 +24,13 @@ use crate::ui::kit::start;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, text};
+use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
 /// Height of the two histories below the picture.
-const CHART: f32 = 52.0;
+const CHART: f32 = size::DIALOG_FOOT;
 /// The search keeps its place at the right of the log's filter.
-const LOG_ACTIONS: f32 = 216.0;
+const LOG_ACTIONS: f32 = size::SCREEN_STRIP[1];
 /// A frame at 60 a second, and at 30.
 const SIXTY: f32 = 1000.0 / 60.0;
 const THIRTY: f32 = 1000.0 / 30.0;
@@ -107,8 +108,6 @@ impl Devices {
 
     pub(super) fn performance_page(&mut self, cx: &mut Cx<'_, '_>, device: &Device) {
         let ui = cx.ui;
-        let [w, h] = cx.room;
-        let top = ui.cursor_screen_pos()[1];
         self.refused(ui, &device.id);
         if cx.app.devices.board.live(&device.id).is_none() {
             said(ui, Some(feedback::Level::Warning), "The game ended. These are its last readings.");
@@ -118,56 +117,67 @@ impl Devices {
             said(ui, None, "There are no timed readings from this game yet.");
             return;
         }
+        self.performance_readings(ui, live, Area::here(ui, ui.content_region_avail()));
+    }
+
+    fn performance_readings(&mut self, ui: &Ui, live: &Live, area: Area) {
         let selected = &mut self.watch.sample;
         *selected = selected.filter(|id| live.samples.iter().any(|s| s.at_s as u64 == *id));
         let at = selected.and_then(|id| live.samples.iter().find(|s| s.at_s as u64 == id)).or_else(|| live.samples.last()).unwrap();
         let ms = at.frame_ms.map_or_else(String::new, |v| format!("Last frame {v:.1} ms"));
         let mb = at.memory_mb.map_or_else(|| "No memory reading".into(), |v| format!("{v:.0} MB"));
         let limit = live.memory_most.map_or_else(String::new, |limit| format!("{limit:.0} MB limit"));
-        const FRAME_H: f32 = 168.0;
-        const MEMORY_H: f32 = 136.0;
-        let room = (top + h - ui.cursor_screen_pos()[1] - 2.0 * start::SECTION - 2.0 * size::PANE_TOOLS).max(size::PANE_TOOLS);
-        let scale = (room / (FRAME_H + MEMORY_H)).min(1.0);
-        start::section_note(ui, "Frame time  ·  Last 2 minutes", "Over 16.7 ms   Over 33.3 ms", w);
-        let frame = history(ui, live, false, [w, FRAME_H * scale], *selected, true);
-        if frame.picked.is_some() {
-            *selected = frame.picked;
-        }
         let title = if limit.is_empty() { "Memory".to_owned() } else { format!("Memory  ·  {limit}") };
-        start::section_note(ui, &title, &mb, w);
-        let memory = history(ui, live, true, [w, MEMORY_H * scale], *selected, true);
-        if memory.picked.is_some() {
-            *selected = memory.picked;
-        }
-        for (id, on) in [("device-frame-history", &frame.at), ("device-memory-history", &memory.at)] {
-            if let Some(_menu) = menu::context(ui, id, on)
-                && MenuRow::from_label("Follow latest###device-follow").does("Returns both charts and the log to the latest readings")
-                    .key(Bound::Own("Esc")).off(selected.is_none().then_some("Already following")).show(ui)
-            {
-                *selected = None;
+        let frame = start::SECTION + size::LEVEL_CARD;
+        let memory = start::SECTION + size::SCREEN_THUMB[1];
+        let summary = if ms.is_empty() { 0.0 } else { size::PANE_TOOLS };
+        let height = frame + memory + size::ROW + summary;
+        let mut dock = Dock::new(ui, area.stick(Stick::Top, [area.width(), height]));
+        let receipt = dock.cut(Edge::Bottom, Len::Is(summary));
+        let time = dock.cut(Edge::Bottom, Len::Is(size::ROW));
+        let plots = dock.rest();
+        let parts = [Len::Rest { weight: frame, least: 0.0 }, Len::Rest { weight: memory, least: 0.0 }];
+        let charts = [
+            ("device-frame-history", "Frame time  ·  Last 2 minutes", "Over 16.7 ms   Over 33.3 ms"),
+            ("device-memory-history", title.as_str(), mb.as_str()),
+        ];
+        for (n, (plot, (id, title, note))) in plots.rows(&parts, 0.0).into_iter().zip(charts).enumerate() {
+            let hit = history_section(ui, plot, live, n == 1, title, note, *selected, true);
+            if let Some(hit) = hit {
+                *selected = hit.picked.or(*selected);
+                if let Some(_menu) = menu::context(ui, id, &hit.at)
+                    && MenuRow::from_label("Follow latest###device-follow").does("Returns both charts and the log to the latest readings")
+                        .key(Bound::Own("Esc")).off(selected.is_none().then_some("Already following")).show(ui)
+                {
+                    *selected = None;
+                }
             }
         }
         let first = told::clock(live.samples[0].at_s);
         let last = told::clock(live.samples.last().unwrap().at_s);
-        let [x, y] = ui.cursor_screen_pos();
-        for (i, label) in [first, told::clock(at.at_s), last].iter().enumerate() {
-            let left = x + space::EDGE + (w - ui.calc_text_size(label)[0] - space::EDGE * 2.0) * i as f32 * 0.5;
-            text(ui, &crate::theme::paint(), left, y, size::ROW, w, t::DIM, label);
-        }
-        end_at(ui, [x, y + size::ROW]);
-        if !ms.is_empty() {
-            bar::pane_tools(ui, w, ui.calc_text_size(&ms)[0].ceil(), |end| match end {
+        let labels = [(first, Stick::Left), (told::clock(at.at_s), Stick::Centre), (last, Stick::Right)];
+        time.pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |area| {
+            layout::across(ui, area.size(), &[Len::REST; 3], 0.0, |n, cell| {
+                let (words, stick) = &labels[n];
+                let words = words::fit(ui, words, cell.width());
+                let measured = ui.calc_text_size(&words);
+                cell.stick(*stick, measured).draw(ui, |_| words::coloured(ui, t::DIM, words));
+            });
+        });
+        receipt.draw(ui, |area| {
+            bar::pane_tools(ui, area.width(), ui.calc_text_size(&ms)[0].ceil(), |end| match end {
                 End::Left => {}
                 End::Right => bar::said(ui, &ms),
             });
-        }
+        });
     }
 
     pub(super) fn last_picture(&mut self, cx: &mut Cx<'_, '_>) {
         let Some(device) = cx.app.devices.shown() else { return };
         let Some(live) = readings(&cx.app.devices.board, &device.id) else { return };
         let last = Live { device: live.device.clone(), shot: live.shot.clone(), view: live.view.clone(), paused: live.paused, ..Live::default() };
-        self.picture(cx, &last, cx.room, None);
+        let area = Area::here(cx.ui, cx.room);
+        self.picture(cx, &last, area, None);
     }
 
     pub(super) fn memory_panel(&mut self, cx: &mut Cx<'_, '_>) {
@@ -234,29 +244,33 @@ impl Devices {
         let Some((what, when)) = hub.board.crashes(&device.id).first().map(|c| (c.what.clone(), c.at.map(told::ago))) else { return };
         let when = when.map(|w| format!(", {w}")).unwrap_or_default();
         said(ui, Some(feedback::Level::Warning), &format!("The last game there ended by itself{when}. {}.", what.trim_end_matches('.')));
-        let at = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([at[0] + space::EDGE, at[1]]);
-        if Button::new("device-see-crash", "See why", "Shows the times it ended by itself, and where in the game that was").show(ui) {
+        let picked = layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, 0.0), |column| column.put(|width| {
+            let button = Button::new("device-see-crash", "See why", "Shows the times it ended by itself, and where in the game that was");
+            button.width(button.natural(ui).min(width)).show(ui)
+        })));
+        if picked {
             cx.show_pane("crashes");
         }
     }
 
     fn live(&mut self, cx: &mut Cx<'_, '_>, device: &Device, live: &Live) {
         let ui = cx.ui;
-        let [width, height] = cx.room;
-        let top = ui.cursor_screen_pos()[1];
         self.refused(ui, &device.id);
-        let room = top + height - ui.cursor_screen_pos()[1];
-        let charts = width >= 440.0 && room > 180.0;
+        let area = Area::here(ui, ui.content_region_avail());
+        let mut dock = Dock::new(ui, area);
+        let charts = area.width() >= size::FORM_W && area.height() > size::LEVEL_CARD + size::ROW;
         let reserve = if charts { start::SECTION + CHART } else { size::ROW * 2.0 };
-        self.picture(cx, live, [width, (room - reserve).max(1.0)], Some(&device.name));
+        let footer = dock.cut(Edge::Bottom, Len::Is(reserve));
+        self.picture(cx, live, dock.rest(), Some(&device.name));
         if charts {
-            times(ui, live, width);
+            times(ui, live, footer);
         } else {
-            for words in [frames_words(live), memory_words(live)] {
-                let [x, y] = ui.cursor_screen_pos();
-                text(ui, &crate::theme::paint(), x + space::EDGE, y, size::ROW, width - 2.0 * space::EDGE, t::LABEL, &words);
-                end_at(ui, [x, y + size::ROW]);
+            let captions = [frames_words(live), memory_words(live)];
+            let footer = footer.pad(Pad::sides(space::EDGE, 0.0));
+            for (row, label) in footer.rows(&[Len::REST; 2], 0.0).into_iter().zip(captions) {
+                row.stick(Stick::Left, [row.width(), ui.text_line_height()]).draw(ui, |row| {
+                    words::coloured(ui, t::LABEL, words::fit(ui, &label, row.width()));
+                });
             }
         }
     }
@@ -342,12 +356,11 @@ impl Devices {
     }
 
     /// The game's picture, or why there is none.
-    fn picture(&mut self, cx: &mut Cx<'_, '_>, live: &Live, room: [f32; 2], name: Option<&str>) {
+    fn picture(&mut self, cx: &mut Cx<'_, '_>, live: &Live, area: Area, name: Option<&str>) {
         let ui = cx.ui;
         if cx.app.devices.board.live(&live.device).is_some() {
             cx.app.devices.looked = Some((live.device.clone(), Instant::now()));
         }
-        let [x, y] = ui.cursor_screen_pos();
         let [w, h] = live.shot.size;
         let whole = w > 0 && h > 0 && live.shot.rgba.len() == (w as usize * h as usize * 4);
         let same = |(of, serial, _): &(String, u64, Arc<Picture>)| *of == live.device && *serial == live.shot.serial;
@@ -357,72 +370,72 @@ impl Devices {
         }
         let held = self.watch.shot.as_ref().filter(|(of, ..)| whole && *of == live.device);
         let shown = held.and_then(|(_, _, p)| cx.studio.map_list.picture(cx.gpu, "devices:game", p));
-        fill(&crate::theme::paint(), [x, y], [x + room[0], y + room[1]], if shown.is_some() && !matches!(&live.view, View::None(_)) { crate::theme::STAGE } else { t::WELL });
-        match (shown, &live.view) {
+        let has_picture = shown.is_some() && !matches!(&live.view, View::None(_));
+        area.paint(if has_picture { crate::theme::STAGE } else { t::WELL }).draw(ui, |area| match (shown, &live.view) {
             (_, View::None(why)) => {
-                feedback::empty(ui, "device-no-picture", Icon::Picture, "No picture comes from it", why, None, room);
+                feedback::empty(ui, "device-no-picture", Icon::Picture, "No picture comes from it", why, None, area.size());
             }
             (Some(picture), _) => {
-                icon::fitted(ui, picture, [w as f32, h as f32], room);
-                let edge = space::edge();
-                let wide = (room[0] - 2.0 * edge).max(1.0);
-                let foot = y + room[1] - edge;
-                let top = y + edge + size::TOOL;
-                let dl = crate::theme::paint();
-                let _clip = dl.clip([x, y], [x + room[0], y + room[1]]);
+                icon::fitted(ui, picture, [w as f32, h as f32], area.size());
+                let (min, max) = area.corners();
+                let paint = crate::theme::paint();
+                let _clip = paint.clip(min, max);
+                let labels = area.pad(Pad::all(space::EDGE));
                 if let Some(name) = name {
-                    bar::facts(ui, [x + edge, top], wide, name, &live.plays);
+                    picture_chip(ui, labels, Stick::TopLeft, name, &live.plays);
                 }
                 if live.paused && name.is_none() {
-                    bar::facts(ui, [x + edge, foot], wide, "Paused", "");
+                    picture_chip(ui, labels, Stick::BottomLeft, "Paused", "");
                 } else {
                     let words = match &live.view {
                         View::Live { per_s, .. } => format!("{per_s:.0} pictures/s"),
                         view => told::view(view),
                     };
                     if !words.is_empty() {
-                        let label_w = (ui.calc_text_size(&words)[0].ceil() + 2.0 * space::WORD).min(wide);
-                        bar::facts(ui, [x + room[0] - edge - label_w, foot], label_w, &words, "");
+                        picture_chip(ui, labels, Stick::BottomRight, &words, "");
                     }
                 }
             }
             (None, _) => {
-                feedback::empty(ui, "device-picture-waits", Icon::Picture, "Waiting for its picture", "It comes with the next frame the game sends", None, room);
+                feedback::empty(ui, "device-picture-waits", Icon::Picture, "Waiting for its picture", "It comes with the next frame the game sends", None, area.size());
             }
-        }
-        end_at(ui, [x, y + room[1]]);
+        });
     }
 
     /// The log of the game, with a search and the levels that show.
-    fn game_log(&mut self, cx: &mut Cx<'_, '_>, live: &Live, [width, height]: [f32; 2]) {
+    fn game_log(&mut self, cx: &mut Cx<'_, '_>, live: &Live, room: [f32; 2]) {
         let ui = cx.ui;
+        let mut dock = Dock::new(ui, Area::here(ui, room));
         let levels = ["All", "Info", "Warnings", "Errors"].map(|words| (words, "Shows the lines of the log that are at least this serious"));
-        let tools = LOG_ACTIONS.min((width - tabs::switch_width(ui, &levels) - space::edge()).max(size::TOOL));
-        let search_w = (tools - size::TOOL - bar::NEXT).max(1.0);
         let on = Level::ALL.iter().position(|l| *l == self.watch.level).unwrap_or(0);
         let mut take = self.watch.pick.keys(ui, cx.focused);
-        let mut lines = Vec::new();
-        bar::pane_bar(ui, "device-log-tools", width, tools, |end, _| match end {
-            End::Left => {
-                if let Some(to) = tabs::switch(ui, "device-log-level", &levels, on) {
-                    self.watch.level = Level::ALL[to];
-                    self.watch.pick.clear();
+        let mut lines = None;
+        dock.top(size::PANE_TOOLS, |bar| {
+            let tools = LOG_ACTIONS.min((bar.width() - tabs::switch_width(ui, &levels) - space::edge()).max(size::TOOL));
+            let search_w = (tools - size::TOOL - bar::NEXT).max(1.0);
+            bar::pane_bar(ui, "device-log-tools", bar.width(), tools, |end, _| match end {
+                End::Left => {
+                    if let Some(to) = tabs::switch(ui, "device-log-level", &levels, on) {
+                        self.watch.level = Level::ALL[to];
+                        self.watch.pick.clear();
+                    }
                 }
-            }
-            End::Right => {
-                if tools > size::TOOL {
-                    field::search(ui, "device-log-find", Tip::new("Find in log", "Shows the lines that have every word typed"), "Find in log", &mut self.watch.find, search_w);
-                    bar::next(ui);
+                End::Right => {
+                    if tools > size::TOOL {
+                        field::search(ui, "device-log-find", Tip::new("Find in log", "Shows the lines that have every word typed"), "Find in log", &mut self.watch.find, search_w);
+                        bar::next(ui);
+                    }
+                    let found = told::found(&live.log, self.watch.level, &self.watch.find);
+                    let copy = self.watch.pick.copy_words(found.len(), "Copy the lines that show");
+                    take |= Tool::new("device-log-copy", Icon::Copy, &copy, "Copies them as text").off(found.is_empty().then_some("No line shows")).show(ui);
+                    lines = Some(found);
                 }
-                lines = told::found(&live.log, self.watch.level, &self.watch.find);
-                let copy = self.watch.pick.copy_words(lines.len(), "Copy the lines that show");
-                take |= Tool::new("device-log-copy", Icon::Copy, &copy, "Copies them as text").off(lines.is_empty().then_some("No line shows")).show(ui);
-            }
+            });
         });
-        let room = [width, (height - size::PANE_TOOLS).max(1.0)];
+        let lines = lines.unwrap_or_else(|| told::found(&live.log, self.watch.level, &self.watch.find));
         if lines.is_empty() {
             let (words, hint) = if live.log.is_empty() { ("Nothing said yet", "What the game says comes here") } else { ("No line is like that", "Fewer words or a lower level show more") };
-            feedback::empty(ui, "device-log-empty", Icon::Console, words, hint, None, room);
+            dock.fill(|area| feedback::empty(ui, "device-log-empty", Icon::Console, words, hint, None, area.size()));
             return;
         }
         let pick = &mut self.watch.pick;
@@ -432,9 +445,11 @@ impl Devices {
         let resume = second.is_none() && self.watch.revealed.is_some();
         self.watch.revealed = second;
         let reveal = pick.navigate(ui, cx.focused, lines.len()).or_else(|| resume.then_some(lines.len() - 1)).or_else(|| jump.then(|| (0..lines.len()).find(|&n| in_second(n))).flatten());
-        lines::list(ui, "##device-game-log", room, lines.len(), second.is_none(), reveal, |n| {
-            let line = &live.log[lines[n]];
-            take |= lines::copy_row(ui, "device-game-line", n, pick, &told::clock(line.at_s), &format!("{}: {}", line.from, line.words), ink(line.level), in_second(n));
+        dock.fill(|area| {
+            lines::list(ui, "##device-game-log", area.size(), lines.len(), second.is_none(), reveal, |n| {
+                let line = &live.log[lines[n]];
+                take |= lines::copy_row(ui, "device-game-line", n, pick, &told::clock(line.at_s), &format!("{}: {}", line.from, line.words), ink(line.level), in_second(n));
+            });
         });
         if take {
             let whole: Vec<String> = lines.iter().map(|n| told::log_line(&live.log[*n])).collect();
@@ -461,21 +476,34 @@ fn give_back(board: &mut Board, mut drawn: Live) {
 }
 
 /// The frame times and the memory of the last two minutes.
-fn times(ui: &Ui, live: &Live, width: f32) {
-    let [x, y] = ui.cursor_screen_pos();
-    let room = (width - space::icon()) * 0.5;
+fn times(ui: &Ui, live: &Live, area: Area) {
     let frame = frames(live).map_or_else(String::new, |(ms, _)| format!("{ms:.1} ms"));
     let memory = match (live.memory_mb.last(), live.memory_most) {
         (Some(mb), Some(most)) => format!("{mb:.0} of {most:.0} MB"),
         (Some(mb), None) => format!("{mb:.0} MB"),
         _ => String::new(),
     };
-    start::section_note(ui, "Frame time  ·  2 min", &frame, room);
-    history(ui, live, false, [room, CHART], None, false);
-    ui.set_cursor_screen_pos([x + room + space::icon(), y]);
-    start::section_note(ui, "Memory  ·  2 min", &memory, room);
-    history(ui, live, true, [room, CHART], None, false);
-    end_at(ui, [x, y + start::SECTION + CHART]);
+    let charts = [("Frame time  ·  2 min", frame), ("Memory  ·  2 min", memory)];
+    for (n, (plot, (title, note))) in area.columns(&[Len::REST; 2], space::ICON).into_iter().zip(charts).enumerate() {
+        history_section(ui, plot, live, n == 1, title, &note, None, false);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn history_section(ui: &Ui, area: Area, live: &Live, memory: bool, title: &str, note: &str, selected: Option<u64>, picks: bool) -> Option<ChartHit> {
+    let mut dock = Dock::new(ui, area);
+    dock.top(start::SECTION, |head| start::section_note(ui, title, note, head.width()));
+    dock.fill(|plot| history(ui, live, memory, plot.size(), selected, picks))
+}
+
+fn picture_chip(ui: &Ui, area: Area, stick: Stick, name: &str, facts: &str) {
+    let detail = if facts.is_empty() { 0.0 } else { ui.calc_text_size(facts)[0].ceil() + space::WORD };
+    let width = ui.calc_text_size(name)[0].ceil() + detail + 2.0 * space::WORD;
+    let chip = area.stick(stick, [width, size::CHIP]);
+    if chip.height() >= size::CHIP && chip.width() > 2.0 * space::WORD {
+        let (min, max) = chip.corners();
+        bar::facts(ui, [min[0], max[1]], chip.width(), name, facts);
+    }
 }
 
 fn readings<'a>(board: &'a Board, id: &str) -> Option<&'a Live> {

@@ -15,11 +15,12 @@ use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::device::{DeviceRow, Model};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, facts};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll, tight};
+use crate::ui::kit::touch::tight;
 use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
@@ -94,14 +95,17 @@ fn computers(cx: &mut Cx<'_, '_>) {
             other_computer(cx);
         }
     } else {
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
         let does = "Opens the game menu to pair a game on another Mac, or disconnect the current game";
         let words = if play.is_paired() { "Manage connection…" } else { "Choose a game…" };
-        if Button::new("devices-choose-game", words, does).show(ui) {
+        let picked = layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::ICON), |column| {
+            column.put(|width| {
+                let button = Button::new("devices-choose-game", words, does);
+                button.width(button.natural(ui).min(width)).show(ui)
+            })
+        }));
+        if picked {
             other_computer(cx);
         }
-        end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
     }
 }
 
@@ -143,20 +147,25 @@ fn commands(ui: &Ui, hub: &Hub, device: &Device) -> Option<Pick> {
 
 impl Devices {
     pub(super) fn list_pane(&mut self, cx: &mut Cx<'_, '_>) {
-        let [w, h] = cx.room;
+        let ui = cx.ui;
+        let area = Area::here(ui, cx.room);
+        let mut dock = Dock::new(ui, area);
         let has_connection = self.connection_device(&cx.app.devices).is_some();
         // The Devices band's title is supplied by the dock above this body.
         // The lower Connection view needs room even when the window shrinks.
-        const DEVICES_H: f32 = 424.0;
-        let height = if has_connection { (DEVICES_H - size::PANE_TITLE).min((h * 0.6).round()) } else { h };
-        scroll(cx.ui, "##devices-list", [w, height], || {
-            self.add(cx);
-            self.cards(cx);
-            computers(cx);
-            self.blind(cx);
+        let cards = if has_connection {
+            dock.cut(Edge::Top, Len::Part { share: 0.6, least: size::PANE_TOOLS, most: size::FORM_W - size::PANE_TITLE })
+        } else {
+            area
+        };
+        cards.scroll(ui, "##devices-list", |column| {
+            column.put(|_| self.add(cx));
+            column.put(|_| self.cards(cx));
+            column.put(|_| computers(cx));
+            column.put(|_| self.blind(cx));
         });
         if has_connection {
-            scroll(cx.ui, "##devices-connection", [w, 0.0], || self.connection(cx));
+            dock.rest().scroll(ui, "##devices-connection", |column| { column.put(|_| self.connection(cx)); });
         }
     }
 
@@ -262,12 +271,15 @@ impl Devices {
             if let Some(mend) = &trouble.mend {
                 let (words, does) = told::mend(mend);
                 let id = format!("device-blind-{}", kind.key());
-                let [x, y] = ui.cursor_screen_pos();
-                ui.set_cursor_screen_pos([x + space::EDGE, y]);
-                if Button::new(&id, words, does).show(ui) {
+                let picked = layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::ICON), |column| {
+                    column.put(|width| {
+                        let button = Button::new(&id, words, does);
+                        button.width(button.natural(ui).min(width)).show(ui)
+                    })
+                }));
+                if picked {
                     self.mend(cx, kind, None, mend);
                 }
-                end_at(ui, [x, ui.item_rect_max()[1] + space::EDGE]);
             }
         }
     }
@@ -288,28 +300,24 @@ impl Devices {
             if Tool::new("devices-look", Icon::Refresh, "Look again", "Looks for devices on cables and the network").key(Bound::Own("R")).off(off).show(ui) {
                 self.look(cx.app);
             }
-            if !choosing {
-                bar::next(ui);
-                let (icon, words, does) = if self.adding {
-                    (Icon::Back, "Back to devices", "Leaves setup for later")
-                } else if cx.app.devices.board.set_up.is_some() {
-                    (Icon::Device, "Continue setup", "Returns to the unfinished setup")
-                } else {
-                    (Icon::Add, "Add a device…", "Shows how to set up a device, one step at a time")
-                };
-                let button = Button::new("devices-add", words, does).icon(icon).key(Bound::Own("A")).tone(Tone::Link);
-                if bar::centred(ui, size::button(), || button.show(ui)) {
-                    self.adding = !self.adding;
-                }
-            }
-            if looking || choosing {
-                if choosing {
-                    bar::next(ui);
-                }
-                let waiting = looking || (!cx.app.devices.board.looked && self.refused.is_none());
-                bar::said(ui, if waiting { "Looking for devices…" } else { "No devices found" });
+            bar::next(ui);
+            let (icon, words, does) = if self.adding && !choosing {
+                (Icon::Back, "Back to devices", "Leaves setup for later")
+            } else if cx.app.devices.board.set_up.is_some() {
+                (Icon::Device, "Continue setup", "Returns to the unfinished setup")
+            } else {
+                (Icon::Add, "Add a device…", "Shows how to set up a device, one step at a time")
+            };
+            let button = Button::new("devices-add", words, does).icon(icon).key(Bound::Own("A")).tone(Tone::Link);
+            if bar::centred(ui, size::button(), || button.show(ui)) {
+                self.adding = choosing || !self.adding;
             }
         });
+        if looking || choosing {
+            let waiting = looking || (!cx.app.devices.board.looked && self.refused.is_none());
+            let message = if waiting { "Looking for devices…" } else { "No devices found" };
+            said(ui, None, message);
+        }
     }
 }
 

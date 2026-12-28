@@ -63,6 +63,13 @@ black. A linked computer has a plain frame. Studio never substitutes another
 model's picture. Other computers opens the remote game chooser or the linked
 game. It cannot install a build or change where Play goes.
 
+**Add a device** opens the same pictured chooser while discovery is running
+or after it finishes. Each card names a device kind and its usual input. The
+iPhone, iPad and Apple TV cards use example models from the Mac's artwork.
+Quest and Xbox show their maker's mark when the Mac supplies no picture.
+**Connection** keeps the instructions for each kind in a padded band while
+the chooser is open. Connected entries use the exact model the board reports.
+
 | Device | Picture |
 |---|---|
 | Apple's | macOS's own, for that exact model code (`host_shell::device_picture`). Read while Studio runs and kept in memory only |

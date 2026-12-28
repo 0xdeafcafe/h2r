@@ -36,19 +36,15 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Pad, Stick};
 use crate::ui::kit::lines::Pick;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll, text};
-use crate::ui::kit::words::paragraph;
+use crate::ui::kit::words::{self, paragraph};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
-/// How wide the pane of devices starts, and the one of the game.
-const LIST_W: f32 = size::LEFT.0;
-const GAME_W: f32 = 300.0;
-const DEBUG_MEMORY_H: f32 = 528.0;
 /// Round what is not a list in the document.
-const PAD: f32 = 2.0 * space::EDGE;
+const PAD: f32 = size::DIALOG_INSET;
 
 /// The keys that pick a device, by its place in the list.
 const PICKS: [(Key, &str); 9] = [
@@ -93,24 +89,26 @@ fn prop<'a>(id: &'a str, tip: Tip<'a>) -> Property<'a> {
 /// A row that says something and changes nothing.
 fn fact(ui: &Ui, id: &str, name: &str, does: &str, value: &str) {
     prop(id, Tip::new(name, does)).form(ui, |w, _| {
-        let [x, y] = ui.cursor_screen_pos();
-        text(ui, &crate::theme::paint(), x, y, size::FIELD, w, t::TEXT, value);
-        ui.dummy([w, size::FIELD]);
+        Area::here(ui, [w, size::FIELD]).stick(Stick::Left, [w, ui.text_line_height()]).draw(ui, |area| {
+            words::body(ui, words::fit(ui, value, area.width()));
+        });
     });
 }
 
 /// A line of the document in words: dim where `level` is `None`, else a
 /// message.
 fn said(ui: &Ui, level: Option<Level>, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    let width = room.min(size::FORM_LABEL_W + size::FORM_W).max(40.0);
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    ui.group(|| match level {
-        None => paragraph(ui, words, t::DIM, width),
-        Some(level) => feedback::explain(ui, level, words, width),
+    layout::column(ui, |column| {
+        column.inset(Pad::sides(space::EDGE, space::ICON), |column| {
+            column.put(|room| {
+                let width = room.min(size::FORM_LABEL_W + size::FORM_W);
+                match level {
+                    None => paragraph(ui, words, t::DIM, width),
+                    Some(level) => feedback::explain(ui, level, words, width),
+                }
+            });
+        });
     });
-    end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
 }
 
 fn copied(ui: &Ui, words: &str) {
@@ -311,28 +309,28 @@ impl Screen for Devices {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
-        let mut panes = vec![
-            Pane::new("devices", "Devices", Icon::Device, Place::Left).size(LIST_W),
-        ];
+        let mut panes = vec![Pane::new("devices", "Devices", Icon::Device, Place::Left)];
         let performance = app.devices.shown().is_some_and(|d| self.performance(app, d));
         let adding = self.adding || app.devices.adds;
         if adding || app.devices.shown().is_none() {
             if adding && app.devices.board.set_up.is_some() {
-                panes.push(Pane::new("checks", "Setup checks", Icon::Device, Place::Right).size(GAME_W));
-                panes.push(Pane::new("setup-log", "Output", Icon::Console, Place::Foot).size(134.0));
+                panes.push(Pane::new("checks", "Setup checks", Icon::Device, Place::Right));
+                panes.push(Pane::new("setup-log", "Output", Icon::Console, Place::Foot).size(size::SCREEN_THUMB[1]));
             } else if app.devices.has_machine() {
-                panes.push(Pane::new("connect", "Connection", Icon::Link, Place::Right).size(GAME_W));
+                panes.push(Pane::new("connect", "Connection", Icon::Link, Place::Right));
             }
         } else {
             if performance {
-                panes.push(Pane::new("last", "Last picture", Icon::Play, Place::Right).size(GAME_W));
-                panes.push(Pane::new("memory", "Memory", Icon::Device, Place::Below).size(DEBUG_MEMORY_H));
+                panes.push(Pane::new("last", "Last picture", Icon::Play, Place::Right));
+                panes.push(Pane::new("memory", "Memory", Icon::Device, Place::Below).size(size::DIALOG_REPORT));
             }
-            panes.push(Pane::new("running", "What is on it", Icon::Play, if performance { Place::Below } else { Place::Right }).size(GAME_W));
-            panes.push(Pane::new("crashes", "Crashes", Icon::Warning, if performance { Place::Below } else { Place::Right }).size(GAME_W));
+            let place = if performance { Place::Below } else { Place::Right };
+            let extent = if performance { size::DIALOG_REPORT } else { size::RIGHT.0 };
+            panes.push(Pane::new("running", "What is on it", Icon::Play, place).size(extent));
+            panes.push(Pane::new("crashes", "Crashes", Icon::Warning, place).size(extent));
         }
         if !adding && app.devices.shown().is_some_and(|d| self.watching(app, d) || performance || app.devices.board.live(&d.id).is_some()) {
-            let height = if performance { 298.0 } else { 218.0 };
+            let height = if performance { size::RIGHT.0 } else { size::SCREEN_STRIP[1] };
             panes.push(Pane::new("game-log", "Game log", Icon::Console, Place::Foot).size(height));
         }
         if app.device_build.state != State::Idle {
@@ -365,12 +363,13 @@ impl Screen for Devices {
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         self.turn(cx);
         self.keys(cx);
+        let area = Area::here(cx.ui, cx.room);
         match id {
             "devices" => self.list_pane(cx),
             "last" => self.last_picture(cx),
-            "memory" => scroll(cx.ui, "##device-memory-panel", cx.room, || self.memory_panel(cx)),
-            "checks" => scroll(cx.ui, "##setup-checks", cx.room, || self.checks(cx)),
-            "connect" => scroll(cx.ui, "##device-connect", cx.room, || setup::connect(cx.ui)),
+            "memory" => area.scroll(cx.ui, "##device-memory-panel", |column| { column.put(|_| self.memory_panel(cx)); }),
+            "checks" => area.scroll(cx.ui, "##setup-checks", |column| { column.put(|_| self.checks(cx)); }),
+            "connect" => area.scroll(cx.ui, "##device-connect", |column| { column.put(|_| setup::connect(cx.ui)); }),
             "setup-log" => self.setup_log(cx),
             "running" => self.contents(cx),
             "game-log" => self.log_of_game(cx),
@@ -402,12 +401,12 @@ impl Screen for Devices {
         self.turn(cx);
         self.keys(cx);
         let shown = cx.app.devices.shown().cloned();
-        let room = cx.room;
+        let area = Area::here(cx.ui, cx.room);
         match shown {
-            _ if self.adding => scroll(cx.ui, "##device-setup", room, || self.setup_page(cx)),
+            _ if self.adding => area.scroll(cx.ui, "##device-setup", |column| { column.put(|_| self.setup_page(cx)); }),
             Some(device) if self.performance(cx.app, &device) => self.performance_page(cx, &device),
             Some(device) if self.watching(cx.app, &device) => self.watch_pane(cx),
-            Some(device) => scroll(cx.ui, "##device-front", room, || self.front(cx, &device)),
+            Some(device) => area.scroll(cx.ui, "##device-front", |column| { column.put(|_| self.front(cx, &device)); }),
             None => self.nothing(cx),
         }
     }

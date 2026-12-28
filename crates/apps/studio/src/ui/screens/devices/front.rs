@@ -11,20 +11,14 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::device::Model;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad};
 use crate::ui::kit::row::facts;
 use crate::ui::kit::stages::{self, Mark, Stop};
 use crate::ui::kit::things::Banner;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll, text};
-use crate::ui::kit::words::Words;
+use crate::ui::kit::words::{self, Words};
 use crate::ui::shell::Cx;
-
-/// The side of its picture, and where there is little room.
-const PICTURE: f32 = 112.0;
-const SMALL: f32 = 64.0;
-/// A document narrower than this has the small one.
-const NARROW: f32 = 480.0;
 
 /// How the state of a device is coloured.
 fn level(reach: Reach) -> Option<Level> {
@@ -33,17 +27,6 @@ fn level(reach: Reach) -> Option<Level> {
         Reach::Asleep | Reach::Locked | Reach::Untrusted => Some(Level::Warning),
         Reach::Away(_) => None,
     }
-}
-
-/// Moves the cursor in from the page's edge, `down` under where it is.
-fn inside(ui: &Ui, down: f32) {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + PAD, y + down]);
-}
-
-/// Back to the page's edge, `down` under what was drawn last.
-fn outside(ui: &Ui, x: f32, down: f32) {
-    end_at(ui, [x, ui.item_rect_max()[1] + down]);
 }
 
 /// The stages of `run`, for the kit's line.
@@ -78,19 +61,23 @@ impl Devices {
 
     pub(super) fn contents(&mut self, cx: &mut Cx<'_, '_>) {
         let Some(device) = cx.app.devices.shown().cloned() else { return };
-        let (ui, [width, height]) = (cx.ui, cx.room);
-        let watching = self.watching(cx.app, &device);
-        // Keep Play in reach when there are more files than fit in the pane.
-        let footer = size::BAND + size::BUTTON + 3.0 * size::PROPERTY + 2.0 * space::EDGE;
-        let list = if watching { (height - footer).max(height * 0.5) } else { height };
-        scroll(ui, "##device-contents", [width, list], || self.on_it(cx, &device));
-        if watching {
-            scroll(ui, "##device-next", [width, 0.0], || {
-                if crate::ui::kit::view_head::page_section(ui, "device-next-start", "Next start", None, true) {
-                    self.next_start(cx, &device);
-                }
+        let ui = cx.ui;
+        let area = Area::here(ui, cx.room);
+        let mut pane = Dock::new(ui, area);
+        if self.watching(cx.app, &device) {
+            // Keep Play in reach when there are more files than fit in the pane.
+            let footer = size::BAND + size::BUTTON + 3.0 * size::PROPERTY + 2.0 * space::EDGE;
+            pane.bottom(footer.min(area.height() * 0.5), |foot| {
+                foot.scroll(ui, "##device-next", |column| {
+                    column.put(|_| {
+                        if crate::ui::kit::view_head::page_section(ui, "device-next-start", "Next start", None, true) {
+                            self.next_start(cx, &device);
+                        }
+                    });
+                });
             });
         }
+        pane.fill(|rest| rest.scroll(ui, "##device-contents", |column| { column.put(|_| self.on_it(cx, &device)); }));
     }
 
     fn next_start(&mut self, cx: &mut Cx<'_, '_>, device: &Device) {
@@ -119,37 +106,47 @@ impl Devices {
     /// Its picture, its name, whether it is here and what is on it.
     fn head(&mut self, cx: &mut Cx<'_, '_>, device: &Device) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let width = ui.content_region_avail()[0];
-        let side = if width < NARROW { SMALL } else { PICTURE };
+        let side = if ui.content_region_avail()[0] < size::DIALOG_WIDTH { size::VALUE_ROW_INLINE } else { size::DIALOG_LABEL };
         let bright = if device.reach.here() { 1.0 } else { 0.7 };
-        Model::new(device.kind, &device.code).plate(ui, &cx.studio.fonts, [x + PAD, y + PAD], [side, side], bright);
-
-        let left = x + PAD + side + PAD;
-        let room = (x + width - PAD - left).max(40.0);
-        ui.set_cursor_screen_pos([left, y + PAD]);
-        ui.group(|| Words::Title.show(ui, &cx.studio.fonts, &device.name));
-        let mut at = ui.item_rect_max()[1] + 2.0;
-        text(ui, &crate::theme::paint(), left, at, size::ROW, room, t::DIM, &told::model(device));
-        at += size::ROW + space::ICON;
-        ui.set_cursor_screen_pos([left, at]);
-        let (reach, does) = (told::reach(device.reach), told::reach_does(device.reach));
-        feedback::state(ui, "device-reach", level(device.reach), &Tip::new(&reach, &does));
-        at += size::FIELD + space::ICON;
-        if device.never.is_none() {
-            text(ui, &crate::theme::paint(), left, at, size::ROW, room, t::TEXT, &told::holds(&device.holds));
-            at += size::ROW;
-        }
-        end_at(ui, [x, at.max(y + PAD + side) + PAD]);
-        self.play_button(cx, device, width);
+        let model = told::model(device);
+        let status = told::holds(&device.holds);
+        let lines = if device.never.is_none() { 3.0 } else { 2.0 };
+        let height = side.max(size::TITLE + lines * (size::ROW + space::ICON));
+        layout::column(ui, |column| {
+            column.inset(Pad::all(PAD), |column| {
+                column.put(|width| layout::across(ui, [width, height], &[Len::Is(side), Len::REST], PAD, |n, cell| {
+                    if n == 0 {
+                        let plate = cell.stick(layout::Stick::TopLeft, [side; 2]);
+                        Model::new(device.kind, &device.code).plate(ui, &cx.studio.fonts, plate.corners().0, plate.size(), bright);
+                    } else {
+                        layout::column_wide(ui, cell.width(), |column| {
+                            column.gap(space::ICON);
+                            column.put(|room| {
+                                let title = { let _font = ui.push_font(cx.studio.fonts.title); words::fit(ui, &device.name, room) };
+                                Words::Title.show(ui, &cx.studio.fonts, &title);
+                            });
+                            column.put(|room| words::coloured(ui, t::DIM, words::fit(ui, &model, room)));
+                            column.band(size::FIELD, |area| {
+                                let (reach, does) = (told::reach(device.reach), told::reach_does(device.reach));
+                                let words = words::fit(ui, &reach, (area.width() - 2.0 * space::WORD).max(0.0));
+                                if !words.is_empty() {
+                                    feedback::state(ui, "device-reach", level(device.reach), &Tip::new(&words, &does));
+                                }
+                            });
+                            if device.never.is_none() {
+                                column.put(|room| words::coloured(ui, t::TEXT, words::fit(ui, &status, room)));
+                            }
+                        });
+                    }
+                }));
+            });
+            column.inset(Pad::sides(PAD, 0.0), |column| column.put(|room| self.play_button(cx, device, room)));
+        });
     }
 
     /// The one button, and what it would play.
-    fn play_button(&mut self, cx: &mut Cx<'_, '_>, device: &Device, width: f32) {
+    fn play_button(&mut self, cx: &mut Cx<'_, '_>, device: &Device, room: f32) {
         let ui = cx.ui;
-        let x = ui.cursor_screen_pos()[0];
-        let room = width - 2.0 * PAD;
-        inside(ui, 0.0);
         let big = |b: Button<'_>, most: f32| {
             let b = b.big();
             let w = b.natural(ui).min(most);
@@ -162,7 +159,6 @@ impl Devices {
             if big(stop.key(Bound::Own("S")).off(off), room) {
                 self.stop(cx.app, device);
             }
-            outside(ui, x, PAD);
             return;
         }
         if device.reach == Reach::Untrusted && device.never.is_none() {
@@ -170,7 +166,6 @@ impl Devices {
             if big(Button::new("device-set-up", &words, "Goes through what it needs, step by step").tone(Tone::Primary), room) {
                 self.set_up(cx.app, device.kind);
             }
-            outside(ui, x, PAD);
             return;
         }
         let words = format!("Play on {name}");
@@ -182,22 +177,18 @@ impl Devices {
         bar::action_group_spaced(ui, space::word(), |row| {
             let play_button = button.off(off.as_deref()).big();
             let stop = Button::new("device-stop-game", "Stop", "Ends the game that runs there").icon(Icon::Stop).key(Bound::Own("S")).big();
-            let stop_w = stop.natural(ui).min(room);
-            let play_room = if live { (room - stop_w - space::word()).max(size::DIALOG_BUTTON[0]) } else { room };
-            if row.show(play_button.width(play_button.natural(ui).min(play_room))) {
+            if row.show(play_button.width(play_button.natural(ui).min(room))) {
                 self.play(cx.app, device);
             }
-            if live && row.show(stop.width(stop_w)) {
+            if live && row.show(stop.width(stop.natural(ui).min(room))) {
                 self.stop(cx.app, device);
             }
         });
-        let foot = ui.item_rect_max()[1] + space::ICON;
         let what = match &off {
             Some(why) => why.clone(),
             None => plays(cx, device.kind, &play),
         };
-        end_at(ui, [x, foot]);
-        said(ui, None, &what);
+        words::paragraph(ui, &what, t::DIM, room);
     }
 
     /// The run to it: its stages, what happens now and how long that takes;
@@ -205,27 +196,24 @@ impl Devices {
     fn way(&mut self, cx: &mut Cx<'_, '_>, device: &Device) {
         let Some(run) = cx.app.devices.board.run(&device.id).cloned() else { return };
         let ui = cx.ui;
-        let width = ui.content_region_avail()[0];
-        let room = width - 2.0 * PAD;
-        let x = ui.cursor_screen_pos()[0];
         let told = stops(&run);
         let tips: Vec<String> = told.iter().map(|(stage, _, says, _)| format!("{}. {says}", told::stage_does(*stage))).collect();
         let line: Vec<Stop<'_>> =
             told.iter().zip(&tips).map(|((stage, note, _, mark), does)| Stop { tip: Tip::new(told::stage(*stage), does), note, mark: *mark }).collect();
-        inside(ui, space::ICON);
-        stages::line(ui, "device-stages", &line, room);
-        let y = ui.cursor_screen_pos()[1] + space::ICON;
+        layout::column(ui, |column| column.inset(Pad::sides(PAD, space::ICON), |column| {
+            column.put(|room| stages::line(ui, "device-stages", &line, room));
+        }));
         let Some(trouble) = &run.trouble else {
             let left = run.left_s().filter(|_| !run.stopping).map(told::left).unwrap_or_default();
             let left_w = ui.calc_text_size(&left)[0].ceil();
-            let dl = crate::theme::paint();
-            text(ui, &dl, x + PAD, y, size::ROW, room - left_w - space::WORD, t::TEXT, &told::doing(&run));
-            text(ui, &dl, x + PAD + room - left_w, y, size::ROW, left_w + 1.0, t::DIM, &left);
-            end_at(ui, [x, y + size::ROW + PAD]);
+            layout::column(ui, |column| column.inset(Pad::sides(PAD, space::ICON), |column| {
+                column.put(|room| layout::across(ui, [room, size::ROW], &[Len::REST, Len::Is(left_w)], space::WORD, |n, cell| {
+                    let (words, ink) = if n == 0 { (told::doing(&run), t::TEXT) } else { (left.clone(), t::DIM) };
+                    words::coloured(ui, ink, words::fit(ui, &words, cell.width()));
+                }));
+            }));
             return;
         };
-        end_at(ui, [x, y]);
-        inside(ui, 0.0);
         let mut acts = Vec::new();
         if let Some(mend) = &trouble.mend {
             let (words, does) = told::mend(mend);
@@ -238,8 +226,8 @@ impl Devices {
             acts.push(Button::new("device-said-copy", "Copy", "Copies what went wrong and what the tool said"));
         }
         let note = if self.said { trouble.said.as_str() } else { "" };
-        let hit = Banner { level: Level::Error, words: &trouble.what, amount: "", bar: None, about: &trouble.todo, note, acts: &acts }.show(ui, room);
-        outside(ui, x, PAD);
+        let banner = Banner { level: Level::Error, words: &trouble.what, amount: "", bar: None, about: &trouble.todo, note, acts: &acts };
+        let hit = layout::column(ui, |column| column.inset(Pad::sides(PAD, space::ICON), |column| column.put(|room| banner.show(ui, room))));
         match (hit, &trouble.mend) {
             (Some(0), Some(mend)) => self.mend(cx, device.kind, Some(device), mend),
             (Some(n), mend) if n == usize::from(mend.is_some()) => self.said = !self.said,
@@ -297,9 +285,9 @@ impl Devices {
             feedback::empty(ui, "devices-none", Icon::Device, "ick can't reach devices here", hint, None, room);
             return;
         }
-        scroll(ui, "##device-none", room, || {
-            self.kinds(cx);
-            self.refused(ui, "");
+        Area::here(ui, room).scroll(ui, "##device-none", |column| {
+            column.put(|_| self.kinds(cx));
+            column.put(|_| self.refused(ui, ""));
         });
     }
 
