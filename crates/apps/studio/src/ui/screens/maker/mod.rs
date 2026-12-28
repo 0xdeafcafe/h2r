@@ -126,7 +126,7 @@ pub(in crate::ui) struct Maker {
 }
 
 impl Maker {
-    fn start(&mut self, app: &mut App, way: Way) {
+    fn start(&mut self, app: &mut App, way: Way, focus: bool) {
         app.maker.ui.said = None;
         match way {
             Way::File => app.maker.ui.route = Route::File,
@@ -143,7 +143,9 @@ impl Maker {
                     app.maker.ui.said = Some(Err(why));
                     return;
                 }
-                self.references.focus(way == Way::References);
+                if focus {
+                    self.references.focus(way == Way::References);
+                }
             }
             Way::Like => app.make_show(View::Like),
             Way::Code => app.make_show(View::Code),
@@ -169,12 +171,12 @@ impl Maker {
         if Row::new("maker-use-game-size", "Use its size and type…")
             .list().icon(Icon::Picture).does("Open New picture to choose a game picture for a blank canvas").show(ui).clicked
         {
-            self.start(cx.app, Way::Blank);
+            self.start(cx.app, Way::Blank, false);
         }
         if Row::new("maker-match-game-style", "Match its style…")
             .list().icon(Icon::Star).does("Open Like another and choose a game picture to compare").show(ui).clicked
         {
-            self.start(cx.app, Way::Like);
+            self.start(cx.app, Way::Like, false);
         }
     }
 
@@ -231,11 +233,11 @@ impl Maker {
         let by = isize::from(ui.is_key_pressed(Key::RightArrow)) - isize::from(ui.is_key_pressed(Key::LeftArrow));
         if pressed(Key::Key1) {
             let picture = if cx.app.maker.ui.picture.is_some() { Way::Words } else { Way::Like };
-            self.start(cx.app, picture);
+            self.start(cx.app, picture, false);
         } else if pressed(Key::Key2) {
             cx.app.make_show(View::Code);
         } else if pressed(Key::Key3) {
-            self.start(cx.app, Way::File);
+            self.start(cx.app, Way::File, false);
         } else if !generator {
             return;
         } else if with_references(cx.app) && self.references.keys(cx, by) {
@@ -386,7 +388,7 @@ impl Screen for Maker {
                 bar::End::Right => {}
             });
             if let Some(n) = picked {
-                self.start(cx.app, n);
+                self.start(cx.app, n, true);
             }
             return;
         }
@@ -403,13 +405,13 @@ impl Screen for Maker {
                 }
             });
             if let Some(n) = picked {
-                self.start(cx.app, n);
+                self.start(cx.app, n, true);
             }
             return;
         }
         let width = (cx.room[0] - size::LEFT.0).max(size::COMBO_MIN);
         if let Some(n) = start_choice(ui, selected, width) {
-            self.start(cx.app, n);
+            self.start(cx.app, n, true);
         }
         bar::gap(ui);
         match cx.app.maker.ui.route {
