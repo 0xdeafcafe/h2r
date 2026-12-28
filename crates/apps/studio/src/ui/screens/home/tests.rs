@@ -14,6 +14,8 @@ use crate::app::tags_side::Opened;
 use crate::app::{App, ToolKind};
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button, Step};
+use crate::theme::{self, Theme};
+use crate::ui::kit::card::topic::Grid;
 
 const WIDE: [f32; 2] = [1440.0, 900.0];
 
@@ -223,7 +225,8 @@ fn what_is_taken_off_the_list_can_be_put_back() {
     h.capture(&mut app, 2).unwrap();
     h.step(&mut app, &click("###menu-home-menu-forget")).unwrap();
     h.capture(&mut app, 2).unwrap();
-    assert!(rows(&h).is_empty());
+    assert_eq!(rows(&h), ["ascension"]);
+    assert!(h.scene.find("###start-lead").is_err(), "a single item uses the compact list");
     assert_eq!(app.recent_levels().len(), 1);
     app.work_put_back();
     h.capture(&mut app, 2).unwrap();
@@ -233,7 +236,7 @@ fn what_is_taken_off_the_list_can_be_put_back() {
     h.step(&mut app, &Step::Key(Key::DownArrow, 1)).unwrap();
     h.step(&mut app, &Step::Key(Key::Delete, 1)).unwrap();
     h.capture(&mut app, 2).unwrap();
-    assert!(rows(&h).is_empty());
+    assert_eq!(rows(&h), ["ascension"]);
     assert_eq!(app.work_taken_off(), Some("Mymap"));
 }
 
@@ -304,8 +307,77 @@ fn in_a_narrow_window_what_needs_you_goes_under_the_list() {
         let mut app = scanned(&t);
         h.capture(&mut app, 4).unwrap();
         assert_eq!(h.scene.windows.iter().any(|w| w.name.contains("home-side")), beside, "{size:?}");
-        let (list, topic) = (h.scene.find("###get-started-more-levels").unwrap().0, h.scene.find("###home-topic-level").unwrap().0);
-        assert!(topic[1] >= list[3]);
+        let (topic, _) = h.scene.find("###home-topic-level").unwrap();
+        if beside {
+            let (starters, _) = h.scene.find("###get-started-more-levels").unwrap();
+            assert!(starters[1] >= topic[3], "Getting started leads when there is no history");
+        }
+    }
+}
+
+#[test]
+fn home_card_grid_fits_1000_1440_and_2000_points() {
+    let count = crate::app::guide::TOPICS.len();
+    for (width, across) in [(1000.0, 2), (1440.0, 5), (2000.0, 5)] {
+        let (middle, _) = super::parts::columns(width);
+        for large in [false, true] {
+            let grid = Grid::new(middle, large);
+            assert_eq!(grid.across, across, "{width} pt");
+            assert_eq!(count % grid.across, 0, "every row is full");
+            for n in 0..count {
+                let [a, b] = grid.bounds(n);
+                assert!(a[0] >= 0.0 && b[0] <= middle, "{width} pt, card {n}");
+                assert_eq!([b[0] - a[0], b[1] - a[1]], [grid.width, grid.height]);
+                if n % across != 0 {
+                    let [before, end] = grid.bounds(n - 1);
+                    assert_eq!([a[1], b[1]], [before[1], end[1]]);
+                    assert!(end[0] < a[0]);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn home_layout_shows_getting_started_and_real_recent_work_at_three_widths() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    for width in [1000.0, 1440.0, 2000.0] {
+        let mut picture_pixels = Vec::new();
+        for appearance in [Theme::Light, Theme::Dark] {
+            let _appearance = theme::photograph(appearance);
+            let Ok(mut h) = Headless::new([width, 900.0], 1.0) else { return };
+            let t = Temp::new("home-widths");
+            let mut app = scanned(&t);
+            h.capture(&mut app, 4).unwrap();
+            let (large, _) = h.scene.find("###home-topic-level").unwrap();
+            assert!(rows(&h).is_empty() && h.scene.find("###start-lead").is_err());
+            assert!(h.scene.find("##home-find").is_err());
+
+            let studio = t.0.join("data/studio");
+            std::fs::create_dir_all(&studio).unwrap();
+            std::fs::write(
+                studio.join("work.json"),
+                json!([
+                    {"key": "tag:vehi:rover", "kind": "tag", "group": "vehi", "title": "Rover", "at": 20},
+                    {"key": "package:practice", "kind": "package", "title": "Practice", "at": 10}
+                ]).to_string(),
+            ).unwrap();
+            let mut app = scanned(&t);
+            let opened = level(&app, "ascension");
+            app.remember_level(opened);
+            let (rgba, [pixels, _]) = h.capture(&mut app, 4).unwrap();
+            assert_eq!(rows(&h), ["Rover", "Practice"]);
+            let (recent, _) = h.scene.find("###home-was-tag:vehi:rover||").unwrap();
+            let (compact, _) = h.scene.find("###home-topic-level").unwrap();
+            assert_eq!(recent[3] - recent[1], crate::ui::kit::tokens::size::ROW);
+            assert!(recent[3] <= compact[1] && compact[3] - compact[1] < large[3] - large[1]);
+            let (sound, _) = h.scene.find("###home-topic-sound").unwrap();
+            assert_eq!(compact[3] - compact[1], sound[3] - sound[1]);
+            let [x, y] = [sound[0], sound[1]].map(|v| v as usize + 12);
+            let sample = 4 * (y * pixels as usize + x);
+            picture_pixels.push([rgba[sample], rgba[sample + 1], rgba[sample + 2]]);
+        }
+        assert_eq!(picture_pixels[0], picture_pixels[1], "the kit illustration keeps its colours at {width} pt");
     }
 }
 
