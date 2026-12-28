@@ -486,6 +486,13 @@ impl App {
         self.anim.bench.tag
     }
 
+    /// The graph a call that names none is about: the one whose Clip screen
+    /// is in front, drawn already or not, else the one it showed last.
+    pub(crate) fn clip_asked(&self) -> Option<TagId> {
+        let front = self.clip_in_front().then(|| self.front_tag_doc()).flatten();
+        front.or_else(|| self.clip_graph())
+    }
+
     /// Show graph `tag`, or go on with it as its edits have it by now. Once
     /// a frame, and before a call of the API.
     pub(crate) fn clip_follow(&mut self, tag: TagId) {
