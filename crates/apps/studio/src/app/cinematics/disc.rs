@@ -133,7 +133,7 @@ impl App {
         let Sampled { keys, reading, mut notes } = self.cinematic_cameras(&piece);
         let level = self.cinematics.level().cloned().unwrap_or_default();
         notes.extend(level.unread.iter().map(|why| format!("The level does not give {why}")));
-        let mut doc = Cinematic::new(name, self.session.map_name().unwrap_or_default());
+        let mut doc = Cinematic::new(name, &self.cinematic_map().ok_or("No level is open")?);
         let lenses = told::lenses(&before, &piece.calls);
         let found = Found { level: &level, lenses: &lenses, cameras: &keys, picture: true };
         line::copied(&mut doc, &piece, "", &found).map_err(|e| e.message().to_owned())?;

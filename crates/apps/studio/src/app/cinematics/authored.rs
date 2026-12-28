@@ -500,7 +500,7 @@ fn read_package(data: &Path, package: &str, map: &str) -> Result<(Vec<Cinematic>
 
 impl App {
     /// The open map's name as the documents scope it.
-    fn cinematic_map(&self) -> Option<String> {
+    pub(super) fn cinematic_map(&self) -> Option<String> {
         self.loaded_map().or_else(|| self.session.map_name()).map(str::to_owned)
     }
 
