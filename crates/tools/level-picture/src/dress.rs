@@ -8,7 +8,9 @@
 //! ```
 //!
 //! The water is this module's own: the game's water stage reads the game's
-//! memory. It stands still, and mirrors the sky alone.
+//! memory. It stands still, and mirrors the sky alone. How deep it is at a
+//! pixel is read from what the picture has behind it, so it is seen into, and
+//! foams at its shore, on any level: one off the disc has no height sheet.
 
 use std::sync::Arc;
 
@@ -50,7 +52,15 @@ pub struct Pool {
     pub ripples: f32,
     /// How much it mirrors looked straight down on, 0 to 1.
     pub shine: f32,
-    /// x, y, z, the depth under it, and how much foam lies there.
+    /// How high its waves are and how far from one to the next, world units.
+    #[serde(default)]
+    pub waves: [f32; 2],
+    /// How far out from a shore foam lies and how much, 0 to 1, for water whose
+    /// corners do not know where the shore is.
+    #[serde(default)]
+    pub shore: [f32; 2],
+    /// x, y, z, the depth under it where nothing is seen behind it, and how
+    /// much foam lies there.
     pub corners: Vec<[f32; 5]>,
     pub triangles: Vec<[u32; 3]>,
 }
@@ -108,6 +118,7 @@ impl Dressing {
         }
         for (i, pool) in self.water.iter().enumerate() {
             let look = pool.colour.iter().chain([&pool.clarity, &pool.ripples, &pool.shine]);
+            let look = look.chain(&pool.waves).chain(&pool.shore);
             if !look.chain(pool.corners.iter().flatten()).copied().all(f32::is_finite) || pool.clarity <= 0.0 {
                 return Err(format!("water {i}: a number of it cannot be drawn"));
             }
@@ -122,10 +133,14 @@ impl Dressing {
 /// What every dressing is drawn with, made once.
 struct Pipes {
     layout: wgpu::BindGroupLayout,
+    /// The scene's depth, which the water is drawn by.
+    behind: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
     sampler: wgpu::Sampler,
     sky: wgpu::RenderPipeline,
     water: wgpu::RenderPipeline,
+    /// Its depth alone, for the air drawn over it.
+    water_depth: wgpu::RenderPipeline,
     formats: (wgpu::TextureFormat, wgpu::TextureFormat),
 }
 
@@ -175,6 +190,20 @@ impl DressStage {
         if !sky && worn.water.is_none() {
             return draws;
         }
+        // What stands behind the water is read while it is drawn, so its own
+        // depth goes in after it.
+        let behind = worn.water.is_some().then(|| {
+            let depth = on.depth.texture().create_view(&wgpu::TextureViewDescriptor {
+                label: Some("behind the water"),
+                aspect: wgpu::TextureAspect::DepthOnly,
+                ..Default::default()
+            });
+            on.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("behind the water"),
+                layout: &pipes.behind,
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&depth) }],
+            })
+        });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("dressing sky and water"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -185,8 +214,8 @@ impl DressStage {
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &on.depth,
-                depth_ops: Some(kept()),
-                stencil_ops: on.depth_format.has_stencil_aspect().then(kept),
+                depth_ops: None,
+                stencil_ops: None,
             }),
             ..Default::default()
         });
@@ -196,20 +225,36 @@ impl DressStage {
             pass.draw(0..3, 0..1);
             draws += 1;
         }
-        if let Some((corners, indices, count)) = &worn.water {
-            pass.set_pipeline(&pipes.water);
+        let Some(((corners, indices, count), behind)) = worn.water.as_ref().zip(behind) else { return draws };
+        let sheets = |pass: &mut wgpu::RenderPass<'_>| {
             pass.set_vertex_buffer(0, corners.slice(..));
             pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..*count, 0, 0..1);
-            draws += 1;
-        }
+        };
+        pass.set_pipeline(&pipes.water);
+        pass.set_bind_group(1, &behind, &[]);
+        sheets(&mut pass);
+        drop(pass);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("dressing water's depth"),
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &on.depth,
+                depth_ops: Some(kept()),
+                stencil_ops: on.depth_format.has_stencil_aspect().then(kept),
+            }),
+            ..Default::default()
+        });
+        pass.set_pipeline(&pipes.water_depth);
+        pass.set_bind_group(0, &worn.group, &[]);
+        sheets(&mut pass);
+        draws += 2;
         draws
     }
 }
 
 const UNIFORM: usize = 36;
 /// Floats a corner of the water has in its buffer.
-const CORNER: usize = 11;
+const CORNER: usize = 15;
 
 pub(crate) fn bytes(floats: &[f32]) -> Vec<u8> {
     floats.iter().flat_map(|v| v.to_ne_bytes()).collect()
@@ -289,22 +334,41 @@ impl Pipes {
             ],
         });
 
-        let corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2];
+        let corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2, 4 => Float32x4];
         let corners = [Some(wgpu::VertexBufferLayout {
             array_stride: (CORNER * 4) as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &corner,
         })];
-        let bound = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("dressing"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
+        let depth = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Depth,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
+        let behind = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("behind the water"),
+            entries: &[entry(0, wgpu::ShaderStages::FRAGMENT, depth)],
         });
+        let bound = |groups: &[Option<&wgpu::BindGroupLayout>]| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("dressing"),
+                bind_group_layouts: groups,
+                immediate_size: 0,
+            })
+        };
+        let (alone, over) = (bound(&[Some(&layout)]), bound(&[Some(&layout), Some(&behind)]));
         let pipeline = |name: &str, fragment: &str| {
-            let water = fragment == "fs_water";
+            let water = fragment != "fs_sky";
+            let depth = fragment == "fs_water_depth";
+            let colour = [Some(wgpu::ColorTargetState {
+                format: on.color_format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                // The picture's alpha is the frame's own.
+                write_mask: wgpu::ColorWrites::COLOR,
+            })];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(name),
-                layout: Some(&bound),
+                layout: Some(if water && !depth { &over } else { &alone }),
                 vertex: wgpu::VertexState {
                     module: &module,
                     entry_point: Some(if water { "vs_water" } else { "vs_full" }),
@@ -314,7 +378,7 @@ impl Pipes {
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: on.depth_format,
-                    depth_write_enabled: Some(water),
+                    depth_write_enabled: Some(depth),
                     depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
@@ -324,22 +388,20 @@ impl Pipes {
                     module: &module,
                     entry_point: Some(fragment),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: on.color_format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        // The picture's alpha is the frame's own.
-                        write_mask: wgpu::ColorWrites::COLOR,
-                    })],
+                    targets: if depth { &[] } else { &colour },
                 }),
                 multiview_mask: None,
                 cache: None,
             })
         };
         let (sky, water) = (pipeline("dressing sky", "fs_sky"), pipeline("dressing water", "fs_water"));
+        let water_depth = pipeline("dressing water's depth", "fs_water_depth");
         Pipes {
             sky,
             water,
+            water_depth,
             layout,
+            behind,
             uniform: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("dressing"),
                 size: (UNIFORM * 4) as u64,
@@ -415,6 +477,7 @@ fn water(pools: &[Pool]) -> (Vec<f32>, Vec<u32>) {
         let [r, g, b] = pool.colour;
         for [x, y, z, depth, foam] in &pool.corners {
             corners.extend([*x, *y, *z, *depth, *foam, r, g, b, pool.clarity, pool.ripples, pool.shine]);
+            corners.extend(pool.waves.iter().chain(&pool.shore));
         }
         indices.extend(pool.triangles.iter().flatten().map(|i| first + i));
     }

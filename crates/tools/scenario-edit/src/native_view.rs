@@ -550,6 +550,7 @@ impl NativeLoad {
             game: None,
             layers: None,
             bake: None,
+            pages: sketch::as_bright(&self.pages),
             base_bitmaps: HashMap::new(),
             gpu_refused: Default::default(),
             ..self.clone()

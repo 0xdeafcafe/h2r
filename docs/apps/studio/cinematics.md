@@ -418,7 +418,7 @@ through as they do.
 |---|---|
 | `empty` | nothing |
 | `establishing` (default) | a point at the World view, held 90 ticks |
-| `two-shot` | the view, then a cut to a point 6 units to its left looking at what the view looks at, 75 ticks each |
+| `two-shot` | the view, then a cut to a point 6 units to its left looking at what the view looks at, 75 ticks each. A point that would stand inside a hill stands on top of it |
 | `orbit` | a flag 6 units ahead of the view and four points round it, a cut then three travelled shots of 60 ticks |
 
 Every edit is one step of the shared camera keys (`KeyHistory`) over the
@@ -430,7 +430,9 @@ A document that differs from what the package holds is a row of the
 unsaved-edits list ("Cinematic · <title> · <map> (package source,
 unsaved)"): its Save writes it, Discard puts back the package's (a new one
 goes), Review opens the page on it. The documents are read from the edit
-target when the map opens, and again when it is opened anew.
+target (from Unsorted with none) when the map opens, and again when it is
+opened anew. Taking a saved change back (`change.revert`) reads them again too:
+one with edits of its own keeps them, any other is shown as the package has it.
 
 A JMA shot reads the file with the camera track import's reader
 (`jma::camera_track::camera_frames`): the camera node (`node`, else the one

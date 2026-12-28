@@ -48,7 +48,13 @@ pub(super) fn read(sources: &Path) -> Result<Option<Waters>, String> {
 /// All of a level's water as the game and Studio's picture draw it, in its own
 /// colours; and where its bodies stand on the ground, when it was drawn fine.
 #[derive(Debug, Default)]
-pub(super) struct Drawn(Vec<Sheet>, Vec<Stretch>);
+pub(super) struct Drawn {
+    sheets: Vec<Sheet>,
+    stands: Vec<Stretch>,
+    /// How far out foam lies on each sheet and how much, where there is no
+    /// height sheet for its corners to know the shore by.
+    shores: Vec<[f32; 2]>,
+}
 
 /// Lays `waters` on `ground` and makes its surfaces. With no height sheet
 /// under the level, only rectangles and outlines are laid ([`lay`]).
@@ -58,13 +64,14 @@ pub(super) fn draw(waters: &Waters, ground: Option<Arc<Ground>>, fine: bool) -> 
     let stands = if fine && on_sheet { laid.pools.stands(&laid.ground) } else { Vec::new() };
     let whole = if fine { TRIANGLES } else { TRIANGLES_DRAGGED };
     let each = (whole / laid.pools.all.len().max(1)).clamp(FEWEST, MAX_TRIANGLES / 2);
-    let mut out = Vec::new();
+    let (mut out, mut shores) = (Vec::new(), Vec::new());
     for body in &laid.pools.all {
         let Some(look) = waters.look(&body.look).map(|look| body.of.wears(look)) else { continue };
         let mesh = body.mesh(&laid.ground, &look, each).map_err(|e| e.to_string())?;
         if mesh.triangles.is_empty() {
             continue;
         }
+        shores.push(if on_sheet { [0.0; 2] } else { [look.foam.width, look.foam.amount] });
         let round = |v: f32| (v * 1_000.0).round() / 1_000.0;
         let corners = mesh
             .vertices
@@ -87,7 +94,7 @@ pub(super) fn draw(waters: &Waters, ground: Option<Arc<Ground>>, fine: bool) -> 
             triangles: mesh.triangles,
         });
     }
-    Ok(Drawn(out, stands))
+    Ok(Drawn { sheets: out, stands, shores })
 }
 
 /// How the pattern of body `id` goes along its texture: a river's v runs
@@ -105,18 +112,21 @@ fn drift(waters: &Waters, id: &str) -> [f32; 2] {
 impl Drawn {
     /// Where the bodies stand on the ground, for its shores.
     pub fn stands(&self) -> &[Stretch] {
-        &self.1
+        &self.stands
     }
 
     /// For Studio's picture, in the light level ground gets.
     pub fn pools(&self, light: Option<[f32; 3]>) -> Vec<Pool> {
-        self.0
+        self.sheets
             .iter()
-            .map(|s| Pool {
+            .zip(&self.shores)
+            .map(|(s, shore)| Pool {
                 colour: lit(s.look.colour, light),
                 clarity: s.look.clarity,
                 ripples: s.look.ripples,
                 shine: s.look.shine,
+                waves: [s.look.waves[0], s.look.waves[1]],
+                shore: *shore,
                 corners: s.corners.iter().map(|&[x, y, z, depth, _, foam, ..]| [x, y, z, depth, foam]).collect(),
                 triangles: s.triangles.clone(),
             })
@@ -131,7 +141,7 @@ impl Drawn {
             let look = SheetLook { colour: lit(s.look.colour, light), ..s.look.clone() };
             Sheet { look, ..s.clone() }
         };
-        Doc { sheets: self.0.iter().map(sheet).collect(), sky: sky.map(|s| s.mirror.clone()), ..Doc::default() }
+        Doc { sheets: self.sheets.iter().map(sheet).collect(), sky: sky.map(|s| s.mirror.clone()), ..Doc::default() }
     }
 }
 

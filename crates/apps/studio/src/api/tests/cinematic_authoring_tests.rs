@@ -310,6 +310,14 @@ fn a_saved_cinematic_is_package_source_a_fresh_window_lists() {
     assert_eq!(unsorted["package"], "scratch", "{unsorted}");
     let text = std::fs::read_to_string(t.path(&format!("data/packages/scratch/{source}"))).unwrap();
     assert!(text.contains("name: later"), "{text}");
+
+    // Opened again with still no target, it is read from Unsorted.
+    let mut third = App::new();
+    third.set_data_root(t.path("data"));
+    let mut api3 = Api::new();
+    call(&mut api3, &mut third, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    let l = call(&mut api3, &mut third, m::CINEMATIC_LIST, json!({}));
+    assert_eq!((&l["authored"][0]["name"], &l["authored"][0]["package"]), (&json!("the_arrival"), &json!("scratch")), "{l}");
 }
 
 #[test]
@@ -468,4 +476,24 @@ fn a_mouth_with_nothing_said_is_refused_by_name() {
     let (code, says) = why(&mut app, json!({"clip": line}));
     assert_eq!(code, code::REFUSED);
     assert!(says.contains("gone: the level does not have the sound"), "{says}");
+}
+
+/// Taking a saved change back takes it off the page too, or the next save
+/// would write it again.
+#[test]
+fn a_reverted_save_is_gone_from_the_open_cinematic() {
+    let (_t, mut app, mut api, _) = arrival("cine-revert");
+    let title = |api: &mut Api, app: &mut App, text: &str| {
+        call(api, app, m::CINEMATIC_TITLE_SET, json!({"text": text}));
+        call(api, app, m::CINE_SAVE, json!({}));
+    };
+    title(&mut api, &mut app, "Chapter one");
+    let kept = app.cinematics.authored.doc("the_arrival").unwrap().clone();
+    title(&mut api, &mut app, "Chapter two");
+    assert_ne!(app.cinematics.authored.doc("the_arrival"), Some(&kept));
+    let list = call(&mut api, &mut app, m::CHANGE_LIST, json!({"package": PACKAGE}));
+    let last = list["changes"][0]["id"].clone();
+    call(&mut api, &mut app, m::CHANGE_REVERT, json!({"package": PACKAGE, "id": last}));
+    assert_eq!(app.cinematics.authored.doc("the_arrival"), Some(&kept));
+    assert!(authored_rows(&app).is_empty(), "nothing is left to save");
 }

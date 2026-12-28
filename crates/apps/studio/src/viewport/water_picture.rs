@@ -13,7 +13,7 @@ const DEPTH: f32 = 4.0;
 const CLARITY: f32 = 11.0;
 
 /// Every rectangle of `placed`, each a pool.
-pub(super) fn pools(placed: &[Placed]) -> Vec<Pool> {
+pub(crate) fn pools(placed: &[Placed]) -> Vec<Pool> {
     placed
         .iter()
         .map(|sheet| Pool {
@@ -21,6 +21,8 @@ pub(super) fn pools(placed: &[Placed]) -> Vec<Pool> {
             clarity: CLARITY,
             ripples: 0.5,
             shine: 0.1,
+            waves: [0.0; 2],
+            shore: [1.0, 0.25],
             corners: sheet.ring().map(|[x, y, z]| [x, y, z, DEPTH, 0.0]).to_vec(),
             triangles: vec![[0, 1, 2], [0, 2, 3]],
         })

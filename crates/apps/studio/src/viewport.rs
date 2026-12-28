@@ -41,8 +41,7 @@ pub(crate) mod tools;
 mod volume_faces;
 pub(crate) use volume_faces::{FACE_NAMES, resize_face};
 mod used_marks;
-#[cfg(any(test, not(feature = "native")))]
-mod water_picture;
+pub(crate) mod water_picture;
 pub(crate) mod water_tool;
 pub(crate) mod world_marks;
 pub(crate) mod worn;
