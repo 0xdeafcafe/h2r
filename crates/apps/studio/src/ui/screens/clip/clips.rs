@@ -2,7 +2,8 @@
 //! who plays them and with what. A press shows one. While a clip is asked
 //! what it starts from, a press starts a new one from the clip pressed.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use dear_imgui_rs::{ListClipper, StyleVar, Ui};
 
@@ -38,13 +39,16 @@ pub(super) struct Clips {
     /// A press starts a new clip from the one pressed.
     from: bool,
     naming: Option<Draft<u64>>,
+    /// What each vehicle seat of the level is for, by its label, and the
+    /// tags it was read from.
+    seats: Option<(u64, Rc<BTreeMap<String, String>>)>,
 }
 
 /// A row of the list.
 #[derive(Debug)]
 enum Line<'a> {
     Group(String),
-    Branch { key: String, name: String, count: usize, depth: usize, open: bool },
+    Branch { key: String, name: String, count: usize, note: String, depth: usize, open: bool },
     More { key: String, count: usize, depth: usize },
     Parent { id: map::TagId, name: String, available: bool },
     New { doc: u64, name: String, frames: usize },
@@ -90,49 +94,104 @@ pub(super) fn whose(clip: &AnimSummary) -> String {
     if of.is_empty() { plays(clip.kind).to_owned() } else { format!("{}  {}", plays(clip.kind), of.join(", ")) }
 }
 
+/// The mode a clip of the graph is under.
+fn mode_of(clip: &AnimSummary) -> &str {
+    parts(&clip.name)[0]
+}
+
+/// The modes of standing at a corner and at a low wall, as the disc's
+/// characters have them.
+fn behind_cover(mode: &str) -> bool {
+    ["corner_", "bunker_"].iter().any(|start| mode.starts_with(start))
+}
+
+/// The groups the graph's clips are listed in.
+struct Tree<'l, 'a> {
+    list: &'l Clips,
+    searching: bool,
+    out: Vec<Line<'a>>,
+}
+
+impl<'a> Tree<'_, 'a> {
+    /// A group's row, and whether what is in it is listed.
+    fn branch(&mut self, key: &str, name: &str, count: usize, note: &str, depth: usize) -> bool {
+        let open = self.searching || !self.list.folded.contains(key);
+        self.out.push(Line::Branch { key: key.to_owned(), name: name.to_owned(), count, note: note.to_owned(), depth, open });
+        open
+    }
+
+    /// How many of `count` rows are listed under `key`, and whether a row
+    /// that shows the rest follows them.
+    fn first(&self, key: &str, count: usize) -> (usize, bool) {
+        let long = !self.searching && count > FIRST_CLIPS;
+        (if long && !self.list.expanded.contains(key) { FIRST_CLIPS } else { count }, long)
+    }
+
+    /// The clips of one mode, under the weapon classes in it.
+    fn mode(&mut self, clips: &[&'a AnimSummary], note: &str, depth: usize) {
+        let name = mode_of(clips[0]);
+        let key = format!("mode-{name}");
+        if !self.branch(&key, if name.is_empty() { "Other clips" } else { name }, clips.len(), note, depth) {
+            return;
+        }
+        for class in clips.chunk_by(|a, b| parts(&a.name)[1] == parts(&b.name)[1]) {
+            let with = parts(&class[0].name)[1];
+            let (key, depth) = if with.is_empty() {
+                (key.clone(), depth + 1)
+            } else {
+                let key = format!("class-{name}:{with}");
+                if !self.branch(&key, with, class.len(), "", depth + 1) {
+                    continue;
+                }
+                (key, depth + 2)
+            };
+            let (limit, long) = self.first(&key, class.len());
+            self.out.extend(class.iter().take(limit).map(|&clip| Line::Own { clip, depth, full_name: false }));
+            if long {
+                self.out.push(Line::More { key, count: class.len(), depth });
+            }
+        }
+    }
+
+    /// The modes that go together under one name, each with its note.
+    fn together(&mut self, key: &str, name: &str, modes: &[(&[&'a AnimSummary], &str)]) {
+        if modes.is_empty() || !self.branch(key, name, modes.len(), "", 0) {
+            return;
+        }
+        let (limit, long) = self.first(key, modes.len());
+        for (clips, note) in &modes[..limit] {
+            self.mode(clips, note, 1);
+        }
+        if long {
+            self.out.push(Line::More { key: key.to_owned(), count: modes.len(), depth: 1 });
+        }
+    }
+}
+
 /// The graph's clips with `typed` in their names, under who plays them.
-fn own<'a>(list: &Clips, clips: &'a [AnimSummary], typed: &str) -> Vec<Line<'a>> {
+/// `seats` is what each vehicle seat is for, by the mode its rider is in.
+fn own<'a>(list: &Clips, clips: &'a [AnimSummary], typed: &str, seats: &BTreeMap<String, String>) -> Vec<Line<'a>> {
     let mut found: Vec<&AnimSummary> = clips.iter().filter(|c| c.name.to_lowercase().contains(typed)).collect();
     if list.by_name {
         found.sort_by_cached_key(|clip| clip.name.to_lowercase());
         return found.into_iter().map(|clip| Line::Own { clip, depth: 0, full_name: true }).collect();
     }
     found.sort_by(|a, b| parts(&a.name)[..2].cmp(&parts(&b.name)[..2]).then(a.index.cmp(&b.index)));
-    let mut out = Vec::new();
-    let open = |key: &str| !typed.is_empty() || !list.folded.contains(key);
-    for mode in found.chunk_by(|a, b| parts(&a.name)[0] == parts(&b.name)[0]) {
-        let name = parts(&mode[0].name)[0];
-        let key = format!("mode-{name}");
-        let shown = open(&key);
-        out.push(Line::Branch {
-            key: key.clone(), name: if name.is_empty() { "Other clips" } else { name }.to_owned(),
-            count: mode.len(), depth: 0, open: shown,
-        });
-        if !shown {
-            continue;
-        }
-        for class in mode.chunk_by(|a, b| parts(&a.name)[1] == parts(&b.name)[1]) {
-            let with = parts(&class[0].name)[1];
-            let (key, depth) = if with.is_empty() {
-                (key.clone(), 1)
-            } else {
-                let key = format!("class-{name}:{with}");
-                let shown = open(&key);
-                out.push(Line::Branch { key: key.clone(), name: with.to_owned(), count: class.len(), depth: 1, open: shown });
-                if !shown {
-                    continue;
-                }
-                (key, 2)
-            };
-            let long = typed.is_empty() && class.len() > FIRST_CLIPS;
-            let limit = if long && !list.expanded.contains(&key) { FIRST_CLIPS } else { class.len() };
-            out.extend(class.iter().take(limit).map(|&clip| Line::Own { clip, depth, full_name: false }));
-            if long {
-                out.push(Line::More { key, count: class.len(), depth });
-            }
+    let mut tree = Tree { list, searching: !typed.is_empty(), out: Vec::new() };
+    let (mut seated, mut covered) = (Vec::new(), Vec::new());
+    for mode in found.chunk_by(|a, b| mode_of(a) == mode_of(b)) {
+        let name = mode_of(mode[0]);
+        if let Some(role) = seats.get(name) {
+            seated.push((mode, role.as_str()));
+        } else if behind_cover(name) {
+            covered.push((mode, ""));
+        } else {
+            tree.mode(mode, "", 0);
         }
     }
-    out
+    tree.together("in-a-seat", "In a seat", &seated);
+    tree.together("behind-cover", "Behind cover", &covered);
+    tree.out
 }
 
 impl Clips {
@@ -141,7 +200,20 @@ impl Clips {
         self.from = true;
     }
 
-    fn lines<'a>(&self, app: &App, s: Option<&Showing>, clips: &'a [AnimSummary]) -> Vec<Line<'a>> {
+    fn seats(&mut self, app: &App) -> Rc<BTreeMap<String, String>> {
+        let doc = app.shown_tags();
+        if let Some((rev, seats)) = &self.seats
+            && *rev == doc.rev()
+        {
+            return seats.clone();
+        }
+        let vehicles = doc.tags().iter().filter(|tag| tag.group.0 == *b"vehi").map(|tag| tag.id);
+        let seats = Rc::new(crate::app::props::seat_roles(doc, vehicles, "label"));
+        self.seats = Some((doc.rev(), seats.clone()));
+        seats
+    }
+
+    fn lines<'a>(&self, app: &App, s: Option<&Showing>, clips: &'a [AnimSummary], seats: &BTreeMap<String, String>) -> Vec<Line<'a>> {
         let typed = self.typed.trim().to_lowercase();
         let mine: Vec<u64> = app.clip_graph().map(|tag| app.anim_docs(tag)).unwrap_or_default();
         let fits = |name: &str| name.to_lowercase().contains(&typed);
@@ -161,13 +233,13 @@ impl Clips {
                 out.extend(others);
             }
         }
-        out.extend(own(self, clips, &typed));
+        out.extend(own(self, clips, &typed, seats));
         if !self.by_name && !self.from && typed.is_empty()
             && let Some(graph) = app.clip_graph_read()
         {
             let key = "from-another-graph";
             let open = !self.folded.contains(key);
-            out.push(Line::Branch { key: key.to_owned(), name: "From another graph".into(), count: graph.parents.len(), depth: 0, open });
+            out.push(Line::Branch { key: key.to_owned(), name: "From another graph".into(), count: graph.parents.len(), note: String::new(), depth: 0, open });
             if open {
                 out.extend(graph.parents.iter().map(|&id| {
                     let id = map::TagId(id);
@@ -190,7 +262,8 @@ impl Clips {
             search(ui, "clips-find", Tip::new("Search the clips", "Shows only the clips with these words").key(key), &hint, &mut self.typed, area.width())
         });
         let h = (room[1] - size::PANE_TOOLS - size::PANE_SEARCH - space::ICON).max(size::ROW);
-        let lines = self.lines(cx.app, s, &info.animations);
+        let seats = self.seats(cx.app);
+        let lines = self.lines(cx.app, s, &info.animations, &seats);
         scroll(ui, "##clip-clips", [room[0], h], || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             if lines.is_empty() {
@@ -244,10 +317,10 @@ impl Clips {
         let shown = s.map(|s| s.clip);
         match line {
             Line::Group(words) => row::group(ui, words),
-            Line::Branch { key, name, count, depth, open } => {
+            Line::Branch { key, name, count, note, depth, open } => {
                 let count = if key == "from-another-graph" && *count == 0 { "none".into() } else { thousands(*count) };
                 let hit = Row::new(&format!("clips-{key}"), name).tree(*depth, Some(*open))
-                    .note(&count).does("Open or fold this group").show(ui);
+                    .note(if note.is_empty() { &count } else { note }).does("Open or fold this group").show(ui);
                 if let Some(open) = hit.fold.or_else(|| hit.clicked.then_some(!*open)) {
                     if open { self.folded.remove(key); } else { self.folded.insert(key.clone()); }
                 }
@@ -256,7 +329,7 @@ impl Clips {
                 let expanded = self.expanded.contains(key);
                 let label = if expanded { "Show fewer".to_owned() } else { format!("Show all {}", thousands(*count)) };
                 if Row::new(&format!("clips-more-{key}"), &label).tree(*depth, None)
-                    .does("Change how many clips in this group are listed").show(ui).clicked
+                    .does("Change how much of this group is listed").show(ui).clicked
                 {
                     if expanded { self.expanded.remove(key); } else { self.expanded.insert(key.clone()); }
                 }
@@ -386,7 +459,7 @@ mod tests {
     fn clips_are_under_who_plays_them() {
         let clips = [clip(0, "crouch:rifle:idle", "base"), clip(1, "combat:rifle:idle", "base"), clip(2, "combat:rifle:fire", "overlay"), clip(3, "bow", "base")];
         let words = |typed: &str| -> Vec<String> {
-            let said = own(&Clips::default(), &clips, typed).into_iter().map(|l| match l {
+            let said = own(&Clips::default(), &clips, typed, &BTreeMap::new()).into_iter().map(|l| match l {
                 Line::Branch { name, count, .. } => format!("[{name} {count}]"),
                 Line::Own { clip, .. } => parts(&clip.name)[2].to_owned(),
                 other => panic!("{other:?} is not the graph's"),
@@ -405,11 +478,31 @@ mod tests {
     }
 
     #[test]
+    fn riders_and_cover_have_groups_of_their_own() {
+        let clips = [
+            clip(0, "combat:rifle:idle", "base"), clip(1, "warthog_g:any:idle", "base"), clip(2, "ghost_d:any:idle", "base"),
+            clip(3, "bunker_open:rifle:idle", "base"), clip(4, "corner_open_left:rifle:idle", "base"),
+        ];
+        let seats = [("warthog_g", "Gunner"), ("ghost_d", "Driver"), ("banshee_d", "Driver")];
+        let seats = seats.into_iter().map(|(seat, role)| (seat.to_owned(), role.to_owned())).collect();
+        let mut list = Clips::default();
+        list.folded.extend(["mode-combat", "mode-warthog_g", "mode-ghost_d", "mode-bunker_open", "mode-corner_open_left"].map(str::to_owned));
+        let said: Vec<String> = own(&list, &clips, "", &seats).into_iter().map(|line| match line {
+            Line::Branch { name, count, note, depth, .. } => format!("{depth} {name} {count} {note}").trim_end().to_owned(),
+            other => panic!("{other:?} is not a group"),
+        }).collect();
+        assert_eq!(said, [
+            "0 combat 1", "0 In a seat 2", "1 ghost_d 1 Driver", "1 warthog_g 1 Gunner",
+            "0 Behind cover 2", "1 bunker_open 1", "1 corner_open_left 1",
+        ]);
+    }
+
+    #[test]
     fn clip_groups_page_and_name_order_is_unrestricted() {
         let clips: Vec<_> = (0..6).rev().map(|n| clip(n, &format!("combat:rifle:move_{n}"), "base")).collect();
         let mut list = Clips::default();
         let indexes = |list: &Clips| -> Vec<usize> {
-            own(list, &clips, "").into_iter().filter_map(|line| match line {
+            own(list, &clips, "", &BTreeMap::new()).into_iter().filter_map(|line| match line {
                 Line::Own { clip, .. } => Some(clip.index),
                 _ => None,
             }).collect()
