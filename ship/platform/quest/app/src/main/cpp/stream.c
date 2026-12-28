@@ -49,6 +49,7 @@ static struct ui_link g_link; // under g_fb_lock with the eye socket
 
 // the newest immersive sample, overwritten in place (never queued)
 static struct pose_slot g_slot;
+static struct cursor_settings g_cursor_settings; // under g_queue_lock with the panel
 static struct answer_state g_answer; // the newest answers' panel and rumble, under g_queue_lock
 
 // the pose queue: many producers (the render thread), one consumer
@@ -658,6 +659,7 @@ static void *pose_loop(void *unused) {
                     pthread_mutex_lock(&g_queue_lock);
                     answer_apply(&g_answer, accepted, imm_got, response.panel_valid,
                                  response.panel, response.rumble, view_now_ms());
+                    g_cursor_settings = response.cursor;
                     pthread_mutex_unlock(&g_queue_lock);
                     sent = accepted; // rejected requests keep their edges for retry
                 } else {
@@ -803,10 +805,13 @@ bool stream_answered(void) {
     return answered;
 }
 
-bool stream_panel(float out[12]) {
+bool stream_panel(float out[12], struct cursor_settings *cursor) {
     pthread_mutex_lock(&g_queue_lock);
     bool valid = g_answer.panel_valid && view_panel_fresh(view_now_ms(), g_answer.panel_at_ms);
-    if (valid) memcpy(out, g_answer.panel, sizeof g_answer.panel);
+    if (valid) {
+        memcpy(out, g_answer.panel, sizeof g_answer.panel);
+        *cursor = g_cursor_settings;
+    }
     pthread_mutex_unlock(&g_queue_lock);
     return valid;
 }

@@ -27,8 +27,7 @@
 
 // xr.c's laser, drawn into the eye pass in progress.
 void draw_laser(const int32_t viewport[4], const float eye_pos[3], const float eye_quat[4],
-                const float fov[4], const float a[3], const float b[3], bool on_panel,
-                const float hit[3], const float squat[4], float ray_w, float dot_m);
+                const float fov[4], const float a[3], const float b[3], float ray_w);
 
 #include "ui_surface.h"
 
@@ -57,7 +56,7 @@ static char g_app_error[96];
 
 // the laser of the pointing hand
 static bool g_laser;
-static float g_laser_a[3], g_laser_b[3], g_laser_hit[3];
+static float g_laser_a[3], g_laser_b[3];
 static bool g_cursor;
 static float g_cursor_u, g_cursor_v;
 
@@ -214,7 +213,6 @@ void ui_frame(const struct ui_frame_in *in) {
     if (lh >= 0) {
         memcpy(g_laser_a, ray[lh][0], sizeof g_laser_a);
         memcpy(g_laser_b, ray[lh][1], sizeof g_laser_b);
-        memcpy(g_laser_hit, ray[lh][2], sizeof g_laser_hit);
         g_laser = true;
     }
     struct ui_in mi = {.menu_tap = tap, .trigger = trig[0] || trig[1]};
@@ -275,8 +273,7 @@ void ui_draw_lasers(const int32_t viewport[4], const float eye_pos[3], const flo
     if (!g_menu.open || !g_laser || !g_placed)
         return;
     // no dot here: the panel's bitmap carries it
-    draw_laser(viewport, eye_pos, eye_quat, fov, g_laser_a, g_laser_b, false, g_laser_hit, g_quat,
-               0.004f, 0.0f);
+    draw_laser(viewport, eye_pos, eye_quat, fov, g_laser_a, g_laser_b, 0.004f);
 }
 
 static struct ui_status status_now(void) {

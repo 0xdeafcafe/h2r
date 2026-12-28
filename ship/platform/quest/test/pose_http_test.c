@@ -81,11 +81,14 @@ int main(void) {
     const char panel[] =
         "HTTP/1.1 204 No Content\r\n"
         "x-h2-panel: 0.00000,1.60000,-2.00000,0.00000,0.00000,0.00000,1.00000,"
-        "1.60000,0.90000,0.00400,0.02500,1.00000\r\n\r\n";
+        "1.60000,0.90000,0.00400,0.02500,1.00000\r\n"
+        "x-h2-cursor: 17,1,0.8,40,60,90,0.6,0.4,0.65,0.35\r\n\r\n";
     fixture_reader with_panel = {panel, sizeof(panel) - 1, 0, 1};
     memset(&response, 0, sizeof(response));
     assert(pose_http_read_response(line, bytes, &with_panel, &response));
     assert(response.panel_valid);
+    assert(response.cursor.generation == 17 && response.cursor.covenant);
+    assert(response.cursor.press == 0.6f && response.cursor.smooth_ms == 40);
     assert(response.panel[1] == 1.6f && response.panel[2] == -2.0f && response.panel[6] == 1.0f);
     assert(response.panel[7] == 1.6f && response.panel[8] == 0.9f && response.panel[11] == 1.0f);
 
