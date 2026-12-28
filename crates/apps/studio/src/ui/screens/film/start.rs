@@ -149,7 +149,7 @@ impl Start {
             on_glass(ui, "film-start-long", at, None, &long);
             if film.is_ok() {
                 area.stick(Stick::Centre, [PLAY; 2]).overlay_controls(ui, "film-start-over", |over| {
-                    over.paint(t::GLASS);
+                    over.paint(t::WINDOW);
                     let (icon, name) = if self.stopped { (Icon::Play, "Play") } else { (Icon::Pause, "Pause") };
                     if Tool::new("film-start-play", icon, name, "Moves the picture, or holds it still").side(PLAY).show(ui) {
                         self.stopped = !self.stopped;
