@@ -630,6 +630,41 @@ fn an_official_tag_takes_the_main_file_from_a_community_maps() {
     }
 }
 
+/// The disc's copies of keys Halo PC gave first each take the main file, and
+/// each listed level is walked once for all of them. It was once for every
+/// key: a level's worth of tags read again for each tag that differed.
+#[test]
+fn taking_many_main_files_walks_each_listed_level_once() {
+    let (_d, mut s) = open();
+    let pc = src(SourceKind::Pc, "b40");
+    let keys: Vec<TagKey> = (0..12).map(|i| k(&format!("shared\\bitmap_{i}"))).collect();
+    for (i, key) in keys.iter().enumerate() {
+        s.put(&pc, 1, &tag(key, 1, &[]), h(1 + i as u8)).unwrap();
+    }
+    let refs: Vec<&TagKey> = keys.iter().collect();
+    for (i, stem) in ["b40", "c10"].into_iter().enumerate() {
+        let scnr = key::key(g(b"scnr"), &format!("levels\\{stem}\\{stem}")).unwrap();
+        s.put(&pc, 1, &tag(&scnr, i as u8, &refs), h(50 + i as u8)).unwrap();
+        let mut e = entry(stem, &scnr);
+        e.source = SourceKind::Pc;
+        s.add_level(e).unwrap();
+    }
+    let disc = src(SourceKind::Disc, "a10");
+    for (i, key) in keys.iter().enumerate() {
+        assert_eq!(s.put(&disc, 1, &tag(key, 2, &[]), h(100 + i as u8)).unwrap(), Outcome::New);
+    }
+    assert_eq!(s.closures_worked_out(), 2, "one walk for a level, whatever number of keys");
+    // Each level still reads Halo PC's copy of every one.
+    for stem in ["b40", "c10"] {
+        let entry = s.level(stem).unwrap().clone();
+        for key in &keys {
+            let mut view = s.view(&entry);
+            let read = tags::repo::TagSource::read(&mut view, key).unwrap().unwrap();
+            assert_eq!(read, tag(key, 1, &[]), "{stem}: {key}");
+        }
+    }
+}
+
 /// Rule 3: a community map's failure on a key never stands once an
 /// official source stores it; the community level's own copy stays an
 /// error only for itself when it is imported again.

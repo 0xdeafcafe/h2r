@@ -127,6 +127,8 @@ pub struct Store {
     /// The keys each level's closure reaches, worked out this session when
     /// a key's main file changes hands ([`Store::put`]).
     reached: BTreeMap<String, BTreeSet<TagKey>>,
+    /// How many closures that took ([`Store::closures_worked_out`]).
+    closures: usize,
     /// The conversion memo ([`crate::memo`]).
     pub(crate) memo: crate::memo::Memo,
     /// Every key put or reused since [`Store::log_puts`], while it is on.
@@ -211,6 +213,7 @@ impl Store {
             run_converter: None,
             source_diagnostics: false,
             reached: BTreeMap::new(),
+            closures: 0,
             memo: Default::default(),
             put_log: None,
             made: BTreeMap::new(),
@@ -977,6 +980,10 @@ impl Store {
     /// official source's tag becomes the main file (sandbox lookups read
     /// main files only). Every listed level that read the main file names
     /// the variant from here on.
+    ///
+    /// What such a level reaches stays as it was ([`Store::reaches`]): the
+    /// variant it names has the bytes it read. So a map that takes the main
+    /// files of many keys walks each listed level once, not once for a key.
     fn demote_main(&mut self, key: &TagKey) -> Result<()> {
         let main = self.repo.path_of(key, None);
         let bytes = hostfs::read(&main)?;
@@ -1011,14 +1018,21 @@ impl Store {
                 &self.dir().join("levels").join(format!("{stem}.toml")),
                 text.as_bytes(),
             )?;
-            self.reached.remove(&stem);
         }
         Ok(())
+    }
+
+    /// How many levels were walked from their scenario to find what they
+    /// reach, for keys whose main file changed hands. Each reads every tag of
+    /// the level, so it stays at one for a level.
+    pub fn closures_worked_out(&self) -> usize {
+        self.closures
     }
 
     /// The keys a listed level's closure reaches, worked out once a session.
     fn reaches(&mut self, stem: &str) -> Result<&BTreeSet<TagKey>> {
         if !self.reached.contains_key(stem) {
+            self.closures += 1;
             let entry = &self.levels[stem];
             let mut view = View::new(&mut self.repo, &entry.variants);
             let c = closure(&mut view, std::slice::from_ref(&entry.scenario))
