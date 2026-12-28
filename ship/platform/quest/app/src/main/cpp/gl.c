@@ -27,6 +27,8 @@ static GLint g_mvp, g_model, g_tex, g_rect, g_fov_x, g_fov_y, g_solid, g_disc;
 static GLint g_inset_rect, g_inset_win, g_feather, g_half_texel;
 static GLint g_show_cursor;
 static GLuint g_cursor[2][2]; // [covenant][pressed]
+static GLuint g_package_cursor[2]; // [pressed]
+static enum cursor_mode g_cursor_mode;
 
 GLuint g_external; // the decoder's texture (GL_TEXTURE_EXTERNAL_OES)
 
@@ -136,6 +138,10 @@ static GLuint cursor_texture(const uint8_t *png, size_t size) {
         return 0;
     const AImageDecoderHeaderInfo *info = AImageDecoder_getHeaderInfo(decoder);
     int w = AImageDecoderHeaderInfo_getWidth(info), h = AImageDecoderHeaderInfo_getHeight(info);
+    if (w != 128 || h != 128) {
+        AImageDecoder_delete(decoder);
+        return 0;
+    }
     size_t stride = (size_t)w * 4;
     uint8_t *rgba = malloc(stride * h);
     GLuint texture = 0;
@@ -154,6 +160,23 @@ static GLuint cursor_texture(const uint8_t *png, size_t size) {
     free(rgba);
     AImageDecoder_delete(decoder);
     return texture;
+}
+
+// Called before the eye loop, never while holding the pose queue lock.
+void gl_update_cursor(const struct cursor_art *art) {
+    glDeleteTextures(2, g_package_cursor);
+    memset(g_package_cursor, 0, sizeof g_package_cursor);
+    g_cursor_mode = art->mode;
+    if (art->mode != CURSOR_PICTURE)
+        return;
+    glActiveTexture(GL_TEXTURE1);
+    g_package_cursor[0] = cursor_texture(art->png, art->rest);
+    g_package_cursor[1] = cursor_texture(art->png + art->rest, art->pressed);
+    glActiveTexture(GL_TEXTURE0);
+    if (!g_package_cursor[0] || !g_package_cursor[1]) {
+        LOGE("Cannot read the package cursor pictures. Using a dot.");
+        g_cursor_mode = CURSOR_DOT;
+    }
 }
 #endif
 
@@ -232,6 +255,8 @@ int gl_init(void) {
     glUniform1i(glGetUniformLocation(g_program, "uCursor"), 1);
     g_show_cursor = glGetUniformLocation(g_program, "uShowCursor");
 #ifndef H2QUEST_GAME
+    g_cursor_mode = CURSOR_STOCK;
+    memset(g_package_cursor, 0, sizeof g_package_cursor);
     glActiveTexture(GL_TEXTURE1);
     g_cursor[0][0] = cursor_texture(dot_human, sizeof dot_human);
     g_cursor[0][1] = cursor_texture(dot_human_pressed, sizeof dot_human_pressed);
@@ -393,7 +418,8 @@ void gl_draw_solid(const int32_t viewport[4], const float pos[3],
 void gl_draw_cursor(const int32_t viewport[4], const float pos[3],
                     const float quat[4], const float fov[4], const mat4 model,
                     bool covenant, bool pressed) {
-    GLuint texture = g_cursor[covenant][pressed];
+    GLuint texture = g_cursor_mode == CURSOR_STOCK ? g_cursor[covenant][pressed]
+                   : g_cursor_mode == CURSOR_PICTURE ? g_package_cursor[pressed] : 0;
     if (!texture) {
         static const float white[4] = {1, 1, 1, 1};
         gl_draw_solid(viewport, pos, quat, fov, 0.05f, 100.0f, model, white, true);

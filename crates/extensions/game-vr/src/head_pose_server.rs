@@ -819,6 +819,7 @@ struct Request {
     method: String,
     path: String,
     body: Vec<u8>,
+    cursor_art: bool,
 }
 
 /// Reads one HTTP/1.1 request (the request line, the headers, then
@@ -831,6 +832,7 @@ fn read_request(reader: &mut BufReader<TcpStream>) -> Option<Request> {
     let method = parts.next()?.to_owned();
     let path = parts.next()?.to_owned();
     let mut length = 0usize;
+    let mut cursor_art = false;
     loop {
         let mut header = String::new();
         reader.read_line(&mut header).ok()?;
@@ -841,6 +843,8 @@ fn read_request(reader: &mut BufReader<TcpStream>) -> Option<Request> {
         let lower = header.to_ascii_lowercase();
         if let Some(value) = lower.strip_prefix("content-length:") {
             length = value.trim().parse().unwrap_or(0);
+        } else if let Some(value) = lower.strip_prefix("x-h2-cursor-art:") {
+            cursor_art = value.trim() == "1";
         }
     }
     if length > 16 * 1024 { return None; }
@@ -848,7 +852,45 @@ fn read_request(reader: &mut BufReader<TcpStream>) -> Option<Request> {
     if length > 0 {
         reader.read_exact(&mut body).ok()?;
     }
-    Some(Request { method, path, body })
+    Some(Request { method, path, body, cursor_art })
+}
+
+/// One cache per pose socket. A reconnect always picks up the whole pair,
+/// even if another headset has already seen this package.
+#[derive(Default)]
+struct CursorDelivery {
+    sent: Option<(u64, bool)>,
+}
+
+impl CursorDelivery {
+    fn update(
+        &mut self,
+        revision: u64,
+        covenant: bool,
+        load: impl FnOnce(bool) -> Option<crate::pointer_cursor::HeadsetCursor>,
+    ) -> Option<(String, Vec<u8>)> {
+        let key = (revision, covenant);
+        if self.sent == Some(key) {
+            return None;
+        }
+        self.sent = Some(key);
+        let Some(mut art) = load(covenant) else {
+            return Some(("x-h2-cursor-art: 0,0,0,0,0\r\n".into(), Vec::new()));
+        };
+        let [r, g, b] = art.colour;
+        // A 128 by 128 RGBA image is 64 KiB before PNG framing.
+        let valid = 1..=96 * 1024;
+        if art.picture && valid.contains(&art.rest.len()) && valid.contains(&art.pressed.len()) {
+            let split = art.rest.len();
+            art.rest.append(&mut art.pressed);
+            Some((format!("x-h2-cursor-art: 2,{r},{g},{b},{split}\r\n"), art.rest))
+        } else {
+            if art.picture {
+                eprintln!("head pose: cursor picture missing or too large, using a dot");
+            }
+            Some((format!("x-h2-cursor-art: 1,{r},{g},{b},0\r\n"), Vec::new()))
+        }
+    }
 }
 
 /// The `x-h2-rumble` answer header line: the game's left and right motors
@@ -913,6 +955,7 @@ fn serve(mut stream: TcpStream) {
     let mut reader = BufReader::new(clone);
     let opened_in = generation();
     let mut poster = PosterGuard(false);
+    let mut cursor = CursorDelivery::default();
     while let Some(request) = read_request(&mut reader) {
         // A closed service answers nothing and applies nothing.
         if generation() != opened_in {
@@ -1011,11 +1054,26 @@ fn serve(mut stream: TcpStream) {
             }
             _ => ("HTTP/1.1 404 Not Found", "text/plain", Vec::new()),
         };
-        let (status, kind, body) = answer;
+        let (mut status, mut kind, mut body) = answer;
         let rumble = if request.method == "POST" && request.path == "/pose" && is_immersive(&request.body) {
             // The menu panel's placement rides the same answer
             // (`x-h2-panel`, absent unless a menu is up or a cutscene plays now).
-            rumble_header(input_hands::headset::Headset::global().rumble()) + &crate::menu_panel::header()
+            let (panel, species) = crate::menu_panel::header_and_species();
+            let mut headers = rumble_header(input_hands::headset::Headset::global().rumble()) + &panel;
+            if request.cursor_art && status == "HTTP/1.1 204 No Content"
+                && let Some(covenant) = species
+                && let Some((header, pngs)) = cursor.update(
+                    crate::pointer_cursor::revision(), covenant, crate::pointer_cursor::headset,
+                )
+            {
+                headers.push_str(&header);
+                if !pngs.is_empty() {
+                    status = "HTTP/1.1 200 OK";
+                    kind = "application/octet-stream";
+                    body = pngs;
+                }
+            }
+            headers
         } else {
             String::new()
         };
@@ -1297,6 +1355,37 @@ pub fn close() -> bool {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+
+    #[test]
+    fn cursor_art_follows_the_package_and_profile_once_per_connection() {
+        let pair = |covenant: bool| Some(crate::pointer_cursor::HeadsetCursor {
+            picture: true,
+            colour: [12, 34, 255],
+            rest: vec![1, 0, u8::from(covenant)],
+            pressed: vec![3, 4],
+        });
+        let mut socket = CursorDelivery::default();
+        let first = socket.update(4, false, pair).unwrap();
+        assert_eq!(first.0, "x-h2-cursor-art: 2,12,34,255,3\r\n");
+        assert_eq!(first.1, [1, 0, 0, 3, 4]);
+        assert!(socket.update(4, false, |_| panic!("already sent")).is_none());
+        assert_eq!(socket.update(4, true, pair).unwrap().1, [1, 0, 1, 3, 4]);
+        assert_eq!(CursorDelivery::default().update(4, false, pair).unwrap(), first);
+        let dot = socket.update(5, true, |covenant| {
+            let mut art = pair(covenant)?;
+            art.picture = false;
+            Some(art)
+        }).unwrap();
+        assert_eq!(dot, ("x-h2-cursor-art: 1,12,34,255,0\r\n".into(), vec![]));
+        let oversized = socket.update(6, true, |covenant| {
+            let mut art = pair(covenant)?;
+            art.pressed.resize(96 * 1024 + 1, 0);
+            Some(art)
+        }).unwrap();
+        assert_eq!(oversized, dot);
+        let stock = socket.update(7, true, |_| None).unwrap();
+        assert_eq!(stock, ("x-h2-cursor-art: 0,0,0,0,0\r\n".into(), vec![]));
+    }
 
     #[test]
     fn the_key_wait_does_not_end_while_the_next_frame_is_the_key() {

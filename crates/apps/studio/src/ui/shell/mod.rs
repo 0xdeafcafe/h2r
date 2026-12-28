@@ -413,6 +413,10 @@ impl Studio {
     /// document, the panes round it and the foot.
     pub(super) fn page_frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: Page, r: Rect, actions: &mut Vec<Action>) {
         self.follow_split(app);
+        // A press on another page must never rebind a button.
+        if page != Page::Link(crate::app::shell::LinkPage::Controls) {
+            app.controls_cancel();
+        }
         let n = self.shell.screen_of(app, page);
         // The frame is off the window while it draws, so a screen can use
         // the rest of it.

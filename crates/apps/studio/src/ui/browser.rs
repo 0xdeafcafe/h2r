@@ -107,6 +107,10 @@ pub(crate) struct Studio {
 }
 
 impl Studio {
+    fn script_picture(&mut self, _app: &mut App, _gpu: &mut Gpu<'_>) -> Option<(dear_imgui_rs::TextureId, [u32; 2])> {
+        None
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             viewport: ViewportView::new(),
@@ -322,7 +326,13 @@ impl Studio {
             _ if screens::lips::has_keys(app) => Context::Lips,
             _ if screens::cinematic::has_keys(app) => Context::Cinematic,
             _ if screens::playlists::has_keys(app) => Context::Playlists,
+            Page::Scripts => Context::LevelScripts,
+            Page::Doc(Doc::Skulls) => Context::Skulls,
+            Page::Doc(Doc::Campaigns) => Context::Campaigns,
+            Page::Doc(Doc::GameContent) => Context::GameContent,
+            Page::Doc(Doc::Rules) => Context::Script,
             _ if screens::fonts::has_keys(app) => Context::Fonts,
+            Page::Link(LinkPage::Controls) => Context::Controls,
             Page::Tag | Page::Doc(Doc::Tag(_)) if self.tags.data_active => Context::TagData,
             // History answers its own keys.
             Page::Link(LinkPage::History) => Context::History,

@@ -170,7 +170,7 @@ catalogue ──► the window's menus, and the system's on macOS
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command pane.... Edit follows the panel with the keys |
 | View | Back, Forward, Home (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Sky and air, Review, Assistant, Layout ▸ (Fold the panes away, Lock layout, Reset layout) |
 | Level | Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Forge (⇧F), Block-out (⇧B), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Skybox (⌥⌘K), Light (L). A tool's row takes it in hand and brings World forward. Then Change colours together (⌥⌘R), Level picture (⌥⌘I), the level's colours and pictures ([colour.md](design/colour.md#change-many)) |
-| Tag | Library, Clear tag filters, Extract, Strings, Fonts, UI screens, HUD |
+| Tag | Library, Clear tag filters, Extract, Strings, Fonts, Cursors and buttons, Menus and HUD, HUD |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Running game ▸ (Session, Rendering, Objects), Physics, Profiler, VR |
 | Animate | Pose, New cinematic, Cinematic drafts, Captures (Theater's clips are inside it) |
 | Tools | Check, Devices, Live account, History, Materials, Write rules, Bots and training, Settings (⌘,), Component kit |
@@ -243,7 +243,7 @@ package or a file brings it in front of Home.
 | Make | `make` | its own page (`page:make`): [pictures like another, and pictures and sounds from code](asset-makers.md#the-make-page) |
 | Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Settings, Component kit | `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `settings`, `kit` | its own page (`page:<key>`): the tool in the document ([Tool pages](#tool-pages)) |
 | VR | `vr` | its own page (`page:vr`): the [VR](design/vr.md) screen |
-| Captures, Strings, Fonts | `films`, `strings`, `fonts` | their own screens |
+| Captures, Strings, Fonts, Cursors and buttons | `films`, `strings`, `fonts`, `controls` | their own screens |
 | UI, HUD | `ui`, `hud` | their tool's document tab, open with no screen or HUD in it |
 | Playlists, Skulls, Campaigns, Game content | `playlists`, `skulls`, `campaigns`, `game-content` | a tab of its own, open with nothing in it until it is closed |
 | Game content | `game-content`, or `game-content:<origin>` for the game types from one place (`built-in`, `example`, `package`) | the Game setup document's list (`game_setup.hub`). Closing it hides it, with no prompt |

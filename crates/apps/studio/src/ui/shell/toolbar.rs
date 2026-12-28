@@ -706,7 +706,7 @@ mod tests {
     #[test]
     fn a_cleared_history_keeps_the_place_in_front() {
         let mut app = App::new();
-        for page in ["games", "strings", "fonts"] {
+        for page in ["games", "strings", "fonts", "controls"] {
             app.open_page(page).unwrap();
         }
         let front = app.front_page();

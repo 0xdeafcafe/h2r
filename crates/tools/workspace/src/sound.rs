@@ -279,7 +279,10 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     }
 }
 
-pub fn data_check(_: &Job<'_>) -> Result<(), Failure> {
+pub fn data_check(job: &Job<'_>) -> Result<(), Failure> {
+    if job.item.source.as_deref() == Some(crate::controls::FILE) {
+        crate::controls::decode(&job.item.maps, job.source)?;
+    }
     Ok(())
 }
 

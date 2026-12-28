@@ -6,21 +6,12 @@ Code: `crates/apps/studio/src/ui/screens/playlists/` (`Playlists`), `crates/apps
 Tests: `crates/apps/studio/src/ui/screens/playlists/tests.rs`, `crates/apps/studio/src/app/playlist_live_tests.rs`, `crates/apps/studio/src/api/tests/playlists_tests.rs`, `crates/tools/hopper-edit/src/players.rs`.
 Switch: none.
 
-```text
-+-Playlists----------+ [Save][Open v][Export] | [Add a map v][Duplicate][Take out]
-|  1  Rumble Pit  12 | +--------------------------------------------+ +-Playlist--Live: 1 change-+
-| [2  Team Slayer  8]| | The game draws one of these for every      | | v The map picked    1 of 8 |
-|  3  Team Skirm.  9 | | match, the ones with more weight more often| |   Level      [Lockout    v]|
-|  4  Unused         | | +--------+ Team Slayer on Lockout          | |   Game type  [Team Slayerv]|
-|  5  Big Team     7 | | |(picture| Slayer, teams     [100  ] 12.5% | |   Forge map  [As on discv] |
-|  ...               | | +--------+                                 | |   Weight     [100        ] |
-| 16  Unused         | | +--------+ Team Slayer on Midship          | | v Words                    |
-|                    | | |(picture| Slayer, teams     [200  ] 25.0% | |   Title      Team Sl. 11/15|
-|                    | | +--------+                                 | | v Players                  |
-|                    | |                                            | |   Teams [2] Fewest [4] ... |
-+--------------------+ +--------------------------------------------+ | > Fill it from an old one  |
- L picks another level, G another game type                           +-- Not as Live has them ----+
-```
+Playlists lists the 16 slots on the left. The middle shows the selected
+rotation. Pick a level to see its larger disc picture and edit the entry
+on the right. Changes below the rotation compares the draft with Live.
+
+The Source menu switches between the four sources. Add a map, Duplicate,
+Take out and Export apply to the draft. The window's Save writes the package.
 
 Playlists are a Live admin's. **Playlists** is in the Live menu for an admin
 alone, and every other way in is refused for anyone else
@@ -41,8 +32,16 @@ of its own.
 
 ## What a playlist plays
 
-A row a map: the level's picture, the game type, the Forge map it is played
-as, its weight, and how much of the time it is drawn. A playlist has 1 to 100.
+Each rotation row has a level picture, game type, weight and chance.
+A playlist holds 1 to 100 entries. Search the rotation by level or
+game type. Search the slots separately by number or title. Both searches
+leave the chances unchanged. **Also on this level** links to matches on
+the same level in other slots of the draft.
+
+Drag the bar or type the number. The scale follows the largest weight in
+the whole playlist, holds still during a drag and grows when held at its
+right edge. Undo takes back the whole drag. The Players section sets
+limits. Studio has no Live feed for current player counts and omits them.
 
 Halo 2 has no voting. The game draws an entry at random for every match, by
 weight, so the weight is the one control there is over what is played.
@@ -80,9 +79,9 @@ whole.
 
 ## Live
 
-The Live pane says what the open playlists would change for everyone, a
-sentence each: a playlist taken off, a level more, a weight, a size. A press on
-one shows it.
+The Changes pane aligns Live and draft values across the whole file.
+Choose a changed playlist to see its rotation. Compare reads the served
+set without publishing anything.
 
 | Button | Does | Off when |
 |---|---|---|
@@ -101,7 +100,7 @@ The page is the same one, open to anyone, with no Live
 
 | Part | The browser's |
 |---|---|
-| On Live now, and the Live pane | Say "Not in the browser" |
+| On Live now, and the Changes pane | Say "Not in the browser" |
 | Export | **Download**: the file, and beside it one of the Forge maps it plays |
 | A file | Its Forge maps are opened after it, from their own file |
 | Level | Its picture is read from the disc that is open |
@@ -116,13 +115,14 @@ h2studio's side of it in `native.rs` beside it.
 |---|---|
 | Nothing open | The four places playlists come from |
 | Not an admin | Says so, with the way to the Live menu |
-| Something the game would not take | A mark in the list, and the reason over the maps and in the Live pane |
+| Something the game would not take | A mark in the list, and the reason over the maps and in the Changes pane |
 | Reading or sending | A notice over the window |
 
 ## Keyboard
 
 | Key | Does |
 |---|---|
+| Left or Right on a weight | Change by one. Hold Shift to change by ten |
 | Tab, arrows, Return | Every row, tool and field. A map is picked as the ring comes to it |
 | N | Adds a map. The list stays open for more |
 | L, G | Another level or game type for the map picked |

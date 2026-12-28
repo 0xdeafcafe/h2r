@@ -101,6 +101,17 @@ bool pose_slot_take(struct pose_slot *slot, struct h2_immersive *out);
 /// The sample just taken did not get through: its edge presses go on.
 void pose_slot_failed(struct pose_slot *slot, const struct h2_immersive *lost);
 
+/// A change travels once with its panel. The receiver owns the pair of
+/// concatenated PNGs until it hands them to the render thread.
+enum cursor_mode { CURSOR_STOCK = 0, CURSOR_DOT = 1, CURSOR_PICTURE = 2 };
+struct cursor_art {
+    bool changed;
+    enum cursor_mode mode;
+    uint8_t rgb[3];
+    size_t rest, pressed;
+    uint8_t *png;
+};
+
 /// Settings from the same answer as the displayed panel.
 struct cursor_settings {
     uint32_t generation;

@@ -407,7 +407,7 @@ impl References {
         {
             return Some("Confirm how many things use this before replacing it");
         }
-        if !draft.update && draft.tag.trim().is_empty() {
+        if draft.control.is_none() && !draft.update && draft.tag.trim().is_empty() {
             return Some("Name the new tag first");
         }
         None
@@ -435,7 +435,12 @@ impl References {
             }
         } else {
             let map_available = report.as_ref().is_ok_and(|v| v["map_available"] == true);
-            destination(ui, cx.app, map_available);
+            if let Some(target) = &draft.control {
+                let title = format!("Keep in {}", target.label());
+                keep::words(cx, Level::Info, &title);
+            } else {
+                destination(ui, cx.app, map_available);
+            }
             if let Ok(quote) = &report
                 && let Some(draft) = cx.app.maker.ui.picture.as_mut().filter(|d| d.target.is_none())
             {

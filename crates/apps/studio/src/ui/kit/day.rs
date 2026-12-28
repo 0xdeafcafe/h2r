@@ -216,3 +216,52 @@ mod tests {
         assert!(air(50.0)[2] > air(50.0)[0] && air(0.0)[0] > air(0.0)[2]);
     }
 }
+
+/// Whole hours for a match. Without an override the map chooses the hour,
+/// so there is no thumb until the first press.
+pub(crate) fn match_hour(ui: &Ui, wide: f32, hour: Option<i32>, off: Option<&str>) -> Option<i32> {
+    let _off = crate::ui::kit::touch::disabled::off(ui, off);
+    let [x, y] = ui.cursor_screen_pos();
+    let w = wide.max(1.0);
+    let tip = Tip::new("Start hour", "Drag or press Left or Right to set the starting light for this game type");
+    let on = tight(ui, || touch(ui, "##match-hour", [w, DAY], &tip));
+    let mut next = None;
+    if off.is_none() && crate::ui::kit::touch::posed().is_none() {
+        if on.hovered || on.held {
+            ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+        }
+        if on.held && !on.focused || on.pressed {
+            next = Some(hour_at((ui.io().mouse_pos()[0] - x) / w).round() as i32);
+        }
+        for (key, step) in [(Key::LeftArrow, -1), (Key::RightArrow, 1)] {
+            if on.key(ui, key) {
+                next = Some(hour.map_or(12, |h| h + step));
+            }
+        }
+    }
+    let dl = theme::paint();
+    let at = |h: i32| x + w * h as f32 / HOURS;
+    let sky = |h: i32| air(-((h as f32 / HOURS) * std::f32::consts::TAU).cos() * HIGH);
+    for h in 0..24 {
+        dl.add_rect_across([at(h), y], [at(h + 1), y + DAY], theme::ink(sky(h)), theme::ink(sky(h + 1)));
+        fill(&dl, [at(h), y + DAY - if h % 6 == 0 { 14.0 } else { 6.0 }], [at(h) + 1.0, y + DAY], t::DIM);
+    }
+    for h in WRITTEN {
+        let label = format!("{h:02}");
+        let width = ui.calc_text_size(&label)[0].ceil().min(w);
+        let left = (at(h as i32) - width * 0.5).clamp(x, (x + w - width).max(x));
+        text(ui, &dl, left, y + DAY, size::ROW, width + 1.0, t::DIM, &label);
+    }
+    if let Some(h) = hour {
+        let left = at(h);
+        fill(&dl, [left - 1.0, y], [left + 1.0, y + DAY], t::TEXT);
+        let centre = [left.clamp(x + SUN, (x + w - SUN).max(x + SUN)), y + DAY * 0.5];
+        dl.add_circle(centre, SUN + 1.5, theme::ink(t::WINDOW)).filled(true).build();
+        dl.add_circle(centre, SUN, theme::ink(t::GOLD)).filled(true).build();
+    }
+    finish(ui, &dl, [x, y], [x + w, y + DAY], on.focused, false);
+    end_at(ui, [x, y + DAY + size::ROW]);
+    next.map(|h| (h - 1).rem_euclid(24) + 1).filter(|h| Some(*h) != hour)
+}
+
+pub(crate) const MATCH_HEIGHT: f32 = DAY + size::ROW;

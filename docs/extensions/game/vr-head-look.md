@@ -1279,7 +1279,7 @@ dead connection cannot freeze the head.
 | Store (drawing) | `input_hands::hands::set_at`; `input_hands::hands::current()` as posted, `at(instant)` carried on by `p + v dt` and `exp(w dt/2) * q` for at most 50 ms; silent for `HELD_FOR` (1 s) reads `None`. The gun's per-draw placement and `vr.hands` read it; nothing in the sim does |
 | Admit (sim) | `input_hands::hand_admit::submit(0, Sample)`: head, hands, grips and right stick as one sample keyed `(epoch, id)`, read only by the tick ([Admitted inputs](#admitted-inputs)) |
 | Pad | `input_hands::headset::Headset::push`; the backend `HeadsetPads` is the game's port 0 pad |
-| Answer | the 204 carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer, and, while a menu is up or a cutscene plays, `x-h2-panel` with `x-h2-cursor` for an interactive menu ([vr-menu-panel.md](vr-menu-panel.md)) |
+| Answer | the 204 (200 when sending cursor pictures) carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer, and, while a menu is up or a cutscene plays, `x-h2-panel` with `x-h2-cursor` for an interactive menu ([vr-menu-panel.md](vr-menu-panel.md)) |
 
 `pad.b` and `pad.edge` use one mask per Touch control (`input_hands::headset::bit`, matching `pose.h` on the headset); the masks and what each control does are the table under [the pad](#hands-and-pad) above and `headset::BINDINGS`.
 

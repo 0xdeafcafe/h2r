@@ -747,13 +747,15 @@ pub(crate) fn files_over_window() -> bool {
 }
 
 /// The whole-window outline while files from the Finder are over it.
-pub(crate) fn files_overlay(ui: &Ui, assistant: bool, references: bool) {
+pub(crate) fn files_overlay(ui: &Ui, app: &crate::App, assistant: bool, references: bool) {
+    use crate::app::shell::{LinkPage, Page};
     if !with(|s| s.files) {
         return;
     }
     let words = match (assistant, references) {
         (true, _) => "Drop to send it along with your message",
         (_, true) => "Drop a picture to add it as a reference",
+        _ if app.front_page() == Page::Link(LinkPage::Controls) => app.controls.drop_hint(),
         _ => "Drop to open a level or add files to your project",
     };
     crate::ui::kit::drag::files_feedback(ui, words);

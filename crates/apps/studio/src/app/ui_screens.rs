@@ -288,6 +288,15 @@ impl UiScreens {
         self.stale = None;
     }
 
+    /// Try another page against the same disc and language without changing
+    /// the selection or the live page in the menu editor.
+    pub(crate) fn use_source_of(&mut self, other: &Self) {
+        if self.files != other.files {
+            self.set_files(other.files.clone());
+        }
+        self.set_say(other.say());
+    }
+
     /// The words every screen is drawn with.
     pub fn say(&self) -> Say {
         self.say

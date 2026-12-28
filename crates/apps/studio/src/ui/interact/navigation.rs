@@ -61,7 +61,7 @@ pub(crate) fn pane_context(page: Page, panel: Option<Panel>) -> Option<Context> 
         Panel::Library => Some(Context::Browser),
         Panel::TagData => Some(Context::TagData),
         Panel::Outliner if page == Page::World => Some(Context::Outliner),
-        Panel::Scripts => Some(Context::Global),
+        Panel::Scripts => Some(Context::LevelScripts),
         _ => None,
     }
 }
@@ -124,7 +124,7 @@ mod tests {
         }
         links!(
             Home, Vr, Session, Rendering, Objects, Profiler, Devices, Guide, Games, Pose, Extract,
-            Films, Strings, Fonts, Make, History, Shortcuts, NewPicture,
+            Films, Strings, Fonts, Controls, Make, History, Shortcuts, NewPicture,
             GenerateLightmaps, Training, Settings, Kit,
         );
     }

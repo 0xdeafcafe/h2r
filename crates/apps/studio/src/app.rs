@@ -236,11 +236,14 @@ pub mod encounters_live;
 pub mod recording_check;
 pub mod recordings;
 pub mod script_edit;
+pub(crate) mod script_live;
+pub(crate) mod script_sample;
 pub mod scripts;
 pub mod shared_refs;
 pub mod effect_edit;
 pub mod fx;
 pub mod font_edit;
+pub mod controls;
 /// Films and screenshots: the browser, the film player and the screenshot
 /// viewer's document (docs/apps/studio/films.md).
 pub mod dates;
@@ -835,6 +838,8 @@ pub enum Action {
     /// toolbar's Save, File > Save and Cmd+S while Fonts is in
     /// front (`App::save_action`).
     SaveFont,
+    /// Save the cursors, headset pointer settings and button sets together.
+    SaveControls,
     /// The VR page's Save: the holds, scopes, pacing and buttons changed.
     SaveVr,
     /// Level > Forge: Forge mode on for the open level, with its variant
@@ -1403,6 +1408,7 @@ pub struct App {
     pub cinematic_drafts: cinematic_drafts::Drafts,
     /// The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
     pub font_edit: font_edit::FontEdit,
+    pub controls: controls::Desk,
     /// Films & Screenshots (docs/apps/studio/films.md).
     pub films: films::Films,
     /// What the package page shows and has picked.
@@ -1833,6 +1839,7 @@ impl App {
             scripts: ScriptsTool::default(),
             cinematic_drafts: cinematic_drafts::Drafts::default(),
             font_edit: font_edit::FontEdit::default(),
+            controls: controls::Desk::default(),
             films: films::Films::default(),
             changes_page: changes_view::ChangesPage::default(),
             map_text: map_text::MapText::default(),
@@ -2758,6 +2765,11 @@ impl App {
             Action::OpenFonts => self.open_link_page(shell::LinkPage::Fonts),
             Action::OpenFont(name) => self.font_open(&name),
             Action::SaveFont => self.font_save(),
+            Action::SaveControls => {
+                if let Err(why) = self.controls_save() {
+                    self.error(why);
+                }
+            }
             Action::SaveVr => {
                 if let Err(why) = self.save_vr() {
                     self.error(format!("VR did not save: {why}"));

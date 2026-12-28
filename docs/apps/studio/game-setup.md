@@ -51,47 +51,44 @@ Game content
 | > Examples         3 |  [ Bumper Cars    ] [ Capture the Flag    ] |   Duel                |
 +----------------------+---------------------------------------------+-----------------------+
 
-Game type page: Slayer, Presets lens
-+----------------------+--------------------------------------------------------------------+
-| Presets              | New Start | Copy Delete | Play Export | Only    [Rules|Presets|Map setup] |
-|  SWAT     11 changed | Name                  [SWAT                                    ]    |
-|  Duel      5 changed | Description           [No shields, no motion sensor             ]    |
-|                      | Shields: None · Starting weapon: Battle Rifle · Motion sensor off  |
-|                      | v Match options 5, 1 changed                                       |
-|                      || Score to win         [50                                       ] was 25 |
-|                      |  Time limit (seconds) [480                             8 minutes]   |
-+----------------------+--------------------------------------------------------------------+
+Game type page, Match
++----------------------+--------------------------------------+----------------------+
+| Presets              | Start from   Export   Only changed   | Options              |
+| Search   + Copy Take |                                      | Name and description |
+|  SWAT                |       Test level and objectives      | Find an option       |
+|  Duel                |                                      | Match options        |
+| Test level           |                                      | Team options         |
+| Search               | Start time                           | Equipment            |
+|  Level pictures      | 00       06       12       18     24 | Script options       |
+|                      | Use level light   Sun moves   Length |                      |
++----------------------+--------------------------------------+----------------------+
 ```
 
 ## How it works
 
 ### Skulls
 
-The page shows a card for each skull, in the engine's order. The fifteen
-retail skulls come from `content::skull_about::ABOUT`, the game's own table. Our six follow from
-index 15 (`content::skull_set::KEYS`).
+The centre shows fifteen Halo 2 skulls and six extras in engine order.
+The model is read from the campaign disc, shaded with the game's silver
+or gold bone and engraved with its own mark from `font::strokes`.
+While the model loads or when there is no disc, the kit engraves the
+same mark on the corresponding painted base from `content/ui/art`.
+The skull's name lights up
+when picked. Full brightness and the tick mean it belongs to the set.
+Click to inspect, then double-click, press Space or use the tick to
+change membership. Search matches names, effects and missions. Filter
+by membership or multiplayer eligibility.
 
-```
-+------------------+--------------------------------------------+----------------------+
-| Skull sets       | New                                        | Properties           |
-|  Floaty        2 | Halo 2's skulls                            | v Skull set  2 skulls|
-|  Winter Storm  1 | [ Anger      [x] ] [ Assassins       [ ] ] |   Name  [Floaty    ] |
-|                  | [ Black Eye  [ ] ] [ Blind           [ ] ] |   Saves to  skulls/..|
-|                  | This game's skulls                         | v Low gravity        |
-|                  | [ Low gravity [x]] [ Fall damage     [ ] ] |   In the set  [x] On |
-|                  |                                            | v Effect             |
-|                  |                                            |   Gravity  [0.30 x]= |
-+------------------+--------------------------------------------+----------------------+
-```
-
-A card has the skull's name, what it does, and at its right the box that
-says whether the set has it (`Card::member`). A press on the box turns the
-skull on or off; a press on the rest of the card picks it, and a double
-press does what the box does. The cards share the width of the page.
+Search the saved rows at the left. Each shows its members in miniature.
+**Duplicate set** (Cmd+D) makes a named copy with the same dials in the
+current edit target. Save, Discard or Cancel resolves a changed set first.
+Undo restores the original file until the copy is saved.
 
 **Properties** has the set (its name and where it saves) and the skull
 picked: its box, what it does, its tier, whether a multiplayer game may
 name it (`live_proto::skulls::MULTIPLAYER`) and the level that stocks it.
+A matching mission in the disc catalogue opens from its picture. The
+difficulty and tier come from `content::skull_about::ABOUT`.
 Our skulls have the effect's dials too, each a number that is dragged or
 typed, with the mark that says it was moved and puts it back. A dial's
 default is the effect's constant (`game_core::skulls_custom`).
@@ -172,10 +169,23 @@ the missions, the level states, Add mission and the mission inspector.
 
 ### Game content
 
-**Game > Game types > Game types** (`SetupAction::Hub`) shows every game
-type there is (`Doc::GameContent`, titled Game content, drawn by
-`ui/screens/game_content/`). The page has no Save and no dirty mark of its
-own. Its rows are `App::game_content_rows`, kept until a save or **Read them
+**Game content** (`Doc::GameContent`, drawn by `ui/screens/game_content/`)
+switches between **Objects** and **Game types**. The catalogue has no Save
+or dirty mark. Without an open level it starts on Game types.
+
+**Objects** groups the displayed map's tags by kind. Search matches names,
+kinds and tag paths. Choose a picture row to turn the model, change its
+lighting, try a look or preview damage. Return opens its tag. **Edit model**
+opens the referenced model where available. These previews leave the tag alone.
+
+**Placements** lists positions in the open scenario, including collection
+spawn points where a particular object is one possible outcome. Pick one to
+see its coordinates, facing and camera view. Return or **Show in level**
+frames the actual scenario row. A separate map browsed in Tags has no
+open scenario. Its objects show no placements from the other map.
+See `app/game_setup/objects.rs` and `game_content.list` with `objects` true.
+
+**Game types** rows are `App::game_content_rows`, kept until a save or **Read them
 again**. A row is one `.rules` file:
 
 | Origin | From |
@@ -189,7 +199,7 @@ again**. A row is one `.rules` file:
 | Game types (left) | A tree: All, then Yours, Built in and Examples with their counts, and the game types under each. A press on a place shows its cards alone, a press on a game type picks it, a double click opens it |
 | The document | A card for each: the icon of its type, its name and what it is. The cards stand in folding groups, each package by name first, then Built in and Examples. One that does not build says why in place of what it is |
 | Properties (right) | The picked one: what it is, why it does not build, Open and Play, the type it is based on, where it is from, its presets (a press opens that one) and the entries of the open playlists that play it |
-| The bar | New, Open, Play, Map setup, Show the file, Read them again, and the search |
+| The bar | New game type, Edit rules, Test this type, Map setup, Show the file, Read them again and the search |
 | Status bar | How many there are, and how many do not build: a press picks the first |
 
 What a game type is comes from its script's `about` line, else from its type
@@ -210,19 +220,18 @@ a changed script asks first.
 ### Game type page
 
 A row opens one game type (`App::game_type_open`) in the rules editor's
-document (`Doc::Rules`), seen through its lenses. The page shows all
-three on every view, so the switch never moves (`LENSES` in `ui/screens/game_type/mod.rs`);
-only Firefight and Siege have a map setup (`game_type.status`'s
-`map_mode`), and any other game type's **Map setup** says it needs nothing,
-with **Open Forge**, where the map's own spawns are set, or **Open a level**
-while none is open. A map setup with no multiplayer map open says what to
+document (`Doc::Rules`), seen through its lenses. The switch puts Match before Script.
+With a level open, Firefight and Siege keep a third tab for Map setup.
+Other types use Edit in Forge from Match to change the level's own spawns.
+The saved Map setup view still opens by address. When no level is open
+it offers Open a level. A map setup with no multiplayer map open says what to
 open, with **Open a level**. With one open, **Show on the map** goes to the
 World with the same pane beside the picture (`ui/screens/game_type/map.rs`):
 
 | Lens | Shows | Save writes |
 |---|---|---|
-| Rules | the script, its options, scenarios and the running game ([Game types](design/game-types.md)) | the file, rules and presets, to the edit target |
-| Presets | the file's presets and the selected one's form | the same file |
+| Script | the script, its options, scenarios and the running game ([Game types](design/game-types.md)) | the file, rules and presets, to the edit target |
+| Match | the presets, test level, clock and options | the same file |
 | Map setup | the open map's Firefight or Siege editor | the map variant of the open map |
 
 Rules and Presets are one file: one dirty mark and one Save
@@ -254,6 +263,8 @@ its tab reads that name, and its first Save writes `<name>.rules`
 
 ### Presets lens
 
+The tab reads **Match**. Scripts, saved addresses and agent calls keep the lens name `presets`.
+
 The source is the one truth: the lens reads the presets from the script's
 text each time it changes (`presets::parse`), and every change it makes
 is written back into that text (`Preset` → `rules::preset::render` →
@@ -261,9 +272,14 @@ is written back into that text (`Preset` → `rules::preset::render` →
 
 | Area | Holds |
 |---|---|
-| Bar | **New preset** (a free name, nothing set), **Start from** (a copy of one of the file's, or a `.h2variant` file), **Duplicate**, **Delete** (Undo brings it back, so nothing asks), **Play it**, **Export**, and **Only what it changes**. At 32 presets nothing more can be added |
-| **Presets** pane | in front of the Library until that is picked; a row a preset in source order, with how many values it changes (**11 changed**; then the values only the Rules lens shows, **11 changed +2**, or **Rules sets 2** for a preset of only those; **No changes** only for one that sets nothing). Its tooltip has its description and those values |
-| Form | **Name** and **Description**, stored when the field is left; what the preset changes in a line (`presets::preset_summary`: **First to 50 · Time limit: 8 minutes · Shields: Overshields · Motion sensor off**); with no disc, a line that says so and **Open a disc or a map**; the record's settings in the variant's sections (`Schema::pages_for`), each open when it holds a value the preset sets; then **The script's options** |
+| Bar | Start from a preset or import a variant, export the picked preset and show only changed values |
+| Presets | Search, add, duplicate and delete above the list. F2 renames the focused row. Delete removes it and Undo brings it back. F7 or the row menu plays the preset on the open level. The file holds up to 32 presets. |
+| Test level | Filter multiplayer levels and open one from the person's disc. Pictures come from the level catalogue. |
+| Centre | Drag or use arrows to turn, scroll or use + and - to zoom, pick a marker or press Return for the next one, and press F to fit. A menu picture without a camera has no markers or relighting. Drag the clock or use Left and Right for whole hours. Use level light clears the starting hour. Sun moves and day length control the cycle. These edit the script defaults, even with no preset selected. Each drag is one Match undo step. |
+| Options | Name and description, a search and the game variant settings by section, followed by the script options. |
+
+Numeric time limits show minutes, converted back to whole seconds in the
+variant record. Disc choices retain their labels and values.
 
 **Only what it changes** leaves out every value the preset does not set. A
 value set by a line no source names is in neither count: the form says how
@@ -288,7 +304,7 @@ Each setting gets the control its values call for (`presets/lines.rs`,
 | two values, off and on | a box | the disc's choices; else `rules::settings::TABLE`'s `Bool`, or bounds `0..=1` |
 | named values (shields, vehicle sets, respawn modifier) | a list of the names. More than 10 of them (the weapons) have the names that are no one choice first (Map Default, None, Random), then the rest from A to Z, and a long list has a search | the disc's choices; else the table's `Choice` names, a value it does not name shown as `N (unnamed)` |
 | rounds | a list: **1 round**, **2 rounds**, **4 rounds**, **6 rounds**, **First to 2**, **First to 3**, **First to 4** (`presets::ROUNDS`, from the round resolution: [notes/2026-11-27-next-round.md](../../formats/rules/notes/2026-11-27-next-round.md)) | the disc's choices; else this |
-| a real number | a number that is dragged or typed, held to what the setting stores (`presets::setting_bounds`), the unit in its name (**Time limit (seconds)**), and in the box what the value means (`presets::number_meaning`): **No limit** for a score or time limit of 0, **Unlimited** lives at 0, **Off** for another setting whose 0 is none (a hill that never moves), a time of a minute or more in words (**8 minutes**) | the rest |
+| a real number | a number that is dragged or typed, held to what the setting stores (`presets::setting_bounds`), the unit in its name (**Respawn time (seconds)**), and in the box what the value means (`presets::number_meaning`): **No limit** for a score or time limit of 0, **Unlimited** lives at 0, **Off** for another setting whose 0 is none (a hill that never moves), a time of a minute or more in words (**8 minutes**) | the rest |
 
 Without the disc's definitions the sections are the built-in model's
 (`variants::schema::FALLBACK_SECTIONS`, one per setting:

@@ -11,6 +11,7 @@ use crate::app::App;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Replace {
     New,
+    DuplicateSkulls,
     Open { package: String, path: String },
 }
 
@@ -68,10 +69,7 @@ impl App {
     pub(in crate::app) fn open_one_discard(&mut self, what: Saved) {
         let setup = &mut self.game_setup;
         match what {
-            Saved::Skulls => {
-                setup.skulls.set = setup.skulls.saved.clone();
-                setup.skulls.steps = Default::default();
-            }
+            Saved::Skulls => setup.skulls.discard(),
             Saved::Campaign => match setup.campaign.saved.clone() {
                 Some((info, missions)) => {
                     setup.campaign.info = info;
@@ -103,6 +101,7 @@ impl App {
 
     fn skulls_replace_now(&mut self, next: Replace) -> Result<(), String> {
         match next {
+            Replace::DuplicateSkulls => self.duplicate_skulls(),
             Replace::New => self.game_setup.skulls.apply(skulls::SkullsEdit::New),
             Replace::Open { package, path } => self.skulls_open(&package, &path).map_err(|e| e.to_string()),
         }
@@ -154,6 +153,7 @@ impl App {
 
     fn campaign_replace_now(&mut self, next: Replace) -> Result<(), String> {
         match next {
+            Replace::DuplicateSkulls => Err("Choose a skull set to duplicate".to_owned()),
             Replace::New => self.game_setup.campaign.apply(campaign::CampaignEdit::New),
             Replace::Open { package, path } => self.campaign_open(&package, &path).map_err(|e| e.to_string()),
         }

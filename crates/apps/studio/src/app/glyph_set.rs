@@ -219,6 +219,7 @@ pub struct GameGlyphs {
     /// How wide each is, in the order of `units`, and how tall a line of
     /// them.
     wide: Vec<u32>,
+    heights: Vec<u32>,
     line: u32,
 }
 
@@ -240,6 +241,7 @@ impl GameGlyphs {
         let line = (i32::from(font.header.ascent) + i32::from(font.header.descent)).clamp(8, 64) as u32 + 2;
         // A weapon's is much wider than it is tall.
         let wide: Vec<u32> = found.iter().map(|(_, g)| u32::from(g.record.width).clamp(1, MOST)).collect();
+        let heights = found.iter().map(|(_, g)| u32::from(g.record.height)).collect();
         let cell = wide.iter().copied().max().unwrap_or(line).max(line);
         let (width, height) = (COLS * cell, (found.len() as u32).div_ceil(COLS) * cell);
         let mut rgba = vec![0u8; (width * height * 4) as usize];
@@ -258,7 +260,7 @@ impl GameGlyphs {
         let units: Vec<u16> = found.iter().map(|(unit, _)| *unit).collect();
         let place = units.iter().enumerate().map(|(n, unit)| (*unit, n)).collect();
         let sheet = Arc::new(Picture { width, height, rgba });
-        Some(Self { font: name.to_owned(), units, cell, cols: COLS, sheet, place, wide, line })
+        Some(Self { font: name.to_owned(), units, cell, cols: COLS, sheet, place, wide, heights, line })
     }
 
     /// The icons of the font that has the most, the first of those that
@@ -291,8 +293,17 @@ impl GameGlyphs {
 
     /// `unit`'s picture alone.
     pub fn picture(&self, unit: u16) -> Option<Picture> {
+        self.crop(*self.place.get(&unit)?, self.line)
+    }
+
+    /// The font record alone, without the space below it on a line.
+    pub fn cell_picture(&self, unit: u16) -> Option<Picture> {
         let n = *self.place.get(&unit)?;
-        let (i, width, height) = (n as u32, self.wide[n], self.line.min(self.cell));
+        self.crop(n, self.heights[n])
+    }
+
+    fn crop(&self, n: usize, height: u32) -> Option<Picture> {
+        let (i, width, height) = (n as u32, self.wide[n], height.min(self.cell));
         let (left, top) = (i % self.cols * self.cell + (self.cell - width) / 2, i / self.cols * self.cell);
         let row = |y: u32| (((top + y) * self.sheet.width + left) * 4) as usize;
         let rgba = (0..height).flat_map(|y| self.sheet.rgba[row(y)..row(y) + (width * 4) as usize].iter().copied()).collect();

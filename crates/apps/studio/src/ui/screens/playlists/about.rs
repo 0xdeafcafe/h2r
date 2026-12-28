@@ -4,12 +4,13 @@
 
 use dear_imgui_rs::Ui;
 use hopper_edit::map_variants::{MapVariantChoice, level_name};
-use hopper_edit::model::{self, EditHopper, EditRecord, MAX_WEIGHT};
+use hopper_edit::model::{self, EditHopper, EditRecord};
 use hopper_edit::players::{self, MOST, Players};
 use hopper_edit::presets::{self, PRESETS, ResolvedGame};
 use live_proto::hopper::{HopperType, MAX_DESCRIPTION, MAX_TITLE, defaults};
 
-use super::entries::{chance, plays, weigh};
+use super::entries::plays;
+use crate::ui::kit::{card::picture, row::Row};
 use super::{Writing, edit, own, pick};
 use crate::app::{Action, PlaylistEdit, playlist_variants};
 use crate::ui::kit::bar;
@@ -42,6 +43,8 @@ pub(super) struct About {
     /// What is typed in the search of an open list.
     find: String,
     picked: bool,
+    related: bool,
+    pub(super) jump: Option<(usize, u64)>,
     words: bool,
     title: Option<Draft<(usize, String)>>,
     players: bool,
@@ -51,7 +54,7 @@ pub(super) struct About {
 
 impl Default for About {
     fn default() -> Self {
-        Self { ask: None, find: String::new(), picked: true, words: true, title: None, players: true, old: true, games: false }
+        Self { ask: None, find: String::new(), picked: true, related: false, jump: None, words: true, title: None, players: true, old: false, games: false }
     }
 }
 
@@ -94,25 +97,34 @@ impl About {
                 return words_in(ui, "There is no playlist here yet. Pick what to make of it on the page.");
             }
             if let Some(n) = on {
-                self.entry(cx, h, n, &h.records[n], writing);
+                self.entry(cx, h, n, &h.records[n]);
             }
             self.words(cx, h, writing);
             self.players(cx, h, writing);
+            if let Some(n) = on {
+                self.other_entries(cx, h, &h.records[n]);
+            }
             self.old(cx, h);
             self.games(cx);
         });
         self.ask = None;
     }
 
-    fn entry(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper, n: usize, r: &EditRecord, writing: &mut Writing) {
+    fn entry(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper, n: usize, r: &EditRecord) {
         let ui = cx.ui;
         let note = format!("{} of {}", n + 1, h.records.len());
         self.picked |= self.ask.is_some();
-        if !opens(ui, "playlist-picked", "The map picked", &note, &mut self.picked) {
+        if !opens(ui, "playlist-picked", "Entry", &note, &mut self.picked) {
             return;
         }
         let playlist = h.index;
         let level = level_name(r.id);
+        if let Some((id, pic)) = own::picture(cx.app, r.id)
+            && let Some(texture) = cx.studio.map_list.picture(cx.gpu, &id, &pic)
+        {
+            let height = (ui.content_region_avail()[0] * 0.48).min(144.0);
+            picture::in_well(ui, height, [pic.width as f32, pic.height as f32], texture);
+        }
         let tip = Tip::new("Level", "What it is played on");
         let mut to = None;
         property("playlist-level", tip).show(ui, |w, _| {
@@ -168,21 +180,29 @@ impl About {
             edit(cx, PlaylistEdit::MapVariant { playlist, entry: n, variant });
         }
 
-        let mut weight = r.weight() as f32;
-        let mut changed = false;
-        let tip = Tip::new("Weight", "How often it is drawn against the others, 1 to 1,000");
-        property("playlist-weight", tip).show(ui, |w, _| {
-            changed = Number::new("playlist-weight", tip, w).step(1.0, 0).ends([1.0, MAX_WEIGHT as f32]).show(ui, &mut weight);
-        });
-        if changed {
-            weigh(cx, writing, n, r.key, weight);
+    }
+
+    fn other_entries(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper, record: &EditRecord) {
+        let Some(all) = cx.app.hoppers.hoppers() else { return };
+        let matches: Vec<_> = all.iter().filter(|p| p.index != h.index && !p.clear && !model::is_unused(p))
+            .flat_map(|p| p.records.iter().filter(|r| r.id == record.id).map(move |r| (p, r))).collect();
+        if matches.is_empty() || !opens(cx.ui, "playlist-other", "Also on this level", &matches.len().to_string(), &mut self.related) {
+            return;
         }
-        words_in(ui, &format!("Drawn for {} of the matches.", chance(model::chances(h)[n])));
+        for (p, r) in matches {
+            let id = format!("playlist-other-{}-{}", p.index, r.key);
+            let name = super::name(p);
+            let (game, _) = plays(cx.app, r);
+            let hit = Row::new(&id, &name).list().note(&game).does("Show this entry in the other playlist").show(cx.ui);
+            if hit.clicked || hit.opened {
+                self.jump = Some((p.index, r.key));
+            }
+        }
     }
 
     fn words(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper, writing: &mut Writing) {
         let ui = cx.ui;
-        if !opens(ui, "playlist-words", "Words", "", &mut self.words) {
+        if !opens(ui, "playlist-words", "Playlist", "", &mut self.words) {
             self.title = None;
             return;
         }

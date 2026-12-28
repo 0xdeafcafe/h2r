@@ -14,7 +14,6 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, mid, scroll};
-use crate::ui::kit::words::paragraph;
 use crate::ui::kit::{bar, menu};
 use crate::ui::shell::Cx;
 
