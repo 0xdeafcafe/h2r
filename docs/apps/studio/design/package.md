@@ -44,7 +44,7 @@ skip a value, and where coverage is unknown. Levels covers the whole package.
 
 | Gesture, key | Does |
 |---|---|
-| Click, the arrows | Shows it before and after. **About** is of what is picked |
+| Click, the arrows | Shows it before and after and opens its **Selected change** details |
 | Shift, Command and click | Picks up to it; picks it as well |
 | Double-click, Return | Opens it where it is edited: the tag on that field, on a level that has it, or the item's own page |
 | T | Switch between the model and the texture when both are available |
@@ -166,9 +166,10 @@ page. **Its history** goes to [History](history.md) with this package alone.
 | Show its folder | Opens the local package's folder on the desktop |
 | Keep in Git | Repository controls for a local package that is safe to share ([Keep a package in Git](../project-history.md#keep-a-package-in-git)) |
 
-While something it changes is picked, the pane is of that: what it sets, its
-levels, the levels that skip it, the packages that set the same field, and what
-can be done with it. Escape has the package again.
+While a change is picked, **Selected change** shows what it sets, its levels,
+the levels that skip it, the packages that set the same field and the
+available actions. **About** remains available beside **Selected change** or
+**Sharing**. Escape clears the change selection.
 
 A field is written when it is left or on Return. Escape leaves it as it was.
 

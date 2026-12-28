@@ -276,13 +276,17 @@ impl Screen for Package {
         }
         let mut panes = self.changes.own_panes(app);
         let editable = app.package_document.read.as_ref().is_some_and(|r| r["editable"] == true);
-        if editable && app.changes_page.view == View::Sharing {
+        let sharing = editable && app.changes_page.view == View::Sharing;
+        let picked = editable && app.changes_page.view != View::Files && app.changes_page.lead().is_some();
+        if sharing {
             panes.push(Pane::new("share-items", "Changes", Icon::List, Place::Foot).size(super::changes::SHELF_H));
             panes.push(Pane::new("sharing", "Sharing", Icon::Upload, Place::Right));
-            return panes;
+        } else {
+            panes.push(Pane::new("about", if picked { "Selected change" } else { "About" }, Icon::Info, Place::Right));
         }
-        let picked = editable && app.changes_page.view != View::Files && app.changes_page.lead().is_some();
-        panes.push(Pane::new("about", if picked { "Selected change" } else { "About" }, Icon::Info, Place::Right));
+        if sharing || picked {
+            panes.push(Pane::new("package-details", "About", Icon::Info, Place::Right));
+        }
         if editable {
             #[cfg(feature = "native")]
             panes.push(Pane::new("ai-notes", "AI notes", Icon::Chat, Place::Right));
@@ -313,7 +317,7 @@ impl Screen for Package {
             return;
         }
         match id {
-            "about" => self.about.draw(cx, &mut self.cards.pictures, &read),
+            "about" | "package-details" => self.about.draw(cx, &mut self.cards.pictures, &read),
             #[cfg(feature = "native")]
             "ai-notes" => self.notes.draw(cx, read["id"].as_str().unwrap_or_default()),
             "share-items" => {
