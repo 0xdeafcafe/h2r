@@ -16,6 +16,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::feedback::Level;
+use crate::ui::kit::layout::{self, Area, Dock, Len, Stick};
 use crate::ui::kit::{bar, button, feedback, tabs};
 use crate::ui::shell::{Bars, Cx, Pane, Place, Screen, Status};
 use content::controls::CursorSet;
@@ -129,22 +130,38 @@ impl Controls {
         Some((texture, [pic.width, pic.height]))
     }
 
-    fn desktop(&mut self, cx: &mut Cx<'_, '_>) {
+    fn desktop(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
+        let [w, h] = area.size();
         let gap = size::TOOL.min(w * 0.1);
         let selector = size::TOOL + space::icon();
-        let canvas = 352.0;
-        let menu = [472.0, 354.0];
+        let canvas = size::EMPTY_WIDTH;
+        let menu = [size::DIALOG_WIDTH, size::DIALOG_WIDTH * 3.0 / 4.0];
         let scale = ((w - gap) / (canvas + menu[0])).min((h - selector) / menu[1]).clamp(0.0, 1.0);
-        let side = (canvas * scale).floor().max(1.0);
-        let menu = menu.map(|d| (d * scale).floor().max(1.0));
-        let left = crate::ui::kit::touch::mid(x, w, side + gap + menu[0]);
-        let top = crate::ui::kit::touch::mid(y, h, menu[1]).max(y + selector);
-        ui.set_cursor_screen_pos([left, top - selector]);
+        let side = (canvas * scale).floor();
+        let [menu_w, menu_h] = menu.map(|d| (d * scale).floor());
+        if side < 1.0 || menu_h < 1.0 {
+            return;
+        }
+        let pair = area.stick(Stick::Centre, [side + gap + menu_w, selector + side.max(menu_h)]);
+        let mut dock = Dock::new(ui, pair);
+        dock.top(selector, |_| Self::desktop_state(cx));
+        let mut pictures = Dock::new(ui, dock.rest());
+        pictures.gap(gap).left(Len::Is(side), |canvas| {
+            canvas.stick(Stick::TopLeft, [side; 2]).draw(ui, |canvas| self.hot_spot(cx, canvas.width()));
+        });
+        let pressed = cx.app.controls.pressed;
+        let set = cx.app.controls.cursor_set().clone();
+        pictures.fill(|preview| {
+            preview.stick(Stick::TopLeft, [menu_w, menu_h]).draw(ui, |preview| {
+                self.preview.draw(cx, &set, pressed, None, false, preview.size());
+            });
+        });
+    }
+
+    fn desktop_state(cx: &mut Cx<'_, '_>) {
         if let Some(i) = tabs::named(
-            ui,
+            cx.ui,
             "controls-state",
             &["controls-rest", "controls-pressed"],
             &[("Rest", "Edit the cursor with the button up"), ("Pressed", "Edit the cursor with the button down")],
@@ -152,11 +169,14 @@ impl Controls {
         ) {
             cx.app.controls.pressed = i == 1;
         }
+    }
+
+    fn hot_spot(&mut self, cx: &mut Cx<'_, '_>, side: f32) {
+        let ui = cx.ui;
         let pressed = cx.app.controls.pressed;
         let image = self.texture(cx, cx.app.controls.cursor, pressed);
         let mut set = cx.app.controls.cursor_set().clone();
         let hot = set.hot[usize::from(pressed && !set.same)];
-        ui.set_cursor_screen_pos([left, top]);
         let (over, edit) = canvas::canvas(ui, image.map(|p| p.0), side, hot, cx.app.controls.stock().then_some(COPY));
         cx.app.controls.over_picture = over;
         match edit {
@@ -168,8 +188,25 @@ impl Controls {
             Some(Edit::Make) => cx.app.controls_make(),
             None => (),
         }
-        ui.set_cursor_screen_pos([left + side + gap, top]);
-        self.preview.draw(cx, &set, pressed, None, false, menu);
+    }
+
+    fn view(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
+        match cx.app.controls.view {
+            View::Screen => self.desktop(cx, area),
+            View::Headset => {
+                area.draw(cx.ui, |area| {
+                    let d = &cx.app.controls;
+                    let (set, vr, both, pressed) = (d.cursor_set().clone(), d.headset(), d.both, d.pressed);
+                    self.preview.draw(cx, &set, pressed, Some(&vr), both, area.size());
+                });
+            }
+            View::Buttons => {
+                area.draw(cx.ui, |area| {
+                    cx.room = area.size();
+                    self.buttons.draw(cx, false);
+                });
+            }
+        }
     }
 }
 
@@ -269,23 +306,17 @@ impl Screen for Controls {
         interact::panel(cx.ui, interact::Panel::Page);
         self.ready(cx);
         self.keys(cx);
-        if let Some(why) = cx.app.controls.error.as_ref() {
-            let y = cx.ui.cursor_screen_pos()[1];
-            feedback::explain(cx.ui, Level::Warning, why, cx.room[0]);
-            cx.room[1] = (cx.room[1] - (cx.ui.cursor_screen_pos()[1] - y)).max(1.0);
-        }
-        if !cx.app.controls.ready() {
-            return;
-        }
-        match cx.app.controls.view {
-            View::Screen => self.desktop(cx),
-            View::Headset => {
-                let d = &cx.app.controls;
-                let (set, vr, both, pressed) = (d.cursor_set().clone(), d.headset(), d.both, d.pressed);
-                self.preview.draw(cx, &set, pressed, Some(&vr), both, cx.room);
+        let ui = cx.ui;
+        layout::column_wide(ui, cx.room[0], |column| {
+            if let Some(why) = cx.app.controls.error.as_ref() {
+                column.put(|width| feedback::explain(ui, Level::Warning, why, width));
             }
-            View::Buttons => self.buttons.draw(cx, false),
-        }
+            if cx.app.controls.ready() {
+                column.put(|width| {
+                    self.view(cx, Area::here(ui, [width, ui.content_region_avail()[1]]));
+                });
+            }
+        });
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
