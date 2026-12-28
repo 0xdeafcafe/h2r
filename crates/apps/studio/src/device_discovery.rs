@@ -797,6 +797,14 @@ pub fn discover(data: &Path, sources: &[(Kind, PathBuf)], xbox: Option<&str>) ->
 /// Start a lookup from what the window holds: the data root and the disc
 /// folder's sources.
 pub fn refresh(app: &mut crate::App) {
+    // An isolated session shows nobody's devices, by name or otherwise.
+    if crate::play::pair::isolated().is_some() {
+        app.device_build.scan.found.get_or_insert_with(|| Found {
+            notes: vec!["An isolated ick does not look for devices".to_owned()],
+            ..Found::default()
+        });
+        return;
+    }
     let sources = app
         .content()
         .map(|found| found.scan.sources.iter().map(|s| (s.kind, s.path.clone())).collect())

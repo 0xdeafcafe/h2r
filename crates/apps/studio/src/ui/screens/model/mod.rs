@@ -584,6 +584,12 @@ impl Model {
         }
     }
 
+    /// Whether the bar has Run. In Damage its room is Left's: T and Time in
+    /// Preview settings still work the clock.
+    fn run_on_bar(&self, bench: Bench) -> bool {
+        bench != Bench::Damage && self.view.swing().is_some()
+    }
+
     /// The right end: what the picture shows, its light, and the whole tag.
     fn view_tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, bench: Bench) {
         let ui = cx.ui;
@@ -606,7 +612,7 @@ impl Model {
             });
             bar::gap(ui);
         }
-        if self.view.swing().is_some() {
+        if self.run_on_bar(bench) {
             lit_by::run_tool(cx, "model-runs", Bound::Own("T"));
             bar::next(ui);
         }
@@ -847,7 +853,7 @@ impl Screen for Model {
         };
         let room = cx.room[0];
         let bench = self.bench(cx.app);
-        let run = self.view.swing().is_some();
+        let run = self.run_on_bar(bench);
         let draw = |end| match end {
             bar::End::Left => {
                 let alone = f.setup.target.alone();

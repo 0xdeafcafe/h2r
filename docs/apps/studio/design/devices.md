@@ -191,7 +191,7 @@ and **Leave for later** keeps the progress. A step ticks itself off and shows
 its outcome when it is seen to be done. One that can't be seen from here waits
 for **It is done**. For Developer Mode on a Quest or an Xbox, **Show how…** opens
 the maker's own page beside it. **Setup checks** shows pairing, signing on this Mac,
-game access and disc images. The setup **Output** table records elapsed time,
+game access and disc images. The **Setup log** table records elapsed time,
 the check that emitted each message and the outcome.
 Only **Allow** grants game access. Trust is given on the unlocked phone.
 A manual team ID stays a draft until **Use this team** or Return. It takes

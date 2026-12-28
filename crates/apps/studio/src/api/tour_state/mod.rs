@@ -482,7 +482,7 @@ impl Provider for StandIns {
         vec![def(
             METHOD,
             "Select stand-in data for isolated headless captures. Choices supply the pages’ ordinary device, game, recording, job, catalogue, picture and conversation state. Dirty makes one unsaved edit in the isolated level. Clear removes the stand-ins.",
-            r#"{"game?":"none|running|paused|playing|drive","memory?":"process|data-arrays|on-the-gpu","drive_frame?":"PNG inside the isolated data root","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","getting_ready?":"none|reading|failed","dirty?":"world","assistant?":"none|settings|conversation","assistant_scene?":"boolean","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|compact|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
+            r#"{"game?":"none|running|paused|playing|drive","memory?":"process|data-arrays|on-the-gpu","drive_frame?":"PNG inside the isolated data root","devices?":"none|empty|unlinked|untrusted|list|setup|debug|installing|failed","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","getting_ready?":"none|reading|failed","dirty?":"world","assistant?":"none|settings|conversation","assistant_scene?":"boolean","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|compact|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
             r#"{"stand_in":"boolean","game":"none|running|paused|playing|drive"}"#,
             r#"{"game":"running"}"#,
         ), rig::METHOD]
@@ -809,6 +809,25 @@ mod tests {
         assert_eq!(app.jobs.running().count(), 0);
         assert!(app.profiler.files.list().is_empty());
         assert!(app.assistant.shown.is_none());
+    }
+
+    #[test]
+    fn each_way_a_device_can_stand_is_a_stand_in() {
+        let mut app = App::new();
+        let mut api = super::super::Api::isolated();
+        let mut give = |app: &mut App, name: &str| {
+            api.call(app, METHOD, json!({"devices": name})).unwrap();
+        };
+        give(&mut app, "empty");
+        assert!(app.devices.has_machine() && app.devices.board.looked && app.devices.shown().is_none());
+        give(&mut app, "unlinked");
+        assert!(app.devices.shown().is_some_and(|d| app.devices.unlinked(&d.id)));
+        give(&mut app, "untrusted");
+        assert!(app.devices.shown().is_some_and(|d| d.reach == crate::devices::Reach::Untrusted));
+        give(&mut app, "failed");
+        assert!(app.devices.board.runs.iter().any(|r| r.failed()));
+        give(&mut app, "none");
+        assert!(!app.devices.has_machine());
     }
 
     #[test]

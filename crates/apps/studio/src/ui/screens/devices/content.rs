@@ -45,12 +45,15 @@ fn file_size(root: Option<&Path>, path: &str) -> Option<u64> {
 }
 
 /// The chip of source `slot` with the value typed or picked.
-fn source_chip(slot: Slot, value: &str, root: Option<&Path>) -> Chip {
+fn source_chip(slot: Slot, value: &str, root: Option<&Path>, open: Option<&Path>) -> Chip {
     let value = value.trim();
     match (slot, value) {
         (Slot::Halo2, "") => match file_size(root, "disc/halo2.iso") {
             Some(b) => chip(format!("The usual one, {}", size_words(b)), Some(Level::Done), true),
-            None => chip("Missing", Some(Level::Error), false),
+            None => match open.and_then(|disc| file_size(None, &disc.display().to_string())) {
+                Some(b) => chip(format!("The open one, {}", size_words(b)), Some(Level::Done), true),
+                None => chip("Missing", Some(Level::Error), false),
+            },
         },
         (Slot::MapPack, "off" | "false" | "no" | "0") => chip("Off", None, true),
         (Slot::MapPack, "") => match file_size(root, "disc/mappack.iso") {
@@ -170,8 +173,9 @@ impl Discs {
     }
 }
 
-/// The disc of `slot` that goes along now, as a whole path.
-fn goes(slot: Slot, value: &str, root: Option<&Path>) -> Option<PathBuf> {
+/// The disc of `slot` that goes along now, as a whole path. With no Halo 2
+/// disc chosen or in the checkout, that is `open`, the one that is open here.
+fn goes(slot: Slot, value: &str, root: Option<&Path>, open: Option<&Path>) -> Option<PathBuf> {
     let usual = match slot {
         Slot::Halo2 => Some("disc/halo2.iso"),
         Slot::MapPack => Some("disc/mappack.iso"),
@@ -186,7 +190,10 @@ fn goes(slot: Slot, value: &str, root: Option<&Path>) -> Option<PathBuf> {
         Some(root) if path.is_relative() => root.join(path),
         _ => path.to_owned(),
     };
-    (!value.trim().is_empty() || whole.is_file()).then_some(whole)
+    if !value.trim().is_empty() || whole.is_file() {
+        return Some(whole);
+    }
+    open.filter(|disc| slot == Slot::Halo2 && disc.is_file()).map(Path::to_owned)
 }
 
 /// Leaves the disc of `slot` out.
@@ -213,21 +220,21 @@ fn of(sends: &mut Sends, slot: Slot) -> &mut String {
 }
 
 /// The same sources as Details, without editable paths or signing information.
-pub(super) fn defaults(ui: &Ui, mut sends: Sends, root: Option<&Path>) {
+pub(super) fn defaults(ui: &Ui, mut sends: Sends, root: Option<&Path>, open: Option<&Path>) {
     for s in &SOURCES {
-        let state = source_chip(s.slot, of(&mut sends, s.slot), root);
-        crate::ui::kit::row::facts::kv(ui, s.name, &state.words);
+        let state = source_chip(s.slot, of(&mut sends, s.slot), root, open);
+        super::list::edge_fact(ui, s.name, &state.words);
     }
 }
 
 /// The folder the discs are in: the one that was picked, else that of the
-/// Halo 2 disc that goes along, else the open level's, else the checkout's.
+/// Halo 2 disc that goes along, else of the open one, else the checkout's.
 fn folder_of(sends: &Sends, root: Option<&Path>, open: Option<&Path>) -> Option<PathBuf> {
     if !sends.discs.trim().is_empty() {
         return Some(PathBuf::from(sends.discs.trim()));
     }
-    let halo2 = goes(Slot::Halo2, &sends.iso, root).and_then(|p| p.parent().map(Path::to_owned));
-    halo2.filter(|p| p.is_dir()).or_else(|| open.map(Path::to_owned)).or_else(|| root.map(|r| r.join("disc")))
+    let halo2 = goes(Slot::Halo2, &sends.iso, root, open).and_then(|p| p.parent().map(Path::to_owned));
+    halo2.filter(|p| p.is_dir()).or_else(|| open.and_then(Path::parent).map(Path::to_owned)).or_else(|| root.map(|r| r.join("disc")))
 }
 
 /// The rows of what goes to a device of `kind`: the folder, and a tick for
@@ -244,7 +251,7 @@ pub(super) fn rows(ui: &Ui, kind: Kind, sends: &mut Sends, discs: &mut Discs, ro
     folder_row(ui, sends, discs, folder.as_deref(), dialogs);
     let external = kind.apple() && sends.external;
     for s in &SOURCES {
-        let now = goes(s.slot, of(sends, s.slot), root);
+        let now = goes(s.slot, of(sends, s.slot), root, open);
         let mut files: Vec<(PathBuf, Option<u64>)> =
             discs.found.iter().filter(|(slot, ..)| *slot == s.slot).map(|(_, path, bytes)| (path.clone(), Some(*bytes))).collect();
         // One from elsewhere, or one that is gone, still says that it goes.
@@ -378,21 +385,26 @@ mod tests {
         std::fs::create_dir_all(t.0.join("disc")).unwrap();
         std::fs::write(t.0.join("disc/mappack.iso"), b"x").unwrap();
         let root = Some(t.0.as_path());
-        assert_eq!(goes(Slot::MapPack, "", root), Some(t.0.join("disc/mappack.iso")));
-        assert_eq!(goes(Slot::MapPack, &leave_out(Slot::MapPack), root), None);
-        assert_eq!(goes(Slot::Halo2, "", root), None, "there is none");
-        assert_eq!(goes(Slot::Halo2, "/gone.iso", root), Some(PathBuf::from("/gone.iso")), "one that is gone is still said");
-        assert_eq!(goes(Slot::Halo1, &leave_out(Slot::Halo1), root), None);
+        assert_eq!(goes(Slot::MapPack, "", root, None), Some(t.0.join("disc/mappack.iso")));
+        assert_eq!(goes(Slot::MapPack, &leave_out(Slot::MapPack), root, None), None);
+        assert_eq!(goes(Slot::Halo2, "", root, None), None, "there is none");
+        assert_eq!(goes(Slot::Halo2, "/gone.iso", root, None), Some(PathBuf::from("/gone.iso")), "one that is gone is still said");
+        assert_eq!(goes(Slot::Halo1, &leave_out(Slot::Halo1), root, None), None);
+        let disc = t.0.join("mine.iso");
+        std::fs::write(&disc, b"x").unwrap();
+        assert_eq!(goes(Slot::Halo2, "", root, Some(&disc)), Some(disc.clone()), "Play sends the open one");
+        assert!(source_chip(Slot::Halo2, "", root, Some(&disc)).ok);
+        assert_eq!(goes(Slot::Halo1, "", root, Some(&disc)), None, "and it is no other game");
         assert_eq!(folder_of(&Sends { iso: "/x/halo2.iso".into(), ..Sends::default() }, root, None), Some(t.0.join("disc")));
     }
 
     #[test]
     fn a_missing_halo_2_disc_is_said_and_a_blank_map_pack_is_auto() {
         let none = Path::new("/nonexistent-checkout");
-        assert!(!source_chip(Slot::Halo2, "", Some(none)).ok);
-        assert!(!source_chip(Slot::Halo2, "/no/such.iso", Some(none)).ok);
-        assert!(source_chip(Slot::MapPack, "", Some(none)).ok);
-        assert_eq!(source_chip(Slot::MapPack, "off", Some(none)).words, "Off");
-        assert_eq!(source_chip(Slot::Halo1, "", Some(none)).words, "Not included");
+        assert!(!source_chip(Slot::Halo2, "", Some(none), None).ok);
+        assert!(!source_chip(Slot::Halo2, "/no/such.iso", Some(none), None).ok);
+        assert!(source_chip(Slot::MapPack, "", Some(none), None).ok);
+        assert_eq!(source_chip(Slot::MapPack, "off", Some(none), None).words, "Off");
+        assert_eq!(source_chip(Slot::Halo1, "", Some(none), None).words, "Not included");
     }
 }
