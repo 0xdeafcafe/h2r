@@ -14,7 +14,7 @@ pub(crate) mod weapons;
 
 use crate::App;
 use crate::app::shell::{Doc, Page};
-use crate::ui::kit::{feedback, icon::Icon, tips, tokens::size};
+use crate::ui::kit::{feedback, icon::Icon, tokens::size};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 use hud_edit::{HudSession, WidgetKey};
 use workspace::{hud_arsenal, weapon_draw};
@@ -134,7 +134,7 @@ pub(crate) fn open_mixer(app: &mut App, id: &str) -> Result<(), String> {
 }
 
 fn mix_picture(cx: &mut Cx<'_, '_>, id: &str, room: [f32; 2]) {
-    let Ok(mut request) = load::Request::new(cx.app, id.into(), None) else {
+    let Ok(request) = load::Request::preview(cx.app, id.into()) else {
         feedback::empty(
             cx.ui,
             "mix-level",
@@ -146,7 +146,6 @@ fn mix_picture(cx: &mut Cx<'_, '_>, id: &str, room: [f32; 2]) {
         );
         return;
     };
-    request.editor = false;
     let mut live = std::mem::take(&mut cx.app.sandbox_design.live);
     match live.update(cx.app, request) {
         Some(Ok(s)) => canvas::preview(cx, s, room),
@@ -156,11 +155,10 @@ fn mix_picture(cx: &mut Cx<'_, '_>, id: &str, room: [f32; 2]) {
                 "mix-error",
                 Icon::Warning,
                 "This mix cannot be drawn",
-                "Check the installed games and the level",
+                why,
                 None,
                 room,
             );
-            tips::says(cx.ui, why.as_str());
         }
         None => {
             feedback::progress_labelled(

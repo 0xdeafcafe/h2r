@@ -17,7 +17,7 @@ pub(super) struct Request {
     name: String,
     mix: String,
     held: Option<String>,
-    pub(super) editor: bool,
+    editor: bool,
 }
 
 struct Built {
@@ -39,6 +39,12 @@ impl Request {
             held,
             editor: true,
         })
+    }
+
+    pub(super) fn preview(app: &App, mix: String) -> Result<Self, String> {
+        let mut request = Self::new(app, mix, None)?;
+        request.editor = false;
+        Ok(request)
     }
 
     pub(super) fn already_holding(&self, next: &Self, session: &HudSession) -> bool {
@@ -161,8 +167,12 @@ pub(super) struct Live {
 
 impl Live {
     pub(super) fn session(&self, wanted: &Request) -> Option<&HudSession> {
+        self.result(wanted)?.as_ref().ok()
+    }
+
+    pub(super) fn result(&self, wanted: &Request) -> Option<&Result<HudSession, String>> {
         let (request, result) = self.shown.as_ref()?;
-        (request == wanted).then_some(result.as_ref().ok()).flatten()
+        (request == wanted).then_some(result)
     }
 
     pub(super) fn update(

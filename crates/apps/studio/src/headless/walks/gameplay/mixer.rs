@@ -35,14 +35,19 @@ fn source(w: &Walk<'_>, hud: &str) -> Result<()> {
 }
 
 fn picture(w: &mut Walk<'_>) -> Result<()> {
-    let building = || crate::probe::says("screen-sandbox", "Building the level picture");
-    w.until("sandbox picture", |_| !building())?;
+    w.gameplay_park()?;
+    w.until("sandbox picture", |w| mixer::preview_result(&w.app).is_some())?;
+    mixer::preview_result(&w.app)
+        .context("The chosen mix's preview did not settle")?
+        .map_err(string_error)
+        .context("The chosen mix has no HUD picture")?;
     ensure!(
-        !crate::probe::says("screen-sandbox", "This mix cannot be drawn")
-            && !crate::probe::says("screen-sandbox", "This HUD is unavailable"),
+        !crate::ui::kit::overlay::overlay_texts()
+            .iter()
+            .any(|text| text.text == "Open a level with this HUD installed"),
         "The chosen mix has no HUD picture"
     );
-    w.gameplay_park()
+    Ok(())
 }
 
 #[test]
