@@ -8,6 +8,8 @@ mod illustration;
 pub(crate) mod level;
 pub(crate) mod picture;
 pub(crate) mod poster;
+#[cfg(feature = "native")]
+pub(crate) mod tile;
 pub(crate) mod topic;
 
 use dear_imgui_rs::{TextureId, Ui};

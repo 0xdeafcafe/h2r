@@ -257,6 +257,16 @@ pub(crate) mod size {
     pub(crate) const FACT_LABEL: [f32; 2] = [84.0, 124.0];
     pub(crate) const LEVEL_CARD: f32 = 168.0;
     pub(crate) const LEVEL_PICTURE: f32 = 84.0;
+    /// The Getting ready page: how wide it is, its title and bar, and a
+    /// level's picture and tick.
+    pub(crate) const READY: f32 = 836.0;
+    pub(crate) const READY_TITLE: f32 = 22.0;
+    pub(crate) const READY_TITLE_LINE: f32 = 28.0;
+    pub(crate) const READY_BAR: f32 = 8.0;
+    pub(crate) const READY_PICTURE: [f32; 2] = [88.0, 66.0];
+    pub(crate) const READY_TICK: f32 = 14.0;
+    pub(crate) const READY_HEADING: f32 = 24.0;
+    pub(crate) const READY_ROW: f32 = 28.0;
 
     // Window chrome is independent of dialog and list geometry.
     pub(crate) const WINDOW_LIGHTS: f32 = 80.0;
@@ -711,6 +721,12 @@ pub(crate) mod space {
     pub(crate) const FACT_ROW: f32 = 2.5;
     pub(crate) const LEVEL_CARD_INSET: f32 = 12.0;
     pub(crate) const LEVEL_CARD_GAP: f32 = 12.0;
+    /// Beside and between the levels of the Getting ready page.
+    pub(crate) const READY_TILES: [f32; 2] = [5.5, 10.0];
+    /// Under its bar, over its levels, and over and between its two lists.
+    pub(crate) const READY_WORDS: f32 = 8.0;
+    pub(crate) const READY_LEVELS: f32 = 20.0;
+    pub(crate) const READY_LISTS: f32 = 24.0;
     /// Between the hot-spot canvas and the live menu.
     pub(crate) const CURSOR_PICTURES: f32 = 24.0;
 

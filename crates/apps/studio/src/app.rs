@@ -341,6 +341,8 @@ pub mod games_away;
 pub mod games_keep;
 mod games_shared;
 mod games_start;
+#[cfg(feature = "native")]
+pub mod getting_ready;
 pub mod home_attention;
 pub mod campaign_evolved_import;
 pub mod imports_titles;
@@ -1673,6 +1675,8 @@ pub struct App {
     /// The tag workspace: the tree's root, the plan, extraction and
     /// prune (`app::workspace`, docs/tools/workspace/tag-workspace.md).
     pub workspace: workspace::Workspace,
+    /// The page that shows the disc being read (`app::getting_ready`).
+    pub(crate) getting_ready: Box<getting_ready::GettingReady>,
     /// The Index over the tags tree (`app::graph`).
     pub graph: graph::GraphState,
     pub(crate) objects: graph::objects::Cache,
@@ -1947,6 +1951,7 @@ impl App {
             tabs: shell::Tabs::starting(),
             command_panel: None,
             workspace: Default::default(),
+            getting_ready: Default::default(),
             graph: Default::default(),
             objects: Default::default(),
             frame: Default::default(),

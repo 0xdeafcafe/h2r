@@ -67,6 +67,35 @@ pub(crate) fn progress_at(ui: &Ui, min: [f32; 2], max: [f32; 2], done: Option<f3
     progress_in(ui, min, max, done, t::ACCENT);
 }
 
+/// Work a pane waits for, over what the pane has already: its name, how
+/// much of it is done and a bar, with a line under it. Whether it was
+/// pressed.
+#[cfg(feature = "native")]
+pub(crate) fn pane_work(ui: &Ui, id: &str, words: &str, amount: &str, done: Option<f32>, tip: &Tip<'_>) -> bool {
+    let pad = size::READY_BAR;
+    let tall = 2.0 * pad + size::BODY_LINE + PANE_WORK_GAP + PROGRESS_HEIGHT + 1.0;
+    let whole = Area::here(ui, [ui.content_region_avail()[0], tall]);
+    let on = super::touch::tight(ui, || super::touch::touch(ui, &super::touch::label(words, id), whole.size(), tip));
+    let (a, b) = (on.min, on.max);
+    let dl = theme::paint();
+    if on.hovered {
+        fill(&dl, a, b, t::BUTTON_HOVER);
+    }
+    let (left, right, top) = (a[0] + pad, b[0] - pad, a[1] + pad);
+    let w = text(ui, &dl, left, top, size::BODY_LINE, right - left, t::TEXT, words);
+    let amount_w = ui.calc_text_size(amount)[0].ceil();
+    let at = (right - amount_w).max(left + w + space::WORD);
+    text(ui, &dl, at, top, size::BODY_LINE, right - at + 1.0, t::DIM, amount);
+    let bar = top + size::BODY_LINE + PANE_WORK_GAP;
+    progress_at(ui, [left, bar], [right, bar + PROGRESS_HEIGHT], done);
+    fill(&dl, [a[0], b[1] - 1.0], b, t::LINE);
+    on.ring(ui, &dl, false);
+    on.clicked
+}
+
+#[cfg(feature = "native")]
+const PANE_WORK_GAP: f32 = 6.0;
+
 const JOB_PAD: f32 = 12.0;
 const JOB_EDGE: f32 = 1.0;
 const JOB_HEIGHT: f32 = 2.0 * (JOB_PAD + JOB_EDGE) + size::BODY_LINE + space::WORD + PROGRESS_HEIGHT;

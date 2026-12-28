@@ -129,6 +129,10 @@ pub enum LinkPage {
     /// level or a package is picked. Open at every launch, and the page
     /// the window falls back to when nothing else is open.
     Home,
+    /// The disc being read the first time, level by level
+    /// (`disc:getting-ready`; docs/apps/studio/home.md). Its tab opens and
+    /// closes with the reading.
+    GettingReady,
     /// The VR editor (`game:vr`).
     Vr,
     /// The paired game's session (`game:session`).
@@ -191,6 +195,7 @@ impl LinkPage {
         };
         Some(match (kind.as_str(), rest.as_str()) {
             ("home", _) => LinkPage::Home,
+            ("disc", "getting-ready") => LinkPage::GettingReady,
             (crate::app::guide::KIND, _) => LinkPage::Guide,
             ("game", "vr") => LinkPage::Vr,
             ("game", "session") => LinkPage::Session,
@@ -223,6 +228,7 @@ impl LinkPage {
         let other = |kind: &str, rest: &str| Address::Other { kind: kind.into(), rest: rest.into() };
         match self {
             LinkPage::Home => other("home", "Home"),
+            LinkPage::GettingReady => other("disc", "getting-ready"),
             LinkPage::Guide => other(crate::app::guide::KIND, crate::app::guide::START),
             LinkPage::Vr => other("game", "vr"),
             LinkPage::Session => other("game", "session"),
@@ -248,8 +254,9 @@ impl LinkPage {
         }
     }
 
-    pub const ALL: [LinkPage; 23] = [
+    pub const ALL: [LinkPage; 24] = [
         LinkPage::Home,
+        LinkPage::GettingReady,
         LinkPage::Guide,
         LinkPage::Vr,
         LinkPage::Session,
@@ -291,6 +298,7 @@ impl LinkPage {
     pub fn key(self) -> &'static str {
         match self {
             LinkPage::Home => "home",
+            LinkPage::GettingReady => "getting-ready",
             LinkPage::Guide => "guide",
             LinkPage::Vr => "vr",
             LinkPage::Session => "session",
@@ -335,6 +343,7 @@ impl LinkPage {
     pub fn title(self) -> &'static str {
         match self {
             LinkPage::Home => "Home",
+            LinkPage::GettingReady => "Getting ready",
             LinkPage::Guide => "Guide",
             LinkPage::Vr => "VR",
             LinkPage::Session | LinkPage::Rendering | LinkPage::Objects => "Running game",

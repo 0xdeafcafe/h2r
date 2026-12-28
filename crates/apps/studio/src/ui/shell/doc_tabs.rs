@@ -32,6 +32,8 @@ struct Entry {
     id: String,
     words: String,
     icon: Icon,
+    /// How far the work the page shows is, 0 to 1.
+    ring: Option<f32>,
     dirty: bool,
     /// The preview tab: the next tag opened takes it.
     preview: bool,
@@ -73,13 +75,23 @@ fn entries(app: &App) -> Vec<Entry> {
                 // The menus and their words are one page, whichever
                 // of them it is on.
                 let dirty = app.menus_pages().into_iter().filter_map(document).any(|d| app.doc_dirty(d));
-                return Entry { page, id, words: MENUS.to_owned(), icon: Icon::Picture, dirty, preview: false, tip: format!("Every menu and HUD, and their words. It is on {words}") };
+                return Entry { page, id, words: MENUS.to_owned(), icon: Icon::Picture, ring: None, dirty, preview: false, tip: format!("Every menu and HUD, and their words. It is on {words}") };
             }
             let words = app.hud_tab(page).unwrap_or(words);
             let dirty = doc.is_some_and(|d| app.doc_dirty(d)) || (page == Page::Link(LinkPage::Controls) && app.controls.dirty());
-            Entry { page, id, words, icon, dirty, preview: app.frame.loose_page == Some(page) || doc.is_some_and(|d| is_preview(app, d)), tip }
+            Entry { page, id, words, icon, ring: ring(app, page), dirty, preview: app.frame.loose_page == Some(page) || doc.is_some_and(|d| is_preview(app, d)), tip }
         })
         .collect()
+}
+
+/// How far the work `page` shows is, for the ring on its tab.
+fn ring(app: &App, page: Page) -> Option<f32> {
+    #[cfg(feature = "native")]
+    if page == Page::Link(LinkPage::GettingReady) {
+        return app.reading().map(|reading| reading.share().unwrap_or(0.0));
+    }
+    let _ = (app, page);
+    None
 }
 
 /// The document a tab holds: the level's for World.
@@ -100,7 +112,7 @@ fn is_preview(app: &App, doc: Doc) -> bool {
 /// moves and the overflow menu, even when the first tab is out of sight.
 fn strip_start(page: Page) -> usize {
     match page {
-        Page::Link(LinkPage::Home | LinkPage::Guide | LinkPage::Games) => 0,
+        Page::Link(LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::GettingReady) => 0,
         _ => 1,
     }
 }
@@ -288,7 +300,7 @@ fn draw_strip(ui: &Ui, shell: &mut Shell, app: &mut App, strip: Area, focused: b
 
 fn doc_tab(e: &Entry, on: bool, focused: bool) -> DocTab<'_> {
     let pinned = close_from_strip(e.page).is_some().then_some(!e.preview);
-    DocTab { id: &e.id, words: &e.words, icon: Some(e.icon), on, focused, dirty: e.dirty, pinned, closes: close_from_strip(e.page).is_some(), moves: !e.page.stays_first(), tip: &e.tip }
+    DocTab { id: &e.id, words: &e.words, icon: Some(e.icon), ring: e.ring, on, focused, dirty: e.dirty, pinned, closes: close_from_strip(e.page).is_some(), moves: !e.page.stays_first(), tip: &e.tip }
 }
 
 /// The page and the document identity a name draft belongs to. A package
@@ -502,6 +514,7 @@ fn doc_icon(app: &App, doc: Doc) -> Icon {
 pub(in crate::ui) fn link_icon(link: LinkPage) -> Icon {
     match link {
         LinkPage::Home => Icon::Home,
+        LinkPage::GettingReady => Icon::Disc,
         LinkPage::Vr => Icon::Steer,
         LinkPage::Session | LinkPage::Rendering | LinkPage::Objects => Icon::Controller,
         LinkPage::NewPicture => Icon::Picture,
@@ -528,6 +541,7 @@ pub(in crate::ui) fn link_icon(link: LinkPage) -> Icon {
 fn link_tip(link: LinkPage) -> &'static str {
     match link {
         LinkPage::Home => "Where you were, the ways in and what needs you",
+        LinkPage::GettingReady => "How much of the disc is read. Closing this does not stop it",
         LinkPage::Guide => "The first steps, what can be made, and how each editor works",
         LinkPage::Vr => "Poses and the headset view of the running game",
         LinkPage::Session | LinkPage::Rendering | LinkPage::Objects => "The running game's level, objects, passes, timing and memory",
@@ -636,7 +650,7 @@ mod tests {
 
     #[test]
     fn only_the_starting_pages_keep_home_in_the_drawn_strip() {
-        for page in [LinkPage::Home, LinkPage::Guide, LinkPage::Games] {
+        for page in [LinkPage::Home, LinkPage::Guide, LinkPage::Games, LinkPage::GettingReady] {
             assert_eq!(strip_start(Page::Link(page)), 0);
         }
         for page in [Page::World, Page::Tag, Page::Doc(Doc::Rules), Page::Link(LinkPage::Settings), Page::Link(LinkPage::Shortcuts)] {

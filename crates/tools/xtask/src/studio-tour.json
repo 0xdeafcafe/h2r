@@ -4324,6 +4324,30 @@
     "height": 900
   },
   {
+    "id": "getting-ready",
+    "area": "shell",
+    "page": "getting-ready",
+    "drawing": "getting-ready",
+    "calls": [
+      ["tour.stand_in",{"getting_ready":"reading"}],
+      ["shell.open",{"page":"getting-ready"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The number beside the ring and the levels read follow the stand-in: 14 of 43 and a little of the next."]},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "getting-ready-stopped",
+    "area": "shell",
+    "page": "getting-ready",
+    "calls": [
+      ["tour.stand_in",{"getting_ready":"failed"}],
+      ["shell.open",{"page":"getting-ready"}]
+    ],
+    "width": 1440,
+    "height": 900
+  },
+  {
     "id": "home-states-reading-the-disc-for-the-first-time",
     "area": "shell",
     "page": "home",

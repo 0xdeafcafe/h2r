@@ -840,7 +840,7 @@ fn rows(ui: &Ui, fonts: &Fonts, s: &mut Sample) {
     let mut at = x;
     for (n, (words, icon, dirty)) in DOCS.iter().enumerate() {
         let id = format!("kit-doc-{n}");
-        let tab = DocTab { id: &id, words, icon: Some(*icon), on: s.tab == n, focused: true, dirty: *dirty, pinned: Some(false), closes: true, moves: false, tip: "An open document" };
+        let tab = DocTab { id: &id, words, icon: Some(*icon), ring: None, on: s.tab == n, focused: true, dirty: *dirty, pinned: Some(false), closes: true, moves: false, tip: "An open document" };
         let w = tab.width(ui);
         ui.set_cursor_screen_pos([at, y]);
         if tab.show(ui, w).is_some() {

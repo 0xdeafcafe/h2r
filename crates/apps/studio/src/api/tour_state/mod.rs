@@ -16,6 +16,7 @@ mod games;
 mod home;
 mod jobs;
 mod pictures;
+mod reading;
 mod vr;
 
 use devices::Devices;
@@ -115,6 +116,7 @@ struct Request {
     home_query: Option<String>,
     home_session: Option<home::Session>,
     home_disc: Option<home::Disc>,
+    getting_ready: Option<reading::Reading>,
     dirty: Option<Dirty>,
     assistant: Option<Assistant>,
     assistant_scene: bool,
@@ -147,6 +149,7 @@ impl Request {
                 || request.home_query.is_some()
                 || request.home_session.is_some()
                 || request.home_disc.is_some()
+                || request.getting_ready.is_some()
                 || request.dirty.is_some()
                 || request.assistant.is_some()
                 || request.assistant_scene
@@ -194,6 +197,7 @@ pub(super) struct Pose {
     baking: bool,
     home_session: Option<home::Session>,
     home_disc: Option<home::Disc>,
+    reading: bool,
     upscale: bool,
     profiler: bool,
     vr: bool,
@@ -243,6 +247,9 @@ impl StandIns {
             dialogs::clear(app, self.dialog.take());
             app.dialogs.tour_home_query = None;
             app.pairing.tour_drive_frame = None;
+            if self.pose.get().reading {
+                app.let_reading_go();
+            }
             jobs::remove_history(app, &mut self.history)?;
             devices::apply(app, Devices::None);
             devices::buttons(app, false)?;
@@ -323,6 +330,9 @@ impl StandIns {
             pose.baking = matches!(self.dialog, Some(dialogs::Dialog::Baking));
             if let Some(disc) = request.home_disc {
                 pose.home_disc = Some(disc);
+            }
+            if let Some(reading) = request.getting_ready {
+                pose.reading = reading::apply(app, reading);
             }
             if let Some(session) = request.home_session {
                 pose.home_session = Some(session);
@@ -472,7 +482,7 @@ impl Provider for StandIns {
         vec![def(
             METHOD,
             "Select stand-in data for isolated headless captures. Choices supply the pages’ ordinary device, game, recording, job, catalogue, picture and conversation state. Dirty makes one unsaved edit in the isolated level. Clear removes the stand-ins.",
-            r#"{"game?":"none|running|paused|playing|drive","memory?":"process|data-arrays|on-the-gpu","drive_frame?":"PNG inside the isolated data root","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","dirty?":"world","assistant?":"none|settings|conversation","assistant_scene?":"boolean","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|compact|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
+            r#"{"game?":"none|running|paused|playing|drive","memory?":"process|data-arrays|on-the-gpu","drive_frame?":"PNG inside the isolated data root","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","getting_ready?":"none|reading|failed","dirty?":"world","assistant?":"none|settings|conversation","assistant_scene?":"boolean","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|compact|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
             r#"{"stand_in":"boolean","game":"none|running|paused|playing|drive"}"#,
             r#"{"game":"running"}"#,
         ), rig::METHOD]
@@ -531,7 +541,7 @@ fn dirty_world(app: &mut App) -> Result<(), agent_proto::RpcError> {
 }
 
 thread_local! {
-    static CAPTURE: Cell<Pose> = const { Cell::new(Pose { game: Game::None, memory: None, history: false, baking: false, home_session: None, home_disc: None, upscale: false, profiler: false, vr: false, making: false, film: false }) };
+    static CAPTURE: Cell<Pose> = const { Cell::new(Pose { game: Game::None, memory: None, history: false, baking: false, home_session: None, home_disc: None, reading: false, upscale: false, profiler: false, vr: false, making: false, film: false }) };
 }
 
 struct Restore(Pose);
@@ -547,6 +557,7 @@ impl Drop for Restore {
 pub(super) fn expected_activity(reason: &str) -> bool {
     let pose = CAPTURE.get();
     (pose.upscale && matches!(reason, "larger-pictures" | "upscale"))
+        || (pose.reading && reason == "workspace")
         || (pose.game == Game::Drive && reason == "tag trial picture")
         || (pose.making && reason == "maker-picture")
 }

@@ -233,6 +233,10 @@ page_records! {
         link: SavedLink,
     } version 1
     save(app, Page::Link(page)) {
+        // The tab comes with the reading, not with the session.
+        if page == LinkPage::GettingReady {
+            return None;
+        }
         let link = app
             .frame
             .chain

@@ -14,7 +14,7 @@ A task has a name, a step, an amount, and its Jobs entry when it is one.
 
 ```text
 status bar, after the hint:
- [=== Reading the disc · ascension  12 of 41 maps  and 2 more] [Cancel] [(x) package did not open] [x]
+ [=== Reading your disc, 12 of 41 levels  and 2 more] [Cancel] [(x) package did not open] [x]
  the lead task, its bar and its amount                         opening   unseen error              dismiss
 ```
 
@@ -22,9 +22,9 @@ status bar, after the hint:
 |---|---|---|
 | A desktop source opening (`App::opening_source`) | `source-open`, `Opening <source>`, step the stage | the preparation steps |
 | A level opening, after 750 ms (`Loads::progress`) | `open`, `Opening <level>`, step the stage | the stages read: the bar fills, no number (design-standards.md, "Editor words") |
-| The disc read (`Workspace::extraction`) | `disc`, `Reading the disc`, step the last map | `n of m maps`; none before the plan counts them |
+| The disc read (`Workspace::extraction`) | `disc`, `Reading your disc`, step the last map | `n of m levels`; none before the plan counts them |
 | A scan for installed games (`App::content_scanning`) | `games-scan`, `Looking for games` | none |
-| The tag library's build (`App::index_status`) | `index`, `Building the tag library` | `n of m maps read` |
+| The tag library's build (`App::index_status`) | `index`, `Reading your disc`, or `Listing the tags` once the levels are off it. A press on either opens [Getting ready](home.md#getting-ready) | `n of m levels` |
 | The palettes' catalogue (`App::palettes_read`, [level-palettes.md](level-palettes.md)) | `palettes`, `Reading the disc for the palettes`, step the last map | `n of m`; none before the maps are counted |
 | A map being shared (`App::sharing`, [shared-recipes.md](shared-recipes.md)) | `share`, `Sharing <map>`, step what is being built | none |
 | A running job (`Jobs::running`) | `job:<id>`, its label, step its last output line | none |

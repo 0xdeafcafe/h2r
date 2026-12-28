@@ -35,6 +35,9 @@ pub(crate) struct DocTab<'a> {
     pub id: &'a str,
     pub words: &'a str,
     pub icon: Option<Icon>,
+    /// How much of its work is done, 0 to 1: a ring that fills, in the
+    /// place of the icon.
+    pub ring: Option<f32>,
     /// In front, and whether the document has the keyboard.
     pub on: bool,
     pub focused: bool,
@@ -48,10 +51,23 @@ pub(crate) struct DocTab<'a> {
     pub tip: &'a str,
 }
 
+/// A ring round `centre` that fills from its top as work is done.
+fn ring(dl: &theme::Paint, centre: [f32; 2], done: f32, colour: [f32; 4]) {
+    use std::f32::consts::{FRAC_PI_2, TAU};
+    let ink = theme::ink(colour);
+    dl.add_arc(centre, RING, 0.0, TAU, theme::faded(ink, 0.25), RING_LINE);
+    let done = done.clamp(0.0, 1.0);
+    if done > 0.0 {
+        dl.add_arc(centre, RING, -FRAC_PI_2, done * TAU - FRAC_PI_2, ink, RING_LINE);
+    }
+}
+
 /// What a tab carried is an entry of. Its key is the tab's `id`.
 pub(crate) const TAB: &str = "document-tab";
 
 const CHROME_ICON: f32 = 14.0;
+const RING: f32 = 5.0;
+const RING_LINE: f32 = 2.0;
 const TAB_GAP: f32 = 4.0;
 const TAB_TOOL: f32 = CHROME_ICON + TAB_GAP;
 const TAB_ACTIVE_RIGHT: f32 = 4.0;
@@ -127,7 +143,11 @@ impl DocTab<'_> {
         }
         let lit = accent || (hot && !self.on);
         if let Some(icon) = self.icon.filter(|_| width >= space::tab() + CHROME_ICON) {
-            icon::on_face(ui, icon, [x + space::tab(), mid(y, size::TAB, CHROME_ICON)], CHROME_ICON, 1.0, lit);
+            let at = [x + space::tab(), mid(y, size::TAB, CHROME_ICON)];
+            match self.ring {
+                Some(done) => ring(&dl, at.map(|v| v + CHROME_ICON * 0.5), done, if lit { t::ON_SELECTED } else { t::TEXT }),
+                None => icon::on_face(ui, icon, at, CHROME_ICON, 1.0, lit),
+            }
         }
         if room > 0.0 {
             let _clip = dl.clip([at, y], [at + room, b[1]]);

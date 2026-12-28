@@ -123,7 +123,7 @@ mod tests {
             }}
         }
         links!(
-            Home, Vr, Session, Rendering, Objects, Profiler, Devices, Guide, Games, Pose, Extract,
+            Home, GettingReady, Vr, Session, Rendering, Objects, Profiler, Devices, Guide, Games, Pose, Extract,
             Films, Strings, Fonts, Controls, Make, History, Shortcuts, NewPicture,
             GenerateLightmaps, Training, Settings, Kit,
         );

@@ -778,6 +778,8 @@ impl App {
                 continue;
             }
             match chain_from(&json!({"links": [link]})) {
+                // It comes with the reading, not with the session.
+                Ok(one) if one.links.iter().any(|l| super::shell::LinkPage::of(&l.address) == Some(super::shell::LinkPage::GettingReady)) => {}
                 Ok(one) => {
                     if cursor.is_some_and(|at| index <= at) {
                         chain.cursor = Some(chain.links.len());

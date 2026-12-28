@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::Hash;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{Value, json};
 use tags::defs::{fourcc_text, parse_fourcc};
@@ -1058,22 +1058,52 @@ fn stamp(root: &Path, stems: &[String]) -> String {
 /// Build the Index of the tree at `root`; `progress(done, total)` after each
 /// map.
 pub fn build(root: &Path, progress: &dyn Fn(usize, usize)) -> Result<Index, String> {
-    build_while(root, progress, &|| true)
+    build_while(root, &Follow { progress, ..Follow::default() })
+}
+
+/// What a build tells of itself as it reads, and what it asks.
+struct Follow<'a> {
+    /// After each map: how many are read, of how many.
+    progress: &'a dyn Fn(usize, usize),
+    /// How far into the map being read, of its tags.
+    part: &'a dyn Fn(usize, usize),
+    /// Once, before the first map: the maps in the order they are read. A
+    /// kept Index reads none and never says it.
+    begins: &'a dyn Fn(&[String]),
+    /// The build stops at the next map once this says no.
+    wanted: &'a dyn Fn() -> bool,
+    /// The maps to read before the others, the first of them first.
+    first: &'a [String],
+}
+
+impl Default for Follow<'_> {
+    fn default() -> Self {
+        Self { progress: &|_, _| {}, part: &|_, _| {}, begins: &|_| {}, wanted: &|| true, first: &[] }
+    }
+}
+
+/// `stems` with those of `first` before the others. What a build finds does
+/// not depend on the order ([`Builder::finish`] sorts it all), so the
+/// levels a person opened lately can be read before the rest.
+fn read_order(stems: &mut [String], first: &[String]) {
+    extraction_order(stems);
+    stems.sort_by_key(|stem| first.iter().position(|f| f == stem).unwrap_or(first.len()));
 }
 
 /// What a build stopped by its `wanted` answers.
 const SUPERSEDED: &str = "the Index build was superseded";
 
-/// [`build`], stopped with an error at the next map once `wanted` says no:
+/// [`build`], stopped with an error at the next map once it is not wanted:
 /// a build for a tree that has changed under it reads no further.
-fn build_while(root: &Path, progress: &dyn Fn(usize, usize), wanted: &dyn Fn() -> bool) -> Result<Index, String> {
+fn build_while(root: &Path, follow: &Follow<'_>) -> Result<Index, String> {
     let repo = TagRepo::open(root).map_err(|e| e.to_string())?;
     let mut stems = repo.maps().map_err(|e| e.to_string())?;
-    extraction_order(&mut stems);
+    read_order(&mut stems, follow.first);
     let mut b = Builder::default();
-    progress(0, stems.len());
+    (follow.begins)(&stems);
+    (follow.progress)(0, stems.len());
     for (n, stem) in stems.iter().enumerate() {
-        if !wanted() {
+        if !(follow.wanted)() {
             return Err(SUPERSEDED.to_owned());
         }
         let m: Manifest = repo.manifest(stem).map_err(|e| e.to_string())?;
@@ -1082,7 +1112,8 @@ fn build_while(root: &Path, progress: &dyn Fn(usize, usize), wanted: &dyn Fn() -
             scenario: m.scenario.clone(),
             tags: Vec::with_capacity(m.tags.len()),
         };
-        for (key, variant) in &m.tags {
+        for (at, (key, variant)) in m.tags.iter().enumerate() {
+            (follow.part)(at, m.tags.len());
             let id = (b.key(key), b.variant(variant));
             entry.tags.push(id);
             if b.uses.contains_key(&id) {
@@ -1117,7 +1148,8 @@ fn build_while(root: &Path, progress: &dyn Fn(usize, usize), wanted: &dyn Fn() -
             };
         }
         b.maps.insert(stem.clone(), entry);
-        progress(n + 1, stems.len());
+        (follow.part)(0, 0);
+        (follow.progress)(n + 1, stems.len());
     }
     // The catalogue says which files are one asset; a stale or missing one
     // leaves the files as the variants.
@@ -1134,16 +1166,8 @@ fn build_while(root: &Path, progress: &dyn Fn(usize, usize), wanted: &dyn Fn() -
 }
 
 /// The Index of the tree at `root`: read from `dir` when it is for this
-/// tree, else built and written there.
-fn load_or_build(root: &Path, dir: &Path, progress: &dyn Fn(usize, usize)) -> Result<Index, String> {
-    load_or_build_while(root, dir, progress, &|| true)
-}
-
-/// [`load_or_build`] with [`build_while`]'s stop; a stopped build writes
-/// nothing.
-fn load_or_build_while(
-    root: &Path, dir: &Path, progress: &dyn Fn(usize, usize), wanted: &dyn Fn() -> bool,
-) -> Result<Index, String> {
+/// tree, else built and written there. A stopped build writes nothing.
+fn load_or_build(root: &Path, dir: &Path, follow: &Follow<'_>) -> Result<Index, String> {
     let stems = TagRepo::open(root)
         .and_then(|r| r.maps())
         .map_err(|e| e.to_string())?;
@@ -1151,10 +1175,10 @@ fn load_or_build_while(
     if let Ok(text) = std::fs::read_to_string(dir.join(FILE))
         && let Some(ix) = Index::read(&text, &stamp)
     {
-        progress(stems.len(), stems.len());
+        (follow.progress)(stems.len(), stems.len());
         return Ok(ix);
     }
-    let ix = build_while(root, progress, wanted)?;
+    let ix = build_while(root, follow)?;
     if std::fs::create_dir_all(dir).is_ok() {
         let tmp = dir.join(format!("{FILE}.tmp"));
         if std::fs::write(&tmp, ix.write(&stamp)).is_ok() {
@@ -1175,7 +1199,26 @@ pub struct Job {
     finished: AtomicBool,
     /// The app no longer waits on this job: its build stops at the next map.
     abandoned: AtomicBool,
+    /// The maps in the order they are read, once the build has begun: a
+    /// job that reads a kept Index never has it.
+    order: OnceLock<Arc<[String]>>,
+    /// The share of the map being read, in thousandths.
+    part: AtomicUsize,
+    /// No Index was kept for any tree before this one.
+    first: bool,
     result: Mutex<Option<Result<Index, String>>>,
+}
+
+/// An Index being built, map by map (`App::index_reading`).
+#[cfg(feature = "native")]
+#[derive(Clone, Debug)]
+pub(crate) struct IndexReading {
+    pub order: Arc<[String]>,
+    pub done: usize,
+    /// How far into the map being read, 0 to 1.
+    pub part: f32,
+    /// Nothing was kept before it: the first time on this computer.
+    pub first: bool,
 }
 
 /// The Index as the app holds it.
@@ -1225,7 +1268,12 @@ impl App {
             return;
         }
         let dir = self.data_root().join("workspace").join("index");
-        let job = Arc::new(Job::default());
+        let job = Arc::new(Job { first: !dir.join(FILE).is_file(), ..Job::default() });
+        let first: Vec<String> = self.recent_levels().iter()
+            .filter_map(|level| level.with.identity())
+            .filter(|(game, _)| *game == cmd_import::Game::Halo2)
+            .map(|(_, stem)| stem)
+            .collect();
         self.graph.root = Some(root.clone());
         self.graph.job = Some(job.clone());
         std::thread::spawn(move || {
@@ -1233,7 +1281,16 @@ impl App {
                 job.done.store(d, Ordering::Relaxed);
                 job.total.store(t, Ordering::Relaxed);
             };
-            let r = load_or_build_while(&root, &dir, &progress, &|| !job.abandoned.load(Ordering::Acquire));
+            let follow = Follow {
+                progress: &progress,
+                part: &|at, of| job.part.store(if of == 0 { 0 } else { at * 1000 / of }, Ordering::Relaxed),
+                begins: &|stems| {
+                    let _ = job.order.set(stems.into());
+                },
+                wanted: &|| !job.abandoned.load(Ordering::Acquire),
+                first: &first,
+            };
+            let r = load_or_build(&root, &dir, &follow);
             *job.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
             job.finished.store(true, Ordering::Release);
         });
@@ -1244,6 +1301,48 @@ impl App {
     #[cfg(test)]
     pub(crate) fn hold_index_building(&mut self) {
         self.graph = GraphState { root: Some(self.tags_root()), job: Some(Arc::new(Job::default())), ..Default::default() };
+    }
+
+    /// Hold the Index as building with `done` of `order` read and the next
+    /// one part way: what the Getting ready page shows (tests and tours).
+    pub(crate) fn hold_index_at(&mut self, order: &[&str], done: usize) {
+        let order: Arc<[String]> = order.iter().map(|&s| s.to_owned()).collect();
+        let job = Job {
+            done: AtomicUsize::new(done),
+            total: AtomicUsize::new(order.len()),
+            part: AtomicUsize::new(550),
+            first: true,
+            order: OnceLock::from(order),
+            ..Job::default()
+        };
+        self.graph.reset();
+        self.graph.root = Some(self.tags_root());
+        self.graph.job = Some(Arc::new(job));
+    }
+
+    /// End a held build with `result` (tests of what waits on it).
+    #[cfg(test)]
+    pub(crate) fn end_held_index(&mut self, result: Result<Index, String>) {
+        let job = self.graph.job.clone().expect("an Index is held");
+        *job.result.lock().unwrap() = Some(result);
+        job.finished.store(true, Ordering::Release);
+    }
+
+    /// The Index being built, map by map. None when there is one, when none
+    /// is made, and while a kept one is read.
+    pub(crate) fn index_reading(&self) -> Option<IndexReading> {
+        let job = self.graph.job.as_ref()?;
+        Some(IndexReading {
+            order: job.order.get()?.clone(),
+            done: job.done.load(Ordering::Relaxed),
+            part: job.part.load(Ordering::Relaxed) as f32 / 1000.0,
+            first: job.first,
+        })
+    }
+
+    /// Why the Index could not be built.
+    pub(crate) fn index_error(&self) -> Option<&str> {
+        self.graph.error.as_deref()
     }
 
     /// The tree changed: the Index is read again.

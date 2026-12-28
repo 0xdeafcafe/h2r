@@ -484,7 +484,7 @@ impl Studio {
         if app.audition.is_reading() {
             return Some("sound-read");
         }
-        if app.workspace.progress().is_some() {
+        if app.workspace.progress().is_some() || app.reading().is_some() {
             return Some("workspace");
         }
         if app.loads.busy() {
@@ -522,6 +522,7 @@ impl Studio {
         app.poll_ground();
         app.poll_disc_values();
         app.poll_workspace();
+        app.tick_getting_ready();
         app.poll_jobs();
         app.training_tick();
         app.light_queue_tick();
@@ -600,6 +601,7 @@ impl Studio {
         // The workspace's background extraction, before the status bar
         // reads its progress.
         app.poll_workspace();
+        app.tick_getting_ready();
         app.poll_jobs();
         app.training_tick();
         app.light_queue_tick();

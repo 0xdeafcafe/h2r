@@ -40,6 +40,7 @@ impl LinkPage {
     pub fn body(self) -> Body {
         match self {
             LinkPage::Home
+            | LinkPage::GettingReady
             | LinkPage::Guide
             | LinkPage::Session
             | LinkPage::Rendering
@@ -94,6 +95,7 @@ impl Body {
             Body::Bench => "bench",
             Body::Dock => "dock",
             Body::Page(LinkPage::Home) => "page:home",
+            Body::Page(LinkPage::GettingReady) => "page:getting-ready",
             Body::Page(LinkPage::Guide) => "page:guide",
             Body::Page(LinkPage::Session) => "page:session",
             Body::Page(LinkPage::Rendering) => "page:rendering",
@@ -289,6 +291,11 @@ impl App {
             Page::Sky if self.tabs.has(Doc::Map) => format!("{} sky", self.doc_title(Doc::Map)),
             Page::Sky => "Sky".to_owned(),
             Page::Link(LinkPage::Guide) => crate::app::guide::title(self.guide_page()).to_owned(),
+            // The tab beside Home says how far it is.
+            Page::Link(LinkPage::GettingReady) => match self.reading().and_then(|r| r.percent()) {
+                Some(percent) => format!("{} {percent}%", LinkPage::GettingReady.title()),
+                None => LinkPage::GettingReady.title().to_owned(),
+            },
             Page::Link(LinkPage::Films) => self.film_tab_title().unwrap_or_else(|| LinkPage::Films.title().to_owned()),
             Page::Link(LinkPage::Make) if self.maker.ui.route == crate::asset_maker::Route::References => {
                 let Some(draft) = &self.maker.ui.picture else { return LinkPage::Make.title().to_owned() };
@@ -1079,6 +1086,14 @@ impl App {
             _ => None,
         };
         self.sync_pages();
+    }
+
+    /// A tab for `page` behind what is in front.
+    pub(in crate::app) fn add_link_page(&mut self, page: LinkPage) {
+        if !self.tabs.links.iter().any(|(p, _)| *p == page) {
+            let link = Link { address: page.address(), lens: "primary".into(), selection: None, scope: frame::Scope::Everywhere };
+            self.tabs.links.push((page, link));
+        }
     }
 
     /// Closing a link page reveals the front document, then the newest
