@@ -167,6 +167,15 @@ impl Bytes {
         }
     }
 
+    /// Go to the field at `address`, which a link or an agent asked for.
+    pub(super) fn go(&mut self, doc: &TagDoc, id: TagId, address: u32) {
+        self.rebuild(doc, id);
+        if let Some(i) = self.map.leaf_at(address) {
+            self.pick_node(i);
+            self.to_node = true;
+        }
+    }
+
     /// Follow the form's selected row, and hand it the field picked here.
     pub(super) fn sync(&mut self, doc: &TagDoc, id: TagId, panel: &mut PanelState) {
         self.rebuild(doc, id);

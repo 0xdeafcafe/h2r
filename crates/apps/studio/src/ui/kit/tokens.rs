@@ -531,9 +531,9 @@ pub(crate) mod size {
     pub(crate) const WRAP_MATERIAL: f32 = 108.0;
     pub(crate) const UV_PLOT: f32 = 152.0;
     pub(crate) const TAG_SEARCH: f32 = 152.0;
-    pub(crate) const TAG_SCOPE: f32 = 136.0;
+    pub(crate) const TAG_SCOPE: f32 = 144.0;
     pub(crate) const TAG_SCOPE_SHORT: f32 = 128.0;
-    pub(crate) const FIND_LABEL: f32 = 128.0;
+    pub(crate) const FIND_LABEL: f32 = 152.0;
     pub(crate) const FIND_VALUE: f32 = 300.0;
     pub(crate) const FIELD_TREE: f32 = 264.0;
     pub(crate) const CURVE_SPARK: f32 = 96.0;

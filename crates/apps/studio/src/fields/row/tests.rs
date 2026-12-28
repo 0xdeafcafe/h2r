@@ -642,6 +642,15 @@ fn a_fields_three_values_are_disc_saved_and_draft() {
     assert_eq!(disc_bytes(&app.tags, weap, tag_tests::WEAP, &speed), Some(2.5f32.to_le_bytes().to_vec()));
 }
 
+/// A single is written as one, not as the double nearest to it.
+#[test]
+fn a_float_is_written_as_the_tag_holds_it() {
+    let line = |v: f32| json_line(&json!(f64::from(v)));
+    assert_eq!((line(7.65), line(3.0), line(-0.1)), ("7.65".into(), "3.0".into(), "-0.1".into()));
+    assert_eq!(json_line(&json!([f64::from(0.05f32), 2])), "[0.05,2]");
+    assert_eq!(json_line(&json!(7.65)), "7.65", "one that is no single stays");
+}
+
 /// The help line's storage words and an integer's range come from the
 /// storage type.
 #[test]

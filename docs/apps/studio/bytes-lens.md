@@ -72,7 +72,8 @@ stands alone (`bytes::share`).
   blue one, as numbers are blue ink.
 - **One selection.** `Bytes::sync` follows the row selected in the form, and
   `select_in_fields` selects the field picked here, with its lists open.
-  **Show in Bytes** on a row of the form comes here. A data reference's
+  **Show in Bytes** on a row of the form comes here, and so does `tag.view`
+  with a `field` while Bytes is in front. A data reference's
   bytes are `path#data` (`ByteMap::by_field_path`).
 - **Edits.** Digits typed without moving away are one undo step
   (`TagWrite`'s `merge`). A pointer or a count can be read and not typed

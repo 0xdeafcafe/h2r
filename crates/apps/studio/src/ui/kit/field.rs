@@ -1260,12 +1260,17 @@ pub(crate) struct Vector<'a> {
 
 impl Vector<'_> {
     pub(crate) fn show(&self, ui: &Ui, value: &mut [f32]) -> VectorHit {
-        super::bar::stand(ui, size::field(), || self.draw(ui, value))
+        super::bar::stand(ui, size::field(), || self.draw(ui, value, Some(["X", "Y", "Z", "W"])))
     }
 
-    fn draw(&self, ui: &Ui, value: &mut [f32]) -> VectorHit {
+    /// The least and the most of one number: two boxes with no axis.
+    pub(crate) fn ends(&self, ui: &Ui, value: &mut [f32]) -> VectorHit {
+        super::bar::stand(ui, size::field(), || self.draw(ui, value, None))
+    }
+
+    /// `axes` names its boxes and colours them; without, they are two ends.
+    fn draw(&self, ui: &Ui, value: &mut [f32], axes: Option<[&str; 4]>) -> VectorHit {
         const GAP: f32 = 4.0;
-        const AXIS: [&str; 4] = ["X", "Y", "Z", "W"];
         let id = format!("{}-steer", self.id);
         let steer = steer_button(&id, self.off);
         let steer_w = if self.steers { steer.natural(ui) + GAP } else { 0.0 };
@@ -1276,16 +1281,15 @@ impl Vector<'_> {
             if i > 0 {
                 ui.same_line_with_spacing(0.0, GAP);
             }
-            let axis = AXIS[i.min(3)];
-            let name = format!("{} {axis}", self.tip.name);
+            let part = axes.map_or(["at least", "at most"][i.min(1)], |axes| axes[i.min(3)]);
+            let name = format!("{} {part}", self.tip.name);
             let tip = Tip { name: &name, ..self.tip };
-            hit.changed |= Number::new(&format!("{}-{i}", self.id), tip, each)
-                .step(self.speed, self.decimals)
-                .unit(self.unit)
-                .axis(theme::AXES[i.min(3)])
-                .change(self.change)
-                .off(self.off)
-                .show(ui, v);
+            let id = format!("{}-{i}", self.id);
+            let mut number = Number::new(&id, tip, each).step(self.speed, self.decimals).unit(self.unit).change(self.change).off(self.off);
+            if axes.is_some() {
+                number = number.axis(theme::AXES[i.min(3)]);
+            }
+            hit.changed |= number.show(ui, v);
         }
         if self.steers {
             ui.same_line_with_spacing(0.0, GAP);

@@ -755,6 +755,13 @@ fn json_line(v: &Value) -> String {
     match v {
         Value::Null => "none".into(),
         Value::String(s) => s.clone(),
+        Value::Array(list) => format!("[{}]", list.iter().map(json_line).collect::<Vec<_>>().join(",")),
+        Value::Number(n) if n.is_f64() => {
+            let wide = n.as_f64().unwrap_or_default();
+            // A tag holds singles: 7.65 is that, not the double nearest to it.
+            let single = wide as f32;
+            if f64::from(single) == wide { format!("{single:?}") } else { n.to_string() }
+        }
         other => other.to_string(),
     }
 }

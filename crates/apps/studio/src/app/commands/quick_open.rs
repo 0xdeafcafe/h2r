@@ -10,7 +10,7 @@ use tags::repo::TagKey;
 use super::{Action, App, Entry, Kind, Palette, assets};
 use crate::app::{
     disc::DiscAction,
-    disc_search::{DiscTag, Query},
+    disc_search::{DiscTag, Query, letters, letters_of},
     tag_api,
 };
 
@@ -18,6 +18,8 @@ pub(super) struct TreeTag {
     pub(super) name: String,
     pub(super) group: String,
     pub(super) maps: BTreeSet<String>,
+    /// Of all a search reads of it, the browser's word for its kind too.
+    letters: u64,
 }
 
 pub(crate) struct QuickTags(pub(super) BTreeMap<TagKey, TreeTag>);
@@ -45,9 +47,11 @@ impl QuickTags {
         Self(
             tags.into_iter()
                 .map(|(key, versions)| {
+                    let (name, group) = (tag_api::path_name(&key.path, key.group), crate::app::kinds::group_id(key.group));
                     let tag = TreeTag {
-                        name: tag_api::path_name(&key.path, key.group),
-                        group: crate::app::kinds::group_id(key.group),
+                        letters: letters_of(&name, &key.path, &group) | letters(assets::kind_of(&group)),
+                        name,
+                        group,
                         maps: versions.into_values().flatten().collect(),
                     };
                     (key, tag)
@@ -106,6 +110,9 @@ impl QuickTags {
                 .map_or(0, |(_, b)| *b)
         };
         for tag in &index.rows {
+            if !query.may_find(tag.letters) {
+                continue;
+            }
             let Some(score) = query.score(&tag.name, &tag.path, &tag.group, &tag.map) else {
                 continue;
             };
@@ -129,6 +136,9 @@ impl QuickTags {
             ));
         }
         for (key, tag) in self.0.iter().filter(|(key, _)| only.is_none_or(|only| only.contains(*key))) {
+            if !query.may_find(tag.letters) {
+                continue;
+            }
             // A tree tag may live in several maps. Honour its last actual
             // destination, then prefer the open map and finally the first name.
             let map = tag

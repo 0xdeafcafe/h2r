@@ -185,13 +185,16 @@ filters of `library.list`).
 
 The Library lays out from the top left: the sides and whose tags, the search and its tools,
 then the rows, with no centred block (an index still building is
-a heading and a wrapped line from the same corner). With no tag library, or
-one still building, and no tag open, the list stays quiet and the bench
-beside draws the Tags tab's one state ([editor-tags.md](editor-tags.md),
-"Empty and first-run states"); with a tag open the list draws the same
-words from its top left. **Set up tag library** has Home ask
-for the disc (`App::frame.home_extract`); **Browse ascension's tags** lists
-the open level's, which needs no library.
+a heading and a wrapped line from the same corner). While the
+library is being read, or where there is none, the open level's tags are listed
+in its place (`ui/library.rs` `level_stands_in`): they need no library, so a tag
+can be looked for at once. With no level open the list draws one state
+([editor-tags.md](editor-tags.md), "Empty and first-run states").
+**Set up tag library** has Home ask for the disc (`App::frame.home_extract`).
+
+The tags of a scope with its filters applied are kept (`Listed`), and a word
+typed is matched against those. They are listed again when the scope, a filter,
+the level or the library changes.
 
 **Tags of chosen levels...** in the filter's menu opens a searchable list of the
 levels, any number of them on: **No other level has them** keeps the tags those
@@ -226,7 +229,7 @@ use `TagsHome::search_tree` (the API's `results`). The list is the default.
 |---|---|
 | Objects | Branches open to show matching objects and parts. Clearing the search restores the previous folds |
 | In folders | The tree keeps only the matching tags and counts them against the tags searched. Every folder on a match's path opens. A folder stays shut if you close it, until the search changes. Clearing the search restores the open folders (`ui/tag_tree.rs` `Folds`) |
-| As a list | A flat ranked list (By class gives it too): exact names, then exact paths and name prefixes, then the named type, then where in the path the words are, then tags the open level holds. The line above counts matches against the tags searched. Each result has its folder at the right, cut from its start. Up and Down move the selection from the search too, Enter opens it, and **Go to the open tag** opens its folders in the tree |
+| As a list | A flat ranked list (By class gives it too): exact names (`battle rifle` is `battle_rifle`), then exact paths and name prefixes, then the named type, then where in the path the words are, then tags the open level holds, then the things a level places. The line above counts matches against the tags searched. Each result has its folder at the right, cut from its start. Up and Down move the selection from the search too, Enter opens it, and **Go to the open tag** opens its folders in the tree |
 
 A click, double-click or Enter opens a tag in its editor
 (`library::open_editor`), which is the field form for a type with no other;

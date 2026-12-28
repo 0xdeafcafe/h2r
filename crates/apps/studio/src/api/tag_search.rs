@@ -171,10 +171,11 @@ pub fn parse(text: &str) -> Wanted {
     w
 }
 
-/// How well `term` names a tag: its leaf (the path's last part) first,
-/// then a whole part of its path, then anywhere in the path.
-fn term_score(term: &str, leaf: &str, path: &str) -> Option<i32> {
-    singulars(term)
+/// How well a term, one of `forms` (it and its singulars), names a tag:
+/// its leaf (the path's last part) first, then a whole part of its path,
+/// then anywhere in the path.
+fn term_score(forms: &[String], leaf: &str, path: &str) -> Option<i32> {
+    forms
         .iter()
         .filter_map(|t| {
             let t = t.as_str();
@@ -195,27 +196,58 @@ fn term_score(term: &str, leaf: &str, path: &str) -> Option<i32> {
         .max()
 }
 
-/// The score of a tag for `w`, or `None` when it does not match: every
-/// term must name it, and the game and groups must be its.
+/// A question ready to be put to many tags: a level's rows run to
+/// hundreds of thousands, so each term's forms are made once.
+struct Scorer<'a> {
+    wanted: &'a Wanted,
+    terms: Vec<Vec<String>>,
+    /// The path being scored, in lower case.
+    path: String,
+}
+
+impl<'a> Scorer<'a> {
+    fn new(wanted: &'a Wanted) -> Self {
+        Self { wanted, terms: wanted.terms.iter().map(|t| singulars(t)).collect(), path: String::new() }
+    }
+
+    /// The score of a tag, or `None` when it does not match: every term
+    /// must name it, and the game and groups must be its.
+    fn score(&mut self, group: &str, path: &str) -> Option<i32> {
+        let w = self.wanted;
+        if !w.groups.is_empty() && !w.groups.iter().any(|g| g.eq_ignore_ascii_case(group)) {
+            return None;
+        }
+        if w.game.is_some_and(|g| g != game_of(path)) {
+            return None;
+        }
+        self.path.clear();
+        if path.is_ascii() {
+            self.path.push_str(path);
+            self.path.make_ascii_lowercase();
+        } else {
+            self.path = path.to_lowercase();
+        }
+        if self.path.contains('/') {
+            self.path = self.path.replace('/', "\\");
+        }
+        let path = self.path.as_str();
+        let leaf = path.rsplit('\\').next().unwrap_or(path);
+        let mut total = 0;
+        for forms in &self.terms {
+            total += term_score(forms, leaf, path)?;
+        }
+        if OBJECTS.contains(&group) {
+            total += 60;
+        }
+        // Of two equal names, the shorter path is the plainer tag.
+        Some(total - (path.len() as i32).min(200) / 10)
+    }
+}
+
+/// The score of one tag for `w` ([`Scorer::score`]).
+#[cfg(test)]
 pub fn score(w: &Wanted, group: &str, path: &str) -> Option<i32> {
-    let game = game_of(path);
-    if w.game.is_some_and(|g| g != game) {
-        return None;
-    }
-    if !w.groups.is_empty() && !w.groups.iter().any(|g| g.eq_ignore_ascii_case(group)) {
-        return None;
-    }
-    let path = path.to_lowercase().replace('/', "\\");
-    let leaf = path.rsplit('\\').next().unwrap_or(&path).to_owned();
-    let mut total = 0;
-    for term in &w.terms {
-        total += term_score(term, &leaf, &path)?;
-    }
-    if OBJECTS.contains(&group) {
-        total += 60;
-    }
-    // Of two equal names, the shorter path is the plainer tag.
-    Some(total - (path.len() as i32).min(200) / 10)
+    Scorer::new(w).score(group, path)
 }
 
 #[derive(Default)]
@@ -254,6 +286,8 @@ fn availability(key: Option<&TagKey>, f: &Found, converted: &Converted) -> (Avai
 fn discover(app: &App, w: &Wanted, placeable: bool, limit: usize) -> Discovery {
     // Every tag by (group, path), with the maps that hold it.
     let mut found: BTreeMap<(String, String), Found> = BTreeMap::new();
+    // Only a tag the words name is kept.
+    let mut scorer = Scorer::new(w);
     let mut problems = Vec::new();
     let open = app.loaded_map().or_else(|| app.session.map_name()).map(str::to_owned);
     let mut ids = BTreeMap::new();
@@ -261,7 +295,11 @@ fn discover(app: &App, w: &Wanted, placeable: bool, limit: usize) -> Discovery {
         if t.name.starts_with('#') {
             continue;
         }
-        let key = (kinds::group_id(t.group), t.name.clone());
+        let group = kinds::group_id(t.group);
+        if scorer.score(&group, &t.name).is_none() {
+            continue;
+        }
+        let key = (group, t.name.clone());
         ids.insert(key.clone(), t.id);
         let f = found.entry(key).or_default();
         f.here = true;
@@ -279,22 +317,44 @@ fn discover(app: &App, w: &Wanted, placeable: bool, limit: usize) -> Discovery {
             let index = cache.index(app);
             problems.extend(index.problems.iter().cloned());
             for row in &index.rows {
+                if scorer.score(&row.group, &row.path).is_none() {
+                    continue;
+                }
                 let f = found.entry((row.group.clone(), row.path.clone())).or_default();
                 f.maps.insert(row.map.clone());
             }
         }
-        match crate::app::assets::tree(&app.tags_root()) {
-            Ok(tree) => {
-                for (key, versions) in tree {
-                    let f = found.entry((kinds::group_id(key.group), key.path.clone())).or_default();
-                    if versions.contains_key(&None) {
-                        f.main = true;
-                    } else {
-                        f.variant_only = true;
+        let mut hold = |key: &TagKey, main: bool, maps: &mut dyn Iterator<Item = String>| {
+            let f = found.entry((kinds::group_id(key.group), key.path.clone())).or_default();
+            f.main |= main;
+            f.variant_only |= !main;
+            f.maps.extend(maps);
+        };
+        // The index has every manifest read already. Without it they are
+        // read here, some seconds for the whole disc.
+        let tree = match app.index_now() {
+            Some(index) => {
+                for key in index.object_keys(None) {
+                    if scorer.score(&kinds::group_id(key.group), &key.path).is_none() {
+                        continue;
                     }
-                    f.maps.extend(versions.into_values().flatten());
+                    let versions = index.variants(key);
+                    let main = versions.iter().any(|(variant, _)| variant.is_none());
+                    hold(key, main, &mut versions.into_iter().flat_map(|(_, maps)| maps));
                 }
+                Ok(())
             }
+            None => crate::app::assets::tree(&app.tags_root()).map(|tree| {
+                for (key, versions) in tree {
+                    if scorer.score(&kinds::group_id(key.group), &key.path).is_none() {
+                        continue;
+                    }
+                    hold(&key, versions.contains_key(&None), &mut versions.into_values().flatten());
+                }
+            }),
+        };
+        match tree {
+            Ok(()) => {}
             // No tree is no imported tags: the maps still answer.
             Err(e) => problems.push(e),
         }
@@ -308,7 +368,7 @@ fn discover(app: &App, w: &Wanted, placeable: bool, limit: usize) -> Discovery {
     problems.extend(converted.problems.iter().cloned());
     for (key, held) in &converted.tags {
         let group = kinds::group_id(key.group);
-        if score(w, &group, &key.path).is_none() {
+        if scorer.score(&group, &key.path).is_none() {
             continue;
         }
         let f = found.entry((group, key.path.clone())).or_default();
@@ -318,7 +378,7 @@ fn discover(app: &App, w: &Wanted, placeable: bool, limit: usize) -> Discovery {
     let mut hits: Vec<Candidate> = found
         .into_iter()
         .filter_map(|((group, path), f)| {
-            let mut s = score(w, &group, &path)?;
+            let mut s = scorer.score(&group, &path)?;
             let slot = ids.get(&(group.clone(), path.clone())).and_then(|id| app.palette_slot(*id));
             if slot.is_some() {
                 s += 100;

@@ -559,4 +559,7 @@ fn the_library_shows_objects_and_reads_the_parts_in_one_call() {
     call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags":{"group_by":"folders"}}));
     assert!(!app.frame.tags_home.objects);
     assert_eq!(app.frame.tags_home.show_object, None);
+    let asked = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags":{"find":"blaster"}}));
+    assert!(asked["tags"]["found"].is_null(), "the pane has not drawn since");
+    assert_eq!(app.frame.library_find.as_deref(), Some("blaster"));
 }

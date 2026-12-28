@@ -39,8 +39,10 @@ pub(super) fn read(app: &mut App, p: &P) -> Reply {
     let Some(object) = found.next() else {
         return Err(err(code::INVALID_PARAMS, "No such object in this scope"));
     };
-    if found.next().is_some() {
-        return Err(err(code::INVALID_PARAMS, "Several objects have that name. Give a tag address"));
+    let others: Vec<&str> = found.map(|other| book.addresses[other.root].as_str()).collect();
+    if !others.is_empty() {
+        let first = book.addresses[object.root].as_str();
+        return Err(err(code::INVALID_PARAMS, format!("Several objects have that name. Give the address of one: {first}, {}", others.join(", "))));
     }
     if show {
         let scope = if scope == "all" { LibraryScope::Everything } else { LibraryScope::Scenario };

@@ -735,10 +735,8 @@ pub fn building_progress(error: &str) -> &str {
 pub enum TagsEmpty {
     /// No level, no library.
     NoTags,
-    /// A level is open, no library: its tags need none.
-    LevelReady { level: String, tags: usize },
-    /// The library is building; an open level's tags are browsable meanwhile.
-    Building { progress: String, level: Option<String> },
+    /// The library is building.
+    Building { progress: String },
     /// The library's index failed.
     Failed { reason: String },
     /// The tags are listed: pick one.
@@ -749,28 +747,26 @@ pub enum TagsEmpty {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EmptyAction {
     SetUpLibrary,
-    BrowseLevel,
 }
 
 /// The setup task's one name.
 pub const SET_UP_LIBRARY: &str = "Set up tag library";
 
 impl TagsEmpty {
-    /// The state for an open level (its name and tag count) and the library.
-    pub fn of(level: Option<(&str, usize)>, library: Library) -> Self {
-        match (library, level) {
-            (Library::Ready, _) => TagsEmpty::PickTag,
-            (Library::Building(p), l) => TagsEmpty::Building { progress: p.to_owned(), level: l.map(|(n, _)| n.to_owned()) },
-            (Library::Failed(r), _) => TagsEmpty::Failed { reason: r.to_owned() },
-            (Library::Missing, Some((level, tags))) => TagsEmpty::LevelReady { level: level.to_owned(), tags },
-            (Library::Missing, None) => TagsEmpty::NoTags,
+    /// The state for the library. An open level's tags are listed in place
+    /// of one that is building or missing.
+    pub fn of(library: Library) -> Self {
+        match library {
+            Library::Ready => TagsEmpty::PickTag,
+            Library::Building(p) => TagsEmpty::Building { progress: p.to_owned() },
+            Library::Failed(r) => TagsEmpty::Failed { reason: r.to_owned() },
+            Library::Missing => TagsEmpty::NoTags,
         }
     }
 
     pub fn title(&self) -> String {
         match self {
             TagsEmpty::NoTags => "No tag library yet".to_owned(),
-            TagsEmpty::LevelReady { level, .. } => format!("{level}'s tags are ready"),
             TagsEmpty::Building { .. } => "Building the tag library".to_owned(),
             TagsEmpty::Failed { .. } => "Tags are unavailable".to_owned(),
             TagsEmpty::PickTag => "Pick a tag".to_owned(),
@@ -781,15 +777,7 @@ impl TagsEmpty {
     pub fn hint(&self, recent: bool) -> String {
         match self {
             TagsEmpty::NoTags => "Set up the library to browse tags across maps.".to_owned(),
-            TagsEmpty::LevelReady { tags, .. } => {
-                let n = grouped(*tags);
-                let what = if *tags == 1 { "tag" } else { "tags" };
-                format!("{n} {what} in this level. The library adds every other map.")
-            }
-            TagsEmpty::Building { progress, level: Some(level) } => {
-                format!("{progress}. {level}'s tags are browsable meanwhile.")
-            }
-            TagsEmpty::Building { progress, level: None } => progress.clone(),
+            TagsEmpty::Building { progress } => progress.clone(),
             TagsEmpty::Failed { reason } => reason.clone(),
             TagsEmpty::PickTag if recent => "Pick one in the list, or a recent one:".to_owned(),
             TagsEmpty::PickTag => "Pick a folder or a tag in the list.".to_owned(),
@@ -800,11 +788,8 @@ impl TagsEmpty {
     /// (`text###id`) and what it does.
     pub fn actions(&self) -> Vec<(String, EmptyAction)> {
         let set_up = (format!("{SET_UP_LIBRARY}###tags-setup"), EmptyAction::SetUpLibrary);
-        let browse = |level: &str| (format!("Browse {level}'s tags###tags-browse-level"), EmptyAction::BrowseLevel);
         match self {
-            TagsEmpty::LevelReady { level, .. } => vec![browse(level), set_up],
-            TagsEmpty::Building { level: Some(level), .. } => vec![browse(level)],
-            TagsEmpty::Building { level: None, .. } | TagsEmpty::PickTag => Vec::new(),
+            TagsEmpty::Building { .. } | TagsEmpty::PickTag => Vec::new(),
             TagsEmpty::NoTags | TagsEmpty::Failed { .. } => vec![set_up],
         }
     }
@@ -825,19 +810,6 @@ pub fn lost_tag(map: &str) -> (String, String) {
 /// The name **Find by name** searches for: the path's last part.
 pub fn lost_query(path: &str) -> &str {
     path.rsplit(|c| c == '\\' || c == '/').next().unwrap_or(path)
-}
-
-/// `n` with a comma between thousands (`4,505`).
-fn grouped(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
 }
 
 #[cfg(test)]
@@ -1089,30 +1061,24 @@ mod tests {
         assert_eq!(Library::of(Some("no tags tree")), Library::Missing);
         assert_eq!(Library::of(None), Library::Ready);
 
-        let none = TagsEmpty::of(None, Library::Missing);
+        let none = TagsEmpty::of(Library::Missing);
         assert_eq!(none.title(), "No tag library yet");
         let acts = none.actions();
         assert_eq!(acts.iter().map(|a| a.1).collect::<Vec<_>>(), [EmptyAction::SetUpLibrary]);
         assert!(acts[0].0.starts_with("Set up tag library###"));
 
-        let level = TagsEmpty::of(Some(("ascension", 4505)), Library::Missing);
-        assert_eq!(level.title(), "ascension's tags are ready");
-        assert_eq!(level.hint(false), "4,505 tags in this level. The library adds every other map.");
-        assert_eq!(level.actions()[0].1, EmptyAction::BrowseLevel);
-        assert!(level.list_quiet(), "the list and the centre are one state");
-
-        let b = TagsEmpty::of(Some(("ascension", 4505)), Library::Building("3 of 31 maps read"));
+        let b = TagsEmpty::of(Library::Building("3 of 31 maps read"));
         assert_eq!(b.title(), "Building the tag library");
-        assert!(b.hint(false).starts_with("3 of 31 maps read."));
-        assert_eq!(b.actions().len(), 1);
+        assert_eq!(b.hint(false), "3 of 31 maps read");
+        assert!(b.actions().is_empty() && b.list_quiet(), "the list and the centre are one state");
 
-        let pick = TagsEmpty::of(Some(("ascension", 4505)), Library::Ready);
+        let pick = TagsEmpty::of(Library::Ready);
         assert_eq!(pick.title(), "Pick a tag");
         assert!(pick.actions().is_empty() && !pick.list_quiet());
         assert_ne!(pick.hint(true), pick.hint(false));
 
         // No state names the setup any other way.
-        for s in [none, level, b, pick, TagsEmpty::Failed { reason: "x".into() }] {
+        for s in [none, b, pick, TagsEmpty::Failed { reason: "x".into() }] {
             let words = format!("{} {} {:?}", s.title(), s.hint(true), s.actions());
             assert!(!words.contains("Set up Tags") && !words.contains("repository"), "{words}");
         }
