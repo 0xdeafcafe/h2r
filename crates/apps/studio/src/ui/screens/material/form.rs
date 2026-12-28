@@ -273,11 +273,13 @@ fn used(read: Option<&ShaderRead>, slot: Slot) -> String {
         SlotKind::Vector => ReadKind::Vector,
     };
     let Some(slot) = read.and_then(|r| r.slots(kind).get(slot.index)) else { return String::new() };
-    match slot.used_by.as_slice() {
-        [] => "Nothing reads it near by".to_owned(),
+    let by = match slot.used_by.as_slice() {
+        [] => return "Nothing reads it near by".to_owned(),
         [one] => format!("Used by {}", one.text()),
         [one, rest @ ..] => format!("Used by {} and {} more", one.text(), rest.len()),
-    }
+    };
+    // The Preview is of the surface in a light.
+    ShaderRead::unseen(slot, true).map_or(by.clone(), |why| format!("{why}. {by}"))
 }
 
 impl Form {
@@ -686,7 +688,7 @@ impl Form {
     fn setting(&mut self, cx: &mut Cx<'_, '_>, setting: &Setting, of: Of) {
         let ui = cx.ui;
         let at = setting.path;
-        let tip = Tip::new(setting.label, "One of the material's own settings").note(at);
+        let tip = Tip::new(setting.label, setting.does).note(at);
         let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, at);
         let mut to = None;
         let id = format!("material-{at}");

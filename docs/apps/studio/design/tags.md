@@ -203,6 +203,9 @@ picture. **Turret** previews and outlines the chosen region or fitting.
 The readout at the foot describes the displayed model.
 
 **Changes** groups edits by tag and shows the scope key below the rows.
+A material's values go by the names its form gives them
+(`App::shader_words`), as in `tag.changes`. A model's edited meshes have a
+row each, with what was done to them; a click goes to Shape.
 An unchanged tag shows its name and a zero count. A filter with no matches
 offers directions back to **Every change**.
 

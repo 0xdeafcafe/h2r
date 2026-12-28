@@ -3,11 +3,12 @@
 //! batch is one undo step of the tag, and the graphs of our own that are
 //! open, which are files with an undo of their own.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use map::TagId;
 use shader_edit::graph::{Applied, Document, Graph, NodeId, Op, Template as GraphTemplate};
-use shader_edit::instance::{Edit, SHAD, SPAS, STEM, ShaderTag, Template};
+use shader_edit::instance::{Edit, Names, SHAD, SPAS, STEM, ShaderTag, Template};
 use tags::repo::{LooseTag, TagKey};
 
 use super::tag_record::{State, batch_label, loose_in};
@@ -304,6 +305,19 @@ impl App {
                 no_template: Some(why),
             },
         })
+    }
+
+    /// What the form of a shader calls the value at a path of it, for lists
+    /// that name fields of many tags. A shader is opened once.
+    pub(crate) fn shader_words(&self) -> impl FnMut(TagId, &str) -> Option<String> + '_ {
+        let mut read: HashMap<TagId, Option<Names>> = HashMap::new();
+        move |tag, path| {
+            let names = read.entry(tag).or_insert_with(|| {
+                let shader = self.shown_tags().tag(tag).is_some_and(|t| t.group == SHAD);
+                shader.then(|| self.shader_doc(tag).ok()).flatten().map(|open| open.shader.names())
+            });
+            ShaderTag::field_name(names.as_ref()?, path)
+        }
     }
 
     /// The shader `tag` before what it is now, the last state first: as it is

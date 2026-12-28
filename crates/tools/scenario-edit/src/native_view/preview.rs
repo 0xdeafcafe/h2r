@@ -1732,6 +1732,62 @@ pub fn quad() -> SectionInput {
     }
 }
 
+/// Gives `section` the tangent frame its own passes read, from how its base
+/// map lies on it: the tangent along `u`, the binormal against `v`, as
+/// [`sphere`]'s are. A part without a frame is not drawn at all. Where the
+/// map does not lie on a surface (every corner at one point of it) any
+/// frame on the normal does.
+fn put_frame(section: &mut SectionInput) {
+    let n = section.positions.len();
+    let mut along = vec![[[0.0f32; 3]; 2]; n];
+    for t in section.parts.iter().flat_map(|p| &p.triangles) {
+        let [a, b, c] = t.map(|i| i as usize);
+        if a.max(b).max(c) >= n.min(section.uvs.len()) {
+            continue;
+        }
+        let edge = |to: usize| -> [f32; 3] { std::array::from_fn(|k| section.positions[to][k] - section.positions[a][k]) };
+        let turn = |to: usize| -> [f32; 2] { std::array::from_fn(|k| section.uvs[to][k] - section.uvs[a][k]) };
+        let ([p, q], [s, t]) = ([edge(b), edge(c)], [turn(b), turn(c)]);
+        // Only which way round the map lies counts, so a surface weighs by
+        // its size and not by how often the map repeats on it.
+        let side = (s[0] * t[1] - t[0] * s[1]).signum();
+        let size = dot(cross(p, q), cross(p, q)).sqrt();
+        let to = |w: [f32; 2]| -> [f32; 3] {
+            let v: [f32; 3] = std::array::from_fn(|k| (w[0] * p[k] + w[1] * q[k]) * side);
+            let length = dot(v, v).sqrt();
+            if length > 0.0 { v.map(|x| x / length * size) } else { v }
+        };
+        let (u, v) = (to([t[1], -s[1]]), to([t[0], -s[0]]));
+        for i in [a, b, c] {
+            for k in 0..3 {
+                along[i][0][k] += u[k];
+                along[i][1][k] += v[k];
+            }
+        }
+    }
+    let unit = |v: [f32; 3]| {
+        let length = dot(v, v).sqrt();
+        (length > 1e-12).then(|| v.map(|x| x / length))
+    };
+    (section.tangents, section.binormals) = along
+        .iter()
+        .enumerate()
+        .map(|(i, [u, against])| {
+            let normal = section.normals.get(i).copied().and_then(unit).unwrap_or([0.0, 0.0, 1.0]);
+            let on = |v: [f32; 3]| {
+                let off = dot(v, normal);
+                unit(std::array::from_fn(|k| v[k] - normal[k] * off))
+            };
+            let away = if normal[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+            let tangent = on(*u).or_else(|| on(away)).unwrap_or([1.0, 0.0, 0.0]);
+            let binormal = cross(normal, tangent);
+            // A map laid on mirrored has its binormal the other way.
+            let mirrored = dot(binormal, *against) < 0.0;
+            (tangent, if mirrored { binormal.map(|v| -v) } else { binormal })
+        })
+        .unzip();
+}
+
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [
         a[1] * b[2] - a[2] * b[1],
@@ -1825,7 +1881,8 @@ fn compact(triangles: &[[u32; 3]]) -> Result<(Vec<u32>, Vec<[u16; 3]>), String> 
 }
 
 /// Object tag `object`'s model in its rest pose as one section of
-/// material 0, with its positions, base-map coordinates and normals: the
+/// material 0, with its positions, base-map coordinates, normals and
+/// tangent frame: the
 /// draws (opaque and transparent) of its materials whose shader is
 /// `shader`, or every draw when no material of it is (a test shape), and
 /// what it covers. Only the vertices drawn are kept, so the camera frames
@@ -1855,20 +1912,19 @@ fn object_section<R: Read + Seek>(
     }
     let (kept, triangles) = compact(&triangles)?;
     let vertex = |i: &u32| m.vertices.get(*i as usize).copied().unwrap_or_default();
-    Ok((
-        SectionInput {
-            positions: kept.iter().map(|i| vertex(i).position).collect(),
-            uvs: kept.iter().map(|i| vertex(i).uv).collect(),
-            normals: kept.iter().map(|i| vertex(i).normal).collect(),
-            parts: vec![PartInput {
-                material: 0,
-                transparent: false,
-                triangles: triangles.into_iter().map(|t| t.map(u32::from)).collect(),
-            }],
-            ..Default::default()
-        },
-        coverage,
-    ))
+    let mut section = SectionInput {
+        positions: kept.iter().map(|i| vertex(i).position).collect(),
+        uvs: kept.iter().map(|i| vertex(i).uv).collect(),
+        normals: kept.iter().map(|i| vertex(i).normal).collect(),
+        parts: vec![PartInput {
+            material: 0,
+            transparent: false,
+            triangles: triangles.into_iter().map(|t| t.map(u32::from)).collect(),
+        }],
+        ..Default::default()
+    };
+    put_frame(&mut section);
+    Ok((section, coverage))
 }
 
 /// One light on a material drawn alone: its colour, and the way to it.
@@ -1992,6 +2048,13 @@ impl Rig {
             Self::Neutral { .. } => "neutral",
         }
     }
+}
+
+/// Which of its implementations a material's surface pass draws with: the
+/// one for a level's lightmap when it is lit, else the one for a level that
+/// has none (`layers_load::load_layer3`).
+pub const fn surface_implementation(lit: bool) -> usize {
+    if lit { 0 } else { native_render::look::UNLIT_BSP_IMPLEMENTATION }
 }
 
 /// Why a material's layer 3 does not draw in the Game look: its own
@@ -2415,6 +2478,36 @@ mod tests {
         let (tris, c) = shader_triangles(&indices, past.iter(), &shaders, tire);
         assert!(tris.is_empty());
         assert_eq!(c.total, 0);
+    }
+
+    /// The frame made for a model is the one the test shapes have, for every
+    /// vertex, or the material's own pass leaves the part out.
+    #[test]
+    fn a_models_frame_is_the_test_shapes_own() {
+        for (shape, mut made) in [(sphere(), sphere()), (quad(), quad())] {
+            made.tangents.clear();
+            made.binormals.clear();
+            put_frame(&mut made);
+            assert_eq!((made.tangents.len(), made.binormals.len()), (shape.positions.len(), shape.positions.len()));
+            for (i, n) in shape.normals.iter().enumerate() {
+                assert!(dot(made.tangents[i], *n).abs() < 1e-3);
+                // The poles' map has no one way.
+                if n[2].abs() < 0.98 || shape.positions.len() == 4 {
+                    assert!(dot(made.tangents[i], shape.tangents[i]) > 0.95, "tangent {i}");
+                    assert!(dot(made.binormals[i], shape.binormals[i]) > 0.95, "binormal {i}");
+                }
+            }
+        }
+        let mut mirrored = quad();
+        mirrored.uvs.iter_mut().for_each(|uv| uv[0] = 1.0 - uv[0]);
+        put_frame(&mut mirrored);
+        assert!(mirrored.tangents.iter().all(|t| t[0] < -0.99));
+        assert!(mirrored.binormals.iter().all(|b| b[1] > 0.99));
+        // No map on it: still a frame, of unit length.
+        let mut bare = quad();
+        bare.uvs.fill([0.5; 2]);
+        put_frame(&mut bare);
+        assert!(bare.tangents.iter().chain(&bare.binormals).all(|v| (dot(*v, *v) - 1.0).abs() < 1e-3));
     }
 
     /// The kept triangles are renumbered over only the vertices they name,

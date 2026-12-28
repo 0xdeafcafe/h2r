@@ -158,6 +158,33 @@ fn an_animated_property_names_its_curve_and_what_the_plan_refuses() {
     assert!(animated(1, &["bitmap"]).refusal().unwrap().contains("a bitmap"));
 }
 
+/// A slot only another program reads says so, and one the picture reads
+/// says nothing.
+#[test]
+fn a_slot_the_picture_does_not_read_says_why() {
+    let slot = |reads: &[(usize, usize)]| Slot {
+        kind: SlotKind::Colour,
+        index: 0,
+        value: SlotValue::Colour(0),
+        used_by: reads
+            .iter()
+            .map(|&(layer, implementation)| UsedBy { layer, pass: 0, implementation, reads: String::new() })
+            .collect(),
+    };
+    let lit = slot(&[(3, 0), (3, 1)]);
+    assert_eq!(ShaderRead::unseen(&lit, true), None);
+    assert_eq!(ShaderRead::unseen(&lit, false), Some("Only a surface with light on it reads this"));
+    let unlit = slot(&[(3, 3)]);
+    assert_eq!(ShaderRead::unseen(&unlit, false), None);
+    assert!(ShaderRead::unseen(&unlit, true).is_some());
+    let lamp = slot(&[(12, 0), (13, 0)]);
+    assert!(ShaderRead::unseen(&lamp, true).is_some_and(|why| why.contains("lamp")));
+    // One pass that is drawn is enough, and a slot nothing reads has its
+    // own words.
+    assert_eq!(ShaderRead::unseen(&slot(&[(12, 0), (5, 0)]), false), None);
+    assert_eq!(ShaderRead::unseen(&slot(&[]), true), None);
+}
+
 /// S2: the read evaluates its properties at the preview clock, and the
 /// clock loops over the longest period.
 #[test]

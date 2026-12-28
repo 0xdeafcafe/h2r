@@ -88,6 +88,8 @@ pub(super) struct Claude {
     whole: u64,
     session: Option<String>,
     signed_out: bool,
+    /// What it said in place of an answer, which the turn's end says again.
+    refused: Option<String>,
     halted: bool,
     /// Where the pictures of tools go.
     pub pictures: PathBuf,
@@ -125,6 +127,12 @@ impl Claude {
         let message = &line["message"];
         if matches!(line["error"].as_str(), Some("authentication_failed" | "oauth_org_not_allowed")) {
             self.signed_out = true;
+            return Vec::new();
+        }
+        // A limit that is reached and its like come as a message of their
+        // own and as the reason the turn ended. The reason is what shows.
+        if line["error"].as_str().is_some_and(|e| e != "max_output_tokens") {
+            self.refused = Some(texts(&message["content"])).filter(|t| !t.is_empty());
             return Vec::new();
         }
         let streamed = message["id"].as_str().is_some_and(|id| self.streamed.contains(id));
@@ -199,12 +207,15 @@ impl Claude {
     }
 
     fn result(&mut self, line: &Value) -> Event {
-        let said = line["result"].as_str().unwrap_or_default();
+        let refused = self.refused.take();
+        let silent = line["result"].as_str().unwrap_or_default().is_empty();
+        let said = if silent { refused.clone().unwrap_or_default() } else { texts(&line["result"]) };
+        let said = said.as_str();
         Event::Ended(if std::mem::take(&mut self.halted) {
             End::Stopped
         } else if std::mem::take(&mut self.signed_out) {
             End::SignedOut("Check your Claude connection".into())
-        } else if line["is_error"] == true || line["subtype"] != "success" {
+        } else if line["is_error"] == true || line["subtype"] != "success" || refused.is_some_and(|_| silent) {
             let errors: Vec<&str> = line["errors"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
             if super::connect::sign_in_error(said) || errors.iter().any(|e| super::connect::sign_in_error(e)) {
                 return Event::Ended(End::SignedOut("Check your Claude connection".into()));
@@ -353,6 +364,21 @@ mod tests {
         assert_eq!(said, [Event::Said { id: "whole:1".into(), text: "Done".into() }]);
         assert_eq!(read(&mut w, json!({"type": "result", "subtype": "success", "is_error": false, "result": "Done"})), [Event::Ended(End::Done)]);
         assert!(w.read("not json").0.is_empty());
+    }
+
+    #[test]
+    fn a_limit_that_is_reached_is_said_once() {
+        let limit = "You have reached your limit. It resets at 3pm";
+        let message = json!({"type": "assistant", "parent_tool_use_id": null, "error": "rate_limit", "message": {"id": "m1", "content": [{"type": "text", "text": limit}]}});
+        let mut w = Claude::default();
+        assert!(read(&mut w, message.clone()).is_empty());
+        let end = json!({"type": "result", "subtype": "success", "is_error": true, "result": limit});
+        assert_eq!(read(&mut w, end), [Event::Ended(End::Failed(limit.into()))]);
+        // An end that does not say why has the message's own words.
+        assert!(read(&mut w, message).is_empty());
+        assert_eq!(read(&mut w, json!({"type": "result", "subtype": "success", "is_error": false, "result": ""})), [Event::Ended(End::Failed(limit.into()))]);
+        // The next turn has none of it.
+        assert_eq!(read(&mut w, json!({"type": "result", "subtype": "success", "is_error": false, "result": "Done"})), [Event::Ended(End::Done)]);
     }
 
     #[test]

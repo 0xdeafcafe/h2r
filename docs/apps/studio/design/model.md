@@ -116,6 +116,15 @@ the part is down to so much.
 | Change what else happens | Pick the cell. The right pane has the effect, where, the hurt it does, what breaks off, who is thrown out and what stops |
 | Keep the wreck | **Keep what you see as a look** |
 | Do several at once | Select the cells and type |
+| Change every look at once | **Every look** on the bar. With it off, what a part shows changes in the look shown alone |
+
+Looks that are alike share their versions on the disc. The first edit of one
+gives it its own, in the same undo step (`app/tag_doc/own_lists.rs`), so the
+others stay as they are. That needs **Edit > Allow growing full blocks**, and
+ick says so when it is off. When a step comes, and the health, are the
+model's: they are the same in every look.
+
+The hits on a model are forgotten when its level is opened again.
 
 Gold cells are the steps each part is on now. The first row is the whole:
 what happens when it has none left.

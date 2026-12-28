@@ -185,6 +185,8 @@ fn shader_preview_follows_an_edit_and_counts_layer_1() {
         json!({"tag": SHADER, "size": [64, 48], "out": out("before")}),
     );
     assert_eq!(before["shape"], "sphere");
+    assert_eq!(before["lit"], false);
+    assert!(before["not_shown"].is_array(), "{before}");
     // Only an object's model has materials to cover.
     assert_eq!(before.get("coverage"), Some(&Value::Null), "{before}");
     // Layer 5's pass, and the base look when the glue pass compiles.
@@ -264,6 +266,7 @@ fn shader_preview_refuses_bad_shapes_and_sizes() {
         json!({"tag": SHADER, "shape": "object"}),
         json!({"tag": SHADER, "size": [8, 8]}),
         json!({"tag": SHADER, "size": [64]}),
+        json!({"tag": SHADER, "shape": "quad", "rig": "neutral", "lit": true}),
     ] {
         let e = api.call(&mut app, m::SHADER_PREVIEW, p.clone()).unwrap_err();
         assert_eq!(e.code, code::INVALID_PARAMS, "{p}: {e}");

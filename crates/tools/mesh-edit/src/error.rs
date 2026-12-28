@@ -40,17 +40,17 @@ pub enum MeshError {
 impl fmt::Display for MeshError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            MeshError::Dead => write!(f, "id names a dead element"),
-            MeshError::Degenerate => write!(f, "degenerate face or edge"),
-            MeshError::DuplicateFace => write!(f, "a face with these corners exists"),
-            MeshError::NothingSelected => write!(f, "nothing selected"),
-            MeshError::NotBoundary => write!(f, "edge has the wrong number of faces"),
-            MeshError::NotQuadRing => write!(f, "no quad ring through the edge"),
-            MeshError::LoopMismatch => write!(f, "loops cannot be bridged"),
-            MeshError::NoSharedFace => write!(f, "vertices share no face to split"),
+            MeshError::Dead => write!(f, "that point, side or face is not there any more"),
+            MeshError::Degenerate => write!(f, "a face needs three corners apart from each other"),
+            MeshError::DuplicateFace => write!(f, "there is a face with these corners already"),
+            MeshError::NothingSelected => write!(f, "nothing is picked"),
+            MeshError::NotBoundary => write!(f, "it needs open sides: ones with a face on one side only"),
+            MeshError::NotQuadRing => write!(f, "the cut runs through faces with four sides, and this side has none. Make quads of the triangles first"),
+            MeshError::LoopMismatch => write!(f, "the two do not join: they need as many sides each, all open, and no point in common"),
+            MeshError::NoSharedFace => write!(f, "the two points are not across one face from each other"),
             MeshError::Stroke(why) => write!(f, "sculpt: {why}"),
             MeshError::Weights(why) => write!(f, "weights: {why}"),
-            MeshError::BadInput(what) => write!(f, "bad input: {what}"),
+            MeshError::BadInput(what) => write!(f, "{what}"),
             MeshError::Invalid(what) => write!(f, "operation broke an invariant: {what}"),
         }
     }

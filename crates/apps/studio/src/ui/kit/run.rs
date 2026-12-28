@@ -14,6 +14,8 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use geometry_edit::mesh_edit::{Constraint, Modal, ModalKind, ModalView};
 use scenario_edit::geometry::{self, Camera, Mat4, Vec3};
 
+use super::number::fixed;
+
 /// The key each begins with.
 pub(crate) const KEYS: [(Key, ModalKind); 3] = [(Key::G, ModalKind::Move), (Key::R, ModalKind::Rotate), (Key::S, ModalKind::Scale)];
 /// The axes, in their order.
@@ -183,9 +185,9 @@ impl Run {
         let rows = self.modal.affine().rows;
         let by = match (kind, self.modal.constraint) {
             _ if !number.is_empty() => number.to_owned(),
-            (ModalKind::Move, Constraint::Axis(k)) => format!("{:.3}", rows[k][3]),
-            (ModalKind::Move, _) => format!("{:.3}, {:.3}, {:.3}", rows[0][3], rows[1][3], rows[2][3]),
-            (ModalKind::Rotate, _) => format!("{:.1}", self.modal.degrees()),
+            (ModalKind::Move, Constraint::Axis(k)) => fixed(rows[k][3], 3),
+            (ModalKind::Move, _) => [0, 1, 2].map(|k| fixed(rows[k][3], 3)).join(", "),
+            (ModalKind::Rotate, _) => fixed(self.modal.degrees(), 1),
             (ModalKind::Scale, Constraint::Axis(k)) => format!("{:.2}", rows[k][k]),
             (ModalKind::Scale, Constraint::Plane(0)) => format!("{:.2}", rows[1][1]),
             (ModalKind::Scale, _) => format!("{:.2}", rows[0][0]),

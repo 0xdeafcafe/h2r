@@ -61,6 +61,7 @@ use super::live::{Change, Class};
 
 mod brought;
 mod copies;
+mod own_lists;
 pub mod strings;
 pub(crate) use brought::{Brought, BroughtMap};
 
@@ -1772,14 +1773,8 @@ impl TagDoc {
         };
         let cap = (n + 1).max(n * 2).max(4);
         let room = cap.checked_mul(size).ok_or("block too large")?;
+        let at = self.take_room(room)?;
         let l = self.loaded.as_mut().ok_or("no scenario is open")?;
-        let at = (l.ext_base as u64 + l.ext.len() as u64).next_multiple_of(16);
-        let end = at + u64::from(room);
-        let at = u32::try_from(at)
-            .ok()
-            .filter(|_| end <= u64::from(u32::MAX))
-            .ok_or("no address room left to grow into")?;
-        l.ext.resize((end - u64::from(l.ext_base)) as usize, 0);
         l.allocs.insert(at, cap);
         l.left.insert(at, (a, n * size));
         l.grown.insert(pair, size);

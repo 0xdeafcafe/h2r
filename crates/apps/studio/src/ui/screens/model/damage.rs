@@ -390,7 +390,7 @@ impl Table {
             return desk.said(cx.app, "No part picked has that version");
         }
         if !garments.is_empty() {
-            desk.edit(cx.app, f, SetupEdit::Dress(garments));
+            desk.dress(cx.app, f, garments);
         }
         if !edits.is_empty() {
             desk.damage(cx.app, f, new, &edits);
@@ -475,6 +475,11 @@ impl Table {
                 let empty = f.off().or(why.as_deref());
                 if Tool::new("damage-paste", Icon::Paste, "Paste", "Has the picked cells do what was copied").key(Bound::Own("Cmd+V")).off(empty).show(ui) {
                     ask = Some(Ask::Paste);
+                }
+                bar::gap(ui);
+                let one = (f.setup.variants.len() < 2).then_some("It has one look");
+                if Tool::new("damage-every-look", Icon::Layers, "Every look", "What a part shows is changed in every look, not only in the one shown").on(desk.every).off(f.off().or(one)).show(ui) {
+                    desk.every = !desk.every;
                 }
                 bar::gap(ui);
                 let new = f.hurt.as_ref().is_none_or(|h| h.is_new()).then_some("Hit it first: it is as new");
@@ -590,7 +595,7 @@ impl Table {
             return desk.said(cx.app, "Nothing of that kind goes there");
         }
         if !garments.is_empty() {
-            desk.edit(cx.app, f, SetupEdit::Dress(garments));
+            desk.dress(cx.app, f, garments);
         }
         if !edits.is_empty() {
             desk.damage(cx.app, f, new, &edits);
