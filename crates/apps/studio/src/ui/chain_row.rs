@@ -216,26 +216,18 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
                         words::wrapped(ui,if state.page == 1 && app.shown_tags().tags().is_empty() { "Open a level to see its tags" }
                             else if query.is_empty() { "Nothing here yet. Browse for a file or choose another list." } else { "No matches in this list" });
                     }
-                    let height = size::row();
-                    if reset || ui.is_window_appearing() || ui.is_key_pressed(dear_imgui_rs::Key::DownArrow) || ui.is_key_pressed(dear_imgui_rs::Key::UpArrow) {
-                        let top = at as f32 * height;
-                        if reset || top < ui.scroll_y() || top + height > ui.scroll_y() + room[1] {
-                            ui.set_scroll_y((top-room[1]*0.5).max(0.0));
-                        }
-                    }
-                    kit::touch::tight(ui,|| {
-                        for i in dear_imgui_rs::ListClipper::new(rows.len()).items_height(height).begin(ui).iter() {
-                            let r = &rows[i];
-                            let pic = r.texture(pictures,gpu);
-                            let hit = Row::new(&r.id,&r.title).list().selected(i==at,true).note(&r.note)
-                                .picture(pic.map(|p|p.0)).icon(r.icon).does(r.off.as_deref().unwrap_or(&r.detail)).show(ui);
-                            if hit.clicked || hit.opened { at = i; accept = hit.opened; }
-                            if let Some(_menu) = kit::menu::context(ui,&r.id,&hit.at) {
-                                at = i;
-                                accept |= MenuRow::new("open-row","Open").does("Opens this item").off(r.off.as_deref()).show(ui);
-                                if let Some(path) = &r.location && MenuRow::new("open-location","Show location").does("Shows the source on this computer").show(ui) {
-                                    reveal = Some(path.clone());
-                                }
+                    open_parts::choices(ui, rows.len(), at, room[1], reset, |i| {
+                        let r = &rows[i];
+                        let pic = r.texture(pictures, gpu);
+                        let hit = Row::new(&r.id, &r.title).list().selected(i == at, true).note(&r.note)
+                            .picture(pic.map(|p| p.0)).icon(r.icon).does(r.off.as_deref().unwrap_or(&r.detail))
+                            .pick_picture(ui);
+                        if hit.clicked || hit.opened { at = i; accept = hit.opened; }
+                        if let Some(_menu) = kit::menu::context(ui, &r.id, &hit.at) {
+                            at = i;
+                            accept |= MenuRow::new("open-row","Open").does("Opens this item").off(r.off.as_deref()).show(ui);
+                            if let Some(path) = &r.location && MenuRow::new("open-location","Show location").does("Shows the source on this computer").show(ui) {
+                                reveal = Some(path.clone());
                             }
                         }
                     });
@@ -342,7 +334,7 @@ fn open_controls(ui: &Ui, width: f32, app: &App, games: &[&Tab<'_>], page: usize
     let labels: Vec<_> = games.iter().map(|tab| tab.label.as_str()).collect();
     let browse_tip = "Chooses a disc, map or folder on this computer";
     let browse_button = Button::new("open-browse", "Browse", browse_tip);
-    let options = [Len::Is(size::TOOL), Len::Is(size::FACT_LABEL[1])];
+    let options = [Len::Is(size::TOOL), Len::Is(size::OPEN_GAME)];
     let browse = [Len::Is(browse_button.natural(ui))];
     let extras = if games.is_empty() {
         if has_menu { &options[..1] } else { &browse[..] }

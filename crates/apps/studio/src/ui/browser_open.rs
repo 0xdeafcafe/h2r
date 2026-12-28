@@ -23,11 +23,11 @@ impl Open {
             let mut selected = 0;
             let mut preview = false;
             d.body(|| {
-                if d.search("here-search","Find a level, tag or package",&mut self.query) { d.select(0); }
+                let mut reset = d.search("here-search","Find a level, tag or package",&mut self.query);
                 let picked = open_parts::filters(
                     ui, d.width(), self.kind,
                     &["Levels on the disc", "Tags in the level", "Local packages", "Remembered source"],
-                    &[Len::Is(size::COMBO_MIN)],
+                    &[Len::Is(size::OPEN_GAME)],
                     |_, cell, _| {
                         let field = cell.stick(Stick::Left, [cell.width(), size::dialog_control()]);
                         field.draw(ui, |area| {
@@ -47,8 +47,9 @@ impl Open {
                 );
                 if let Some(kind) = picked {
                     self.kind = kind;
-                    d.select(0);
+                    reset = true;
                 }
+                if reset { d.select(0); }
                 let query = self.query.to_lowercase();
                 match self.kind {
                     0 => if let Some(disc) = &app.start.disc {
@@ -86,9 +87,10 @@ impl Open {
                 d.split_preview(["##open-list","open-divider","##open-detail"],&mut self.side,|pane,room| match pane {
                     PreviewPane::Choices => {
                         if rows.is_empty() { words::muted(ui,"No matches here. Choose another list or browse for a file."); }
-                        for (i,(title,note,detail,icon,_)) in rows.iter().enumerate() {
+                        open_parts::choices(ui, rows.len(), selected, room[1], reset, |i| {
+                            let (title, note, detail, icon, _) = &rows[i];
                             if d.pick(Row::new(&format!("open-{i}"),title).icon(*icon).note(note).does(detail),i == selected) { selected = i; }
-                        }
+                        });
                     }
                     PreviewPane::Detail => if let Some((title,note,detail,icon,_)) = rows.get(selected) {
                         let shot = kit::card::Shot { id:"open-preview",tip:Tip::new(title,"Opens the selection"),note:"",picture:None,icon:*icon,off:None };
