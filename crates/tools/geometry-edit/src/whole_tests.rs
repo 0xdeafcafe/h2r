@@ -426,6 +426,16 @@ fn edge_between(m: &Mesh, p: [f32; 2], q: [f32; 2]) -> mesh_edit::EdgeId {
     }).expect("an edge there")
 }
 
+/// A cut leaves the pieces of the border edges it came to open, as those
+/// edges were, and nothing on the seam or inside.
+fn only_the_border_is_open(m: &[Mesh; 2], before: &mesh_edit::seal::Seal, pieces: usize) {
+    let added = mesh_edit::seal::seal(&[&m[0], &m[1]]).added_since(before, 0);
+    assert!(added.non_manifold.is_empty(), "{:?}", added.non_manifold);
+    assert_eq!(added.open.len(), pieces, "{:?}", added.open);
+    let on_border = |x: f32| added.open.iter().filter(|e| e.iter().all(|p| (p[0] - x).abs() < 1e-5)).count();
+    assert_eq!([on_border(0.0), on_border(10.0)], [pieces / 2; 2], "{:?}", added.open);
+}
+
 #[test]
 fn a_cut_through_triangles_goes_over_the_seam_and_keeps_it_closed() {
     let mut m = triangle_terrain();
@@ -440,7 +450,7 @@ fn a_cut_through_triangles_goes_over_the_seam_and_keeps_it_closed() {
     run(&mut m, steps);
     assert_eq!(z_at(&m, 5.0, 4.5).len(), 2, "both copies of the seam have the corner");
     assert_eq!(z_at(&m, 9.0, 4.5).len(), 1);
-    assert_eq!(opened(&m, &before), 0);
+    only_the_border_is_open(&m, &before, 4);
     // Five cells of two triangles, each three now.
     assert_eq!(m[1].face_count(), faces + 5 * 4);
     for mesh in &m {
@@ -461,13 +471,14 @@ fn several_cuts_through_triangles_all_go_over_the_seam() {
         assert_eq!(z_at(&m, 5.0, y).len(), 2, "at {y}");
         assert_eq!(z_at(&m, 0.0, y).len(), 1, "at {y}");
     }
-    assert_eq!(opened(&m, &before), 0);
+    only_the_border_is_open(&m, &before, 8);
     assert!(m.iter().all(|mesh| mesh.selection().edges().count() == 30));
 }
 
 #[test]
 fn a_cut_through_four_sided_faces_still_goes_round_their_ring() {
-    let m = terrain();
+    let mut m = terrain();
+    m[1].apply(&MeshOp::SelectNone).unwrap();
     let edge = edge_between(&m[0], [2.0, 4.0], [2.0, 5.0]);
     let steps = Whole::new(&refs(&m)).cut(cl(0), edge, 2, 0.5).unwrap();
     assert_eq!(steps, vec![(cl(0), vec![MeshOp::LoopCut { edge, cuts: 2, factor: 0.5 }])]);

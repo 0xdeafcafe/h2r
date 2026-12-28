@@ -5,6 +5,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 use dear_imgui_rs::Key;
 use geometry_edit::Target;
 use geometry_edit::mesh_edit::math::{add, dot, length, newell, scale, sub};
+use geometry_edit::mesh_edit::seal::{Seal, seal};
 use geometry_edit::mesh_edit::{EdgeId, FaceId, Mesh, MeshOp, SelectHow, SelectMode};
 use scenario_edit::geometry::Ray;
 use serde_json::json;
@@ -49,6 +50,16 @@ impl Shape {
         s.materials.sort_unstable();
         s
     }
+}
+
+fn sealed(app: &App) -> Seal {
+    let meshes = app.desk().whole_meshes();
+    seal(&meshes.iter().map(|(_, m)| &**m).collect::<Vec<_>>())
+}
+
+/// `p` is on the line between two corners.
+fn lies_on(p: Vec3, [a, b]: [Vec3; 2]) -> bool {
+    length(sub(p, a)) + length(sub(b, p)) - length(sub(b, a)) < 1e-3
 }
 
 fn mesh(app: &App, room: Target) -> Result<&Mesh> {
@@ -178,15 +189,17 @@ fn every_tool_changes_a_level_from_the_disc() -> Result<()> {
             pick(w, wall.room, SelectMode::Edge, vec![edge.0])?;
             let faces = |app: &App| app.desk().whole_meshes().iter().map(|(_, m)| m.face_count()).sum::<usize>();
             let was = faces(&w.app);
+            let before = sealed(&w.app);
             changes(w, "Cut", |w| kept(w, BuildOp::Cut, |w| number(w, "geometry-cut-at", "20")))?;
             ensure!(faces(&w.app) >= was + 4, "Cut went through {} faces, not on past the first", faces(&w.app) - was);
             let m = mesh(&w.app, wall.room)?;
             let along = |t: f32| add(a, scale(sub(b, a), t));
             let at = [0.2, 0.8].map(along).into_iter().find(|&p| has_corner(m, p)).context("no corner a fifth along the edge")?;
-            // Both copies of an edge on a seam are cut, so it opens nothing
-            // the level is not open at already.
-            let sound = w.app.whole_health().context("no check of the level")?;
-            ensure!(sound.seal.is_sealed(), "Cut opened the level: {:?}", sound.seal);
+            // A piece of an edge that was open is open still. Nothing else is:
+            // both copies of an edge on a seam are cut.
+            let new = sealed(&w.app).added_since(&before, 0);
+            let torn: Vec<_> = new.open.iter().filter(|e| !before.open.iter().any(|of| e.iter().all(|&p| lies_on(p, *of)))).collect();
+            ensure!(torn.is_empty() && new.non_manifold.is_empty(), "Cut opened the level: {torn:?} {:?}", new.non_manifold);
             cut_at = Some(at);
             Ok(())
         });
