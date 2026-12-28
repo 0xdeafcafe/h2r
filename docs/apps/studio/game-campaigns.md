@@ -27,7 +27,7 @@ one nearest to opening decides:
 | unsupported | its source is one Studio cannot open, for the catalogue's reason | **Can't open** | none |
 | missing | no game file Studio has holds it | **Missing** | **A disc or a map…** |
 
-**Add a mission** (or N) focuses the level search below the saved
+**Add mission…** (or N) focuses the level search below the saved
 campaigns. Search matches level, map and game. The dock groups levels by
 game, with each picture and its availability. Return adds the first match
 that is not already in the campaign. Escape clears the search. Below
