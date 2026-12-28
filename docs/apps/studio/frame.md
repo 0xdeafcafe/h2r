@@ -117,7 +117,7 @@ toolbar's right names the **working package**, the one every Save goes to
 | Amber | Saves go to Unsorted and it holds changes |
 | The first rows | The working package (marked), **Unsorted** and the five packages written last; a row's tooltip says `<n> changes · v<release>` |
 | **All packages...**, **Open package** | The [working package's page](design/package.md), with the other packages in the order they load |
-| **New package...** | Names a package and makes it the working one, or picks one there is (`ui/package_dialogs.rs`) |
+| **New package...** | Names a package in the first row or searches by name and ID for an existing one. The choice becomes the working package. **Move to a package** uses the same picker and excludes the source (`ui/package_dialogs.rs`) |
 | **Save to** | Lists the other packages: one Save of every unsaved edit there, the working package left as it is (`App::save_all_to`). Off while nothing is unsaved |
 
 **Unsorted** is the local package `scratch` (`patch_store::SCRATCH_LABEL`),

@@ -52,15 +52,14 @@ One page of the strip (`new-asset`, [frame.md](frame.md#tool-pages)).
 
 The name is the first four words of the prompt (lowercase, `_`), or the one given. The package is the one given, else the edit target; `asset.new.keep` without `package` keeps into that package, else the edit target as it is then.
 
-The **Destination** panel in New tag (`src/ui/destination.rs`)
-starts with the draft’s local package or the active edit target. Otherwise,
-choose a package from the list. Long lists have a search field. If the chosen
-package disappears, Studio asks for a destination again and keeps the draft.
+**Saves to** in New tag (`src/ui/destination.rs`) starts with the draft’s
+local package or the active edit target. Choose a package in the drop-down
+or search a long list. If the chosen package disappears, Studio asks for a
+destination again and keeps the draft.
 
-**New package** reveals the name field. It opens automatically when there
-are no local packages. **Create package** creates an empty package and
-selects it for this draft. The workspace edit target stays unchanged.
-**Keep** or **Create tag** writes the asset in a separate step.
+**New package…** inside the drop-down offers an unused name. **Make**
+creates an empty package and selects it for this draft. The workspace edit
+target stays unchanged. **Create tag** writes the tag in a separate step.
 
 ## Rules
 
@@ -100,9 +99,10 @@ outside the scope's own (`ui\screens\`, `ui\hud\`) does too; a package that
 is not local leaves the destination to the edit target.
 
 The path field takes the keyboard with its caret after a prefilled folder
-(`NewTagDraft::caret_end`), so the first key starts the name. Until the
-path has a name the dialog says what is missing; a complete one is shown as
-the tag it creates. `new_tag_path` names each mistake: no name after the
+(`NewTagDraft::caret_end`), so the first key starts the name. Without a folder,
+Studio selects a suggested path for the tag type. The footer explains a
+disabled **Create tag**. Inline validation starts on leaving the field or
+trying to submit. `new_tag_path` names each mistake, including no name after the
 folder, a `..` or `.` part ("Use a relative tag path without “..”"), a
 leading `\`, an empty folder, a part starting with a dot or ending with a
 dot or space, or a character a file name cannot hold. A diagnosis with an
@@ -116,10 +116,10 @@ whose data is its imported payload (`bitm`, `snd!`, `ugh!`, `mode`, `hlmt`,
 `coll`, `phmo`, `jmad`) is refused by name: import it or make it with an
 [asset maker](asset-makers.md). New tag never writes one blank. A refusal
 of the inputs keeps the dialog open with the reason and the draft intact,
-and **Create tag** stays off until an input changes. A failure of the disk
-or the package (`CopyRefusal::Failed`, from the check or the write) is
-shown apart from it: the inputs stay, and **Retry** checks again and
-writes. **Cancel** writes nothing.
+and **Create tag** stays off until an input changes. **Create tag** repeats
+a failed disk or package check. If that attempt
+fails, the dialog keeps the inputs and offers **Retry**. **Cancel** leaves
+the tag unwritten.
 
 **Create tag** (`App::submit_new_tag`) writes the defaults into the
 package and opens the item through `App::go`, as any link to it opens it.

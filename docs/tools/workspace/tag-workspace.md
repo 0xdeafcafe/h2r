@@ -297,6 +297,10 @@ on a `scnr`, takes effect live; the other ops need a reload.
 
 #### New from this and Bring into
 
+**Saves to** defaults to the working package. **Count** checks the chosen
+package and **Write** uses that package for this operation. Changing the
+text or package clears the count. The working package stays unchanged.
+
 `new` and `take` put a tag into maps that do not hold it
 (`app/patch_store/bring.rs`, `workspace::reach`). Each is a patch whose
 package item is a `tag` item with a file derived from the list

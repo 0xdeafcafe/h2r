@@ -400,10 +400,10 @@ that bakes several maps one after another. It opens from the Light tool's
 
 | Control | Does |
 |---|---|
-| Current, Selected, All custom | Choose a single BSP, all BSPs in this map or several eligible maps. Search narrows the list that Select all or a selection box acts on. |
-| Draft, Standard, Final | the tier, as for **Bake** |
+| Levels | Current, Selected or All custom. Choose a single BSP, all BSPs in this map or several eligible maps. Search narrows the list that Select all or a selection box acts on. |
+| Quality | Draft, Standard or Final, as for **Bake** |
 | Skip levels already up to date | on (default): `--resume`, so a BSP whose bundle of this state has this tier or a higher one is kept. Off: no `--resume`; a BSP of the same tier bakes again, and a bundle of a higher tier is still kept (the verb has no force switch) |
-| Low, Balanced, High | the memory profile (`--memory`) |
+| Memory | Low, Balanced or High (`--memory`) |
 | Summary line | `12 maps, 31 BSPs, about 4 min`: the BSPs counted at 6 s each. A BSP count is read only for the open map; another map counts `ASSUMED_BSPS` (2), so the line is "about" |
 | **Generate**, **Cancel** | start the queue, or close the page |
 
