@@ -38,7 +38,9 @@ parts:
 | `tube` | `path` of XYZ triples and `radius`. Both round shapes take `segments`, default 16 |
 
 `recipe.rs` reads world units. X points ahead, Y left and Z up. Centre the
-bounds at zero. Each part has a model-space `pivot` (default zero) and an
+bounds at zero.
+
+Each part has a model-space `pivot` (default zero) and an
 `asset_flow::Role` of `body`, `wheel`, `turret_yaw`, `turret_pitch`, `door` or
 `panel`. Part and material names use up to 31 letters, digits or underscores.
 
@@ -54,9 +56,12 @@ bounds at zero. Each part has a model-space `pivot` (default zero) and an
 
 `surface.rs` welds each solid separately. Overlapping shapes retain their
 own shells. `mesh_edit::MeshOp` smooths the faces, unwraps the whole model
-at one density and leaves gaps between charts. The GLB has one mesh and
-one rigid joint per part under a common frame. The exporter turns game
-axes into Y-up metres.
+at one density and leaves gaps between charts.
+
+The GLB has one mesh and
+one rigid joint per part under a common frame. After painting, Studio
+calls `Mesh::stand` to centre the model on the ground, carrying the pivots
+with it. The exporter turns game axes into Y-up metres.
 
 ## Checks and repair
 
@@ -91,7 +96,9 @@ visual evidence for the writer.
 one package journal change. Each build has its own numbered folder under
 `assets/<name>/recipe/` so Undo can open the previous model. It keeps
 `model.yaml`, `model.glb`, `colour.png` and one difference PNG named
-after each view. The asset document records the parts, the model and
+after each view.
+
+The asset document records the parts, the model and
 recipe paths and the first colour for materials still without one. A
 rebuild updates the generated colour and keeps hand-picked textures.
 The next steps of New asset own the other tags and the game preview.

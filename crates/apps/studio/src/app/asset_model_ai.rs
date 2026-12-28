@@ -319,9 +319,10 @@ impl Input {
             let best = steps::Draft { recipe, mesh, differences, attempt: 1 };
             steps::ResultOfSteps { best, attempts: 1, last_fault: None }
         };
-        let draft = result.best;
+        let mut draft = result.best;
         stage(result.attempts, "Painting the colour texture")?;
         let colour = mesh_recipe::paint(&draft.mesh, &views, ATLAS);
+        draft.mesh.stand();
         let glb = mesh_recipe::glb(&draft.mesh, &colour)?;
         stage(result.attempts, "Checking the game model")?;
         let source = structure_import::model::read(&glb).map_err(|e| e.to_string())?;
@@ -408,6 +409,8 @@ mod tests {
         assert_eq!(plan.model.parts[0].name, "block");
         let bone = plan.model.bones.iter().position(|b| b.name == "block").unwrap();
         assert!((plan.model.bones[bone].translation[0] - 0.25).abs() < 1e-5);
+        assert!((plan.model.places()[bone].t[2] - 0.5).abs() < 1e-5);
+        assert!(plan.model.bounds().0[2].abs() < 1e-5);
         assert!(plan.model.parts[0].vertices.iter().all(|v| v.bones[0] == (bone as i16, 1.)));
         assert_eq!(plan.model.paints[0].name, "paint");
         assert_eq!(output.files[result["recipe"].as_str().unwrap()].as_deref(), Some(BOX.as_bytes()));

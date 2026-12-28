@@ -229,7 +229,7 @@ h2 studio doc.save '{"doc":"bitmaps"}'
 
 ## Codex and New picture
 
-`codex.*` ([codex-link.md](../codex-link.md); `src/api/codex.rs`) is Studio's link to the user's Codex account, the default image source. `asset.*` ([new-asset.md](../new-asset.md); `src/api/new_asset.rs`) makes a picture with it: pick a kind, say what it shows, preview, keep. Studio asks the CLI who is signed in and never reads Codex's credentials.
+`codex.*` ([codex-link.md](../codex-link.md), `src/api/codex.rs`) is Studio's link to the user's Codex account, the default image source. `asset.new` ([new-asset.md](../new-asset.md), `src/api/new_asset.rs`) makes a picture. Pick a kind, say what it shows, preview it and keep it. Studio asks the CLI who is signed in and never reads Codex's credentials.
 
 | Method | Does |
 |---|---|

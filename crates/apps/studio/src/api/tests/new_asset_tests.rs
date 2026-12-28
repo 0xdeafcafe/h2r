@@ -209,6 +209,34 @@ fn a_codex_that_is_missing_or_signed_out_is_refused_with_the_fix_before_any_job(
 }
 
 #[test]
+fn asset_model_refuses_missing_or_marked_inputs_before_starting_a_writer() {
+    let t = Temp::new("asset-model-inputs");
+    let (mut api, mut app, requests) = start(&t);
+    let ask = json!({"asset":"block", "package":"mine", "source":"codex"});
+    let refused = |api: &mut Api, app: &mut App| {
+        let (code, _, why) = refusal(api.call(app, "asset.model.build", ask.clone()));
+        assert_eq!(code, code::REFUSED);
+        assert_eq!(call(api, app, "asset.model.state", json!({}))["state"], "idle");
+        why
+    };
+    assert!(refused(&mut api, &mut app).contains("Save block"));
+    let dir = t.path("data/packages/mine/assets/block");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut asset = asset_flow::Asset::new("block", asset_flow::Kind::Weapon, asset_flow::Start::Scratch).unwrap();
+    let save = |asset: &asset_flow::Asset| std::fs::write(dir.join("asset.yaml"), serde_yaml_ng::to_string(asset).unwrap()).unwrap();
+    save(&asset);
+    assert!(refused(&mut api, &mut app).contains("sheet"));
+    asset.concept.sheet = Some(asset_flow::Sheet {
+        picture: "assets/block/sheet.png".into(), views: Default::default(), scale: 1.0,
+    });
+    save(&asset);
+    std::fs::write(dir.join("sheet.png"), bitmap_edit::encode_png(1, 1, &[120, 40, 30, 255]).unwrap()).unwrap();
+    std::fs::write(dir.join("sheet.provenance.json"), r#"{"made_from_halo_picture":true}"#).unwrap();
+    assert!(refused(&mut api, &mut app).contains("original picture"));
+    assert!(requests.lock().unwrap().is_empty());
+}
+
+#[test]
 fn asset_kinds_lists_what_is_made_and_what_is_not() {
     let t = Temp::new("asset-kinds");
     let (mut api, mut app, _) = start(&t);

@@ -90,9 +90,19 @@ fn moving_parts_have_contact_names_pivots_and_line_numbers() {
     let text = format!(
         "{BOX}  - name: lid\n    role: door\n    pivot: [0,0,0.5]\n    shapes:\n      - {{type: plate, size: [0.8,0.8,0.2], bevel: 0.02, at: [0,0,0.6], material: trim}}"
     );
-    let mesh = build(&text).unwrap();
+    let mut mesh = build(&text).unwrap();
     assert_eq!(mesh.parts[1].info.pivot, [0., 0., 0.5]);
     assert!(mesh.parts[1].triangles.len() > 12);
+    mesh.stand();
+    assert_eq!(mesh.parts[1].info.pivot, [0., 0., 1.]);
+    assert_eq!(mesh.parts[0].info.pivot, [0., 0., 0.5]);
+    assert!(
+        mesh.parts
+            .iter()
+            .flat_map(|p| &p.triangles)
+            .flat_map(|t| t.vertices)
+            .all(|v| v.position[2] >= 0.)
+    );
     let error = build(&text.replace("0.6]", "1.6]")).unwrap_err();
     assert!(error.contains("line 6: lid: floating"), "{error}");
     let fault = build(&BOX.replace("type: box", "type: box, array: {count: 700, step: [1,0,0]}"))
