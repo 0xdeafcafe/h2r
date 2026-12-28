@@ -27,7 +27,8 @@ menu and the model's **Made of** rows have these actions, as do the Library
 and command pane. In a material's form, a picture row's **Make** menu acts
 on that bitmap image.
 
-In Properties, F2 edits the material name or the picked node's name.
+The Properties heading follows the single selected node. F2 edits the
+material name or the picked node's name.
 Return keeps it and Escape restores the saved name. A refused name stays
 in the field with the reason beside it. Reset gives a node its kind's name.
 
@@ -49,7 +50,14 @@ The names come from the passes that read each slot
 | Dot | 10, with 20 by 20 to hit |
 | Dot grid | 16; nodes snap to 8 |
 | Between columns when sorted | 60 |
-| Preview | 316 high with its title and tools |
+| Preview strip above the graph | Up to 292 high |
+| Properties below a docked preview | Starts at 448 high |
+| Preview tools | Subject 132, Retail 68, Room 84 |
+| Edit scope | 104 wide |
+| Node picker | 260 wide |
+| Pictures in use | 96 by 64, with a caption beneath |
+| Picture repair card | Up to 232 wide |
+| Problems pane | Starts at 156 high |
 
 ## Joining
 
@@ -85,8 +93,9 @@ A dot's colour is its kind, and an empty dot has nothing joined to it.
 | Hover | What it does. On a dot, its value now |
 
 **Show only this** puts one node's result on the model. **⇧A** opens the node
-list at the pointer, by group with a search. Tab goes from node to node along
-the lines, arrows move the picked ones, **F** fits what is picked.
+list at the pointer, by group with a search. The Nodes pane also offers
+Add, Duplicate, Delete, Group and Put in order. Tab goes from node to node
+along the lines, arrows move the picked ones, **F** fits what is picked.
 
 ## Preview
 
@@ -101,8 +110,11 @@ A value buffer change can reuse the program. No GPU duration is estimated.
 
 An object or sheet keeps a ball beside it. They share the program, clock,
 light and values. Drag and F turn and frame each separately. Choose a part
-on the object or in Goes on. A selected Pulse plots its scalar inputs at
-the preview time. A wired input may vary by pixel and has no single reading.
+on the object or in Goes on. A selected Pulse shows a filled trace, 96
+points high, around the preview time. Pick a point on it to pause both pictures
+at that time. The reading below the trace gives the time and output value.
+Start displays the phase as a percentage of one cycle. A wired input may
+vary by pixel and has no single reading.
 Applying a graph in the game needs the [game binding](../engine-needs.md).
 
 The pane lines up its setting names and fields in two columns.
@@ -138,10 +150,15 @@ checked, pushed to the paired game (`shader.push`) and taken away again
 |---|---|
 | New | The seven starts as pictures: metal, glass, shield, hologram, water, skin, glow strip, and Empty |
 | Building it | The preview keeps the last one, with a thin bar under its title |
-| Something is missing | The repair card shows the missing path and opens the picture picker for this level. If a working preview exists, Studio keeps it and shows its age |
+| Something is missing | The repair card shows the missing path, offers the nearest picture when there is one, and opens the picture picker for this level. If a working preview exists, Studio keeps it and shows its age |
 | Two kinds that can't join | The line turns red under the pointer and the status bar says why |
 | At a limit | Problems identifies the excess node. Both previews retain the last valid graph |
 | A disc material with a part nobody knows | **Not known**, folded, lists it by its number, and what did not read, and why |
+
+Problems shows **What is wrong**, **Where** and **Put it right**. On a
+wide pane the icon, message and location columns take 32, 330 and 190
+points. Select a row to bring its node into view, or select its repair to
+act on it.
 
 | Limit | Most |
 |---|---|

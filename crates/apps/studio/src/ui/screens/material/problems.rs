@@ -4,7 +4,7 @@
 use super::sheet::{Sheet, edit};
 use super::words::{Fix, Wrong};
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::findings::{self, Finding, FindingHit};
+use crate::ui::kit::findings::{self, Finding, FindingHit, Layout};
 use crate::ui::kit::layout::column;
 use crate::ui::kit::tokens::size;
 use crate::ui::shell::Cx;
@@ -28,7 +28,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet) {
     }
     let mut asked = None;
     column(ui, |column| {
-        column.band(size::BAND, |_| findings::head(ui, "material-problems", None));
+        column.band(size::BAND, |_| findings::head_for(ui, "material-problems", None, Layout::Material));
         column.put(|_| {
             for (n, w) in sheet.wrong.iter().enumerate() {
                 let place = w.node.and_then(|node| sheet.graph.node(node)).map_or("The whole material", |node| node.title());
@@ -42,7 +42,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet) {
                     None => "Show this node on the graph",
                 };
                 let row = Finding::new(&id, level, &w.why, &where_).fix(fix_words(w), does).selected(selected, cx.focused);
-                if let Some(hit) = row.show(ui).0 {
+                if let Some(hit) = row.show_in(ui, Layout::Material).0 {
                     asked = Some((w.clone(), hit == FindingHit::Fix));
                 }
             }

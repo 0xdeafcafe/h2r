@@ -11,16 +11,15 @@ use shader_edit::graph::{self as sg, Clip, Document, Graph, Kind, Loose, NodeId,
 use super::words::{self, Fix, Wrong};
 use crate::app::material::MaterialAction;
 use crate::app::{Action, App};
-use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::search;
 use crate::ui::kit::graph::{Canvas, Dot, End, Group, Hit, Node, Now, On, View, Wire};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Area, Column, Dock, Pad, Stick};
+use crate::ui::kit::layout::{self, Area, Column, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::still;
 use crate::ui::kit::{bar, drag};
 use crate::ui::kit::words as say;
 use crate::ui::shell::Cx;
@@ -28,7 +27,6 @@ use crate::ui::shell::Cx;
 const MENU: &str = "##material-menu";
 const ADD: &str = "##material-add";
 /// The list of nodes to add.
-const ADD_W: f32 = size::DIALOG_CAP;
 const ADD_ROWS: usize = 14;
 
 /// The program that worked last, what it was given and since when it has
@@ -121,7 +119,7 @@ pub(super) struct Sheet {
     typed: String,
     /// The bar asked for the list of nodes. It opens in the document's own
     /// window, where it is drawn.
-    pub wants_add: bool,
+    wants_add: bool,
     pub pick_picture: Option<NodeId>,
     inventory_find: String,
     inventory_groups: [bool; words::GROUPS.len()],
@@ -204,9 +202,57 @@ impl Sheet {
         self.wrong.iter().filter(|w| w.error).count()
     }
 
-    pub(super) fn inventory(&mut self, cx: &mut Cx<'_, '_>, preview: &mut super::Preview) {
+    pub(super) fn add_tool(&mut self, ui: &Ui, off: Option<&str>) {
+        let off = off.or_else(|| words::full(&self.graph, &Kind::Number));
+        if Tool::new("material-add", Icon::Add, "Add a node", "Opens the list of nodes").key(Bound::Own("Shift+A")).off(off).show(ui) {
+            self.wants_add = true;
+        }
+    }
+
+    pub(super) fn duplicate_delete_tools(&mut self, cx: &mut Cx<'_, '_>, id: u64, off: Option<&str>) {
+        let ui = cx.ui;
+        let off = off.or_else(|| self.loose().is_empty().then_some("Pick a node first"));
+        if Tool::new("material-duplicate", Icon::Duplicate, "Duplicate", "A copy of what is picked, beside it").key(Bound::Own("Cmd+D")).off(off).show(ui) {
+            self.duplicate(cx.app, id, cx.actions);
+        }
+        bar::next(ui);
+        if Tool::new("material-delete", Icon::Delete, "Delete", "Takes out what is picked, with its lines").key(Bound::Own("Delete")).off(off).show(ui) {
+            self.delete(id, cx.actions);
+        }
+    }
+
+    pub(super) fn group_tool(&mut self, cx: &mut Cx<'_, '_>, id: u64, off: Option<&str>) {
+        let off = off.or_else(|| self.loose().is_empty().then_some("Pick a node first"));
+        if Tool::new("material-group", Icon::Group, "Group", "Frames what is picked together, under a name").off(off).show(cx.ui) {
+            self.group(id, cx.actions);
+        }
+    }
+
+    pub(super) fn sort_tool(&mut self, cx: &mut Cx<'_, '_>, id: u64, off: Option<&str>) {
+        if Tool::new("material-sort", Icon::Sort, "Put in order", "Lays the nodes out from what feeds to the surface").off(off).show(cx.ui) {
+            let nodes = if self.view.picked.len() > 1 { self.picked() } else { Vec::new() };
+            cx.actions.push(edit(id, vec![self.graph.tidy(&nodes)]));
+        }
+    }
+
+    pub(super) fn inventory(&mut self, cx: &mut Cx<'_, '_>, id: u64, preview: &mut super::Preview, form: bool) {
         let ui = cx.ui;
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        let off = if is_new_of(cx.app, id, self) { Some("Choose a start first") } else { form.then_some("Show the graph first") };
+        dock.top(size::PANE_TOOLS, |area| {
+            bar::pane_bar(ui, "material-inventory-more", area.width(), 2.0 * size::TOOL, |end, _| match end {
+                bar::End::Left => {
+                    self.add_tool(ui, off);
+                    bar::next(ui);
+                    self.duplicate_delete_tools(cx, id, off);
+                }
+                bar::End::Right => {
+                    self.group_tool(cx, id, off);
+                    bar::next(ui);
+                    self.sort_tool(cx, id, off);
+                }
+            });
+        });
         dock.top(size::SEARCH, |bar| {
             search(ui, "graph-inventory-find", Tip::new("Search nodes", "Shows the nodes with these words"), "Search nodes", &mut self.inventory_find, bar.width());
         });
@@ -259,7 +305,7 @@ impl Sheet {
         column: &mut Column<'_>,
         matches: &impl Fn(&str) -> bool,
     ) {
-        use crate::ui::kit::{card::{self, Card}, form};
+        use crate::ui::kit::{card::Card, form};
 
         let used = words::read(graph);
         let mut shown = std::collections::BTreeSet::new();
@@ -273,18 +319,21 @@ impl Sheet {
         column.put(|_| form::band(ui, "graph-pictures-in-use", "Pictures in use", &pictures_in_use.len().to_string(), &mut self.pictures_open));
         if self.pictures_open {
             column.inset(Pad::all(space::EDGE), |column| {
-                column.put(|width| {
-                    let sizes = vec![[size::SCREEN_THUMB[0], card::SMALL[1]]; pictures_in_use.len()];
-                    layout::flow(ui, width, [space::EDGE; 2], &sizes, |i, tile| {
-                        let (n, path) = pictures_in_use[i];
+                let [wide, photo] = size::MATERIAL_PICTURE;
+                let across = layout::tile_columns(column.width(), wide, space::EDGE, pictures_in_use.len());
+                let parts = vec![Len::Is(wide.min(column.width())); across];
+                column.gap(space::EDGE);
+                for row in pictures_in_use.chunks(across) {
+                    column.beside(&parts[..row.len()], space::EDGE, |i, cell| cell.put(|width| {
+                        let (n, path) = row[i];
                         let id = format!("graph-picture-{}", n.id.0);
                         let tip = Tip::new(n.title(), path).note(words::leaf(path));
                         let card = Card { id: &id, tip, note: "", icon: Icon::Picture, picture: pictures.get(&n.id).copied(), selected: self.view.picked.contains(&n.id.0), off: None };
-                        if card.small(ui, tile.width(), "").clicked {
+                        if card.swatch(ui, [width, photo]).clicked {
                             self.go(n.id);
                         }
-                    });
-                });
+                    }));
+                }
             });
         }
     }
@@ -611,8 +660,8 @@ impl Sheet {
 
         let pad = Pad::all(space::EDGE);
         let safe = area.pad(pad);
-        let width = size::LEFT.0.min(safe.width());
-        let inner = safe.stick(Stick::TopLeft, [width, safe.height()]).pad(pad).width();
+        let width = size::MATERIAL_REPAIR.min(safe.width());
+        let inner = width - pad.left - pad.right;
         if inner < 1.0 {
             return;
         }
@@ -627,10 +676,9 @@ impl Sheet {
         };
         let buttons: Vec<_> = fix.iter().map(|(button, _)| *button).chain([pick]).collect();
         let sizes: Vec<_> = buttons.iter().map(|button| [button.natural(ui).min(inner), size::button()]).collect();
-        let wraps = matches!(sizes.as_slice(), [fix, pick] if fix[0] + space::WORD + pick[0] > inner);
-        let action_height = size::button() + if wraps { size::button() + space::GROUP } else { 0.0 };
-        let high = pad.top + pad.bottom + size::row() + lines.len() as f32 * ui.text_line_height()
-            + action_height + 2.0 * space::GROUP;
+        let gaps = [space::WORD, space::GROUP];
+        let high = pad.top + size::MESSAGE_ROW + lines.len() as f32 * ui.text_line_height()
+            + space::WORD + layout::flow_height(inner, gaps, &sizes) + pad.bottom;
         if high > safe.height() {
             return;
         }
@@ -652,11 +700,10 @@ impl Sheet {
             ..Pad::default()
         }).stick(Stick::TopLeft, [width, high]);
         let mut pick_picture = false;
-        card.draw(ui, |card| still(ui, "##material-call", card.size(), || {
-            bar::glass(ui, [width, high]);
-            layout::column_wide(ui, width, |column| {
+        card.overlay_controls(ui, "##material-call", |card| {
+            bar::glass(ui, card.size());
+            layout::column_wide(ui, card.width(), |column| {
                 column.inset(pad, |column| {
-                    column.gap(space::GROUP);
                     column.put(|width| {
                         let _bold = say::push_bold(ui);
                         feedback::message(ui, if wrong.error { Level::Error } else { Level::Warning }, &wrong.short, width);
@@ -666,8 +713,9 @@ impl Sheet {
                             say::muted(ui, line);
                         }
                     });
+                    column.space(space::WORD);
                     column.put(|width| {
-                        layout::flow(ui, width, [space::WORD, space::GROUP], &sizes, |i, cell| {
+                        layout::flow(ui, width, gaps, &sizes, |i, cell| {
                             if buttons[i].width(cell.width()).show(ui) {
                                 if let Some((_, ops)) = fix.filter(|_| i == 0) {
                                     cx.actions.push(edit(id, ops.clone()));
@@ -679,7 +727,7 @@ impl Sheet {
                     });
                 });
             });
-        }));
+        });
         if pick_picture {
             self.pick_picture = Some(picked);
             cx.show_pane("properties");
@@ -792,7 +840,7 @@ impl Sheet {
         if opening {
             ui.set_keyboard_focus_here();
         }
-        layout::column_wide(ui, ADD_W, |column| {
+        layout::column_wide(ui, size::NODE_PICKER, |column| {
             column.put(|width| search(ui, "material-find", Tip::new("Find a node", "Shows only the nodes with these words"), "Find a node", &mut self.typed, width));
         });
         let enter = !opening && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
@@ -804,7 +852,7 @@ impl Sheet {
         let found = sg::find(&self.typed, loose);
         let mut picked = None;
         let row = |f: &sg::Found| MenuRow::new(&format!("add-{}", f.label), f.label).does(f.about).icon(words::icon(&f.kind)).off(words::full(&self.graph, &f.kind)).show(ui);
-        Area::here(ui, [ADD_W, ADD_ROWS as f32 * size::dialog_row()]).scroll(ui, "##material-kinds", |column| column.put(|_| {
+        Area::here(ui, [size::NODE_PICKER, ADD_ROWS as f32 * size::dialog_row()]).scroll(ui, "##material-kinds", |column| column.put(|_| {
             if found.is_empty() {
                 menu::group(ui, "No node by that name");
             } else if self.typed.trim().is_empty() {
@@ -866,8 +914,8 @@ pub(super) fn edit(id: u64, ops: Vec<Op>) -> Action {
 
 /// The same wave and phase as graph.wgsl. A connected input may depend on
 /// the pixel, so do not substitute its stored default.
-pub(super) fn pulse(ui: &Ui, graph: &Graph, node: &sg::Node, time: f32) -> Option<f32> {
-    use crate::ui::kit::{plot::{Plot, Point}, words as say};
+pub(super) fn pulse(ui: &Ui, width: f32, graph: &Graph, node: &sg::Node, time: f32) -> Option<f32> {
+    use crate::ui::kit::{plot::{Plot, Point, Trace}, row::Row, words as say};
     let Kind::Pulse { wave } = &node.kind else { return None };
     let [Some(low), Some(high), Some(speed), Some(offset)] = ["low", "high", "speed", "offset"].map(|port| {
         if graph.source(node.id, port).is_some() { return None; }
@@ -893,15 +941,20 @@ pub(super) fn pulse(ui: &Ui, graph: &Graph, node: &sg::Node, time: f32) -> Optio
     let chart = Plot {
         id: "pulse-trace", name: "Pulse", does: "Pick a sample to stop both previews at its time",
         points: &points, others: &[], level: None, ends: None, value: &|v| format!("{v:.2}"),
-        said: &|i| format!("{:.2} s · {:.3}", points[i].x, points[i].y), feet: ["−1 s", "+1 s"],
+        said: &|i| format!("{:.2} s · {:.3}", points[i].x, points[i].y), feet: ["", ""],
     };
-    let hit = chart.show(ui, [ui.content_region_avail()[0], 96.0], Some(48));
+    let trace = Trace::Pulse;
+    let area = Area::here(ui, [width, trace.height()]);
+    let plot = area.pad(Pad::sides(space::EDGE, 0.0));
+    let hit = plot.draw(ui, |slot| chart.show_trace(ui, slot.width(), Some(48), trace))?;
     let elapsed = format!("{time:.2} s");
     let mut readers = graph.wires.iter().filter(|w| w.from.node == node.id);
     let reader = readers.next().filter(|_| readers.next().is_none());
     let label = reader.and_then(|w| graph.node(w.to.node)?.kind.input(&w.to.port)).map_or("Value", |port| port.label);
     let value = format!("{label} {:.2}", value(time));
-    crate::ui::kit::row::Row::new("pulse-reading", &elapsed).icon(Icon::Clock).note(&value).show(ui);
+    area.stick(Stick::Bottom, [width, size::MESSAGE_ROW]).overlay(ui, |slot| {
+        Row::new("pulse-reading", &elapsed).icon(Icon::Clock).note(&value).pitch(size::MESSAGE_ROW).show_width(ui, slot.width());
+    });
     hit.picked.map(|i| points[i].x)
 }
 
