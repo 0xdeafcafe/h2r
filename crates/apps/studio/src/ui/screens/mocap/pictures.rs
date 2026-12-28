@@ -110,7 +110,8 @@ impl Bones {
         }
         for n in 0..places.len() {
             let Some(place) = at(n) else { continue };
-            if sure(n) { &mut bones.joints } else { &mut bones.guessed }.push(place);
+            let list = if sure(n) { &mut bones.joints } else { &mut bones.guessed };
+            list.push(place);
         }
         bones
     }
@@ -321,7 +322,8 @@ impl Pictures {
         let all = Area::here(ui, room);
         let person = self.person(cx.app, cx.gpu);
         let stand = cx.app.mocap.two.stand;
-        let him = self.him(cx, who, cx.app.mocap.two.sizes(room)[1], stand == Stand::Over);
+        let size = cx.app.mocap.two.sizes(room)[1];
+        let him = self.him(cx, who, size, stand == Stand::Over);
         let (mirror, shown) = (cx.app.mocap.mirror, cx.app.mocap.bones);
         let shape = person.map_or(WIDE, |(_, shape)| shape);
         let laid = if stand == Stand::Over { cx.app.mocap_laid(&him.places, [1.0; 2], [shape, 1.0]) } else { None };
