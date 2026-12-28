@@ -21,6 +21,9 @@ pub const LEVEL: &str = "level";
 pub const PACKAGE: &str = "package";
 /// The id of the assistant.
 pub const ASSISTANT: &str = "assistant";
+/// Its word among the window's own panes at the foot while it is put away.
+/// Pressed, it brings the assistant to its own place.
+pub const CHAT: &str = "chat";
 /// The key the window's own panes are closed under: closed on one page,
 /// they are closed on all.
 pub const WINDOW: &str = "window";

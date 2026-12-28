@@ -19,10 +19,11 @@ model, no account and no sign-in of its own.
 ## The panel
 
 `Shift+Cmd+J`, or **Assistant** in the View menu, brings the pane out beside
-any page (`AssistantPane` on the frame). The **Chat** tab at the foot of the
-window shows the same conversation and draft. Press the shortcut in the
-message box to put the pane away and keep the draft. The pane shows the
-conversation list, one conversation, or Connections.
+any page (`AssistantPane` on the frame). So does the **Chat** tab at the foot
+of the window, which goes while the pane is out. It is a tall pane at the
+right; dock it elsewhere from its title and each page remembers the place.
+Press the shortcut in the message box to put the pane away and keep the
+draft. The pane shows the conversation list, one conversation, or Connections.
 
 | Part | What it does |
 |---|---|

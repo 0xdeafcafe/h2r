@@ -24,7 +24,6 @@ pub(super) type WindowPane = Drawer;
 pub(super) fn shows_work(cx: &Cx<'_, '_>, id: &str) -> bool {
     match Drawer::parse(id) {
         Some(Drawer::Jobs) => cx.studio.console.output_shows_work(cx.app),
-        Some(Drawer::Chat) => cx.app.assistant.shown.as_deref().is_some_and(|id| cx.app.assistant.working(id)),
         _ => false,
     }
 }
@@ -99,7 +98,7 @@ pub(super) fn draw_window_pane(cx: &mut Cx<'_, '_>, pane: WindowPane) {
             let studio = &mut *cx.studio;
             studio.console.console(ui, cx.app, &studio.fonts, room, focused);
         }
-        // The dock draws the same Assistant instance in either location.
+        // Its tab brings the assistant to its own place (`super::docks`).
         Drawer::Chat => {}
     }
 }

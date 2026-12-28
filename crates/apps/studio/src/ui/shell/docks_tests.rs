@@ -170,11 +170,33 @@ fn the_six_foot_panes_appear_in_drawing_order() {
         assert!(rect[0] >= left, "{id}: {rect:?}");
         left = rect[2];
     }
-    for id in ["changes", "review", "chat"] {
+    for id in ["changes", "review"] {
         rig.pick(id);
         assert_eq!(rig.app.frame.drawer, Drawer::parse(id));
         assert!(rig.rect(&format!("win:###pane-window-{id}")).is_some(), "{id}");
     }
+}
+
+/// assistant.png: a tall pane at the right. Docked elsewhere, it comes back
+/// there.
+#[test]
+fn chat_at_the_foot_brings_the_assistant_to_its_own_place() {
+    const PANE: &str = "win:###pane-shortcuts-assistant";
+    let Some(mut rig) = Rig::new() else { return };
+    let page = rig.rect("win:###screen-shortcuts").unwrap();
+    rig.click("##edge-row>###edge-chat");
+    let [left, top, right, bottom] = rig.rect(PANE).expect("the assistant");
+    assert!(left > 700.0 && right > 1390.0, "at the right: {left} to {right}");
+    assert!(bottom - top > page[3] - page[1], "as tall as the page: {top} to {bottom}");
+    assert!(rig.app.frame.drawer.is_none());
+    assert!(rig.rect("##edge-row>###edge-chat").is_none(), "its word goes from the foot");
+
+    rig.click("##assistant-Close");
+    assert!(rig.rect(PANE).is_none());
+    rig.app.frame.panes.edit("shortcuts").dock("assistant", Place::Left, Place::Right);
+    rig.app.frame.drawer = Some(Drawer::Chat);
+    rig.wait();
+    assert!(rig.rect(PANE).expect("the assistant again")[0] < 100.0, "where it was docked");
 }
 
 /// A word at the window's edge slides its pane out over the page with the

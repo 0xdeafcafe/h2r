@@ -562,7 +562,7 @@ takes no room, and the document takes it.
 | Move a pane | drag it by its title: a guide shows the sides it can dock at, and the place lights before you let go. Its menu has the same places |
 | Fill the window with it | double click its title, or **Fill the window**; the same again puts it back, and so does going to another part of the page |
 | Put it away | The upright pin, **Put it away**, sends the panes at that place to the window's edge, as words over bars |
-| Look at one put away | Press its word to slide it out over the page. Escape or a press on the page puts it away. Output stays in view while it shows running work, and Chat stays in view while its conversation is working |
+| Look at one put away | Press its word to slide it out over the page. Escape or a press on the page puts it away. Output stays in view while it shows running work. Chat brings the assistant to its own place instead |
 | Keep it open | Press the sideways pin, **Keep it open**. The drawer docks at its edge and the page makes room for it |
 | Close it | the cross. The **Window** menu brings it back where it was. Level, Library and Package have none |
 | Fold every pane away | F11, or a double click on the document's tab: all of them go to the window's edge, on every page, and the arrangement is kept. The same again brings them back, and so does asking for any one of them |
