@@ -845,7 +845,7 @@ pub struct App {
     /// The level's scripts, and what is typed of them.
     pub scripts: ScriptsTool,
     /// The level's cinematics, its own and those of the package saves go to.
-    pub cinematics: CinematicsTool,
+    pub cinematics: Box<CinematicsTool>,
     pub cinematic_drafts: cinematic_drafts::Drafts,
     pub(crate) piece_models: piece_models::PieceModels,
     /// How far the level's own surfaces are read for its picture.
