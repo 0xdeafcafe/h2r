@@ -313,6 +313,8 @@ pub(crate) fn effects_anchors(ops: &[FrameOp], before: impl Fn(Slot) -> bool) ->
 pub const CLOUDS_STAGE: &str = "clouds";
 /// The mist's ([`Walk::mist`]).
 pub const MIST_STAGE: &str = "mist";
+/// The weather's ([`Walk::falling`]).
+pub const WEATHER_STAGE: &str = "weather";
 
 /// The op each game view's clouds follow, with the view: the view's last
 /// stage before its sorted transparents (the anchor of the air,
@@ -830,14 +832,14 @@ impl<'a, 'g> Walk<'a, 'g> {
 
     /// The mist ([`crate::mist`]) over the scene's colour and its clouds for
     /// game view `view`'s `camera`: `level`'s volumes under the frame's
-    /// noted light, listed under `slot` as the clouds are.
-    fn mist(&mut self, view: u8, slot: &'static str, camera: &RenderCamera, level: &crate::mist::Level) {
+    /// noted light and a strike's `flash`, listed under `slot` as the clouds are.
+    fn mist(&mut self, view: u8, slot: &'static str, camera: &RenderCamera, level: &crate::mist::Level, flash: [f32; 3]) {
         let Some(rect) = guest_rect(camera) else { return };
         let (Some(scene), Some(depth)) = (self.target(TargetRef::SceneColour), self.target(TargetRef::SceneDepth)) else {
             return;
         };
         let rect = texel_viewport(rect, scene.size);
-        let light = crate::mist::Light::noted();
+        let light = crate::mist::Light::noted().struck(flash);
         let seconds = crate::sun_live::noted_tick() as f32 / crate::sun_live::TICKS_PER_SECOND;
         let scope = self.open(gfx::timing::StageKey::frame(MIST_STAGE));
         let mut uploads = gfx::ring::EncoderUploads {
@@ -879,6 +881,41 @@ impl<'a, 'g> Walk<'a, 'g> {
             _ => (label, None, "Compute"),
         });
         self.note_own(view, slot, MIST_STAGE, noise.chain(own));
+    }
+
+    /// What falls and its lightning ([`crate::falling`]) over the scene's
+    /// colour for game view `view`'s `camera`, seen through the mist this walk
+    /// drew there when `misted`. `here`: the level's own weather is on in this
+    /// view.
+    fn falling(&mut self, view: u8, slot: &'static str, camera: &RenderCamera, level: &crate::falling::Level, misted: bool, here: bool, seconds: f64) {
+        let Some(rect) = guest_rect(camera) else { return };
+        let (Some(scene), Some(depth)) = (self.target(TargetRef::SceneColour), self.target(TargetRef::SceneDepth)) else {
+            return;
+        };
+        let rect = texel_viewport(rect, scene.size);
+        let light = crate::mist::Light::noted();
+        let scope = self.open(gfx::timing::StageKey::frame(WEATHER_STAGE));
+        let mut uploads = gfx::ring::EncoderUploads {
+            arena: &self.arena,
+            device: self.gpu.device,
+            queue: self.gpu.queue,
+            encoder: &mut self.encoder,
+        };
+        let (falling, mists) = self.targets.falling(self.gpu.device, self.gpu.queue);
+        let mist = mists.filter(|_| misted).and_then(|m| m.gathered(view));
+        let at = crate::falling::View { scene: &scene.view, size: scene.size, depth: &depth.texture, view, rect, camera, mist, here, seconds };
+        let draws = falling.fast(crate::clouds::fast(&self.options)).apply(&mut uploads, &at, level, &light);
+        if let Some(scope) = scope {
+            scope.close(None);
+        }
+        if draws == 0 {
+            return;
+        }
+        self.report.stages += 1;
+        self.report.draws += draws;
+        self.report.render_passes += 1;
+        let own = std::iter::once((crate::falling::LABEL, Some((scene.size, scene.format)), "TriangleStrip"));
+        self.note_own(view, slot, WEATHER_STAGE, own);
     }
 
     /// Shade the opaque colour before a particle blends across it. The
@@ -2012,6 +2049,14 @@ struct Stepped<'a, 'g> {
     /// The level's mist, over the same views ([`crate::mist::drawn_with`]).
     mist: Option<crate::mist::Level>,
     cloud_views: Vec<(usize, u8)>,
+    /// The level's weather ([`crate::falling::drawn_with`]), and the game
+    /// views it draws over: by the op their effects follow, with whether the
+    /// level's own weather is on in the view.
+    falling: Option<crate::falling::Level>,
+    falling_views: Vec<(usize, u8, bool)>,
+    /// A strike's light now, and the walk's clock on the wall.
+    flash: [f32; 3],
+    seconds: f64,
     /// The frame is a cut (a load, a revert, a BSP switch): the clouds'
     /// sky cube is drawn again.
     cut: bool,
@@ -2068,6 +2113,10 @@ impl<'a, 'g> Stepped<'a, 'g> {
         crate::sun_world::sync_cascades(gpu.device, gpu.queue);
         // The live sun's sweeps run on this tick (`sun_live`), not the wall clock.
         crate::sun_live::note_tick(frame.scene.id.tick);
+        // The level's weather stands in for the original's sheets, which the
+        // ribbon stages made below then leave out.
+        let falling = crate::falling::drawn_with(&options, frame.scene.id);
+        crate::falling::note_drawn(falling.is_some());
         // A script's cloud-cover fade runs on it too (`cloud_cover`).
         crate::cloud_cover::advance(frame.scene.id.tick);
         let observer = frame.observe.take().map(|make| make(frame.scene.id, options));
@@ -2116,11 +2165,25 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // A level's mist draws over them, at the same place.
         let mist = crate::mist::drawn_with(&options, scene.id);
         let cloud_views = if clouds.is_some() || mist.is_some() { cloud_anchors(ops) } else { Vec::new() };
+        // What falls draws where the original's sheets do, over the water and
+        // the glass behind it.
+        let falling_views = match &falling {
+            Some(level) if level.weather.draws() => effects_anchors(ops, sky_stage::before_transparents)
+                .into_iter()
+                .map(|(at, view, _)| {
+                    let own = scene.views.iter().find(|v| v.key.view == view);
+                    (at, view, own.is_some_and(|v| v.effects.plates().next().is_some()))
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let flash = falling.as_ref().map_or([0.0; 3], crate::falling::Level::flash);
+        let seconds = crate::falling::wall(crate::immersive::walk_eyes().map(|w| w.draw));
         // Glamour grades the scene after that, at the same place.
         let grade_after = (options.glamour == Glamour::On)
             .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
             .flatten();
-        Self { walk, extra, smooth_after, grade_after, contact_view, contact_drawn: false, clouds, mist, cloud_views, cut, lakes, lake_clear, probes }
+        Self { walk, extra, smooth_after, grade_after, contact_view, contact_drawn: false, clouds, mist, cloud_views, falling, falling_views, flash, seconds, cut, lakes, lake_clear, probes }
     }
 
     /// Ops `range` of `frame` with `cameras`: each op, then what the graph
@@ -2215,7 +2278,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         if let Some(level) = &self.mist {
             for &(_, game_view) in self.cloud_views.iter().filter(|(at, _)| *at == i) {
                 if let Some(camera) = cameras.get(game_view) {
-                    self.walk.mist(game_view, slot, &camera, level);
+                    self.walk.mist(game_view, slot, &camera, level, self.flash);
                 }
             }
         }
@@ -2228,6 +2291,15 @@ impl<'a, 'g> Stepped<'a, 'g> {
                 self.contact_drawn = cameras.get(slot.view).is_some_and(|camera| self.walk.contact(&camera));
             }
             self.walk.stage(slot, &mut *stage, view);
+        }
+        // What falls is in front of the particles there.
+        if let Some(level) = &self.falling {
+            for &(_, game_view, here) in self.falling_views.iter().filter(|(at, ..)| *at == i) {
+                if let Some(camera) = cameras.get(game_view) {
+                    let misted = self.mist.is_some() && self.cloud_views.iter().any(|(at, v)| *v == game_view && *at <= i);
+                    self.walk.falling(game_view, slot, &camera, level, misted, here, self.seconds);
+                }
+            }
         }
         // The scratch view lives only across these adjacent stages. With
         // no grade at this op, Edge must finish in the scene attachment.

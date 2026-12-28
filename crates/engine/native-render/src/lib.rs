@@ -67,6 +67,9 @@ pub mod clouds;
 #[cfg(feature = "gpu")]
 pub mod mist;
 #[cfg(feature = "gpu")]
+pub mod falling;
+pub mod lightning;
+#[cfg(feature = "gpu")]
 pub mod native_reload;
 #[cfg(feature = "gpu")]
 pub mod glamour;
