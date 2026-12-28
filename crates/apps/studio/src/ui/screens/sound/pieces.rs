@@ -10,7 +10,7 @@ use dear_imgui_rs::TextureId;
 use map::TagId;
 use tags::repo::TagKey;
 use sound_edit::Looping;
-use crate::app::{App, lsnd, map_pack::Picture, mixes::MixAction, tag_doc::Access, tags_side::waveform_picture_in};
+use crate::app::{App, lsnd, map_pack::Picture, mixes::MixAction, tag_doc::Access, tags_side::waveform};
 use crate::ui::kit::graph::{Canvas, Dot, End, Hit as GraphHit, Node, View, Wire};
 use crate::ui::kit::{
     button::Button, icon::Icon, row::{Row, facts::kv}, timeline::{Clock, Clip, Hit, Item, Span, Timeline, Track, Wave, ink},
@@ -167,7 +167,7 @@ impl Arrangement {
         if tile.as_ref().is_none_or(|(was, _)| *was != stamp) {
             let peaks: Vec<_> = peaks.iter().map(|pair| pair.map(|v| (v * 32768.0) as i16)).collect();
             let [width, height] = [shader_edit::canvas::WIDTH as u32, shader_edit::canvas::PICTURE as u32];
-            *tile = Some((stamp, Arc::new(waveform_picture_in(&peaks, width, height, back, ink))));
+            *tile = Some((stamp, Arc::new(waveform::picture_in(&peaks, width, height, back, ink))));
         }
         let (_, picture) = tile.as_ref()?;
         cx.studio.map_list.picture(cx.gpu, &format!("{}{n}", self.texture_prefix), picture)

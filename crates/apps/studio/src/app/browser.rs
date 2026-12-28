@@ -309,6 +309,7 @@ pub mod tag_tree;
 pub mod tag_view;
 /// The folder the Library's tree last picked.
 pub mod tags_side {
+    pub(crate) mod waveform;
     mod folder;
     pub use folder::{SideView, TagsSide};
 }

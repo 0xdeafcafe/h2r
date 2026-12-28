@@ -354,6 +354,7 @@ impl Changes {
         if let Some(ask) = ask {
             self.answer(cx, ask);
         }
+        #[cfg(feature = "native")]
         if let Some((change, name)) = cx.app.dialogs.tour_move.take() {
             match Move::save(cx.app, &change) {
                 Ok(mut moving) => {

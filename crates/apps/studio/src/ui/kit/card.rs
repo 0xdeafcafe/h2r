@@ -484,7 +484,7 @@ impl Card<'_> {
     }
 
     pub(crate) fn place(&self, ui: &Ui, width: f32) -> Touch {
-        self.small_with(ui, width.min(PLACE[0]), size::PLACE_PICTURE, "", true)
+        self.small_with(ui, width.min(PLACE[0]), size::PLACE_PICTURE, "", CardCaption::Pair)
     }
 
     pub(crate) fn building(&self, ui: &Ui, width: f32) -> Touch {
