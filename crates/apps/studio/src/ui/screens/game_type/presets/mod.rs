@@ -123,7 +123,7 @@ impl Presets {
         let ui = cx.ui;
         let none = wrong.or(cx.app.game_setup.presets.selected.is_none().then_some("Pick a preset first"));
         let full = (count >= MAX_PRESETS).then(|| format!("A game type holds at most {MAX_PRESETS} presets"));
-        let find_w = area.width().min(size::FACT_LABEL[1]);
+        let find_w = area.width().min(size::PRESET_SEARCH);
         bar::pane_bar(ui, "preset-tools", area.width(), find_w, |end, width| match end {
             bar::End::Left => {
                 let new = Tool::new("preset-new", Icon::Add, "New preset", "Starts with the game type's own values");
