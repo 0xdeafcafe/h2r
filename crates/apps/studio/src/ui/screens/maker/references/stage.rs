@@ -79,30 +79,30 @@ impl References {
         };
         self.previewed = None;
         dock.fill(|area| {
-        if let Some(pic) = selected {
-            let model = target.as_ref().filter(|_| !flat);
-            let visible = self.large(cx, pic, area.size(), model, part);
-            if visible && !before && self.preview(cx.app) == path {
-                self.previewed = path;
-            }
-        } else {
-            let (title, hint) = if path.is_some() {
-                ("Preview unavailable", "Make another picture to try again.")
-            } else if self.running() {
-                ("", "")
+            if let Some(pic) = selected {
+                let model = target.as_ref().filter(|_| !flat);
+                let visible = self.large(cx, pic, area.size(), model, part);
+                if visible && !before && self.preview(cx.app) == path {
+                    self.previewed = path;
+                }
             } else {
-                ("Start with words or a picture", "Describe what you want or drop a reference on the right.")
-            };
-            feedback::empty(ui, "maker-picture-empty", Icon::Picture, title, hint, None, area.size());
-        }
-        if self.running() {
-            let stop = Button::new("maker-picture-stop", "Stop", "Stop this job and keep the request")
-                .key(Bound::Panel(STOP));
-            let ([x, y], _) = area.corners();
-            if feedback::picture_job(ui, [x, y, area.width(), area.height()], "Making pictures", stop) {
-                self.stop(cx.app);
+                let (title, hint) = if path.is_some() {
+                    ("Preview unavailable", "Make another picture to try again.")
+                } else if self.running() {
+                    ("", "")
+                } else {
+                    ("Start with words or a picture", "Describe what you want or drop a reference on the right.")
+                };
+                feedback::empty(ui, "maker-picture-empty", Icon::Picture, title, hint, None, area.size());
             }
-        }
+            if self.running() {
+                let stop = Button::new("maker-picture-stop", "Stop", "Stop this job and keep the request")
+                    .key(Bound::Panel(STOP));
+                let ([x, y], _) = area.corners();
+                if feedback::picture_job(ui, [x, y, area.width(), area.height()], "Making pictures", stop) {
+                    self.stop(cx.app);
+                }
+            }
         });
         if let Some(strip) = strip {
             let tag = target.as_ref().filter(|_| !self.stage.unavailable).map(|p| p.0.as_str());
@@ -193,34 +193,34 @@ impl References {
         let mut pick = None;
         if show_more {
             dock.fill(|tiles| {
-            layout::across(ui, tiles.size(), &vec![Len::REST; cells], gap, |i, tile| {
-                let index = i.checked_sub(first);
-                let (id, name, pic, on) = if let Some(n) = index {
-                    let path = self.result["alternatives"][n]["path"].as_str().map(Path::new);
-                    let pic = path.and_then(|path| read(&mut self.stage.images, path));
-                    (format!("maker-picture-output-{n}"), format!("Result {}", n + 1), pic, !before && n == chosen)
-                } else {
-                    ("maker-picture-before".into(), "Before".into(), original.clone(), before)
-                };
-                let pic = pic.and_then(|p| {
-                    let Some(tag) = tag else { return Some(p) };
-                    match cx.app.maker_model(tag, p.clone(), pixels(ui, tile.size()), Orbit::default(), None) {
-                        Ok(None) => { crate::perf::keep_drawing("maker-strip"); None }
-                        Ok(view) => view,
-                        Err(_) => Some(p),
+                layout::across(ui, tiles.size(), &vec![Len::REST; cells], gap, |i, tile| {
+                    let index = i.checked_sub(first);
+                    let (id, name, pic, on) = if let Some(n) = index {
+                        let path = self.result["alternatives"][n]["path"].as_str().map(Path::new);
+                        let pic = path.and_then(|path| read(&mut self.stage.images, path));
+                        (format!("maker-picture-output-{n}"), format!("Result {}", n + 1), pic, !before && n == chosen)
+                    } else {
+                        ("maker-picture-before".into(), "Before".into(), original.clone(), before)
+                    };
+                    let pic = pic.and_then(|p| {
+                        let Some(tag) = tag else { return Some(p) };
+                        match cx.app.maker_model(tag, p.clone(), pixels(ui, tile.size()), Orbit::default(), None) {
+                            Ok(None) => { crate::perf::keep_drawing("maker-strip"); None }
+                            Ok(view) => view,
+                            Err(_) => Some(p),
+                        }
+                    });
+                    let picture = pic.as_ref().and_then(|p| cx.studio.map_list.picture(cx.gpu, &id, p));
+                    let tip = Tip::new(&name, if index.is_none() { "Show the original picture" } else { "Try this finish" });
+                    if (Small { id: &id, tip, picture, size: dimensions(pic.as_deref()), on }).show_in(ui, tile.size()).clicked {
+                        pick = Some(index);
+                    }
+                    if index.is_none() {
+                        let label = tile.pad(Pad::all(space::ICON)).stick(Stick::BottomLeft, [tile.width(), size::ROW]);
+                        let ([x, y], _) = label.corners();
+                        text(ui, &crate::theme::paint(), x, y, label.height(), label.width(), t::TEXT, "Before");
                     }
                 });
-                let picture = pic.as_ref().and_then(|p| cx.studio.map_list.picture(cx.gpu, &id, p));
-                let tip = Tip::new(&name, if index.is_none() { "Show the original picture" } else { "Try this finish" });
-                if (Small { id: &id, tip, picture, size: dimensions(pic.as_deref()), on }).show_in(ui, tile.size()).clicked {
-                    pick = Some(index);
-                }
-                if index.is_none() {
-                    let label = tile.pad(Pad::all(space::ICON)).stick(Stick::BottomLeft, [tile.width(), size::ROW]);
-                    let ([x, y], _) = label.corners();
-                    text(ui, &crate::theme::paint(), x, y, label.height(), label.width(), t::TEXT, "Before");
-                }
-            });
             });
         }
         if let Some(index) = pick {
@@ -229,24 +229,24 @@ impl References {
         let button_h = size::dialog_button_height();
         let height = if show_more { 2.0 * button_h + space::WORD } else { button_h };
         actions.stick(Stick::Centre, [buttons, height]).draw(ui, |actions| {
-        let mut stack = Dock::new(ui, actions);
-        stack.gap(space::WORD);
-        stack.top(button_h, |button| {
-        if Button::new("maker-picture-keep", if kept { "Kept" } else { "Keep" }, "Save this result as an undoable change")
-            .key(Bound::Panel(KEEP_KEY)).tone(Tone::Primary).off(self.keep_off(cx.app)).big().width(button.width()).show(ui)
-        {
-            self.keep(cx.app);
-        }
-        });
-        if show_more {
-            stack.fill(|button| {
-                let full = cx.app.maker.ui.picture.as_ref().is_some_and(|d| d.references.len() >= MAX_REFERENCES);
-                let off = before.then_some("Choose a result first").or_else(|| full.then_some("Remove a reference first"));
-                if more.off(off).width(button.width()).show(ui) {
-                    self.more(cx.app);
+            let mut stack = Dock::new(ui, actions);
+            stack.gap(space::WORD);
+            stack.top(button_h, |button| {
+                if Button::new("maker-picture-keep", if kept { "Kept" } else { "Keep" }, "Save this result as an undoable change")
+                    .key(Bound::Panel(KEEP_KEY)).tone(Tone::Primary).off(self.keep_off(cx.app)).big().width(button.width()).show(ui)
+                {
+                    self.keep(cx.app);
                 }
             });
-        }
+            if show_more {
+                stack.fill(|button| {
+                    let full = cx.app.maker.ui.picture.as_ref().is_some_and(|d| d.references.len() >= MAX_REFERENCES);
+                    let off = before.then_some("Choose a result first").or_else(|| full.then_some("Remove a reference first"));
+                    if more.off(off).width(button.width()).show(ui) {
+                        self.more(cx.app);
+                    }
+                });
+            }
         });
     }
 }
