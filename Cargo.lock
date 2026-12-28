@@ -8132,6 +8132,7 @@ dependencies = [
  "assets",
  "gfx",
  "h1-render",
+ "h3-render",
  "level-packs",
  "logging",
  "map",
