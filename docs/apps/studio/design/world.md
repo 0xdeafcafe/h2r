@@ -331,15 +331,18 @@ held.
 A label at the brush gives the height and slope, and turns gold with "A
 Warthog can't climb this" when that is so. **Whole ground** makes new ground
 from a style and a seed, or wears down what is there; both run in steps and
-Escape stops them.
+Escape stops them. **Wear settings** on Whole ground sets the number of steps.
+**In the built map** on Checks opens the build actions.
 
 ### Paint
 
-**Layers** adds and removes layers, up to four. Each row has an eye,
-a sample, a name and a share of the whole ground sheet. The selected
+**Layers** adds and removes layers, up to four. Each row shows a sample,
+a name, the rule and the share of the whole ground sheet. The eye hides
+a layer. Option-click a visible eye to hide the other layers. The base
+always fills the unpainted ground. The selected
 layer's material comes next. **Lies on its own** sets the slope and height
-a layer takes without painting. A stroke stays over it. **Plants** follows
-the layer rules. With no sheet, **Open Ground** leads to the tool that makes one.
+a layer takes without painting. A stroke stays over it. **More rules** shows how much
+the rule covers. **Plants** opens the plant brush. With no sheet, **Open Ground** leads to the tool that makes one.
 
 ### Water
 

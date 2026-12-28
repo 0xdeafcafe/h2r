@@ -6,6 +6,8 @@ mod body;
 mod look;
 mod placed;
 
+pub(super) use look::card_words;
+
 use level_packs::water_authored::PLAIN;
 use water_edit::{Body, LEVEL, Level as Everywhere, Look, Op, Under};
 

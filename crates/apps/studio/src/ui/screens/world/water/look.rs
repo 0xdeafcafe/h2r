@@ -127,7 +127,7 @@ impl Looks {
     }
 }
 
-fn card_words(name: &str) -> String {
+pub(in crate::ui::screens::world) fn card_words(name: &str) -> String {
     match name {
         "lake" => "Lake, calm".to_owned(),
         "sea" => "Sea, rough".to_owned(),
