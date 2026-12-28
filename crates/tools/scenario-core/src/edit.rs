@@ -18,6 +18,9 @@ use crate::volumes::VolumeKind;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod put_back;
+pub use put_back::{Reach, Reversal};
+
 /// One field change.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SetField {
@@ -105,6 +108,9 @@ pub enum Op {
     /// Make the level's flocks these ([`Scenario::flocks`]). In a merge run
     /// the newest replaces the last.
     Flocks(Vec<content::creatures_doc::Flock>),
+    /// What an earlier step changed, as it was before it
+    /// ([`History::put_back`]).
+    Reverse(Box<Reversal>),
 }
 
 impl Op {
@@ -122,6 +128,7 @@ impl Op {
                 | Op::BspLink(_)
                 | Op::Data { .. }
                 | Op::Encounters(_)
+                | Op::Reverse(_)
         ) || matches!(self, Op::ObjectName { block, .. } if *block != BlockKind::DeviceGroups)
     }
 }
@@ -254,6 +261,19 @@ enum Undo {
     Fog(content::fog_doc::LevelFog),
     /// The flocks before.
     Flocks(Vec<content::creatures_doc::Flock>),
+    /// The step that was put back stands again.
+    Reversed(Box<Reversal>),
+}
+
+impl Undo {
+    /// The revision a structural operation made.
+    fn layout(&self) -> Option<LayoutChange> {
+        match self {
+            Undo::Removed(r) => Some(r.layout),
+            Undo::Added { layout, .. } => Some(*layout),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -289,6 +309,8 @@ pub struct Tried {
 pub struct History {
     done: Vec<Applied>,
     undone: Vec<Undone>,
+    /// The steps that were put back, each with the step that did it.
+    pairs: Vec<(u64, u64)>,
     /// What numbers the steps, shared with the map's other documents so
     /// that theirs and these have one order.
     steps: Arc<AtomicU64>,
@@ -360,47 +382,14 @@ impl History {
     /// the order the two are undone in is the user's to choose.
     pub fn step_refusal(&self, scenario: &Scenario, undo: bool) -> Option<String> {
         let held = if undo {
-            let before = &self.done.last()?.before;
-            let is_volume = |u: &&Undo| {
-                matches!(u, Undo::VolumeAdded { kind: VolumeKind::Trigger, .. })
-            };
-            let is_group = |u: &&Undo| {
-                matches!(u, Undo::Added { block: BlockKind::DeviceGroups, .. })
-            };
-            let added = before.iter().filter(is_volume).count();
-            let groups = before.iter().filter(is_group).count();
-            if added > 0 && scenario.script_holds_last_volumes(added) {
-                Some("a trigger volume")
-            } else if groups > 0 && scenario.script_holds_last_groups(groups) {
-                Some("a device group")
-            } else {
-                before.iter().find_map(|u| match u {
-                    Undo::VolumeRemoved(r)
-                        if r.kind == VolumeKind::Trigger && scenario.script_holds_volume(r.index) =>
-                    {
-                        Some("a trigger volume")
-                    }
-                    Undo::Removed(r)
-                        if r.kind == BlockKind::DeviceGroups && scenario.script_holds_group(r.index) =>
-                    {
-                        Some("a device group")
-                    }
-                    Undo::ObjectNamed(n) if scenario.script_holds_naming(n) => Some("an object"),
-                    Undo::Encounters(e) if scenario.encounters().moves_script_squad(e) => Some("a squad"),
-                    _ => None,
-                })
-            }
+            held_by_script(scenario, &self.done.last()?.before)
         } else {
             self.undone.last()?.command.ops.iter().find_map(|op| match op {
                 Op::Encounters(e) if scenario.encounters().moves_script_squad(e) => Some("a squad"),
                 _ => None,
             })
         };
-        held.map(|what| {
-            format!(
-                "a compiled script names {what} this would take or move: undo or change the script first"
-            )
-        })
+        held.map(script_holds)
     }
 
     /// Undo the last command. Returns its label. Refused as
@@ -416,15 +405,7 @@ impl History {
             self.done.push(applied);
             return Err(e);
         }
-        let revisions = applied
-            .before
-            .into_iter()
-            .filter_map(|u| match u {
-                Undo::Removed(r) => Some(r.layout),
-                Undo::Added { layout, .. } => Some(layout),
-                _ => None,
-            })
-            .collect();
+        let revisions = applied.before.iter().filter_map(Undo::layout).collect();
         let label = applied.command.label.clone();
         let mut command = applied.command;
         command.merge = None;
@@ -488,6 +469,43 @@ impl History {
             last.command.merge = None;
         }
     }
+}
+
+/// What of a compiled script's the undoing of `before` would take or move.
+fn held_by_script(scenario: &Scenario, before: &[Undo]) -> Option<&'static str> {
+    let is_volume = |u: &&Undo| {
+        matches!(u, Undo::VolumeAdded { kind: VolumeKind::Trigger, .. })
+    };
+    let is_group = |u: &&Undo| {
+        matches!(u, Undo::Added { block: BlockKind::DeviceGroups, .. })
+    };
+    let added = before.iter().filter(is_volume).count();
+    let groups = before.iter().filter(is_group).count();
+    if added > 0 && scenario.script_holds_last_volumes(added) {
+        Some("a trigger volume")
+    } else if groups > 0 && scenario.script_holds_last_groups(groups) {
+        Some("a device group")
+    } else {
+        before.iter().find_map(|u| match u {
+            Undo::VolumeRemoved(r)
+                if r.kind == VolumeKind::Trigger && scenario.script_holds_volume(r.index) =>
+            {
+                Some("a trigger volume")
+            }
+            Undo::Removed(r)
+                if r.kind == BlockKind::DeviceGroups && scenario.script_holds_group(r.index) =>
+            {
+                Some("a device group")
+            }
+            Undo::ObjectNamed(n) if scenario.script_holds_naming(n) => Some("an object"),
+            Undo::Encounters(e) if scenario.encounters().moves_script_squad(e) => Some("a squad"),
+            _ => None,
+        })
+    }
+}
+
+fn script_holds(what: &str) -> String {
+    format!("a compiled script names {what} this would take or move: undo or change the script first")
 }
 
 fn same_field(a: &SetField, b: &SetField) -> bool {
@@ -597,6 +615,7 @@ fn apply_all(
             Op::Plants(next) => scenario.set_plants(next.clone()).map(Undo::Plants),
             Op::Fog(next) => scenario.set_fog(next.clone()).map(Undo::Fog),
             Op::Flocks(next) => scenario.set_flocks(next.clone()).map(Undo::Flocks),
+            Op::Reverse(step) => revert(scenario, &step.before).map(|()| Undo::Reversed(step.clone())),
             Op::BspLink(link) => scenario.add_bsp_link(*link).map(|entry| Undo::VolumeAdded {
                 kind: VolumeKind::BspSwitch,
                 entry,
@@ -657,6 +676,9 @@ fn revert(scenario: &mut Scenario, before: &[Undo]) -> Result<()> {
             }
             Undo::Flocks(old) => {
                 scenario.set_flocks(old.clone())?;
+            }
+            Undo::Reversed(step) => {
+                apply_all(scenario, &step.ops, &step.revisions)?;
             }
         }
     }
