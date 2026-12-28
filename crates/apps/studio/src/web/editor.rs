@@ -519,6 +519,20 @@ impl Editor {
         self.app.blockout.on
     }
 
+    pub fn forging(&self) -> bool {
+        self.app.forge_mode_on()
+    }
+
+    pub fn forge_off(&self) -> Option<&'static str> {
+        self.app.forge_off()
+    }
+
+    /// Turn Forge mode on for the open level, or off. The variant stays open.
+    pub fn switch_forge(&mut self) {
+        let turn = if self.app.forge_mode_on() { Action::LeaveForge } else { Action::OpenForge };
+        self.app.dispatch(turn);
+    }
+
     /// Block out the open level, or stop.
     pub fn switch_blockout(&mut self) {
         self.app.blockout_toggle(!self.app.blockout.on);
@@ -603,6 +617,20 @@ impl Editor {
     /// The playlists, in front.
     pub fn show_playlists(&mut self) {
         self.app.dispatch(Action::OpenDoc(Doc::Playlists));
+    }
+
+    /// Whether Save, Undo and Redo are a Forge variant's.
+    pub fn forge_in_front(&self) -> bool {
+        self.app.forge_takes_keys()
+    }
+
+    /// Save it into the package saves go to. Whether it is.
+    pub fn save_forge(&mut self) -> bool {
+        let front = self.forge_in_front();
+        if front {
+            self.app.dispatch(Action::Save);
+        }
+        front
     }
 
     /// Whether the playlists that are open are in front.

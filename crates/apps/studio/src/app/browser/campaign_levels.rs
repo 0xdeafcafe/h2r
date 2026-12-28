@@ -240,11 +240,11 @@ impl App {
     }
 
     pub(crate) fn match_forge_action() -> Option<super::Action> {
-        None
+        Some(super::Action::OpenForge)
     }
 
     pub(crate) fn match_forge_off(&self) -> Option<&'static str> {
-        Some("Forge needs desktop Studio")
+        self.forge_off()
     }
 
     pub(crate) fn test_level_off(&self) -> Option<&'static str> {

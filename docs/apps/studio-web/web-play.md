@@ -1,6 +1,6 @@
 # Play in Studio's page
 
-Status: Partly built. Bots, Forge, the game's own time held at the first tick, live edits while it plays, and Drive, Fire and Damage are not here ("Rules and limits"). It has not been run in a browser ("Not verified").
+Status: Partly built. Bots, Forge's own tools, the game's own time held at the first tick, live edits while it plays, and Drive, Fire and Damage are not here ("Rules and limits"). It has not been run in a browser ("Not verified").
 Code: `crates/tools/page-play/src/lib.rs` (`Game`), `crates/apps/studio/src/play/browser_game.rs`, `src/web/shell/play.rs` (the bar, the keys, the asks), `src/web/run/game.rs` (`GamePicture`), `src/ui/screens/world/page_game.rs`; `web/src/halo2/studio/play.ts` (`StudioPlay`, `Ready`), `web/src/halo2/studio/host.ts` (`startPlay`), `web/src/halo2/studioPlay.ts`, `web/src/halo2/gameSound.ts`, `web/src/halo2/gameWorker.ts`; `crates/apps/web-runtime/src/play.rs`. Tests: `crates/tools/page-play/src/tests.rs`, `crates/apps/web-runtime/src/play.rs`, `web/test/halo2/studioPlay.test.ts`.
 Switch: none.
 
@@ -55,9 +55,14 @@ The calls go over a link inside the page (`pageLink`), by the agent API the desk
 - A sun dragged off the day's path is not sent: the game keeps the map's.
 - Studio keeps its own picture of the level in memory while the game plays.
 
+### A Forge map
+
+A variant plays as Slayer on the disc's level, built with the open variant before it starts (`crates/apps/h2-web/src/forge_variant.rs`, [web-editor.md](web-editor.md#a-forge-map)). Nothing is placed or saved from inside the game.
+
 ## Not verified
 
 - Everything in a browser: the start, the picture, its colours, the sound, the keys, the memory it takes and the time a first start takes.
+- A Forge map played.
 - A made map or an edited level opened by the browser's game.
 
 ## Related

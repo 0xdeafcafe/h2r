@@ -104,11 +104,9 @@ pub mod field_units;
 pub(crate) mod flat_picture;
 pub mod frame;
 pub mod fx;
-/// The op that places a thing in a Forge document. The variants are h2studio's.
-mod forge_variants {
-    mod placed;
-    pub(crate) use placed::spawner_add;
-}
+pub mod forge_mode;
+pub mod forge_palette;
+pub mod forge_variants;
 /// The game type page: its lenses, and where its script and a level's setup
 /// for Firefight or Siege are saved. The skull set and the campaign that are
 /// open.
@@ -423,6 +421,8 @@ pub(crate) mod disc_reads;
 mod documents;
 #[path = "browser/every_map.rs"]
 pub(crate) mod every_map;
+#[path = "browser/forge.rs"]
+mod forge_page;
 #[path = "browser/ground_builds.rs"]
 mod ground_builds;
 #[path = "browser/made_maps.rs"]
@@ -700,6 +700,12 @@ pub enum Action {
     ChooseEditTarget(EditChoice),
     /// Open a tag, a package or an item of one where it is edited, on `map`.
     OpenAsset { asset: String, map: Option<String> },
+    /// Forge mode on for the open level, with its variant in front.
+    OpenForge,
+    /// Forge mode off. The variant stays open while it has edits.
+    LeaveForge,
+    /// An edit, a save or a selection of the open Forge variant.
+    Forge(forge_variants::ForgeAction),
     /// A `package.*` call of the Package page.
     PackageCommand { method: &'static str, params: serde_json::Value },
     /// A step of one document's own edits.
@@ -985,6 +991,9 @@ pub struct App {
     pub past: past::Past,
     /// The package on the Package page.
     pub(crate) package_document: package_doc::Document,
+    /// The Forge variant that is open, and the level shown as it changes it.
+    pub forge_variants: Box<forge_variants::ForgeVariants>,
+    pub forge_mode: forge_mode::ForgeMode,
 }
 
 impl App {
@@ -1135,6 +1144,8 @@ impl App {
             geometry_in: None,
             recent: Vec::new(),
             start: Default::default(),
+            forge_variants: Default::default(),
+            forge_mode: Default::default(),
         };
         app.edits_to_target();
         app
@@ -1168,6 +1179,9 @@ impl App {
     /// the World in hand changes, or else the map, its level or its tags, can
     /// undo and redo.
     pub(crate) fn can_step(&self) -> (bool, bool) {
+        if self.forge_takes_keys() {
+            return self.forge_variants.open.as_ref().map_or((false, false), |open| open.can());
+        }
         if let Some(id) = self.front_material() {
             return self.shader_graphs.get(id).map_or((false, false), |g| (g.doc.can_undo(), g.doc.can_redo()));
         }
@@ -1466,7 +1480,15 @@ impl App {
         if !matches!(action, Action::CloseDoc(_)) {
             self.closes_after_all();
         }
+        let Some(action) = self.forge_gate(action) else { return };
         match action {
+            Action::OpenForge => self.open_forge(),
+            Action::LeaveForge => {
+                if let Err(why) = self.forge_mode_set(false) {
+                    self.error(format!("Forge: {why}"));
+                }
+            }
+            Action::Forge(action) => self.run_forge(action),
             Action::Undo | Action::Redo if self.front_material().is_some() => {
                 if let Some(id) = self.front_material() {
                     self.step_material(id, action == Action::Undo);
@@ -1736,6 +1758,9 @@ impl App {
 
     /// One step of `doc`'s own edits: a tag's, else the map's.
     fn step_doc(&mut self, doc: Doc, undo: bool) {
+        if doc == Doc::Forge {
+            return self.forge_undo_redo(undo);
+        }
         if doc == Doc::Rules {
             return self.step_rules(undo);
         }
@@ -1795,13 +1820,9 @@ impl App {
         Ok(said)
     }
 
-    /// The browser has no Forge mode, which hides what stands in a level.
-    pub(crate) fn forge_mode_on(&self) -> bool {
-        false
-    }
-
     pub(crate) fn desk(&self) -> Desk<'_> {
         Desk {
+            forge_mode: self.forge_mode_on(),
             session: &self.session,
             highlighted: &self.highlighted,
             layers: &self.layers,
@@ -1838,9 +1859,11 @@ impl App {
     pub(crate) fn desk_mut(&mut self) -> DeskMut<'_> {
         self.log.front = Some(Doc::Map);
         let store = self.tool_store();
+        let forge_mode = self.forge_mode_on();
         let level_tab = self.level_tab();
         let water_next = self.water_next_of();
         DeskMut {
+            forge_mode,
             session: &mut self.session,
             highlighted: &self.highlighted,
             layers: &self.layers,
@@ -1911,6 +1934,30 @@ impl Stage for App {
 
     fn brush_laid(&mut self) {
         App::brush_laid(self);
+    }
+
+    fn forge_armed(&self) -> bool {
+        crate::ui::forge_palette::armed(self)
+    }
+
+    fn forge_block(&self) -> Option<scenario_edit::BlockKind> {
+        crate::ui::forge_palette::armed_block(self)
+    }
+
+    fn forge_place(&mut self, hit: Option<geometry::Vec3>, repeat: bool) {
+        crate::ui::forge_palette::place_at_hit(self, hit, repeat);
+    }
+
+    fn forge_dragging(&self) -> bool {
+        crate::ui::kit::drag::carries(crate::ui::forge_palette::DRAG_SOURCE)
+    }
+
+    fn forge_drop(&mut self, ui: &dear_imgui_rs::Ui, bounds: [[f32; 2]; 2], hit: Option<geometry::Vec3>) -> bool {
+        crate::ui::forge_palette::drop_at_hit(ui, self, bounds, hit)
+    }
+
+    fn forge_disarm(&mut self) {
+        self.forge_variants.armed = None;
     }
 
     fn desk(&self) -> Desk<'_> {

@@ -68,7 +68,7 @@ impl PendingEdit {
             Self::Doc(Doc::Map) => "Saves it into the package saves go to",
             Self::Doc(Doc::SourceAsset(_)) => "Saves it into its package",
             Self::Doc(Doc::Ui) => "Keeps them in this browser",
-            Self::Doc(Doc::Rules | Doc::Skulls | Doc::Campaigns | Doc::Playlists) => "Saves it into the package saves go to",
+            Self::Doc(Doc::Rules | Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::Forge) => "Saves it into the package saves go to",
             Self::Doc(_) => "Gives you its file",
         }
     }
@@ -80,7 +80,7 @@ impl PendingEdit {
             Self::Font => "A file you download".to_owned(),
             Self::Strings | Self::Controls | Self::Doc(Doc::SourceAsset(_)) => "Save to its package".to_owned(),
             Self::Doc(Doc::Ui) => "This browser".to_owned(),
-            Self::Tags | Self::Cinematics | Self::MapMode(_) | Self::Doc(Doc::Map | Doc::Rules | Doc::Skulls | Doc::Campaigns | Doc::Playlists) => {
+            Self::Tags | Self::Cinematics | Self::MapMode(_) | Self::Doc(Doc::Map | Doc::Rules | Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::Forge) => {
                 format!("Save to {}", app.working_summary().name)
             }
             Self::Doc(_) => "A file you download".to_owned(),
@@ -102,12 +102,12 @@ impl App {
     /// What is placed on the open map, or a mesh of it, has edits that are not
     /// saved. A tag's are [`PendingEdit::Tags`].
     pub(crate) fn map_edited(&self) -> bool {
-        self.session.is_level_dirty() || self.own_shapes_unsaved()
+        self.forge_base_dirty() || self.own_shapes_unsaved()
     }
 
     /// [`Self::map_edited`] of what is placed on it alone.
     pub(crate) fn placed_edited(&self) -> bool {
-        self.session.is_placed_dirty()
+        if self.forge_mode_on() { self.forge_base_dirty() } else { self.session.is_placed_dirty() }
     }
 
     pub fn pending_edits(&self, _scope: Scope) -> Vec<PendingEdit> {
@@ -117,7 +117,7 @@ impl App {
         let shots = (!self.cinematic_drafts().is_empty()).then_some(PendingEdit::Shots);
         let modes = self.modes_unsaved().into_iter().map(PendingEdit::MapMode);
         let map = self.map_edited().then_some(Doc::Map);
-        let own = self.tabs().iter().map(|t| t.doc).filter(|&d| matches!(d, Doc::Material(_) | Doc::Rules | Doc::Ui | Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::Sound(_) | Doc::SourceAsset(_)));
+        let own = self.tabs().iter().map(|t| t.doc).filter(|&d| matches!(d, Doc::Material(_) | Doc::Rules | Doc::Ui | Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::Forge | Doc::Sound(_) | Doc::SourceAsset(_)));
         let docs = map.into_iter().chain(own.filter(|&d| self.doc_dirty(d))).map(PendingEdit::Doc);
         let font = self.font_edit.open.as_ref().is_some_and(|f| f.unsaved()).then_some(PendingEdit::Font);
         let controls = self.controls.dirty().then_some(PendingEdit::Controls);
@@ -198,6 +198,10 @@ impl App {
                     continue;
                 }
                 PendingEdit::MapMode(mode) => Action::GameSetup(SetupAction::Save(Saved::of(mode))),
+                PendingEdit::Doc(Doc::Map) if self.forge_mode_on() => {
+                    left.push((edit, super::forge_page::LEAVE_FIRST.to_owned()));
+                    continue;
+                }
                 PendingEdit::Doc(Doc::Map) => {
                     // What no package can hold is in the patched copy.
                     let copy = !self.edits_beyond_lines().is_empty();
@@ -218,6 +222,7 @@ impl App {
                 PendingEdit::Doc(Doc::Skulls) => Action::GameSetup(SetupAction::Save(Saved::Skulls)),
                 PendingEdit::Doc(Doc::Campaigns) => Action::GameSetup(SetupAction::Save(Saved::Campaign)),
                 PendingEdit::Doc(Doc::Playlists) => Action::SaveHopper,
+                PendingEdit::Doc(Doc::Forge) => Action::Forge(super::forge_variants::ForgeAction::Save),
                 PendingEdit::Doc(Doc::Material(id)) => Action::Material(MaterialAction::Save(id)),
                 PendingEdit::Doc(Doc::Sound(id)) => Action::Mix(MixAction::Save(id)),
                 PendingEdit::Doc(doc @ Doc::SourceAsset(_)) => Action::SavePicture(doc),

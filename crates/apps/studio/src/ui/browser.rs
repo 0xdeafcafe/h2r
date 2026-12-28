@@ -31,6 +31,10 @@ mod appears_in;
 pub mod kit;
 /// New from this.
 pub(crate) mod bring;
+pub mod forge_variant;
+pub(crate) mod forge_palette;
+#[path = "browser/forge_thumbnails.rs"]
+mod forge_thumbnails;
 /// A cinematic written as a script by hand.
 mod cinematic_drafts;
 /// What can be made and the first steps, for Home.
@@ -109,6 +113,9 @@ pub(crate) struct Studio {
     /// The Library's list of pieces (`screens::world::pieces`).
     pieces: screens::world::pieces::Pieces,
     level_export: xbox_dialog::ExportUi,
+    /// The Forge map variant document (`Doc::Forge`).
+    forge_variant: forge_variant::ForgeVariantUi,
+    forge_palette: forge_palette::Palette,
     /// The tools of the part of a level opened by itself.
     modeling: modeling::ModelingPanel,
     /// The Library pane's search, its folders and the tag picked.
@@ -154,6 +161,8 @@ impl Studio {
             map_list: Default::default(),
             pieces: Default::default(),
             level_export: Default::default(),
+            forge_variant: Default::default(),
+            forge_palette: Default::default(),
             modeling: Default::default(),
             library: Default::default(),
             shell: shell::Shell::new(),
@@ -344,6 +353,9 @@ impl Studio {
         }
         let typing = interact::text_active(ui);
         let world = app.front_page() == Page::World;
+        // The Forge page's level answers the arranging keys. What they
+        // would change of the level itself, the mode refuses with why.
+        let forge = app.front_page() == Page::Doc(Doc::Forge) && app.forge_mode_on() && self.viewport.hovered();
         let geometry = world && app.world_tool() == WorldTool::Geometry;
         if geometry && self.geometry_running(ui) {
             return;
@@ -357,6 +369,7 @@ impl Studio {
             // The day of the Sky tool answers its own, as on its page.
             Page::World if day => Context::Skybox,
             Page::World => Context::Viewport,
+            _ if forge => Context::Viewport,
             // The Skybox and the Sound screen answer their own keys.
             Page::Sky => Context::Skybox,
             Page::Doc(Doc::Sound(_)) => Context::Sound,
@@ -406,7 +419,7 @@ impl Studio {
             }
             if chord.key == "Escape" && !app.shape_has_keys() && interact::page_escape(ui) && self.shell.step_out() {
                 interact::pane_escape(ui);
-                if !(world && self.viewport.hovered()) {
+                if !(forge || world && self.viewport.hovered()) {
                     continue;
                 }
             }
@@ -468,7 +481,9 @@ impl Studio {
                 Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if context == Context::TagData => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
-                _ if !world => {}
+                Command::AddMenu | Command::DuplicateGrab | Command::Duplicate if forge => app.info(crate::app::forge_mode::USE_PANEL),
+                Command::Take(tool) if forge && !tool.arranges() => {}
+                _ if !world && !forge => {}
                 // The Fog tool's keys, on the picked mist.
                 Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
                     if context != Context::Outliner && let Some(fog) = app.fog_key(command, || interact::system_text(ui)) =>

@@ -221,6 +221,8 @@ impl App {
                 "path": mix.path, "head": mix.head, "repeat": mix.repeat, "picked": mix.picked, "lane": mix.lane,
             })),
             Page::Doc(Doc::Playlists) => self.restart_playlists(),
+            // One no package holds is not in a file yet.
+            Page::Doc(Doc::Forge) => json!({"item": self.forge_variants.open.as_ref().filter(|open| open.package().is_some()).map(|open| open.asset())}),
             Page::Doc(Doc::Skulls) => {
                 let page = &self.game_setup.skulls;
                 json!({
@@ -449,6 +451,10 @@ impl App {
                     )
                 });
             }
+            "forge" => match text("item") {
+                Some(item) => self.open_asset(item, None)?,
+                None => return Err("the Forge variant was in no package".into()),
+            },
             game_content::KIND => {
                 self.open_doc(Doc::GameContent);
                 self.game_setup.content_query = text("find").unwrap_or_default().into();

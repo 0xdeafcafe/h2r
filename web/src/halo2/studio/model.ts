@@ -13,6 +13,8 @@ import type { PackageAsk } from "./packageLevels";
 export interface PlayAsk {
   setup: PlaySetup;
   changed: boolean;
+  /** A Forge variant of the level, as its file holds it: it plays in place of the level. */
+  variant?: string;
   size: [number, number];
 }
 

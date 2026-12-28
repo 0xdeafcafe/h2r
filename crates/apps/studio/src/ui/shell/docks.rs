@@ -1139,7 +1139,6 @@ fn title(cx: &mut Cx<'_, '_>, item: &Item, words: &str, i: usize, place: Place, 
         None => {}
     }
     let Some(_menu) = menu::popup(ui, &list) else { return };
-    #[cfg(feature = "native")]
     if p.id == "forge-palette" {
         cx.studio.forge_palette.menu(ui);
         menu::rule(ui);

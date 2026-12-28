@@ -74,11 +74,6 @@ pub const GATED: &[Gated] = &[
         instead: "Paint lays its own things and the rocks of every level on it. A level of the disc takes any map's things",
     },
     Gated {
-        name: "A Forge map made or changed",
-        why: "Forge is not made for the page yet",
-        instead: "Playlists plays the Forge maps of your packages",
-    },
-    Gated {
         name: "Whether a level is ready to play, and where its bots can walk",
         why: "both come from the bots' own code, which is not in the page",
         instead: "press Play and walk it",
@@ -124,7 +119,7 @@ pub const GATED: &[Gated] = &[
         instead: "Check after each save, in File > Export map for the original Xbox, does it in the background and lists the same things",
     },
     Gated {
-        name: "Bots, Forge, and a game that runs elsewhere",
+        name: "Bots, Forge's own tools while a game runs, and a game that runs elsewhere",
         why: "bots join over a network a page has no sockets for, and a page cannot reach a game on this computer or a device",
         instead: "Play starts the open level in the page itself, with you in it",
     },

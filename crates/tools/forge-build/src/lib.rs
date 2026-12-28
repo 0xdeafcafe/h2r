@@ -34,7 +34,7 @@ use forge_doc::{
 use map::{CacheType, Map};
 use scenario_edit::{MapSource, Session, layout, package::geometry_hash, save};
 
-pub use entry::{base_fields, base_print, entry_fields, tag_key};
+pub use entry::{base_fields, base_print, entry_fields, scenario_print, tag_key};
 pub use forge_doc::Printed;
 pub use ground::{ClassTable, GroundReport};
 pub use kit::Reservation;

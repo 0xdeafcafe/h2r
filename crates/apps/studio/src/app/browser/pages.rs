@@ -237,6 +237,7 @@ impl App {
             Doc::Skulls => "Skulls".to_owned(),
             Doc::Campaigns => "Campaigns".to_owned(),
             Doc::Playlists => "Playlists".to_owned(),
+            Doc::Forge => self.forge_variants.open.as_ref().map_or_else(|| "Forge variant".to_owned(), |open| open.doc.title.clone()),
             Doc::GameContent => "Game content".to_owned(),
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             // No other document opens here.
@@ -274,6 +275,7 @@ impl App {
             Page::Doc(Doc::Skulls) => "skulls".to_owned(),
             Page::Doc(Doc::Campaigns) => "campaigns".to_owned(),
             Page::Doc(Doc::Playlists) => "playlists".to_owned(),
+            Page::Doc(Doc::Forge) => "forge".to_owned(),
             Page::Doc(Doc::GameContent) => game_content::KIND.to_owned(),
             Page::Doc(doc @ (Doc::Ui | Doc::Hud)) => match self.own_link(doc) {
                 Some(link) => link.address.to_string(),
@@ -303,6 +305,7 @@ impl App {
             Doc::Skulls => self.game_setup.skulls.dirty(),
             Doc::Campaigns => self.game_setup.campaign.dirty(),
             Doc::Playlists => self.hoppers.is_dirty(),
+            Doc::Forge => self.forge_variants.open.as_ref().is_some_and(|open| open.dirty()),
             Doc::Sound(id) => self.mixes.get(id).is_ok_and(|m| m.is_changed()),
             _ => false,
         }
@@ -355,7 +358,7 @@ impl App {
     /// the script, the sounds, the package and the tool pages stay.
     pub(super) fn close_tabs(&mut self) {
         let mut open = std::mem::take(&mut self.tabs.open);
-        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Ui | Doc::Hud | Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::GameContent | Doc::Sound(_) | Doc::Package | Doc::SourceAsset(_)));
+        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Ui | Doc::Hud | Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::GameContent | Doc::Forge | Doc::Sound(_) | Doc::Package | Doc::SourceAsset(_)));
         let links = std::mem::take(&mut self.tabs.links);
         self.tabs = Tabs { open, links, ..Tabs::default() };
         self.frame.chain = Default::default();
@@ -394,6 +397,7 @@ impl App {
                 self.add_tag(doc, false);
             }
             Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::GameContent => self.add_tag(doc, false),
+            Doc::Forge if self.forge_variants.open.is_some() => self.add_tag(doc, false),
             Doc::Ui | Doc::Hud => match self.screens_off() {
                 None => self.add_tag(doc, false),
                 Some(why) => return self.error(why),
@@ -550,7 +554,7 @@ impl App {
             Doc::Material(_) if self.doc_dirty(doc) => {
                 Some("has changes that are not saved. Close it again to drop them, or File > Save the material first")
             }
-            Doc::Rules | Doc::Ui | Doc::Skulls | Doc::Campaigns | Doc::Playlists if self.doc_dirty(doc) => Some("has changes that are not saved. Close it again to drop them, or save it first"),
+            Doc::Rules | Doc::Ui | Doc::Skulls | Doc::Campaigns | Doc::Playlists | Doc::Forge if self.doc_dirty(doc) => Some("has changes that are not saved. Close it again to drop them, or save it first"),
             Doc::Sound(_) if self.doc_dirty(doc) => {
                 Some("has changes that are not saved. Close it again to drop them, or File > Save the sound first")
             }
@@ -570,7 +574,16 @@ impl App {
             let name = self.doc_title(doc);
             return self.error(format!("{name} {what}"));
         }
+        // What the mode shows is taken off the level first.
+        if doc == Doc::Forge && self.forge_mode_on() && let Err(why) = self.forge_mode_set(false) {
+            return self.error(why);
+        }
         match doc {
+            Doc::Forge => {
+                self.forge_variants.open = None;
+                self.forge_variants.picker = false;
+                self.forge_variants.armed = None;
+            }
             Doc::Material(id) => {
                 let _ = self.shader_graphs.close(id, true);
             }
@@ -763,6 +776,10 @@ impl App {
         }
         if let Some(id) = key.strip_prefix("material:").and_then(|id| id.parse().ok()) {
             self.open_doc(Doc::Material(id));
+            return Ok(());
+        }
+        if key == "forge" {
+            self.open_forge();
             return Ok(());
         }
         let own = match key {

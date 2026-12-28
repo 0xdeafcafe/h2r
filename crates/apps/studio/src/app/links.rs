@@ -34,6 +34,7 @@ use tags::repo::{Body, TagKey, TagRepo, TagSource, Value as FieldValue};
 use super::assets::{AssetId, kind_of, overlay, tag_id};
 use super::kinds::{self, Editor};
 use super::mods::{ChangedBy, changed_by};
+use super::package_set::item_at_path;
 use crate::voice::dataset::{CHARACTERS, Rules, is_dialogue};
 
 /// One link: the asset at its end, the plain word the menu groups it by
@@ -550,25 +551,6 @@ pub fn item_id(set: &GameSet, kind: ItemKind, name: &str) -> Option<String> {
             {
                 return Some(format!("item:{}:{n}", entry.loaded.package.name()));
             }
-        }
-    }
-    None
-}
-
-/// Identify a saved document by its full package source path.
-pub(super) fn item_at_path(set: &GameSet, kind: ItemKind, path: &Path) -> Option<String> {
-    for entry in &set.on {
-        let id = entry.loaded.package.name();
-        let Some(dir) = set.listed.iter().find(|entry| entry.id == id)
-            .and_then(|entry| entry.dir.as_deref())
-        else {
-            continue;
-        };
-        let Ok(rel) = path.strip_prefix(dir) else { continue; };
-        if let Some(index) = entry.loaded.package.manifest.items.iter().position(|item| {
-            item.kind == kind && item.source.as_deref().is_some_and(|source| Path::new(source) == rel)
-        }) {
-            return Some(format!("item:{id}:{index}"));
         }
     }
     None

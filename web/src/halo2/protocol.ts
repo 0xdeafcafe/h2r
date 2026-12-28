@@ -28,6 +28,9 @@ export type Request = Base &
     | { op: "scenario.open"; files: LevelFile[] }
     /** The first BSP of the saved map and its shared caches as a GLB. */
     | { op: "structure.export"; files: LevelFile[]; fromDisc: boolean }
+    /** The first map of `files`, whole, with a Forge variant built into it
+     * (`VariantBuilt`). `variant` is what the variant's file holds. */
+    | { op: "variant.build"; files: LevelFile[]; variant: string }
     /** Parts of a level's files that a picture, a model or a sound is made of,
      * read when Studio shows one (`FilesRead`). */
     | { op: "files.read"; files: FileParts[] }
@@ -107,6 +110,8 @@ export type Request = Base &
     | { op: "movie.close" }
   );
 
+/** What `variant.build` answers: the built map and its size. */
+export interface VariantBuilt { bytes: number; blob: Blob }
 export interface StructureExported { bsp: string; notes: string[]; blob: Blob }
 
 /** A movie's picture size, rate (`fps_num / fps_den`), frames and sound (0 channels: none). */

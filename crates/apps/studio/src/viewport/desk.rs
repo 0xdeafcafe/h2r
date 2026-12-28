@@ -80,7 +80,6 @@ pub(crate) struct Desk<'a> {
     /// The open level's tab, with a level open.
     pub(crate) level_tab: Option<LevelTab>,
     /// Forge mode is on: its panel places, not the level's tools.
-    #[cfg(feature = "native")]
     pub(crate) forge_mode: bool,
     /// Water.
     pub(crate) water: &'a Water,
@@ -233,7 +232,6 @@ pub(crate) struct DeskMut<'a> {
     #[cfg(feature = "native")]
     pub(crate) browsing: Option<&'a str>,
     pub(crate) level_tab: Option<LevelTab>,
-    #[cfg(feature = "native")]
     pub(crate) forge_mode: bool,
     /// The map open in the scenario tool, by the name it was loaded under.
     pub(crate) loaded_map: Option<&'a str>,
@@ -299,7 +297,6 @@ impl DeskMut<'_> {
             #[cfg(feature = "native")]
             browsing: self.browsing,
             level_tab: self.level_tab,
-            #[cfg(feature = "native")]
             forge_mode: self.forge_mode,
             water: self.water,
             terrain: self.terrain,

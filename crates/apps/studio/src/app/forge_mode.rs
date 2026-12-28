@@ -18,8 +18,10 @@
 //! through `forge_doc`'s variant checks. Turning the mode off leaves the
 //! scenario as it was and the variant open as a document.
 
+#[cfg(feature = "native")]
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "native")]
 use forge::files::variants as store;
 use forge_doc::{BlockKind, Edit, Endpoint, ForgeDoc, Limits, OpId, Placement, Sha256, Value as FieldValue};
 use scenario_edit::layout::{self, Role};
@@ -117,10 +119,9 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         | Action::Duplicate
         | Action::Add(_)
         | Action::DeleteEntry(..)
-        | Action::DuplicateEntry(..)
-        | Action::RepairProblem(_)
-        | Action::FixBsps(_)
-        | Action::FixLeftOutFlags => PLACEMENTS,
+        | Action::DuplicateEntry(..) => PLACEMENTS,
+        #[cfg(feature = "native")]
+        Action::RepairProblem(_) | Action::FixBsps(_) | Action::FixLeftOutFlags => PLACEMENTS,
         Action::VolumeGesture(_)
         | Action::SetVolumeFrame { .. }
         | Action::AddVolume { .. }
@@ -128,14 +129,22 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         | Action::LinkBsp(_)
         | Action::LinkKill(_)
         | Action::RemoveVolume(..) => HIDDEN[6].1,
-        Action::BuildGround | Action::Encounter(_) | Action::Creature(_) => HIDDEN[4].1,
+        #[cfg(feature = "native")]
+        Action::BuildGround => HIDDEN[4].1,
+        Action::Encounter(_) | Action::Creature(_) => HIDDEN[4].1,
         Action::Script(_) | Action::Cinematic(_) => HIDDEN[3].1,
         Action::Bsp(_) | Action::Model(_) | Action::SetAllowUnverifiedGeometry(_) | Action::SetAllowGrowth(_) => GEOMETRY,
         Action::Area(AreaAction::Mode(AreaMode::Geometry) | AreaAction::Edit(_)) => GEOMETRY,
-        Action::Look(_) | Action::ShaderOverride(_) | Action::Bitmap(_) | Action::Image(_) => HIDDEN[1].1,
-        Action::Tag(_) | Action::Structure(_) | Action::Own(_) | Action::InspectorTag(_) | Action::TagImport { .. } => HIDDEN[2].1,
+        #[cfg(feature = "native")]
+        Action::Look(_) | Action::ShaderOverride(_) | Action::Image(_) => HIDDEN[1].1,
+        Action::Bitmap(_) => HIDDEN[1].1,
+        Action::Tag(_) | Action::Structure(_) | Action::Own(_) => HIDDEN[2].1,
+        #[cfg(feature = "native")]
+        Action::InspectorTag(_) | Action::TagImport { .. } => HIDDEN[2].1,
         Action::Stand(_) => GEOMETRY,
+        #[cfg(feature = "native")]
         Action::SaveMapAs(_) | Action::ExportMap(_) => "Forge mode exports the variant, not the map",
+        #[cfg(feature = "native")]
         Action::OpenSource(_)
         | Action::SelectMap(_)
         | Action::OpenOwnShape
@@ -819,6 +828,7 @@ impl App {
 
     /// The print of the open map's entry `index` of `block`, as the map has
     /// it on disk (`forge_build::base_print`).
+    #[cfg(feature = "native")]
     pub fn base_print(&self, block: BlockKind, index: u32) -> Result<forge_doc::Print, String> {
         let source = self.session.source().ok_or("no map is open")?;
         let scenario = self.session.scenario().ok_or("no map is open")?;
@@ -871,6 +881,11 @@ impl App {
             return Ok(());
         }
         let map = self.session.map_name().ok_or("Open a level to use Forge mode")?.to_owned();
+        // The page reads the map whole for it, and turns the mode on after.
+        #[cfg(not(feature = "native"))]
+        if self.forge_sum_first()? {
+            return Ok(());
+        }
         let sha = variant_doc::base_hash(self)?;
         self.forge_mode_begin(&map, sha)
     }
@@ -913,14 +928,22 @@ impl App {
         Ok(())
     }
 
-    /// Write the open variant to `path` as a variant file. The document
-    /// must pass the variant checks and read back from the bytes written.
-    pub fn forge_export(&mut self, path: &Path) -> Result<PathBuf, String> {
+    /// The open variant as a file holds it: past the variant checks, and read
+    /// back from these bytes.
+    pub(super) fn forge_file(&self) -> Result<String, String> {
         let open = self.forge_variants.open.as_ref().ok_or("no Forge variant is open")?;
         let play = forge_doc::play_form(&open.doc);
         play.check_variant().map_err(|e| e.to_string())?;
         let bytes = play.canonical_json().map_err(|e| e.to_string())?;
         ::workspace::read_map_variant(bytes.as_bytes()).map_err(|e| e.to_string())?;
+        Ok(bytes)
+    }
+
+    /// Write the open variant to `path` as a variant file. The document
+    /// must pass the variant checks and read back from the bytes written.
+    #[cfg(feature = "native")]
+    pub fn forge_export(&mut self, path: &Path) -> Result<PathBuf, String> {
+        let bytes = self.forge_file()?;
         let mut path = path.to_path_buf();
         if path.extension().is_none() {
             path.set_extension(store::VARIANT_EXT);

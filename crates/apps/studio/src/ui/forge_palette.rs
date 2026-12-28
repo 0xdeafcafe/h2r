@@ -380,7 +380,7 @@ impl Palette {
         let rebuild_matches = field::Search::new("forge-palette-search", "Search the palette", ui.content_region_avail()[0])
             .show(ui, &mut self.query, &mut false).0;
         self.scroll_to_top |= rebuild_matches;
-        let context = (app.tags_root(), asset.clone(), app.package_document.revision);
+        let context = (app.forge_items_of(), asset.clone(), app.package_document.revision);
         if self.library.is_none() || self.context.as_ref() != Some(&context) {
             let library = match app.forge_library() {
                 Ok(library) => library,

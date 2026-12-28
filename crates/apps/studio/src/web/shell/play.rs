@@ -106,10 +106,20 @@ impl WebStudio {
         }
     }
 
+    /// The page the game's picture is in: the Forge variant's while it is
+    /// what plays, else the level's.
+    fn show_played(&mut self) {
+        if self.editor.app().forge_mode_on() {
+            self.editor.app().dispatch(crate::app::Action::OpenForge);
+        } else {
+            self.show_level();
+        }
+    }
+
     fn start_game(&mut self, ui: &Ui) {
         let Some(level) = self.level() else { return };
         let place = place_of(self.editor.app());
-        self.show_level();
+        self.show_played();
         self.editor.game().play(level, place, ui.time());
     }
 
@@ -121,14 +131,14 @@ impl WebStudio {
 
     fn walk_here(&mut self, ui: &Ui) {
         let place = place_of(self.editor.app());
-        self.show_level();
+        self.show_played();
         let game = self.editor.game();
         game.walk_here(place, ui.time());
         game.focus(true);
     }
 
     fn take_controls(&mut self) {
-        self.show_level();
+        self.show_played();
         let game = self.editor.game();
         game.see(View::Spartan);
         game.focus(true);
@@ -360,6 +370,19 @@ impl WebStudio {
         // What is painted goes in beside bytes that may be on their way.
         if self.editor.save_waits() {
             return self.editor.game().not_yet(start);
+        }
+        // In Forge mode the variant plays, on the level as the disc has it.
+        if let Some(variant) = self.editor.app().forge_played() {
+            return match variant {
+                Ok(variant) => {
+                    let ask = serde_json::json!({ "setup": start.setup(), "changed": true, "variant": variant, "size": start.size });
+                    self.requests.push(Request::Play { ask: ask.to_string(), patches: Vec::new() });
+                }
+                Err(why) => {
+                    self.editor.game().stop();
+                    self.say(super::Tone::Bad, format!("The Forge variant was not started: {why}"));
+                }
+            };
         }
         match self.editor.play_copy(&start.level.stem) {
             Ok(changes) => {

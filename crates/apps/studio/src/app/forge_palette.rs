@@ -7,7 +7,9 @@ use forge::{
 use serde_json::{Value, json};
 
 use super::App;
+#[cfg(feature = "native")]
 use super::assets::{self, Query, Root};
+#[cfg(feature = "native")]
 use super::forge_variants::ITEMS_KIND;
 
 /// Studio uses the monitor's groups in the same order, with the API key
@@ -135,12 +137,18 @@ impl App {
         Ok(json!({"total": rows.len(), "rows": rows, "problems": library.problems}))
     }
 
-    pub(crate) fn forge_library(&self) -> Result<Library, String> {
-        let data = self.data_root();
-        let set = self.package_set();
-        let mut items = assets::forge_items(
+    /// Where the palette's tags are read from: another place has others.
+    #[cfg(feature = "native")]
+    pub(crate) fn forge_items_of(&self) -> std::path::PathBuf {
+        self.tags_root()
+    }
+
+    /// The tags Forge places, as the Browser's **Forge items** lists them.
+    #[cfg(feature = "native")]
+    fn forge_items(&self) -> Result<Value, String> {
+        assets::forge_items(
             &self.tags_root(),
-            &set,
+            &self.package_set(),
             &Query {
                 root: Root::Tags,
                 package: None,
@@ -149,7 +157,12 @@ impl App {
                 text: String::new(),
                 limit: usize::MAX,
             },
-        )?;
+        )
+    }
+
+    pub(crate) fn forge_library(&self) -> Result<Library, String> {
+        let data = self.data_root();
+        let mut items = self.forge_items()?;
         let mut rows = Vec::new();
         let mut tags = Vec::new();
         let mut spawners = Vec::new();

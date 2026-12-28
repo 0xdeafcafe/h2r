@@ -440,6 +440,18 @@ Map labels and editing directly over a Menu or HUD preview are desktop features.
 
 Opening others over changes that are not saved is refused once, and done when it is asked again.
 
+## A Forge map
+
+**Level > Forge** edits the open level as a Forge map variant, on the native page ([studio-flow.md](../studio/studio-flow.md#forge-mode)): the pieces, the spawns, the objectives, Undo, and **Save** into the package saves go to. `App` answers for the browser in `crates/apps/studio/src/app/browser/forge.rs`.
+
+| Part | In the browser |
+|---|---|
+| Which levels | those of the disc. A variant names its map by the SHA-256 of the map's file, which the page reads whole once (`forge_sum_first`), and a map made here is in no file of the disc |
+| The palette | what the open level has in the groups Forge places, the markers, the block-out pieces and the prefabs. Another level's things are in that level's file |
+| Open and export | a variant of a package opens from the package's items. **Export** downloads the `.h2mapvariant` file |
+| Playing it | Play builds the variant into the disc's level in a worker (`h2w_variant_build`, `forge_build`) and starts it as Slayer. Edits of the level itself are not in it |
+| The game's own Forge tools | off, with the reason: they work over the desktop's link to a game |
+
 ## Saving
 
 Ctrl or Cmd S, or File > **Save into the package**, saves what is edited of the open map into the package saves go to (`WebStudio::save_map`, `App::save_open_map`), by `h2studio`'s own Save (`App::save_to_edit_target`, `app/save_to_package.rs`):
@@ -663,7 +675,6 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Other clouds for a level the game gives some | `workspace::check_set` turns the later of two packages off that add one tag to a level, and `content/sky` adds these. The page draws the painted clouds of those levels in their place (`level_clouds::in_the_painting`), so a change would not show | the clouds are shown. Any other level takes clouds of its own, and the Skybox [builds it](#a-package-built) with them |
 | Another map's things on a map made here | a page builds packages on the disc's own levels, and a map made here is none of them ([what every map has](#what-every-map-has)) | Paint its own things and the rocks of every level on it, or work on a level of the disc |
 | A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
-| A Forge map made or changed | Forge (`app/forge_mode.rs`) is native only | [Playlists](#playlists) plays the Forge maps of the packages that are on |
 | Whether a level is ready to play, and where its bots can walk | both come of the `bots` crate (`app/bot_nav.rs`, `app/playtest_static.rs`), which the page's build leaves out | [Play](web-play.md) walks it |
 | What agents leave for review, and looks made from a concept | they are made by programs on the computer (`app/review.rs`, `app/look.rs`) | none |
 | The scene behind a menu, and the sheet of every screen | the scene is the menu's level as the game's renderer draws it, and drawing every screen at once would hold the page up | [UI Screens](#ui-screens) shows each screen as it moves, and Export downloads the one that is picked |
@@ -673,7 +684,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A package shared | Live is reached from `h2studio`, and package folders here are in browser storage | [Play](web-play.md) starts the open level with the package's changes; the package's page [builds its levels](#a-package-built) for download, and its Export is a file `h2studio` opens |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | The check for the original Xbox before a save, and its rows in Problems | it is made from what is saved, and `workspace::xbox::make` lays the whole level out again each time, in some four times the level's size of memory | **Check after each save** in File > Export > **Export map for the original Xbox (2004)...** does it in the background and lists the same rows there ([xbox-export.md](../studio/xbox-export.md#in-the-browser)) |
-| Bots, Forge, and a game that runs elsewhere | bots need UDP sockets, and pairing a Unix socket | [Play](web-play.md) starts the open level in the page |
+| Bots, Forge's own tools while a game runs, and a game that runs elsewhere | bots need UDP sockets, and pairing a Unix socket | [Play](web-play.md) starts the open level in the page |
 | What a running game is doing (Session, Rendering, Objects, Physics, Profiler) | the pages read `play::pair`'s link, which [the game in the page](web-play.md) does not have | the status bar has its frames a second |
 | Matches and missions run with no picture, and bots that are trained | each is a process of its own | none |
 | The game on a phone, a television, a headset or an Xbox | a page cannot build a program, install one or find the devices on the network | `h2studio`'s [Devices](../studio/design/devices.md) |

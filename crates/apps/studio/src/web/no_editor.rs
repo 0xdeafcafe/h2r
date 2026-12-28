@@ -336,6 +336,16 @@ impl Editor {
 
     pub fn switch_blockout(&mut self) {}
 
+    pub fn forging(&self) -> bool {
+        false
+    }
+
+    pub fn forge_off(&self) -> Option<&'static str> {
+        Some("Open the level first")
+    }
+
+    pub fn switch_forge(&mut self) {}
+
     pub fn open_script(&mut self, _name: &str, _bytes: &[u8]) {}
 
     pub fn takes_text(_name: &str) -> bool {
@@ -381,6 +391,14 @@ impl Editor {
     pub fn discard_controls(&mut self) {}
 
     pub fn show_playlists(&mut self) {}
+
+    pub fn forge_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn save_forge(&mut self) -> bool {
+        false
+    }
 
     pub fn playlists_in_front(&self) -> bool {
         false

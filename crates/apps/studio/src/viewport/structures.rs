@@ -28,19 +28,11 @@ const LIGHT: Vec3 = [0.36, 0.48, 0.8];
 
 pub(super) fn world(desk: &Desk<'_>, marks: &mut Marks) {
     let shown = desk.session.stood();
-    if forges(desk) {
+    // Forge mode shows none of them.
+    if desk.forge_mode {
         return;
     }
     draw(desk.standing, shown, marks);
-}
-
-/// Forge mode shows none of them. The browser has no Forge mode.
-#[cfg_attr(not(feature = "native"), allow(unused_variables))]
-fn forges(desk: &Desk<'_>) -> bool {
-    #[cfg(feature = "native")]
-    return desk.forge_mode;
-    #[cfg(not(feature = "native"))]
-    false
 }
 
 fn draw(standing: &Standing, shown: &[Stood], marks: &mut Marks) {
@@ -55,7 +47,7 @@ fn draw(standing: &Standing, shown: &[Stood], marks: &mut Marks) {
 }
 
 pub(super) fn outlines(outlines: &mut Outlines, ui: &Ui, desk: &Desk<'_>, over: &Over<'_>, hover: Option<u32>, depth: Option<&Depth>) {
-    if forges(desk) {
+    if desk.forge_mode {
         return;
     }
     let picked = desk.session.selected_stood();

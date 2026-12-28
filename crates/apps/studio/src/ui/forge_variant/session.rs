@@ -1,9 +1,12 @@
 use super::*;
 
+#[cfg(feature = "native")]
 use crate::app::live_account::LiveAction;
 use crate::app::forge_variants::parse_target;
 use crate::theme;
-use crate::ui::kit::{bar as kit_bar, button, feedback, overlay, tips, words};
+use crate::ui::kit::{bar as kit_bar, button, feedback, tips};
+#[cfg(feature = "native")]
+use crate::ui::kit::{overlay, words};
 use agent_proto::forge::Tool as MonitorTool;
 
 pub(super) fn budget(ui: &Ui, app: &App, open: &Open, state: &mut ForgeVariantUi) {
@@ -63,6 +66,7 @@ fn meter(ui: &Ui, label: &str, used: u64, limit: u64) {
     });
 }
 
+#[cfg(feature = "native")]
 pub(super) fn live(ui: &Ui, app: &App, view: &mut ForgeVariantUi, actions: &mut Vec<Action>) {
     if !band(ui, view, "forge-live", "Live upload", "", false) {
         return;
@@ -131,6 +135,7 @@ pub(super) fn placement_tools(cx: &mut Cx<'_, '_>) {
     }
 }
 
+#[cfg(feature = "native")]
 fn live_account(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     if app.shown_gamertag().is_some() {
         let off = app.live_account.busy().then_some("Live is busy with the last request");
@@ -168,6 +173,7 @@ fn live_account(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     }
 }
 
+#[cfg(feature = "native")]
 fn live_line(ui: &Ui, text: &str) {
     let shown = overlay::fit_text(ui, text, ui.content_region_avail()[0]);
     words::muted(ui, &shown);
@@ -214,6 +220,7 @@ pub(super) fn tools(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         if tool == MonitorTool::Objects {
             actions.push(Action::OpenForge);
         }
+        #[cfg(feature = "native")]
         if remote_off.is_none() {
             actions.push(Action::Forge(ForgeAction::Tool(tool)));
         }

@@ -25,7 +25,6 @@ struct Stamp {
     scripts: u64,
     packages: u64,
     strings: u64,
-    #[cfg(feature = "native")]
     forge_labels: u64,
 }
 
@@ -48,7 +47,6 @@ impl App {
             scripts: self.scripts.compiles,
             packages: self.package_sets.rev(),
             strings: self.string_drafts.edit_revision(),
-            #[cfg(feature = "native")]
             forge_labels: self
                 .forge_variants
                 .open
@@ -73,7 +71,6 @@ impl App {
         }
         let mut builder = Builder::default();
         if let Some(level) = self.session.scenario() {
-            #[cfg(feature = "native")]
             level::add_forge_labels(&mut builder, self.script_forge_labels());
             level::add_level(&mut builder, level, &self.tags);
             add_tags(&mut builder, &self.tags);

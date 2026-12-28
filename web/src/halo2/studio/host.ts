@@ -13,7 +13,7 @@
 // and comes out as a download.
 
 import { ask, open, type Opened, type Where } from "../disc";
-import type { DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, LevelFile, ScenarioOpened, StructureExported } from "../protocol";
+import type { DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, LevelFile, ScenarioOpened, StructureExported, VariantBuilt } from "../protocol";
 import { canRemember, type PlaceMode } from "../remember";
 import { browserDisc, plainFolder, placeAction, type DiscChoice } from "../browserDisc";
 import { pick } from "../files";
@@ -285,7 +285,7 @@ async function readBytes(q: BytesAsk) {
 
 /** Play the open level as it is here: the disc's own as the disc has it, and
  * one with changes, or one made here, as the whole map the worker writes. */
-async function startPlay({ setup, changed, size }: PlayAsk, patches: Uint8Array) {
+async function startPlay({ setup, changed, variant, size }: PlayAsk, patches: Uint8Array) {
   const disc = opened;
   const map = current;
   if (!play) return;
@@ -301,7 +301,9 @@ async function startPlay({ setup, changed, size }: PlayAsk, patches: Uint8Array)
   const own = changed || laid?.map === map || made?.map === map;
   const at = whereIs(disc, map);
   const bytes = patches.slice().buffer;
-  const whole = async () => (await ask<DocSaved>({ op: "doc.save", ...at, patches: bytes })).blob;
+  const whole = async () => variant === undefined
+    ? (await ask<DocSaved>({ op: "doc.save", ...at, patches: bytes })).blob
+    : (await ask<VariantBuilt>({ op: "variant.build", files: levelFiles(maps, map).map(({ name, map }) => ({ name, ...bareOf(disc, map) })), variant })).blob;
   await play.start(image, setup, own ? whole : null, size);
 }
 

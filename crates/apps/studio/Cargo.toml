@@ -73,6 +73,8 @@ web = [
     "dep:hud-edit",
     # The game types of what is placed.
     "dep:forge-doc",
+    # A Forge map made over an open level, and what of the level it changes.
+    "dep:forge", "dep:forge-build",
     # The picture of a material of our own, and what a map's reader takes.
     "dep:native-render", "dep:assets",
     # An object of the disc as the game draws it, and the game's own tables.

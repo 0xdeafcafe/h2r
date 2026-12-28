@@ -9,6 +9,7 @@ use map::{Map, TagId};
 
 use super::App;
 use super::environment::level_docs;
+use super::forge_page::LEAVE_FIRST;
 use super::game_setup::Saved;
 use crate::app::frame::LibraryScope;
 use crate::app::graph::Index;
@@ -56,6 +57,9 @@ impl App {
         if !self.session.is_open() {
             return self.save_map_tags();
         }
+        if self.forge_mode_on() {
+            return Err(LEAVE_FIRST.to_owned());
+        }
         self.settle_pieces()?;
         let setups = self.modes_unsaved();
         // With a setup alone there is nothing else to save, or to say so of.
@@ -85,7 +89,7 @@ impl App {
         if self.tags.is_open() && !self.tags_changed() {
             self.lay_saved();
         }
-        if self.session.is_open() && self.level_file == Default::default() && !self.session.is_level_dirty() {
+        if self.session.is_open() && self.level_file == Default::default() && !self.session.is_level_dirty() && !self.forge_mode_on() {
             self.path_tool = Default::default();
             self.open_saved_level();
         }
@@ -293,6 +297,9 @@ impl App {
     /// What a copy of the open level named `name` writes, its tags' edits
     /// among them (`App::save_as`'s part of it).
     pub(crate) fn level_copy(&mut self, name: &str) -> Result<scenario_edit::SaveJob, String> {
+        if self.forge_mode_on() {
+            return Err(LEAVE_FIRST.to_owned());
+        }
         // The patched copy holds the placed pieces as part of the level.
         self.settle_pieces()?;
         self.push_tag_patches();

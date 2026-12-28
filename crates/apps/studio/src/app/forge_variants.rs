@@ -25,6 +25,9 @@
 //! ones saved there.
 mod placed;
 mod prefabs;
+// The game that takes the edits as they are made, and Live.
+#[cfg(feature = "native")]
+mod game;
 
 use std::path::{Path, PathBuf};
 
@@ -40,6 +43,7 @@ use serde_json::{Value, json};
 use tags::defs::fourcc_text;
 use tags::repo::TagKey;
 
+#[cfg(feature = "native")]
 use super::links::{Link, role_of};
 use super::package_doc::{self, Refusal};
 use super::{App, Doc};
@@ -763,6 +767,7 @@ pub fn packaged(set: &GameSet) -> Vec<Packaged> {
 /// The set's `map-variant` items as the game's store holds them: what a
 /// game variant's suggestions are chosen from, with the saved ones
 /// (`store::suggestable_with`).
+#[cfg(feature = "native")]
 pub fn store_packaged(set: &GameSet) -> Vec<store::Packaged> {
     boot::packages::packaged_variants(&set.loaded())
 }
@@ -797,6 +802,7 @@ pub fn stored(data: &Path) -> Result<Vec<Stored>, String> {
 
 /// The variants that place `key`, as `used_by` links: the set's items,
 /// then the ones saved in the game.
+#[cfg(feature = "native")]
 pub fn users(data: &Path, set: &GameSet, key: &TagKey) -> Vec<Link> {
     let mut out = Vec::new();
     let mut push = |asset: String, doc: &ForgeDoc| {
@@ -825,6 +831,7 @@ pub fn users(data: &Path, set: &GameSet, key: &TagKey) -> Vec<Link> {
 
 /// The tags a document places, as `uses` links: one per tag, with the
 /// number of entries that place it.
+#[cfg(feature = "native")]
 pub fn uses(doc: &ForgeDoc) -> Vec<Link> {
     let mut counts: Vec<(ForgeTag, usize)> = Vec::new();
     for thing in things(doc).iter().filter(|t| !t.removed) {
@@ -1005,20 +1012,26 @@ pub enum ForgeAction {
     /// Put a base entry back as the map has it: an entry op that covers
     /// the entry's earlier ops.
     Reset { target: String },
-    /// Write the variant file to a path (`App::forge_export`).
+    /// Write the variant file to a path (`App::forge_export`). In the browser
+    /// it is the name of the file that is downloaded.
     Export(PathBuf),
     /// Ask the own game in Forge for its things again (`forge.things`).
+    #[cfg(feature = "native")]
     Refresh,
     /// Choose a tool in the paired monitor.
+    #[cfg(feature = "native")]
     Tool(agent_proto::forge::Tool),
     /// Start the own game in Forge on the open map, opening with this
     /// document when it is a variant of that map (`game.start {forge}`).
+    #[cfg(feature = "native")]
     Play,
     /// Upload the open variant to the signed-in Live account, with the
     /// PNG at `preview` when there is one.
+    #[cfg(feature = "native")]
     Upload { preview: Option<String> },
     /// Render the open map's view as the variant's preview picture
     /// (`view.snapshot` of the World camera) and keep it for **Upload**.
+    #[cfg(feature = "native")]
     Preview,
 }
 
@@ -1082,7 +1095,7 @@ impl App {
     /// every map.
     pub fn forge_variant_list(&self, text: &str, limit: usize) -> Result<Value, String> {
         let data = self.data_root();
-        let set = super::assets::read_set(&data);
+        let set = super::package_set::read_set(&data);
         let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
         let keep = |hay: String| {
             let hay = hay.to_lowercase();
@@ -1146,7 +1159,7 @@ impl App {
             "limit": limit,
             "truncated": total > limit,
             "maps": [],
-            "kinds": super::assets::kind_names(),
+            "kinds": Self::forge_kinds(),
             "problems": [],
         }))
     }
@@ -1259,7 +1272,7 @@ impl App {
             &suggested,
             bytes.as_bytes(),
         )?;
-        let id = super::links::item_at_path(&super::assets::read_set(&data), ItemKind::MapVariant, &path)
+        let id = super::package_set::item_at_path(&super::package_set::read_set(&data), ItemKind::MapVariant, &path)
             .ok_or_else(|| Refusal::Failed(format!("{} was written and is no item of {target}", path.display())))?;
         let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned());
         if let Some(open) = self.forge_variants.open.as_mut() {
@@ -1274,17 +1287,9 @@ impl App {
 
     /// [`super::Action::Forge`].
     pub(super) fn run_forge(&mut self, action: ForgeAction) {
-        use crate::play::pair::Request;
         // The Live account and paired monitor need no open edit.
-        match &action {
-            ForgeAction::Tool(tool) => {
-                self.pairing.requests.push(Request::ForgeTool(*tool));
-                return;
-            }
-            ForgeAction::Preview => return self.preview_request(),
-            ForgeAction::Upload { preview } => return self.forge_upload_start(preview.as_deref()),
-            _ => {}
-        }
+        #[cfg(feature = "native")]
+        let Some(action) = self.forge_outside(action) else { return };
         let mut live = self.forge_variants.live.things.clone();
         // A base entry's print, from the map's own data.
         let prints = self.forge_map_prints(&action);
@@ -1339,12 +1344,12 @@ impl App {
             ForgeAction::Duplicate { target, offset } => {
                 match parse_target(&target).and_then(|target| duplicate(&open.doc, target, offset)) {
                     Ok(copy) => {
-                        let added = &copy.ops[open.doc.ops.len()..];
-                        if driving {
-                            self.pairing.requests.push(Request::ForgeProposeBatch(added.to_vec()));
-                        }
+                        let added = copy.ops[open.doc.ops.len()..].to_vec();
                         open.undo.push(std::mem::replace(&mut open.doc, copy));
                         open.redo.clear();
+                        if driving {
+                            self.forge_propose_batch(added);
+                        }
                     }
                     Err(why) => self.error(why),
                 }
@@ -1379,7 +1384,7 @@ impl App {
                         // The own game in Forge takes the same op
                         // (docs/apps/studio/game-view.md, "Forge in the own game").
                         if driving {
-                            self.pairing.requests.push(Request::ForgePropose(op));
+                            self.forge_propose(op);
                         }
                     }
                     Err(e) => self.error(e),
@@ -1390,27 +1395,13 @@ impl App {
                     self.error(e);
                 }
             }
-            ForgeAction::Refresh => self.pairing.requests.push(Request::ForgeThings),
-            ForgeAction::Play => self.pairing.requests.push(Request::StartOwnForge),
+            #[cfg(feature = "native")]
+            ForgeAction::Refresh => self.pairing.requests.push(crate::play::pair::Request::ForgeThings),
+            #[cfg(feature = "native")]
+            ForgeAction::Play => self.pairing.requests.push(crate::play::pair::Request::StartOwnForge),
+            #[cfg(feature = "native")]
             ForgeAction::Preview | ForgeAction::Upload { .. } | ForgeAction::Tool(_) => {}
         }
-    }
-
-    /// Whether the own game runs in Forge and is paired, so the document's
-    /// edits drive it.
-    pub fn forge_game(&self) -> bool {
-        self.pairing
-            .link
-            .as_deref()
-            .and_then(|l| l.own.as_ref())
-            .is_some_and(|o| o.forge && o.running)
-    }
-
-    pub(crate) fn forge_tool_off(&self) -> Option<&str> {
-        if !self.forge_game() {
-            return Some("Start this level in Forge to use the monitor's tools");
-        }
-        self.pairing.link.as_ref().and_then(|link| link.forge_tool_off.as_deref())
     }
 
     /// Undo or redo a field edit of the open variant.
@@ -1434,6 +1425,7 @@ impl App {
 
     /// What a variant uses: the tags its things place. The open document
     /// answers for itself, edits and all.
+    #[cfg(feature = "native")]
     pub(super) fn forge_variant_uses(&self, map: &str, file: &str) -> Result<Vec<Link>, String> {
         if let Some(open) = &self.forge_variants.open
             && open.origin == Origin::Store
@@ -1457,7 +1449,7 @@ impl App {
         let mut v = if let Some((map, file)) = split(asset) {
             doc_json(asset, map, file, &self.forge_variant_doc(map, file)?)
         } else {
-            let set = super::assets::read_set(&self.data_root());
+            let set = super::package_set::read_set(&self.data_root());
             let p = packaged(&set)
                 .into_iter()
                 .find(|p| p.asset == asset)

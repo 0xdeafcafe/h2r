@@ -1255,6 +1255,7 @@ impl WebStudio {
         else if editor.picture_in_front() { ("Save the picture", None) }
         else if editor.screen_in_front() { ("Keep the UI screens", None) }
         else if let Some(words) = editor.setup_in_front() { (words, None) }
+        else if editor.forge_in_front() { ("Save the Forge variant", None) }
         else if editor.playlists_in_front() { ("Save the playlists", None) }
         else if editor.controls_in_front() {
             ("Save cursors and buttons", (!editor.controls_dirty()).then_some("No cursor or button sets have changed"))
@@ -1278,7 +1279,7 @@ impl WebStudio {
     fn save_in_front(&mut self) {
         let handled = self.editor.save_material() || self.editor.save_script() || self.editor.save_sound()
             || self.editor.save_picture() || self.editor.save_screen() || self.editor.save_setup()
-            || self.editor.save_playlists() || self.editor.save_controls() || self.editor.save_font()
+            || self.editor.save_forge() || self.editor.save_playlists() || self.editor.save_controls() || self.editor.save_font()
             || self.editor.save_pose() || self.editor.save_strings();
         if !handled {
             self.save_map();
@@ -1554,6 +1555,9 @@ impl WebStudio {
         }
         if menu_item(ui, "Block-out", None, self.editor.blocking_out(), no_level) {
             self.editor.switch_blockout();
+        }
+        if menu_item(ui, "Forge", None, self.editor.forging(), self.editor.forge_off()) {
+            self.editor.switch_forge();
         }
         if menu_item(ui, "Scripts", None, false, no_level) {
             self.editor.show_scripts();

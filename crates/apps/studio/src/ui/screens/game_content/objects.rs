@@ -363,8 +363,7 @@ impl Objects {
                     });
                 });
                 let shown = format!("{} of {count}", active + 1);
-                let forge_off = App::match_forge_action().is_none().then_some("Forge needs desktop Studio");
-                let forge_button = Button::new("object-locate-forge", "Select in Forge", "Opens Forge and frames the placement").off(forge_off);
+                let forge_button = Button::new("object-locate-forge", "Select in Forge", "Opens Forge and frames the placement");
                 column.band(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), forge_button.natural(ui), |end| match end {
                     bar::End::Left => {
                         let off = (count < 2).then_some("There is one placement");

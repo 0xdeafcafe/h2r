@@ -6,7 +6,7 @@
 
 import { pieces, type Run } from "./pieces";
 import { TWO_VERSIONS } from "./protocol";
-import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, PalettesJoined, StructuresCut, TagsListed, ValuesFound, XboxMade } from "./protocol";
+import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, PalettesJoined, StructuresCut, TagsListed, ValuesFound, VariantBuilt, XboxMade } from "./protocol";
 
 /** Said when the browser kept the module from before the site changed. */
 const OLD_MODULE = "this page is part old and part new. Reload the page, then try again.";
@@ -31,6 +31,7 @@ interface Exports {
   // Studio's disc reader (docs/apps/studio-web/web-editor.md, "How files get in").
   h2w_doc_open(handle: number, ptr: number, len: number): number;
   h2w_structure_export?(ptr: number, len: number, fromDisc: number): number;
+  h2w_variant_build?(filesPtr: number, filesLen: number, variantPtr: number, variantLen: number): number;
   h2w_scenario_open(ptr: number, len: number): number;
   h2w_files_read(ptr: number, len: number): number;
   h2w_doc_save(handle: number, pathPtr: number, pathLen: number, patchPtr: number, patchLen: number): number;
@@ -277,6 +278,15 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         } finally {
           m.h2w_saved_free();
         }
+        break;
+      }
+      case "variant.build": {
+        const build = m.h2w_variant_build;
+        if (!build) throw new Error(OLD_MODULE);
+        const enc = new TextEncoder();
+        const info = callWith(m, ([fp, fl, vp, vl]) => build(fp!, fl!, vp!, vl!), enc.encode(JSON.stringify(q.files)), enc.encode(q.variant)) as Omit<VariantBuilt, "blob">;
+        const blob = new Blob([takeSaved(m)], { type: "application/octet-stream" });
+        reply({ ok: { ...info, blob } satisfies VariantBuilt });
         break;
       }
       case "files.read": {
