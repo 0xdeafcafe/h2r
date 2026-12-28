@@ -79,7 +79,7 @@ fn available_shot_ids(film: &Film) -> impl Iterator<Item = Id> {
 }
 
 /// One shot at each line within the export window, pointing at its speaker.
-/// Alternate framing for consecutive lines by the same person.
+/// Alternate framing across consecutive lines.
 pub fn cut_for_me(film: &Film) -> Result<Vec<Shot>, String> {
     let mut lines: Vec<_> = film
         .lines
@@ -115,7 +115,7 @@ pub fn cut_for_me(film: &Film) -> Result<Vec<Shot>, String> {
     for ((start, line), id) in lines.into_iter().zip(available_shot_ids(film)) {
         let subject = Some(line.person);
         let other = partner(film, subject, start);
-        let kind = if previous == Some((line.person, Suggestion::CloseUp)) {
+        let kind = if previous == Some(Suggestion::CloseUp) {
             if other.is_some() {
                 Suggestion::OverShoulder
             } else {
@@ -125,7 +125,7 @@ pub fn cut_for_me(film: &Film) -> Result<Vec<Shot>, String> {
             Suggestion::CloseUp
         };
         shots.push(suggestion(film, id, kind, start, subject, other));
-        previous = Some((line.person, kind));
+        previous = Some(kind);
     }
     Ok(shots)
 }

@@ -31,7 +31,7 @@ spans include their start. At the end, the next span can begin without overlap.
 |---|---|
 | `starting_film` | New cast entries, placed in stage space. Walk and dance use the chosen person's existing clip. |
 | `suggested_shots` | Eight candidates at a time. Each keeps its framing rule when lens, focus, shake or movement are edited. |
-| `cut_for_me` | A camera per line in the export window, aimed at the speaker. Consecutive lines by the same person use alternating framings. |
+| `cut_for_me` | A camera per line in the export window, aimed at the speaker. Consecutive lines use alternating framings. |
 | `snap_to_word` | The nearest word's start within the given time tolerance. A tie picks the earlier start. |
 | `Line::time_speech` | Aligns words and fills the mouth curves from a local waveform. |
 | `SoundPlan::gain_at` | Linear gain at an export-relative time, with an attack and release around audible dialogue for the music bus. |
