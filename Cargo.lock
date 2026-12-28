@@ -14175,6 +14175,15 @@ name = "tag-links"
 version = "0.1.0"
 
 [[package]]
+name = "tag-names"
+version = "0.1.0"
+dependencies = [
+ "quick-xml 0.41.0",
+ "tag-defs-data",
+ "tags",
+]
+
+[[package]]
 name = "tag-pictures"
 version = "0.1.0"
 dependencies = [
@@ -14183,15 +14192,6 @@ dependencies = [
  "scenario-core",
  "serde",
  "serde_json",
- "tags",
-]
-
-[[package]]
-name = "tag-names"
-version = "0.1.0"
-dependencies = [
- "quick-xml 0.41.0",
- "tag-defs-data",
  "tags",
 ]
 

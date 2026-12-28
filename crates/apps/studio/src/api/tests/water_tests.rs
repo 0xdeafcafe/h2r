@@ -416,10 +416,11 @@ fn a_levels_own_water_is_listed_and_styled_with_no_game() {
     let styled = call(&mut api, &mut app, m::WATER_TOOL, json!({"select": BUILTIN, "style": "halo3"}));
     assert_eq!((styled["source"].clone(), styled["style"].clone()), (json!("built_in"), json!("halo3")));
     assert_eq!(on_disk(&water_file(&t, &styled)).styles.get(BUILTIN).map(String::as_str), Some("halo3"));
-    let sent: Vec<_> = app.water.own_styles().map(|(id, style)| (id.as_str(), style.as_str())).collect();
+    let own = app.water.own_doc();
+    let sent: Vec<_> = own.styles.iter().map(|(id, style)| (id.as_str(), style.as_str())).collect();
     assert_eq!(sent, [(BUILTIN, "halo3")], "the level view is told");
     assert!(app.desk_mut().water_undo_redo(true));
-    assert_eq!(app.water.own_styles().count(), 0);
+    assert!(app.water.own_doc().styles.is_empty());
 }
 
 #[test]
