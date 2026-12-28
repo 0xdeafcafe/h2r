@@ -88,14 +88,14 @@ impl Studio {
             dock.cut(Edge::Right, Len::Is(space::icon()));
             let find = dock.gap(space::WORD).cut(
                 Edge::Right,
-                Len::Part { share: 0.4, least: 0.0, most: size::RIGHT.0 - space::ICON },
+                Len::Part { share: 0.4, least: 0.0, most: size::WINDOW_SEARCH },
             );
             let free = dock.rest();
             let (a, b) = free.corners();
             self.chrome.free = Some([a, b]);
 
             // Leave the system's title-bar lights room at the left.
-            let left = if self.chrome.lights { size::DIALOG_BUTTON[0] } else { space::WORD };
+            let left = if self.chrome.lights { size::WINDOW_LIGHTS } else { space::WORD };
             let mut name = Dock::new(ui, free.pad(Pad { left, ..Pad::default() }));
             if let Some(mark) = about::title_mark() {
                 let slot = name.gap(space::WORD).cut(Edge::Left, Len::Is(size::BUTTON));
@@ -105,7 +105,9 @@ impl Studio {
             }
             let name = name.rest();
             let ([x, y], _) = name.corners();
-            touch::text(ui, &theme::paint(), x, y, name.height(), name.width(), t::DIM, &title(app.front_tab_name().as_deref()));
+            let front = app.front_tab_name();
+            let home = || (app.home_front() && !super::empty::shows(app, app.front_page())).then_some("Home");
+            touch::text(ui, &theme::paint(), x, y, name.height(), name.width(), t::DIM, &title(front.as_deref().or_else(home)));
 
             find.stick(Stick::Right, [find.width(), size::SEARCH]).draw(ui, |area| self.title_find(ui, area.width()));
         });

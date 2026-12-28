@@ -56,15 +56,15 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
         ("empty-home", "Start page", "Open Home", Bound::Shell(Command::Home)),
     ];
     let ui = cx.ui;
-    let height = size::row();
+    let height = cap::HEIGHT;
     let gap = space::LEVEL_CARD_GAP;
     let total = (rows.len() + 1) as f32 * height + rows.len() as f32 * gap;
-    let shortcuts = Area::here(ui, cx.room).stick(Stick::Centre, [size::DIALOG_PREVIEW, total]);
+    let shortcuts = Area::here(ui, cx.room).stick(Stick::Centre, [size::EMPTY_SHORTCUTS, total]);
     shortcuts.draw(ui, |area| column_wide(ui, area.width(), |column| {
         column.gap(gap);
         for (id, label, tip, key) in rows {
             column.band(height, |row| {
-                let hit = Row::new(id, label).dim(true).does(tip).show_width(ui, row.width());
+                let hit = Row::new(id, label).list().pitch(height).dim(true).does(tip).show_width(ui, row.width());
                 key_cap(ui, row, &key.chord());
                 if hit.clicked || hit.opened {
                     match key {

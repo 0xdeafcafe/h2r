@@ -20,7 +20,7 @@ use crate::ui::kit::popup_anchor;
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::tabs::{self, DocTab, TabHit};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::tokens::{self as t, size};
 use crate::ui::tags::{class, preview};
 
 /// The one tab of the menus and the HUDs (`app::menus`).
@@ -194,7 +194,7 @@ fn draw_strip(ui: &Ui, shell: &mut Shell, app: &mut App, strip: Area, focused: b
     let front = entries.iter().position(|e| e.page == page || (page == Page::Doc(Doc::Map) && e.page == Page::World));
     let mut widths: Vec<f32> = entries[start..].iter().enumerate().map(|(i, e)| doc_tab(e, Some(start + i) == front, focused).width(ui)).collect();
     if widths.iter().sum::<f32>() > room.width() {
-        widths.iter_mut().for_each(|w| *w = w.min(size::LEVEL_CARD + space::LEVEL_CARD_GAP));
+        widths.iter_mut().for_each(|w| *w = w.min(size::TAB_LIMIT));
     }
     let active = front.map(|i| i - start);
     if let Some(f) = active {
