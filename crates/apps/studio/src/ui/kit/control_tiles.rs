@@ -2,6 +2,7 @@
 //! controller. The inspection well shares the tile's source and tooltip.
 use super::button::{self, Button};
 use super::card::{Shown, picture};
+use super::form::Property;
 use super::icon::Icon;
 use super::menu::{self, MenuRow};
 use super::tips::{Bound, Tip};
@@ -24,6 +25,7 @@ const PROMPT_INSET: f32 = 20.0;
 const PROMPT_BOTTOM: f32 = 24.0;
 const PROMPT_MENU: [f32; 4] = theme::rgb(3, 21, 45);
 const PICKUP_SHADE: f32 = 1.0 / 3.0;
+const INSPECT_WELL: f32 = 240.0;
 
 pub(crate) struct Tile<'a> {
     pub name: &'a str,
@@ -291,25 +293,37 @@ impl Board<'_> {
     pub(crate) fn inspect(&self, ui: &Ui, room: [f32; 2], tile: &Tile<'_>, physical: &str) -> Hit {
         let mut hit = Hit::default();
         let [x, y] = ui.cursor_screen_pos();
-        let width = room[0];
+        let width = room[0].max(1.0);
         let edge = space::edge();
         let gap = space::icon();
         let h = size::button();
-        let tall = (room[1] - 5.0 * h - 4.0 * edge).clamp(3.0 * h, 12.0 * h);
         let locked = (self.set < self.stock).then_some("Use New set to make an editable copy");
         let tip =
             Tip::new(tile.name, locked.unwrap_or("Choose a picture or drop one here")).note(&tile.note).key(Bound::Focused("Return"));
         let off = locked.or(self.listening.then_some("Stop listening before changing the picture"));
+        let replace = Button::new("controls-replace", "Replace…", "Choose a picture for this control")
+            .icon(Icon::FolderOpen)
+            .key(Bound::Own("Return"))
+            .off(off);
+        let copy =
+            Button::new("controls-copy", "Copy from another set…", "Choose the set whose picture to use").icon(Icon::Copy).off(off);
+        let button_room = (width - 2.0 * edge).max(1.0);
+        let (replace_w, copy_w) = (replace.natural(ui), copy.natural(ui));
+        let wide = replace_w + edge + copy_w <= button_room;
+        let tools_h = h + 2.0 * gap + if wide { 0.0 } else { h + gap };
+        let tall = (room[1] - tools_h - size::PROPERTY - 2.0 * space::GROUP).clamp((3.0 * h).min(INSPECT_WELL), INSPECT_WELL);
         let on = {
             let _off = super::touch::disabled::off(ui, off);
             touch(ui, &label("", "controls-button-picture"), [width, tall], &tip)
         };
         let dl = theme::paint();
-        let face = on.ease(t::DOCUMENT, t::FIELD_HOVER, t::BUTTON_PRESS);
+        let face = if off.is_some() { t::DOCUMENT } else { on.ease(t::DOCUMENT, t::FIELD_HOVER, t::BUTTON_PRESS) };
         fill(&dl, on.min, on.max, face);
         if let Some((id, pixels)) = tile.art {
             let [pw, ph] = pixels.map(|n| n as f32);
-            let scale = ((width - 4.0 * edge) / pw).min((tall - 4.0 * edge) / ph).min(10.0).max(0.01);
+            let scale = ((width - 4.0 * edge).max(1.0) / pw.max(1.0))
+                .min((tall - 4.0 * edge).max(1.0) / ph.max(1.0))
+                .min(10.0);
             let (w, h) = (pw * scale, ph * scale);
             let left = mid(x, width, w);
             let top = mid(y, tall, h);
@@ -332,28 +346,19 @@ impl Board<'_> {
         if on.hovered {
             hit.hover = Some(self.unit);
         }
-        if locked.is_none() && on.clicked {
+        if off.is_none() && on.clicked {
             hit.action = Some(Action::Replace);
         }
-        let replace = Button::new("controls-replace", "Replace…", "Choose a picture for this control")
-            .icon(Icon::FolderOpen)
-            .key(Bound::Own("Return"))
-            .off(off);
-        let copy =
-            Button::new("controls-copy", "Copy from another set…", "Choose the set whose picture to use").icon(Icon::Copy).off(off);
-        let wide = replace.natural(ui) + edge + copy.natural(ui) <= width - 2.0 * edge;
-        ui.set_cursor_screen_pos([x + edge, y + tall + gap]);
-        if replace.show(ui) {
+        let top = y + tall + gap;
+        ui.set_cursor_screen_pos([x + edge, top]);
+        if replace.width(replace_w.min(button_room)).show(ui) {
             hit.action = Some(Action::Replace);
         }
-        if wide {
-            ui.same_line_with_spacing(0.0, edge);
-        } else {
-            ui.set_cursor_screen_pos([x + edge, y + tall + 2.0 * gap + h]);
-        }
-        let open = copy.show(ui);
+        let copy_at = if wide { [x + 2.0 * edge + replace_w, top] } else { [x + edge, top + h + gap] };
+        ui.set_cursor_screen_pos(copy_at);
+        let open = copy.width(copy_w.min(button_room)).show(ui);
         button::fly_out(ui, "controls-copy", open, || self.sources(ui, &mut hit));
-        let y = y + tall + gap + edge + h + if wide { 0.0 } else { gap + h };
+        end_at(ui, [x, y + tall + tools_h + space::GROUP]);
         let how = format!("Press a different control to replace {physical}. Escape stops listening.");
         let (words, key) = if self.listening {
             ("Listening…", Bound::Own("Escape"))
@@ -363,11 +368,17 @@ impl Board<'_> {
             ("Press a button", Bound::Own("P"))
         };
         let listen = Button::new("controls-listen", words, &how).icon(Icon::Controller).key(key).off(locked);
-        let label_w = ui.calc_text_size("Pressed by")[0];
-        let start = mid(x, width, label_w + edge + listen.natural(ui)).max(x + edge);
-        text(ui, &dl, start, y, h, label_w, t::LABEL, "Pressed by");
-        ui.set_cursor_screen_pos([start + label_w + edge, y]);
-        if listen.show(ui) {
+        let field_w = listen.natural(ui);
+        let property = Property {
+            id: "controls-binding",
+            tip: Tip::new("Pressed by", &how),
+            fixed: true,
+            off: locked,
+            ..Property::default()
+        };
+        let mut pressed = false;
+        let row = property.show(ui, |room, _| pressed = listen.width(field_w.min(room)).show(ui));
+        if pressed || row.edit {
             hit.action = Some(if self.listening { Action::Cancel } else { Action::Listen });
         }
         hit
