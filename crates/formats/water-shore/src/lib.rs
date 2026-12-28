@@ -1,0 +1,212 @@
+//! The shore of a body of water (docs/engine/native-render/water.md, "The
+//! shore"), measured from the ground under it.
+//!
+//! ```text
+//!  the level's faces ─> Ground ─┐
+//!  the water's triangles ───────┴─> Field: depth and the way to the shore ─> Map: waves, foam, clear
+//! ```
+//!
+//! Halo 3's levels carry a painted map over their water that says where its
+//! waves are calm, where foam lies and where it fades to clear. [`paint`]
+//! makes the same map for water that has none. [`calm`], [`foam`] and
+//! [`clear`] are the rules it is made by; Studio's own water takes the first
+//! two at the corners of its mesh too.
+//!
+//! The same faces give the same bytes on every run.
+
+mod field;
+
+pub use field::{Field, Frame};
+
+pub type Point = [f32; 3];
+pub type Triangle = [Point; 3];
+
+/// The smallest texel, world units.
+pub const FINEST: f32 = 0.125;
+/// The longest side of a map: what every GPU a browser may have takes.
+pub const SIDE: usize = 2_048;
+/// The texels all of a level's maps have together, near enough.
+pub const TEXELS: usize = 1 << 21;
+/// Both sides are whole numbers of these, so that a map's levels are exact
+/// halves.
+const BLOCK: usize = 8;
+/// The depth over which water fades in from its bank.
+pub const FADE: f32 = 0.35;
+/// How deep water is that has nothing under it.
+pub const DEEP: f32 = 4.0;
+/// The depth foam lies in as wide as it is asked to. Where the bank is steeper
+/// than that it is a line.
+const SHALLOW: f32 = 0.8;
+/// How wide that line is, and how much of the foam it has.
+const LINE: f32 = 0.35;
+const LINE_SHARE: f32 = 0.75;
+/// A face this near the surface all over is the water again, not its bed.
+const SAME: f32 = 0.02;
+
+/// 0 at 0 and below, 1 at 1 and above, and level at both.
+pub fn smooth(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// How much of its waves water has, 0 at the bank and in shallows and 1 in the
+/// open. `height` is theirs from trough to crest.
+pub fn calm(depth: f64, shore: f64, height: f64) -> f64 {
+    smooth(depth / (2.0 * height + 0.4)) * smooth(shore / (4.0 * height + 0.6))
+}
+
+/// How much foam lies `shore` world units from the bank in water `depth` deep,
+/// 0 to 1, for foam that reaches `reach` out: all of it on a beach, and a thin
+/// line where a wall goes straight down.
+pub fn foam(depth: f64, shore: f64, reach: f64) -> f64 {
+    if reach <= 0.0 {
+        return 0.0;
+    }
+    let beach = (1.0 - smooth(shore / reach)) * (1.0 - smooth(depth / f64::from(SHALLOW)));
+    let line = (1.0 - smooth(shore / f64::from(LINE).min(reach))) * f64::from(LINE_SHARE);
+    beach.max(line)
+}
+
+/// How much of the water shows in `depth` of it: none at its bank.
+pub fn clear(depth: f64) -> f64 {
+    smooth(depth / f64::from(FADE))
+}
+
+/// What a shore is made with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shore {
+    /// How far out foam lies, world units, and how much of it, 0 to 1.
+    pub reach: f32,
+    pub foam: f32,
+    /// From trough to crest of the water's waves, world units.
+    pub waves: f32,
+}
+
+/// One face of the ground.
+#[derive(Clone, Copy, Debug)]
+struct Face {
+    p: Triangle,
+    /// It is seen from above: a floor and no ceiling.
+    up: bool,
+}
+
+/// The faces water may lie on or against: all that is solid in a level.
+#[derive(Clone, Debug, Default)]
+pub struct Ground {
+    faces: Vec<Face>,
+}
+
+impl Ground {
+    pub fn is_empty(&self) -> bool {
+        self.faces.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.faces.len()
+    }
+
+    /// Adds a face. `facing` is about the way it faces, as the normals of its
+    /// corners have it; with none its corners go counter-clockwise seen from
+    /// the side it faces. One with no area, or a number that is not finite, is
+    /// left out.
+    pub fn face(&mut self, p: Triangle, facing: Point) {
+        if !p.iter().flatten().all(|v| v.is_finite()) {
+            return;
+        }
+        let n = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+        if n == [0.0; 3] {
+            return;
+        }
+        let along = n[0] * facing[0] + n[1] * facing[1] + n[2] * facing[2];
+        self.faces.push(Face { p, up: if along < 0.0 { n[2] < 0.0 } else { n[2] > 0.0 } });
+    }
+}
+
+/// A map over a body of water: red and green how much of its waves it has,
+/// blue its foam, alpha how much of it shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Map {
+    pub frame: Frame,
+    /// RGBA8, the largest first, each half the one before it.
+    pub levels: Vec<Vec<u8>>,
+}
+
+/// The texel a level's maps have when its waters cover `areas` square world
+/// units: [`FINEST`] until together they would have more than [`TEXELS`].
+pub fn texel_for(areas: impl IntoIterator<Item = f32>) -> f32 {
+    let whole: f32 = areas.into_iter().sum();
+    (whole / TEXELS as f32).sqrt().max(FINEST)
+}
+
+/// How far from its shore water is as it is in the open.
+fn past(shore: &Shore) -> f32 {
+    shore.reach.max(4.0 * shore.waves + 0.6)
+}
+
+/// The box of `water` that a map is needed for: where the ground meets the
+/// surface or is near it. None where nothing does, as in open sea.
+pub fn reaches(ground: &Ground, water: &[Triangle], shore: &Shore) -> Option<[[f32; 2]; 2]> {
+    let (lo, hi) = bounds(water.iter().flatten().copied())?;
+    let near = (2.0 * shore.waves + 0.4).max(SHALLOW);
+    let past = past(shore) + 0.5;
+    let faces = ground.faces.iter().filter_map(|face| {
+        let (a, b) = bounds(face.p.into_iter())?;
+        let there = (0..2).all(|k| b[k] >= lo[k] && a[k] <= hi[k]) && b[2] >= lo[2] - near && a[2] <= hi[2];
+        let same = a[2] >= lo[2] - SAME && b[2] <= hi[2] + SAME;
+        (there && !same).then_some([a, b])
+    });
+    let (a, b) = bounds(faces.flatten())?;
+    Some([[0, 1].map(|k| (a[k] - past).max(lo[k])), [0, 1].map(|k| (b[k] + past).min(hi[k]))])
+}
+
+/// The map of `water` over the box `on`, with texels of `texel` or as small as
+/// [`SIDE`] of them allow.
+pub fn paint(ground: &Ground, water: &[Triangle], on: [[f32; 2]; 2], texel: f32, shore: &Shore) -> Map {
+    let field = Field::of(ground, water, Frame::over(on, texel), past(shore));
+    let (width, height) = (field.frame.width, field.frame.height);
+    let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let mut first = Vec::with_capacity(width * height * 4);
+    for (depth, away) in field.depth.iter().zip(&field.shore) {
+        let (depth, away) = (f64::from(*depth), f64::from(*away));
+        let waves = byte(calm(depth, away, f64::from(shore.waves)));
+        // Its lace is thin where it runs out on sand, so it has no edge of its
+        // own there; against a wall it is whole.
+        let runs_out = 1.0 - (1.0 - smooth(4.0 * away / f64::from(shore.reach.max(1e-3)))) * (1.0 - clear(depth)) * 0.7;
+        let lies = foam(depth, away, f64::from(shore.reach)) * runs_out * f64::from(shore.foam);
+        first.extend([waves, waves, byte(lies), byte(clear(depth))]);
+    }
+    let mut levels = vec![first];
+    let (mut w, mut h) = (width, height);
+    while w % 2 == 0 && h % 2 == 0 && levels.len() <= BLOCK.ilog2() as usize {
+        let next = halved(&levels[levels.len() - 1], w, h);
+        (w, h) = (w / 2, h / 2);
+        levels.push(next);
+    }
+    Map { frame: field.frame, levels }
+}
+
+fn halved(from: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let at = |x: usize, y: usize, c: usize| u32::from(from[(y * w + x) * 4 + c]);
+    let mut out = Vec::with_capacity(w * h);
+    for y in (0..h).step_by(2) {
+        for x in (0..w).step_by(2) {
+            out.extend((0..4).map(|c| ((at(x, y, c) + at(x + 1, y, c) + at(x, y + 1, c) + at(x + 1, y + 1, c) + 2) / 4) as u8));
+        }
+    }
+    out
+}
+
+fn bounds(points: impl Iterator<Item = Point>) -> Option<(Point, Point)> {
+    points.map(|p| (p, p)).reduce(|(lo, hi), (p, _)| (std::array::from_fn(|k| lo[k].min(p[k])), std::array::from_fn(|k| hi[k].max(p[k]))))
+}
+
+fn sub(a: Point, b: Point) -> Point {
+    std::array::from_fn(|k| a[k] - b[k])
+}
+
+fn cross(a: Point, b: Point) -> Point {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+#[cfg(test)]
+mod tests;

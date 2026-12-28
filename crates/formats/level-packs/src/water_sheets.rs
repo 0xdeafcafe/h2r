@@ -11,6 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::water_authored::Shore;
 use crate::water_pack::{Surface, Vertex};
 
 /// Most sheets one document holds.
@@ -65,6 +66,10 @@ pub struct Sheet {
     /// units.
     #[serde(default)]
     pub drift: [f32; 2],
+    /// How it meets its bank. Not given, its corners say how much of the waves
+    /// and of the foam it has, and there is no more to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shore: Option<Shore>,
     /// Each corner: x, y, z, the depth under it, how much of the waves and
     /// how much foam it has (0 to 1), and its texture's u and v
     /// ([`crate::water_authored::UV_PER_UNIT`] a world unit).
@@ -119,6 +124,7 @@ impl Sheet {
             return Err(format!("{id:?} cannot name water: letters, digits, '-' and '_'"));
         }
         self.look.check().map_err(|e| format!("{id}: {e}"))?;
+        self.shore.map_or(Ok(()), |shore| shore.check()).map_err(|e| format!("{id}: {e}"))?;
         if self.triangles.is_empty() || self.triangles.len() > MAX_TRIANGLES {
             return Err(format!("{id}: {} triangles, not 1 to {MAX_TRIANGLES}", self.triangles.len()));
         }
@@ -249,6 +255,7 @@ mod tests {
             id: "beck".into(),
             look: look(),
             drift: [0.0, 1.5],
+            shore: Some(Shore { foam: 0.5, ..Shore::default() }),
             corners: vec![corner(0.0, 0.0), corner(4.0, 0.0), corner(4.0, 2.0), corner(0.0, 2.0)],
             triangles: vec![[0, 1, 2], [0, 2, 3]],
         }
